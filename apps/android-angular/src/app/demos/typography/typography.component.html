@@ -1,0 +1,78 @@
+<demo-topbar title="Typography & Borders" icon="T" color="#38BDF8" iconTextColor="#0F172A"></demo-topbar>
+
+<Scroll class="page">
+  <main class="page-body stack">
+    <section
+      class="preview-card"
+      [style.borderRadius]="borderRadius() + 'px'"
+      [style.borderColor]="borderColor()"
+    >
+      <span
+        class="preview-title"
+        maxLines="2"
+        [style.fontSize]="fontSize() + 'px'"
+        [style.textAlign]="textAlign()"
+      >NativeScript Experiment</span>
+      <span class="preview-meta" [style.textAlign]="textAlign()">{{ fontSize() }}sp • {{ textAlign() }} • radius {{ borderRadius() }}dp</span>
+    </section>
+
+    <section class="block">
+      <span class="section-label">FONT SIZE</span>
+      <div class="chip-row">
+        @for (size of fontSizes; track size) {
+          <div class="chip chip-cyan" [class.active]="fontSize() === size" (tap)="fontSize.set(size)">
+            <span class="chip-label">{{ size }}sp</span>
+          </div>
+        }
+      </div>
+    </section>
+
+    <section class="block">
+      <span class="section-label">TEXT ALIGN</span>
+      <div class="chip-row">
+        @for (opt of alignOptions; track opt.value) {
+          <div class="chip chip-cyan" [class.active]="textAlign() === opt.value" (tap)="textAlign.set(opt.value)">
+            <span class="chip-label">{{ opt.label }}</span>
+          </div>
+        }
+      </div>
+    </section>
+
+    <section class="block">
+      <span class="section-label">CORNER RADIUS</span>
+      <div class="chip-row">
+        @for (r of radii; track r) {
+          <div class="chip chip-cyan" [class.active]="borderRadius() === r" (tap)="borderRadius.set(r)">
+            <span class="chip-label">{{ r }} dp</span>
+          </div>
+        }
+      </div>
+    </section>
+
+    <section class="block">
+      <span class="section-label">BORDER COLOR</span>
+      <div class="swatch-row">
+        @for (sw of swatches; track sw.color) {
+          <div
+            class="swatch"
+            [class.swatch-selected]="borderColor() === sw.color"
+            [style.backgroundColor]="sw.color"
+            (tap)="borderColor.set(sw.color)"
+          >
+            <span
+              class="swatch-label"
+              [style.color]="sw.color === '#6C5CE7' || sw.color === '#E84393' ? '#F8FAFC' : '#0F172A'"
+            >{{ sw.name }}</span>
+          </div>
+        }
+      </div>
+    </section>
+
+    <section class="card specimen">
+      <span class="spec-display">Display 24sp Bold</span>
+      <span class="spec-heading">Heading 18sp SemiBold</span>
+      <span class="spec-body">Body 14sp Regular — crisp native MasonKit TextView</span>
+      <span class="spec-caption">Caption 11sp • Zero DOM • Direct C11 N-API SAB Props</span>
+    </section>
+  </main>
+</Scroll>

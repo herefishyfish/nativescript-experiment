@@ -1,0 +1,22 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"],
+    "paths": {
+      "@ns-experiment/core": ["../../packages/core/src/index.ts"],
+      "@ns-experiment/core/*": ["../../packages/core/src/*/index.ts"],
+      "@ns-experiment/compat": ["../../packages/compat/src/index.ts"],
+      "@ns-experiment/kernel": ["../../packages/kernel/src/index.ts"],
+      "@ns-experiment/layout-mason": ["../../packages/layout-mason/src/index.ts"],
+      "@ns-experiment/widget-view": ["../../packages/widget-view/src/index.ts"],
+      "@ns-experiment/widget-text": ["../../packages/widget-text/src/index.ts"],
+      "@ns-experiment/widget-image": ["../../packages/widget-image/src/index.ts"],
+      "@ns-experiment/test-harness": ["../../packages/test-harness/src/index.ts"],
+      "@ns-experiment/test-harness/tk-unit": ["../../packages/test-harness/src/tk-unit.ts"],
+      "@ns-experiment/test-harness/vitest": ["../../packages/test-harness/src/vitest-preset.ts"],
+      "@ns-experiment/test-harness/unit-test-runner": ["../../packages/test-harness/src/unit-test-runner.ts"]
+    }
+  },
+  "include": ["**/*.ts"]
+}

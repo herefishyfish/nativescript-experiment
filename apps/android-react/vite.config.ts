@@ -1,0 +1,69 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, type Plugin } from 'vite';
+import { nsExperimentPlugin } from '@ns-experiment/vite-plugin';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Shims Node-only `node:module` (`createRequire`) for NativeScript V8 Android bundles,
+ * where native N-API bindings are installed directly onto `globalThis.__nsExperimentNativeKernel`
+ * via `NativeScriptNapiEnv()` from `<NapiRuntime.h>`.
+ */
+function androidNodeBuiltinShim(): Plugin {
+  const virtualId = '\0ns-experiment-android:node-module-shim';
+  return {
+    name: 'ns-experiment-android-node-shim',
+    enforce: 'pre',
+    resolveId(id) {
+      if (id === 'node:module' || id === 'module') {
+        return virtualId;
+      }
+      return null;
+    },
+    load(id) {
+      if (id === virtualId) {
+        return 'export function createRequire() { return () => { throw new Error("node:module createRequire is unavailable on Android V8"); }; }\n';
+      }
+      return null;
+    },
+  };
+}
+
+export default defineConfig({
+  define: {
+    'process.env.NODE_ENV': '"production"',
+  },
+  resolve: {
+    alias: {
+      '@ns-experiment/core': path.resolve(__dirname, '../../packages/core/src/index.ts'),
+      '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/kernel/src/index.ts'),
+      '@ns-experiment/layout-mason': path.resolve(__dirname, '../../packages/layout-mason/src/index.ts'),
+      '@ns-experiment/react': path.resolve(__dirname, '../../packages/react/src/index.ts'),
+    },
+  },
+  plugins: [
+    androidNodeBuiltinShim(),
+    nsExperimentPlugin({
+      platform: 'android',
+      entries: ['src/app.ts'],
+    }),
+  ],
+  build: {
+    target: 'es2022',
+    outDir: 'dist',
+    emptyOutDir: true,
+    lib: {
+      entry: 'src/app.ts',
+      formats: ['cjs'],
+      fileName: () => 'bundle.js',
+    },
+    rollupOptions: {
+      external: [/^@nativescript\//],
+      output: {
+        banner:
+          'if (typeof globalThis.performance === "undefined") { globalThis.performance = { now: () => Date.now() }; }',
+      },
+    },
+  },
+});

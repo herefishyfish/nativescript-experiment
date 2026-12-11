@@ -1,0 +1,214 @@
+# NativeScript Experiment (`@ns-experiment`)
+
+A modular, C11 micro-kernel rewrite of `@nativescript/core` built to test two ideas:
+
+1. **Extensibility without monoliths.** Layout engines, native view hosts, widgets, accessibility, Web APIs, and JS frameworks plug in through C vtables and partitioned 8-bit opcodes. If an app does not import a subsystem, the bundle does not ship it and the runtime does not allocate it.
+2. **Performance by collapsing the bridge.** Instead of crossing the JS-to-native bridge once per property or view mutation, frameworks write 16-byte binary commands into a lock-free `SharedArrayBuffer` ring and drain an entire frame in one N-API call and one `DirectByteBuffer` JNI batch.
+
+![Zero-copy SharedArrayBuffer micro-kernel pipeline](docs/assets/sab-kernel.gif)
+
+---
+
+## Measured performance vs `@nativescript/core`
+
+All numbers below come from an interleaved 5-round benchmark (`benchmarks/run-pixel7-bench.mjs`) on a Pixel 7 (`arm64-v8a`, Android 17) running `@nativescript/android@9.1.3`. Every workload runs 25 measured trials (`n = 25`) across 5 alternating cold launches (`n = 5`).
+
+| Metric | `@nativescript/core` 9.1 (XML/Flexbox) | `@nativescript/core` 9.1 + MasonKit | `@ns-experiment` (C11 N-API + MasonKit) | Speedup vs Core + MasonKit |
+| --- | ---: | ---: | ---: | ---: |
+| JS bundle size | 6.81 MiB | 8.53 MiB | **25.4 kB** | 344x smaller |
+| Cold start to first paint (`n = 5` median) | 676 ms | 757 ms | **470 ms** | **1.61x faster** |
+| Mount 100 nodes (`n = 25` median) | 45.13 ms | 69.06 ms | **31.55 ms** | **2.19x faster** |
+| Mount 500 nodes (`n = 25` median) | 216.89 ms | 284.43 ms | **143.48 ms** | **1.98x faster** |
+| Batch update 100 rows (`n = 25` median) | 22.00 ms | 50.78 ms | **4.24 ms** | **12.0x faster** |
+| Single label update in 500-node tree (`n = 25` median) | 0.579 ms | 8.561 ms | **0.121 ms** | **70.8x faster** |
+
+In the live 9-demo Angular 22 app (`apps/android-angular`, 88 native nodes), initial mount flushes in ~2.6 ms and single signal updates flush in **39 µs**.
+
+Re-run the Pixel 7 benchmark suite against a connected `arm64-v8a` device:
+
+```bash
+node benchmarks/run-pixel7-bench.mjs --device=<adb-serial>
+```
+
+---
+
+## How the SAB micro-kernel works
+
+The kernel (`native/kernel/include/ns_kernel.h`, `native/kernel/src/ns_kernel.c`) is pure ISO C11 with zero external runtime dependencies and zero Rust in the kernel itself. It owns three things:
+
+1. A flat `uint32_t` `NodeId` allocator and parent-child tree table (no OOP `Observable` -> `ViewBase` -> `View` inheritance chain).
+2. A lock-free single-producer single-consumer `SharedArrayBuffer` ring (`ns_cmd_ring_t`) with a trailing zero-copy UTF-8 slab.
+3. An opcode dispatcher that routes each drained command to a swappable C vtable.
+
+### Wire format (`ns_cmd_ring_t`)
+
+- **64-byte header** (`16 x uint32_t`, magic `"NSK1"` `0x4E534B31`, version `1`): cache-line separated atomic `write_idx` and `read_idx`, `capacity`, `slot_bytes`, `slab_offset`, `slab_capacity`, `slab_write_pos`, and overflow flags.
+- **16-byte command slots** (`4 x uint32_t`): `word0 = opcode | (flags << 8) | (prop_id << 16)`, `node_id`, `arg0`, `arg1`.
+- **Trailing UTF-8 slab**: when `NS_CMD_FLAG_SLAB_PAYLOAD (0x01)` is set, `arg0` holds the byte offset and `arg1` holds the byte length in the same `SharedArrayBuffer`. C11 slices the bytes directly without copying JS strings across N-API.
+
+### One N-API call, one JNI batch
+
+During a frame, Angular, Vue, React, Solid, or an off-thread Worker writes binary commands into the ring with zero native calls. At commit time, JS calls `ns_kernel_flush(sab)` once via Node-API (`apps/android-demo/App_Resources/Android/src/main/cpp/ns_android_napi_bridge.c`):
+
+1. C11 drains all queued commands from the ring directly in shared memory.
+2. C11 updates its native `NodeId` tree and packs host, layout, and widget ops into a contiguous 24-byte-per-op native batch buffer plus one shared UTF-8 slab.
+3. C11 makes **one** JNI call (`NsAndroidRuntime.executeBatch(opsBuf, opCount, slabBuf, slabLen, isUiRoot)`) passing two zero-copy `DirectByteBuffer` views.
+4. Kotlin replays the batch on the Android UI thread inside a single `style.inBatch = true` window, calls `style.inBatch = false` once per dirty element, and runs Rust MasonKit layout (`computeAndLayout` + `attachAndApply`) only when geometry is dirty.
+
+Fixed-size text updates and paint-only updates (color, opacity, background) skip full-tree layout completely, which is why single-label updates drop from 8.56 ms to 0.121 ms.
+
+---
+
+## Architecture and extensibility
+
+### Partitioned 8-bit opcode space
+
+Every subsystem registers against a fixed opcode range in `native/kernel/include/ns_kernel.h`. The kernel never hardcodes layout algorithms, platform toolkits, or third-party widgets.
+
+| Opcode range | Subsystem | Default implementation | Swappable / optional |
+| --- | --- | --- | --- |
+| `0x00 - 0x1F` | Kernel | `ns_kernel.c` (`NodeId` table, tree ops, `flush`) | Core (always present) |
+| `0x20 - 0x5F` | Layout | `@ns-experiment/layout-mason` (Rust MasonKit C ABI) | Swap for Yoga, custom layout, or `NULL` (0 bytes for Canvas or game apps) |
+| `0x60 - 0x9F` | Host & Lazy A11y | `NsAndroidRuntime.kt`, desktop host shells | Swap per platform (Android, iOS, macOS, Windows, Linux) |
+| `0xA0 - 0xFF` | Widgets & Plugins | View (`0xA0`), Text (`0xA1`), Image (`0xA2`), Scroll (`0xA3`), Input (`0xA4`), Button (`0xAA`), Switch (`0xAB`), Slider (`0xAC`) | Register any custom widget or legacy `View` plugin in `0xA3 - 0xFF` |
+
+### Swappable layout engines (or none at all)
+
+Layout lives behind `ns_layout_vtable_t`. The default engine is MasonKit (`@ns-experiment/layout-mason`, backed by Rust Taffy in `masonkit-release.aar`) providing CSS Flexbox and CSS Grid. Because `layout_vtable` is nullable and hot-swappable, a `@nativescript/canvas` or game app can boot with `layout_vtable == NULL` and pay zero bytes and zero CPU for layout.
+
+### Framework-agnostic adapters
+
+Every framework compiles down to the exact same flat `NodeId` intrinsics (`createNode`, `setStyleF32`, `setWidgetProp`, `setWidgetStringProp`, `flush`). Four adapters live in this repository with matching widget, CSS Grid, form control, and lazy accessibility support:
+
+| Framework | Package | Runtime | Android 9-demo app | Bundle size |
+| --- | --- | --- | --- | ---: |
+| Angular 22 (zoneless) | `@ns-experiment/angular` | Ivy `Renderer2` + `signal()` + `@angular/router` | `apps/android-angular` (`org.nativescript.experiment.angular`) | 574 kB |
+| Vue 3 | `@ns-experiment/vue` | `@vue/runtime-core` custom renderer + Composition API | `apps/android-vue` (`org.nativescript.experiment.vue`) | 163 kB |
+| React 19 (TSX) | `@ns-experiment/react` | `react-reconciler` custom host + shallow style diffing | `apps/android-react` (`org.nativescript.experiment.react`) | 256 kB |
+| Solid | `@ns-experiment/solid` | Universal renderer host over SAB intrinsics | Headless verified (`packages/solid`) | Tree-shaken |
+
+None of the framework adapters depend on a browser DOM (`window` or `document`), `zone.js`, or legacy `@nativescript/core`.
+
+### Lazy native accessibility (`0x64` / `0x65`)
+
+Legacy `@nativescript/core` attaches accessibility delegates and property wrappers to every view on creation. In `@ns-experiment`, accessibility uses two host opcodes (`OP_HOST_SET_A11Y_I32 = 0x64`, `OP_HOST_SET_A11Y_STR = 0x65`):
+
+- Plain views without `role`, `aria-label`, `aria-live`, `accessibilityHint`, or `testId` emit **0 a11y commands** and attach **0 `AccessibilityDelegate` instances**.
+- Annotated views store metadata in a sparse Kotlin `ConcurrentHashMap<Int, NsA11yMeta>` and share **one** stateless `View.AccessibilityDelegate` that reads metadata natively in Kotlin with **zero JS callbacks** during TalkBack traversal.
+- An `AccessibilityManager.TouchExplorationStateChangeListener` attaches the shared delegate retroactively if a user enables TalkBack mid-session.
+
+### Zero-manifest Vite composition and backward compatibility
+
+- **No custom `ns` manifest in `package.json`.** `@ns-experiment/vite-plugin` infers platform support (`ios`, `android`, `macos`, `windows`, `linux`) from standard `package.json` `"exports"` conditions, platform-suffixed files (`*.android.ts`, `*.ios.ts`), and `platforms/` directories.
+- **Deterministic opcode assignment.** The Vite plugin generates `virtual:ns-experiment/registry` only for widgets and layouts the app imports.
+- **Zero-cost legacy compatibility.** `@ns-experiment/compat` provides a kernel-backed `View` facade (`createNativeView`, `initNativeView`, `disposeNativeView`, `Property`, `Observable`, `registerElement`) so legacy NativeScript UI plugins mount directly inside a MasonKit tree. Vite aliases `@nativescript/core` to `@ns-experiment/compat` only when legacy imports or `registerElement` calls are detected; otherwise `@ns-experiment/compat` tree-shakes to 0 bytes.
+
+### Dual-target execution: Dynamic N-API and AOT
+
+Because every mutation is a flat, statically typed intrinsic on a `NodeId` using numeric enums instead of dynamic string property bags, the same app code can target three release modes:
+
+- **Dynamic N-API**: JS batches commands through the SAB ring (full OTA updates and off-thread Workers).
+- **Pure AOT** (`@ns-experiment/aot`): lowers typed `AotIntrinsicOp` IR directly to Swift, Kotlin, or C++ calling the same native layout C ABI without booting V8.
+- **Hybrid OTA** (`@ns-experiment/router-hybrid`): runs AOT screens natively and boots JS/N-API lazily only for over-the-air overridden routes, sharing one C kernel `NodeId` tree.
+
+---
+
+## Key decisions and tradeoffs vs `@nativescript/core`
+
+See [.ai/DECISIONS.md](.ai/DECISIONS.md) for the full ADR log. The table below summarizes the main architectural tradeoffs.
+
+| Area | `@nativescript/core` | `@ns-experiment` | Tradeoff |
+| --- | --- | --- | --- |
+| View model | Deep OOP class hierarchy (`Observable` -> `ViewBase` -> `View`) in JS | Flat `u32` `NodeId` handles owned by C11 | Much lower memory and startup cost, but direct imperative mutation of `view.android` properties requires either an opcode or the opt-in `@ns-experiment/compat` `View` facade. |
+| JS-to-native bridge | Synchronous JS-to-Java/ObjC proxy calls per view and per property | Lock-free `SharedArrayBuffer` ring drained in 1 N-API + 1 JNI batch per frame | 12x to 71x faster updates and Worker-thread UI support, but mutations are asynchronous until `flush()`. Synchronous reads (`getBoundingClientRect`) use direct N-API calls. |
+| Layout engine | Custom Android/iOS Java/ObjC measure/layout passes | Swappable C vtable (`ns_layout_vtable_t`), default Rust MasonKit (Flexbox + CSS Grid) | Brings real CSS Grid, faster C/Rust layout, and zero-layout canvas apps, while adding a native AAR/XCFramework dependency when MasonKit is enabled. |
+| Accessibility | Eager delegates and property hooks on every view | Sparse native metadata + shared stateless delegate + TalkBack listener | Zero overhead for unannotated views when TalkBack is off, at the cost of a small lookup map for annotated nodes. |
+| Web platform APIs | Custom globals and bundled polyfills | WinterTC (ECMA-429) split into Tier 1 (`web-core`) and auto-linked Tier 2 (`web-fetch`, `web-streams`, `web-crypto`, `web-observable`) | Minimal baseline bundle (25.4 kB headless/minimal app), while apps relying on legacy Node-style polyfills must import standard WinterTC modules. |
+| Framework support | Separate community renderer packages with diverging DOM shims | Thin, uniform adapters over identical SAB intrinsics (Angular 22, Vue 3, React 19, Solid) | New widgets and host features work in all four frameworks at once, but framework-specific CSS features (such as Angular scoped stylesheets) must compile down to numeric style props. |
+| Native form controls | Per-widget JS wrapper subclasses | `NsNativeControlBox` leaf `MasonView` hosting native `EditText`, `SwitchCompat`, `SeekBar`, and `AlertDialog` | Native platform feel and TalkBack support with MasonKit styling, while custom native platform hooks require registering a widget opcode or using `@ns-experiment/compat`. |
+
+---
+
+## Repository layout
+
+```text
+native/
+  kernel/               Pure ISO C11 micro-kernel (ns_kernel.h, ns_kernel.c) + CTest suite
+  kernel-napi/          Desktop Node-API v8 CMake addon for Worker SAB verification
+packages/
+  kernel/               TypeScript SAB ring encoder/reader, NodeId intrinsics, N-API bridge
+  layout-mason/         Swappable MasonKit C ABI adapter + masonkit-release.aar
+  core/                 Tree-shakeable Application, Utils, Device, Screen, FileSystem, Connectivity, Dialogs
+  compat/               Opt-in @nativescript/core View / Observable / registerElement compatibility layer
+  angular/              Zoneless Angular 22 Renderer2 + Router + HttpClient + runtime
+  vue/                  Vue 3 custom renderer + Composition API runtime
+  react/                React 19 reconciler + shallow style diffing + typed JSX runtime
+  solid/                Solid universal renderer over SAB intrinsics
+  vite-plugin/          Zero-manifest platform resolver, deterministic opcodes, conditional compat alias
+  aot/                  Typed AOT IR + Swift, Kotlin, and C++ emitters
+  router-hybrid/        AOT + lazy JS/N-API OTA hybrid router
+  web-core/             WinterTC Tier 1 (EventTarget, AbortController, URL, TextEncoder/Decoder, timers)
+  web-{fetch,streams,crypto,observable}/   WinterTC Tier 2 (linked only if imported)
+  widget-{view,text,image,scroll,input,list,canvas,navigation,gestures,animations}/
+  host-{macos,windows,linux}/              Desktop host shells (AppKit, WinUI 3, GTK4)
+apps/
+  android-angular/      9-demo Angular 22 app (org.nativescript.experiment.angular)
+  android-vue/          9-demo Vue 3 app (org.nativescript.experiment.vue)
+  android-react/        9-demo React 19 TSX app (org.nativescript.experiment.react)
+  android-demo/         Shared Android N-API/JNI C11 bridge + NsAndroidRuntime.kt + minimal demo
+  automated/            Legacy TKUnit test suites running through @ns-experiment/test-harness
+benchmarks/
+  bench-core/           Baseline @nativescript/core 9.1 Android benchmark app
+  bench-core-mason/     @nativescript/core 9.1 + MasonKit 1.0.0-rc.3 Android benchmark app
+  bench-experiment/     @ns-experiment C11 N-API + MasonKit Android benchmark app
+  run-pixel7-bench.mjs  Interleaved multi-round Android hardware benchmark harness
+```
+
+---
+
+## Getting started and verification
+
+### Prerequisites
+
+- Node.js 22+ with Corepack enabled (`yarn@4.19.0`)
+- CMake + C11 compiler (MSVC on Windows, Clang on macOS/Linux) for `native/kernel` and `native/kernel-napi`
+- Android SDK, NDK `27.3.13750724`, and JDK 21 for building Android APKs
+
+### Install and run the full parity suite
+
+```bash
+yarn install
+node scripts/verify-parity.mjs
+```
+
+`scripts/verify-parity.mjs` builds and tests all 38 workspace projects, C11 kernel CTest suites, and the desktop N-API Worker addon, then updates `.ai/PARITY_MATRIX.json`. Current verified baseline: **305/305 tests passing across 64/64 suites** (`Vitest 284/284`, `Native Kernel 18/18`, `Native N-API 3/3`).
+
+### Build and install the 9-demo Android apps
+
+Each framework demo builds to its own Android package ID so you can install and compare Angular, Vue, and React side by side on the same device.
+
+```bash
+# Angular 22
+node scripts/build-android-app.mjs apps/android-angular \
+	--app-id=org.nativescript.experiment.angular \
+	--app-name="NS Experiment Angular" \
+	--abis=arm64-v8a
+
+# Vue 3
+node scripts/build-android-app.mjs apps/android-vue \
+	--app-id=org.nativescript.experiment.vue \
+	--app-name="NS Experiment Vue" \
+	--abis=arm64-v8a
+
+# React 19 (TSX)
+node scripts/build-android-app.mjs apps/android-react \
+	--app-id=org.nativescript.experiment.react \
+	--app-name="NS Experiment React" \
+	--abis=arm64-v8a
+```
+
+Install any generated APK on a connected device:
+
+```bash
+adb install -r apps/android-angular/platforms/android/app/build/outputs/apk/debug/app-debug.apk
+```

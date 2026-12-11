@@ -1,0 +1,11 @@
+<Page loaded="onLoaded" actionBarHidden="true" backgroundColor="#0F172A" xmlns="http://schemas.nativescript.org/tns.xsd">
+  <GridLayout rows="auto, *" backgroundColor="#0F172A">
+    <StackLayout row="0" padding="14" backgroundColor="#1E293B">
+      <Label id="headerTitle" text="NativeScript Core Benchmark (9.1)" fontSize="18" fontWeight="bold" color="#F8FAFC" />
+      <Label id="headerStatus" text="Running benchmark..." fontSize="12" color="#38BDF8" marginTop="4" textWrap="true" />
+    </StackLayout>
+    <ScrollView row="1" id="scrollHost" backgroundColor="#0F172A">
+      <StackLayout id="benchStage" padding="12" backgroundColor="#0F172A" />
+    </ScrollView>
+  </GridLayout>
+</Page>

@@ -1,0 +1,403 @@
+#ifndef NS_KERNEL_H
+#define NS_KERNEL_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "ns_atomic.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define NS_KERNEL_ABI_MAJOR 0u
+#define NS_KERNEL_ABI_MINOR 1u
+#define NS_KERNEL_ABI_PATCH 0u
+
+#define NS_CMD_RING_MAGIC        0x4E534B31u /* "NSK1" */
+#define NS_CMD_RING_VERSION      1u
+#define NS_CMD_RING_HEADER_BYTES 64u
+#define NS_CMD_SLOT_BYTES        16u
+#define NS_WIDGET_OPCODE_COUNT   96u /* 0xA0 .. 0xFF inclusive */
+
+typedef uint32_t ns_node_id_t;
+
+enum {
+  NS_NODE_ID_NULL = 0u
+};
+
+/*
+ * Partitioned opcode ranges for swappable subsystems:
+ *   0x00 - 0x1F : Kernel (node lifecycle, tree topology, flush)
+ *   0x20 - 0x5F : Layout (swappable layout vtable, e.g. MasonKit)
+ *   0x60 - 0x9F : Host / Views (platform view host vtable)
+ *   0xA0 - 0xFF : Widgets / Plugins (registered widget vtables)
+ */
+typedef enum ns_opcode_range {
+  NS_OPCODE_KERNEL_MIN = 0x00,
+  NS_OPCODE_KERNEL_MAX = 0x1F,
+  NS_OPCODE_LAYOUT_MIN = 0x20,
+  NS_OPCODE_LAYOUT_MAX = 0x5F,
+  NS_OPCODE_HOST_MIN   = 0x60,
+  NS_OPCODE_HOST_MAX   = 0x9F,
+  NS_OPCODE_WIDGET_MIN = 0xA0,
+  NS_OPCODE_WIDGET_MAX = 0xFF
+} ns_opcode_range_t;
+
+typedef enum ns_subsystem_kind {
+  NS_SUBSYSTEM_KERNEL = 0,
+  NS_SUBSYSTEM_LAYOUT = 1,
+  NS_SUBSYSTEM_HOST   = 2,
+  NS_SUBSYSTEM_WIDGET = 3
+} ns_subsystem_kind_t;
+
+typedef enum ns_result {
+  NS_OK                 = 0,
+  NS_ERR_INVALID_ARG    = -1,
+  NS_ERR_OUT_OF_MEMORY  = -2,
+  NS_ERR_NOT_FOUND      = -3,
+  NS_ERR_RING_FULL      = -4,
+  NS_ERR_SLAB_FULL      = -5,
+  NS_ERR_INVALID_RING   = -6,
+  NS_ERR_CYCLE          = -7,
+  NS_ERR_ALREADY_EXISTS = -8,
+  NS_ERR_BAD_OPCODE     = -9
+} ns_result_t;
+
+typedef enum ns_opcode {
+  /* Kernel opcodes: 0x00 - 0x1F */
+  NS_OP_NOOP                 = 0x00,
+  NS_OP_CREATE_NODE          = 0x01,
+  NS_OP_DESTROY_NODE         = 0x02,
+  NS_OP_APPEND_CHILD         = 0x03,
+  NS_OP_INSERT_BEFORE        = 0x04,
+  NS_OP_REMOVE_CHILD         = 0x05,
+  NS_OP_SET_ROOT             = 0x06,
+  NS_OP_MARK_DIRTY           = 0x07,
+  NS_OP_COMPUTE_LAYOUT       = 0x08,
+
+  /* Layout opcodes: 0x20 - 0x5F */
+  NS_OP_LAYOUT_SET_F32       = 0x20,
+  NS_OP_LAYOUT_SET_I32       = 0x21,
+  NS_OP_LAYOUT_SET_EDGES_F32 = 0x22,
+  NS_OP_LAYOUT_RESET_STYLE   = 0x23,
+
+  /* Host opcodes: 0x60 - 0x9F */
+  NS_OP_HOST_SET_BG_COLOR    = 0x60,
+  NS_OP_HOST_SET_OPACITY     = 0x61,
+  NS_OP_HOST_SET_VISIBILITY  = 0x62,
+  NS_OP_HOST_SET_CLIP        = 0x63,
+  NS_OP_HOST_SET_A11Y_I32    = 0x64,
+  NS_OP_HOST_SET_A11Y_STR    = 0x65,
+
+  /* Built-in widget opcodes: 0xA0 - 0xFF */
+  NS_OP_WIDGET_VIEW          = 0xA0,
+  NS_OP_WIDGET_TEXT          = 0xA1,
+  NS_OP_WIDGET_IMAGE         = 0xA2
+} ns_opcode_t;
+
+typedef enum ns_cmd_flag {
+  NS_CMD_FLAG_NONE         = 0x00,
+  NS_CMD_FLAG_SLAB_PAYLOAD = 0x01
+} ns_cmd_flag_t;
+
+typedef enum ns_ring_flag {
+  NS_RING_FLAG_NONE          = 0x00,
+  NS_RING_FLAG_OVERFLOW      = 0x01,
+  NS_RING_FLAG_SLAB_OVERFLOW = 0x02
+} ns_ring_flag_t;
+
+typedef enum ns_dirty_flag {
+  NS_DIRTY_NONE   = 0x00,
+  NS_DIRTY_TREE   = 0x01,
+  NS_DIRTY_LAYOUT = 0x02,
+  NS_DIRTY_HOST   = 0x04,
+  NS_DIRTY_WIDGET = 0x08,
+  NS_DIRTY_ALL    = 0x0F
+} ns_dirty_flag_t;
+
+typedef enum ns_a11y_prop {
+  /* Numeric props sent via NS_OP_HOST_SET_A11Y_I32 */
+  NS_A11Y_PROP_ENABLED     = 1,
+  NS_A11Y_PROP_HIDDEN      = 2,
+  NS_A11Y_PROP_ROLE        = 3,
+  NS_A11Y_PROP_STATE       = 4,
+  NS_A11Y_PROP_LIVE_REGION = 5,
+  NS_A11Y_PROP_HEADING     = 6,
+
+  /* UTF-8 string props sent via NS_OP_HOST_SET_A11Y_STR (slab payload) */
+  NS_A11Y_PROP_LABEL       = 10,
+  NS_A11Y_PROP_HINT        = 11,
+  NS_A11Y_PROP_VALUE       = 12,
+  NS_A11Y_PROP_IDENTIFIER  = 13
+} ns_a11y_prop_t;
+
+typedef enum ns_host_visibility {
+  NS_VISIBILITY_VISIBLE   = 0,
+  NS_VISIBILITY_HIDDEN    = 1,
+  NS_VISIBILITY_COLLAPSED = 2
+} ns_host_visibility_t;
+
+typedef struct ns_rect {
+  float x;
+  float y;
+  float width;
+  float height;
+} ns_rect_t;
+
+/*
+ * Lock-free SPSC command ring wire header (64 bytes = 16 x uint32_t, little-endian).
+ */
+typedef struct ns_cmd_ring_header {
+  uint32_t magic;            /* [0]  NS_CMD_RING_MAGIC (0x4E534B31) */
+  uint32_t version;          /* [1]  NS_CMD_RING_VERSION (1) */
+  uint32_t capacity;         /* [2]  power-of-two slot count */
+  uint32_t slot_bytes;       /* [3]  NS_CMD_SLOT_BYTES (16) */
+  uint32_t write_idx;        /* [4]  atomic u32 (producer cursor) */
+  uint32_t pad0[3];          /* [5..7] reserved */
+  uint32_t read_idx;         /* [8]  atomic u32 (consumer cursor) */
+  uint32_t dropped_count;    /* [9]  atomic u32 */
+  uint32_t flags;            /* [10] atomic u32 (ns_ring_flag_t bitmask) */
+  uint32_t pad1;             /* [11] reserved */
+  uint32_t slab_offset;      /* [12] bytes from buffer start */
+  uint32_t slab_capacity;    /* [13] bytes */
+  uint32_t slab_write_pos;   /* [14] atomic u32 (bytes from slab_offset) */
+  uint32_t slab_reset_epoch; /* [15] atomic u32 (incremented on slab reset) */
+} ns_cmd_ring_header_t;
+
+/*
+ * Lock-free SPSC command slot (16 bytes = 4 x uint32_t, little-endian).
+ */
+typedef struct ns_cmd_slot {
+  uint32_t word0;   /* opcode | (flags << 8) | (prop_id << 16) */
+  uint32_t node_id; /* target ns_node_id_t */
+  uint32_t arg0;    /* payload word 0 (or slab byte offset) */
+  uint32_t arg1;    /* payload word 1 (or slab byte length) */
+} ns_cmd_slot_t;
+
+NS_STATIC_ASSERT(sizeof(ns_cmd_ring_header_t) == NS_CMD_RING_HEADER_BYTES,
+                 "ns_cmd_ring_header_t must be exactly 64 bytes");
+NS_STATIC_ASSERT(offsetof(ns_cmd_ring_header_t, write_idx) == 16u,
+                 "write_idx must be at word [4] (byte 16)");
+NS_STATIC_ASSERT(offsetof(ns_cmd_ring_header_t, read_idx) == 32u,
+                 "read_idx must be at word [8] (byte 32)");
+NS_STATIC_ASSERT(offsetof(ns_cmd_ring_header_t, dropped_count) == 36u,
+                 "dropped_count must be at word [9] (byte 36)");
+NS_STATIC_ASSERT(offsetof(ns_cmd_ring_header_t, flags) == 40u,
+                 "flags must be at word [10] (byte 40)");
+NS_STATIC_ASSERT(offsetof(ns_cmd_ring_header_t, slab_offset) == 48u,
+                 "slab_offset must be at word [12] (byte 48)");
+NS_STATIC_ASSERT(offsetof(ns_cmd_ring_header_t, slab_capacity) == 52u,
+                 "slab_capacity must be at word [13] (byte 52)");
+NS_STATIC_ASSERT(offsetof(ns_cmd_ring_header_t, slab_write_pos) == 56u,
+                 "slab_write_pos must be at word [14] (byte 56)");
+NS_STATIC_ASSERT(offsetof(ns_cmd_ring_header_t, slab_reset_epoch) == 60u,
+                 "slab_reset_epoch must be at word [15] (byte 60)");
+NS_STATIC_ASSERT(sizeof(ns_cmd_slot_t) == NS_CMD_SLOT_BYTES,
+                 "ns_cmd_slot_t must be exactly 16 bytes");
+
+typedef struct ns_cmd_ring {
+  uint8_t *buffer;
+  size_t buffer_bytes;
+  ns_cmd_ring_header_t *header;
+  ns_cmd_slot_t *slots;
+  uint8_t *slab;
+  uint32_t capacity;
+  uint32_t mask;
+  uint32_t slab_capacity;
+} ns_cmd_ring_t;
+
+/*
+ * Swappable layout engine C vtable (e.g., MasonKit / Yoga / custom).
+ * All callbacks are optional (NULL-checked) and the entire vtable may be NULL.
+ */
+typedef struct ns_layout_vtable {
+  void (*create_node)(void *ctx, ns_node_id_t node_id, uint8_t widget_opcode);
+  void (*destroy_node)(void *ctx, ns_node_id_t node_id);
+  void (*add_child)(void *ctx, ns_node_id_t parent_id, ns_node_id_t child_id);
+  void (*insert_child)(void *ctx, ns_node_id_t parent_id, ns_node_id_t child_id,
+                       uint32_t index);
+  void (*remove_child)(void *ctx, ns_node_id_t parent_id,
+                       ns_node_id_t child_id);
+  void (*set_style_f32)(void *ctx, ns_node_id_t node_id, uint16_t prop_id,
+                        float value, uint32_t unit);
+  void (*set_style_i32)(void *ctx, ns_node_id_t node_id, uint16_t prop_id,
+                        int32_t value);
+  void (*set_style_edges_f32)(void *ctx, ns_node_id_t node_id, uint16_t prop_id,
+                              float value, uint32_t edge_mask);
+  void (*reset_style)(void *ctx, ns_node_id_t node_id);
+  void (*compute_layout)(void *ctx, ns_node_id_t root_id, float available_width,
+                         float available_height);
+  ns_result_t (*get_rect)(void *ctx, ns_node_id_t node_id, ns_rect_t *out_rect);
+} ns_layout_vtable_t;
+
+/*
+ * Swappable platform view host C vtable (UIKit, AppKit, Android, WinUI, GTK).
+ * All callbacks are optional (NULL-checked) and the entire vtable may be NULL.
+ */
+typedef struct ns_host_vtable {
+  void (*create_view)(void *ctx, ns_node_id_t node_id, uint8_t widget_opcode,
+                      uint32_t flags);
+  void (*destroy_view)(void *ctx, ns_node_id_t node_id);
+  void (*attach_child)(void *ctx, ns_node_id_t parent_id, ns_node_id_t child_id,
+                       uint32_t index);
+  void (*detach_child)(void *ctx, ns_node_id_t parent_id,
+                       ns_node_id_t child_id);
+  void (*apply_frame)(void *ctx, ns_node_id_t node_id, const ns_rect_t *rect);
+  void (*dispatch_op)(void *ctx, uint8_t opcode, uint16_t prop_id,
+                      ns_node_id_t node_id, uint32_t arg0, uint32_t arg1);
+  void (*dispatch_op_slab)(void *ctx, uint8_t opcode, uint16_t prop_id,
+                           ns_node_id_t node_id, const uint8_t *slab_data,
+                           uint32_t slab_len);
+} ns_host_vtable_t;
+
+/*
+ * Registered widget handler callback (opcodes 0xA0 - 0xFF).
+ * When NS_CMD_FLAG_SLAB_PAYLOAD is set, slab_data points directly into the
+ * command ring's UTF-8/binary data slab (zero-copy) for the duration of flush.
+ */
+typedef void (*ns_widget_dispatch_fn)(void *ctx, uint8_t opcode,
+                                      uint16_t prop_id, ns_node_id_t node_id,
+                                      uint32_t arg0, uint32_t arg1,
+                                      const uint8_t *slab_data,
+                                      uint32_t slab_len);
+
+typedef struct ns_kernel_config {
+  uint32_t initial_node_capacity;
+  const ns_layout_vtable_t *layout_vtable;
+  void *layout_ctx;
+  const ns_host_vtable_t *host_vtable;
+  void *host_ctx;
+} ns_kernel_config_t;
+
+typedef struct ns_kernel ns_kernel_t;
+
+/* Strict-aliasing safe bit conversion helpers */
+static inline uint32_t ns_f32_to_bits(float value) {
+  uint32_t bits = 0u;
+  memcpy(&bits, &value, sizeof(bits));
+  return bits;
+}
+
+static inline float ns_bits_to_f32(uint32_t bits) {
+  float value = 0.0f;
+  memcpy(&value, &bits, sizeof(value));
+  return value;
+}
+
+static inline uint32_t ns_i32_to_u32(int32_t value) {
+  uint32_t bits = 0u;
+  memcpy(&bits, &value, sizeof(bits));
+  return bits;
+}
+
+static inline int32_t ns_u32_to_i32(uint32_t bits) {
+  int32_t value = 0;
+  memcpy(&value, &bits, sizeof(value));
+  return value;
+}
+
+static inline uint32_t ns_cmd_pack_word0(uint8_t opcode, uint8_t flags,
+                                         uint16_t prop_id) {
+  return (uint32_t)opcode | ((uint32_t)flags << 8u) |
+         ((uint32_t)prop_id << 16u);
+}
+
+static inline uint8_t ns_cmd_opcode(uint32_t word0) {
+  return (uint8_t)(word0 & 0xFFu);
+}
+
+static inline uint8_t ns_cmd_flags(uint32_t word0) {
+  return (uint8_t)((word0 >> 8u) & 0xFFu);
+}
+
+static inline uint16_t ns_cmd_prop_id(uint32_t word0) {
+  return (uint16_t)((word0 >> 16u) & 0xFFFFu);
+}
+
+/* ABI & Opcode classification */
+uint32_t ns_kernel_abi_version(void);
+ns_subsystem_kind_t ns_opcode_subsystem(uint8_t opcode);
+
+/* Lock-free SPSC command ring API */
+size_t ns_cmd_ring_required_bytes(uint32_t slot_capacity,
+                                  uint32_t slab_capacity);
+ns_result_t ns_cmd_ring_init(ns_cmd_ring_t *ring, void *buffer,
+                             size_t buffer_bytes, uint32_t slot_capacity,
+                             uint32_t slab_capacity);
+ns_result_t ns_cmd_ring_attach(ns_cmd_ring_t *ring, void *buffer,
+                               size_t buffer_bytes);
+uint32_t ns_cmd_ring_available(const ns_cmd_ring_t *ring);
+ns_result_t ns_cmd_ring_push(ns_cmd_ring_t *ring, uint8_t opcode, uint8_t flags,
+                             uint16_t prop_id, ns_node_id_t node_id,
+                             uint32_t arg0, uint32_t arg1);
+ns_result_t ns_cmd_ring_push_slab(ns_cmd_ring_t *ring, uint8_t opcode,
+                                  uint8_t flags, uint16_t prop_id,
+                                  ns_node_id_t node_id, const void *data,
+                                  uint32_t data_len);
+ns_result_t ns_cmd_ring_pop(ns_cmd_ring_t *ring, ns_cmd_slot_t *out_slot);
+
+/* Kernel lifecycle & swappable subsystem registration */
+ns_kernel_t *ns_kernel_create(const ns_kernel_config_t *config);
+void ns_kernel_destroy(ns_kernel_t *kernel);
+void ns_kernel_set_layout_vtable(ns_kernel_t *kernel,
+                                 const ns_layout_vtable_t *vtable, void *ctx);
+void ns_kernel_set_host_vtable(ns_kernel_t *kernel,
+                               const ns_host_vtable_t *vtable, void *ctx);
+ns_result_t ns_kernel_register_widget(ns_kernel_t *kernel, uint8_t opcode,
+                                      ns_widget_dispatch_fn dispatch,
+                                      void *ctx);
+ns_result_t ns_kernel_unregister_widget(ns_kernel_t *kernel, uint8_t opcode);
+
+/* Direct node allocator & tree topology API */
+ns_node_id_t ns_kernel_create_node(ns_kernel_t *kernel, uint8_t widget_opcode,
+                                   uint32_t flags);
+ns_result_t ns_kernel_create_node_with_id(ns_kernel_t *kernel,
+                                          ns_node_id_t node_id,
+                                          uint8_t widget_opcode,
+                                          uint32_t flags);
+ns_result_t ns_kernel_destroy_node(ns_kernel_t *kernel, ns_node_id_t node_id);
+ns_result_t ns_kernel_append_child(ns_kernel_t *kernel, ns_node_id_t parent_id,
+                                   ns_node_id_t child_id);
+ns_result_t ns_kernel_insert_before(ns_kernel_t *kernel, ns_node_id_t parent_id,
+                                    ns_node_id_t child_id,
+                                    ns_node_id_t anchor_id);
+ns_result_t ns_kernel_remove_child(ns_kernel_t *kernel, ns_node_id_t parent_id,
+                                   ns_node_id_t child_id);
+ns_result_t ns_kernel_set_root(ns_kernel_t *kernel, ns_node_id_t root_id);
+ns_result_t ns_kernel_mark_dirty(ns_kernel_t *kernel, ns_node_id_t node_id,
+                                 uint32_t dirty_flags);
+ns_result_t ns_kernel_compute_layout(ns_kernel_t *kernel, ns_node_id_t root_id,
+                                     float available_width,
+                                     float available_height);
+
+/* Zero-copy ring flush & synchronous queries */
+uint32_t ns_kernel_flush(ns_kernel_t *kernel, ns_cmd_ring_t *ring);
+ns_result_t ns_kernel_get_rect(const ns_kernel_t *kernel, ns_node_id_t node_id,
+                               ns_rect_t *out_rect);
+ns_node_id_t ns_kernel_get_root(const ns_kernel_t *kernel);
+int ns_kernel_node_exists(const ns_kernel_t *kernel, ns_node_id_t node_id);
+uint32_t ns_kernel_live_node_count(const ns_kernel_t *kernel);
+ns_node_id_t ns_kernel_get_parent(const ns_kernel_t *kernel,
+                                  ns_node_id_t node_id);
+ns_node_id_t ns_kernel_get_first_child(const ns_kernel_t *kernel,
+                                       ns_node_id_t node_id);
+ns_node_id_t ns_kernel_get_last_child(const ns_kernel_t *kernel,
+                                      ns_node_id_t node_id);
+ns_node_id_t ns_kernel_get_prev_sibling(const ns_kernel_t *kernel,
+                                        ns_node_id_t node_id);
+ns_node_id_t ns_kernel_get_next_sibling(const ns_kernel_t *kernel,
+                                        ns_node_id_t node_id);
+uint32_t ns_kernel_get_child_count(const ns_kernel_t *kernel,
+                                   ns_node_id_t node_id);
+uint32_t ns_kernel_get_dirty_flags(const ns_kernel_t *kernel,
+                                   ns_node_id_t node_id);
+uint8_t ns_kernel_get_widget_opcode(const ns_kernel_t *kernel,
+                                    ns_node_id_t node_id);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* NS_KERNEL_H */

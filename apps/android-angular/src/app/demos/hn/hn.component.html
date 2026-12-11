@@ -1,0 +1,47 @@
+<demo-topbar title="Hacker News" icon="Y" color="#FF6600" iconTextColor="#F8FAFC"></demo-topbar>
+
+<Scroll class="page">
+  <main class="page-body stack">
+    <section class="chip-row">
+      @for (opt of sortOptions; track opt.value) {
+        <div class="chip chip-orange" [class.active]="sortMode() === opt.value" (tap)="sortMode.set(opt.value)">
+          <span class="chip-label">{{ opt.label }}</span>
+        </div>
+      }
+    </section>
+
+    @for (story of sortedStories(); track story.id) {
+      <article class="card story-card">
+        <span class="story-title" maxLines="2">{{ story.title }}</span>
+        <span class="story-meta" maxLines="1">{{ story.domain }}  •  by {{ story.author }}</span>
+
+        <div class="story-actions">
+          <button
+            class="upvote-btn"
+            [class.upvoted]="story.upvoted"
+            (tap)="upvote(story.id)"
+          >▲ {{ story.points }}</button>
+
+          <button
+            class="comments-btn"
+            [class.expanded]="expandedStoryId() === story.id"
+            (tap)="toggleComments(story.id)"
+          >
+            @if (expandedStoryId() === story.id) {
+              Hide thread ({{ story.commentCount }})
+            } @else {
+              {{ story.commentCount }} comments ›
+            }
+          </button>
+        </div>
+
+        @if (expandedStoryId() === story.id) {
+          <div class="comment-box">
+            <span class="comment-author">@{{ story.topCommentAuthor }} • top comment</span>
+            <span class="comment-body" maxLines="3">{{ story.topComment }}</span>
+          </div>
+        }
+      </article>
+    }
+  </main>
+</Scroll>

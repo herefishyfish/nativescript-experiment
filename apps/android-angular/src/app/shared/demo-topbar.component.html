@@ -1,0 +1,11 @@
+<header class="topbar">
+  <div class="back-btn" [nsRouterLink]="'/'">
+    <span class="back-label">‹ Demos</span>
+  </div>
+
+  <div class="badge" [style.backgroundColor]="color()">
+    <span class="badge-icon" [style.color]="iconTextColor()">{{ icon() }}</span>
+  </div>
+
+  <span class="title" maxLines="1">{{ title() }}</span>
+</header>

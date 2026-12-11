@@ -1,0 +1,94 @@
+{
+  "name": "@ns-experiment/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "android": "./dist/index.js",
+      "ios": "./dist/index.js",
+      "macos": "./dist/index.js",
+      "windows": "./dist/index.js",
+      "linux": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./application": {
+      "types": "./dist/application/index.d.ts",
+      "android": "./dist/application/index.js",
+      "ios": "./dist/application/index.js",
+      "macos": "./dist/application/index.js",
+      "windows": "./dist/application/index.js",
+      "linux": "./dist/application/index.js",
+      "default": "./dist/application/index.js"
+    },
+    "./utils": {
+      "types": "./dist/utils/index.d.ts",
+      "android": "./dist/utils/index.js",
+      "ios": "./dist/utils/index.js",
+      "macos": "./dist/utils/index.js",
+      "windows": "./dist/utils/index.js",
+      "linux": "./dist/utils/index.js",
+      "default": "./dist/utils/index.js"
+    },
+    "./platform": {
+      "types": "./dist/platform/index.d.ts",
+      "android": "./dist/platform/index.js",
+      "ios": "./dist/platform/index.js",
+      "macos": "./dist/platform/index.js",
+      "windows": "./dist/platform/index.js",
+      "linux": "./dist/platform/index.js",
+      "default": "./dist/platform/index.js"
+    },
+    "./trace": {
+      "types": "./dist/trace/index.d.ts",
+      "android": "./dist/trace/index.js",
+      "ios": "./dist/trace/index.js",
+      "macos": "./dist/trace/index.js",
+      "windows": "./dist/trace/index.js",
+      "linux": "./dist/trace/index.js",
+      "default": "./dist/trace/index.js"
+    },
+    "./color": {
+      "types": "./dist/color/index.d.ts",
+      "android": "./dist/color/index.js",
+      "ios": "./dist/color/index.js",
+      "macos": "./dist/color/index.js",
+      "windows": "./dist/color/index.js",
+      "linux": "./dist/color/index.js",
+      "default": "./dist/color/index.js"
+    },
+    "./file-system": {
+      "types": "./dist/file-system/index.d.ts",
+      "android": "./dist/file-system/index.js",
+      "ios": "./dist/file-system/index.js",
+      "macos": "./dist/file-system/index.js",
+      "windows": "./dist/file-system/index.js",
+      "linux": "./dist/file-system/index.js",
+      "default": "./dist/file-system/index.js"
+    },
+    "./connectivity": {
+      "types": "./dist/connectivity/index.d.ts",
+      "android": "./dist/connectivity/index.js",
+      "ios": "./dist/connectivity/index.js",
+      "macos": "./dist/connectivity/index.js",
+      "windows": "./dist/connectivity/index.js",
+      "linux": "./dist/connectivity/index.js",
+      "default": "./dist/connectivity/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "vitest": "^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  }
+}

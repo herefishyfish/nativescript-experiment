@@ -1,0 +1,282 @@
+import { dirname, resolve } from 'node:path';
+import type { Plugin, ResolvedConfig, UserConfig } from 'vite';
+import {
+  analyzeSourceCompatibility,
+  extractPackageNameFromSpecifier,
+  extractStaticImports,
+  mergeAotCompatibilityResults,
+} from './aot-analyzer.js';
+import {
+  COMPAT_PACKAGE,
+  LEGACY_CORE_PACKAGE,
+  createLegacyCompatAliases,
+  detectLegacyCompatUsage,
+} from './compat-alias.js';
+import {
+  resolvePlatformSuffixedFile,
+  resolveProjectDependencies,
+  validatePlatformSupport,
+} from './platform-inference.js';
+import {
+  buildRegistrySnapshot,
+  generateRegistryModuleCode,
+  RESOLVED_VIRTUAL_REGISTRY_ID,
+  scanAppImports,
+  VIRTUAL_REGISTRY_ID,
+} from './registry.js';
+import type {
+  AotCompatibilityResult,
+  LegacyCompatDetectionResult,
+  NsExperimentPluginOptions,
+  RegistrySnapshot,
+  ResolvedPackageInfo,
+} from './types.js';
+
+export interface NsExperimentPluginInstance extends Plugin {
+  /** Exposes the latest computed registry snapshot for tooling & tests. */
+  getRegistrySnapshot(): RegistrySnapshot;
+  /** Exposes all zero-manifest resolved dependencies from package.json. */
+  getResolvedDependencies(): ReadonlyMap<string, ResolvedPackageInfo>;
+  /** Returns whether `@nativescript/core` -> `@ns-experiment/compat` auto-aliasing is enabled. */
+  isCompatAliasEnabled(): boolean;
+  /** Exposes the detailed legacy compat detection result. */
+  getLegacyCompatDetection(): LegacyCompatDetectionResult;
+}
+
+/**
+ * Zero-manifest NativeScript Experiment Vite plugin:
+ * - Resolves platform conditions via standard `package.json` `"exports"` and `*.<platform>.*` files.
+ * - Infers platform support from `"exports"`, platform-suffixed files, and `platforms/<os>` dirs.
+ * - Detects AOT vs N-API compatibility via static import/source analysis.
+ * - Assigns deterministic opcodes (0xA0 View, 0xA1 Text, 0xA2 Image, 0xA3..0xFF sorted plugins).
+ * - Emits `virtual:ns-experiment/registry` containing ONLY widgets/layouts/compat actually imported.
+ */
+export function nsExperimentPlugin(
+  options: NsExperimentPluginOptions,
+): NsExperimentPluginInstance {
+  const targetPlatform = options.platform;
+  const strictPlatformCheck = options.strictPlatformCheck ?? true;
+  const compatAliasTarget = options.compatAliasTarget ?? COMPAT_PACKAGE;
+  const extraWidgets = new Set(options.widgetPackages ?? []);
+  const extraLayouts = new Set(options.layoutPackages ?? []);
+
+  let projectRoot = options.root ? resolve(options.root) : process.cwd();
+  let resolvedDependencies = new Map<string, ResolvedPackageInfo>();
+  const liveImportedPackages = new Set<string>();
+  const liveAotResults = new Map<string, AotCompatibilityResult>();
+  let preScanned = false;
+  let legacyCompatDetection: LegacyCompatDetectionResult | null = null;
+
+  function ensureLegacyCompatDetected(): LegacyCompatDetectionResult {
+    if (legacyCompatDetection === null) {
+      ensureDependenciesLoaded();
+      legacyCompatDetection = detectLegacyCompatUsage(projectRoot, {
+        ...(options.entries ? { entries: options.entries } : {}),
+        resolvedDependencies,
+      });
+    }
+    return legacyCompatDetection;
+  }
+
+  function ensureDependenciesLoaded(): void {
+    if (resolvedDependencies.size === 0) {
+      resolvedDependencies = resolveProjectDependencies(projectRoot, {
+        ...(options.widgetPackages
+          ? { widgetPackages: options.widgetPackages }
+          : {}),
+        ...(options.layoutPackages
+          ? { layoutPackages: options.layoutPackages }
+          : {}),
+      });
+    }
+  }
+
+  function ensurePreScannedIfEmpty(): void {
+    if (!preScanned && liveImportedPackages.size === 0) {
+      preScanned = true;
+      const scan = scanAppImports(projectRoot, options.entries);
+      for (const pkg of scan.importedPackages) {
+        liveImportedPackages.add(pkg);
+      }
+      if (scan.scannedFiles.length > 0) {
+        liveAotResults.set('__prescan__', scan.aotCompatibility);
+      }
+    }
+  }
+
+  function computeSnapshot(): RegistrySnapshot {
+    ensureDependenciesLoaded();
+    ensurePreScannedIfEmpty();
+    const mergedAppAot = mergeAotCompatibilityResults([
+      ...liveAotResults.values(),
+    ]);
+    return buildRegistrySnapshot({
+      targetPlatform,
+      resolvedDependencies,
+      importedPackages: liveImportedPackages,
+      appAotCompatibility: mergedAppAot,
+      extraWidgets,
+      extraLayouts,
+      strictPlatformCheck,
+    });
+  }
+
+  const plugin: NsExperimentPluginInstance = {
+    name: '@ns-experiment/vite-plugin',
+    enforce: 'pre',
+
+    config(userConfig: UserConfig): UserConfig {
+      if (!options.root && userConfig.root) {
+        projectRoot = resolve(userConfig.root);
+        resolvedDependencies = new Map();
+        legacyCompatDetection = null;
+      }
+
+      const existingConditions = userConfig.resolve?.conditions ?? [];
+      const conditions = [
+        targetPlatform,
+        ...existingConditions.filter((c) => c !== targetPlatform),
+      ];
+
+      const compatCheck = ensureLegacyCompatDetected();
+      if (!compatCheck.needsCompatAlias) {
+        return {
+          resolve: {
+            conditions,
+          },
+        };
+      }
+
+      return {
+        resolve: {
+          conditions,
+          alias: createLegacyCompatAliases(compatAliasTarget),
+        },
+      };
+    },
+
+    configResolved(config: ResolvedConfig): void {
+      projectRoot = options.root ? resolve(options.root) : resolve(config.root);
+      resolvedDependencies = resolveProjectDependencies(projectRoot, {
+        ...(options.widgetPackages
+          ? { widgetPackages: options.widgetPackages }
+          : {}),
+        ...(options.layoutPackages
+          ? { layoutPackages: options.layoutPackages }
+          : {}),
+      });
+      liveImportedPackages.clear();
+      liveAotResults.clear();
+      preScanned = false;
+      legacyCompatDetection = null;
+      ensureLegacyCompatDetected();
+
+      // Pre-scan explicit entries (if configured) so platform mismatches fail fast
+      if (options.entries && options.entries.length > 0) {
+        const scan = scanAppImports(projectRoot, options.entries);
+        preScanned = true;
+        for (const pkg of scan.importedPackages) {
+          liveImportedPackages.add(pkg);
+        }
+        liveAotResults.set('__prescan__', scan.aotCompatibility);
+
+        if (strictPlatformCheck) {
+          const activeDeps: ResolvedPackageInfo[] = [];
+          for (const pkg of scan.importedPackages) {
+            const info = resolvedDependencies.get(pkg);
+            if (info) activeDeps.push(info);
+          }
+          validatePlatformSupport(activeDeps, targetPlatform);
+        }
+      }
+    },
+
+    resolveId(source: string, importer: string | undefined): string | null {
+      if (source === VIRTUAL_REGISTRY_ID) {
+        return RESOLVED_VIRTUAL_REGISTRY_ID;
+      }
+
+      // Track package imports
+      const pkgName = extractPackageNameFromSpecifier(source);
+      if (pkgName) {
+        ensureDependenciesLoaded();
+        liveImportedPackages.add(pkgName);
+        if (
+          pkgName === LEGACY_CORE_PACKAGE &&
+          ensureLegacyCompatDetected().needsCompatAlias
+        ) {
+          liveImportedPackages.add(COMPAT_PACKAGE);
+        }
+        if (strictPlatformCheck) {
+          const info = resolvedDependencies.get(pkgName);
+          if (info) {
+            validatePlatformSupport([info], targetPlatform);
+          }
+        }
+      }
+
+      // Resolve platform-suffixed relative files (e.g. ./host -> ./host.android.ts)
+      if (importer && source.startsWith('.')) {
+        const cleanImporter = importer.split('?')[0] ?? importer;
+        const basePath = resolve(dirname(cleanImporter), source);
+        const suffixed = resolvePlatformSuffixedFile(basePath, targetPlatform);
+        if (suffixed) {
+          return suffixed;
+        }
+      }
+
+      return null;
+    },
+
+    transform(code: string, id: string): null {
+      if (
+        id.startsWith('\0') ||
+        id.includes('node_modules') ||
+        id.endsWith('.json') ||
+        id.endsWith('.css')
+      ) {
+        return null;
+      }
+
+      const cleanId = id.split('?')[0] ?? id;
+      const aotResult = analyzeSourceCompatibility(code, cleanId);
+      liveAotResults.set(cleanId, aotResult);
+
+      for (const spec of extractStaticImports(code)) {
+        const pkgName = extractPackageNameFromSpecifier(spec);
+        if (pkgName) {
+          liveImportedPackages.add(pkgName);
+        }
+      }
+
+      return null;
+    },
+
+    load(id: string): string | null {
+      if (id !== RESOLVED_VIRTUAL_REGISTRY_ID) {
+        return null;
+      }
+      const snapshot = computeSnapshot();
+      return generateRegistryModuleCode(snapshot);
+    },
+
+    getRegistrySnapshot(): RegistrySnapshot {
+      return computeSnapshot();
+    },
+
+    getResolvedDependencies(): ReadonlyMap<string, ResolvedPackageInfo> {
+      ensureDependenciesLoaded();
+      return resolvedDependencies;
+    },
+
+    isCompatAliasEnabled(): boolean {
+      return ensureLegacyCompatDetected().needsCompatAlias;
+    },
+
+    getLegacyCompatDetection(): LegacyCompatDetectionResult {
+      return ensureLegacyCompatDetected();
+    },
+  };
+
+  return plugin;
+}
