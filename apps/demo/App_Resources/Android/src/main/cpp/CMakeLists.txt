@@ -70,3 +70,7 @@ else()
     "-Wl,--unresolved-symbols=ignore-all"
   )
 endif()
+
+# 16 KB page-size support (required for Android 15+ devices with 16 KB pages and Google Play):
+# without it the whole app runs in page-size compatibility mode.
+target_link_options(ns_experiment_android PRIVATE "-Wl,-z,max-page-size=16384")
