@@ -9,25 +9,32 @@ A modular, C11 micro-kernel rewrite of `@nativescript/core` built to test two id
 
 ---
 
-## Measured performance vs `@nativescript/core`
+## Measured performance: Pure Android vs `@ns-experiment` vs `@nativescript/core`
 
-All numbers below come from an interleaved 5-round benchmark (`benchmarks/run-pixel7-bench.mjs`) on a Pixel 7 (`arm64-v8a`, Android 17) running `@nativescript/android@9.1.3`. Every workload runs 25 measured trials (`n = 25`) across 5 alternating cold launches (`n = 5`).
+All numbers below come from a 4-way interleaved 5-round benchmark (`benchmarks/run-pixel7-bench.mjs`) on a Pixel 7 (Tensor G2, 8 cores, `arm64-v8a`, Android 17) running `@nativescript/android@9.1.3`. Every app builds the identical 5-view-per-row layout (horizontal row, rounded accent badge, badge label, flex title, right-aligned value) and runs 25 measured trials (`n = 25`) across 5 alternating cold launches (`n = 5`).
 
-| Metric | `@nativescript/core` 9.1 (XML/Flexbox) | `@nativescript/core` 9.1 + MasonKit | `@ns-experiment` (C11 N-API + MasonKit) | Speedup vs Core + MasonKit |
+| Metric | Pure Android Kotlin (`LinearLayout`) | `@ns-experiment` (C11 N-API + MasonKit) | `@nativescript/core` 9.1 (`GridLayout`) | `@nativescript/core` 9.1 + MasonKit* |
 | --- | ---: | ---: | ---: | ---: |
-| JS bundle size | 6.81 MiB | 8.53 MiB | **25.4 kB** | 344x smaller |
-| Cold start to first paint (`n = 5` median) | 676 ms | 757 ms | **470 ms** | **1.61x faster** |
-| Mount 100 nodes (`n = 25` median) | 45.13 ms | 69.06 ms | **31.55 ms** | **2.19x faster** |
-| Mount 500 nodes (`n = 25` median) | 216.89 ms | 284.43 ms | **143.48 ms** | **1.98x faster** |
-| Batch update 100 rows (`n = 25` median) | 22.00 ms | 50.78 ms | **4.24 ms** | **12.0x faster** |
-| Single label update in 500-node tree (`n = 25` median) | 0.579 ms | 8.561 ms | **0.121 ms** | **70.8x faster** |
+| Debug APK size | **0.87 MB** | **38.38 MB** (`arm64-v8a`) | 102.66 MB (multi-ABI) | 115.95 MB (multi-ABI) |
+| JS bundle size | 0 (no JS) | **25.5 kB** | 6.81 MiB | 8.53 MiB |
+| Cold start to first paint (`n = 5` median) | **184 ms** (168–248) | **463 ms** (453–469) | 646 ms (629–956) | 746 ms (732–849) |
+| Mount 100 nodes (`n = 25` median) | **10.69 ms** (6.94–40.15) | **28.64 ms** (24.35–62.00) | 44.38 ms (40.33–59.68) | 68.97 ms (55.25–102.05) |
+| Mount 500 nodes (`n = 25` median) | **46.41 ms** (32.16–160.01) | **133.05 ms** (110.00–241.94) | 214.24 ms (195.13–243.25) | 275.49 ms (241.34–410.41) |
+| Batch update 100 rows (`n = 25` median) | 4.21 ms (3.29–10.34) | **3.79 ms** (3.36–6.31) | 21.68 ms (18.07–28.94) | 49.50 ms (45.27–62.84) |
+| Single label update in 500-node tree (`n = 25` median) | **0.041 ms** (0.030–0.123) | **0.098 ms** (0.072–0.269) | 0.548 ms (0.418–1.335) | 8.351 ms (7.910–10.520) |
 
-In the live 9-demo Angular 22 app (`apps/android-angular`, 88 native nodes), initial mount flushes in ~2.6 ms and single signal updates flush in **39 µs**.
+*\*Pure Android, `@ns-experiment`, and `@nativescript/core` 9.1 all passed with `0` verification errors across all 25 trials. `@nativescript/core` 9.1 + MasonKit (`bench-core-mason`) ran all 25 trials but failed its `verifyRows` measured-height check (`errors = 100`) because its MasonKit wrapper defers Android `measuredHeight` updates; its timings are kept for reference.*
 
-Re-run the Pixel 7 benchmark suite against a connected `arm64-v8a` device:
+Key takeaways against the Pure Android Kotlin ceiling:
+
+- **Updates are at or near native speed.** `@ns-experiment` runs 100-row batch updates in **3.79 ms** (slightly ahead of Pure Android `LinearLayout`'s **4.21 ms** because fixed-size `MasonTextView` nodes skip full re-measure on text-only edits) and single-node updates in **0.098 ms** (57 µs above bare-metal Kotlin, 5.6x faster than `@nativescript/core` 9.1, and 85x faster than Core + MasonKit).
+- **Fresh view mounts still carry ~2.7–2.9x overhead over Pure Android** (`133 ms` vs `46.4 ms` for 500 views). Phase profiling on Pixel 7 shows why: ~49 ms goes to `MasonView` / `MasonTextView` allocation and ~51 ms goes to syncing dirty styles across MasonKit's internal Kotlin-to-Rust JNI boundary, while Rust Taffy layout compute itself takes only **2.1 ms**.
+- **In the live 9-demo Angular 22 app** (`apps/android-angular`, 88 native nodes), initial mount flushes in ~2.6 ms and single signal updates flush in **39 µs**.
+
+Re-run the 4-way Pixel 7 benchmark suite against a connected `arm64-v8a` device:
 
 ```bash
-node benchmarks/run-pixel7-bench.mjs --device=<adb-serial>
+node benchmarks/run-pixel7-bench.mjs <adb-serial> 5
 ```
 
 ---
@@ -55,7 +62,28 @@ During a frame, Angular, Vue, React, Solid, or an off-thread Worker writes binar
 3. C11 makes **one** JNI call (`NsAndroidRuntime.executeBatch(opsBuf, opCount, slabBuf, slabLen, isUiRoot)`) passing two zero-copy `DirectByteBuffer` views.
 4. Kotlin replays the batch on the Android UI thread inside a single `style.inBatch = true` window, calls `style.inBatch = false` once per dirty element, and runs Rust MasonKit layout (`computeAndLayout` + `attachAndApply`) only when geometry is dirty.
 
-Fixed-size text updates and paint-only updates (color, opacity, background) skip full-tree layout completely, which is why single-label updates drop from 8.56 ms to 0.121 ms.
+Fixed-size text updates and paint-only updates (color, opacity, background) skip full-tree layout completely, which is why single-label updates drop from 8.35 ms to 0.098 ms.
+
+### Current Android MasonKit path (the remaining Kotlin <-> Rust JNI round-trip)
+
+Our JS-to-Kotlin bridge is collapsed to 1 N-API call + 1 `DirectByteBuffer` JNI call per frame, **but the current Android host still incurs an internal MasonKit JNI round-trip**:
+
+```text
+JS (SAB)
+  --[1 N-API]--> C11 kernel (ns_kernel.c)
+  --[1 JNI DirectByteBuffer]--> Kotlin (NsAndroidRuntime.executeBatch)
+  --[MasonKit JNI]--> Rust (libmasonnative.so: style sync + Taffy compute)
+  --[JNI callback for auto-sized text]--> Kotlin (MeasureFunc / StaticLayout)
+  --[return to Rust]--> Rust (export flat float layout tree)
+  --[JNI return]--> Kotlin (applyLayoutFlat -> Android View.measure / layout)
+```
+
+This extra **C11 -> JNI (Kotlin) -> JNI (Rust) -> JNI (Kotlin)** round-trip exists today because `NsAndroidRuntime.kt` reuses MasonKit's packaged Android views (`MasonView`, `MasonTextView`, `MasonScroll`) from `masonkit-release.aar`. On a 500-view mount, syncing dirty style buffers across that Kotlin-to-Rust JNI hop accounts for ~51 ms of the 133 ms total.
+
+Two follow-up findings from Pixel 7 profiling point to the next optimization frontier:
+
+- **Eliminate the Kotlin <-> Rust hop in C11:** linking `libmasonnative.so`'s C ABI directly from `ns_kernel.c` would run style updates and Taffy layout in native C/Rust memory and cross JNI into Kotlin once with only the final Android View ops and computed rects.
+- **Keep Rust Taffy on the main thread (for now):** on branch `feat/off-thread-mason-layout`, offloading `nativeNodeComputeWithSizeAndLayoutInto` to a double-buffered worker thread reduced the longest single UI stall by 38–41% on 500–1,500 node reflows, but made end-to-end latency 1.3–2.2x slower because Rust Taffy already takes only 0.9–2.4 ms on a big core (vs 11.7 ms in Android `applyLayoutFlat`) and ran 7–8x slower when Android scheduled the worker on a LITTLE core.
 
 ---
 
@@ -158,10 +186,11 @@ apps/
   android-demo/         Shared Android N-API/JNI C11 bridge + NsAndroidRuntime.kt + minimal demo
   automated/            Legacy TKUnit test suites running through @ns-experiment/test-harness
 benchmarks/
+  bench-android-pure/   Pure native Android Kotlin baseline (LinearLayout + TextView, zero JS/V8)
   bench-core/           Baseline @nativescript/core 9.1 Android benchmark app
   bench-core-mason/     @nativescript/core 9.1 + MasonKit 1.0.0-rc.3 Android benchmark app
   bench-experiment/     @ns-experiment C11 N-API + MasonKit Android benchmark app
-  run-pixel7-bench.mjs  Interleaved multi-round Android hardware benchmark harness
+  run-pixel7-bench.mjs  Interleaved 4-way Android hardware benchmark harness
 ```
 
 ---
@@ -181,7 +210,7 @@ yarn install
 node scripts/verify-parity.mjs
 ```
 
-`scripts/verify-parity.mjs` builds and tests all 38 workspace projects, C11 kernel CTest suites, and the desktop N-API Worker addon, then updates `.ai/PARITY_MATRIX.json`. Current verified baseline: **305/305 tests passing across 64/64 suites** (`Vitest 284/284`, `Native Kernel 18/18`, `Native N-API 3/3`).
+`scripts/verify-parity.mjs` builds and tests all 38 workspace projects, C11 kernel CTest suites, and the desktop N-API Worker addon, then updates `.ai/PARITY_MATRIX.json`. Current verified baseline: **306/306 tests passing across 64/64 suites** (`Vitest 285/285`, `Native Kernel 18/18`, `Native N-API 3/3`).
 
 ### Build and install the 9-demo Android apps
 

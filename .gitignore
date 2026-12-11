@@ -17,4 +17,6 @@ apps/android-*/dist/
 benchmarks/*/platforms/
 benchmarks/*/dist/
 benchmarks/*/hooks/
+.gradle/
+local.properties
 *.tsbuildinfo
