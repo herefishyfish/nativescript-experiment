@@ -18,7 +18,7 @@ const templateAppResDir = path.join(repoRoot, 'apps', 'demo', 'App_Resources', '
 
 function usage(exitCode = 1) {
   console.error(
-    'Usage: node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label> [--abis=x86_64] [--clean]',
+    'Usage: node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label> [--abis=x86_64] [--clean] [--non-debuggable]',
   );
   process.exit(exitCode);
 }
@@ -29,6 +29,7 @@ function parseArgs(argv) {
   let appName = null;
   let abis = 'x86_64';
   let clean = false;
+  let nonDebuggable = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -36,6 +37,8 @@ function parseArgs(argv) {
       usage(0);
     } else if (arg === '--clean') {
       clean = true;
+    } else if (arg === '--non-debuggable') {
+      nonDebuggable = true;
     } else if (arg.startsWith('--app-id=')) {
       appId = arg.slice('--app-id='.length);
     } else if (arg === '--app-id' && i + 1 < argv.length) {
@@ -97,7 +100,7 @@ function parseArgs(argv) {
     appName = baseName;
   }
 
-  return { appDir, appId, appName, abis, clean };
+  return { appDir, appId, appName, abis, clean, nonDebuggable };
 }
 
 function escapeXml(value) {
@@ -122,7 +125,7 @@ function findJavaHome() {
   return undefined;
 }
 
-function generateAppGradle(sourceGradlePath, { appId, cppDir, hasMasonKitAar }) {
+function generateAppGradle(sourceGradlePath, { appId, cppDir, hasMasonKitAar, nonDebuggable }) {
   let text = readFileSync(sourceGradlePath, 'utf8');
   const repoRootUnix = repoRoot.replace(/\\/g, '/');
   const cppDirUnix = cppDir.replace(/\\/g, '/');
@@ -181,13 +184,33 @@ tasks.matching { it.name == 'buildMetadata' }.configureEach {
     dependsOn('collectAllJars')
 }
 `;
+  if (nonDebuggable) {
+    // Benchmark builds: a debuggable APK runs all app-side Kotlin (NsAndroidRuntime + the
+    // MasonKit AAR) in ART's debug interpreter/JIT with CheckJNI enabled, while framework
+    // views (LinearLayout/TextView) stay AOT-compiled in the boot image. That skews any
+    // comparison against a pure-Android baseline, so benchmarks should run non-debuggable.
+    text += `
+android {
+    buildTypes {
+        debug {
+            debuggable false
+            jniDebuggable false
+        }
+    }
+}
+`;
+  }
   return text;
 }
 
-function patchManifest(manifestText, appId) {
+function patchManifest(manifestText, appId, { nonDebuggable = false } = {}) {
   let patched = manifestText.replace(/org\.nativescript\.next\.demo/g, appId);
   if (/\bpackage="[^"]*"/.test(patched)) {
     patched = patched.replace(/\bpackage="[^"]*"/, `package="${appId}"`);
+  }
+  if (nonDebuggable && !/<profileable\b/.test(patched)) {
+    // Keep simpleperf / Perfetto app profiling available on the non-debuggable build.
+    patched = patched.replace(/(<application\b[^>]*>)/, '$1\n        <profileable android:shell="true" />');
   }
   return patched;
 }
@@ -205,7 +228,7 @@ function patchStringsXml(stringsText, appName) {
   return patched;
 }
 
-const { appDir, appId, appName, abis, clean } = parseArgs(process.argv.slice(2));
+const { appDir, appId, appName, abis, clean, nonDebuggable } = parseArgs(process.argv.slice(2));
 const platformAndroidDir = path.join(appDir, 'platforms', 'android');
 const appMainDir = path.join(platformAndroidDir, 'app', 'src', 'main');
 const assetsAppDir = path.join(appMainDir, 'assets', 'app');
@@ -298,7 +321,7 @@ if (hasDistinctLocalMain) {
 const stagedManifestPath = path.join(appMainDir, 'AndroidManifest.xml');
 writeFileSync(
   stagedManifestPath,
-  patchManifest(readFileSync(stagedManifestPath, 'utf8'), appId),
+  patchManifest(readFileSync(stagedManifestPath, 'utf8'), appId, { nonDebuggable }),
   'utf8',
 );
 
@@ -339,7 +362,7 @@ if (hasMasonKitAar) {
 }
 writeFileSync(
   path.join(stagedResourcesAndroidDir, 'app.gradle'),
-  generateAppGradle(sourceAppGradle, { appId, cppDir, hasMasonKitAar }),
+  generateAppGradle(sourceAppGradle, { appId, cppDir, hasMasonKitAar, nonDebuggable }),
   'utf8',
 );
 
