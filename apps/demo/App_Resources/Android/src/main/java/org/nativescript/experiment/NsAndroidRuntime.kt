@@ -15,7 +15,6 @@ import android.text.InputType
 import android.text.TextWatcher
 import android.text.method.PasswordTransformationMethod
 import android.util.Log
-import android.util.SizeF
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -90,6 +89,33 @@ interface NsUiEventListener {
  */
 interface NsDialogCallback {
     fun onResult(payload: String)
+}
+
+/**
+ * Root host container. With `adb shell setprop log.tag.NS_BENCH_PHASE DEBUG` it logs what each
+ * Android traversal spends measuring and laying out the Mason tree after a flush (work that
+ * happens after `executeBatch` returns, so batch timings alone never show it).
+ */
+internal class NsRootContainer(context: Context) : FrameLayout(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (!Log.isLoggable(NsAndroidRuntime.PHASE_TAG, Log.DEBUG)) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            return
+        }
+        val start = System.nanoTime()
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        Log.d(NsAndroidRuntime.PHASE_TAG, "traversal measure=${String.format(Locale.US, "%.2f", (System.nanoTime() - start) / 1e6)}")
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        if (!Log.isLoggable(NsAndroidRuntime.PHASE_TAG, Log.DEBUG)) {
+            super.onLayout(changed, left, top, right, bottom)
+            return
+        }
+        val start = System.nanoTime()
+        super.onLayout(changed, left, top, right, bottom)
+        Log.d(NsAndroidRuntime.PHASE_TAG, "traversal layout=${String.format(Locale.US, "%.2f", (System.nanoTime() - start) / 1e6)}")
+    }
 }
 
 /**
@@ -179,6 +205,7 @@ interface NsLayoutDelegate {
 class NsAndroidRuntime(private val appContext: Context) {
     companion object {
         const val VERIFY_TAG = "NS_EXPERIMENT_ANDROID_VERIFY"
+        const val PHASE_TAG = "NS_BENCH_PHASE"
 
         // Host opcodes (0x60..0x9F) matching native/kernel/include/ns_kernel.h
         const val OP_HOST_SET_BG_COLOR = 0x60
@@ -414,6 +441,10 @@ class NsAndroidRuntime(private val appContext: Context) {
     private val dirtyStyleElements = ArrayList<Element>(64)
     private var slabScratch = ByteArray(1024)
 
+    // Opt-in per-phase batch profiling: `adb shell setprop log.tag.NS_BENCH_PHASE DEBUG`.
+    private val phaseNs = LongArray(20)
+    private val phaseCount = IntArray(20)
+
     @Volatile
     private var a11yServiceEnabled: Boolean = false
 
@@ -489,11 +520,9 @@ class NsAndroidRuntime(private val appContext: Context) {
     @Volatile
     private var layoutDirty: Boolean = true
 
-    @Volatile
-    private var lastLayoutWidthPx: Float = -1f
-
-    @Volatile
-    private var lastLayoutHeightPx: Float = -1f
+    // MeasureSpecs of the last synchronous root layout (see layoutRoot).
+    private var lastRootWidthSpec: Int = -1
+    private var lastRootHeightSpec: Int = -1
 
     @Volatile
     private var masonInitialized: Boolean = false
@@ -591,7 +620,7 @@ class NsAndroidRuntime(private val appContext: Context) {
         ensureMasonInitialized()
         ensureA11yServiceObserver(activity)
         Mason.shared.watchViewport(activity)
-        val container = FrameLayout(activity).apply {
+        val container = NsRootContainer(activity).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -680,6 +709,9 @@ class NsAndroidRuntime(private val appContext: Context) {
         runOnUiThreadSync {
             inFlushBatch = true
             dirtyStyleElements.clear()
+            val prof = Log.isLoggable(PHASE_TAG, Log.DEBUG)
+            if (prof) { phaseNs.fill(0L); phaseCount.fill(0) }
+            val batchStart = if (prof) System.nanoTime() else 0L
 
             val mason = Mason.shared
             val ctx = rootContainer?.context ?: appContext
@@ -706,6 +738,7 @@ class NsAndroidRuntime(private val appContext: Context) {
                 val a3 = opsBuf.getInt(off + 16)
                 val a4 = opsBuf.getInt(off + 20)
                 off += 24
+                val opStart = if (prof) System.nanoTime() else 0L
 
                 when (tag) {
                     BATCH_CREATE_VIEW -> {
@@ -1262,24 +1295,12 @@ class NsAndroidRuntime(private val appContext: Context) {
                         } else {
                             val record = lookup(a0)
                             if (record != null) {
+                                val tFlush = if (prof) System.nanoTime() else 0L
                                 flushDirtyStyles()
-                                val wPx = if (availW.isFinite() && availW > 0f) availW * d else -2f
-                                val hPx = if (availH.isFinite() && availH > 0f) availH * d else -2f
-                                val rootEl = record.element
-                                val sizeChanged = abs(wPx - lastLayoutWidthPx) > 0.5f || abs(hPx - lastLayoutHeightPx) > 0.5f
-                                if (layoutDirty || sizeChanged || !record.hasNativeLayout) {
-                                    if (sizeChanged || !record.hasNativeLayout) {
-                                        rootEl.markNodeDirty()
-                                        rootEl.node.computeCache = SizeF(Float.MIN_VALUE, Float.MIN_VALUE)
-                                    }
-                                    rootEl.computeAndLayout(wPx, hPx)
-                                    rootEl.attachAndApply()
-                                    syncRootViewBounds(record.view, rootEl)
-                                    lastLayoutWidthPx = wPx
-                                    lastLayoutHeightPx = hPx
-                                    layoutDirty = false
-                                    record.hasNativeLayout = true
-                                }
+                                if (prof) phaseNs[15] += System.nanoTime() - tFlush
+                                val tLayout = if (prof) System.nanoTime() else 0L
+                                layoutRoot(record, availW, availH, d)
+                                if (prof) phaseNs[16] += System.nanoTime() - tLayout
                             }
                         }
                     }
@@ -1290,9 +1311,19 @@ class NsAndroidRuntime(private val appContext: Context) {
                         attachRootNodeToContainer(a0)
                     }
                 }
+                if (prof && tag in 0..14) {
+                    phaseNs[tag] += System.nanoTime() - opStart
+                    phaseCount[tag]++
+                }
             }
 
+            val tTailFlush = if (prof) System.nanoTime() else 0L
             flushDirtyStyles()
+            if (prof) {
+                val end = System.nanoTime()
+                phaseNs[18] += end - tTailFlush
+                if (opCount >= 100) logPhases(opCount, end - batchStart)
+            }
             inFlushBatch = false
             if (isUiRoot && rootNodeId != 0 && layoutDirty) {
                 val rootRec = nodes[rootNodeId]
@@ -1326,6 +1357,19 @@ class NsAndroidRuntime(private val appContext: Context) {
                 }
             }
         }
+    }
+
+    private fun logPhases(opCount: Int, totalNs: Long) {
+        fun ms(i: Int) = String.format(Locale.US, "%.2f", phaseNs[i] / 1e6)
+        Log.d(
+            PHASE_TAG,
+            "ops=$opCount total=${String.format(Locale.US, "%.2f", totalNs / 1e6)} " +
+                "create=${ms(BATCH_CREATE_VIEW)}(${phaseCount[BATCH_CREATE_VIEW]}) " +
+                "destroy=${ms(BATCH_DESTROY_VIEW)} attach=${ms(BATCH_ATTACH_CHILD)} " +
+                "host=${ms(BATCH_HOST_OP)} wprop=${ms(BATCH_WIDGET_PROP)} wstr=${ms(BATCH_WIDGET_STR)} " +
+                "lf32=${ms(9)} li32=${ms(10)} ledge=${ms(11)} " +
+                "computeOp=${ms(BATCH_LAYOUT_COMPUTE)} [flush=${ms(15)} layout=${ms(16)}] tailFlush=${ms(18)}",
+        )
     }
 
     private fun markStyleDirty(element: Element) {
@@ -2980,51 +3024,79 @@ class NsAndroidRuntime(private val appContext: Context) {
         runOnUiThreadSync {
             // Commit all pending batched styles to Rust BEFORE computing layout!
             flushDirtyStyles()
-
-            val d = getDensity()
-            val wPx = if (availableWidth.isFinite() && availableWidth > 0f) availableWidth * d else -2f
-            val hPx = if (availableHeight.isFinite() && availableHeight > 0f) availableHeight * d else -2f
-
-            val rootEl = record.element
-            val sizeChanged = abs(wPx - lastLayoutWidthPx) > 0.5f || abs(hPx - lastLayoutHeightPx) > 0.5f
-            if (!layoutDirty && !sizeChanged && record.hasNativeLayout) {
-                return@runOnUiThreadSync
-            }
-            if (sizeChanged || !record.hasNativeLayout) {
-                rootEl.markNodeDirty()
-                rootEl.node.computeCache = SizeF(Float.MIN_VALUE, Float.MIN_VALUE)
-            }
-            rootEl.computeAndLayout(wPx, hPx)
-            rootEl.attachAndApply()
-            syncRootViewBounds(record.view, rootEl)
-            lastLayoutWidthPx = wPx
-            lastLayoutHeightPx = hPx
-            layoutDirty = false
-            record.hasNativeLayout = true
+            layoutRoot(record, availableWidth, availableHeight, getDensity())
         }
     }
 
     /**
-     * When the viewport grows/shrinks (e.g. IME keyboard open/close or rotation),
-     * `attachAndApply()` lays out children inside `rootView` but does not resize
-     * `rootView` itself inside its parent `FrameLayout`. Schedule a clean measure+layout
-     * pass whenever `rootView`'s Android bounds lag behind Rust Mason's computed size.
+     * Lays out the Mason tree rooted at [record] synchronously.
+     *
+     * A Mason root (its Android parent is not a Mason `Element`) is laid out through Android's own
+     * measure/layout pass: MasonKit's `View.onMeasure` runs `computeAndLayout` once and
+     * `View.onLayout` runs `applyLayoutFlat` once. The specs are the ones the host container hands
+     * the root in the next traversal, so that traversal hits the measure cache instead of
+     * computing and applying the whole tree a second time (which is what calling
+     * `computeAndLayout()` + `attachAndApply()` by hand and then `requestLayout()` did).
      */
-    private fun syncRootViewBounds(rootView: View, rootEl: Element) {
-        val targetW = rootEl.node.computedWidth.roundToInt().coerceAtLeast(0)
-        val targetH = rootEl.node.computedHeight.roundToInt().coerceAtLeast(0)
-        if (targetW > 0 && targetH > 0 && (rootView.width != targetW || rootView.height != targetH)) {
-            val triggerRelayout = Runnable {
-                rootView.requestLayout()
-                rootView.invalidate()
-                rootContainer?.requestLayout()
-                rootContainer?.invalidate()
-            }
-            if (rootView.isInLayout || (rootContainer?.isInLayout == true)) {
-                rootView.post(triggerRelayout)
+    private fun layoutRoot(record: NodeRecord, availW: Float, availH: Float, d: Float) {
+        val rootView = record.view
+        if (rootView.parent is Element) {
+            // A subtree of another Mason tree: compute it in place.
+            if (!layoutDirty && record.hasNativeLayout) return
+            val wPx = if (availW.isFinite() && availW > 0f) availW * d else -2f
+            val hPx = if (availH.isFinite() && availH > 0f) availH * d else -2f
+            record.element.computeAndLayout(wPx, hPx)
+            record.element.attachAndApply()
+            layoutDirty = false
+            record.hasNativeLayout = true
+            return
+        }
+        val wSpec = rootMeasureSpec(rootView, horizontal = true, availW, d)
+        val hSpec = rootMeasureSpec(rootView, horizontal = false, availH, d)
+        val specsChanged = wSpec != lastRootWidthSpec || hSpec != lastRootHeightSpec
+        if (!layoutDirty && !specsChanged && record.hasNativeLayout && !rootView.isLayoutRequested) return
+        rootView.measure(wSpec, hSpec)
+        val left = rootView.left
+        val top = rootView.top
+        rootView.layout(left, top, left + rootView.measuredWidth, top + rootView.measuredHeight)
+        lastRootWidthSpec = wSpec
+        lastRootHeightSpec = hSpec
+        layoutDirty = false
+        record.hasNativeLayout = true
+    }
+
+    /**
+     * The spec the root's parent will measure it with: the parent's laid-out size through
+     * `ViewGroup.getChildMeasureSpec` (padding, margins, layout params), the same as
+     * `FrameLayout.measureChildWithMargins`. Before the parent has a size, falls back to the
+     * available size the caller passed (dp), or UNSPECIFIED.
+     */
+    private fun rootMeasureSpec(rootView: View, horizontal: Boolean, availDp: Float, d: Float): Int {
+        val parent = rootView.parent as? ViewGroup
+        val parentSize = if (horizontal) parent?.width ?: 0 else parent?.height ?: 0
+        if (parent != null && parentSize > 0) {
+            val lp = rootView.layoutParams
+            val mlp = lp as? ViewGroup.MarginLayoutParams
+            val used = if (horizontal) {
+                parent.paddingLeft + parent.paddingRight + (mlp?.leftMargin ?: 0) + (mlp?.rightMargin ?: 0)
             } else {
-                triggerRelayout.run()
+                parent.paddingTop + parent.paddingBottom + (mlp?.topMargin ?: 0) + (mlp?.bottomMargin ?: 0)
             }
+            val childDimension = if (horizontal) {
+                lp?.width ?: ViewGroup.LayoutParams.MATCH_PARENT
+            } else {
+                lp?.height ?: ViewGroup.LayoutParams.MATCH_PARENT
+            }
+            return ViewGroup.getChildMeasureSpec(
+                View.MeasureSpec.makeMeasureSpec(parentSize, View.MeasureSpec.EXACTLY),
+                used,
+                childDimension,
+            )
+        }
+        return if (availDp.isFinite() && availDp > 0f) {
+            View.MeasureSpec.makeMeasureSpec((availDp * d).roundToInt(), View.MeasureSpec.EXACTLY)
+        } else {
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         }
     }
 
@@ -3077,6 +3149,32 @@ class NsAndroidRuntime(private val appContext: Context) {
      * ============================================================================ */
 
     fun getNodeCount(): Int = nodes.size
+
+    /** True once the Android host container has been through its first layout pass. */
+    fun isHostLaidOut(): Boolean {
+        val container = rootContainer ?: return false
+        return container.isLaidOut && container.width > 0 && container.height > 0
+    }
+
+    /**
+     * Runs the host container's measure/layout pass now, exactly as the next Android traversal
+     * would (View.measure skips views whose specs are unchanged and that have no pending layout
+     * request). Benchmarks call this inside their timed region so layout work MasonKit deferred to
+     * the next frame is counted, matching a pure-Android baseline that measures and lays out
+     * synchronously.
+     */
+    fun settleHostLayout() {
+        runOnUiThreadSync {
+            val container = rootContainer ?: return@runOnUiThreadSync
+            if (container.width <= 0 || container.height <= 0) return@runOnUiThreadSync
+            container.measure(
+                View.MeasureSpec.makeMeasureSpec(container.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(container.height, View.MeasureSpec.EXACTLY),
+            )
+            container.layout(container.left, container.top, container.right, container.bottom)
+        }
+    }
+
 
     fun verifyRenderedTree(): Boolean {
         if (nodes.isEmpty()) return false

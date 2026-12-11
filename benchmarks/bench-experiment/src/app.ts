@@ -96,6 +96,8 @@ interface AndroidGlobals {
             getDensity(): number;
             getNodeCount(): number;
             snapshotStateJson(): string;
+            settleHostLayout(): void;
+            isHostLaidOut(): boolean;
           };
         };
       };
@@ -375,6 +377,7 @@ function bootstrap(): void {
         clearRows(kernel, currentRefs);
         const t100Start = nowNs();
         currentRefs = populateRows(kernel, rootId, stageId, 20, widthDp, heightDp);
+        runtime.settleHostLayout();
         const t100Ms = nsToMs(nowNs() - t100Start);
         const c100 = verifyRows(runtime, kernel, stageId, currentRefs, '57 ops');
         if (!c100.ok) errors++;
@@ -384,6 +387,7 @@ function bootstrap(): void {
         clearRows(kernel, currentRefs);
         const t500Start = nowNs();
         currentRefs = populateRows(kernel, rootId, stageId, 100, widthDp, heightDp);
+        runtime.settleHostLayout();
         const t500Ms = nsToMs(nowNs() - t500Start);
         const c500 = verifyRows(runtime, kernel, stageId, currentRefs, '297 ops');
         if (!c500.ok) errors++;
@@ -407,6 +411,7 @@ function bootstrap(): void {
         }
         computeLayout(kernel, rootId, widthDp, heightDp);
         flush(kernel);
+        runtime.settleHostLayout();
         const tBatchMs = nsToMs(nowNs() - tBatchStart);
         const cBatch = verifyRows(runtime, kernel, stageId, currentRefs, `B${iter}-99`);
         if (!cBatch.ok) errors++;
@@ -423,6 +428,7 @@ function bootstrap(): void {
         );
         computeLayout(kernel, rootId, widthDp, heightDp);
         flush(kernel);
+        runtime.settleHostLayout();
         const tSingleMs = nsToMs(nowNs() - tSingleStart);
         const cSingle = verifyRows(runtime, kernel, stageId, currentRefs, `S${iter}-99`);
         if (!cSingle.ok) errors++;
@@ -431,6 +437,9 @@ function bootstrap(): void {
 
       const summary = {
         engine: 'ns-experiment-napi-masonkit',
+        // Timed regions include the host Android measure/layout pass (settleHostLayout), like the
+        // pure-Android baseline's synchronous measure()/layout().
+        includesHostLayout: true,
         widthPx,
         widthDp,
         density,
@@ -467,7 +476,19 @@ function bootstrap(): void {
   const RunnableCtor = g.java?.lang?.Runnable;
   if (HandlerCtor && mainLooper && RunnableCtor) {
     const handler = new HandlerCtor(mainLooper);
-    handler.postDelayed(new RunnableCtor({ run: runBench }), 150);
+    // Start only after the host container's first Android layout pass: before it, the root has
+    // no real window size, so every timed layout runs against a provisional size and the first
+    // traversal after the run redoes it (outside the timed region).
+    let waitedMs = 0;
+    const startWhenLaidOut = () => {
+      if (runtime.isHostLaidOut() || waitedMs >= 5000) {
+        handler.postDelayed(new RunnableCtor({ run: runBench }), 150);
+        return;
+      }
+      waitedMs += 16;
+      handler.postDelayed(new RunnableCtor({ run: startWhenLaidOut }), 16);
+    };
+    startWhenLaidOut();
   } else {
     runBench();
   }
