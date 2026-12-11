@@ -1,0 +1,48 @@
+<Scroll class="page">
+  <main class="page-body home">
+    <header class="hero">
+      <div class="hero-top">
+        <img src="res://ns_experiment_logo" stretch="aspectFit" class="hero-logo" />
+        <div class="hero-meta">
+          <span class="hero-kicker" maxLines="1">NativeScript Angular 22</span>
+          <span class="hero-title" maxLines="1" role="header" testId="hero-title">MasonKit</span>
+          <span class="hero-sub" maxLines="1">Flexbox, Grid & web-shaped elements on native views</span>
+        </div>
+      </div>
+
+      <div class="status-pill" aria-live="polite" testId="status-pill">
+        <span class="status-pill-text" maxLines="1">{{ statusPill() }}</span>
+      </div>
+    </header>
+
+    @for (group of demoGroups; track group.title) {
+      <section class="group">
+        <span class="section-label">{{ group.title }}</span>
+        <div class="nav-list">
+          @for (item of group.items; track item.path) {
+            <div
+              class="nav-row"
+              role="button"
+              [attr.aria-label]="item.title + ', ' + item.desc"
+              [attr.testId]="'nav-' + item.path"
+              [nsRouterLink]="'/' + item.path"
+            >
+              <div class="nav-icon" [style.backgroundColor]="item.color">
+                <span class="nav-icon-text" [style.color]="item.iconTextColor">{{ item.icon }}</span>
+              </div>
+              <div class="nav-body">
+                <span class="nav-title" maxLines="1">{{ item.title }}</span>
+                <span class="nav-desc" maxLines="1">{{ item.desc }}</span>
+              </div>
+              <span class="nav-arrow">›</span>
+            </div>
+          }
+        </div>
+      </section>
+    }
+
+    <footer class="foot">
+      <span class="foot-label">{{ viewportLabel() }}</span>
+    </footer>
+  </main>
+</Scroll>

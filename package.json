@@ -1,0 +1,36 @@
+{
+  "name": "@ns-experiment/monorepo",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "packageManager": "yarn@4.19.0",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "nx run-many -t build",
+    "test": "nx run-many -t test",
+    "typecheck": "nx run-many -t typecheck",
+    "native:build": "nx run-many -t native-build",
+    "verify:parity": "node scripts/verify-parity.mjs"
+  },
+  "devDependencies": {
+    "@angular/common": "22.3.2",
+    "@angular/compiler": "^22.3.2",
+    "@angular/compiler-cli": "22.3.2",
+    "@angular/core": "^22.3.2",
+    "@angular/router": "22.3.2",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-reconciler": "^0.34.1",
+    "@vue/runtime-core": "^3.5.47",
+    "nx": "^24.1.1",
+    "react": "19.3.1",
+    "react-reconciler": "0.34.0",
+    "rxjs": "^7.8.2",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

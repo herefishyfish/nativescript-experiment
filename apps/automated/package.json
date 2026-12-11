@@ -1,0 +1,21 @@
+{
+  "name": "@ns-experiment/automated-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@ns-experiment/compat": "workspace:*",
+    "@ns-experiment/core": "workspace:*",
+    "@ns-experiment/kernel": "workspace:*",
+    "@ns-experiment/layout-mason": "workspace:*",
+    "@ns-experiment/test-harness": "workspace:*",
+    "@ns-experiment/widget-image": "workspace:*",
+    "@ns-experiment/widget-text": "workspace:*",
+    "@ns-experiment/widget-view": "workspace:*"
+  }
+}

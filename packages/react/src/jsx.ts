@@ -1,0 +1,258 @@
+import type { Key, ReactNode, Ref } from 'react';
+import type { NsReactInstance } from './reconciler.js';
+
+export type NsDimension = number | string;
+
+export interface NsReactStyle {
+  display?:
+    | 'flex'
+    | 'block'
+    | 'none'
+    | 'grid'
+    | 'inline'
+    | 'inline-block'
+    | 'inline-flex'
+    | 'inline-grid'
+    | number
+    | undefined;
+  flexDirection?: 'row' | 'column' | 'row-reverse' | 'column-reverse' | number | undefined;
+  flexWrap?: 'nowrap' | 'no-wrap' | 'wrap' | 'wrap-reverse' | number | undefined;
+  justifyContent?:
+    | 'flex-start'
+    | 'start'
+    | 'flex-end'
+    | 'end'
+    | 'center'
+    | 'space-between'
+    | 'space-around'
+    | 'space-evenly'
+    | number
+    | undefined;
+  alignItems?:
+    | 'stretch'
+    | 'flex-start'
+    | 'start'
+    | 'flex-end'
+    | 'end'
+    | 'center'
+    | 'baseline'
+    | number
+    | undefined;
+  alignSelf?:
+    | 'auto'
+    | 'stretch'
+    | 'flex-start'
+    | 'flex-end'
+    | 'center'
+    | 'baseline'
+    | number
+    | undefined;
+  position?: 'relative' | 'absolute' | number | undefined;
+  flex?: number | undefined;
+  flexGrow?: number | undefined;
+  flexShrink?: number | undefined;
+  flexBasis?: NsDimension | undefined;
+  width?: NsDimension | undefined;
+  height?: NsDimension | undefined;
+  minWidth?: NsDimension | undefined;
+  minHeight?: NsDimension | undefined;
+  maxWidth?: NsDimension | undefined;
+  maxHeight?: NsDimension | undefined;
+  gap?: number | string | undefined;
+  rowGap?: number | string | undefined;
+  columnGap?: number | string | undefined;
+  padding?: number | string | undefined;
+  paddingTop?: number | string | undefined;
+  paddingRight?: number | string | undefined;
+  paddingBottom?: number | string | undefined;
+  paddingLeft?: number | string | undefined;
+  paddingHorizontal?: number | string | undefined;
+  paddingVertical?: number | string | undefined;
+  margin?: number | string | undefined;
+  marginTop?: number | string | undefined;
+  marginRight?: number | string | undefined;
+  marginBottom?: number | string | undefined;
+  marginLeft?: number | string | undefined;
+  marginHorizontal?: number | string | undefined;
+  marginVertical?: number | string | undefined;
+  gridTemplateColumns?: string | undefined;
+  gridTemplateRows?: string | undefined;
+  gridColumn?: string | undefined;
+  gridRow?: string | undefined;
+  gridAutoFlow?: string | undefined;
+  gridAutoRows?: string | undefined;
+  gridAutoColumns?: string | undefined;
+  overflow?: 'visible' | 'hidden' | 'clip' | 'scroll' | 'auto' | string | undefined;
+  overflowX?: 'visible' | 'hidden' | 'clip' | 'scroll' | 'auto' | string | undefined;
+  overflowY?: 'visible' | 'hidden' | 'clip' | 'scroll' | 'auto' | string | undefined;
+  backgroundColor?: string | number | undefined;
+  background?: string | number | undefined;
+  boxShadow?: string | undefined;
+  opacity?: number | undefined;
+  visibility?: 'visible' | 'hidden' | 'collapsed' | number | undefined;
+  clip?: boolean | undefined;
+  border?: string | undefined;
+  borderRadius?: number | string | undefined;
+  cornerRadius?: number | string | undefined;
+  borderWidth?: number | string | undefined;
+  borderColor?: string | number | undefined;
+  fontSize?: number | string | undefined;
+  color?: string | number | undefined;
+  textAlign?: 'left' | 'start' | 'center' | 'right' | 'end' | number | undefined;
+  maxLines?: number | undefined;
+  bold?: boolean | undefined;
+  fontWeight?: 'normal' | 'bold' | 'semibold' | number | string | undefined;
+  [key: string]: unknown;
+}
+
+export interface NsReactEvent {
+  readonly nodeId: number;
+  readonly eventName: string;
+}
+
+export interface NsReactValueEvent<T = string | number | boolean> extends NsReactEvent {
+  readonly value: T;
+  readonly text: string;
+  readonly target: { readonly value: T };
+}
+
+export interface NsReactA11yProps {
+  accessible?: boolean | undefined;
+  accessibilityEnabled?: boolean | undefined;
+  accessibilityHidden?: boolean | undefined;
+  ariaHidden?: boolean | undefined;
+  'aria-hidden'?: boolean | undefined;
+  role?: string | number | undefined;
+  accessibilityRole?: string | number | undefined;
+  accessibilityState?: string | number | undefined;
+  ariaLive?: 'none' | 'off' | 'polite' | 'assertive' | number | undefined;
+  'aria-live'?: 'none' | 'off' | 'polite' | 'assertive' | number | undefined;
+  accessibilityLiveRegion?: 'none' | 'off' | 'polite' | 'assertive' | number | undefined;
+  accessibilityHeading?: boolean | undefined;
+  ariaLabel?: string | undefined;
+  'aria-label'?: string | undefined;
+  accessibilityLabel?: string | undefined;
+  accessibilityHint?: string | undefined;
+  accessibilityValue?: string | undefined;
+  testId?: string | undefined;
+  testID?: string | undefined;
+  accessibilityIdentifier?: string | undefined;
+}
+
+export interface NsReactCommonProps extends NsReactStyle, NsReactA11yProps {
+  key?: Key | null | undefined;
+  ref?: Ref<NsReactInstance> | undefined;
+  children?: ReactNode | undefined;
+  style?: NsReactStyle | undefined;
+  onTap?: ((event: NsReactEvent) => void) | undefined;
+  onClick?: ((event: NsReactEvent) => void) | undefined;
+}
+
+export interface NsReactViewProps extends NsReactCommonProps {}
+
+export interface NsReactScrollProps extends NsReactCommonProps {}
+
+export interface NsReactTextProps extends NsReactCommonProps {
+  text?: string | undefined;
+  textContent?: string | undefined;
+}
+
+export interface NsReactButtonProps extends NsReactTextProps {}
+
+export interface NsReactImageProps extends NsReactCommonProps {
+  src?: string | undefined;
+  stretch?:
+    | 'none'
+    | 'aspectFit'
+    | 'aspect-fit'
+    | 'contain'
+    | 'aspectFill'
+    | 'aspect-fill'
+    | 'cover'
+    | 'fill'
+    | 'scale-down'
+    | 'scaleDown'
+    | number
+    | undefined;
+  objectFit?: NsReactImageProps['stretch'];
+  tintColor?: string | number | undefined;
+}
+
+export interface NsReactInputProps extends NsReactCommonProps {
+  text?: string | undefined;
+  value?: string | undefined;
+  hint?: string | undefined;
+  placeholder?: string | undefined;
+  keyboardType?: 'default' | 'text' | 'email' | 'number' | 'phone' | 'url' | 'decimal' | number | undefined;
+  secure?: boolean | undefined;
+  editable?: boolean | undefined;
+  enabled?: boolean | undefined;
+  isEnabled?: boolean | undefined;
+  maxLength?: number | undefined;
+  focus?: boolean | undefined;
+  placeholderColor?: string | number | undefined;
+  hintColor?: string | number | undefined;
+  onTextChange?: ((event: NsReactValueEvent<string>) => void) | undefined;
+  onInput?: ((event: NsReactValueEvent<string>) => void) | undefined;
+  onReturnPress?: ((event: NsReactValueEvent<string>) => void) | undefined;
+}
+
+export interface NsReactSwitchProps extends NsReactCommonProps {
+  checked?: boolean | undefined;
+  enabled?: boolean | undefined;
+  isEnabled?: boolean | undefined;
+  color?: string | number | undefined;
+  offBackgroundColor?: string | number | undefined;
+  offColor?: string | number | undefined;
+  onCheckedChange?: ((event: NsReactValueEvent<boolean>) => void) | undefined;
+}
+
+export interface NsReactSliderProps extends NsReactCommonProps {
+  value?: number | undefined;
+  minValue?: number | undefined;
+  min?: number | undefined;
+  maxValue?: number | undefined;
+  max?: number | undefined;
+  step?: number | undefined;
+  enabled?: boolean | undefined;
+  isEnabled?: boolean | undefined;
+  color?: string | number | undefined;
+  onValueChange?: ((event: NsReactValueEvent<number>) => void) | undefined;
+}
+
+interface NsIntrinsicElements {
+  View: NsReactViewProps;
+  Text: NsReactTextProps;
+  Label: NsReactTextProps;
+  Image: NsReactImageProps;
+  Img: NsReactImageProps;
+  scroll: NsReactScrollProps;
+  Scroll: NsReactScrollProps;
+  ScrollView: NsReactScrollProps;
+  Input: NsReactInputProps;
+  TextField: NsReactInputProps;
+  'text-field': NsReactInputProps;
+  Button: NsReactButtonProps;
+  Switch: NsReactSwitchProps;
+  Slider: NsReactSliderProps;
+  'ns-view': NsReactViewProps;
+  'ns-text': NsReactTextProps;
+  'ns-image': NsReactImageProps;
+  'ns-scroll': NsReactScrollProps;
+  'ns-input': NsReactInputProps;
+  'ns-button': NsReactButtonProps;
+  'ns-switch': NsReactSwitchProps;
+  'ns-slider': NsReactSliderProps;
+}
+
+declare global {
+  namespace JSX {
+    interface IntrinsicElements extends NsIntrinsicElements {}
+  }
+}
+
+declare module 'react' {
+  namespace JSX {
+    interface IntrinsicElements extends NsIntrinsicElements {}
+  }
+}

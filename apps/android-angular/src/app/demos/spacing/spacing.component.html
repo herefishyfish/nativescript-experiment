@@ -1,0 +1,45 @@
+<demo-topbar title="Spacing" icon="S" color="#FDCB6E" iconTextColor="#0F172A"></demo-topbar>
+
+<Scroll class="page">
+  <main class="page-body stack">
+    <section class="stage box-outer">
+      <div
+        #paddingBox
+        class="box-middle"
+        [style.margin]="margin() + 'px'"
+        [style.padding]="padding() + 'px'"
+        [style.gap]="gap() + 'px'"
+      >
+        <div #childA class="box-child child-a">
+          <span class="child-label">Item A</span>
+        </div>
+        <div #childB class="box-child child-b">
+          <span class="child-label">Item B</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card rects-card">
+      <span class="rect-primary">{{ boxRectLine() }}</span>
+      <span class="rect-sub">{{ childrenRectLine() }}</span>
+    </section>
+
+    <section class="stepper">
+      <span class="stepper-label">Padding: {{ padding() }} dp</span>
+      <button class="step-btn" (tap)="decPadding()">- 4</button>
+      <button class="step-btn step-accent" (tap)="incPadding()">+ 4</button>
+    </section>
+
+    <section class="stepper">
+      <span class="stepper-label">Margin: {{ margin() }} dp</span>
+      <button class="step-btn" (tap)="decMargin()">- 4</button>
+      <button class="step-btn step-accent" (tap)="incMargin()">+ 4</button>
+    </section>
+
+    <section class="stepper">
+      <span class="stepper-label">Gap: {{ gap() }} dp</span>
+      <button class="step-btn" (tap)="decGap()">- 4</button>
+      <button class="step-btn step-accent" (tap)="incGap()">+ 4</button>
+    </section>
+  </main>
+</Scroll>

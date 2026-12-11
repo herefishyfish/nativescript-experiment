@@ -1,0 +1,38 @@
+<demo-topbar title="Angular Signals" icon="A" color="#00B894" iconTextColor="#0F172A"></demo-topbar>
+
+<Scroll class="page">
+  <main class="page-body stack">
+    <section class="hero-card">
+      <span class="hero-kicker">SIGNAL COUNT()</span>
+      <span class="hero-count">{{ count() }}</span>
+      <div class="parity-pill" [style.backgroundColor]="isEven() ? '#00B894' : '#E84393'">
+        <span class="parity-text" [style.color]="isEven() ? '#0F172A' : '#F8FAFC'">{{ parityLabel() }}</span>
+      </div>
+    </section>
+
+    <section class="metric-row">
+      <div class="metric-card">
+        <span class="metric-label">computed doubled()</span>
+        <span class="metric-val cyan">{{ doubled() }}</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">computed squared()</span>
+        <span class="metric-val purple">{{ squared() }}</span>
+      </div>
+    </section>
+
+    <section class="action-row">
+      <button class="action-btn" (tap)="add(-1)">-1</button>
+      <button class="action-btn btn-emerald" (tap)="add(1)">+1</button>
+      <button class="action-btn btn-blue" (tap)="add(10)">+10</button>
+      <button class="action-btn btn-reset" (tap)="reset()">Reset</button>
+    </section>
+
+    <section class="card telemetry-card">
+      <span class="section-label">LIVE N-API + SAB RING TELEMETRY</span>
+      <span class="telemetry-highlight">{{ flushTimingText() }}</span>
+      <span class="telemetry-line">Total SAB Commands Drained: {{ totalDrained() }}</span>
+      <span class="telemetry-line">Last Flush: {{ lastDrained() }} cmds  •  Live Nodes: {{ activeNodes() }}</span>
+    </section>
+  </main>
+</Scroll>

@@ -1,0 +1,75 @@
+export {
+  TARGET_PLATFORMS,
+  type AotCompatibilityReason,
+  type AotCompatibilityResult,
+  type AotIncompatibilityCode,
+  type CompatRegistryState,
+  type LayoutRegistryEntry,
+  type LegacyCompatDetectionReason,
+  type LegacyCompatDetectionResult,
+  type NsExperimentPluginOptions,
+  type PackageKind,
+  type PlatformInferenceSignals,
+  type RegistrySnapshot,
+  type ResolvedPackageInfo,
+  type RuntimeMode,
+  type TargetPlatform,
+  type WidgetRegistryEntry,
+} from './types.js';
+
+export {
+  COMPAT_PACKAGE,
+  LEGACY_CORE_PACKAGE,
+  createLegacyCompatAliases,
+  detectLegacyCompatUsage,
+} from './compat-alias.js';
+
+export {
+  MAX_PLUGIN_WIDGET_COUNT,
+  OpcodeOverflowError,
+  RESERVED_WIDGET_OPCODES,
+  WIDGET_OPCODE_IMAGE,
+  WIDGET_OPCODE_PLUGIN_MAX,
+  WIDGET_OPCODE_PLUGIN_MIN,
+  WIDGET_OPCODE_TEXT,
+  WIDGET_OPCODE_VIEW,
+  assignDeterministicOpcodes,
+} from './opcodes.js';
+
+export {
+  analyzeDirectoryCompatibility,
+  analyzeSourceCompatibility,
+  extractPackageNameFromSpecifier,
+  extractStaticImports,
+  mergeAotCompatibilityResults,
+} from './aot-analyzer.js';
+
+export {
+  PlatformMismatchError,
+  classifyPackageKind,
+  inferPlatformsFromExports,
+  inferPlatformsFromPlatformDirs,
+  inferPlatformsFromSuffixedFiles,
+  inspectPackage,
+  resolvePackageDir,
+  resolvePlatformSuffixedFile,
+  resolveProjectDependencies,
+  validatePlatformSupport,
+} from './platform-inference.js';
+
+export {
+  RESOLVED_VIRTUAL_REGISTRY_ID,
+  VIRTUAL_REGISTRY_ID,
+  buildRegistrySnapshot,
+  generateRegistryModuleCode,
+  scanAppImports,
+  type AppImportScanResult,
+  type BuildRegistrySnapshotInput,
+} from './registry.js';
+
+export { nsExperimentPlugin, type NsExperimentPluginInstance } from './plugin.js';
+
+export {
+  nsAngularPlugin,
+  type NsAngularPluginOptions,
+} from './angular.js';

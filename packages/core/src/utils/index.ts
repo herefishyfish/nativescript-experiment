@@ -1,0 +1,421 @@
+import { Screen } from '../platform/index.js';
+
+export const FILE_PREFIX = 'file:///';
+export const FONT_PREFIX = 'font://';
+export const RESOURCE_PREFIX = 'res://';
+export const SYSTEM_PREFIX = 'sys://';
+
+export function isNullOrUndefined(value: unknown): value is null | undefined {
+  return value === undefined || value === null;
+}
+
+export function isDefined(value: unknown): boolean {
+  return value !== undefined;
+}
+
+export function isUndefined(value: unknown): value is undefined {
+  return value === undefined;
+}
+
+export function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object';
+}
+
+export function isString(value: unknown): value is string {
+  return typeof value === 'string' || value instanceof String;
+}
+
+export function isNumber(value: unknown): value is number {
+  return typeof value === 'number' || value instanceof Number;
+}
+
+export function isBoolean(value: unknown): value is boolean {
+  return typeof value === 'boolean' || value instanceof Boolean;
+}
+
+export function isFunction(value: unknown): value is (...args: never[]) => unknown {
+  return typeof value === 'function';
+}
+
+export function isFileOrResourcePath(path: unknown): boolean {
+  if (!isString(path)) {
+    return false;
+  }
+  const str = String(path);
+  return (
+    str.startsWith('~/') ||
+    str.startsWith('/') ||
+    str.startsWith(FILE_PREFIX) ||
+    str.startsWith(RESOURCE_PREFIX) ||
+    str.startsWith(SYSTEM_PREFIX)
+  );
+}
+
+export function isDataURI(uri: unknown): boolean {
+  if (!isString(uri)) {
+    return false;
+  }
+  const firstSegment = String(uri).trim().split(',')[0];
+  return Boolean(
+    firstSegment &&
+      firstSegment.startsWith('data:') &&
+      firstSegment.includes('base64'),
+  );
+}
+
+export function escapeRegexSymbols(source: string): string {
+  return source.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+}
+
+export function convertString(value: unknown): unknown {
+  if (!isString(value)) {
+    return value;
+  }
+  const str = String(value);
+  if (str.trim() === '') {
+    return value;
+  }
+
+  const asNumber = +str;
+  if (!Number.isNaN(asNumber)) {
+    return asNumber;
+  }
+
+  const lowered = str.toLowerCase();
+  if (lowered === 'true') {
+    return true;
+  }
+  if (lowered === 'false') {
+    return false;
+  }
+  return value;
+}
+
+// MeasureSpec constants matching Android / @nativescript/core layout helper
+const MODE_SHIFT = 30;
+const MODE_MASK = 0x3 << MODE_SHIFT;
+const UNSPECIFIED = 0 << MODE_SHIFT;
+const EXACTLY = 1 << MODE_SHIFT;
+const AT_MOST = 2 << MODE_SHIFT;
+
+export const layout = {
+  MODE_SHIFT,
+  MODE_MASK,
+  UNSPECIFIED,
+  EXACTLY,
+  AT_MOST,
+
+  getDisplayDensity(): number {
+    return Screen.mainScreen.scale;
+  },
+
+  toDevicePixels(value: number): number {
+    return value * Screen.mainScreen.scale;
+  },
+
+  toDeviceIndependentPixels(value: number): number {
+    const scale = Screen.mainScreen.scale;
+    return scale > 0 ? value / scale : value;
+  },
+
+  round(value: number): number {
+    const res = Math.floor(value + 0.5);
+    if (res !== 0) {
+      return res;
+    }
+    if (value === 0) {
+      return 0;
+    }
+    return value > 0 ? 1 : -1;
+  },
+
+  makeMeasureSpec(size: number, mode: number): number {
+    return (Math.round(Math.max(0, size)) & ~MODE_MASK) | (mode & MODE_MASK);
+  },
+
+  getMeasureSpecMode(spec: number): number {
+    return spec & MODE_MASK;
+  },
+
+  getMeasureSpecSize(spec: number): number {
+    return spec & ~MODE_MASK;
+  },
+
+  getMode(mode: number): 'Exact' | 'AtMost' | 'Unspecified' {
+    switch (mode) {
+      case EXACTLY:
+        return 'Exact';
+      case AT_MOST:
+        return 'AtMost';
+      default:
+        return 'Unspecified';
+    }
+  },
+
+  measureSpecToString(measureSpec: number): string {
+    const mode = layout.getMeasureSpecMode(measureSpec);
+    const size = layout.getMeasureSpecSize(measureSpec);
+    const label =
+      mode === EXACTLY
+        ? 'EXACTLY'
+        : mode === AT_MOST
+          ? 'AT_MOST'
+          : 'UNSPECIFIED';
+    return `MeasureSpec: ${label} ${size}`;
+  },
+} as const;
+
+export interface DebouncedFunction<T extends (...args: never[]) => unknown> {
+  (...args: Parameters<T>): void;
+  cancel(): void;
+}
+
+export function debounce<T extends (...args: never[]) => unknown>(
+  fn: T,
+  delayMs: number,
+): DebouncedFunction<T> {
+  let timerId: ReturnType<typeof globalThis.setTimeout> | undefined;
+  const debounced = function (this: unknown, ...args: Parameters<T>): void {
+    if (timerId !== undefined) {
+      globalThis.clearTimeout(timerId);
+    }
+    timerId = globalThis.setTimeout(() => {
+      timerId = undefined;
+      fn.apply(this, args);
+    }, delayMs);
+  } as DebouncedFunction<T>;
+
+  debounced.cancel = (): void => {
+    if (timerId !== undefined) {
+      globalThis.clearTimeout(timerId);
+      timerId = undefined;
+    }
+  };
+
+  return debounced;
+}
+
+export interface ThrottledFunction<T extends (...args: never[]) => unknown> {
+  (...args: Parameters<T>): void;
+  cancel(): void;
+}
+
+export function throttle<T extends (...args: never[]) => unknown>(
+  fn: T,
+  intervalMs: number,
+): ThrottledFunction<T> {
+  let lastCallTime = 0;
+  let timerId: ReturnType<typeof globalThis.setTimeout> | undefined;
+  let pendingArgs: Parameters<T> | undefined;
+  let pendingThis: unknown;
+
+  const throttled = function (this: unknown, ...args: Parameters<T>): void {
+    const now = Date.now();
+    const remaining = intervalMs - (now - lastCallTime);
+    if (remaining <= 0 || lastCallTime === 0) {
+      if (timerId !== undefined) {
+        globalThis.clearTimeout(timerId);
+        timerId = undefined;
+      }
+      lastCallTime = now;
+      pendingArgs = undefined;
+      fn.apply(this, args);
+    } else {
+      pendingArgs = args;
+      pendingThis = this;
+      if (timerId === undefined) {
+        timerId = globalThis.setTimeout(() => {
+          timerId = undefined;
+          lastCallTime = Date.now();
+          if (pendingArgs !== undefined) {
+            const toCall = pendingArgs;
+            const ctx = pendingThis;
+            pendingArgs = undefined;
+            pendingThis = undefined;
+            fn.apply(ctx, toCall);
+          }
+        }, remaining);
+      }
+    }
+  } as ThrottledFunction<T>;
+
+  throttled.cancel = (): void => {
+    if (timerId !== undefined) {
+      globalThis.clearTimeout(timerId);
+      timerId = undefined;
+    }
+    pendingArgs = undefined;
+    pendingThis = undefined;
+  };
+
+  return throttled;
+}
+
+export type OpenUrlHandler = (url: string) => boolean;
+export type MainThreadDispatcher = (fn: () => void) => void;
+export type MainThreadChecker = () => boolean;
+
+let openUrlHandler: OpenUrlHandler | undefined;
+let mainThreadDispatcher: MainThreadDispatcher | undefined;
+let uiThreadDispatcher: MainThreadDispatcher | undefined;
+let mainThreadChecker: MainThreadChecker | undefined;
+
+export function setOpenUrlHandler(handler: OpenUrlHandler | undefined): void {
+  openUrlHandler = handler;
+}
+
+export function openUrl(url: string): boolean {
+  if (!isString(url) || url.trim() === '') {
+    return false;
+  }
+  if (openUrlHandler) {
+    return openUrlHandler(url);
+  }
+  const g = globalThis as { __nsOpenUrl?: OpenUrlHandler };
+  if (typeof g.__nsOpenUrl === 'function') {
+    return g.__nsOpenUrl(url);
+  }
+  return false;
+}
+
+export function setTimeout(
+  callback: (...args: unknown[]) => void,
+  milliseconds = 0,
+  ...args: unknown[]
+): ReturnType<typeof globalThis.setTimeout> {
+  return globalThis.setTimeout(callback, milliseconds, ...args);
+}
+
+export function clearTimeout(
+  id: ReturnType<typeof globalThis.setTimeout> | number | undefined,
+): void {
+  if (id !== undefined) {
+    globalThis.clearTimeout(id as ReturnType<typeof globalThis.setTimeout>);
+  }
+}
+
+export function setInterval(
+  callback: (...args: unknown[]) => void,
+  milliseconds = 0,
+  ...args: unknown[]
+): ReturnType<typeof globalThis.setInterval> {
+  return globalThis.setInterval(callback, milliseconds, ...args);
+}
+
+export function clearInterval(
+  id: ReturnType<typeof globalThis.setInterval> | number | undefined,
+): void {
+  if (id !== undefined) {
+    globalThis.clearInterval(id as ReturnType<typeof globalThis.setInterval>);
+  }
+}
+
+export function setMainThreadHooks(hooks: {
+  isMainThread?: MainThreadChecker | undefined;
+  dispatchToMainThread?: MainThreadDispatcher | undefined;
+  dispatchToUIThread?: MainThreadDispatcher | undefined;
+}): void {
+  mainThreadChecker = hooks.isMainThread;
+  mainThreadDispatcher = hooks.dispatchToMainThread;
+  uiThreadDispatcher = hooks.dispatchToUIThread;
+}
+
+export function isMainThread(): boolean {
+  if (mainThreadChecker) {
+    return mainThreadChecker();
+  }
+  const g = globalThis as { __nsIsMainThread?: MainThreadChecker };
+  if (typeof g.__nsIsMainThread === 'function') {
+    return g.__nsIsMainThread();
+  }
+  return true;
+}
+
+export function dispatchToMainThread(func: () => void): void {
+  if (mainThreadDispatcher) {
+    mainThreadDispatcher(func);
+    return;
+  }
+  queueMicrotask(func);
+}
+
+export function dispatchToUIThread(func: () => void): void {
+  if (uiThreadDispatcher) {
+    uiThreadDispatcher(func);
+    return;
+  }
+  dispatchToMainThread(func);
+}
+
+export function executeOnMainThread(func: () => void): void {
+  if (isMainThread()) {
+    func();
+  } else {
+    dispatchToMainThread(func);
+  }
+}
+
+export function executeOnUIThread(func: () => void): void {
+  dispatchToUIThread(func);
+}
+
+export function mainThreadify<T extends (...args: never[]) => unknown>(
+  func: T,
+): (...args: Parameters<T>) => void {
+  return function (this: unknown, ...args: Parameters<T>): void {
+    executeOnMainThread(() => {
+      func.apply(this, args);
+    });
+  };
+}
+
+export function GC(): void {
+  const g = globalThis as { gc?: () => void };
+  if (typeof g.gc === 'function') {
+    g.gc();
+  }
+}
+
+export function releaseNativeObject(object: unknown): void {
+  const g = globalThis as { __releaseNativeCounterpart?: (obj: unknown) => void };
+  if (object !== null && object !== undefined && typeof g.__releaseNativeCounterpart === 'function') {
+    g.__releaseNativeCounterpart(object);
+  }
+}
+
+export const Utils = {
+  FILE_PREFIX,
+  FONT_PREFIX,
+  RESOURCE_PREFIX,
+  SYSTEM_PREFIX,
+  isNullOrUndefined,
+  isDefined,
+  isUndefined,
+  isObject,
+  isString,
+  isNumber,
+  isBoolean,
+  isFunction,
+  isFileOrResourcePath,
+  isDataURI,
+  escapeRegexSymbols,
+  convertString,
+  layout,
+  debounce,
+  throttle,
+  openUrl,
+  setOpenUrlHandler,
+  setInterval,
+  clearInterval,
+  setTimeout,
+  clearTimeout,
+  setMainThreadHooks,
+  isMainThread,
+  dispatchToMainThread,
+  dispatchToUIThread,
+  executeOnMainThread,
+  executeOnUIThread,
+  mainThreadify,
+  GC,
+  releaseNativeObject,
+} as const;

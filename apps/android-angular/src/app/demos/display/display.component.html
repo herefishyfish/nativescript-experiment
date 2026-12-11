@@ -1,0 +1,47 @@
+<demo-topbar title="Display & Opacity" icon="D" color="#E84393" iconTextColor="#F8FAFC"></demo-topbar>
+
+<Scroll class="page">
+  <main class="page-body stack">
+    <section class="stage display-stage">
+      <div class="demo-box box-a" [style.opacity]="boxAOpacity()">
+        <span class="box-text" maxLines="2">Box A α={{ boxAOpacity() }}</span>
+      </div>
+
+      <div class="demo-box box-b" [style.display]="boxBDisplay()">
+        <span class="box-text" maxLines="2">Box B {{ boxBDisplay() }}</span>
+      </div>
+
+      <div class="demo-box box-c" [style.visibility]="boxCVisibility()">
+        <span class="box-text box-text-dark" maxLines="2">Box C {{ boxCVisibility() }}</span>
+      </div>
+    </section>
+
+    <span class="summary">{{ summary() }}</span>
+
+    <section class="block">
+      <span class="section-label">INTERACTIVE CONTROLS</span>
+
+      <button
+        class="ctrl-btn"
+        [class.ctrl-purple]="boxAOpacity() < 1"
+        (tap)="cycleOpacity()"
+      >Box A Opacity: {{ boxAOpacity() }}  (Cycle 1.0 / 0.6 / 0.25)</button>
+
+      <button
+        class="ctrl-btn"
+        [class.ctrl-pink]="boxBDisplay() === 'none'"
+        (tap)="toggleDisplay()"
+      >Box B Display: {{ boxBDisplay() }}  (Toggle flex / none)</button>
+
+      <button
+        class="ctrl-btn"
+        [class.ctrl-emerald]="boxCVisibility() === 'hidden'"
+        (tap)="toggleVisibility()"
+      >Box C Visibility: {{ boxCVisibility() }}  (Toggle visible / hidden)</button>
+    </section>
+
+    <section class="card">
+      <span class="note-text" maxLines="3">display:none collapses Box B out of MasonKit layout (Box A & Box C expand). visibility:hidden hides Box C while preserving its flex space.</span>
+    </section>
+  </main>
+</Scroll>

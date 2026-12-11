@@ -1,0 +1,81 @@
+<demo-topbar title="CSS Grid" icon="G" color="#0984E3" iconTextColor="#F8FAFC"></demo-topbar>
+
+<Scroll class="page">
+  <main class="page-body stack">
+    <!-- Interactive Rust Taffy CSS Grid -->
+    <section class="block">
+      <span class="section-label">INTERACTIVE CSS GRID (RUST TAFFY)</span>
+      <div
+        class="grid-stage"
+        [style.gridTemplateColumns]="template()"
+        [style.gap]="gap() + 'px'"
+      >
+        @for (c of cells; track $index; let i = $index) {
+          <div class="grid-cell" [class.cell-dark]="c.dark" [style.backgroundColor]="c.color">
+            <span class="cell-label">{{ i + 1 }}</span>
+          </div>
+        }
+      </div>
+      <span class="summary" maxLines="2">{{ summary() }}</span>
+    </section>
+
+    <!-- Grid Template Columns Switcher -->
+    <section class="block">
+      <span class="section-label">GRID-TEMPLATE-COLUMNS</span>
+      <div class="chip-row">
+        @for (opt of templateOptions; track opt.value) {
+          <div class="chip chip-blue" [class.active]="template() === opt.value" (tap)="template.set(opt.value)">
+            <span class="chip-label">{{ opt.label }}</span>
+          </div>
+        }
+      </div>
+    </section>
+
+    <!-- Grid Gap Switcher -->
+    <section class="block">
+      <span class="section-label">GRID GAP</span>
+      <div class="chip-row">
+        @for (g of gapOptions; track g) {
+          <div class="chip chip-blue" [class.active]="gap() === g" (tap)="gap.set(g)">
+            <span class="chip-label">{{ g }} dp</span>
+          </div>
+        }
+      </div>
+    </section>
+
+    <!-- Column Span -->
+    <section class="block">
+      <span class="section-label">COLUMN SPAN (3-COL GRID)</span>
+      <div class="grid-3col">
+        <div class="grid-cell cell-sm span-1-3" style="background-color: #0984e3;">
+          <span class="cell-label cell-label-sm">Span 2 cols</span>
+        </div>
+        <div class="grid-cell cell-sm" style="background-color: #a29bfe;">
+          <span class="cell-label">1</span>
+        </div>
+        <div class="grid-cell cell-sm" style="background-color: #ff6b6b;">
+          <span class="cell-label">2</span>
+        </div>
+        <div class="grid-cell cell-sm span-2-4" style="background-color: #00b894;">
+          <span class="cell-label cell-label-sm">Span 2 cols</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Mixed Sizing -->
+    <section class="block">
+      <span class="section-label">MIXED SIZING · 80dp / 1fr / 2fr</span>
+      <div class="grid-mixed">
+        <div class="grid-cell cell-xs" style="background-color: #ff6b6b;">
+          <span class="cell-label">80</span>
+        </div>
+        <div class="grid-cell cell-xs cell-dark" style="background-color: #4ecdc4;">
+          <span class="cell-label">1fr</span>
+        </div>
+        <div class="grid-cell cell-xs cell-dark" style="background-color: #ffd93d;">
+          <span class="cell-label">2fr</span>
+        </div>
+      </div>
+    </section>
+  </main>
+</Scroll>

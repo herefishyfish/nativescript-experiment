@@ -1,0 +1,76 @@
+{
+  "name": "@ns-experiment/web-core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "android": "./dist/index.js",
+      "ios": "./dist/index.js",
+      "macos": "./dist/index.js",
+      "windows": "./dist/index.js",
+      "linux": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./events": {
+      "types": "./dist/events.d.ts",
+      "android": "./dist/events.js",
+      "ios": "./dist/events.js",
+      "macos": "./dist/events.js",
+      "windows": "./dist/events.js",
+      "linux": "./dist/events.js",
+      "default": "./dist/events.js"
+    },
+    "./abort": {
+      "types": "./dist/abort.d.ts",
+      "android": "./dist/abort.js",
+      "ios": "./dist/abort.js",
+      "macos": "./dist/abort.js",
+      "windows": "./dist/abort.js",
+      "linux": "./dist/abort.js",
+      "default": "./dist/abort.js"
+    },
+    "./url": {
+      "types": "./dist/url.d.ts",
+      "android": "./dist/url.js",
+      "ios": "./dist/url.js",
+      "macos": "./dist/url.js",
+      "windows": "./dist/url.js",
+      "linux": "./dist/url.js",
+      "default": "./dist/url.js"
+    },
+    "./encoding": {
+      "types": "./dist/encoding.d.ts",
+      "android": "./dist/encoding.js",
+      "ios": "./dist/encoding.js",
+      "macos": "./dist/encoding.js",
+      "windows": "./dist/encoding.js",
+      "linux": "./dist/encoding.js",
+      "default": "./dist/encoding.js"
+    },
+    "./timers": {
+      "types": "./dist/timers.d.ts",
+      "android": "./dist/timers.js",
+      "ios": "./dist/timers.js",
+      "macos": "./dist/timers.js",
+      "windows": "./dist/timers.js",
+      "linux": "./dist/timers.js",
+      "default": "./dist/timers.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "vitest": "^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  }
+}

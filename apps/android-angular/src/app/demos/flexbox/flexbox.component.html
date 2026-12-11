@@ -1,0 +1,107 @@
+<demo-topbar title="Flexbox" icon="F" color="#6C5CE7" iconTextColor="#F8FAFC"></demo-topbar>
+
+<Scroll class="page">
+  <main class="page-body stack">
+    <!-- Interactive Flexbox Stage -->
+    <section class="block">
+      <span class="section-label">INTERACTIVE STAGE</span>
+      <div
+        class="stage flex-stage"
+        [style.flexDirection]="direction()"
+        [style.justifyContent]="justify()"
+        [style.alignItems]="align()"
+        [style.gap]="gap() + 'px'"
+      >
+        @for (box of boxes; track box.label) {
+          <div
+            class="cell"
+            [class.cell-dark]="box.dark"
+            [style.backgroundColor]="box.color"
+            [style.width]="boxWidth()"
+            [style.height]="boxHeight()"
+          >
+            <span class="cell-label">{{ box.label }}</span>
+          </div>
+        }
+      </div>
+      <span class="summary" maxLines="2">{{ summary() }}</span>
+    </section>
+
+    <!-- Direction (row / row-reverse / column / column-reverse) -->
+    <section class="block">
+      <span class="section-label">FLEX DIRECTION</span>
+      <div class="chip-row">
+        @for (opt of directionOptions; track opt.value) {
+          <div class="chip" [class.active]="direction() === opt.value" (tap)="direction.set(opt.value)">
+            <span class="chip-label">{{ opt.label }}</span>
+          </div>
+        }
+      </div>
+    </section>
+
+    <!-- Justify Content -->
+    <section class="block">
+      <span class="section-label">JUSTIFY CONTENT</span>
+      <div class="chip-row">
+        @for (opt of justifyOptions; track opt.value) {
+          <div class="chip" [class.active]="justify() === opt.value" (tap)="justify.set(opt.value)">
+            <span class="chip-label">{{ opt.label }}</span>
+          </div>
+        }
+      </div>
+    </section>
+
+    <!-- Align Items -->
+    <section class="block">
+      <span class="section-label">ALIGN ITEMS</span>
+      <div class="chip-row">
+        @for (opt of alignOptions; track opt.value) {
+          <div class="chip" [class.active]="align() === opt.value" (tap)="align.set(opt.value)">
+            <span class="chip-label">{{ opt.label }}</span>
+          </div>
+        }
+      </div>
+    </section>
+
+    <!-- Gap -->
+    <section class="block">
+      <span class="section-label">GAP</span>
+      <div class="chip-row">
+        @for (g of gapOptions; track g) {
+          <div class="chip" [class.active]="gap() === g" (tap)="gap.set(g)">
+            <span class="chip-label">{{ g }} dp</span>
+          </div>
+        }
+      </div>
+    </section>
+
+    <!-- Real MasonKit Flex Wrap (7 items) -->
+    <section class="block">
+      <span class="section-label">FLEX WRAP · 7 ITEMS</span>
+      <div class="track track-wrap">
+        @for (c of wrapColors; track $index; let i = $index) {
+          <div class="cell cell-wrap" [class.cell-dark]="c.dark" [style.backgroundColor]="c.color">
+            <span class="cell-label">{{ i + 1 }}</span>
+          </div>
+        }
+      </div>
+    </section>
+
+    <!-- Real MasonKit Flex Grow (1 : 2 : 1 ratio) -->
+    <section class="block">
+      <span class="section-label">FLEX GROW · 1 : 2 : 1 RATIO</span>
+      <div class="track track-grow">
+        @for (c of growItems; track $index; let i = $index) {
+          <div
+            class="cell cell-grow"
+            [class.cell-dark]="c.dark"
+            [style.backgroundColor]="c.color"
+            [style.flexGrow]="c.grow"
+          >
+            <span class="cell-label">{{ c.grow }}</span>
+          </div>
+        }
+      </div>
+    </section>
+  </main>
+</Scroll>

@@ -1,0 +1,96 @@
+<demo-topbar title="Controls & Dialogs" icon="C" color="#38BDF8" iconTextColor="#0F172A"></demo-topbar>
+
+<Scroll class="page">
+  <main class="page-body stack">
+    <section class="card">
+      <span class="section-label">NATIVE TEXT INPUT (0xA4 EditText)</span>
+      <TextField
+        class="text-input"
+        hint="Type your name..."
+        [text]="name()"
+        [secure]="secureMode()"
+        aria-label="Name text input"
+        (textChange)="onNameChange($event)"
+        (returnPress)="onReturnPress($event)"
+      ></TextField>
+      <span class="readout" aria-live="polite">{{ greetingLine() }}</span>
+      <div class="chip-row">
+        <button class="chip" (tap)="setNamePreset('Pixel 7')">Pixel 7</button>
+        <button class="chip" (tap)="setNamePreset('NS Experiment')">NS Experiment</button>
+        <button class="chip" (tap)="setNamePreset('')">Clear</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <span class="section-label">NATIVE SWITCHES (0xAB SwitchCompat)</span>
+      <div class="switch-row">
+        <div class="switch-copy">
+          <span class="row-title">Mask Input (Password)</span>
+          <span class="row-sub">Toggles EditText secure mode live</span>
+        </div>
+        <Switch
+          [checked]="secureMode()"
+          color="#6C5CE7"
+          aria-label="Mask input switch"
+          (checkedChange)="onSecureChange($event)"
+        ></Switch>
+      </div>
+      <div class="switch-row">
+        <div class="switch-copy">
+          <span class="row-title">Notifications</span>
+          <span class="row-sub">NativeSwitch two-way state sync</span>
+        </div>
+        <Switch
+          [checked]="notifications()"
+          color="#00B894"
+          aria-label="Notifications switch"
+          (checkedChange)="onNotificationsChange($event)"
+        ></Switch>
+      </div>
+      <span class="status-line">{{ switchSummary() }}</span>
+    </section>
+
+    <section class="card">
+      <div class="slider-header">
+        <span class="section-label slider-title">NATIVE SLIDER (0xAC SeekBar)</span>
+        <span class="slider-value" [style.color]="accentColor()">{{ intensity() }}%</span>
+      </div>
+      <Slider
+        class="native-slider"
+        [minValue]="0"
+        [maxValue]="100"
+        [step]="1"
+        [value]="intensity()"
+        [color]="accentColor()"
+        aria-label="Intensity slider"
+        (valueChange)="onSliderChange($event)"
+      ></Slider>
+      <div class="meter-track">
+        <div
+          class="meter-fill"
+          [style.width]="sliderBarWidth()"
+          [style.backgroundColor]="accentColor()"
+        ></div>
+      </div>
+      <div class="chip-row">
+        <button class="chip" [class.active]="intensity() === 25" (tap)="setIntensity(25)">25%</button>
+        <button class="chip" [class.active]="intensity() === 50" (tap)="setIntensity(50)">50%</button>
+        <button class="chip" [class.active]="intensity() === 75" (tap)="setIntensity(75)">75%</button>
+        <button class="chip" [class.active]="intensity() === 100" (tap)="setIntensity(100)">100%</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <span class="section-label">NATIVE DIALOGS (AlertDialog)</span>
+      <div class="dialog-grid">
+        <button class="dlg-btn btn-cyan" (tap)="openAlert()">Alert</button>
+        <button class="dlg-btn btn-emerald" (tap)="openConfirm()">Confirm</button>
+        <button class="dlg-btn btn-purple" (tap)="openPrompt()">Prompt</button>
+        <button class="dlg-btn btn-pink" (tap)="openAction()">Action Sheet</button>
+      </div>
+      <div class="result-box">
+        <span class="result-text" aria-live="polite">{{ lastDialogResult() }}</span>
+      </div>
+    </section>
+  </main>
+</Scroll>

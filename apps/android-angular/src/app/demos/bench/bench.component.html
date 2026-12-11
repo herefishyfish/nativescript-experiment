@@ -1,0 +1,41 @@
+<demo-topbar title="Layout Benchmark" icon="B" color="#00B894" iconTextColor="#0F172A"></demo-topbar>
+
+<Scroll class="page">
+  <main class="page-body stack">
+    <section class="block">
+      <span class="section-label">RUST MASONKIT + C11 N-API SINGLE-FLUSH BENCHMARK</span>
+      <div class="preset-row">
+        @for (n of presets; track n) {
+          <button
+            class="preset-btn"
+            [class.active]="selectedNodes() === n"
+            (tap)="runPreset(n)"
+          >{{ n }} Nodes</button>
+        }
+      </div>
+    </section>
+
+    <section class="hero-bench">
+      <span class="bench-kicker">{{ primaryTitle() }}</span>
+      <span class="bench-time">{{ elapsedText() }}</span>
+      <span class="bench-sub">{{ sabText() }}</span>
+    </section>
+
+    <section class="metric-row">
+      <div class="metric-card">
+        <span class="metric-label">SAB Throughput</span>
+        <span class="metric-val cyan">{{ throughputText() }}</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Bench Runs</span>
+        <span class="metric-val purple">#{{ runCount() }}</span>
+      </div>
+    </section>
+
+    <section class="card napi-card">
+      <span class="napi-kicker">NATIVE C11 N-API + RUST MASONKIT</span>
+      <span class="napi-val">{{ napiText() }}</span>
+      <span class="napi-sub">{{ jsComparisonText() }}</span>
+    </section>
+  </main>
+</Scroll>

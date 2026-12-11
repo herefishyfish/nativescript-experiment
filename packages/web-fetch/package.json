@@ -1,0 +1,58 @@
+{
+  "name": "@ns-experiment/web-fetch",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "android": "./dist/index.js",
+      "ios": "./dist/index.js",
+      "macos": "./dist/index.js",
+      "windows": "./dist/index.js",
+      "linux": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./headers": {
+      "types": "./dist/headers.d.ts",
+      "android": "./dist/headers.js",
+      "ios": "./dist/headers.js",
+      "macos": "./dist/headers.js",
+      "windows": "./dist/headers.js",
+      "linux": "./dist/headers.js",
+      "default": "./dist/headers.js"
+    },
+    "./fetch": {
+      "types": "./dist/fetch.d.ts",
+      "android": "./dist/fetch.js",
+      "ios": "./dist/fetch.js",
+      "macos": "./dist/fetch.js",
+      "windows": "./dist/fetch.js",
+      "linux": "./dist/fetch.js",
+      "default": "./dist/fetch.js"
+    },
+    "./websocket": {
+      "types": "./dist/websocket.d.ts",
+      "android": "./dist/websocket.js",
+      "ios": "./dist/websocket.js",
+      "macos": "./dist/websocket.js",
+      "windows": "./dist/websocket.js",
+      "linux": "./dist/websocket.js",
+      "default": "./dist/websocket.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "vitest": "^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  }
+}

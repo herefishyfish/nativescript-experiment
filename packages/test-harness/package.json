@@ -1,0 +1,37 @@
+{
+  "name": "@ns-experiment/test-harness",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./tk-unit": {
+      "types": "./dist/tk-unit.d.ts",
+      "default": "./dist/tk-unit.js"
+    },
+    "./vitest": {
+      "types": "./dist/vitest-preset.d.ts",
+      "default": "./dist/vitest-preset.js"
+    },
+    "./unit-test-runner": {
+      "types": "./dist/unit-test-runner.d.ts",
+      "default": "./dist/unit-test-runner.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "vitest": "^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  }
+}
