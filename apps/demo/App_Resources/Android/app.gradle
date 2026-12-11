@@ -1,0 +1,77 @@
+// NativeScript Android Gradle configuration for @ns-experiment/demo.
+// Enables Prefab v2 for @nativescript/android@9.1.3 Node-API headers (NapiRuntime.h, node_api.h),
+// extracts libNativeScript.so for real DT_NEEDED linking, wires workspace widget Kotlin host shells,
+// and builds the C11 @ns-experiment kernel + N-API/JNI bridge.
+
+def nsAppResourcesDir = file(getAppResourcesPath()).canonicalFile
+def nsRepoRoot = new File(nsAppResourcesDir, "../../..").canonicalFile
+def nsCppDir = new File(nsAppResourcesDir, "Android/src/main/cpp").canonicalFile
+def nsRepoRootUnix = nsRepoRoot.absolutePath.replace('\\', '/')
+
+def nsRuntimeJniDir = file("${project.buildDir}/ns-runtime-jni")
+def nsRuntimeAar = file("${projectDir}/libs/runtime-libs/nativescript-optimized-with-inspector.aar")
+if (!nsRuntimeAar.exists()) {
+    nsRuntimeAar = file("${projectDir}/libs/runtime-libs/nativescript-optimized.aar")
+}
+if (nsRuntimeAar.exists() && !new File(nsRuntimeJniDir, "jni/x86_64/libNativeScript.so").exists()) {
+    copy {
+        from(zipTree(nsRuntimeAar)) {
+            include "jni/*/libNativeScript.so"
+        }
+        into nsRuntimeJniDir
+    }
+}
+def nsRuntimeJniDirUnix = nsRuntimeJniDir.absolutePath.replace('\\', '/')
+
+def nsWidgetKotlinDirs = [
+    new File(nsRepoRoot, "packages/widget-view/platforms/android/java"),
+    new File(nsRepoRoot, "packages/widget-text/platforms/android/java"),
+    new File(nsRepoRoot, "packages/widget-image/platforms/android/java"),
+].findAll { it.exists() }
+
+android {
+    namespace = "org.nativescript.experiment.demo"
+    compileSdkVersion 35
+    buildToolsVersion "35.0.0"
+    ndkVersion "27.3.13750724"
+
+    defaultConfig {
+        applicationId = "org.nativescript.experiment.demo"
+        minSdkVersion 24
+        targetSdkVersion 35
+        generatedDensities = []
+
+        externalNativeBuild {
+            cmake {
+                cFlags "-std=c11", "-Wall", "-Wextra", "-Wpedantic"
+                cppFlags "-std=c++17"
+                arguments "-DANDROID_STL=c++_shared",
+                          "-DNS_EXPERIMENT_REPO_ROOT=${nsRepoRootUnix}",
+                          "-DNS_EXPERIMENT_RUNTIME_JNI_DIR=${nsRuntimeJniDirUnix}"
+            }
+        }
+    }
+
+    sourceSets {
+        main {
+            if (!nsWidgetKotlinDirs.isEmpty()) {
+                java.srcDirs += nsWidgetKotlinDirs
+            }
+        }
+    }
+
+    buildFeatures {
+        prefab true
+    }
+
+    externalNativeBuild {
+        cmake {
+            path new File(nsCppDir, "CMakeLists.txt")
+            version "3.22.1"
+        }
+    }
+
+    aaptOptions {
+        additionalParameters "--no-version-vectors"
+    }
+}

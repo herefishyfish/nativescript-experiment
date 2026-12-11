@@ -28,7 +28,7 @@ Acceptance criteria:
 - [x] `packages/layout-mason` adapts `mason-core`'s C ABI to `ns_layout_vtable_t` while keeping layout optional and swappable.
 - [x] `packages/widget-view`, `packages/widget-text`, and `packages/widget-image` provide minimal tree-shakeable widgets and thin Swift (UIKit and AppKit) and Kotlin (Android) host shells.
 - [x] `packages/vite-plugin` implements zero-manifest `package.json` resolution, platform matrix checks, deterministic opcode assignment, virtual registry generation, and AOT compatibility detection.
-- [x] Gate: Minimal app renders `View`, `Text`, and `Image` laid out by MasonKit over the SAB ring buffer, headless C (`kernel-native`: 17/17) and compiled Node-API (`kernel-napi-native`: 3/3) tests prove zero-copy flush and off-thread Worker mutations, and live `@nativescript/android@9.1.3` Gradle/CMake/Prefab build (`apps/android-demo`) verified on API 33 emulator (`emulator-5554`, `PASS ALL_CHECKS_COMPLETE`, `napi=true`).
+- [x] Gate: Minimal app renders `View`, `Text`, and `Image` laid out by MasonKit over the SAB ring buffer, headless C (`kernel-native`: 17/17) and compiled Node-API (`kernel-napi-native`: 3/3) tests prove zero-copy flush and off-thread Worker mutations, and live `@nativescript/android@9.1.3` Gradle/CMake/Prefab build (`apps/demo`) verified on API 33 emulator (`emulator-5554`, `PASS ALL_CHECKS_COMPLETE`, `napi=true`).
 
 ## Phase 2: Core DX utilities and WinterTC web standards
 
@@ -49,7 +49,7 @@ Acceptance criteria:
 
 Acceptance criteria:
 - [x] Standalone widget packages ship for `Scroll`, `Input`, `List`, `Canvas`, `Navigation`, `Gestures`, `Animations`, and build-time `Styles`.
-- [x] Universal Host adapters ship for `@ns-experiment/solid`, `@ns-experiment/angular`, `@ns-experiment/react`, and `@ns-experiment/vue`, with real framework runtimes (`@vue/runtime-core@3.5.47`, `react@19.3.1` + `react-reconciler@0.34.0`, `@angular/core@22.3.2` zoneless Ivy + signals) verified live side-by-side on `@nativescript/android@9.1.3` (`emulator-5554`, API 33 x86_64, `apps/android-{vue,react,angular}`, `PASS ALL_CHECKS_COMPLETE`, `napi=true`).
+- [x] Universal Host adapters ship for `@ns-experiment/solid`, `@ns-experiment/angular`, `@ns-experiment/react`, and `@ns-experiment/vue`, with real framework runtimes (`@vue/runtime-core@3.5.47`, `react@19.3.1` + `react-reconciler@0.34.0`, `@angular/core@22.3.2` zoneless Ivy + signals) verified live side-by-side on `@nativescript/android@9.1.3` (`emulator-5554`, API 33 x86_64, `apps/demo-{vue,react,angular}`, `PASS ALL_CHECKS_COMPLETE`, `napi=true`).
 - [x] Desktop hosts ship for AppKit (macOS), WinUI 3 (Windows), and GTK4 (Linux).
 
 ## Phase 5: AOT compiler lowering and hybrid OTA

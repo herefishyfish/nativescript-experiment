@@ -86,7 +86,7 @@ Status: Accepted (Phases 1–5).
 
 Context: `@ns-experiment/kernel` must execute the exact same pure C11 `ns_kernel.c` binary ABI natively both in desktop Node.js CI/tooling and inside `@nativescript/android@9.1.3` on Android devices.
 
-Decision: Ship a vendored-header Node-API v8 CMake `.node` addon (`native/kernel-napi`) linking against Node exports via MSVC `lib.exe` `.def` on Windows (and dynamic lookup on macOS/Linux) for real off-thread Worker SAB verification, alongside an Android CMake/NDK bridge (`apps/android-demo/App_Resources/Android/src/main/cpp/ns_android_napi_bridge.c`) linking against `@nativescript/android@9.1.3` Prefab `NativeScript::NativeScript` (`NapiRuntime.h`, `node_api.h`) and installing `globalThis.__nsExperimentNativeKernel`.
+Decision: Ship a vendored-header Node-API v8 CMake `.node` addon (`native/kernel-napi`) linking against Node exports via MSVC `lib.exe` `.def` on Windows (and dynamic lookup on macOS/Linux) for real off-thread Worker SAB verification, alongside an Android CMake/NDK bridge (`apps/demo/App_Resources/Android/src/main/cpp/ns_android_napi_bridge.c`) linking against `@nativescript/android@9.1.3` Prefab `NativeScript::NativeScript` (`NapiRuntime.h`, `node_api.h`) and installing `globalThis.__nsExperimentNativeKernel`.
 
 Consequence: Identical C11 `ns_kernel_flush()` zero-copy SAB execution is verified on both desktop Node v24 and live Android API 33 emulators with zero duplicated kernel logic.
 
@@ -108,7 +108,7 @@ Context: Framework adapters must run genuine production framework runtimes (not 
 
 Decision: Wire `@vue/runtime-core` (`createNsVueApp` + `createRenderer` + `queuePostFlushCb`), `react` + `react-reconciler` (`createNsReactRoot` + pure-V8 timer shim `ensureReactTimers`), and zoneless `@angular/core` (`bootstrapNsAngular` + `createEnvironmentInjector` + `createComponent` + `RendererFactory2` + `NsNativeSanitizer` + Ivy `signal()`/`computed()`) directly to `@ns-experiment/kernel` SAB intrinsics. Share multi-app Gradle staging and live emulator verification through `scripts/build-android-app.mjs` (wiring `collectAllJars` before `buildMetadata` when skipping `runSbg`, and substituting per-app `applicationId`/`namespace`/`app_name`) and `scripts/verify-android-app.mjs`.
 
-Consequence: `apps/android-vue` (`org.nativescript.experiment.vue`), `apps/android-react` (`org.nativescript.experiment.react`), and `apps/android-angular` (`org.nativescript.experiment.angular`) build cleanly and pass live reactive/state/signal + MasonKit + C11 N-API (`napi=true`) verification side-by-side on API 33 `emulator-5554`.
+Consequence: `apps/demo-vue` (`org.nativescript.experiment.vue`), `apps/demo-react` (`org.nativescript.experiment.react`), and `apps/demo-angular` (`org.nativescript.experiment.angular`) build cleanly and pass live reactive/state/signal + MasonKit + C11 N-API (`napi=true`) verification side-by-side on API 33 `emulator-5554`.
 
 ## ADR-012: Android MasonKit JNI Round-Trip Analysis, Off-Thread Layout Verdict, and Direct C11 -> Rust Roadmap
 

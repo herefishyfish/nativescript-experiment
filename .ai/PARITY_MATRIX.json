@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "activePhase": 5,
-  "lastVerifiedAt": "2026-12-10T23:44:16.781Z",
+  "lastVerifiedAt": "2026-12-11T01:09:34.633Z",
   "lastVerificationRun": {
     "mode": "full",
     "passed": true,
@@ -84,18 +84,18 @@
             }
           }
         },
-        "@ns-experiment/widget-view": {
+        "@ns-experiment/widget-image": {
           "failedSuites": 0,
           "passedSuites": 1,
           "totalSuites": 1,
           "failedTests": 0,
-          "passedTests": 5,
-          "totalTests": 5,
+          "passedTests": 4,
+          "totalTests": 4,
           "files": {
-            "tests/widget-view.spec.ts": {
-              "passed": 5,
+            "tests/widget-image.spec.ts": {
+              "passed": 4,
               "failed": 0,
-              "total": 5
+              "total": 4
             }
           }
         },
@@ -114,18 +114,18 @@
             }
           }
         },
-        "@ns-experiment/widget-image": {
+        "@ns-experiment/widget-view": {
           "failedSuites": 0,
           "passedSuites": 1,
           "totalSuites": 1,
           "failedTests": 0,
-          "passedTests": 4,
-          "totalTests": 4,
+          "passedTests": 5,
+          "totalTests": 5,
           "files": {
-            "tests/widget-image.spec.ts": {
-              "passed": 4,
+            "tests/widget-view.spec.ts": {
+              "passed": 5,
               "failed": 0,
-              "total": 4
+              "total": 5
             }
           }
         },
@@ -141,6 +141,36 @@
               "passed": 8,
               "failed": 0,
               "total": 8
+            }
+          }
+        },
+        "@ns-experiment/compat": {
+          "failedSuites": 0,
+          "passedSuites": 4,
+          "totalSuites": 4,
+          "failedTests": 0,
+          "passedTests": 12,
+          "totalTests": 12,
+          "files": {
+            "tests/observable.test.ts": {
+              "passed": 4,
+              "failed": 0,
+              "total": 4
+            },
+            "tests/properties.test.ts": {
+              "passed": 4,
+              "failed": 0,
+              "total": 4
+            },
+            "tests/tk-unit-lifecycle.test.ts": {
+              "passed": 2,
+              "failed": 0,
+              "total": 2
+            },
+            "tests/view-lifecycle-mason.test.ts": {
+              "passed": 2,
+              "failed": 0,
+              "total": 2
             }
           }
         },
@@ -229,21 +259,6 @@
             }
           }
         },
-        "@ns-experiment/aot": {
-          "failedSuites": 0,
-          "passedSuites": 1,
-          "totalSuites": 1,
-          "failedTests": 0,
-          "passedTests": 4,
-          "totalTests": 4,
-          "files": {
-            "tests/aot-lowering-and-parity.spec.ts": {
-              "passed": 4,
-              "failed": 0,
-              "total": 4
-            }
-          }
-        },
         "@ns-experiment/angular": {
           "failedSuites": 0,
           "passedSuites": 3,
@@ -269,227 +284,7 @@
             }
           }
         },
-        "@ns-experiment/compat": {
-          "failedSuites": 0,
-          "passedSuites": 4,
-          "totalSuites": 4,
-          "failedTests": 0,
-          "passedTests": 12,
-          "totalTests": 12,
-          "files": {
-            "tests/observable.test.ts": {
-              "passed": 4,
-              "failed": 0,
-              "total": 4
-            },
-            "tests/properties.test.ts": {
-              "passed": 4,
-              "failed": 0,
-              "total": 4
-            },
-            "tests/tk-unit-lifecycle.test.ts": {
-              "passed": 2,
-              "failed": 0,
-              "total": 2
-            },
-            "tests/view-lifecycle-mason.test.ts": {
-              "passed": 2,
-              "failed": 0,
-              "total": 2
-            }
-          }
-        },
-        "@ns-experiment/android-react": {
-          "failedSuites": 0,
-          "passedSuites": 1,
-          "totalSuites": 1,
-          "failedTests": 0,
-          "passedTests": 3,
-          "totalTests": 3,
-          "files": {
-            "tests/android-react.spec.ts": {
-              "passed": 3,
-              "failed": 0,
-              "total": 3
-            }
-          }
-        },
-        "@ns-experiment/automated-tests": {
-          "failedSuites": 0,
-          "passedSuites": 2,
-          "totalSuites": 2,
-          "failedTests": 0,
-          "passedTests": 56,
-          "totalTests": 56,
-          "files": {
-            "tests/legacy-smoke.spec.ts": {
-              "passed": 2,
-              "failed": 0,
-              "total": 2
-            },
-            "tests/legacy-suites.spec.ts": {
-              "passed": 54,
-              "failed": 0,
-              "total": 54
-            }
-          }
-        },
-        "@ns-experiment/android-angular": {
-          "failedSuites": 0,
-          "passedSuites": 1,
-          "totalSuites": 1,
-          "failedTests": 0,
-          "passedTests": 3,
-          "totalTests": 3,
-          "files": {
-            "tests/android-angular.spec.ts": {
-              "passed": 3,
-              "failed": 0,
-              "total": 3
-            }
-          }
-        },
-        "@ns-experiment/android-vue": {
-          "failedSuites": 0,
-          "passedSuites": 1,
-          "totalSuites": 1,
-          "failedTests": 0,
-          "passedTests": 3,
-          "totalTests": 3,
-          "files": {
-            "tests/android-vue.spec.ts": {
-              "passed": 3,
-              "failed": 0,
-              "total": 3
-            }
-          }
-        },
-        "@ns-experiment/router-hybrid": {
-          "failedSuites": 0,
-          "passedSuites": 1,
-          "totalSuites": 1,
-          "failedTests": 0,
-          "passedTests": 3,
-          "totalTests": 3,
-          "files": {
-            "tests/hybrid-router.spec.ts": {
-              "passed": 3,
-              "failed": 0,
-              "total": 3
-            }
-          }
-        },
-        "@ns-experiment/android-demo": {
-          "failedSuites": 0,
-          "passedSuites": 1,
-          "totalSuites": 1,
-          "failedTests": 0,
-          "passedTests": 1,
-          "totalTests": 1,
-          "files": {
-            "tests/demo-scene.spec.ts": {
-              "passed": 1,
-              "failed": 0,
-              "total": 1
-            }
-          }
-        },
-        "@ns-experiment/host-linux": {
-          "failedSuites": 0,
-          "passedSuites": 1,
-          "totalSuites": 1,
-          "failedTests": 0,
-          "passedTests": 1,
-          "totalTests": 1,
-          "files": {
-            "tests/host-linux.spec.ts": {
-              "passed": 1,
-              "failed": 0,
-              "total": 1
-            }
-          }
-        },
-        "@ns-experiment/host-windows": {
-          "failedSuites": 0,
-          "passedSuites": 1,
-          "totalSuites": 1,
-          "failedTests": 0,
-          "passedTests": 1,
-          "totalTests": 1,
-          "files": {
-            "tests/host-windows.spec.ts": {
-              "passed": 1,
-              "failed": 0,
-              "total": 1
-            }
-          }
-        },
-        "@ns-experiment/web-core": {
-          "failedSuites": 0,
-          "passedSuites": 5,
-          "totalSuites": 5,
-          "failedTests": 0,
-          "passedTests": 16,
-          "totalTests": 16,
-          "files": {
-            "tests/encoding.wpt.spec.ts": {
-              "passed": 2,
-              "failed": 0,
-              "total": 2
-            },
-            "tests/url.wpt.spec.ts": {
-              "passed": 3,
-              "failed": 0,
-              "total": 3
-            },
-            "tests/events.wpt.spec.ts": {
-              "passed": 6,
-              "failed": 0,
-              "total": 6
-            },
-            "tests/abort.wpt.spec.ts": {
-              "passed": 3,
-              "failed": 0,
-              "total": 3
-            },
-            "tests/timers.wpt.spec.ts": {
-              "passed": 2,
-              "failed": 0,
-              "total": 2
-            }
-          }
-        },
-        "@ns-experiment/solid": {
-          "failedSuites": 0,
-          "passedSuites": 1,
-          "totalSuites": 1,
-          "failedTests": 0,
-          "passedTests": 2,
-          "totalTests": 2,
-          "files": {
-            "tests/solid-renderer.spec.ts": {
-              "passed": 2,
-              "failed": 0,
-              "total": 2
-            }
-          }
-        },
-        "@ns-experiment/host-macos": {
-          "failedSuites": 0,
-          "passedSuites": 1,
-          "totalSuites": 1,
-          "failedTests": 0,
-          "passedTests": 1,
-          "totalTests": 1,
-          "files": {
-            "tests/host-macos.spec.ts": {
-              "passed": 1,
-              "failed": 0,
-              "total": 1
-            }
-          }
-        },
-        "@ns-experiment/web-fetch": {
+        "@ns-experiment/aot": {
           "failedSuites": 0,
           "passedSuites": 1,
           "totalSuites": 1,
@@ -497,44 +292,14 @@
           "passedTests": 4,
           "totalTests": 4,
           "files": {
-            "tests/fetch-websocket.wpt.spec.ts": {
+            "tests/aot-lowering-and-parity.spec.ts": {
               "passed": 4,
               "failed": 0,
               "total": 4
             }
           }
         },
-        "@ns-experiment/web-streams": {
-          "failedSuites": 0,
-          "passedSuites": 1,
-          "totalSuites": 1,
-          "failedTests": 0,
-          "passedTests": 5,
-          "totalTests": 5,
-          "files": {
-            "tests/streams.wpt.spec.ts": {
-              "passed": 5,
-              "failed": 0,
-              "total": 5
-            }
-          }
-        },
-        "@ns-experiment/widget-scroll": {
-          "failedSuites": 0,
-          "passedSuites": 1,
-          "totalSuites": 1,
-          "failedTests": 0,
-          "passedTests": 3,
-          "totalTests": 3,
-          "files": {
-            "tests/widget-scroll.spec.ts": {
-              "passed": 3,
-              "failed": 0,
-              "total": 3
-            }
-          }
-        },
-        "@ns-experiment/web-observable": {
+        "@ns-experiment/widget-animations": {
           "failedSuites": 0,
           "passedSuites": 1,
           "totalSuites": 1,
@@ -542,22 +307,7 @@
           "passedTests": 4,
           "totalTests": 4,
           "files": {
-            "tests/observable.wpt.spec.ts": {
-              "passed": 4,
-              "failed": 0,
-              "total": 4
-            }
-          }
-        },
-        "@ns-experiment/styles": {
-          "failedSuites": 0,
-          "passedSuites": 1,
-          "totalSuites": 1,
-          "failedTests": 0,
-          "passedTests": 4,
-          "totalTests": 4,
-          "files": {
-            "tests/styles.spec.ts": {
+            "tests/widget-animations.spec.ts": {
               "passed": 4,
               "failed": 0,
               "total": 4
@@ -594,7 +344,7 @@
             }
           }
         },
-        "@ns-experiment/widget-animations": {
+        "@ns-experiment/web-observable": {
           "failedSuites": 0,
           "passedSuites": 1,
           "totalSuites": 1,
@@ -602,14 +352,29 @@
           "passedTests": 4,
           "totalTests": 4,
           "files": {
-            "tests/widget-animations.spec.ts": {
+            "tests/observable.wpt.spec.ts": {
               "passed": 4,
               "failed": 0,
               "total": 4
             }
           }
         },
-        "@ns-experiment/widget-list": {
+        "@ns-experiment/widget-canvas": {
+          "failedSuites": 0,
+          "passedSuites": 1,
+          "totalSuites": 1,
+          "failedTests": 0,
+          "passedTests": 2,
+          "totalTests": 2,
+          "files": {
+            "tests/widget-canvas.spec.ts": {
+              "passed": 2,
+              "failed": 0,
+              "total": 2
+            }
+          }
+        },
+        "@ns-experiment/widget-scroll": {
           "failedSuites": 0,
           "passedSuites": 1,
           "totalSuites": 1,
@@ -617,7 +382,7 @@
           "passedTests": 3,
           "totalTests": 3,
           "files": {
-            "tests/widget-list.spec.ts": {
+            "tests/widget-scroll.spec.ts": {
               "passed": 3,
               "failed": 0,
               "total": 3
@@ -639,18 +404,33 @@
             }
           }
         },
-        "@ns-experiment/widget-canvas": {
+        "@ns-experiment/web-streams": {
           "failedSuites": 0,
           "passedSuites": 1,
           "totalSuites": 1,
           "failedTests": 0,
-          "passedTests": 2,
-          "totalTests": 2,
+          "passedTests": 5,
+          "totalTests": 5,
           "files": {
-            "tests/widget-canvas.spec.ts": {
-              "passed": 2,
+            "tests/streams.wpt.spec.ts": {
+              "passed": 5,
               "failed": 0,
-              "total": 2
+              "total": 5
+            }
+          }
+        },
+        "@ns-experiment/widget-list": {
+          "failedSuites": 0,
+          "passedSuites": 1,
+          "totalSuites": 1,
+          "failedTests": 0,
+          "passedTests": 3,
+          "totalTests": 3,
+          "files": {
+            "tests/widget-list.spec.ts": {
+              "passed": 3,
+              "failed": 0,
+              "total": 3
             }
           }
         },
@@ -666,6 +446,226 @@
               "passed": 5,
               "failed": 0,
               "total": 5
+            }
+          }
+        },
+        "@ns-experiment/web-fetch": {
+          "failedSuites": 0,
+          "passedSuites": 1,
+          "totalSuites": 1,
+          "failedTests": 0,
+          "passedTests": 4,
+          "totalTests": 4,
+          "files": {
+            "tests/fetch-websocket.wpt.spec.ts": {
+              "passed": 4,
+              "failed": 0,
+              "total": 4
+            }
+          }
+        },
+        "@ns-experiment/web-core": {
+          "failedSuites": 0,
+          "passedSuites": 5,
+          "totalSuites": 5,
+          "failedTests": 0,
+          "passedTests": 16,
+          "totalTests": 16,
+          "files": {
+            "tests/encoding.wpt.spec.ts": {
+              "passed": 2,
+              "failed": 0,
+              "total": 2
+            },
+            "tests/url.wpt.spec.ts": {
+              "passed": 3,
+              "failed": 0,
+              "total": 3
+            },
+            "tests/timers.wpt.spec.ts": {
+              "passed": 2,
+              "failed": 0,
+              "total": 2
+            },
+            "tests/abort.wpt.spec.ts": {
+              "passed": 3,
+              "failed": 0,
+              "total": 3
+            },
+            "tests/events.wpt.spec.ts": {
+              "passed": 6,
+              "failed": 0,
+              "total": 6
+            }
+          }
+        },
+        "@ns-experiment/styles": {
+          "failedSuites": 0,
+          "passedSuites": 1,
+          "totalSuites": 1,
+          "failedTests": 0,
+          "passedTests": 4,
+          "totalTests": 4,
+          "files": {
+            "tests/styles.spec.ts": {
+              "passed": 4,
+              "failed": 0,
+              "total": 4
+            }
+          }
+        },
+        "@ns-experiment/host-windows": {
+          "failedSuites": 0,
+          "passedSuites": 1,
+          "totalSuites": 1,
+          "failedTests": 0,
+          "passedTests": 1,
+          "totalTests": 1,
+          "files": {
+            "tests/host-windows.spec.ts": {
+              "passed": 1,
+              "failed": 0,
+              "total": 1
+            }
+          }
+        },
+        "@ns-experiment/host-linux": {
+          "failedSuites": 0,
+          "passedSuites": 1,
+          "totalSuites": 1,
+          "failedTests": 0,
+          "passedTests": 1,
+          "totalTests": 1,
+          "files": {
+            "tests/host-linux.spec.ts": {
+              "passed": 1,
+              "failed": 0,
+              "total": 1
+            }
+          }
+        },
+        "@ns-experiment/host-macos": {
+          "failedSuites": 0,
+          "passedSuites": 1,
+          "totalSuites": 1,
+          "failedTests": 0,
+          "passedTests": 1,
+          "totalTests": 1,
+          "files": {
+            "tests/host-macos.spec.ts": {
+              "passed": 1,
+              "failed": 0,
+              "total": 1
+            }
+          }
+        },
+        "@ns-experiment/solid": {
+          "failedSuites": 0,
+          "passedSuites": 1,
+          "totalSuites": 1,
+          "failedTests": 0,
+          "passedTests": 2,
+          "totalTests": 2,
+          "files": {
+            "tests/solid-renderer.spec.ts": {
+              "passed": 2,
+              "failed": 0,
+              "total": 2
+            }
+          }
+        },
+        "@ns-experiment/demo": {
+          "failedSuites": 0,
+          "passedSuites": 1,
+          "totalSuites": 1,
+          "failedTests": 0,
+          "passedTests": 1,
+          "totalTests": 1,
+          "files": {
+            "tests/demo-scene.spec.ts": {
+              "passed": 1,
+              "failed": 0,
+              "total": 1
+            }
+          }
+        },
+        "@ns-experiment/automated-tests": {
+          "failedSuites": 0,
+          "passedSuites": 2,
+          "totalSuites": 2,
+          "failedTests": 0,
+          "passedTests": 56,
+          "totalTests": 56,
+          "files": {
+            "tests/legacy-smoke.spec.ts": {
+              "passed": 2,
+              "failed": 0,
+              "total": 2
+            },
+            "tests/legacy-suites.spec.ts": {
+              "passed": 54,
+              "failed": 0,
+              "total": 54
+            }
+          }
+        },
+        "@ns-experiment/demo-react": {
+          "failedSuites": 0,
+          "passedSuites": 1,
+          "totalSuites": 1,
+          "failedTests": 0,
+          "passedTests": 3,
+          "totalTests": 3,
+          "files": {
+            "tests/demo-react.spec.ts": {
+              "passed": 3,
+              "failed": 0,
+              "total": 3
+            }
+          }
+        },
+        "@ns-experiment/demo-vue": {
+          "failedSuites": 0,
+          "passedSuites": 1,
+          "totalSuites": 1,
+          "failedTests": 0,
+          "passedTests": 3,
+          "totalTests": 3,
+          "files": {
+            "tests/demo-vue.spec.ts": {
+              "passed": 3,
+              "failed": 0,
+              "total": 3
+            }
+          }
+        },
+        "@ns-experiment/demo-angular": {
+          "failedSuites": 0,
+          "passedSuites": 1,
+          "totalSuites": 1,
+          "failedTests": 0,
+          "passedTests": 3,
+          "totalTests": 3,
+          "files": {
+            "tests/demo-angular.spec.ts": {
+              "passed": 3,
+              "failed": 0,
+              "total": 3
+            }
+          }
+        },
+        "@ns-experiment/router-hybrid": {
+          "failedSuites": 0,
+          "passedSuites": 1,
+          "totalSuites": 1,
+          "failedTests": 0,
+          "passedTests": 3,
+          "totalTests": 3,
+          "files": {
+            "tests/hybrid-router.spec.ts": {
+              "passed": 3,
+              "failed": 0,
+              "total": 3
             }
           }
         }
@@ -901,7 +901,7 @@
     "nativeLibrary": "libns_experiment_android.so",
     "napiAbi": "0x000100",
     "gradleBuild": "BUILD SUCCESSFUL",
-    "apk": "apps/android-demo/platforms/android/app/build/outputs/apk/debug/app-debug.apk",
+    "apk": "apps/demo/platforms/android/app/build/outputs/apk/debug/app-debug.apk",
     "bundleBytes": 42140,
     "masonSabScene": {
       "passed": true,
@@ -929,7 +929,7 @@
       "appId": "org.nativescript.experiment.vue",
       "frameworkRuntime": "@vue/runtime-core@3.5.47",
       "logcatTag": "NS_EXPERIMENT_VUE_ANDROID",
-      "apk": "apps/android-vue/platforms/android/app/build/outputs/apk/debug/app-debug.apk",
+      "apk": "apps/demo-vue/platforms/android/app/build/outputs/apk/debug/app-debug.apk",
       "bundleBytes": 93845,
       "mountDrained": 53,
       "renderedNodes": 7,
@@ -942,7 +942,7 @@
       "appId": "org.nativescript.experiment.react",
       "frameworkRuntime": "react@19.3.1 + react-reconciler@0.34.0",
       "logcatTag": "NS_EXPERIMENT_REACT_ANDROID",
-      "apk": "apps/android-react/platforms/android/app/build/outputs/apk/debug/app-debug.apk",
+      "apk": "apps/demo-react/platforms/android/app/build/outputs/apk/debug/app-debug.apk",
       "bundleBytes": 146408,
       "effectsRun": 1,
       "renderedNodes": 7,
@@ -955,7 +955,7 @@
       "appId": "org.nativescript.experiment.angular",
       "frameworkRuntime": "@angular/core@22.3.2 (zoneless Ivy + signals)",
       "logcatTag": "NS_EXPERIMENT_ANGULAR_ANDROID",
-      "apk": "apps/android-angular/platforms/android/app/build/outputs/apk/debug/app-debug.apk",
+      "apk": "apps/demo-angular/platforms/android/app/build/outputs/apk/debug/app-debug.apk",
       "bundleBytes": 300640,
       "signalUpdateDrained": 3,
       "renderedNodes": 6,
