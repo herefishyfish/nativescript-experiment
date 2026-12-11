@@ -25,6 +25,8 @@ All numbers below come from a 4-way interleaved 5-round benchmark (`benchmarks/r
 
 *\*Pure Android, `@ns-experiment`, and `@nativescript/core` 9.1 all passed with `0` verification errors across all 25 trials. `@nativescript/core` 9.1 + MasonKit (`bench-core-mason`) ran all 25 trials but failed its `verifyRows` measured-height check (`errors = 100`) because its MasonKit wrapper defers Android `measuredHeight` updates; its timings are kept for reference.*
 
+> **Note (ADR-013):** these numbers predate the harness fixes in [ADR-013](.ai/DECISIONS.md). They were measured on debuggable APKs, with the bench starting before the host's first layout pass and with layout deferred to the next frame excluded. Re-profiling also places the mount cost in MasonKit's Kotlin text preparation and view construction, not in a Kotlin -> Rust style-sync JNI round-trip. Treat the phase attribution below as superseded until the suite is re-run on Pixel 7.
+
 Key takeaways against the Pure Android Kotlin ceiling:
 
 - **Updates are at or near native speed.** `@ns-experiment` runs 100-row batch updates in **3.79 ms** (slightly ahead of Pure Android `LinearLayout`'s **4.21 ms** because fixed-size `MasonTextView` nodes skip full re-measure on text-only edits) and single-node updates in **0.098 ms** (57 µs above bare-metal Kotlin, 5.6x faster than `@nativescript/core` 9.1, and 85x faster than Core + MasonKit).
@@ -36,6 +38,8 @@ Re-run the 4-way Pixel 7 benchmark suite against a connected `arm64-v8a` device:
 ```bash
 node benchmarks/run-pixel7-bench.mjs <adb-serial> 5
 ```
+
+Build benchmark APKs with `--non-debuggable` (see `scripts/build-android-app.mjs`) and AOT-compile them after install (`adb shell cmd package compile -m speed -f <package>`). Set `adb shell setprop log.tag.NS_BENCH_PHASE DEBUG` to log a per-phase breakdown of each native batch and of the host traversal.
 
 ---
 
