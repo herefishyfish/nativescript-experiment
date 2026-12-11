@@ -20,6 +20,12 @@ const SCRATCH_DIR =
   'C:\\Users\\Dylan\\.gemini\\antigravity\\brain\\0bd46d67-6216-481c-9a40-bb09299c8cc0\\scratch';
 
 const APPS = {
+  androidPure: {
+    label: 'android-pure-kotlin',
+    pkg: 'org.nativescript.benchandroidpure',
+    activity: 'org.nativescript.benchandroidpure/.MainActivity',
+    apk: path.join(repoRoot, 'benchmarks', 'bench-android-pure', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk'),
+  },
   core: {
     label: 'nativescript-core-9.1',
     pkg: 'org.nativescript.benchcore',
@@ -39,7 +45,7 @@ const APPS = {
     apk: path.join(repoRoot, 'benchmarks', 'bench-experiment', 'platforms', 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk'),
   },
 };
-const SIDES = ['core', 'coreMason', 'next'];
+const SIDES = ['androidPure', 'next', 'coreMason', 'core'];
 
 function adb(args, allowFail = false) {
   try {
@@ -150,10 +156,12 @@ const results = {
   device: DEVICE,
   rounds: ROUNDS,
   apkBytes: {
+    androidPure: statSync(APPS.androidPure.apk).size,
     core: statSync(APPS.core.apk).size,
     coreMason: statSync(APPS.coreMason.apk).size,
     next: statSync(APPS.next.apk).size,
   },
+  androidPure: makeBucket(),
   core: makeBucket(),
   coreMason: makeBucket(),
   next: makeBucket(),
@@ -191,10 +199,12 @@ const summary = {
   device: DEVICE,
   rounds: ROUNDS,
   apkMB: {
+    androidPure: Number((results.apkBytes.androidPure / (1024 * 1024)).toFixed(2)),
     core: Number((results.apkBytes.core / (1024 * 1024)).toFixed(2)),
     coreMason: Number((results.apkBytes.coreMason / (1024 * 1024)).toFixed(2)),
     next: Number((results.apkBytes.next / (1024 * 1024)).toFixed(2)),
   },
+  androidPure: summarize(results.androidPure),
   core: summarize(results.core),
   coreMason: summarize(results.coreMason),
   next: summarize(results.next),
