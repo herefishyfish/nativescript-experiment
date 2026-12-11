@@ -12,8 +12,8 @@ native/*/build/
 Thumbs.db
 tmp/
 .ai/research/
-apps/android-*/platforms/
-apps/android-*/dist/
+apps/*/platforms/
+apps/*/dist/
 benchmarks/*/platforms/
 benchmarks/*/dist/
 benchmarks/*/hooks/

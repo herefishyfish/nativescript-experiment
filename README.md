@@ -29,7 +29,7 @@ Key takeaways against the Pure Android Kotlin ceiling:
 
 - **Updates are at or near native speed.** `@ns-experiment` runs 100-row batch updates in **3.79 ms** (slightly ahead of Pure Android `LinearLayout`'s **4.21 ms** because fixed-size `MasonTextView` nodes skip full re-measure on text-only edits) and single-node updates in **0.098 ms** (57 µs above bare-metal Kotlin, 5.6x faster than `@nativescript/core` 9.1, and 85x faster than Core + MasonKit).
 - **Fresh view mounts still carry ~2.7–2.9x overhead over Pure Android** (`133 ms` vs `46.4 ms` for 500 views). Phase profiling on Pixel 7 shows why: ~49 ms goes to `MasonView` / `MasonTextView` allocation and ~51 ms goes to syncing dirty styles across MasonKit's internal Kotlin-to-Rust JNI boundary, while Rust Taffy layout compute itself takes only **2.1 ms**.
-- **In the live 9-demo Angular 22 app** (`apps/android-angular`, 88 native nodes), initial mount flushes in ~2.6 ms and single signal updates flush in **39 µs**.
+- **In the live 9-demo Angular 22 app** (`apps/demo-angular`, 88 native nodes), initial mount flushes in ~2.6 ms and single signal updates flush in **39 µs**.
 
 Re-run the 4-way Pixel 7 benchmark suite against a connected `arm64-v8a` device:
 
@@ -55,7 +55,7 @@ The kernel (`native/kernel/include/ns_kernel.h`, `native/kernel/src/ns_kernel.c`
 
 ### One N-API call, one JNI batch
 
-During a frame, Angular, Vue, React, Solid, or an off-thread Worker writes binary commands into the ring with zero native calls. At commit time, JS calls `ns_kernel_flush(sab)` once via Node-API (`apps/android-demo/App_Resources/Android/src/main/cpp/ns_android_napi_bridge.c`):
+During a frame, Angular, Vue, React, Solid, or an off-thread Worker writes binary commands into the ring with zero native calls. At commit time, JS calls `ns_kernel_flush(sab)` once via Node-API (`apps/demo/App_Resources/Android/src/main/cpp/ns_android_napi_bridge.c`):
 
 1. C11 drains all queued commands from the ring directly in shared memory.
 2. C11 updates its native `NodeId` tree and packs host, layout, and widget ops into a contiguous 24-byte-per-op native batch buffer plus one shared UTF-8 slab.
@@ -123,9 +123,9 @@ Every framework compiles down to the exact same flat `NodeId` intrinsics (`creat
 
 | Framework | Package | Runtime | Android 9-demo app | Bundle size |
 | --- | --- | --- | --- | ---: |
-| Angular 22 (zoneless) | `@ns-experiment/angular` | Ivy `Renderer2` + `signal()` + `@angular/router` | `apps/android-angular` (`org.nativescript.experiment.angular`) | 574 kB |
-| Vue 3 | `@ns-experiment/vue` | `@vue/runtime-core` custom renderer + Composition API | `apps/android-vue` (`org.nativescript.experiment.vue`) | 163 kB |
-| React 19 (TSX) | `@ns-experiment/react` | `react-reconciler` custom host + shallow style diffing | `apps/android-react` (`org.nativescript.experiment.react`) | 256 kB |
+| Angular 22 (zoneless) | `@ns-experiment/angular` | Ivy `Renderer2` + `signal()` + `@angular/router` | `apps/demo-angular` (`org.nativescript.experiment.angular`) | 574 kB |
+| Vue 3 | `@ns-experiment/vue` | `@vue/runtime-core` custom renderer + Composition API | `apps/demo-vue` (`org.nativescript.experiment.vue`) | 163 kB |
+| React 19 (TSX) | `@ns-experiment/react` | `react-reconciler` custom host + shallow style diffing | `apps/demo-react` (`org.nativescript.experiment.react`) | 256 kB |
 | Solid | `@ns-experiment/solid` | Universal renderer host over SAB intrinsics | Headless verified (`packages/solid`) | Tree-shaken |
 
 None of the framework adapters depend on a browser DOM (`window` or `document`), `zone.js`, or legacy `@nativescript/core`.
@@ -193,10 +193,10 @@ packages/
   widget-{view,text,image,scroll,input,list,canvas,navigation,gestures,animations}/
   host-{macos,windows,linux}/              Desktop host shells (AppKit, WinUI 3, GTK4)
 apps/
-  android-angular/      9-demo Angular 22 app (org.nativescript.experiment.angular)
-  android-vue/          9-demo Vue 3 app (org.nativescript.experiment.vue)
-  android-react/        9-demo React 19 TSX app (org.nativescript.experiment.react)
-  android-demo/         Shared Android N-API/JNI C11 bridge + NsAndroidRuntime.kt + minimal demo
+  demo-angular/         9-demo Angular 22 app (org.nativescript.experiment.angular)
+  demo-vue/             9-demo Vue 3 app (org.nativescript.experiment.vue)
+  demo-react/           9-demo React 19 TSX app (org.nativescript.experiment.react)
+  demo/                 Minimal kernel demo + shared Android N-API/JNI C11 bridge + NsAndroidRuntime.kt
   automated/            Legacy TKUnit test suites running through @ns-experiment/test-harness
 benchmarks/
   bench-android-pure/   Pure native Android Kotlin baseline (LinearLayout + TextView, zero JS/V8)
@@ -231,19 +231,19 @@ Each framework demo builds to its own Android package ID so you can install and 
 
 ```bash
 # Angular 22
-node scripts/build-android-app.mjs apps/android-angular \
+node scripts/build-android-app.mjs apps/demo-angular \
 	--app-id=org.nativescript.experiment.angular \
 	--app-name="NS Experiment Angular" \
 	--abis=arm64-v8a
 
 # Vue 3
-node scripts/build-android-app.mjs apps/android-vue \
+node scripts/build-android-app.mjs apps/demo-vue \
 	--app-id=org.nativescript.experiment.vue \
 	--app-name="NS Experiment Vue" \
 	--abis=arm64-v8a
 
 # React 19 (TSX)
-node scripts/build-android-app.mjs apps/android-react \
+node scripts/build-android-app.mjs apps/demo-react \
 	--app-id=org.nativescript.experiment.react \
 	--app-name="NS Experiment React" \
 	--abis=arm64-v8a
@@ -252,5 +252,5 @@ node scripts/build-android-app.mjs apps/android-react \
 Install any generated APK on a connected device:
 
 ```bash
-adb install -r apps/android-angular/platforms/android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r apps/demo-angular/platforms/android/app/build/outputs/apk/debug/app-debug.apk
 ```

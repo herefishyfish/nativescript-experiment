@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 const frameworkDir = path.join(repoRoot, 'node_modules', '@nativescript', 'android', 'framework');
-const templateAppResDir = path.join(repoRoot, 'apps', 'android-demo', 'App_Resources', 'Android');
+const templateAppResDir = path.join(repoRoot, 'apps', 'demo', 'App_Resources', 'Android');
 
 function usage(exitCode = 1) {
   console.error(
@@ -85,7 +85,7 @@ function parseArgs(argv) {
     }
   }
   if (!appId) {
-    const suffix = baseName.replace(/^android-/, '').replace(/[^a-zA-Z0-9_]/g, '').toLowerCase() || 'app';
+    const suffix = baseName.replace(/^(android|demo)-/, '').replace(/[^a-zA-Z0-9_]/g, '').toLowerCase() || 'app';
     appId = `org.nativescript.experiment.${suffix}`;
   }
 
