@@ -85,6 +85,19 @@ Two follow-up findings from Pixel 7 profiling point to the next optimization fro
 - **Eliminate the Kotlin <-> Rust hop in C11:** linking `libmasonnative.so`'s C ABI directly from `ns_kernel.c` would run style updates and Taffy layout in native C/Rust memory and cross JNI into Kotlin once with only the final Android View ops and computed rects.
 - **Keep Rust Taffy on the main thread (for now):** on branch `feat/off-thread-mason-layout`, offloading `nativeNodeComputeWithSizeAndLayoutInto` to a double-buffered worker thread reduced the longest single UI stall by 38–41% on 500–1,500 node reflows, but made end-to-end latency 1.3–2.2x slower because Rust Taffy already takes only 0.9–2.4 ms on a big core (vs 11.7 ms in Android `applyLayoutFlat`) and ran 7–8x slower when Android scheduled the worker on a LITTLE core.
 
+#### Projected headroom without the MasonKit JNI round-trip (estimates, not measured)
+
+Based on the measured Pixel 7 phase breakdown (`mount500`: 49.0 ms view ops, 51.6 ms style sync across JNI, 2.1 ms Rust Taffy, 7.8 ms `applyLayoutFlat`), removing the Kotlin <-> Rust JNI round-trip projects to two realistic tiers (see [ADR-012](.ai/DECISIONS.md)):
+
+| Metric | Pure Android Kotlin (measured) | `@ns-experiment` today (measured) | Est. Tier 1: C11 -> Rust directly (keep `MasonView`) | Est. Tier 2: C11 -> Rust + plain Android views | Next limiter |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Cold start | **184 ms** | 463 ms | ~435–450 ms | ~410–435 ms | V8 + Android runtime boot (~240 ms; AOT target closes this) |
+| Mount 100 views | **10.69 ms** | 28.64 ms | ~14–17 ms | ~10–13 ms | Android `View` / `TextView` constructors + `StaticLayout` |
+| Mount 500 views | **46.41 ms** | 133.05 ms | ~60–72 ms | ~44–56 ms | Android `View` constructors (~35 ms) + `View.layout()` (~8 ms) |
+| Batch update 100 rows | 4.21 ms | **3.79 ms** | ~2.5–3.1 ms | ~2.1–2.7 ms | 100 `TextView.setText` + `Drawable.setColor` calls |
+| Single-node update | **0.041 ms** | 0.098 ms | ~0.080–0.095 ms | ~0.070–0.085 ms | 1 N-API + 1 JNI fixed crossing floor (~40 us) |
+| Reflow 1,500 live views | *~12–16 ms (est.)* | 19.43 ms | ~14–15 ms | ~12–14 ms | Android `View.measure` / `layout` loop (11.7 ms) |
+
 ---
 
 ## Architecture and extensibility
