@@ -6,8 +6,11 @@ export {
   CompatWidgetOpcode,
   parseColorToRgba,
   type CompatKernelHost,
+  type CompatNativeViewBridge,
   type CompatRect,
 } from './kernel-host.js';
+
+export { createAndroidNativeViewBridge, type AndroidHostedViewRuntime } from './android-bridge.js';
 
 export {
   ChangeType,
@@ -51,6 +54,7 @@ export {
   flexShrinkProperty,
   gapProperty,
   heightProperty,
+  installNativeViewBridge,
   justifyContentProperty,
   marginBottomProperty,
   marginLeftProperty,

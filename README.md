@@ -9,37 +9,37 @@ A modular, C11 micro-kernel rewrite of `@nativescript/core` built to test two id
 
 ---
 
-## Measured performance: Pure Android vs `@ns-experiment` vs `@nativescript/core`
+## Performance benchmark (v2 methodology, Pixel 7 release builds)
 
-All numbers below come from a 4-way interleaved 5-round benchmark (`benchmarks/run-pixel7-bench.mjs`) on a Pixel 7 (Tensor G2, 8 cores, `arm64-v8a`, Android 17) running `@nativescript/android@9.1.3`. Every app builds the identical 5-view-per-row layout (horizontal row, rounded accent badge, badge label, flex title, right-aligned value) and runs 25 measured trials (`n = 25`) across 5 alternating cold launches (`n = 5`).
+All numbers below come from [`benchmarks/run-bench-v2.mjs`](benchmarks/run-bench-v2.mjs) following [`benchmarks/SPEC.md`](benchmarks/SPEC.md) on a Pixel 7 (`arm64-v8a`, `fixedPerformanceMode: enabled`, `thermalMax: 1`, `transport: wifi`, `n = 10` randomized interleaved cold launches per side, 5 measured iterations per launch after warmup). All three apps are **release builds** (`aapt2` rejects `debuggable` APKs), use identical fixed-size text views, pass with `0` verification errors, and pass cross-side `GEOM` bounding-box parity within 1 dp. Raw data: [`benchmarks/results/v2-2026-12-12.json`](benchmarks/results/v2-2026-12-12.json).
 
-| Metric | Pure Android Kotlin (`LinearLayout`) | `@ns-experiment` (C11 N-API + MasonKit) | `@nativescript/core` 9.1 (`GridLayout`) | `@nativescript/core` 9.1 + MasonKit* |
-| --- | ---: | ---: | ---: | ---: |
-| Debug APK size | **0.87 MB** | **38.38 MB** (`arm64-v8a`) | 102.66 MB (multi-ABI) | 115.95 MB (multi-ABI) |
-| JS bundle size | 0 (no JS) | **25.5 kB** | 6.81 MiB | 8.53 MiB |
-| Cold start to first paint (`n = 5` median) | **184 ms** (168–248) | **463 ms** (453–469) | 646 ms (629–956) | 746 ms (732–849) |
-| Mount 100 nodes (`n = 25` median) | **10.69 ms** (6.94–40.15) | **28.64 ms** (24.35–62.00) | 44.38 ms (40.33–59.68) | 68.97 ms (55.25–102.05) |
-| Mount 500 nodes (`n = 25` median) | **46.41 ms** (32.16–160.01) | **133.05 ms** (110.00–241.94) | 214.24 ms (195.13–243.25) | 275.49 ms (241.34–410.41) |
-| Batch update 100 rows (`n = 25` median) | 4.21 ms (3.29–10.34) | **3.79 ms** (3.36–6.31) | 21.68 ms (18.07–28.94) | 49.50 ms (45.27–62.84) |
-| Single label update in 500-node tree (`n = 25` median) | **0.041 ms** (0.030–0.123) | **0.098 ms** (0.072–0.269) | 0.548 ms (0.418–1.335) | 8.351 ms (7.910–10.520) |
+| Metric (median of 10 launch medians [95% CI], ms) | Android Kotlin views (0.66 MB) | `@ns-experiment` (34.24 MB) | `@nativescript/core` 9.1 (94.52 MB) |
+| --- | ---: | ---: | ---: |
+| Time to content (`reportFullyDrawn`) | **88.50** [84.00, 105.00] | **154.00** [138.00, 278.50] | 313.50 [277.00, 386.00] |
+| `mount100` `frameMs` | **5.73** [5.56, 5.86] | **10.31** [10.09, 10.68] | 28.10 [27.24, 28.94] |
+| `mount500` `frameMs` | **29.38** [25.93, 40.95] | **52.37** [46.57, 54.69] | 145.02 [144.09, 147.08] |
+| `batch100` `frameMs` | **5.47** [5.22, 5.71] | **13.91** [13.63, 14.30] | 16.08 [15.86, 16.47] |
+| `single1` `frameMs` | **0.92** [0.74, 1.02] | 2.23 [2.14, 2.28] | **1.52** [1.43, 1.58] |
+| `mount100` `syncMs` | 3.16 [3.12, 3.20] | 7.69 [7.43, 7.85] | 21.25 [20.84, 22.52] |
+| `mount500` `syncMs` | 14.72 [14.37, 25.55] | 41.29 [35.17, 43.85] | 102.08 [101.14, 103.60] |
+| `batch100` `syncMs` | 1.90 [1.87, 1.91] | **1.29** [1.27, 1.40] | 8.57 [8.27, 8.83] |
+| `single1` `syncMs` | 0.15 [0.15, 0.20] | 0.22 [0.20, 0.23] | 0.33 [0.32, 0.34] |
+| Verification errors / Geometry parity | 0 / ok | 0 / ok | 0 / ok |
 
-*\*Pure Android, `@ns-experiment`, and `@nativescript/core` 9.1 all passed with `0` verification errors across all 25 trials. `@nativescript/core` 9.1 + MasonKit (`bench-core-mason`) ran all 25 trials but failed its `verifyRows` measured-height check (`errors = 100`) because its MasonKit wrapper defers Android `measuredHeight` updates; its timings are kept for reference.*
+*All pairwise Mann-Whitney U tests between `@ns-experiment` and both baselines have `p = 0.00016` (`U = 0` or `100` across 10 launches).*
 
-> **Note (ADR-013):** these numbers predate the harness fixes in [ADR-013](.ai/DECISIONS.md). They were measured on debuggable APKs, with the bench starting before the host's first layout pass and with layout deferred to the next frame excluded. Re-profiling also places the mount cost in MasonKit's Kotlin text preparation and view construction, not in a Kotlin -> Rust style-sync JNI round-trip. Treat the phase attribution below as superseded until the suite is re-run on Pixel 7.
+Key takeaways:
 
-Key takeaways against the Pure Android Kotlin ceiling:
+- **Mounts and startup are ~2.0–2.8x faster than `@nativescript/core` 9.1** and within **~1.7–1.8x of bare-metal Kotlin** (`mount100`: `10.31 ms` vs `28.10 ms` Core / `5.73 ms` Kotlin; `mount500`: `52.37 ms` vs `145.02 ms` Core / `29.38 ms` Kotlin; time to content: `154 ms` vs `313.5 ms` Core / `88.5 ms` Kotlin).
+- **Measuring `frameMs` exposed a real regression on paint/text-only updates that `syncMs` hid.** Although `@ns-experiment` finishes JS+bridge work fastest on `batch100` (`syncMs` `1.29 ms` vs `1.90 ms` Kotlin / `8.57 ms` Core), its full frame time is `13.91 ms` (vs `5.47 ms` Kotlin / `16.08 ms` Core), and on `single1` its `frameMs` (`2.23 ms`) is **1.47x slower than `@nativescript/core` (`1.52 ms`)**. `atrace` shows why: MasonKit's `style.backgroundColor` (`updateNativeStyle()`) and `MasonTextView.textContent` call `requestLayout()` internally even on fixed-size views, forcing an unnecessary Android `measure` + `layout` pass on the next frame (tracked in Phase 6).
 
-- **Updates are at or near native speed.** `@ns-experiment` runs 100-row batch updates in **3.79 ms** (slightly ahead of Pure Android `LinearLayout`'s **4.21 ms** because fixed-size `MasonTextView` nodes skip full re-measure on text-only edits) and single-node updates in **0.098 ms** (57 µs above bare-metal Kotlin, 5.6x faster than `@nativescript/core` 9.1, and 85x faster than Core + MasonKit).
-- **Fresh view mounts still carry ~2.7–2.9x overhead over Pure Android** (`133 ms` vs `46.4 ms` for 500 views). Phase profiling on Pixel 7 shows why: ~49 ms goes to `MasonView` / `MasonTextView` allocation and ~51 ms goes to syncing dirty styles across MasonKit's internal Kotlin-to-Rust JNI boundary, while Rust Taffy layout compute itself takes only **2.1 ms**.
-- **In the live 9-demo Angular 22 app** (`apps/demo-angular`, 88 native nodes), initial mount flushes in ~2.6 ms and single signal updates flush in **39 µs**.
-
-Re-run the 4-way Pixel 7 benchmark suite against a connected `arm64-v8a` device:
+Re-run the v2 hardware benchmark on a connected `arm64-v8a` device:
 
 ```bash
-node benchmarks/run-pixel7-bench.mjs <adb-serial> 5
+node benchmarks/run-bench-v2.mjs <adb-serial> 10
 ```
 
-Build benchmark APKs with `--non-debuggable` (see `scripts/build-android-app.mjs`) and AOT-compile them after install (`adb shell cmd package compile -m speed -f <package>`). Set `adb shell setprop log.tag.NS_BENCH_PHASE DEBUG` to log a per-phase breakdown of each native batch and of the host traversal.
+Benchmark APKs are built with `--release` (see `scripts/build-android-app.mjs`); `--non-debuggable` builds a non-debuggable, `profileable` debug variant for `simpleperf`/Perfetto sessions. Set `adb shell setprop log.tag.NS_BENCH_PHASE DEBUG` to log a per-phase breakdown of each native batch and of the host traversal.
 
 ---
 
@@ -64,43 +64,35 @@ During a frame, Angular, Vue, React, Solid, or an off-thread Worker writes binar
 1. C11 drains all queued commands from the ring directly in shared memory.
 2. C11 updates its native `NodeId` tree and packs host, layout, and widget ops into a contiguous 24-byte-per-op native batch buffer plus one shared UTF-8 slab.
 3. C11 makes **one** JNI call (`NsAndroidRuntime.executeBatch(opsBuf, opCount, slabBuf, slabLen, isUiRoot)`) passing two zero-copy `DirectByteBuffer` views.
-4. Kotlin replays the batch on the Android UI thread inside a single `style.inBatch = true` window, calls `style.inBatch = false` once per dirty element, and runs Rust MasonKit layout (`computeAndLayout` + `attachAndApply`) only when geometry is dirty.
+4. Kotlin replays the batch on the Android UI thread inside a single `style.inBatch = true` window, calls `style.inBatch = false` once per dirty element, and runs Rust MasonKit layout only when geometry is dirty. It applies the layout tree that `computeAndLayout()` returns directly, instead of calling `attachAndApply()`, which re-exports the whole tree from Rust a second time.
 
-Fixed-size text updates and paint-only updates (color, opacity, background) skip full-tree layout completely, which is why single-label updates drop from 8.35 ms to 0.098 ms.
+If a frame produces more commands than the ring holds, the main-thread kernel drains the ring synchronously and continues; a Worker producer blocks until the consumer catches up. Commands are never dropped: a payload that can never fit throws `RingOverflowError`.
 
-### Current Android MasonKit path (the remaining Kotlin <-> Rust JNI round-trip)
+Fixed-size text updates and paint-only updates (color, opacity, background) skip full-tree layout.
 
-Our JS-to-Kotlin bridge is collapsed to 1 N-API call + 1 `DirectByteBuffer` JNI call per frame, **but the current Android host still incurs an internal MasonKit JNI round-trip**:
+### Current Android MasonKit path
+
+JS to Kotlin is one N-API call and one `DirectByteBuffer` JNI call per frame. Inside the Android host, `NsAndroidRuntime.kt` drives MasonKit's packaged views (`MasonView`, `MasonTextView`, `MasonScroll` from `masonkit-release.aar`), and those views call into Rust themselves:
 
 ```text
 JS (SAB)
   --[1 N-API]--> C11 kernel (ns_kernel.c)
   --[1 JNI DirectByteBuffer]--> Kotlin (NsAndroidRuntime.executeBatch)
-  --[MasonKit JNI]--> Rust (libmasonnative.so: style sync + Taffy compute)
-  --[JNI callback for auto-sized text]--> Kotlin (MeasureFunc / StaticLayout)
-  --[return to Rust]--> Rust (export flat float layout tree)
-  --[JNI return]--> Kotlin (applyLayoutFlat -> Android View.measure / layout)
+  --[MasonKit JNI, per node]--> Rust (libmasonnative.so: node alloc, style sync, Taffy compute)
+  --[JNI callback for auto-sized text]--> Kotlin (StaticLayout measurement)
+  --[JNI return]--> Kotlin (applyLayoutFlat -> Android View.layout)
 ```
 
-This extra **C11 -> JNI (Kotlin) -> JNI (Rust) -> JNI (Kotlin)** round-trip exists today because `NsAndroidRuntime.kt` reuses MasonKit's packaged Android views (`MasonView`, `MasonTextView`, `MasonScroll`) from `masonkit-release.aar`. On a 500-view mount, syncing dirty style buffers across that Kotlin-to-Rust JNI hop accounts for ~51 ms of the 133 ms total.
+What this costs is not yet attributed. An earlier version of this README credited about 51 ms of a 500-view mount to "the JNI round-trip". That was wrong: a JNI transition costs well under a microsecond, so a few thousand crossings account for under 1 ms. The 51 ms timer wrapped MasonKit's whole per-node style flush (Kotlin `Style` objects, buffer serialization, Rust style application). Attributing it needs a CPU profile (`simpleperf` or Perfetto), tracked in [ADR-012](.ai/DECISIONS.md).
 
-Two follow-up findings from Pixel 7 profiling point to the next optimization frontier:
+What we know so far:
 
-- **Eliminate the Kotlin <-> Rust hop in C11:** linking `libmasonnative.so`'s C ABI directly from `ns_kernel.c` would run style updates and Taffy layout in native C/Rust memory and cross JNI into Kotlin once with only the final Android View ops and computed rects.
-- **Keep Rust Taffy on the main thread (for now):** on branch `feat/off-thread-mason-layout`, offloading `nativeNodeComputeWithSizeAndLayoutInto` to a double-buffered worker thread reduced the longest single UI stall by 38–41% on 500–1,500 node reflows, but made end-to-end latency 1.3–2.2x slower because Rust Taffy already takes only 0.9–2.4 ms on a big core (vs 11.7 ms in Android `applyLayoutFlat`) and ran 7–8x slower when Android scheduled the worker on a LITTLE core.
+- **Rust Taffy layout is not the bottleneck.** It took 0.9 to 2.4 ms on 500 to 1,500 nodes. Android `View` creation and `View.layout` dominate.
+- **Off-thread layout did not pay off** (branch `feat/off-thread-mason-layout`). It shortened the longest UI-thread stall by 38 to 41% on reflows but made end-to-end latency 1.3 to 2.2x slower, because the solve it moves is already small and ran 7 to 8x slower on the worker thread. Which CPU the worker ran on was not recorded, so the cause of that slowdown is unconfirmed.
+- **Calling Rust directly from C11 cannot remove every JNI call.** Auto-sized text must still call back into Android's `StaticLayout` unless text shaping moves into native code.
+- **Replacing MasonKit's views with plain Android views would drop features** MasonKit draws today (borders, per-corner radius, shadows, gradients, CSS backgrounds, text spans), each of which would need reimplementing.
 
-#### Projected headroom without the MasonKit JNI round-trip (estimates, not measured)
-
-Based on the measured Pixel 7 phase breakdown (`mount500`: 49.0 ms view ops, 51.6 ms style sync across JNI, 2.1 ms Rust Taffy, 7.8 ms `applyLayoutFlat`), removing the Kotlin <-> Rust JNI round-trip projects to two realistic tiers (see [ADR-012](.ai/DECISIONS.md)):
-
-| Metric | Pure Android Kotlin (measured) | `@ns-experiment` today (measured) | Est. Tier 1: C11 -> Rust directly (keep `MasonView`) | Est. Tier 2: C11 -> Rust + plain Android views | Next limiter |
-| --- | ---: | ---: | ---: | ---: | --- |
-| Cold start | **184 ms** | 463 ms | ~435–450 ms | ~410–435 ms | V8 + Android runtime boot (~240 ms; AOT target closes this) |
-| Mount 100 views | **10.69 ms** | 28.64 ms | ~14–17 ms | ~10–13 ms | Android `View` / `TextView` constructors + `StaticLayout` |
-| Mount 500 views | **46.41 ms** | 133.05 ms | ~60–72 ms | ~44–56 ms | Android `View` constructors (~35 ms) + `View.layout()` (~8 ms) |
-| Batch update 100 rows | 4.21 ms | **3.79 ms** | ~2.5–3.1 ms | ~2.1–2.7 ms | 100 `TextView.setText` + `Drawable.setColor` calls |
-| Single-node update | **0.041 ms** | 0.098 ms | ~0.080–0.095 ms | ~0.070–0.085 ms | 1 N-API + 1 JNI fixed crossing floor (~40 us) |
-| Reflow 1,500 live views | *~12–16 ms (est.)* | 19.43 ms | ~14–15 ms | ~12–14 ms | Android `View.measure` / `layout` loop (11.7 ms) |
+The earlier "projected headroom" table has been removed. It was extrapolated from the misattributed 51 ms. The next step is a profile, then a single-widget spike that calls Rust directly, measured with the v2 protocol.
 
 ---
 

@@ -90,6 +90,8 @@ typedef enum ns_opcode {
   NS_OP_HOST_SET_CLIP        = 0x63,
   NS_OP_HOST_SET_A11Y_I32    = 0x64,
   NS_OP_HOST_SET_A11Y_STR    = 0x65,
+  /* arg0 = platform handle of a native view created outside the kernel (0 releases it). */
+  NS_OP_HOST_ADOPT_VIEW      = 0x66,
 
   /* Built-in widget opcodes: 0xA0 - 0xFF */
   NS_OP_WIDGET_VIEW          = 0xA0,

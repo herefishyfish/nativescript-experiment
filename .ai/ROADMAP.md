@@ -1,6 +1,6 @@
 # Roadmap for @ns-experiment
 
-Active phase: Phases 0–5 verified complete (including live `@nativescript/android@9.1.3` N-API/CMake/Prefab verification on API 33 emulator `emulator-5554`).
+Active phase: **Phase 6 (methodology and compatibility hardening)**. Phases 0–5 are complete as prototypes. "Complete" for Phase 3 means the compat facade works for the ported tests, not full `@nativescript/core` parity (15 of ~87 legacy suites ported; see Phase 6).
 
 ## Operating loop
 
@@ -58,3 +58,28 @@ Acceptance criteria:
 - [x] AOT intrinsic lowering metadata and rules target `@nstudio/nativescript-compiler` for direct Swift, Kotlin, and C++ emission bypassing the SAB queue.
 - [x] Hybrid Release router supports AOT screens alongside lazy JS and N-API OTA route overrides sharing one C kernel.
 - [x] Gate: Full `@ns-experiment` test suite passes in both Dynamic N-API mode and AOT Compiled mode with 100% parity recorded in `.ai/PARITY_MATRIX.json`.
+
+## Phase 6: Methodology and compatibility hardening (ADR-013)
+
+Done:
+
+- [x] No silent command drops: kernel drains or applies backpressure on a full ring/slab; `RingOverflowError` otherwise (`packages/kernel/tests/ring-overflow.spec.ts`).
+- [x] Compat read barrier: geometry reads flush pending commands first (`packages/compat/tests/read-barrier.test.ts`).
+- [x] Hot paths: primitive `NodeTable`, one slab duplicate per batch, no duplicate layout export, React props by reference.
+- [x] Benchmark protocol v2: `benchmarks/SPEC.md`, release builds, frame-complete timing, geometry parity, per-launch statistics (`benchmarks/run-bench-v2.mjs`).
+- [x] Run v2 on Pixel 7 (10 launches, release builds) and replace the withdrawn v1 numbers in `README.md` (`benchmarks/results/v2-2026-12-12.json`).
+- [x] Legacy `createNativeView()` hosting: the returned native view (wherever the plugin stores it: `#native`, `_android`, `nativeViewProtected`) is hosted in its node through an ordered `HOST_ADOPT_VIEW` (`0x66`) ring command; `_context`, `android`/`ios`, `setNativeView()` supported (`packages/compat/tests/native-view-hosting.test.ts`; on-device size/tap check in `apps/demo-compat`, PASS on Pixel 7).
+
+Open (in priority order):
+
+- [ ] Stop MasonKit paint/text updates from forcing Android `measure`/`layout` (v2 `batch100`/`single1` `frameMs`).
+- [ ] Intrinsic size for hosted plugin views (MasonKit measure hook); today they take their node's size.
+- [ ] Hosted views on iOS (`UIView` handle registry in the iOS host).
+- [ ] CPU-profile (`simpleperf`/Perfetto) the MasonKit per-node style flush that v1 misattributed to JNI.
+- [ ] Single-widget spike: C11 calls Rust MasonKit directly for `View` only; measure with v2 before choosing a direction.
+- [ ] Layout containers in compat and adapters (`StackLayout`, `GridLayout rows="auto,*"`, `DockLayout`, `WrapLayout`, `AbsoluteLayout`, `FlexboxLayout`) with golden-geometry tests against real `@nativescript/core` on device.
+- [ ] Optional runtime CSS package (selectors, cascade, inheritance, pseudo-classes) emitting numeric style commands.
+- [ ] Port `CssProperty`, `InheritedCssProperty`, `ShorthandProperty` into compat.
+- [ ] Legacy element names in the Angular, Vue, and React adapters so existing templates run unchanged.
+- [ ] Run the full legacy `apps/automated` suite unmodified and report its pass rate as the parity metric.
+- [ ] v2 benchmark variants: auto-sized text; Jetpack Compose baseline; Macrobenchmark startup with baseline profiles.
