@@ -47,6 +47,22 @@ export interface CompatKernelHost<TNode extends number = number> {
   getBoundingClientRect?(nodeId: TNode): CompatRect;
   /** Optional view of the command ring so geometry reads can flush only when commands are pending. */
   readonly ring?: { readonly available: number };
+  /** Ordered `HOST_ADOPT_VIEW` command: host the platform view registered under `handle` in `nodeId` (`0` releases). */
+  setHostAdoptView?(nodeId: TNode, handle: number): void;
+}
+
+/**
+ * Platform side of legacy `createNativeView()` support. A real native view (e.g. an
+ * `android.view.View`) cannot travel through the binary ring, so the bridge parks it in the
+ * platform runtime and returns a numeric handle; the handle then travels through the ring in
+ * order with the node's create/destroy commands.
+ */
+export interface CompatNativeViewBridge {
+  readonly platform: 'android' | 'ios';
+  /** Value exposed as `view._context` (Android `Context`; unused on iOS). */
+  readonly context: unknown;
+  /** Park `nativeView` in the platform runtime and return a non-zero handle. */
+  registerNativeView(nativeView: unknown): number;
 }
 
 /** Canonical ABI constants aligned with `native/kernel/include/ns_kernel.h` and `packages/kernel/src/abi.ts`. */

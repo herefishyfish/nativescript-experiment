@@ -95,6 +95,38 @@ interface NsDialogCallback {
 }
 
 /**
+ * Node element hosting a view created outside the kernel (legacy plugin `createNativeView()`).
+ * The hosted view fills the node's content box; it is not a Mason node itself.
+ */
+private class NsHostedViewBox(context: Context, mason: Mason) : MasonView(context, mason) {
+    var hosted: View? = null
+        private set
+
+    fun setHosted(view: View?) {
+        if (hosted === view) return
+        hosted?.let { removeViewInLayout(it) }
+        hosted = view
+        if (view != null) {
+            (view.parent as? ViewGroup)?.removeView(view)
+            addViewInLayout(view, -1, generateDefaultLayoutParams(), true)
+        }
+        requestLayout()
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        val view = hosted ?: return
+        val innerW = (r - l - paddingLeft - paddingRight).coerceAtLeast(0)
+        val innerH = (b - t - paddingTop - paddingBottom).coerceAtLeast(0)
+        view.measure(
+            MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(innerH, MeasureSpec.EXACTLY),
+        )
+        view.layout(paddingLeft, paddingTop, paddingLeft + innerW, paddingTop + innerH)
+    }
+}
+
+/**
  * Leaf `MasonView` box hosting a standard Android form control (`EditText`, `SwitchCompat`,
  * `SeekBar`) as a pure Android child via `addViewInLayout` so Rust MasonKit computes box
  * layout, background, borders, radius, and shadows without creating an extra Mason child node.
@@ -189,6 +221,7 @@ class NsAndroidRuntime(private val appContext: Context) {
         const val OP_HOST_SET_CLIP = 0x63
         const val OP_HOST_SET_A11Y_I32 = 0x64
         const val OP_HOST_SET_A11Y_STR = 0x65
+        const val OP_HOST_ADOPT_VIEW = 0x66
 
         // Lazy native a11y property IDs matching ns_a11y_prop_t / A11yProp
         private const val A11Y_PROP_ENABLED = 1
@@ -407,6 +440,7 @@ class NsAndroidRuntime(private val appContext: Context) {
         var sliderMax: Float = 100f,
         var sliderStep: Float = 1f,
         var sliderValue: Float = 0f,
+        var hostedBox: NsHostedViewBox? = null,
     )
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -415,6 +449,10 @@ class NsAndroidRuntime(private val appContext: Context) {
     private val a11yMeta = ConcurrentHashMap<Int, NsA11yMeta>()
     private val dirtyStyleElements = ArrayList<Element>(64)
     private val destroyedDirtyElements = HashSet<Element>()
+
+    /** Plugin-created views parked by [registerHostedView] until their `HOST_ADOPT_VIEW` command runs. */
+    private val parkedHostedViews = NodeTable<View>()
+    private var nextHostedViewHandle = 1
     private var slabScratch = ByteArray(1024)
 
     @Volatile
@@ -810,6 +848,7 @@ class NsAndroidRuntime(private val appContext: Context) {
                         val record = nodes.remove(nodeId)
                         if (record != null) {
                             layoutDirty = true
+                            releaseHostedView(record)
                             if (record.element.style.inBatch) {
                                 destroyedDirtyElements.add(record.element)
                             }
@@ -861,7 +900,11 @@ class NsAndroidRuntime(private val appContext: Context) {
 
                     BATCH_HOST_OP -> {
                         val record = lookup(a2)
-                        if (record != null) {
+                        if ((a0 and 0xFF) == OP_HOST_ADOPT_VIEW) {
+                            adoptHostedView(record, a3)
+                            cachedId = 0
+                            cachedRec = null
+                        } else if (record != null) {
                             val view = record.view
                             val element = record.element
                             when (a0 and 0xFF) {
@@ -1336,6 +1379,71 @@ class NsAndroidRuntime(private val appContext: Context) {
         }
     }
 
+    /**
+     * Parks a view created outside the kernel (a legacy plugin's `createNativeView()`) and returns
+     * the handle JS sends through the ring as `HOST_ADOPT_VIEW`, so hosting stays ordered against
+     * create/destroy of the same node id. Handles are never reused while still parked.
+     */
+    fun registerHostedView(view: View): Int = synchronized(parkedHostedViews) {
+        var handle = nextHostedViewHandle
+        while (parkedHostedViews.containsKey(handle)) {
+            handle = if (handle == Int.MAX_VALUE) 1 else handle + 1
+        }
+        nextHostedViewHandle = if (handle == Int.MAX_VALUE) 1 else handle + 1
+        parkedHostedViews[handle] = view
+        handle
+    }
+
+    /** Context exposed to plugins as `view._context`; the activity, so themed widgets inflate correctly. */
+    fun getHostContext(): Context = hostActivityRef?.get() ?: rootContainer?.context ?: appContext
+
+    private fun adoptHostedView(record: NodeRecord?, handle: Int) {
+        val view = if (handle == 0) null else synchronized(parkedHostedViews) { parkedHostedViews.remove(handle) }
+        if (record == null) return
+        val existing = record.hostedBox
+        if (existing != null) {
+            existing.setHosted(view)
+            layoutDirty = true
+            return
+        }
+        if (view == null) return
+        // Compat sends HOST_ADOPT_VIEW right after CREATE and before ATTACH/styles, so the node is
+        // normally a fresh, childless MasonView: swap it for a box whose element *is* the node, the
+        // same layout path the built-in Input/Switch/Slider controls use.
+        if (record.element.node.getChildCount() > 0) {
+            Log.w(VERIFY_TAG, "[HOSTED_VIEW] node ${record.nodeId} already has children; plugin view not hosted")
+            return
+        }
+        val parent = record.view.parent as? ViewGroup
+        val index = parent?.indexOfChild(record.view) ?: -1
+        parent?.removeView(record.view)
+        val box = NsHostedViewBox(record.view.context, Mason.shared)
+        markStyleDirty(box)
+        box.style.display = Display.Block
+        box.style.boxSizing = BoxSizing.BorderBox
+        box.setHosted(view)
+        box.id = record.nodeId
+        val swapped = record.copy(view = box, element = box, hostedBox = box)
+        nodes[record.nodeId] = swapped
+        if (a11yServiceEnabled) {
+            attachSharedA11yDelegate(swapped)
+        }
+        if (clickableNodes.contains(record.nodeId)) {
+            applyNodeClickable(swapped, true)
+        }
+        if (parent != null) {
+            if (index >= 0) parent.addView(box, index) else parent.addView(box)
+        } else if (rootNodeId == record.nodeId) {
+            attachRootNodeToContainer(record.nodeId)
+        }
+        layoutDirty = true
+    }
+
+    /** Detaches the plugin's view so the plugin can reuse it after the node is destroyed. */
+    private fun releaseHostedView(record: NodeRecord) {
+        record.hostedBox?.setHosted(null)
+    }
+
     private fun markStyleDirty(element: Element) {
         if (inFlushBatch) {
             val style = element.style
@@ -1600,6 +1708,7 @@ class NsAndroidRuntime(private val appContext: Context) {
         val record = nodes.remove(nodeId) ?: return
         runOnUiThreadSync {
             layoutDirty = true
+            releaseHostedView(record)
             if (record.element.style.inBatch) {
                 destroyedDirtyElements.add(record.element)
             }

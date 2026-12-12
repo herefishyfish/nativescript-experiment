@@ -44,6 +44,7 @@ export interface CommandSink<TNode extends number = NodeId> {
   setHostClip(nodeId: TNode, clip: boolean): void;
   setHostA11yI32?(nodeId: TNode, propId: number, value: number): void;
   setHostA11yStr?(nodeId: TNode, propId: number, value: string): void;
+  setHostAdoptView?(nodeId: TNode, handle: number): void;
   setWidgetProp(
     nodeId: TNode,
     widgetOpcode: number,
@@ -281,6 +282,15 @@ export class CommandProducer implements CommandSink<NodeId> {
 
   setHostA11yStr(nodeId: NodeId, propId: number, value: string): void {
     this.pushString(Opcode.HOST_SET_A11Y_STR, nodeId, propId, value);
+  }
+
+  /**
+   * Hosts a native view created outside the kernel (e.g. by a legacy plugin's `createNativeView()`)
+   * inside `nodeId`. Travels through the ring so it is ordered against create/destroy of the same id.
+   * `handle` comes from the platform runtime's view registry; `0` releases the hosted view.
+   */
+  setHostAdoptView(nodeId: NodeId, handle: number): void {
+    this.push(Opcode.HOST_ADOPT_VIEW, nodeId, handle >>> 0, 0);
   }
 
   setWidgetProp(
@@ -568,6 +578,14 @@ export function setHostA11yStr<TNode extends number>(
   value: string,
 ): void {
   sink.setHostA11yStr?.(nodeId, propId, value);
+}
+
+export function setHostAdoptView<TNode extends number>(
+  sink: CommandSink<TNode>,
+  nodeId: TNode,
+  handle: number,
+): void {
+  sink.setHostAdoptView?.(nodeId, handle);
 }
 
 export function setWidgetProp<TNode extends number>(

@@ -67,10 +67,14 @@ Done:
 - [x] Compat read barrier: geometry reads flush pending commands first (`packages/compat/tests/read-barrier.test.ts`).
 - [x] Hot paths: primitive `NodeTable`, one slab duplicate per batch, no duplicate layout export, React props by reference.
 - [x] Benchmark protocol v2: `benchmarks/SPEC.md`, release builds, frame-complete timing, geometry parity, per-launch statistics (`benchmarks/run-bench-v2.mjs`).
+- [x] Run v2 on Pixel 7 (10 launches, release builds) and replace the withdrawn v1 numbers in `README.md` (`benchmarks/results/v2-2026-12-12.json`).
+- [x] Legacy `createNativeView()` hosting: the returned native view (wherever the plugin stores it: `#native`, `_android`, `nativeViewProtected`) is hosted in its node through an ordered `HOST_ADOPT_VIEW` (`0x66`) ring command; `_context`, `android`/`ios`, `setNativeView()` supported (`packages/compat/tests/native-view-hosting.test.ts`; on-device size/tap check in `apps/demo-compat`, PASS on Pixel 7).
 
 Open (in priority order):
 
-- [ ] Run v2 on Pixel 7 over USB, 10+ launches, and replace the withdrawn v1 numbers in `README.md`.
+- [ ] Stop MasonKit paint/text updates from forcing Android `measure`/`layout` (v2 `batch100`/`single1` `frameMs`).
+- [ ] Intrinsic size for hosted plugin views (MasonKit measure hook); today they take their node's size.
+- [ ] Hosted views on iOS (`UIView` handle registry in the iOS host).
 - [ ] CPU-profile (`simpleperf`/Perfetto) the MasonKit per-node style flush that v1 misattributed to JNI.
 - [ ] Single-widget spike: C11 calls Rust MasonKit directly for `View` only; measure with v2 before choosing a direction.
 - [ ] Layout containers in compat and adapters (`StackLayout`, `GridLayout rows="auto,*"`, `DockLayout`, `WrapLayout`, `AbsoluteLayout`, `FlexboxLayout`) with golden-geometry tests against real `@nativescript/core` on device.
