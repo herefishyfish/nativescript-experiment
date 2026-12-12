@@ -1,0 +1,5176 @@
+{
+  "summary": {
+    "device": "192.168.114.247:34887",
+    "launches": 10,
+    "env": {
+      "fixedPerformanceMode": "enabled",
+      "transport": "wifi"
+    },
+    "thermalMax": 0,
+    "sides": {
+      "kotlin": {
+        "label": "Android Kotlin views",
+        "apkMB": 0.66,
+        "launchesOk": 10,
+        "failures": 0,
+        "verificationErrors": 0,
+        "valid": true,
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "timeToContentMs": {
+          "median": 92,
+          "ci95": [
+            89,
+            105.5
+          ],
+          "n": 10
+        },
+        "workloads": {
+          "mount100": {
+            "frameMs": {
+              "median": 8.9632,
+              "ci95": [
+                8.0868,
+                9.363299999999999
+              ],
+              "p90Pooled": 12.84448,
+              "nLaunches": 10
+            },
+            "syncMs": {
+              "median": 5.0715,
+              "ci95": [
+                4.5146,
+                5.5374
+              ],
+              "p90Pooled": 7.1033100000000005,
+              "nLaunches": 10
+            }
+          },
+          "mount500": {
+            "frameMs": {
+              "median": 44.73535,
+              "ci95": [
+                42.9563,
+                46.9086
+              ],
+              "p90Pooled": 59.39823,
+              "nLaunches": 10
+            },
+            "syncMs": {
+              "median": 27.7221,
+              "ci95": [
+                26.4628,
+                29.8879
+              ],
+              "p90Pooled": 37.83961,
+              "nLaunches": 10
+            }
+          },
+          "batch100": {
+            "frameMs": {
+              "median": 6.893,
+              "ci95": [
+                6.53445,
+                7.8939
+              ],
+              "p90Pooled": 8.79472,
+              "nLaunches": 10
+            },
+            "syncMs": {
+              "median": 2.4595000000000002,
+              "ci95": [
+                2.2885,
+                2.6164
+              ],
+              "p90Pooled": 2.92023,
+              "nLaunches": 10
+            }
+          },
+          "single1": {
+            "frameMs": {
+              "median": 0.99115,
+              "ci95": [
+                0.9217500000000001,
+                1.0325
+              ],
+              "p90Pooled": 1.41751,
+              "nLaunches": 10
+            },
+            "syncMs": {
+              "median": 0.1953,
+              "ci95": [
+                0.17435,
+                0.21755000000000002
+              ],
+              "p90Pooled": 0.25453000000000003,
+              "nLaunches": 10
+            }
+          }
+        }
+      },
+      "experiment": {
+        "label": "@ns-experiment",
+        "apkMB": 34.24,
+        "launchesOk": 10,
+        "failures": 0,
+        "verificationErrors": 0,
+        "valid": true,
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "timeToContentMs": {
+          "median": 149.5,
+          "ci95": [
+            145.4875,
+            160
+          ],
+          "n": 10
+        },
+        "workloads": {
+          "mount100": {
+            "frameMs": {
+              "median": 11.102051,
+              "ci95": [
+                10.787353,
+                11.353636999999999
+              ],
+              "p90Pooled": 14.2156077,
+              "nLaunches": 10
+            },
+            "syncMs": {
+              "median": 8.4128215,
+              "ci95": [
+                8.253743,
+                8.6041665
+              ],
+              "p90Pooled": 11.0952672,
+              "nLaunches": 10
+            }
+          },
+          "mount500": {
+            "frameMs": {
+              "median": 50.8705445,
+              "ci95": [
+                49.037149,
+                52.716267
+              ],
+              "p90Pooled": 60.5977374,
+              "nLaunches": 10
+            },
+            "syncMs": {
+              "median": 40.858988499999995,
+              "ci95": [
+                38.982299499999996,
+                41.813965
+              ],
+              "p90Pooled": 47.8041308,
+              "nLaunches": 10
+            }
+          },
+          "batch100": {
+            "frameMs": {
+              "median": 13.943664,
+              "ci95": [
+                13.618977,
+                14.1580815
+              ],
+              "p90Pooled": 15.8904789,
+              "nLaunches": 10
+            },
+            "syncMs": {
+              "median": 6.248494,
+              "ci95": [
+                6.170300675,
+                6.3174035
+              ],
+              "p90Pooled": 7.0277222,
+              "nLaunches": 10
+            }
+          },
+          "single1": {
+            "frameMs": {
+              "median": 2.1797285,
+              "ci95": [
+                2.127768,
+                2.308431
+              ],
+              "p90Pooled": 2.6114827,
+              "nLaunches": 10
+            },
+            "syncMs": {
+              "median": 1.355774,
+              "ci95": [
+                1.328614,
+                1.4361365
+              ],
+              "p90Pooled": 1.5883871,
+              "nLaunches": 10
+            }
+          }
+        }
+      },
+      "core": {
+        "label": "@nativescript/core 9.1",
+        "apkMB": 94.52,
+        "launchesOk": 10,
+        "failures": 0,
+        "verificationErrors": 0,
+        "valid": true,
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "timeToContentMs": {
+          "median": 294.5,
+          "ci95": [
+            285,
+            304
+          ],
+          "n": 10
+        },
+        "workloads": {
+          "mount100": {
+            "frameMs": {
+              "median": 28.263326499999998,
+              "ci95": [
+                27.881979787499997,
+                28.632874
+              ],
+              "p90Pooled": 31.9168166,
+              "nLaunches": 10
+            },
+            "syncMs": {
+              "median": 21.5731605,
+              "ci95": [
+                21.18457,
+                21.957682
+              ],
+              "p90Pooled": 25.177811000000002,
+              "nLaunches": 10
+            }
+          },
+          "mount500": {
+            "frameMs": {
+              "median": 147.017741,
+              "ci95": [
+                145.213542,
+                148.3361205
+              ],
+              "p90Pooled": 158.54574789999998,
+              "nLaunches": 10
+            },
+            "syncMs": {
+              "median": 105.48803749999999,
+              "ci95": [
+                104.52276599999999,
+                106.099691
+              ],
+              "p90Pooled": 124.5283569,
+              "nLaunches": 10
+            }
+          },
+          "batch100": {
+            "frameMs": {
+              "median": 17.0322675,
+              "ci95": [
+                16.645913999999998,
+                17.1245115
+              ],
+              "p90Pooled": 17.8251383,
+              "nLaunches": 10
+            },
+            "syncMs": {
+              "median": 9.211222,
+              "ci95": [
+                8.9485675,
+                9.497864
+              ],
+              "p90Pooled": 10.0513955,
+              "nLaunches": 10
+            }
+          },
+          "single1": {
+            "frameMs": {
+              "median": 1.42753,
+              "ci95": [
+                1.382812,
+                1.5559326125000001
+              ],
+              "p90Pooled": 2.0955848,
+              "nLaunches": 10
+            },
+            "syncMs": {
+              "median": 0.326619,
+              "ci95": [
+                0.322103,
+                0.370768
+              ],
+              "p90Pooled": 0.4163663,
+              "nLaunches": 10
+            }
+          }
+        }
+      }
+    },
+    "geometryParity": {
+      "kotlin": "ok",
+      "experiment": "ok",
+      "core": "ok"
+    },
+    "significance": {
+      "kotlin": {
+        "mount100": {
+          "u": 100,
+          "p": 0.0001571033778240416
+        },
+        "mount500": {
+          "u": 100,
+          "p": 0.0001571033778240416
+        },
+        "batch100": {
+          "u": 100,
+          "p": 0.0001571033778240416
+        },
+        "single1": {
+          "u": 100,
+          "p": 0.0001571033778240416
+        }
+      },
+      "core": {
+        "mount100": {
+          "u": 0,
+          "p": 0.0001571033778240416
+        },
+        "mount500": {
+          "u": 0,
+          "p": 0.0001571033778240416
+        },
+        "batch100": {
+          "u": 0,
+          "p": 0.0001571033778240416
+        },
+        "single1": {
+          "u": 100,
+          "p": 0.0001571033778240416
+        }
+      }
+    }
+  },
+  "launches": {
+    "kotlin": [
+      {
+        "sideKey": "kotlin",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 168,
+        "timeToContentMs": 168,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 5.8613,
+            "frameMs": 12.1381,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 42.224,
+            "frameMs": 66.1252,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 3.5695,
+            "frameMs": 8.7704,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.2272,
+            "frameMs": 0.9277,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 5.2226,
+            "frameMs": 8.7665,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 25.6418,
+            "frameMs": 46.6672,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 3.1401,
+            "frameMs": 8.5332,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 0.1902,
+            "frameMs": 0.8526,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 5.314,
+            "frameMs": 9.6036,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 29.5951,
+            "frameMs": 48.085,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 2.8958,
+            "frameMs": 11.1429,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.2325,
+            "frameMs": 0.7024,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 6.5302,
+            "frameMs": 10.7697,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 24.6511,
+            "frameMs": 41.6887,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 2.5615,
+            "frameMs": 7.1191,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.1754,
+            "frameMs": 0.8937,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 4.7047,
+            "frameMs": 8.2268,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 26.6,
+            "frameMs": 44.7763,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 2.5074,
+            "frameMs": 7.3376,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.1741,
+            "frameMs": 1.7393,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "android-kotlin",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "kotlin",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 115,
+        "timeToContentMs": 117,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 8.0393,
+            "frameMs": 13.8941,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 38.6641,
+            "frameMs": 61.6269,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 3.3034,
+            "frameMs": 8.7043,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.2483,
+            "frameMs": 1.1266,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 5.1118,
+            "frameMs": 9.9229,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 27.9215,
+            "frameMs": 46.0348,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 2.5122,
+            "frameMs": 8.0347,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 0.2543,
+            "frameMs": 0.9819,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 4.829,
+            "frameMs": 8.1035,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 19.1233,
+            "frameMs": 36.3074,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 2.5043,
+            "frameMs": 6.767,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.1629,
+            "frameMs": 1.0745,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 4.4499,
+            "frameMs": 8.0223,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 28.1623,
+            "frameMs": 45.8258,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 2.6009,
+            "frameMs": 7.355,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.1812,
+            "frameMs": 0.8294,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 4.581,
+            "frameMs": 8.0697,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 24.7566,
+            "frameMs": 43.2537,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 2.7295,
+            "frameMs": 9.8307,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.3198,
+            "frameMs": 1.5401,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "android-kotlin",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "kotlin",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 89,
+        "timeToContentMs": 89,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 6.644,
+            "frameMs": 11.4513,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 32.3959,
+            "frameMs": 50.535,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 2.6164,
+            "frameMs": 6.8545,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.2095,
+            "frameMs": 0.9074,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 7.4733,
+            "frameMs": 13.2427,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 30.3342,
+            "frameMs": 47.9914,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 4.049,
+            "frameMs": 9.0948,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 0.2002,
+            "frameMs": 1.3291,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 5.5374,
+            "frameMs": 9.4596,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 31.2756,
+            "frameMs": 54.6899,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 2.5133,
+            "frameMs": 6.7969,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.2004,
+            "frameMs": 1.9113,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 4.1414,
+            "frameMs": 7.151,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 27.9272,
+            "frameMs": 45.519,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 2.6447,
+            "frameMs": 6.8309,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.1708,
+            "frameMs": 1.05,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 4.5963,
+            "frameMs": 7.9744,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 25.026,
+            "frameMs": 42.8855,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 2.5141,
+            "frameMs": 8.8552,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.2053,
+            "frameMs": 0.9478,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "android-kotlin",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "kotlin",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 91,
+        "timeToContentMs": 91,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 7.9812,
+            "frameMs": 15.0868,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 43.3191,
+            "frameMs": 66.6476,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 2.3704,
+            "frameMs": 6.7373,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.2367,
+            "frameMs": 0.9498,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 6.144,
+            "frameMs": 9.9159,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 24.5546,
+            "frameMs": 40.2873,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 2.4602,
+            "frameMs": 6.9198,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 0.2116,
+            "frameMs": 1.3922,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 5.7019,
+            "frameMs": 9.3388,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 33.2885,
+            "frameMs": 54.4115,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 2.4521,
+            "frameMs": 7.4511,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.2727,
+            "frameMs": 0.874,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 3.4234,
+            "frameMs": 6.3982,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 26.1812,
+            "frameMs": 42.9563,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 2.616,
+            "frameMs": 7.4579,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.1781,
+            "frameMs": 1.6307,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 4.0845,
+            "frameMs": 7.59,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 24.9439,
+            "frameMs": 41.8236,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 2.5726,
+            "frameMs": 6.58,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.1356,
+            "frameMs": 0.8402,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "android-kotlin",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "kotlin",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 95,
+        "timeToContentMs": 96,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 5.2308,
+            "frameMs": 8.7177,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 36.2468,
+            "frameMs": 56.0705,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 2.776,
+            "frameMs": 8.0291,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.2786,
+            "frameMs": 1.2514,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 7.0622,
+            "frameMs": 12.8301,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 32.1893,
+            "frameMs": 54.2314,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 2.0694,
+            "frameMs": 5.7658,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 0.1582,
+            "frameMs": 0.9775,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 3.9117,
+            "frameMs": 8.7583,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 25.8145,
+            "frameMs": 42.8031,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 2.2885,
+            "frameMs": 6.1765,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.1631,
+            "frameMs": 0.7306,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 3.5427,
+            "frameMs": 8.105,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 30.4068,
+            "frameMs": 42.2138,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 1.9132,
+            "frameMs": 5.689,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.1779,
+            "frameMs": 0.8932,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 4.0713,
+            "frameMs": 7.41,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 20.6533,
+            "frameMs": 36.5966,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 2.5485,
+            "frameMs": 6.7864,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.1783,
+            "frameMs": 0.7542,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "android-kotlin",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "kotlin",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 94,
+        "timeToContentMs": 94,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 5.8628,
+            "frameMs": 9.8507,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 28.9502,
+            "frameMs": 46.0263,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 2.4681,
+            "frameMs": 6.907,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.259,
+            "frameMs": 1.3527,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 6.0937,
+            "frameMs": 10.7603,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 37.748,
+            "frameMs": 59.1506,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 2.3845,
+            "frameMs": 6.9344,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 0.1873,
+            "frameMs": 1.0765,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 4.0308,
+            "frameMs": 7.6667,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 24.7673,
+            "frameMs": 43.719,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 2.3651,
+            "frameMs": 6.1576,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.1507,
+            "frameMs": 0.6831,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 4.6358,
+            "frameMs": 7.7188,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 30.5803,
+            "frameMs": 49.0686,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 2.7059,
+            "frameMs": 7.0551,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.1641,
+            "frameMs": 0.9387,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 4.255,
+            "frameMs": 7.8049,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 24.132,
+            "frameMs": 39.6817,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 2.2974,
+            "frameMs": 6.2701,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.1493,
+            "frameMs": 0.7469,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "android-kotlin",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "kotlin",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 88,
+        "timeToContentMs": 88,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 5.1428,
+            "frameMs": 8.8542,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 35.7977,
+            "frameMs": 56.8942,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 1.9346,
+            "frameMs": 5.5368,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.1896,
+            "frameMs": 1.1925,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 4.3934,
+            "frameMs": 7.4599,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 17.9618,
+            "frameMs": 31.5644,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 2.1619,
+            "frameMs": 6.7807,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 0.1846,
+            "frameMs": 0.7987,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 6.2644,
+            "frameMs": 9.7738,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 23.5064,
+            "frameMs": 39.6895,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 2.4161,
+            "frameMs": 6.2144,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.1496,
+            "frameMs": 1.0035,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 3.8381,
+            "frameMs": 6.6429,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 21.4666,
+            "frameMs": 36.1954,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 2.2347,
+            "frameMs": 5.5918,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.1223,
+            "frameMs": 0.7047,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 4.0466,
+            "frameMs": 8.1551,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 32.2434,
+            "frameMs": 55.991,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 2.2489,
+            "frameMs": 6.7949,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.2126,
+            "frameMs": 1.4039,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "android-kotlin",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "kotlin",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 86,
+        "timeToContentMs": 87,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 5.9095,
+            "frameMs": 9.9304,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 42.601,
+            "frameMs": 67.1404,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 2.3833,
+            "frameMs": 6.4343,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.2133,
+            "frameMs": 0.995,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 7.6881,
+            "frameMs": 12.9739,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 29.2197,
+            "frameMs": 47.6339,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 2.6295,
+            "frameMs": 7.8939,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 0.2158,
+            "frameMs": 1.0442,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 5.543,
+            "frameMs": 9.2087,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 29.8879,
+            "frameMs": 48.2196,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 2.7012,
+            "frameMs": 10.1429,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.2371,
+            "frameMs": 0.9048,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 5.1055,
+            "frameMs": 8.7648,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 28.7801,
+            "frameMs": 46.2576,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 2.5608,
+            "frameMs": 8.788,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.2566,
+            "frameMs": 0.9943,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 4.7642,
+            "frameMs": 8.4823,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 35.0722,
+            "frameMs": 58.0208,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 2.7999,
+            "frameMs": 6.5563,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.1455,
+            "frameMs": 1.1184,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "android-kotlin",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "kotlin",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 90,
+        "timeToContentMs": 90,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 4.5428,
+            "frameMs": 8.5428,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 39.6411,
+            "frameMs": 65.3258,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 2.1086,
+            "frameMs": 6.6143,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.2192,
+            "frameMs": 1.4014,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 4.3391,
+            "frameMs": 7.844,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 26.7444,
+            "frameMs": 43.3946,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 2.5837,
+            "frameMs": 7.9132,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 0.216,
+            "frameMs": 1.0726,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 5.3821,
+            "frameMs": 9.3772,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 28.2872,
+            "frameMs": 47.1815,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 2.5734,
+            "frameMs": 6.87,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.1624,
+            "frameMs": 0.9873,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 4.2436,
+            "frameMs": 8.0185,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 23.0657,
+            "frameMs": 37.9344,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 2.4588,
+            "frameMs": 6.2953,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.1409,
+            "frameMs": 0.8599,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 4.5859,
+            "frameMs": 8.0184,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 22.554,
+            "frameMs": 37.556,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 2.3687,
+            "frameMs": 6.2774,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.13,
+            "frameMs": 0.7362,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "android-kotlin",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "kotlin",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 92,
+        "timeToContentMs": 93,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 8.0254,
+            "frameMs": 12.2102,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 37.1643,
+            "frameMs": 58.776,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 2.1482,
+            "frameMs": 6.2777,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.2235,
+            "frameMs": 1.125,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 4.002,
+            "frameMs": 7.4448,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 25.1803,
+            "frameMs": 41.6735,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 2.2653,
+            "frameMs": 8.4846,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 0.2241,
+            "frameMs": 1.54,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 6.9441,
+            "frameMs": 13.5544,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 26.1087,
+            "frameMs": 42.113,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 4.3282,
+            "frameMs": 8.4952,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.1494,
+            "frameMs": 0.9603,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 5.4193,
+            "frameMs": 9.267,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 27.5227,
+            "frameMs": 43.6449,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 2.1084,
+            "frameMs": 5.8387,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.1629,
+            "frameMs": 0.816,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 4.7145,
+            "frameMs": 8.2933,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 34.3533,
+            "frameMs": 53.1475,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 2.429,
+            "frameMs": 6.879,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.2307,
+            "frameMs": 1.0325,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "android-kotlin",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      }
+    ],
+    "experiment": [
+      {
+        "sideKey": "experiment",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 183,
+        "timeToContentMs": 184,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 10.499064,
+            "frameMs": 13.85616,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 46.543864,
+            "frameMs": 59.414673,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 7.012736,
+            "frameMs": 15.880697,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 1.328614,
+            "frameMs": 2.293214,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 8.045003,
+            "frameMs": 11.264811,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 39.408977,
+            "frameMs": 50.040447,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 6.202758,
+            "frameMs": 13.506795,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 1.250204,
+            "frameMs": 1.917115,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 8.851033,
+            "frameMs": 11.09318,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 38.859985,
+            "frameMs": 50.676391,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 6.486897,
+            "frameMs": 14.554321,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 1.640137,
+            "frameMs": 2.607137,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 8.092773,
+            "frameMs": 11.003988,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 39.119995,
+            "frameMs": 48.755371,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 6.068562,
+            "frameMs": 12.991576,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 1.288697,
+            "frameMs": 2.111126,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 8.452759,
+            "frameMs": 10.827922,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 38.512858,
+            "frameMs": 48.268026,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 6.130167,
+            "frameMs": 13.805338,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 1.342937,
+            "frameMs": 2.127768,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "ns-experiment",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "experiment",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 160,
+        "timeToContentMs": 160,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 11.271037,
+            "frameMs": 14.325765,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 46.111736,
+            "frameMs": 60.200848,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 6.831014,
+            "frameMs": 15.670003,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 1.370605,
+            "frameMs": 2.05131,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 8.372884,
+            "frameMs": 10.787353,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 53.407634,
+            "frameMs": 64.830241,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 6.515341,
+            "frameMs": 14.230144,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 1.319417,
+            "frameMs": 2.16333,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 8.52535,
+            "frameMs": 11.170451,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 39.50057,
+            "frameMs": 49.630331,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 6.290364,
+            "frameMs": 13.671671,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 1.35498,
+            "frameMs": 2.106974,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 7.364868,
+            "frameMs": 10.1663,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 35.545736,
+            "frameMs": 45.122478,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 6.279459,
+            "frameMs": 14.6298,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 1.276286,
+            "frameMs": 2.083049,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 8.105346,
+            "frameMs": 10.654987,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 40.477173,
+            "frameMs": 50.116374,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 5.934489,
+            "frameMs": 12.862386,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 1.278483,
+            "frameMs": 1.951172,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "ns-experiment",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "experiment",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 150,
+        "timeToContentMs": 150,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 10.823568,
+            "frameMs": 13.945272,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 46.35616,
+            "frameMs": 59.212849,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 7.017985,
+            "frameMs": 15.978516,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 1.357544,
+            "frameMs": 2.103434,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 8.502726,
+            "frameMs": 11.468017,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 41.240804,
+            "frameMs": 58.721394,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 7.886189,
+            "frameMs": 14.10441,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 1.671997,
+            "frameMs": 2.226725,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 7.725952,
+            "frameMs": 9.982829,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 37.584961,
+            "frameMs": 48.666504,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 6.008463,
+            "frameMs": 12.905436,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 1.38383,
+            "frameMs": 2.17981,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 7.386759,
+            "frameMs": 9.934936,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 37.076253,
+            "frameMs": 47.719889,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 6.101237,
+            "frameMs": 13.354044,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 1.287394,
+            "frameMs": 2.237386,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 8.00411,
+            "frameMs": 10.58545,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 50.562622,
+            "frameMs": 59.984497,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 5.694458,
+            "frameMs": 13.622152,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 1.328288,
+            "frameMs": 2.183391,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "ns-experiment",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "experiment",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 147,
+        "timeToContentMs": 148,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 11.08671,
+            "frameMs": 14.203368,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 49.389934,
+            "frameMs": 62.796143,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 7.123616,
+            "frameMs": 16.279989,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 1.388428,
+            "frameMs": 2.190552,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 8.545695,
+            "frameMs": 10.798747,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 42.973023,
+            "frameMs": 53.710816,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 6.297526,
+            "frameMs": 13.564209,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 1.34786,
+            "frameMs": 2.3125,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 8.793538,
+            "frameMs": 12.018839,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 37.281697,
+            "frameMs": 47.324137,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 6.090373,
+            "frameMs": 13.114298,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 1.262167,
+            "frameMs": 2.371135,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 7.795735,
+            "frameMs": 10.336588,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 37.822144,
+            "frameMs": 48.962078,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 6.176311,
+            "frameMs": 13.486044,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 1.260782,
+            "frameMs": 2.164509,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 8.659749,
+            "frameMs": 11.103068,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 42.407755,
+            "frameMs": 52.716267,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 6.539551,
+            "frameMs": 14.411092,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 1.544759,
+            "frameMs": 2.250935,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "ns-experiment",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "experiment",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 153,
+        "timeToContentMs": 154,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 11.537923,
+            "frameMs": 14.630777,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 46.920085,
+            "frameMs": 60.701376,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 7.164022,
+            "frameMs": 18.12911,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 1.493775,
+            "frameMs": 2.220622,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 8.512492,
+            "frameMs": 11.314494,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 39.28597,
+            "frameMs": 50.911784,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 6.622111,
+            "frameMs": 14.091878,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 1.556396,
+            "frameMs": 2.332885,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 8.40979,
+            "frameMs": 10.805176,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 36.762085,
+            "frameMs": 47.136353,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 6.439372,
+            "frameMs": 13.655437,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 1.296916,
+            "frameMs": 2.165284,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 8.565551,
+            "frameMs": 10.973632,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 41.813965,
+            "frameMs": 51.841674,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 6.293172,
+            "frameMs": 14.884237,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 1.606609,
+            "frameMs": 2.433148,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 9.098389,
+            "frameMs": 13.090292,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 52.954671,
+            "frameMs": 62.976725,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 5.632975,
+            "frameMs": 13.068644,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 1.58785,
+            "frameMs": 2.857218,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "ns-experiment",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "experiment",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 148,
+        "timeToContentMs": 149,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 11.172282,
+            "frameMs": 14.586711,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 45.344808,
+            "frameMs": 59.185953,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 6.865275,
+            "frameMs": 15.804687,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 1.510742,
+            "frameMs": 2.308431,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 8.548584,
+            "frameMs": 11.282796,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 45.453043,
+            "frameMs": 56.666625,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 6.21403,
+            "frameMs": 13.293254,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 1.297119,
+            "frameMs": 2.129028,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 8.804443,
+            "frameMs": 11.553425,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 33.173706,
+            "frameMs": 42.963786,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 6.137858,
+            "frameMs": 14.08199,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 1.593221,
+            "frameMs": 2.936076,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 7.339966,
+            "frameMs": 10.107097,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 40.625163,
+            "frameMs": 50.571736,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 6.206624,
+            "frameMs": 13.699585,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 1.390706,
+            "frameMs": 2.257121,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 8.205811,
+            "frameMs": 10.817993,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 41.937337,
+            "frameMs": 51.624715,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 5.915934,
+            "frameMs": 14.493083,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 1.554891,
+            "frameMs": 2.650594,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "ns-experiment",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "experiment",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 141,
+        "timeToContentMs": 142,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 10.640137,
+            "frameMs": 13.697713,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 47.157145,
+            "frameMs": 60.586222,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 6.996908,
+            "frameMs": 15.728476,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 1.534912,
+            "frameMs": 2.43107,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 8.490967,
+            "frameMs": 11.101034,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 48.459392,
+            "frameMs": 59.436565,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 6.337281,
+            "frameMs": 13.466309,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 1.299154,
+            "frameMs": 2.056031,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 8.296427,
+            "frameMs": 10.967285,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 33.122111,
+            "frameMs": 43.02596,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 6.115519,
+            "frameMs": 14.131876,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 1.630167,
+            "frameMs": 2.944213,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 7.351726,
+            "frameMs": 9.956788,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 38.18274,
+            "frameMs": 48.543661,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 6.373535,
+            "frameMs": 15.343994,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 1.419556,
+            "frameMs": 2.140788,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 8.188802,
+            "frameMs": 11.168335,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 36.770426,
+            "frameMs": 46.132771,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 5.81722,
+            "frameMs": 12.845174,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 1.234741,
+            "frameMs": 1.880737,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "ns-experiment",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "experiment",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 147,
+        "timeToContentMs": 147,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 12.006226,
+            "frameMs": 16.003053,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 47.291504,
+            "frameMs": 61.985718,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 7.015463,
+            "frameMs": 15.697552,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 1.468424,
+            "frameMs": 2.116089,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 8.483317,
+            "frameMs": 11.151082,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 47.731324,
+            "frameMs": 58.848918,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 6.30542,
+            "frameMs": 13.562785,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 1.345337,
+            "frameMs": 2.115519,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 8.253784,
+            "frameMs": 10.720297,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 33.672648,
+            "frameMs": 43.427734,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 6.542073,
+            "frameMs": 13.527303,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 1.327637,
+            "frameMs": 1.894165,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 7.182454,
+            "frameMs": 9.771809,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 36.748169,
+            "frameMs": 47.564657,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 6.240967,
+            "frameMs": 13.663656,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 1.256144,
+            "frameMs": 2.021687,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 8.164917,
+            "frameMs": 10.76827,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 39.097697,
+            "frameMs": 48.709595,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 6.068807,
+            "frameMs": 13.001953,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 1.250854,
+            "frameMs": 2.081624,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "ns-experiment",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "experiment",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 138,
+        "timeToContentMs": 139,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 10.866577,
+            "frameMs": 14.004435,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 47.006755,
+            "frameMs": 60.034343,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 7.16512,
+            "frameMs": 16.744099,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 1.474528,
+            "frameMs": 2.13741,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 8.748616,
+            "frameMs": 11.424478,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 46.287638,
+            "frameMs": 57.246134,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 6.162435,
+            "frameMs": 13.561483,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 1.296468,
+            "frameMs": 2.026326,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 8.134602,
+            "frameMs": 10.492308,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 38.844604,
+            "frameMs": 49.037149,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 6.200032,
+            "frameMs": 13.618977,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 1.345377,
+            "frameMs": 2.176066,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 7.058147,
+            "frameMs": 9.350587,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 37.269653,
+            "frameMs": 47.452514,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 6.323365,
+            "frameMs": 15.241171,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 1.366944,
+            "frameMs": 2.552369,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 7.7771,
+            "frameMs": 13.064819,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 34.107829,
+            "frameMs": 43.068726,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 5.736206,
+            "frameMs": 13.540121,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 1.361531,
+            "frameMs": 2.509969,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "ns-experiment",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "experiment",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 167,
+        "timeToContentMs": 168,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 11.27771,
+            "frameMs": 14.388998,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 45.545492,
+            "frameMs": 58.950928,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 7.115357,
+            "frameMs": 16.027222,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 1.544596,
+            "frameMs": 2.72884,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 9.489868,
+            "frameMs": 12.234294,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 44.490112,
+            "frameMs": 56.151733,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 6.472535,
+            "frameMs": 14.224285,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 1.354004,
+            "frameMs": 2.080729,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 9.119873,
+            "frameMs": 11.867268,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 36.494385,
+            "frameMs": 46.32963,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 6.134074,
+            "frameMs": 13.309937,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 1.260702,
+            "frameMs": 2.584148,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 8.62976,
+            "frameMs": 11.466064,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 41.297486,
+            "frameMs": 52.95695,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 6.10734,
+            "frameMs": 13.72233,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 1.309082,
+            "frameMs": 1.871378,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 8.199748,
+            "frameMs": 10.635987,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 41.10376,
+            "frameMs": 51.385743,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 6.062459,
+            "frameMs": 14.278402,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 1.501586,
+            "frameMs": 2.600789,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "ns-experiment",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      }
+    ],
+    "core": [
+      {
+        "sideKey": "core",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 349,
+        "timeToContentMs": 349,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 25.807495,
+            "frameMs": 32.650432,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 127.791341,
+            "frameMs": 163.785848,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 10.04895,
+            "frameMs": 17.60144,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.36849,
+            "frameMs": 1.364177,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 22.349203,
+            "frameMs": 28.846639,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 114.172567,
+            "frameMs": 153.702922,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 9.792074,
+            "frameMs": 17.007203,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 0.321777,
+            "frameMs": 1.270588,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 21.346924,
+            "frameMs": 28.078084,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 101.651977,
+            "frameMs": 133.181803,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 7.71163,
+            "frameMs": 15.57422,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.307251,
+            "frameMs": 1.469727,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 21.59493,
+            "frameMs": 28.07426,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 105.281819,
+            "frameMs": 147.56486,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 9.360474,
+            "frameMs": 17.12911,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.310709,
+            "frameMs": 1.537231,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 20.780883,
+            "frameMs": 27.301106,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 94.411418,
+            "frameMs": 124.704834,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 8.051717,
+            "frameMs": 16.404866,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.373453,
+            "frameMs": 1.382812,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "nativescript-core-9.1",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "core",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 280,
+        "timeToContentMs": 281,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 24.280558,
+            "frameMs": 30.966105,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 121.301432,
+            "frameMs": 153.355875,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 8.488159,
+            "frameMs": 15.726156,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.333129,
+            "frameMs": 1.508788,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 21.940511,
+            "frameMs": 28.640909,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 110.082235,
+            "frameMs": 142.88086,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 8.620239,
+            "frameMs": 16.429647,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 0.285359,
+            "frameMs": 1.398884,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 21.255167,
+            "frameMs": 27.686726,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 102.689453,
+            "frameMs": 135.32898,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 8.653361,
+            "frameMs": 16.497966,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.305013,
+            "frameMs": 1.181519,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 21.07373,
+            "frameMs": 27.451863,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 104.690389,
+            "frameMs": 146.550781,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 8.85087,
+            "frameMs": 16.594116,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.358398,
+            "frameMs": 1.558919,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 21.085368,
+            "frameMs": 27.680623,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 96.422688,
+            "frameMs": 126.769856,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 7.303792,
+            "frameMs": 15.094726,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.322103,
+            "frameMs": 1.537191,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "nativescript-core-9.1",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "core",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 305,
+        "timeToContentMs": 306,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 24.682413,
+            "frameMs": 31.287719,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 121.501505,
+            "frameMs": 155.918172,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 9.856567,
+            "frameMs": 17.15214,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.366902,
+            "frameMs": 1.257038,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 22.810832,
+            "frameMs": 29.530925,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 112.300903,
+            "frameMs": 150.968628,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 9.897461,
+            "frameMs": 17.287883,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 0.287109,
+            "frameMs": 1.617757,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 21.860392,
+            "frameMs": 28.817179,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 103.029663,
+            "frameMs": 134.856893,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 8.805908,
+            "frameMs": 17.476807,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.48413,
+            "frameMs": 2.017495,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 21.064779,
+            "frameMs": 27.193888,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 106.108805,
+            "frameMs": 149.051717,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 9.635254,
+            "frameMs": 17.156291,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.30424,
+            "frameMs": 1.168823,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 20.606934,
+            "frameMs": 26.930908,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 95.235677,
+            "frameMs": 125.422973,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 7.631429,
+            "frameMs": 15.223185,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.326456,
+            "frameMs": 1.443073,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "nativescript-core-9.1",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "core",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 282,
+        "timeToContentMs": 282,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 24.548909,
+            "frameMs": 31.256591,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 125.418213,
+            "frameMs": 158.529948,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 9.650798,
+            "frameMs": 19.121908,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.310466,
+            "frameMs": 1.507162,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 22.288126,
+            "frameMs": 28.534383,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 113.180908,
+            "frameMs": 148.042033,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 10.111329,
+            "frameMs": 17.514649,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 0.304443,
+            "frameMs": 1.799764,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 21.302043,
+            "frameMs": 27.809489,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 102.726766,
+            "frameMs": 134.646769,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 7.952962,
+            "frameMs": 16.070638,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.361857,
+            "frameMs": 1.363403,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 21.551391,
+            "frameMs": 28.521036,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 105.792074,
+            "frameMs": 148.892334,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 9.989461,
+            "frameMs": 17.498982,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.325399,
+            "frameMs": 1.18689,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 20.643921,
+            "frameMs": 26.877157,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 97.311767,
+            "frameMs": 128.292439,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 8.436523,
+            "frameMs": 16.505615,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.361735,
+            "frameMs": 1.248617,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "nativescript-core-9.1",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "core",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 300,
+        "timeToContentMs": 302,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 25.785888,
+            "frameMs": 32.46643,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 131.007365,
+            "frameMs": 166.271118,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 10.21403,
+            "frameMs": 17.824056,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.340292,
+            "frameMs": 1.380168,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 22.25236,
+            "frameMs": 28.733073,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 112.62382,
+            "frameMs": 145.213542,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 8.53837,
+            "frameMs": 16.184692,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 0.302002,
+            "frameMs": 1.930664,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 21.921428,
+            "frameMs": 28.448569,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 100.619669,
+            "frameMs": 133.432087,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 9.108846,
+            "frameMs": 16.760051,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.289958,
+            "frameMs": 1.232707,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 20.907919,
+            "frameMs": 27.265056,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 106.845744,
+            "frameMs": 153.409018,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 9.114298,
+            "frameMs": 16.706583,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.292074,
+            "frameMs": 1.443482,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 20.911906,
+            "frameMs": 27.227784,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 96.909343,
+            "frameMs": 128.430461,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 7.357788,
+            "frameMs": 15.967652,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.363891,
+            "frameMs": 1.593994,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "nativescript-core-9.1",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "core",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 301,
+        "timeToContentMs": 302,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 24.919841,
+            "frameMs": 31.82308,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 121.817546,
+            "frameMs": 156.723755,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 9.215414,
+            "frameMs": 16.872966,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.357707,
+            "frameMs": 1.289144,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 22.054972,
+            "frameMs": 28.541219,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 112.831787,
+            "frameMs": 145.163004,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 9.662434,
+            "frameMs": 17.834879,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 0.446208,
+            "frameMs": 1.712199,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 25.151692,
+            "frameMs": 31.873331,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 102.026937,
+            "frameMs": 134.232747,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 9.008992,
+            "frameMs": 16.585245,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.299438,
+            "frameMs": 1.453409,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 21.243205,
+            "frameMs": 27.679973,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 105.444255,
+            "frameMs": 148.867351,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 9.10734,
+            "frameMs": 16.508585,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.325683,
+            "frameMs": 1.201416,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 20.637695,
+            "frameMs": 27.211303,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 96.661458,
+            "frameMs": 126.807455,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 7.417684,
+            "frameMs": 15.020833,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.326782,
+            "frameMs": 1.411987,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "nativescript-core-9.1",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "core",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 300,
+        "timeToContentMs": 300,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 25.452271,
+            "frameMs": 32.414795,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 124.429484,
+            "frameMs": 160.062378,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 9.313598,
+            "frameMs": 17.52307,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.415813,
+            "frameMs": 1.707317,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 22.023397,
+            "frameMs": 28.287476,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 114.171387,
+            "frameMs": 151.98348,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 10.091837,
+            "frameMs": 17.537882,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 0.383911,
+            "frameMs": 1.912435,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 21.255046,
+            "frameMs": 27.88916,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 102.188802,
+            "frameMs": 134.443563,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 7.769287,
+            "frameMs": 16.317952,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.421346,
+            "frameMs": 2.16923,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 20.898193,
+            "frameMs": 27.892456,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 103.763713,
+            "frameMs": 147.620524,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 9.6191,
+            "frameMs": 17.096883,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.314412,
+            "frameMs": 1.33789,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 20.597331,
+            "frameMs": 26.862223,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 94.573853,
+            "frameMs": 124.789755,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 7.486002,
+            "frameMs": 15.339884,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.362101,
+            "frameMs": 1.5861,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "nativescript-core-9.1",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "core",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 287,
+        "timeToContentMs": 288,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 25.848877,
+            "frameMs": 33.024984,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 122.99585,
+            "frameMs": 157.131348,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 9.075847,
+            "frameMs": 17.242228,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.371785,
+            "frameMs": 1.310383,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 22.42985,
+            "frameMs": 29.304158,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 112.015788,
+            "frameMs": 145.485799,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 8.96228,
+            "frameMs": 17.057332,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 0.364991,
+            "frameMs": 2.788127,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 22.14156,
+            "frameMs": 29.118733,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 99.174926,
+            "frameMs": 131.253132,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 7.666097,
+            "frameMs": 15.758098,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.370768,
+            "frameMs": 2.087402,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 20.414144,
+            "frameMs": 26.722331,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 102.144653,
+            "frameMs": 145.884766,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 9.570394,
+            "frameMs": 16.768188,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.303915,
+            "frameMs": 1.097006,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 20.625813,
+            "frameMs": 26.939371,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 94.56128,
+            "frameMs": 125.928223,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 9.301351,
+            "frameMs": 17.73055,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.381591,
+            "frameMs": 1.384113,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "nativescript-core-9.1",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "core",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 288,
+        "timeToContentMs": 289,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 25.412882,
+            "frameMs": 32.308187,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 126.806804,
+            "frameMs": 162.043742,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 10.564128,
+            "frameMs": 18.057008,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.371501,
+            "frameMs": 1.661662,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 22.623658,
+            "frameMs": 29.116497,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 113.212443,
+            "frameMs": 146.470622,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 10.073405,
+            "frameMs": 18.981893,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 1.446493,
+            "frameMs": 3.813803,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 20.832479,
+            "frameMs": 27.174724,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 100.406657,
+            "frameMs": 131.784546,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 8.040121,
+            "frameMs": 15.832195,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.387655,
+            "frameMs": 2.510457,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 21.113973,
+            "frameMs": 28.044067,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 105.53182,
+            "frameMs": 150.71928,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 9.491617,
+            "frameMs": 17.092732,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.310262,
+            "frameMs": 1.118815,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 21.048788,
+            "frameMs": 27.41093,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 93.799805,
+            "frameMs": 124.104289,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 8.179809,
+            "frameMs": 16.109822,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.454915,
+            "frameMs": 1.668782,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "nativescript-core-9.1",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      },
+      {
+        "sideKey": "core",
+        "ok": true,
+        "errors": 0,
+        "totalTime": 288,
+        "timeToContentMs": 289,
+        "samples": [
+          {
+            "wl": "mount100",
+            "iter": 0,
+            "syncMs": 25.027344,
+            "frameMs": 31.871663,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 0,
+            "syncMs": 126.213989,
+            "frameMs": 158.687947,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 0,
+            "syncMs": 8.789795,
+            "frameMs": 18.424235,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 0,
+            "syncMs": 0.319905,
+            "frameMs": 1.240397,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 1,
+            "syncMs": 22.096354,
+            "frameMs": 28.441121,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 1,
+            "syncMs": 114.233642,
+            "frameMs": 152.359822,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 1,
+            "syncMs": 9.788249,
+            "frameMs": 17.815674,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 1,
+            "syncMs": 0.340658,
+            "frameMs": 2.300293,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 2,
+            "syncMs": 20.597697,
+            "frameMs": 27.038534,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 2,
+            "syncMs": 102.772745,
+            "frameMs": 135.221557,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 2,
+            "syncMs": 7.822591,
+            "frameMs": 15.342407,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 2,
+            "syncMs": 0.34493,
+            "frameMs": 1.20406,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 3,
+            "syncMs": 20.607015,
+            "frameMs": 27.093262,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 3,
+            "syncMs": 106.099691,
+            "frameMs": 150.567994,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 3,
+            "syncMs": 8.868001,
+            "frameMs": 16.648966,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 3,
+            "syncMs": 0.31429,
+            "frameMs": 1.316324,
+            "ok": true
+          },
+          {
+            "wl": "mount100",
+            "iter": 4,
+            "syncMs": 20.966105,
+            "frameMs": 27.565511,
+            "ok": true
+          },
+          {
+            "wl": "mount500",
+            "iter": 4,
+            "syncMs": 95.15507,
+            "frameMs": 126.114421,
+            "ok": true
+          },
+          {
+            "wl": "batch100",
+            "iter": 4,
+            "syncMs": 7.418742,
+            "frameMs": 15.305421,
+            "ok": true
+          },
+          {
+            "wl": "single1",
+            "iter": 4,
+            "syncMs": 0.331136,
+            "frameMs": 1.552938,
+            "ok": true
+          }
+        ],
+        "geom": {
+          "rowW": 387,
+          "rowH": 56,
+          "lastRowTop": 6348,
+          "stageH": 6424
+        },
+        "meta": {
+          "engine": "nativescript-core-9.1",
+          "density": 2.625,
+          "widthDp": 411
+        }
+      }
+    ]
+  }
+}
