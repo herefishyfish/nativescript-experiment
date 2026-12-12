@@ -28,6 +28,8 @@ All numbers below come from [`benchmarks/run-bench-v2.mjs`](benchmarks/run-bench
 
 *All pairwise Mann-Whitney U tests between `@ns-experiment` and both baselines have `p = 0.00016` (`U = 0` or `100` across 10 launches).*
 
+*Re-run after ADR-014 (Mason roots laid out through Android's measure/layout pass), same protocol, [`v2-2026-12-13-layout-pass.json`](benchmarks/results/v2-2026-12-13-layout-pass.json): `@ns-experiment` `frameMs` is unchanged within noise (`mount100` 11.10, `mount500` 50.87, `batch100` 13.94, `single1` 2.18 ms). Layout now runs inside the flush instead of the next traversal, so `syncMs` rises (`batch100` 6.25, `single1` 1.36 ms) by the amount the following frame shrinks. The Kotlin baseline was slower on that run (`mount500` 44.74 ms), so compare sides within a run, not across runs.*
+
 Key takeaways:
 
 - **Mounts and startup are ~2.0–2.8x faster than `@nativescript/core` 9.1** and within **~1.7–1.8x of bare-metal Kotlin** (`mount100`: `10.31 ms` vs `28.10 ms` Core / `5.73 ms` Kotlin; `mount500`: `52.37 ms` vs `145.02 ms` Core / `29.38 ms` Kotlin; time to content: `154 ms` vs `313.5 ms` Core / `88.5 ms` Kotlin).
