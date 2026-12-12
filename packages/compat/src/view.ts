@@ -15,6 +15,7 @@ import {
   CompatWidgetOpcode,
   parseColorToRgba,
   type CompatKernelHost,
+  type CompatNativeViewBridge,
   type CompatRect,
 } from './kernel-host.js';
 import { Observable } from './observable.js';
@@ -50,6 +51,25 @@ export interface MountOptions {
   setAsRoot?: boolean | undefined;
 }
 
+let nativeViewBridge: CompatNativeViewBridge | null = null;
+
+/**
+ * Install the platform bridge that lets legacy `createNativeView()` results render inside the
+ * kernel tree. Without a bridge (headless, tests, pure-kernel apps) views keep inert placeholders.
+ */
+export function installNativeViewBridge(bridge: CompatNativeViewBridge | null): void {
+  nativeViewBridge = bridge;
+}
+
+const placeholders = new WeakSet<object>();
+
+function isHostableNativeView(value: unknown): boolean {
+  if (value === null || value === undefined) {
+    return false;
+  }
+  return typeof value !== 'object' || !placeholders.has(value);
+}
+
 export class ViewBase extends Observable implements PropertyHost {
   static readonly loadedEvent = 'loaded';
   static readonly unloadedEvent = 'unloaded';
@@ -78,12 +98,57 @@ export class ViewBase extends Observable implements PropertyHost {
   readonly _children: ViewBase[] = [];
   [key: symbol]: any;
 
+  /** Native view currently hosted in this node by the platform runtime. */
+  private _hostedNativeView: unknown = undefined;
+
   get nativeView(): unknown {
     return this.nativeViewProtected;
   }
 
   set nativeView(value: unknown) {
+    this.setNativeView(value);
+  }
+
+  /** Android `Context` for plugins that build views in `createNativeView()`. */
+  get _context(): any {
+    return nativeViewBridge?.context;
+  }
+
+  get android(): any {
+    return nativeViewBridge?.platform === 'android' ? this.nativeViewProtected : undefined;
+  }
+
+  get ios(): any {
+    return nativeViewBridge?.platform === 'ios' ? this.nativeViewProtected : undefined;
+  }
+
+  /**
+   * Legacy core entry point for swapping the native view. Plugins may store their view anywhere
+   * (`#native`, `_android`, ...); only the value passed here or returned from
+   * `createNativeView()` is hosted.
+   */
+  setNativeView(value: unknown): void {
     this.nativeViewProtected = value;
+    this._syncHostedNativeView();
+  }
+
+  private _syncHostedNativeView(): void {
+    const value = this.nativeViewProtected;
+    if (value === this._hostedNativeView) {
+      return;
+    }
+    const host = this.kernelHost;
+    if (host === null || this.nodeId === 0 || host.setHostAdoptView === undefined) {
+      return;
+    }
+    const bridge = nativeViewBridge;
+    if (bridge !== null && isHostableNativeView(value)) {
+      host.setHostAdoptView(this.nodeId, bridge.registerNativeView(value));
+      this._hostedNativeView = value;
+    } else if (this._hostedNativeView !== undefined) {
+      host.setHostAdoptView(this.nodeId, 0);
+      this._hostedNativeView = undefined;
+    }
   }
 
   createNativeView(): unknown {
@@ -92,6 +157,7 @@ export class ViewBase extends Observable implements PropertyHost {
       widgetOpcode: this._widgetOpcode,
       view: this,
     };
+    placeholders.add(placeholder);
     return placeholder;
   }
 
@@ -189,8 +255,15 @@ export class ViewBase extends Observable implements PropertyHost {
       }
 
       if (this.nativeViewProtected === undefined) {
-        this.nativeViewProtected = this.createNativeView();
+        const created = this.createNativeView();
+        // A plugin may already have assigned `this.nativeView` inside `createNativeView()`.
+        if (created !== undefined || this.nativeViewProtected === undefined) {
+          this.nativeViewProtected = created;
+        }
+        this._syncHostedNativeView();
         this.initNativeView();
+      } else {
+        this._syncHostedNativeView();
       }
 
       if (host !== null && this.parent !== null && this.parent.nodeId !== 0 && this.nodeId !== 0) {
@@ -250,6 +323,8 @@ export class ViewBase extends Observable implements PropertyHost {
       this.disposeNativeView();
       this.nativeViewProtected = undefined;
     }
+    // destroyNode below releases the hosted view natively; no separate release command.
+    this._hostedNativeView = undefined;
 
     if (host !== null && this.nodeId !== 0) {
       host.destroyNode(this.nodeId);
@@ -712,10 +787,17 @@ export class View extends ViewBase {
   private _layoutY = 0;
 
   private _syncRectFromKernel(): CompatRect | null {
-    if (this.kernelHost === null || this.nodeId === 0 || !this.kernelHost.getBoundingClientRect) {
+    const host = this.kernelHost;
+    if (host === null || this.nodeId === 0 || !host.getBoundingClientRect) {
       return null;
     }
-    const rect = this.kernelHost.getBoundingClientRect(this.nodeId);
+    // Read barrier: apply queued commands before reading, so a read never observes a frame
+    // older than the caller's own writes. Matches legacy core, which returns the last layout
+    // pass without forcing a new one. Costs one atomic load when the ring is empty.
+    if (host.ring !== undefined && host.ring.available > 0) {
+      host.flush?.();
+    }
+    const rect = host.getBoundingClientRect(this.nodeId);
     this._layoutX = rect.x;
     this._layoutY = rect.y;
     this._measuredWidth = rect.width;

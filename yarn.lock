@@ -484,6 +484,17 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@ns-experiment/demo-compat@workspace:apps/demo-compat":
+  version: 0.0.0-use.local
+  resolution: "@ns-experiment/demo-compat@workspace:apps/demo-compat"
+  dependencies:
+    "@nativescript/android": "npm:~9.1.3"
+    "@ns-experiment/compat": "workspace:*"
+    "@ns-experiment/kernel": "workspace:*"
+    vite: "npm:^8.4.2"
+  languageName: unknown
+  linkType: soft
+
 "@ns-experiment/demo-react@workspace:apps/demo-react":
   version: 0.0.0-use.local
   resolution: "@ns-experiment/demo-react@workspace:apps/demo-react"
