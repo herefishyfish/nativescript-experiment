@@ -9,20 +9,31 @@ A modular, C11 micro-kernel rewrite of `@nativescript/core` built to test two id
 
 ---
 
-## Performance benchmark (v2 methodology)
+## Performance benchmark (v2 methodology, Pixel 7 release builds)
 
-The earlier v1 Pixel 7 table (debug builds, `sync`-only timers, unverified `Core + MasonKit` column, and mixed `WRAP_CONTENT` vs fixed-size text) has been withdrawn following a methodology audit (see [`.ai/DECISIONS.md`](.ai/DECISIONS.md) ADR-013).
+All numbers below come from [`benchmarks/run-bench-v2.mjs`](benchmarks/run-bench-v2.mjs) following [`benchmarks/SPEC.md`](benchmarks/SPEC.md) on a Pixel 7 (`arm64-v8a`, `fixedPerformanceMode: enabled`, `thermalMax: 1`, `transport: wifi`, `n = 10` randomized interleaved cold launches per side, 5 measured iterations per launch after warmup). All three apps are **release builds** (`aapt2` rejects `debuggable` APKs), use identical fixed-size text views, pass with `0` verification errors, and pass cross-side `GEOM` bounding-box parity within 1 dp. Raw data: [`benchmarks/results/v2-2026-12-12.json`](benchmarks/results/v2-2026-12-12.json).
 
-The replacement harness ([`benchmarks/SPEC.md`](benchmarks/SPEC.md), [`benchmarks/run-bench-v2.mjs`](benchmarks/run-bench-v2.mjs)) enforces:
+| Metric (median of 10 launch medians [95% CI], ms) | Android Kotlin views (0.66 MB) | `@ns-experiment` (34.24 MB) | `@nativescript/core` 9.1 (94.52 MB) |
+| --- | ---: | ---: | ---: |
+| Time to content (`reportFullyDrawn`) | **88.50** [84.00, 105.00] | **154.00** [138.00, 278.50] | 313.50 [277.00, 386.00] |
+| `mount100` `frameMs` | **5.73** [5.56, 5.86] | **10.31** [10.09, 10.68] | 28.10 [27.24, 28.94] |
+| `mount500` `frameMs` | **29.38** [25.93, 40.95] | **52.37** [46.57, 54.69] | 145.02 [144.09, 147.08] |
+| `batch100` `frameMs` | **5.47** [5.22, 5.71] | **13.91** [13.63, 14.30] | 16.08 [15.86, 16.47] |
+| `single1` `frameMs` | **0.92** [0.74, 1.02] | 2.23 [2.14, 2.28] | **1.52** [1.43, 1.58] |
+| `mount100` `syncMs` | 3.16 [3.12, 3.20] | 7.69 [7.43, 7.85] | 21.25 [20.84, 22.52] |
+| `mount500` `syncMs` | 14.72 [14.37, 25.55] | 41.29 [35.17, 43.85] | 102.08 [101.14, 103.60] |
+| `batch100` `syncMs` | 1.90 [1.87, 1.91] | **1.29** [1.27, 1.40] | 8.57 [8.27, 8.83] |
+| `single1` `syncMs` | 0.15 [0.15, 0.20] | 0.22 [0.20, 0.23] | 0.33 [0.32, 0.34] |
+| Verification errors / Geometry parity | 0 / ok | 0 / ok | 0 / ok |
 
-- **Release builds only** (`aapt2` rejects any `debuggable` APK; `@nativescript/android` runs with `nativescript-optimized` and no inspector).
-- **Both `syncMs` and `frameMs`**: `syncMs` measures JS + bridge + explicit layout; `frameMs` measures from mutation start through the end of the next `Choreographer` `doFrame` (Android `measure` + `layout` + `draw` recording).
-- **Equal work and geometry parity**: all three baselines (`bench-android-pure`, `bench-experiment`, `bench-core`) use fixed-size text views and emit bounding boxes for sampled rows; the runner fails the run if any side drifts by more than 1 dp or reports any verification error.
-- **Launch-level statistics**: randomized interleaving across cold launches (`n >= 10`), reporting medians, bootstrap 95% confidence intervals, and Mann-Whitney U tests across per-launch medians.
+*All pairwise Mann-Whitney U tests between `@ns-experiment` and both baselines have `p = 0.00016` (`U = 0` or `100` across 10 launches).*
 
-Status: all three release APKs pass end-to-end verification and cross-side geometry parity on the Android API 33 emulator (`0` verification errors, `GEOM` parity within 1 dp across all three sides). Emulator timings are intentionally not published here because software rendering (`SwiftShader`) distorts `frameMs` via `postAndWait`; `atrace` on the v2 workload also showed that `batch100` on `@ns-experiment` still triggers Android `measure`/`layout` on the next frame because MasonKit's `style.backgroundColor` (`updateNativeStyle()`) and `MasonTextView.textContent` call `requestLayout()` internally.
+Key takeaways:
 
-Run the full v2 hardware benchmark on a USB-connected `arm64-v8a` device (e.g. Pixel 7):
+- **Mounts and startup are ~2.0–2.8x faster than `@nativescript/core` 9.1** and within **~1.7–1.8x of bare-metal Kotlin** (`mount100`: `10.31 ms` vs `28.10 ms` Core / `5.73 ms` Kotlin; `mount500`: `52.37 ms` vs `145.02 ms` Core / `29.38 ms` Kotlin; time to content: `154 ms` vs `313.5 ms` Core / `88.5 ms` Kotlin).
+- **Measuring `frameMs` exposed a real regression on paint/text-only updates that `syncMs` hid.** Although `@ns-experiment` finishes JS+bridge work fastest on `batch100` (`syncMs` `1.29 ms` vs `1.90 ms` Kotlin / `8.57 ms` Core), its full frame time is `13.91 ms` (vs `5.47 ms` Kotlin / `16.08 ms` Core), and on `single1` its `frameMs` (`2.23 ms`) is **1.47x slower than `@nativescript/core` (`1.52 ms`)**. `atrace` shows why: MasonKit's `style.backgroundColor` (`updateNativeStyle()`) and `MasonTextView.textContent` call `requestLayout()` internally even on fixed-size views, forcing an unnecessary Android `measure` + `layout` pass on the next frame (tracked in Phase 6).
+
+Re-run the v2 hardware benchmark on a connected `arm64-v8a` device:
 
 ```bash
 node benchmarks/run-bench-v2.mjs <adb-serial> 10

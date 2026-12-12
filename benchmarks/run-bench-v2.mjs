@@ -33,8 +33,8 @@ const SIDES = {
   },
   experiment: {
     label: '@ns-experiment',
-    pkg: 'org.nativescript.benchexperiment',
-    activity: 'org.nativescript.benchexperiment/org.nativescript.experiment.NsExperimentMainActivity',
+    pkg: 'org.nativescript.experiment.benchexperiment',
+    activity: 'org.nativescript.experiment.benchexperiment/org.nativescript.experiment.NsExperimentMainActivity',
     apk: apk('bench-experiment', 'platforms', 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk'),
   },
   core: {
