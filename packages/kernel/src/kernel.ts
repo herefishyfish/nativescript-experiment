@@ -3,6 +3,7 @@ import {
   HostVisibility,
   NODE_ID_NULL,
   Opcode,
+  RingHeaderWord,
   StyleUnit,
   f32ToU32,
   toNodeId,
@@ -66,6 +67,41 @@ export interface CommandProducerOptions {
   initialNodeId?: number | undefined;
   /** Optional shared atomic uint32 counter (index 0) for cross-thread NodeId allocation. */
   sharedNodeIdCounter?: Uint32Array | undefined;
+  /**
+   * Called when the ring (or its slab) has no room for the next command. It must make room
+   * (drain the ring) and return `true`, or return `false` to signal it could not.
+   * `Kernel` drains synchronously via `flush()`. A standalone producer (Worker) defaults to
+   * blocking on `Atomics.wait` until the consumer advances `read_idx`.
+   * Commands are never dropped: if no room can be made, the producer throws `RingOverflowError`.
+   */
+  onFull?: ((ring: CommandRingBuffer) => boolean) | undefined;
+  /** Maximum time a standalone producer waits for the consumer before throwing. Default: 1000 ms. */
+  backpressureTimeoutMs?: number | undefined;
+}
+
+/** Thrown when a command cannot be enqueued even after draining or waiting for the consumer. */
+export class RingOverflowError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RingOverflowError';
+  }
+}
+
+/**
+ * Default backpressure for producers that do not own a consumer (e.g. a Worker):
+ * block on `read_idx` until the consumer drains at least one slot, or time out.
+ */
+function waitForConsumer(ring: CommandRingBuffer, timeoutMs: number): boolean {
+  const deadline = Date.now() + timeoutMs;
+  const header = new Int32Array(ring.buffer, 0, 16);
+  while (ring.isFull || ring.slabUsed >= ring.slabCapacity) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return false;
+    const readIdx = Atomics.load(header, RingHeaderWord.READ_IDX);
+    if (!ring.isFull && ring.slabUsed < ring.slabCapacity) break;
+    Atomics.wait(header, RingHeaderWord.READ_IDX, readIdx, Math.min(remaining, 16));
+  }
+  return true;
 }
 
 /**
@@ -76,6 +112,7 @@ export class CommandProducer implements CommandSink<NodeId> {
   readonly ring: CommandRingBuffer;
   private nextNodeId: number;
   private readonly sharedCounter: Uint32Array | null;
+  protected onFull: (ring: CommandRingBuffer) => boolean;
 
   constructor(ring: CommandRingBuffer, options: CommandProducerOptions = {}) {
     this.ring = ring;
@@ -85,6 +122,58 @@ export class CommandProducer implements CommandSink<NodeId> {
     }
     this.nextNodeId = initial >>> 0;
     this.sharedCounter = options.sharedNodeIdCounter ?? null;
+    const timeoutMs = options.backpressureTimeoutMs ?? 1000;
+    this.onFull = options.onFull ?? ((r) => waitForConsumer(r, timeoutMs));
+  }
+
+  /* Slow paths: only reached when the fast `ring.push*` call returned false. */
+
+  private retryPush(
+    opcode: number,
+    nodeId: number,
+    arg0: number,
+    arg1: number,
+    propId: number,
+    flags: number,
+  ): void {
+    if (this.onFull(this.ring) && this.ring.push(opcode, nodeId, arg0, arg1, propId, flags)) return;
+    throw new RingOverflowError(
+      `Command ring full (capacity ${this.ring.capacity}); opcode 0x${opcode.toString(16)} for node ${nodeId} could not be enqueued`,
+    );
+  }
+
+  private retryPayload(opcode: number, nodeId: number, propId: number, byteLength: number, push: () => boolean): void {
+    if (byteLength > this.ring.slabCapacity) {
+      throw new RingOverflowError(
+        `Payload of ${byteLength} bytes exceeds slab capacity ${this.ring.slabCapacity}; raise slabCapacity`,
+      );
+    }
+    if (this.onFull(this.ring) && push()) return;
+    throw new RingOverflowError(
+      `Command ring or slab full; opcode 0x${opcode.toString(16)} for node ${nodeId} (prop ${propId}) could not be enqueued`,
+    );
+  }
+
+  private push(opcode: number, nodeId: number, arg0 = 0, arg1 = 0, propId = 0, flags: number = CommandFlag.NONE): void {
+    if (!this.ring.push(opcode, nodeId, arg0, arg1, propId, flags)) {
+      this.retryPush(opcode, nodeId, arg0, arg1, propId, flags);
+    }
+  }
+
+  private pushString(opcode: number, nodeId: number, propId: number, value: string): void {
+    if (!this.ring.pushString(opcode, nodeId, propId, value)) {
+      this.retryPayload(opcode, nodeId, propId, value.length, () =>
+        this.ring.pushString(opcode, nodeId, propId, value),
+      );
+    }
+  }
+
+  private pushBytes(opcode: number, nodeId: number, propId: number, bytes: Uint8Array): void {
+    if (!this.ring.pushBytes(opcode, nodeId, propId, bytes)) {
+      this.retryPayload(opcode, nodeId, propId, bytes.byteLength, () =>
+        this.ring.pushBytes(opcode, nodeId, propId, bytes),
+      );
+    }
   }
 
   /** Attach a producer directly to an existing `SharedArrayBuffer` (e.g. inside a Worker). */
@@ -117,32 +206,32 @@ export class CommandProducer implements CommandSink<NodeId> {
 
   createNode(widgetOpcode: number, flags: number = 0): NodeId {
     const id = this.allocateNodeId();
-    this.ring.push(Opcode.CREATE_NODE, id, widgetOpcode & 0xff, flags >>> 0);
+    this.push(Opcode.CREATE_NODE, id, widgetOpcode & 0xff, flags >>> 0);
     return id;
   }
 
   destroyNode(nodeId: NodeId): void {
-    this.ring.push(Opcode.DESTROY_NODE, nodeId);
+    this.push(Opcode.DESTROY_NODE, nodeId);
   }
 
   appendChild(parentId: NodeId, childId: NodeId): void {
-    this.ring.push(Opcode.APPEND_CHILD, parentId, childId, 0);
+    this.push(Opcode.APPEND_CHILD, parentId, childId, 0);
   }
 
   insertBefore(parentId: NodeId, childId: NodeId, anchorId: NodeId): void {
-    this.ring.push(Opcode.INSERT_BEFORE, parentId, childId, anchorId);
+    this.push(Opcode.INSERT_BEFORE, parentId, childId, anchorId);
   }
 
   removeChild(parentId: NodeId, childId: NodeId): void {
-    this.ring.push(Opcode.REMOVE_CHILD, parentId, childId, 0);
+    this.push(Opcode.REMOVE_CHILD, parentId, childId, 0);
   }
 
   setRoot(rootId: NodeId): void {
-    this.ring.push(Opcode.SET_ROOT, rootId);
+    this.push(Opcode.SET_ROOT, rootId);
   }
 
   markDirty(nodeId: NodeId): void {
-    this.ring.push(Opcode.MARK_DIRTY, nodeId);
+    this.push(Opcode.MARK_DIRTY, nodeId);
   }
 
   setStyleF32(
@@ -151,47 +240,47 @@ export class CommandProducer implements CommandSink<NodeId> {
     value: number,
     unit: StyleUnit = StyleUnit.POINTS,
   ): void {
-    this.ring.push(Opcode.LAYOUT_SET_F32, nodeId, f32ToU32(value), unit >>> 0, propId);
+    this.push(Opcode.LAYOUT_SET_F32, nodeId, f32ToU32(value), unit >>> 0, propId);
   }
 
   setStyleI32(nodeId: NodeId, propId: number, value: number): void {
-    this.ring.push(Opcode.LAYOUT_SET_I32, nodeId, value >>> 0, 0, propId);
+    this.push(Opcode.LAYOUT_SET_I32, nodeId, value >>> 0, 0, propId);
   }
 
   setStyleEdgesF32(nodeId: NodeId, propId: number, value: number, edgeMask: number): void {
-    this.ring.push(Opcode.LAYOUT_SET_EDGES_F32, nodeId, f32ToU32(value), edgeMask >>> 0, propId);
+    this.push(Opcode.LAYOUT_SET_EDGES_F32, nodeId, f32ToU32(value), edgeMask >>> 0, propId);
   }
 
   resetStyle(nodeId: NodeId): void {
-    this.ring.push(Opcode.LAYOUT_RESET_STYLE, nodeId);
+    this.push(Opcode.LAYOUT_RESET_STYLE, nodeId);
   }
 
   computeLayout(rootId: NodeId, width: number, height: number): void {
-    this.ring.push(Opcode.COMPUTE_LAYOUT, rootId, f32ToU32(width), f32ToU32(height));
+    this.push(Opcode.COMPUTE_LAYOUT, rootId, f32ToU32(width), f32ToU32(height));
   }
 
   setHostBgColor(nodeId: NodeId, rgba: number): void {
-    this.ring.push(Opcode.HOST_SET_BG_COLOR, nodeId, rgba >>> 0, 0);
+    this.push(Opcode.HOST_SET_BG_COLOR, nodeId, rgba >>> 0, 0);
   }
 
   setHostOpacity(nodeId: NodeId, opacity: number): void {
-    this.ring.push(Opcode.HOST_SET_OPACITY, nodeId, f32ToU32(opacity), 0);
+    this.push(Opcode.HOST_SET_OPACITY, nodeId, f32ToU32(opacity), 0);
   }
 
   setHostVisibility(nodeId: NodeId, visibility: HostVisibility): void {
-    this.ring.push(Opcode.HOST_SET_VISIBILITY, nodeId, visibility >>> 0, 0);
+    this.push(Opcode.HOST_SET_VISIBILITY, nodeId, visibility >>> 0, 0);
   }
 
   setHostClip(nodeId: NodeId, clip: boolean): void {
-    this.ring.push(Opcode.HOST_SET_CLIP, nodeId, clip ? 1 : 0, 0);
+    this.push(Opcode.HOST_SET_CLIP, nodeId, clip ? 1 : 0, 0);
   }
 
   setHostA11yI32(nodeId: NodeId, propId: number, value: number): void {
-    this.ring.push(Opcode.HOST_SET_A11Y_I32, nodeId, value | 0, 0, propId, CommandFlag.NONE);
+    this.push(Opcode.HOST_SET_A11Y_I32, nodeId, value | 0, 0, propId, CommandFlag.NONE);
   }
 
   setHostA11yStr(nodeId: NodeId, propId: number, value: string): void {
-    this.ring.pushString(Opcode.HOST_SET_A11Y_STR, nodeId, propId, value);
+    this.pushString(Opcode.HOST_SET_A11Y_STR, nodeId, propId, value);
   }
 
   setWidgetProp(
@@ -201,7 +290,7 @@ export class CommandProducer implements CommandSink<NodeId> {
     arg0: number,
     arg1: number = 0,
   ): void {
-    this.ring.push(widgetOpcode & 0xff, nodeId, arg0 >>> 0, arg1 >>> 0, propId, CommandFlag.NONE);
+    this.push(widgetOpcode & 0xff, nodeId, arg0 >>> 0, arg1 >>> 0, propId, CommandFlag.NONE);
   }
 
   setWidgetPropF32(
@@ -211,7 +300,7 @@ export class CommandProducer implements CommandSink<NodeId> {
     value: number,
     arg1: number = 0,
   ): void {
-    this.ring.push(
+    this.push(
       widgetOpcode & 0xff,
       nodeId,
       f32ToU32(value),
@@ -222,7 +311,7 @@ export class CommandProducer implements CommandSink<NodeId> {
   }
 
   setWidgetStringProp(nodeId: NodeId, widgetOpcode: number, propId: number, value: string): void {
-    this.ring.pushString(widgetOpcode & 0xff, nodeId, propId, value);
+    this.pushString(widgetOpcode & 0xff, nodeId, propId, value);
   }
 
   setWidgetBytesProp(
@@ -231,7 +320,7 @@ export class CommandProducer implements CommandSink<NodeId> {
     propId: number,
     bytes: Uint8Array,
   ): void {
-    this.ring.pushBytes(widgetOpcode & 0xff, nodeId, propId, bytes);
+    this.pushBytes(widgetOpcode & 0xff, nodeId, propId, bytes);
   }
 }
 
@@ -279,6 +368,16 @@ export class Kernel extends CommandProducer {
         nativeAddon: options.nativeAddon,
         preferNative: options.preferNative,
         useNativeUiBackend: options.useNativeUiBackend,
+      });
+
+    // The main-thread kernel owns the consumer, so a full ring drains synchronously.
+    // Draining mid-frame is safe: the batch replays inside the same UI-thread task,
+    // so no partial frame is drawn before the caller's COMPUTE_LAYOUT is applied.
+    this.onFull =
+      options.onFull ??
+      (() => {
+        this.flush();
+        return true;
       });
   }
 

@@ -112,7 +112,7 @@ Consequence: `apps/demo-vue` (`org.nativescript.experiment.vue`), `apps/demo-rea
 
 ## ADR-012: Android MasonKit JNI Round-Trip Analysis, Off-Thread Layout Verdict, and Direct C11 -> Rust Roadmap
 
-Status: Recorded (Measured on Pixel 7 Tensor G2, `arm64-v8a`, Android 17).
+Status: **Partly superseded by ADR-013** (2026-12-12 methodology audit). The off-thread verdict stands. The "~51 ms is JNI round-trip cost" attribution, the "worker ran on a LITTLE core" cause, and the Tier 1/Tier 2 projections below are withdrawn: a JNI transition costs well under 1 us, so the 51 ms is MasonKit's whole per-node style flush, not crossings; CPU placement was never recorded; and the projections were built on that misattribution, used debug builds, and assumed Tier 2's lost features cost nothing. Kept for history.
 
 Context: Interleaved 4-way Pixel 7 benchmarks (`benchmarks/run-pixel7-bench.mjs`, `n = 25` trials/app) showed `@ns-experiment` already matching or beating Pure Android Kotlin (`LinearLayout`) on 100-row batch updates (`3.79 ms` vs `4.21 ms`) and sitting within 57 us on single-node updates (`0.098 ms` vs `0.041 ms`), while fresh 500-view mounts were ~2.8x slower (`133.05 ms` vs `46.41 ms`). Phase profiling (`feat/off-thread-mason-layout`, `n = 15` paired trials/workload) isolated the real limiters on `mount500`: `viewOpsMs` (`49.0 ms`), `styleSyncMs` (`51.6 ms`), `applyMs` (`7.8 ms`), and Rust Taffy `computeMs` (`2.1 ms`).
 
@@ -127,3 +127,18 @@ Findings:
 Decision: Keep Rust Taffy layout on the main thread on `main` (preserving `feat/off-thread-mason-layout` as a reference experiment), prioritize direct C11 -> `libmasonnative.so` C ABI integration (and optionally thin plain Android view shells) to remove the Kotlin <-> Rust JNI round-trip, and invest off-thread work in Worker-thread JS/SAB producers rather than offloading sub-3ms Rust Taffy solves.
 
 Consequence: Future optimization work targets the measured bottlenecks (the ~51 ms Kotlin -> Rust style-sync JNI round-trip, ~49 ms view/style wrapper allocation, and ~11.7 ms `applyLayoutFlat` loop) instead of optimizing the 2 ms Rust solver.
+
+
+## ADR-013: Methodology audit fixes (no dropped commands, read barrier, benchmark protocol v2)
+
+Status: Accepted (2026-12-12).
+
+Context: An audit of the v1 benchmarks and kernel found one correctness bug and several measurement flaws. `CommandProducer` ignored `ring.push()` returning `false`, so a frame larger than the ring (default 4,096 slots, about 90 benchmark rows) silently lost commands while `createNode` still returned IDs. v1 benchmarks used debug builds with the V8 inspector runtime, stopped `@ns-experiment`'s timer before Android's deferred measure/layout traversal, compared fixed-size text against re-measuring `WRAP_CONTENT` text, kept an invalid side (Core + MasonKit, 100 verification errors) in tables, pooled correlated samples, and ran over Wi-Fi ADB on a phone in use.
+
+Decision:
+1. **Never drop commands.** Every intrinsic checks the push result. `Kernel` drains synchronously when the ring or slab is full (safe: the batch replays inside the same UI-thread task, so no partial frame is drawn). A standalone/Worker `CommandProducer` blocks on `Atomics.wait(read_idx)` up to `backpressureTimeoutMs`. A payload that can never fit, or a consumer that never advances, throws `RingOverflowError`.
+2. **Compat read barrier.** `View.getMeasuredWidth/Height`, `getActualSize`, and `getLocationInWindow` flush pending commands before reading (one atomic load when empty). Like legacy core, a read returns the last layout pass and does not force a new one.
+3. **Hot paths.** `NsAndroidRuntime` uses a primitive open-addressing `NodeTable` instead of `ConcurrentHashMap<Int, NodeRecord>` (no key boxing, no lock striping; all access is on the UI thread), one slab `ByteBuffer` duplicate per batch instead of one per string, and applies the tree `computeAndLayout()` returns instead of re-exporting it via `attachAndApply()`. The React host keeps React's immutable props by reference (copy-on-write in `setProp`).
+4. **Benchmark protocol v2** (`benchmarks/SPEC.md`, `benchmarks/run-bench-v2.mjs`): release builds only (runner rejects debuggable APKs); one spec with fixed-size text on every side; `frameMs` = synchronous work + UI-thread time of the next frame (Choreographer callback to post-`doFrame` message), so deferred traversal counts for everyone; `reportFullyDrawn()` for time to content; cross-side geometry parity within 1 dp; randomized interleaving; launch as the statistical unit (median of per-launch medians, bootstrap 95% CI, Mann-Whitney U); fixed-performance mode and thermal checks. Core + MasonKit is dropped: it failed its own verification and is not our runtime.
+
+Consequence: v1 numbers in the README are withdrawn. v2 numbers replace them once measured on hardware. Open items moved to the roadmap: CPU-profile the MasonKit style flush, single-widget direct-Rust spike, layout container mapping with golden-geometry tests against real core, runtime CSS cascade package, full legacy `apps/automated` suite as the parity metric, auto-sized text benchmark variant.

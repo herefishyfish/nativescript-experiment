@@ -712,10 +712,17 @@ export class View extends ViewBase {
   private _layoutY = 0;
 
   private _syncRectFromKernel(): CompatRect | null {
-    if (this.kernelHost === null || this.nodeId === 0 || !this.kernelHost.getBoundingClientRect) {
+    const host = this.kernelHost;
+    if (host === null || this.nodeId === 0 || !host.getBoundingClientRect) {
       return null;
     }
-    const rect = this.kernelHost.getBoundingClientRect(this.nodeId);
+    // Read barrier: apply queued commands before reading, so a read never observes a frame
+    // older than the caller's own writes. Matches legacy core, which returns the last layout
+    // pass without forcing a new one. Costs one atomic load when the ring is empty.
+    if (host.ring !== undefined && host.ring.available > 0) {
+      host.flush?.();
+    }
+    const rect = host.getBoundingClientRect(this.nodeId);
     this._layoutX = rect.x;
     this._layoutY = rect.y;
     this._measuredWidth = rect.width;

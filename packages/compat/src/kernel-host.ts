@@ -45,6 +45,8 @@ export interface CompatKernelHost<TNode extends number = number> {
   ): void;
   flush?(): number;
   getBoundingClientRect?(nodeId: TNode): CompatRect;
+  /** Optional view of the command ring so geometry reads can flush only when commands are pending. */
+  readonly ring?: { readonly available: number };
 }
 
 /** Canonical ABI constants aligned with `native/kernel/include/ns_kernel.h` and `packages/kernel/src/abi.ts`. */
