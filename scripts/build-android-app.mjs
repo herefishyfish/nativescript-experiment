@@ -3,7 +3,7 @@
  * Shared multi-app Android build script for `@ns-experiment` apps on `@nativescript/android@9.1.3`.
  *
  * Usage:
- *   node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label> [--abis=x86_64] [--clean]
+ *   node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label> [--abis=x86_64] [--clean] [--release]
  */
 
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -18,7 +18,7 @@ const templateAppResDir = path.join(repoRoot, 'apps', 'demo', 'App_Resources', '
 
 function usage(exitCode = 1) {
   console.error(
-    'Usage: node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label> [--abis=x86_64] [--clean]',
+    'Usage: node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label> [--abis=x86_64] [--clean] [--release]',
   );
   process.exit(exitCode);
 }
@@ -29,6 +29,7 @@ function parseArgs(argv) {
   let appName = null;
   let abis = 'x86_64';
   let clean = false;
+  let release = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -36,6 +37,8 @@ function parseArgs(argv) {
       usage(0);
     } else if (arg === '--clean') {
       clean = true;
+    } else if (arg === '--release') {
+      release = true;
     } else if (arg.startsWith('--app-id=')) {
       appId = arg.slice('--app-id='.length);
     } else if (arg === '--app-id' && i + 1 < argv.length) {
@@ -97,7 +100,7 @@ function parseArgs(argv) {
     appName = baseName;
   }
 
-  return { appDir, appId, appName, abis, clean };
+  return { appDir, appId, appName, abis, clean, release };
 }
 
 function escapeXml(value) {
@@ -122,7 +125,7 @@ function findJavaHome() {
   return undefined;
 }
 
-function generateAppGradle(sourceGradlePath, { appId, cppDir, hasMasonKitAar }) {
+function generateAppGradle(sourceGradlePath, { appId, cppDir, hasMasonKitAar, variant }) {
   let text = readFileSync(sourceGradlePath, 'utf8');
   const repoRootUnix = repoRoot.replace(/\\/g, '/');
   const cppDirUnix = cppDir.replace(/\\/g, '/');
@@ -175,7 +178,7 @@ android {
   // satisfy Gradle 8 task ordering after `compileDebugKotlin` on incremental builds.
   text += `
 tasks.matching { it.name == 'cleanupAllJars' || it.name.startsWith('extract_') || it.name == 'collectAllJars' }.configureEach {
-    mustRunAfter('compileDebugKotlin')
+    mustRunAfter('compile${variant}Kotlin')
 }
 tasks.matching { it.name == 'buildMetadata' }.configureEach {
     dependsOn('collectAllJars')
@@ -205,7 +208,10 @@ function patchStringsXml(stringsText, appName) {
   return patched;
 }
 
-const { appDir, appId, appName, abis, clean } = parseArgs(process.argv.slice(2));
+const { appDir, appId, appName, abis, clean, release } = parseArgs(process.argv.slice(2));
+// Release: non-debuggable APK with the `nativescript-optimized` runtime (no V8 inspector),
+// signed with the local debug keystore so it installs over adb. Benchmarks must use this.
+const variant = release ? 'Release' : 'Debug';
 const platformAndroidDir = path.join(appDir, 'platforms', 'android');
 const appMainDir = path.join(platformAndroidDir, 'app', 'src', 'main');
 const assetsAppDir = path.join(appMainDir, 'assets', 'app');
@@ -339,7 +345,7 @@ if (hasMasonKitAar) {
 }
 writeFileSync(
   path.join(stagedResourcesAndroidDir, 'app.gradle'),
-  generateAppGradle(sourceAppGradle, { appId, cppDir, hasMasonKitAar }),
+  generateAppGradle(sourceAppGradle, { appId, cppDir, hasMasonKitAar, variant }),
   'utf8',
 );
 
@@ -363,10 +369,17 @@ const gradlew = process.platform === 'win32'
   : path.join(platformAndroidDir, 'gradlew');
 
 console.log(
-  `[build-android-app] 4. Running Gradle assembleDebug (-Pabis=${abis}, appId=${appId}, JAVA_HOME=${javaHome ?? 'default'})...`,
+  `[build-android-app] 4. Running Gradle assemble${variant} (-Pabis=${abis}, appId=${appId}, JAVA_HOME=${javaHome ?? 'default'})...`,
 );
+const debugKeystore = path.join(process.env.USERPROFILE ?? process.env.HOME ?? '', '.android', 'debug.keystore');
+if (release && !existsSync(debugKeystore)) {
+  throw new Error(`--release signs with the debug keystore, not found at ${debugKeystore}`);
+}
 const gradleArgs = [
-  'assembleDebug',
+  `assemble${variant}`,
+  ...(release
+    ? ['-Prelease', `-PksPath=${debugKeystore}`, '-PksPassword=android', '-Palias=androiddebugkey', '-Ppassword=android']
+    : []),
   '-x',
   'runSbg',
   `-Pabis=${abis}`,
@@ -391,8 +404,8 @@ const apkPath = path.join(
   'build',
   'outputs',
   'apk',
-  'debug',
-  'app-debug.apk',
+  release ? 'release' : 'debug',
+  release ? 'app-release.apk' : 'app-debug.apk',
 );
 if (!existsSync(apkPath)) {
   throw new Error(`Expected APK not found at ${apkPath}`);

@@ -1524,7 +1524,8 @@ export function createNsReactHostConfig(
       isText: opcode === WidgetOpcode.TEXT,
       parent: null,
       children: [],
-      props: { ...props },
+      // React props are immutable; keep the reference instead of copying per instance.
+      props,
     };
     nodesById.set(id, instance);
 
@@ -1851,7 +1852,7 @@ export function createNsReactHostConfig(
     diffProps,
 
     commitUpdate(instance, type, prevProps, nextProps) {
-      instance.props = { ...nextProps };
+      instance.props = nextProps;
       const updatePayload = diffProps(type, prevProps, nextProps);
       if (updatePayload) {
         for (const [k, v] of updatePayload) {
@@ -1940,7 +1941,8 @@ export function createNsReactHostConfig(
     insertNode: attachChild,
     removeNode: detachAndDestroy,
     setProp(instance, name, value) {
-      instance.props[name] = value;
+      // Copy-on-write: instance.props may be a frozen React props object.
+      instance.props = { ...instance.props, [name]: value };
       if (isTextAggregatingOpcode(instance.opcode) && (name === 'text' || name === 'textContent')) {
         instance.text = String(value ?? '');
       } else if (instance.opcode === WidgetOpcode.INPUT && (name === 'text' || name === 'value')) {
