@@ -10,6 +10,7 @@
  * with full `bindingContext` inheritance and event wiring.
  */
 
+import { loadCssFile } from '../css/css-tree.js';
 import {
   AbsoluteLayout,
   ContentView,
@@ -57,6 +58,7 @@ import {
   TextField,
   TextView,
   WebView,
+  setListViewTemplateParsers,
 } from '../widgets.js';
 import {
   bindingConstants,
@@ -210,8 +212,33 @@ function getGlobalModuleHost(): GlobalModuleLoaderHost {
   return globalThis as unknown as GlobalModuleLoaderHost;
 }
 
+function normalizeBuilderModulePath(modulePath: string): string {
+  let clean = sanitizeModuleName(modulePath);
+  while (clean.startsWith('./')) {
+    clean = clean.substring(2);
+  }
+  return clean;
+}
+
+function applyCssFileToView(view: ViewBase, cssFileName: string): void {
+  if (view instanceof Page) {
+    view.addCssFile(cssFileName);
+    return;
+  }
+  const withMethod = view as unknown as { addCssFile?: (f: string) => void };
+  if (typeof withMethod.addCssFile === 'function') {
+    withMethod.addCssFile(cssFileName);
+    return;
+  }
+  const loaded = loadCssFile(cssFileName);
+  if (loaded && loaded.content) {
+    view.addCss(loaded.content, loaded.resolvedPath);
+  }
+}
+
 function resolveModuleWithFallback(modulePath: string, ext: string): string | null {
-  let resolved = resolveModuleName(modulePath, ext);
+  const cleanPath = modulePath.startsWith('./') ? modulePath.substring(2) : modulePath;
+  let resolved = resolveModuleName(cleanPath, ext);
   if (resolved) {
     return resolved;
   }
@@ -222,12 +249,13 @@ function resolveModuleWithFallback(modulePath: string, ext: string): string | nu
   // If new modules were registered globally after an earlier cached miss, retry once.
   if (typeof g.getRegisteredModules === 'function') {
     const names = g.getRegisteredModules();
-    const hasPotentialMatch = names.some(
-      (n) => n.startsWith(modulePath) && (!dottedExt || n.endsWith(dottedExt)),
-    );
+    const hasPotentialMatch = names.some((n) => {
+      const norm = n.startsWith('./') ? n.substring(2) : n;
+      return norm.startsWith(cleanPath) && (!dottedExt || norm.endsWith(dottedExt));
+    });
     if (hasPotentialMatch) {
       clearResolverCache();
-      resolved = resolveModuleName(modulePath, ext);
+      resolved = resolveModuleName(cleanPath, ext);
       if (resolved) {
         return resolved;
       }
@@ -235,12 +263,32 @@ function resolveModuleWithFallback(modulePath: string, ext: string): string | nu
   }
 
   if (typeof g.moduleExists === 'function') {
-    const candidate = dottedExt ? `${modulePath}${dottedExt}` : modulePath;
+    const candidate = dottedExt ? `${cleanPath}${dottedExt}` : cleanPath;
     if (g.moduleExists(candidate)) {
       return candidate;
     }
     if (!candidate.startsWith('./') && g.moduleExists(`./${candidate}`)) {
       return `./${candidate}`;
+    }
+    if (!dottedExt) {
+      for (const codeExt of ['.js', '.ts', '.mjs']) {
+        const withExt = `${cleanPath}${codeExt}`;
+        if (g.moduleExists(withExt)) {
+          return withExt;
+        }
+        if (g.moduleExists(`./${withExt}`)) {
+          return `./${withExt}`;
+        }
+      }
+    }
+  }
+
+  if (!dottedExt) {
+    for (const codeExt of ['js', 'ts', 'mjs']) {
+      const codeResolved = resolveModuleName(cleanPath, codeExt);
+      if (codeResolved) {
+        return codeResolved;
+      }
     }
   }
 
@@ -249,12 +297,33 @@ function resolveModuleWithFallback(modulePath: string, ext: string): string | nu
 
 function loadModuleWithFallback(name: string, isExtension = false): unknown {
   const fromRegistry = loadRegisteredModule(name);
-  if (fromRegistry !== undefined) {
+  if (fromRegistry !== undefined && fromRegistry !== null) {
     return fromRegistry;
+  }
+  const clean = name.startsWith('./') ? name.substring(2) : name;
+  if (clean !== name) {
+    const fromCleanRegistry = loadRegisteredModule(clean);
+    if (fromCleanRegistry !== undefined && fromCleanRegistry !== null) {
+      return fromCleanRegistry;
+    }
   }
   const g = getGlobalModuleHost();
   if (typeof g.loadModule === 'function') {
-    return g.loadModule(name, isExtension);
+    const direct = g.loadModule(name, isExtension);
+    if (direct !== undefined && direct !== null) {
+      return direct;
+    }
+    if (clean !== name) {
+      const byClean = g.loadModule(clean, isExtension);
+      if (byClean !== undefined && byClean !== null) {
+        return byClean;
+      }
+    } else {
+      const byRel = g.loadModule(`./${clean}`, isExtension);
+      if (byRel !== undefined && byRel !== null) {
+        return byRel;
+      }
+    }
   }
   return undefined;
 }
@@ -416,19 +485,69 @@ function createComponentInstance(
   const pascalName = toPascalCase(elementName);
 
   if (typeof namespace === 'string' && !LEGACY_SHORT_BARRELS.has(namespace)) {
-    const resolved = resolveModuleWithFallback(namespace, '');
-    const mod = (
-      resolved ? loadModuleWithFallback(resolved, false) : loadModuleWithFallback(namespace, false)
-    ) as Record<string, unknown> | undefined;
-    const ctor = mod?.[pascalName] ?? mod?.[elementName];
-    if (typeof ctor === 'function') {
-      return {
-        instance: new (ctor as ViewCtor)(),
-        instanceModule: mod!,
-      };
+    const cleanNs = normalizeBuilderModulePath(namespace);
+    const candidates: string[] = [cleanNs];
+    if (elementName) {
+      const byElement = `${cleanNs}/${elementName}`;
+      if (!candidates.includes(byElement)) {
+        candidates.push(byElement);
+      }
     }
+    if (pascalName && pascalName !== elementName) {
+      const byPascal = `${cleanNs}/${pascalName}`;
+      if (!candidates.includes(byPascal)) {
+        candidates.push(byPascal);
+      }
+    }
+    candidates.push(`${cleanNs}/index`);
+
+    // Support directory package.json "main" entry (e.g., ui/root-view/mymodule/package.json)
+    const pkgRaw = loadModuleWithFallback(`${cleanNs}/package.json`, true);
+    if (pkgRaw) {
+      try {
+        const pkg =
+          typeof pkgRaw === 'string'
+            ? (JSON.parse(pkgRaw) as { main?: string })
+            : (pkgRaw as { main?: string });
+        if (pkg && typeof pkg.main === 'string' && pkg.main.trim()) {
+          const mainEntry = normalizeBuilderModulePath(`${cleanNs}/${pkg.main}`);
+          if (mainEntry && !candidates.includes(mainEntry)) {
+            candidates.unshift(mainEntry);
+          }
+        }
+      } catch {
+        // Ignore malformed package.json
+      }
+    }
+
+    let lastResolved: string | null = null;
+    for (const candidate of candidates) {
+      const resolved = resolveModuleWithFallback(candidate, '');
+      if (resolved) {
+        lastResolved = resolved;
+      }
+      const mod = (
+        resolved
+          ? loadModuleWithFallback(resolved, false)
+          : loadModuleWithFallback(candidate, false)
+      ) as Record<string, unknown> | undefined;
+      if (!mod || typeof mod !== 'object') {
+        continue;
+      }
+      const ctor =
+        mod[pascalName] ??
+        mod[elementName] ??
+        (typeof mod['default'] === 'function' ? mod['default'] : undefined);
+      if (typeof ctor === 'function') {
+        return {
+          instance: new (ctor as ViewCtor)(),
+          instanceModule: mod,
+        };
+      }
+    }
+
     throw new Error(
-      `Module '${resolved || namespace}' not found for element '${namespace}:${elementName}'.`,
+      `Module '${lastResolved || namespace}' not found for element '${namespace}:${elementName}'.`,
     );
   }
 
@@ -549,23 +668,22 @@ export function getComponentModule(
   if (isRootComponent) {
     let cssApplied = false;
     if (attributes && attributes[CSS_FILE]) {
-      const resolvedCss = resolveModuleWithFallback(sanitizeModuleName(attributes[CSS_FILE]), 'css');
+      const resolvedCss = resolveModuleWithFallback(
+        normalizeBuilderModulePath(attributes[CSS_FILE]),
+        'css',
+      );
       if (resolvedCss) {
         (instance as unknown as { _explicitCssFile?: string })._explicitCssFile = resolvedCss;
-        if (instance instanceof Page) {
-          instance.addCssFile(resolvedCss);
-        } else if (typeof (instance as unknown as { addCssFile?: (f: string) => void }).addCssFile === 'function') {
-          (instance as unknown as { addCssFile: (f: string) => void }).addCssFile(resolvedCss);
-        }
+        applyCssFileToView(instance, resolvedCss);
         cssApplied = true;
       } else {
         throw new Error(`Css file with path "${attributes[CSS_FILE]}" cannot be found!`);
       }
     }
-    if (moduleNamePath && !cssApplied && instance instanceof Page) {
-      const resolvedCss = resolveModuleWithFallback(moduleNamePath, 'css');
+    if (moduleNamePath && !cssApplied) {
+      const resolvedCss = resolveModuleWithFallback(normalizeBuilderModulePath(moduleNamePath), 'css');
       if (resolvedCss) {
-        instance.addCssFile(resolvedCss);
+        applyCssFileToView(instance, resolvedCss);
       }
     }
   }
@@ -701,7 +819,7 @@ export function loadCustomComponent(
     delete context['_parentPage'];
   }
 
-  const sanitizedNs = sanitizeModuleName(componentNamespace);
+  const sanitizedNs = normalizeBuilderModulePath(componentNamespace);
   const moduleName = componentName ? `${sanitizedNs}/${componentName}` : sanitizedNs;
   const resolvedCode = resolveModuleWithFallback(moduleName, '');
   const resolvedXml = resolveModuleWithFallback(moduleName, 'xml');
@@ -745,8 +863,12 @@ export function loadCustomComponent(
     }
   }
 
-  if (resolvedParentPage instanceof Page && resolvedCss) {
-    resolvedParentPage.addCssFile(resolvedCss);
+  if (resolvedCss) {
+    if (resolvedParentPage instanceof ViewBase) {
+      applyCssFileToView(resolvedParentPage, resolvedCss);
+    } else if (isRootComponent && result.component instanceof ViewBase) {
+      applyCssFileToView(result.component, resolvedCss);
+    }
   }
 
   return result;
@@ -1038,8 +1160,12 @@ class ComponentParser implements XmlStateConsumer {
         this._complexProperties.pop();
       } else {
         this._parents.pop();
-        if (this._parents.length === 0 && this._currentRootView instanceof Page) {
-          this._currentRootView._applyCssToSubtree();
+        if (this._parents.length === 0 && this._currentRootView) {
+          if (this._currentRootView instanceof Page) {
+            this._currentRootView._applyCssToSubtree();
+          } else {
+            this._currentRootView._onCssStateChange();
+          }
         }
       }
     }
@@ -1147,7 +1273,7 @@ export class Builder {
     }
 
     if (entry.moduleName) {
-      const moduleName = sanitizeModuleName(entry.moduleName);
+      const moduleName = normalizeBuilderModulePath(entry.moduleName);
       const resolvedCodeModuleName = resolveModuleWithFallback(moduleName, '');
       const moduleExports = resolvedCodeModuleName
         ? loadCodeModule(resolvedCodeModuleName)
@@ -1156,8 +1282,8 @@ export class Builder {
       if (moduleExports && typeof moduleExports['createPage'] === 'function') {
         const view = (moduleExports['createPage'] as () => View)();
         const resolvedCss = resolveModuleWithFallback(moduleName, 'css');
-        if (resolvedCss && view instanceof Page) {
-          view.addCssFile(resolvedCss);
+        if (resolvedCss && view instanceof ViewBase) {
+          applyCssFileToView(view, resolvedCss);
         }
         return view;
       }
@@ -1181,7 +1307,7 @@ export class Builder {
   static load(pathOrOptions: string | LoadOptions, context?: Record<string, unknown>): View {
     let componentModule: ComponentModule;
     if (typeof pathOrOptions === 'string') {
-      const moduleName = sanitizeModuleName(pathOrOptions);
+      const moduleName = normalizeBuilderModulePath(pathOrOptions);
       componentModule = loadInternal(moduleName, context);
     } else {
       componentModule = loadCustomComponent(
@@ -1226,3 +1352,9 @@ export function createViewFromEntry(entry: ViewEntry): View {
 
 // Wire `Frame.navigate({ moduleName })` to `Builder.createViewFromEntry`.
 setFramePageFactory((entry) => Builder.createViewFromEntry(entry));
+
+// Wire `ListView` XML `itemTemplate` / `itemTemplates` parsing to `Builder`.
+setListViewTemplateParsers(
+  (value, context) => Builder.parse(value, context),
+  (value, context) => Builder.parseMultipleTemplates(value, context),
+);
