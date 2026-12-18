@@ -237,6 +237,81 @@ function inspectImplementedApi() {
     }
   }
 
+  // Ready-to-wire subpath aliases for Wave 4 modules once exported by @ns-experiment
+  const coreAppIndex = path.resolve(REPO_ROOT, 'packages/core/src/application/index.ts');
+  const coreAppExports = existsSync(coreAppIndex) ? collectBarrelExports(coreAppIndex) : new Set();
+  const compatViewPath = path.resolve(REPO_ROOT, 'packages/compat/src/view.ts');
+  const compatViewExports = existsSync(compatViewPath) ? collectBarrelExports(compatViewPath) : new Set();
+  const readyToWireSubpaths = [
+    {
+      spec: '@nativescript/core/ui/styling/font',
+      files: [path.resolve(REPO_ROOT, 'packages/compat/src/css/font.ts')],
+      fallback: compatIndex,
+      symbols: ['Font'],
+      exportSets: [compatExports],
+    },
+    {
+      spec: '@nativescript/core/ui/styling/linear-gradient',
+      files: [path.resolve(REPO_ROOT, 'packages/compat/src/css/linear-gradient.ts')],
+      fallback: compatIndex,
+      symbols: ['LinearGradient'],
+      exportSets: [compatExports],
+    },
+    {
+      spec: '@nativescript/core/ui/styling/style',
+      files: [path.resolve(REPO_ROOT, 'packages/compat/src/css/style.ts')],
+      fallback: compatIndex,
+      symbols: ['Style'],
+      exportSets: [compatExports],
+    },
+    {
+      spec: '@nativescript/core/ui/core/view/view-common',
+      files: [path.resolve(REPO_ROOT, 'packages/compat/src/view-common.ts')],
+      fallback: compatViewPath,
+      symbols: ['_rootModalViews'],
+      exportSets: [compatViewExports, compatExports],
+    },
+    {
+      spec: '@nativescript/core/application/helpers-common',
+      files: [path.resolve(REPO_ROOT, 'packages/core/src/application/helpers-common.ts')],
+      fallback: coreAppIndex,
+      symbols: ['getRootView', 'addCss'],
+      exportSets: [coreAppExports, coreExports],
+    },
+    {
+      spec: '@nativescript/core/globals',
+      files: [
+        path.resolve(REPO_ROOT, 'packages/core/src/globals/index.ts'),
+        path.resolve(REPO_ROOT, 'packages/core/src/globals.ts'),
+      ],
+      fallback: coreIndex,
+      symbols: ['registerModule'],
+      exportSets: [coreExports],
+    },
+    {
+      spec: '@nativescript/core/ui/repeater',
+      files: [path.resolve(REPO_ROOT, 'packages/compat/src/repeater.ts')],
+      fallback: compatIndex,
+      symbols: ['Repeater'],
+      exportSets: [compatExports],
+    },
+    {
+      spec: '@nativescript/core/ui/gestures',
+      files: [path.resolve(REPO_ROOT, 'packages/compat/src/gestures.ts')],
+      fallback: compatIndex,
+      symbols: ['GestureTypes'],
+      exportSets: [compatExports],
+    },
+  ];
+  for (const entry of readyToWireSubpaths) {
+    const dedicatedFile = entry.files.find((f) => existsSync(f));
+    if (dedicatedFile) {
+      subpathMap.set(entry.spec, dedicatedFile);
+    } else if (entry.symbols.some((sym) => entry.exportSets.some((set) => set.has(sym)))) {
+      subpathMap.set(entry.spec, entry.fallback);
+    }
+  }
+
   const subpathExports = new Map();
   for (const [spec, file] of subpathMap.entries()) {
     subpathExports.set(spec, collectBarrelExports(file));
@@ -659,12 +734,155 @@ export function assertDeepSuperset(actual: any, expected: any, pathSegs: string[
       'utf8',
     );
 
-    // 3. Suite runner helper
+    // 3. Collect static legacy XML/CSS modules strictly inside legacyRoot for global module loader
+    const legacyStaticAssets = walkFiles(legacyRoot)
+      .map((f) => toPosix(path.relative(legacyRoot, f)))
+      .filter((rel) => /\.(?:xml|css)$/i.test(rel))
+      .sort();
+
+    // 4. Suite runner helper (with upstream-aligned Frame/Page boot + global module loader)
     const specToSuite = new Map();
     const runnerHelperPath = path.join(tmpDir, 'run-legacy-suite.ts');
     writeFileSync(
       runnerHelperPath,
-      `import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from 'vitest';
+      `import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from 'vitest';
+import { Application } from '@ns-experiment/core';
+import { Frame, Page, clearResolverCache } from '@ns-experiment/compat';
+
+const LEGACY_ROOT = ${JSON.stringify(toPosix(legacyRoot))};
+const LEGACY_STATIC_ASSETS = new Set<string>(${JSON.stringify(legacyStaticAssets)});
+
+type GlobalModuleLoader = (name?: string) => unknown;
+
+interface GlobalModuleHost {
+  registerModule?: (name: string, loader: GlobalModuleLoader) => void;
+  _unregisterModule?: (name: string) => void;
+  loadModule?: (name: string, isExtension?: boolean) => unknown;
+  moduleExists?: (name: string) => boolean;
+  getRegisteredModules?: () => string[];
+  isDisplayedEventFired?: boolean;
+}
+
+const dynamicModuleRegistry = new Map<string, GlobalModuleLoader>();
+
+function normalizeLegacyModuleName(name: string): string {
+  return String(name || '')
+    .replace(/\\\\/g, '/')
+    .replace(/^(?:~\\/|\\.\\/|\\/)/, '');
+}
+
+function isInsideLegacyRoot(candidateAbs: string): boolean {
+  const rel = path.relative(LEGACY_ROOT, candidateAbs);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function installLegacyModuleGlobals(): void {
+  const g = globalThis as unknown as GlobalModuleHost;
+
+  g.registerModule = (name: string, loader: GlobalModuleLoader): void => {
+    dynamicModuleRegistry.set(name, loader);
+    clearResolverCache();
+  };
+
+  g._unregisterModule = (name: string): void => {
+    dynamicModuleRegistry.delete(name);
+    clearResolverCache();
+  };
+
+  g.moduleExists = (name: string): boolean => {
+    if (dynamicModuleRegistry.has(name)) {
+      return true;
+    }
+    const clean = normalizeLegacyModuleName(name);
+    return dynamicModuleRegistry.has(clean) || LEGACY_STATIC_ASSETS.has(clean);
+  };
+
+  g.getRegisteredModules = (): string[] => {
+    const merged = new Set<string>(LEGACY_STATIC_ASSETS);
+    for (const key of dynamicModuleRegistry.keys()) {
+      merged.add(key);
+    }
+    return Array.from(merged);
+  };
+
+  g.loadModule = (name: string): unknown => {
+    const directLoader = dynamicModuleRegistry.get(name);
+    if (directLoader) {
+      return directLoader(name);
+    }
+    const clean = normalizeLegacyModuleName(name);
+    const cleanLoader = dynamicModuleRegistry.get(clean);
+    if (cleanLoader) {
+      return cleanLoader(name);
+    }
+    if (LEGACY_STATIC_ASSETS.has(clean)) {
+      const absPath = path.resolve(LEGACY_ROOT, clean);
+      if (isInsideLegacyRoot(absPath)) {
+        return readFileSync(absPath, 'utf8');
+      }
+    }
+    return null;
+  };
+}
+
+function resetDynamicModuleGlobals(): void {
+  dynamicModuleRegistry.clear();
+  clearResolverCache();
+}
+
+function tearDownFrameStack(): void {
+  for (const existing of [...Frame._stack()]) {
+    try {
+      existing._tearDownUI(true);
+    } catch {
+      // ignore teardown errors from dirty test state
+    }
+    try {
+      existing._removeFromFrameStack();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+let displayedListenerRegistered = false;
+
+function bootDefaultRootFrame(): Frame {
+  tearDownFrameStack();
+  Frame.defaultAnimatedNavigation = false;
+
+  const rootFrame = new Frame();
+  rootFrame.id = 'root-frame';
+  rootFrame._setupUI(null);
+  rootFrame.onLoaded();
+  rootFrame.navigate({
+    create: () => new Page(),
+    animated: false,
+    clearHistory: true,
+  });
+
+  if (!displayedListenerRegistered) {
+    displayedListenerRegistered = true;
+    Application.on(Application.displayedEvent, () => {
+      (globalThis as unknown as GlobalModuleHost).isDisplayedEventFired = true;
+    });
+  }
+  Application.run({ create: () => rootFrame });
+
+  return rootFrame;
+}
+
+function ensureDefaultRootFrame(): void {
+  const top = Frame.topmost();
+  if (!top || !top.currentPage) {
+    bootDefaultRootFrame();
+  }
+}
+
+// Install module loader globals immediately so top-level legacy suite imports can use them.
+installLegacyModuleGlobals();
 
 function getAllPropertyNames(obj: Record<string, unknown>): string[] {
   const names = new Set<string>();
@@ -702,6 +920,10 @@ function invokeFn(fn: Function, thisArg: unknown): Promise<void> {
 }
 
 export async function registerUnmodifiedLegacySuite(suiteId: string, loader: () => Promise<Record<string, unknown>>) {
+  installLegacyModuleGlobals();
+  resetDynamicModuleGlobals();
+  bootDefaultRootFrame();
+
   let mod: Record<string, unknown> | null = null;
   let loadError: unknown = null;
   try {
@@ -718,10 +940,10 @@ export async function registerUnmodifiedLegacySuite(suiteId: string, loader: () 
       return;
     }
 
-    const instance =
-      typeof mod?.createTestCase === 'function'
-        ? (mod.createTestCase as () => Record<string, unknown>)()
-        : ({ ...(mod ?? {}) } as Record<string, unknown>);
+    const isFactorySuite = typeof mod?.createTestCase === 'function';
+    const instance = isFactorySuite
+      ? (mod!.createTestCase as () => Record<string, unknown>)()
+      : ({ ...(mod ?? {}) } as Record<string, unknown>);
 
     if (!instance) {
       it('__suite_load__', () => {
@@ -730,26 +952,48 @@ export async function registerUnmodifiedLegacySuite(suiteId: string, loader: () 
       return;
     }
 
-    if (typeof instance.setUpModule === 'function') {
-      const fn = instance.setUpModule as Function;
-      beforeAll(() => invokeFn(fn, instance));
-    }
-    if (typeof instance.tearDownModule === 'function') {
-      const fn = instance.tearDownModule as Function;
-      afterAll(() => invokeFn(fn, instance));
-    }
-    if (typeof instance.setUp === 'function') {
-      const fn = instance.setUp as Function;
-      beforeEach(() => invokeFn(fn, instance));
-    }
+    beforeAll(async () => {
+      installLegacyModuleGlobals();
+      resetDynamicModuleGlobals();
+      bootDefaultRootFrame();
+      if (typeof instance.setUpModule === 'function') {
+        await invokeFn(instance.setUpModule as Function, instance);
+      }
+    });
+
+    afterAll(async () => {
+      try {
+        if (typeof instance.tearDownModule === 'function') {
+          await invokeFn(instance.tearDownModule as Function, instance);
+        }
+      } finally {
+        tearDownFrameStack();
+        resetDynamicModuleGlobals();
+      }
+    });
+
+    beforeEach(async () => {
+      ensureDefaultRootFrame();
+      if (typeof instance.setUp === 'function') {
+        await invokeFn(instance.setUp as Function, instance);
+      }
+    });
+
     if (typeof instance.tearDown === 'function') {
       const fn = instance.tearDown as Function;
       afterEach(() => invokeFn(fn, instance));
     }
 
-    const testNames = getAllPropertyNames(instance).filter(
+    const rawTestNames = getAllPropertyNames(instance).filter(
       (name) => name.startsWith('test') && typeof instance[name] === 'function',
     );
+    // Match upstream Vite ESM test-runner.ts order:
+    // - Class-based suites (createTestCase) iterate prototype methods in declaration order.
+    // - Module-namespace suites ({ ...testModule } in ESM) iterate exports in canonical
+    //   ECMA-262 ModuleNamespaceExoticObject ascending UTF-16 code-unit order.
+    const testNames = isFactorySuite
+      ? rawTestNames
+      : [...rawTestNames].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
     if (testNames.length === 0) {
       it('__no_tests_discovered__', () => {
@@ -792,13 +1036,103 @@ export async function registerUnmodifiedLegacySuite(suiteId: string, loader: () 
 
     writeFileSync(
       configPath,
-      `import path from 'node:path';
+      `import { existsSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 
+const LEGACY_ROOT = ${JSON.stringify(legacyRootPosix)};
 const LEGACY_TK_UNIT = ${JSON.stringify(legacyTkUnitAbs)}.toLowerCase();
 const TK_UNIT_SHIM = ${JSON.stringify(tkUnitShimPosix)};
 const IMPLEMENTED_CORE_MAP: Record<string, string> = ${JSON.stringify(implementedAliasObj, null, 2)};
 const MISSING_PREFIX = '\\0ns-missing-core:';
+const TOP_LEVEL_NATIVE_CLASS_RE = /@NativeClass\\b|\\bextends\\s+(?:android\\.|java\\.|org\\.nativescript\\.|NSObject\\b|UI[A-Z]\\w*)/;
+
+function isInsideLegacyRoot(candidateAbs: string): boolean {
+  const rel = path.relative(LEGACY_ROOT, candidateAbs);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function isRegularFile(filePath: string): boolean {
+  try {
+    return existsSync(filePath) && statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function hasTopLevelNativeClass(filePath: string): boolean {
+  try {
+    return TOP_LEVEL_NATIVE_CLASS_RE.test(readFileSync(filePath, 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+function resolveLegacyRelativeFile(source: string, importer: string): string | null {
+  if (!source.startsWith('.') || source.includes('?') || importer.startsWith('\\0')) {
+    return null;
+  }
+  const cleanImporter = importer.split('?')[0]!;
+  if (!isInsideLegacyRoot(cleanImporter)) {
+    return null;
+  }
+  const basePath = path.resolve(path.dirname(cleanImporter), source);
+  if (!isInsideLegacyRoot(basePath)) {
+    return null;
+  }
+
+  // Standard exact/extension matches: let Vite resolve normally
+  if (isRegularFile(basePath)) {
+    return null;
+  }
+  for (const ext of ['.ts', '.mts', '.js', '.mjs']) {
+    const candidate = basePath + ext;
+    if (isInsideLegacyRoot(candidate) && isRegularFile(candidate)) {
+      return null;
+    }
+  }
+  for (const suffix of [
+    '.common.ts',
+    '-common.ts',
+    '.common.js',
+    '-common.js',
+    '/index.ts',
+    '/index.common.ts',
+    '/index.js',
+    '/index.common.js',
+  ]) {
+    const candidate = suffix.startsWith('/') ? path.join(basePath, suffix.slice(1)) : basePath + suffix;
+    if (isInsideLegacyRoot(candidate) && isRegularFile(candidate)) {
+      return candidate.replace(/\\\\/g, '/');
+    }
+  }
+
+  // Platform-split helper files inside legacy automated src (e.g. layout-helper.{android,ios}.ts)
+  const platformPairs: Array<[string, string]> = [
+    [basePath + '.android.ts', basePath + '.ios.ts'],
+    [basePath + '.android.js', basePath + '.ios.js'],
+    [path.join(basePath, 'index.android.ts'), path.join(basePath, 'index.ios.ts')],
+    [path.join(basePath, 'index.android.js'), path.join(basePath, 'index.ios.js')],
+  ];
+  for (const [androidCand, iosCand] of platformPairs) {
+    const hasAndroid = isInsideLegacyRoot(androidCand) && isRegularFile(androidCand);
+    const hasIos = isInsideLegacyRoot(iosCand) && isRegularFile(iosCand);
+    if (hasAndroid && hasIos) {
+      // Prefer the variant that doesn't require native runtime @NativeClass / extends android.* / NSObject at import time
+      const androidNeedsNative = hasTopLevelNativeClass(androidCand);
+      const iosNeedsNative = hasTopLevelNativeClass(iosCand);
+      const chosen = androidNeedsNative && !iosNeedsNative ? iosCand : androidCand;
+      return chosen.replace(/\\\\/g, '/');
+    }
+    if (hasAndroid) {
+      return androidCand.replace(/\\\\/g, '/');
+    }
+    if (hasIos) {
+      return iosCand.replace(/\\\\/g, '/');
+    }
+  }
+  return null;
+}
 
 export default defineConfig({
   define: {
@@ -827,6 +1161,13 @@ export default defineConfig({
             return IMPLEMENTED_CORE_MAP[source];
           }
           return MISSING_PREFIX + source;
+        }
+        // 3. Resolve relative platform-split helper files strictly inside legacy automated src
+        if (importer && source.startsWith('.')) {
+          const legacyResolved = resolveLegacyRelativeFile(source, importer);
+          if (legacyResolved) {
+            return legacyResolved;
+          }
         }
         return null;
       },
