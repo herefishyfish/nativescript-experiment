@@ -244,7 +244,7 @@ describe('View facade + registerElement + Kernel + MasonKit integration', () => 
 
     // Removing b shifts c left to x=50
     root.removeChild(b);
-    expect(b.parent).toBeNull();
+    expect(b.parent).toBeUndefined();
     expect(b.nodeId).toBe(0);
     root.layout(0, 0, 200, 100);
     expect(c.getLocationInWindow().x).toBe(50);

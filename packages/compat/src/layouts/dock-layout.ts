@@ -4,10 +4,20 @@
  */
 
 import { Property, booleanConverter } from '../properties.js';
-import { View, dockProperty, resolveDimensionPx, type DockValue, type ViewBase } from '../view.js';
+import {
+  MEASURE_AT_MOST,
+  MEASURE_UNSPECIFIED,
+  View,
+  dockProperty,
+  getMeasureSpecMode,
+  getMeasureSpecSize,
+  makeMeasureSpec,
+  type DockValue,
+  type ViewBase,
+} from '../view.js';
 import { getAndroidExperimentNamespace, mapAndroidDock } from './android-legacy.js';
 import { LayoutBase } from './layout-base.js';
-import { alignChildX, alignChildY, clampMinMax, isViewCollapsed } from './layout-utils.js';
+import { isViewCollapsed } from './layout-utils.js';
 
 export const stretchLastChildProperty = new Property<DockLayout, boolean>({
   name: 'stretchLastChild',
@@ -74,7 +84,25 @@ export class DockLayout extends LayoutBase {
     this.requestLayout();
   }
 
-  protected override _measureContent(availW: number, availH: number): { width: number; height: number } {
+  override onMeasure(widthMeasureSpec: number, heightMeasureSpec: number): void {
+    const w = getMeasureSpecSize(widthMeasureSpec);
+    const wMode = getMeasureSpecMode(widthMeasureSpec);
+    const h = getMeasureSpecSize(heightMeasureSpec);
+    const hMode = getMeasureSpecMode(heightMeasureSpec);
+
+    const padX =
+      this.effectivePaddingLeft +
+      this.effectivePaddingRight +
+      this.effectiveBorderLeftWidth +
+      this.effectiveBorderRightWidth;
+    const padY =
+      this.effectivePaddingTop +
+      this.effectivePaddingBottom +
+      this.effectiveBorderTopWidth +
+      this.effectiveBorderBottomWidth;
+
+    let remW = Math.max(0, w - padX);
+    let remH = Math.max(0, h - padY);
     let accW = 0;
     let accH = 0;
     let maxW = 0;
@@ -87,40 +115,55 @@ export class DockLayout extends LayoutBase {
       }
     }
 
+    const lastIdx = visible.length - 1;
     for (let i = 0; i < visible.length; i++) {
       const child = visible[i]!;
-      const remW = Number.isFinite(availW) ? Math.max(0, availW - accW) : Number.NaN;
-      const remH = Number.isFinite(availH) ? Math.max(0, availH - accH) : Number.NaN;
-      const measured = child._measure(remW, remH);
-      const outerW = measured.width + child.marginLeft + child.marginRight;
-      const outerH = measured.height + child.marginTop + child.marginBottom;
+      const isLast = i === lastIdx;
+      const dock = DockLayout.getDock(child);
 
-      const isLast = i === visible.length - 1;
-      if (isLast && this.stretchLastChild) {
-        maxW = Math.max(maxW, accW + outerW);
-        maxH = Math.max(maxH, accH + outerH);
-      } else {
-        const dock = DockLayout.getDock(child);
+      let childWMode = wMode;
+      let childHMode = hMode;
+      if (!(isLast && this.stretchLastChild)) {
         if (dock === 'left' || dock === 'right') {
-          accW += outerW;
-          maxW = Math.max(maxW, accW);
-          maxH = Math.max(maxH, accH + outerH);
+          childWMode = wMode === MEASURE_UNSPECIFIED ? MEASURE_UNSPECIFIED : MEASURE_AT_MOST;
         } else {
-          accH += outerH;
-          maxW = Math.max(maxW, accW + outerW);
-          maxH = Math.max(maxH, accH);
+          childHMode = hMode === MEASURE_UNSPECIFIED ? MEASURE_UNSPECIFIED : MEASURE_AT_MOST;
         }
+      }
+
+      const childWSpec = makeMeasureSpec(remW, childWMode);
+      const childHSpec = makeMeasureSpec(remH, childHMode);
+      const size = View.measureChild(this, child, childWSpec, childHSpec);
+
+      if (isLast && this.stretchLastChild) {
+        maxW = Math.max(maxW, accW + size.measuredWidth);
+        maxH = Math.max(maxH, accH + size.measuredHeight);
+      } else if (dock === 'left' || dock === 'right') {
+        accW += size.measuredWidth;
+        remW = Math.max(0, remW - size.measuredWidth);
+        maxW = Math.max(maxW, accW);
+        maxH = Math.max(maxH, accH + size.measuredHeight);
+      } else {
+        accH += size.measuredHeight;
+        remH = Math.max(0, remH - size.measuredHeight);
+        maxW = Math.max(maxW, accW + size.measuredWidth);
+        maxH = Math.max(maxH, accH);
       }
     }
 
-    return { width: maxW, height: maxH };
+    const measureW = Math.min(Math.max(maxW + padX, this.effectiveMinWidth), this.effectiveMaxWidth);
+    const measureH = Math.min(Math.max(maxH + padY, this.effectiveMinHeight), this.effectiveMaxHeight);
+
+    const widthAndState = View.resolveSizeAndState(measureW, w, wMode, 0);
+    const heightAndState = View.resolveSizeAndState(measureH, h, hMode, 0);
+    this.setMeasuredDimension(widthAndState, heightAndState);
   }
 
-  protected override _layoutChildren(width: number, height: number): void {
-    const padL = this.paddingLeft;
-    const padT = this.paddingTop;
-    const padR = this.paddingRight;
-    const padB = this.paddingBottom;
+  override onLayout(left: number, top: number, right: number, bottom: number): void {
+    const padL = this.effectivePaddingLeft + this.effectiveBorderLeftWidth;
+    const padT = this.effectivePaddingTop + this.effectiveBorderTopWidth;
+    const padR = this.effectivePaddingRight + this.effectiveBorderRightWidth;
+    const padB = this.effectivePaddingBottom + this.effectiveBorderBottomWidth;
 
     const visible: View[] = [];
     for (const child of this._children) {
@@ -132,119 +175,44 @@ export class DockLayout extends LayoutBase {
       visible.push(child);
     }
 
-    let left = padL;
-    let top = padT;
-    let right = Math.max(padL, width - padR);
-    let bottom = Math.max(padT, height - padB);
+    let dockLeft = padL;
+    let dockTop = padT;
+    let dockRight = Math.max(padL, right - left - padR);
+    let dockBottom = Math.max(padT, bottom - top - padB);
 
-    const lastIndex = visible.length - 1;
+    const lastIdx = visible.length - 1;
     for (let i = 0; i < visible.length; i++) {
       const child = visible[i]!;
-      const isLast = i === lastIndex;
-      const availW = Math.max(0, right - left);
-      const availH = Math.max(0, bottom - top);
-
-      const mLeft = child.marginLeft;
-      const mRight = child.marginRight;
-      const mTop = child.marginTop;
-      const mBottom = child.marginBottom;
+      const isLast = i === lastIdx;
 
       if (isLast && this.stretchLastChild) {
-        const innerSlotW = Math.max(0, availW - mLeft - mRight);
-        const innerSlotH = Math.max(0, availH - mTop - mBottom);
-
-        const explicitW = resolveDimensionPx(child.width, innerSlotW);
-        const explicitH = resolveDimensionPx(child.height, innerSlotH);
-
-        const childW =
-          explicitW !== null
-            ? clampMinMax(explicitW, child.minWidth, child.maxWidth, innerSlotW)
-            : child.horizontalAlignment === 'stretch'
-              ? clampMinMax(innerSlotW, child.minWidth, child.maxWidth, innerSlotW)
-              : Math.min(innerSlotW, child._measure(innerSlotW, innerSlotH).width);
-
-        const childH =
-          explicitH !== null
-            ? clampMinMax(explicitH, child.minHeight, child.maxHeight, innerSlotH)
-            : child.verticalAlignment === 'stretch'
-              ? clampMinMax(innerSlotH, child.minHeight, child.maxHeight, innerSlotH)
-              : Math.min(innerSlotH, child._measure(childW, innerSlotH).height);
-
-        const x = alignChildX(left, availW, childW, mLeft, mRight, child.horizontalAlignment);
-        const y = alignChildY(top, availH, childH, mTop, mBottom, child.verticalAlignment);
-        child._arrange(x, y, childW, childH);
+        View.layoutChild(this, child, dockLeft, dockTop, dockRight, dockBottom);
         continue;
       }
 
       const dock = DockLayout.getDock(child);
-      if (dock === 'left' || dock === 'right') {
-        const innerSlotH = Math.max(0, availH - mTop - mBottom);
-        const explicitW = resolveDimensionPx(child.width, availW);
-        const explicitH = resolveDimensionPx(child.height, innerSlotH);
+      const childW =
+        child.getMeasuredWidth() + child.effectiveMarginLeft + child.effectiveMarginRight;
+      const childH =
+        child.getMeasuredHeight() + child.effectiveMarginTop + child.effectiveMarginBottom;
 
-        const measured =
-          explicitW === null || (explicitH === null && child.verticalAlignment !== 'stretch')
-            ? child._measure(Number.NaN, innerSlotH)
-            : null;
-
-        const childW = clampMinMax(
-          explicitW ?? measured?.width ?? 0,
-          child.minWidth,
-          child.maxWidth,
-          availW,
-        );
-        const childH =
-          explicitH !== null
-            ? clampMinMax(explicitH, child.minHeight, child.maxHeight, innerSlotH)
-            : child.verticalAlignment === 'stretch'
-              ? clampMinMax(innerSlotH, child.minHeight, child.maxHeight, innerSlotH)
-              : Math.min(innerSlotH, measured?.height ?? 0);
-
-        const slotW = Math.min(availW, childW + mLeft + mRight);
-        const slotX = dock === 'left' ? left : Math.max(left, right - slotW);
-        const x = slotX + mLeft;
-        const y = alignChildY(top, availH, childH, mTop, mBottom, child.verticalAlignment);
-        child._arrange(x, y, childW, childH);
-
-        if (dock === 'left') {
-          left = Math.min(right, left + slotW);
-        } else {
-          right = Math.max(left, right - slotW);
-        }
-      } else {
-        const innerSlotW = Math.max(0, availW - mLeft - mRight);
-        const explicitW = resolveDimensionPx(child.width, innerSlotW);
-        const explicitH = resolveDimensionPx(child.height, availH);
-
-        const measured =
-          explicitH === null || (explicitW === null && child.horizontalAlignment !== 'stretch')
-            ? child._measure(innerSlotW, Number.NaN)
-            : null;
-
-        const childH = clampMinMax(
-          explicitH ?? measured?.height ?? 0,
-          child.minHeight,
-          child.maxHeight,
-          availH,
-        );
-        const childW =
-          explicitW !== null
-            ? clampMinMax(explicitW, child.minWidth, child.maxWidth, innerSlotW)
-            : child.horizontalAlignment === 'stretch'
-              ? clampMinMax(innerSlotW, child.minWidth, child.maxWidth, innerSlotW)
-              : Math.min(innerSlotW, measured?.width ?? 0);
-
-        const slotH = Math.min(availH, childH + mTop + mBottom);
-        const slotY = dock === 'top' ? top : Math.max(top, bottom - slotH);
-        const x = alignChildX(left, availW, childW, mLeft, mRight, child.horizontalAlignment);
-        const y = slotY + mTop;
-        child._arrange(x, y, childW, childH);
-
-        if (dock === 'top') {
-          top = Math.min(bottom, top + slotH);
-        } else {
-          bottom = Math.max(top, bottom - slotH);
-        }
+      switch (dock) {
+        case 'left':
+          View.layoutChild(this, child, dockLeft, dockTop, dockLeft + childW, dockBottom);
+          dockLeft = Math.min(dockRight, dockLeft + childW);
+          break;
+        case 'right':
+          View.layoutChild(this, child, dockRight - childW, dockTop, dockRight, dockBottom);
+          dockRight = Math.max(dockLeft, dockRight - childW);
+          break;
+        case 'top':
+          View.layoutChild(this, child, dockLeft, dockTop, dockRight, dockTop + childH);
+          dockTop = Math.min(dockBottom, dockTop + childH);
+          break;
+        case 'bottom':
+          View.layoutChild(this, child, dockLeft, dockBottom - childH, dockRight, dockBottom);
+          dockBottom = Math.max(dockTop, dockBottom - childH);
+          break;
       }
     }
   }

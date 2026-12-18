@@ -22,10 +22,11 @@ import {
   removeVisualState as cssRemoveVisualState,
 } from './css/css-tree.js';
 import { FontStyle, FontWeight, parseFont } from './css/font.js';
-import type { KeyframeAnimationInfo } from './css/keyframe-animation.js';
+import { CssAnimationProperty, type KeyframeAnimationInfo } from './css/keyframe-animation.js';
 import {
   Style,
   isCssColorValid,
+  parseCssColorValue,
   splitColorShorthand,
   splitCssTokens,
   type CssColorLike,
@@ -51,7 +52,7 @@ import {
   applyAndroidBackgroundAndBorder,
   applyAndroidFontWeight,
 } from './layouts/android-legacy.js';
-import { Observable, type PropertyChangeData } from './observable.js';
+import { Observable, type EventData, type PropertyChangeData } from './observable.js';
 import {
   CoercibleProperty,
   CssProperty,
@@ -101,6 +102,183 @@ export interface NativeViewPlaceholder {
 export interface MountOptions {
   /** Whether to call `host.setRoot(this.nodeId)` during `mount()`. Default: `true`. */
   setAsRoot?: boolean | undefined;
+}
+
+export interface ShowModalOptions {
+  context?: any;
+  closeCallback?: (...args: any[]) => void;
+  fullscreen?: boolean | undefined;
+  animated?: boolean | undefined;
+  stretched?: boolean | undefined;
+  cancelable?: boolean | undefined;
+  ios?: any;
+  android?: any;
+}
+
+export interface ShownModallyData extends EventData {
+  context?: any;
+  closeCallback?: (...args: any[]) => void;
+}
+
+export interface LayoutBounds {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** MeasureSpec bit-packing constants matching `@nativescript/core` `Utils.layout`. */
+export const MEASURE_MODE_SHIFT = 30;
+export const MEASURE_MODE_MASK = 0x3 << MEASURE_MODE_SHIFT;
+export const MEASURE_UNSPECIFIED = 0 << MEASURE_MODE_SHIFT;
+export const MEASURE_EXACTLY = 1 << MEASURE_MODE_SHIFT;
+export const MEASURE_AT_MOST = 2 << MEASURE_MODE_SHIFT;
+export const MEASURED_SIZE_MASK = 0x00ffffff;
+export const MEASURED_STATE_MASK = 0xff000000;
+export const MEASURED_STATE_TOO_SMALL = 0x01000000;
+export const MEASURED_HEIGHT_STATE_SHIFT = 16;
+
+export function makeMeasureSpec(size: number, mode: number): number {
+  return (Math.round(Math.max(0, size)) & ~MEASURE_MODE_MASK) | (mode & MEASURE_MODE_MASK);
+}
+
+export function getMeasureSpecMode(spec: number): number {
+  return spec & MEASURE_MODE_MASK;
+}
+
+export function getMeasureSpecSize(spec: number): number {
+  return spec & ~MEASURE_MODE_MASK;
+}
+
+const DEFAULT_HEADLESS_VIEWPORT_WIDTH = 400;
+const DEFAULT_HEADLESS_VIEWPORT_HEIGHT = 800;
+
+const EMPTY_INHERIT_SOURCE: PropertyHost = Object.create(null) as PropertyHost;
+
+function detectCompatPlatformCssInfo(): {
+  platformClass: string;
+  sdkClass: string;
+  deviceTypeClass: string;
+  orientationClass: string;
+  appearanceClass: string;
+  directionClass: string;
+} {
+  const g = globalThis as Record<string, unknown>;
+  const isAndroidFlag = g['__ANDROID__'] === true;
+  const isVisionOsFlag = g['__VISIONOS__'] === true;
+
+  const platformClass = isAndroidFlag
+    ? 'ns-android'
+    : isVisionOsFlag
+      ? 'ns-visionos'
+      : 'ns-ios';
+
+  let osName = 'linux';
+  if (isAndroidFlag) {
+    osName = 'android';
+  } else if (g['__IOS__'] === true) {
+    osName = 'ios';
+  } else if (g['__MACOS__'] === true) {
+    osName = 'macos';
+  } else if (g['__WINDOWS__'] === true) {
+    osName = 'windows';
+  } else if (g['__LINUX__'] === true) {
+    osName = 'linux';
+  } else {
+    const proc = (globalThis as { process?: { platform?: string } }).process;
+    if (proc?.platform === 'win32') osName = 'windows';
+    else if (proc?.platform === 'darwin') osName = 'macos';
+    else if (proc?.platform === 'android') osName = 'android';
+  }
+
+  const rawSdk = g['__nsSdkVersion'];
+  const sdkNum =
+    typeof rawSdk === 'number'
+      ? Math.floor(rawSdk)
+      : typeof rawSdk === 'string'
+        ? Math.floor(Number.parseFloat(rawSdk))
+        : 1;
+  const sdkClass = `ns-${osName}-${Number.isFinite(sdkNum) ? sdkNum : 1}`;
+
+  const isMobile = isAndroidFlag || g['__IOS__'] === true;
+  const deviceTypeClass = isMobile ? 'ns-phone' : 'ns-tablet';
+
+  const appObj = g['__nsApplication'] as
+    | {
+        orientation?: () => string;
+        systemAppearance?: () => string;
+        layoutDirection?: () => string;
+      }
+    | undefined;
+  const orientation = appObj?.orientation?.() ?? 'portrait';
+  const orientationClass =
+    orientation === 'landscape'
+      ? 'ns-landscape'
+      : orientation === 'unknown'
+        ? 'ns-unknown'
+        : 'ns-portrait';
+
+  const appearance = appObj?.systemAppearance?.() ?? 'light';
+  const appearanceClass = appearance === 'dark' ? 'ns-dark' : 'ns-light';
+
+  const dir = appObj?.layoutDirection?.() ?? 'ltr';
+  const directionClass = dir === 'rtl' ? 'ns-rtl' : 'ns-ltr';
+
+  return {
+    platformClass,
+    sdkClass,
+    deviceTypeClass,
+    orientationClass,
+    appearanceClass,
+    directionClass,
+  };
+}
+
+function mirrorCustomStyleNativeHooks(view: ViewBase, style: Style): void {
+  // Forward `[prop.setNative]` / `[prop.getDefault]` symbols for custom properties registered on
+  // `Style` (e.g. `customCssProperty.register(Style)` / `CssAnimationProperty.register(Style)`)
+  // onto `style` so `Property._applyToNative(style, ...)` invokes the owner view's handlers.
+  const styleProps = getRegisteredProperties(style);
+  for (let i = 0; i < styleProps.length; i++) {
+    const prop = styleProps[i] as PropertyDescriptorLike & {
+      setNative?: symbol;
+      getDefault?: symbol;
+    };
+    if (prop.setNative && typeof view[prop.setNative] === 'function' && !(prop.setNative in style)) {
+      const sym = prop.setNative;
+      style[sym] = function (val: unknown) {
+        return view[sym](val);
+      };
+    }
+    if (prop.getDefault && typeof view[prop.getDefault] === 'function' && !(prop.getDefault in style)) {
+      const sym = prop.getDefault;
+      style[sym] = function () {
+        return view[sym]();
+      };
+    }
+  }
+
+  const animNames = CssAnimationProperty._getPropertyNames();
+  if (animNames.length > 0) {
+    const seenAnim = new Set<CssAnimationProperty<any, any>>();
+    for (let i = 0; i < animNames.length; i++) {
+      const animProp = CssAnimationProperty._getByCssName(animNames[i]!);
+      if (!animProp || seenAnim.has(animProp)) continue;
+      seenAnim.add(animProp);
+      if (typeof view[animProp.setNative] === 'function' && !(animProp.setNative in style)) {
+        const sym = animProp.setNative;
+        style[sym] = function (val: unknown) {
+          return view[sym](val);
+        };
+      }
+      if (typeof view[animProp.getDefault] === 'function' && !(animProp.getDefault in style)) {
+        const sym = animProp.getDefault;
+        style[sym] = function () {
+          return view[sym]();
+        };
+      }
+    }
+  }
 }
 
 let nativeViewBridge: CompatNativeViewBridge | null = null;
@@ -162,7 +340,7 @@ export class ViewBase extends Observable implements PropertyHost {
   private _className = '';
   private _cssClasses: Set<string> | undefined = undefined;
   private _systemCssClasses: Set<string> | undefined = undefined;
-  private _style: Style | undefined = undefined;
+  protected _style: Style | undefined = undefined;
   protected _styleScope: CssScope | undefined = undefined;
 
   /** Flat kernel `NodeId` allocated during `_setupUI()`. `0` when unmounted. */
@@ -175,18 +353,53 @@ export class ViewBase extends Observable implements PropertyHost {
   _widgetOpcode: number = CompatWidgetOpcode.VIEW;
 
   nativeViewProtected: unknown = undefined;
-  parent: ViewBase | null = null;
+  private _parent: ViewBase | undefined = undefined;
   isLoaded = false;
   _isAddedToNativeVisualTree = false;
   _suspendNativeUpdatesCount = 0;
   _suspendedUpdates: Record<string, PropertyDescriptorLike> | null = null;
   recycleNativeView: 'always' | 'never' | 'auto' = 'auto';
+  _modalParent: ViewBase | undefined = undefined;
+  _modal: ViewBase | undefined = undefined;
+  _isModalRootView = false;
+  _closeModalCallback: ((...args: any[]) => void) | undefined = undefined;
 
   readonly _children: ViewBase[] = [];
   [key: symbol]: any;
 
   /** Native view currently hosted in this node by the platform runtime. */
   private _hostedNativeView: unknown = undefined;
+
+  get parent(): ViewBase | null {
+    return this._parent as unknown as ViewBase | null;
+  }
+
+  set parent(value: ViewBase | null | undefined) {
+    this._parent = value ?? undefined;
+  }
+
+  get modal(): ViewBase | undefined {
+    return this._modal;
+  }
+
+  _getRootModalViews(): ViewBase[] {
+    return _rootModalViews;
+  }
+
+  override get(name: string): any {
+    if (typeof name === 'string' && name.startsWith('style.')) {
+      return this.style.get(name.slice(6));
+    }
+    return super.get(name);
+  }
+
+  override set(name: string, value: any): void {
+    if (typeof name === 'string' && name.startsWith('style.')) {
+      this.style.set(name.slice(6), value);
+      return;
+    }
+    super.set(name, value);
+  }
 
   get id(): string {
     return this._id;
@@ -317,16 +530,29 @@ export class ViewBase extends Observable implements PropertyHost {
     return this.constructor?.name || 'ViewBase';
   }
 
+  /** @internal Apply standard `@nativescript/core` root/modal system CSS classes (preserved across `className` writes). */
+  _applyRootOrModalSystemCssClasses(isModal: boolean): void {
+    const info = detectCompatPlatformCssInfo();
+    this._addSystemCssClass(isModal ? 'ns-modal' : 'ns-root');
+    this._addSystemCssClass(info.platformClass);
+    this._addSystemCssClass(info.sdkClass);
+    this._addSystemCssClass(info.deviceTypeClass);
+    this._addSystemCssClass(info.orientationClass);
+    this._addSystemCssClass(info.appearanceClass);
+    this._addSystemCssClass(info.directionClass);
+  }
+
   get style(): Style {
     if (this._style === undefined) {
       this._style = new Style(this);
+      mirrorCustomStyleNativeHooks(this, this._style);
     }
     return this._style;
   }
 
   set style(value: Style | string) {
     if (typeof value === 'string') {
-      this.style.cssText = value;
+      this.setInlineStyle(value);
       return;
     }
     throw new Error('View.style property is read-only.');
@@ -334,6 +560,26 @@ export class ViewBase extends Observable implements PropertyHost {
 
   setInlineStyle(style: string): void {
     this.style.cssText = style;
+    // Ensure color properties applied via inline style expose `Color` objects (with `.hex`) on the view,
+    // matching `@nativescript/core`'s `lbl.color.hex` / `lbl.backgroundColor.hex` contract.
+    const self = this as unknown as Record<string, unknown>;
+    for (const colorProp of [
+      'color',
+      'backgroundColor',
+      'borderTopColor',
+      'borderRightColor',
+      'borderBottomColor',
+      'borderLeftColor',
+    ] as const) {
+      const raw = self[colorProp];
+      if (typeof raw === 'string' && raw.length > 0) {
+        try {
+          self[colorProp] = parseCssColorValue(raw);
+        } catch {
+          // Leave raw value untouched if not a parseable color
+        }
+      }
+    }
   }
 
   get styleScope(): CssScope | undefined {
@@ -352,7 +598,7 @@ export class ViewBase extends Observable implements PropertyHost {
   }
 
   protected _getActiveCssScope(): CssScope | undefined {
-    let cursor: ViewBase | null = this;
+    let cursor: ViewBase | null | undefined = this;
     while (cursor) {
       if (cursor._styleScope) {
         return cursor._styleScope;
@@ -568,6 +814,15 @@ export class ViewBase extends Observable implements PropertyHost {
     }
   }
 
+  _batchUpdate<T>(callback: () => T): T {
+    this._suspendNativeUpdates();
+    try {
+      return callback();
+    } finally {
+      this._resumeNativeUpdates(false);
+    }
+  }
+
   _resumeNativeUpdates(syncAllSetProperties = false): void {
     if (this._suspendNativeUpdatesCount > 0) {
       this._suspendNativeUpdatesCount--;
@@ -599,25 +854,37 @@ export class ViewBase extends Observable implements PropertyHost {
           }
         }
       }
+      const syncedStyleKeys = new Set<symbol>();
       if (this._style !== undefined) {
+        mirrorCustomStyleNativeHooks(this, this._style);
         const styleProps = getRegisteredProperties(this._style);
         for (let i = 0; i < styleProps.length; i++) {
           const prop = styleProps[i]!;
           if (prop.isSet(this._style)) {
-            const setNativeSym = (prop as { setNative?: symbol }).setNative;
-            const getDefaultSym = (prop as { getDefault?: symbol }).getDefault;
-            const defaultKey = (prop as { defaultValueKey?: symbol }).defaultValueKey;
-            if (setNativeSym && typeof this[setNativeSym] === 'function') {
-              if (defaultKey && !(defaultKey in this._style)) {
-                const defVal =
-                  getDefaultSym && typeof this[getDefaultSym] === 'function'
-                    ? this[getDefaultSym]()
-                    : (prop as { defaultValue?: unknown }).defaultValue;
-                this._style[defaultKey] = defVal;
-              }
-              this[setNativeSym]((this._style as unknown as Record<string, unknown>)[prop.name]);
-            } else {
-              prop._syncToNative(this._style);
+            prop._syncToNative(this._style);
+            syncedStyleKeys.add(prop.key);
+            if (syncedKeys !== null) {
+              syncedKeys.add(prop.key);
+            }
+          }
+        }
+      }
+      const animNames = CssAnimationProperty._getPropertyNames();
+      if (animNames.length > 0) {
+        for (let i = 0; i < animNames.length; i++) {
+          const animProp = CssAnimationProperty._getByCssName(animNames[i]!);
+          if (!animProp || syncedStyleKeys.has(animProp.key)) continue;
+          if (this._style !== undefined && animProp.isSet(this._style)) {
+            animProp._syncToNative(this._style);
+            syncedStyleKeys.add(animProp.key);
+            if (syncedKeys !== null) {
+              syncedKeys.add(animProp.key);
+            }
+          } else if (animProp.isSet(this)) {
+            animProp._syncToNative(this);
+            syncedStyleKeys.add(animProp.key);
+            if (syncedKeys !== null) {
+              syncedKeys.add(animProp.key);
             }
           }
         }
@@ -628,7 +895,11 @@ export class ViewBase extends Observable implements PropertyHost {
       for (const propName of Object.keys(pending)) {
         const prop = pending[propName]!;
         if (syncedKeys === null || !syncedKeys.has(prop.key)) {
-          prop._syncToNative(this);
+          if (this._style !== undefined && prop.isSet(this._style)) {
+            prop._syncToNative(this._style);
+          } else {
+            prop._syncToNative(this);
+          }
           syncedKeys?.add(prop.key);
         }
       }
@@ -682,10 +953,14 @@ export class ViewBase extends Observable implements PropertyHost {
           this._syncHostedNativeView();
         }
 
-        if (host !== null && this.parent !== null && this.parent.nodeId !== 0 && this.nodeId !== 0) {
+        if (host !== null && this.parent != null && this.parent.nodeId !== 0 && this.nodeId !== 0) {
           this._attachToParentInKernel(host, this.parent, atIndex);
-        } else if (host === null && this.parent !== null) {
+        } else if (host === null && this.parent != null) {
           this.parent._attachChildNativeView(this, atIndex);
+        }
+
+        if (this.parent == null && !this._isModalRootView) {
+          this._applyRootOrModalSystemCssClasses(false);
         }
 
         this._isAddedToNativeVisualTree = true;
@@ -702,7 +977,7 @@ export class ViewBase extends Observable implements PropertyHost {
         }
       }
 
-      if (host === null && this.parent !== null) {
+      if (host === null && this.parent != null) {
         this.parent._syncChildNativeLayoutParams(this);
       }
 
@@ -793,13 +1068,13 @@ export class ViewBase extends Observable implements PropertyHost {
     const host = this.kernelHost;
     if (
       host !== null &&
-      this.parent !== null &&
+      this.parent != null &&
       this.parent.nodeId !== 0 &&
       this.nodeId !== 0 &&
       this._isAddedToNativeVisualTree
     ) {
       host.removeChild(this.parent.nodeId, this.nodeId);
-    } else if (host === null && this.parent !== null && this._isAddedToNativeVisualTree) {
+    } else if (host === null && this.parent != null && this._isAddedToNativeVisualTree) {
       this.parent._detachChildNativeView(this);
     }
 
@@ -845,6 +1120,178 @@ export class ViewBase extends Observable implements PropertyHost {
     }
   }
 
+  showModal(
+    moduleNameOrView: string | ViewBase,
+    options?: ShowModalOptions,
+  ): ViewBase {
+    let modalView: ViewBase;
+    if (typeof moduleNameOrView === 'string') {
+      const factory = (
+        globalThis as unknown as {
+          __nsCreateViewFromEntry?: (entry: { moduleName: string }) => ViewBase;
+        }
+      ).__nsCreateViewFromEntry;
+      if (typeof factory !== 'function') {
+        throw new Error(`Cannot resolve modal module "${moduleNameOrView}" without view factory.`);
+      }
+      modalView = factory({ moduleName: moduleNameOrView });
+    } else {
+      modalView = moduleNameOrView;
+    }
+
+    if (!modalView) {
+      throw new Error('showModal requires a valid View instance or module name.');
+    }
+
+    modalView._isModalRootView = true;
+    modalView._modalParent = this;
+    this._modal = modalView;
+    modalView._applyRootOrModalSystemCssClasses(true);
+
+    if (_rootModalViews.indexOf(modalView) === -1) {
+      _rootModalViews.push(modalView);
+    }
+
+    let closed = false;
+    const closeCallback = (...args: any[]): void => {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      const idx = _rootModalViews.indexOf(modalView);
+      if (idx !== -1) {
+        _rootModalViews.splice(idx, 1);
+      }
+      const removeFramesInSubtree = (node: ViewBase): void => {
+        node.eachChild((c) => {
+          removeFramesInSubtree(c);
+          return true;
+        });
+        const maybeFrame = node as unknown as { _removeFromFrameStack?: () => void };
+        if (typeof maybeFrame._removeFromFrameStack === 'function') {
+          maybeFrame._removeFromFrameStack();
+        }
+      };
+      removeFramesInSubtree(modalView);
+      if (modalView._isAddedToNativeVisualTree) {
+        modalView._tearDownUI(true);
+      } else if (modalView.isLoaded) {
+        modalView.onUnloaded();
+      }
+      if (this._modal === modalView) {
+        this._modal = undefined;
+      }
+      modalView._modalParent = undefined;
+      modalView._closeModalCallback = undefined;
+      modalView._isModalRootView = false;
+      options?.closeCallback?.(...args);
+    };
+
+    modalView._closeModalCallback = closeCallback;
+
+    if (!modalView._isAddedToNativeVisualTree) {
+      modalView._setupUI(this.kernelHost);
+    }
+    if (!modalView.isLoaded) {
+      modalView.onLoaded();
+    }
+
+    modalView.notify<ShownModallyData>({
+      eventName: ViewBase.showingModallyEvent,
+      object: modalView,
+      context: options?.context,
+      closeCallback,
+    });
+    modalView.notify<ShownModallyData>({
+      eventName: ViewBase.shownModallyEvent,
+      object: modalView,
+      context: options?.context,
+      closeCallback,
+    });
+
+    return modalView;
+  }
+
+  closeModal(...args: any[]): void {
+    let cursor: ViewBase | null | undefined = this;
+    while (cursor) {
+      if (typeof cursor._closeModalCallback === 'function') {
+        cursor._closeModalCallback(...args);
+        return;
+      }
+      cursor = cursor.parent;
+    }
+    if (this._modal && typeof this._modal._closeModalCallback === 'function') {
+      this._modal._closeModalCallback(...args);
+    }
+  }
+
+  _addView(view: ViewBase, atIndex?: number): void {
+    if (!view) {
+      throw new Error('Expecting a valid View instance.');
+    }
+    if (view.parent) {
+      throw new Error(`View already has a parent. View: ${view} Parent: ${view.parent}`);
+    }
+    view.parent = this;
+
+    const inheritedProps = getInheritedProperties(this);
+    for (let i = 0; i < inheritedProps.length; i++) {
+      const inheritedProp = inheritedProps[i]!;
+      if (inheritedProp.key in this || inheritedProp.key in view) {
+        inheritedProp.propagateToChild(this, view);
+      }
+    }
+
+    const activeScope = this._getActiveCssScope();
+    if (activeScope !== undefined) {
+      activeScope.apply(
+        view,
+        this.isLoaded ? { playAnimations: true, animationHooks: { immediate: true } } : undefined,
+      );
+    }
+
+    if (this._isAddedToNativeVisualTree) {
+      view._setupUI(this.kernelHost, atIndex);
+    }
+    if (this.isLoaded && !view.isLoaded) {
+      view.onLoaded();
+    }
+    this.requestLayout();
+  }
+
+  _removeView(view: ViewBase): void {
+    if (!view || view.parent !== this) {
+      return;
+    }
+    if (view._isAddedToNativeVisualTree) {
+      view._tearDownUI(true);
+    } else if (view.isLoaded) {
+      view.onUnloaded();
+    }
+    view.parent = undefined;
+    this._resetInheritedPropertiesOnDetach(view);
+    this.requestLayout();
+  }
+
+  _addViewToNativeVisualTree(child: ViewBase, atIndex?: number): boolean {
+    if (child._isAddedToNativeVisualTree) {
+      throw new Error('Child already added to the native visual tree.');
+    }
+    child._setupUI(this.kernelHost, atIndex);
+    return true;
+  }
+
+  private _resetInheritedPropertiesOnDetach(child: ViewBase): void {
+    const inheritedProps = getInheritedProperties(child);
+    for (let i = 0; i < inheritedProps.length; i++) {
+      const inheritedProp = inheritedProps[i]!;
+      if (inheritedProp.key in child) {
+        inheritedProp.propagateToChild(EMPTY_INHERIT_SOURCE, child);
+      }
+    }
+  }
+
   addChild(child: ViewBase): void {
     this.insertChild(child, this._children.length);
   }
@@ -853,7 +1300,7 @@ export class ViewBase extends Observable implements PropertyHost {
     if (child === this) {
       throw new Error('Cannot add a view as a child of itself.');
     }
-    if (child.parent !== null) {
+    if (child.parent != null) {
       child.parent.removeChild(child);
     }
 
@@ -882,10 +1329,11 @@ export class ViewBase extends Observable implements PropertyHost {
 
     if (this._isAddedToNativeVisualTree) {
       child._setupUI(this.kernelHost, clampedIndex);
-      if (this.isLoaded) {
-        child.onLoaded();
-      }
     }
+    if (this.isLoaded && !child.isLoaded) {
+      child.onLoaded();
+    }
+    this.requestLayout();
   }
 
   removeChild(child: ViewBase): void {
@@ -901,7 +1349,9 @@ export class ViewBase extends Observable implements PropertyHost {
     }
 
     this._children.splice(idx, 1);
-    child.parent = null;
+    child.parent = undefined;
+    this._resetInheritedPropertiesOnDetach(child);
+    this.requestLayout();
   }
 
   eachChild(callback: (child: ViewBase) => boolean): void {
@@ -1164,12 +1614,17 @@ export function mapAlignSelf(value: AlignSelfValue | string | undefined): number
  * Registered `@nativescript/core`-compatible `View` Property descriptors
  * ============================================================================ */
 
+function onHeadlessLayoutPropChanged(target: { _flushHeadlessIfListening?: () => void }): void {
+  target._flushHeadlessIfListening?.();
+}
+
 export const widthProperty = new CssProperty<View, LengthValue>({
   name: 'width',
   cssName: 'width',
   defaultValue: 'auto',
   affectsLayout: true,
   valueConverter: parseStrictLengthString,
+  valueChanged: onHeadlessLayoutPropChanged,
 });
 
 export const heightProperty = new CssProperty<View, LengthValue>({
@@ -1178,6 +1633,7 @@ export const heightProperty = new CssProperty<View, LengthValue>({
   defaultValue: 'auto',
   affectsLayout: true,
   valueConverter: parseStrictLengthString,
+  valueChanged: onHeadlessLayoutPropChanged,
 });
 
 export const minWidthProperty = new CssProperty<View, LengthValue>({
@@ -1186,6 +1642,7 @@ export const minWidthProperty = new CssProperty<View, LengthValue>({
   defaultValue: 'auto',
   affectsLayout: true,
   valueConverter: parseStrictFixedLengthString,
+  valueChanged: onHeadlessLayoutPropChanged,
 });
 
 export const minHeightProperty = new CssProperty<View, LengthValue>({
@@ -1194,6 +1651,7 @@ export const minHeightProperty = new CssProperty<View, LengthValue>({
   defaultValue: 'auto',
   affectsLayout: true,
   valueConverter: parseStrictFixedLengthString,
+  valueChanged: onHeadlessLayoutPropChanged,
 });
 
 export const maxWidthProperty = new CssProperty<View, LengthValue>({
@@ -1202,6 +1660,7 @@ export const maxWidthProperty = new CssProperty<View, LengthValue>({
   defaultValue: 'auto',
   affectsLayout: true,
   valueConverter: parseStrictLengthString,
+  valueChanged: onHeadlessLayoutPropChanged,
 });
 
 export const maxHeightProperty = new CssProperty<View, LengthValue>({
@@ -1210,45 +1669,133 @@ export const maxHeightProperty = new CssProperty<View, LengthValue>({
   defaultValue: 'auto',
   affectsLayout: true,
   valueConverter: parseStrictLengthString,
+  valueChanged: onHeadlessLayoutPropChanged,
 });
 
-export const marginTopProperty = new CssProperty<View, number>({
+export type EdgeValue = number | { readonly unit: '%' | 'px' | 'dip'; readonly value: number } | string;
+
+export function parseMarginEdgeValue(token: EdgeValue): any {
+  if (typeof token === 'number') {
+    return Number.isFinite(token) ? token : 0;
+  }
+  if (token && typeof token === 'object' && 'unit' in token && 'value' in token) {
+    if (token.unit === '%') {
+      return { unit: '%', value: Number.isFinite(token.value) ? token.value : 0 };
+    }
+    return Number.isFinite(token.value) ? token.value : 0;
+  }
+  const trimmed = String(token).trim().toLowerCase();
+  if (trimmed.endsWith('%')) {
+    const parsed = Number.parseFloat(trimmed.slice(0, -1));
+    return { unit: '%', value: Number.isFinite(parsed) ? parsed / 100 : 0 };
+  }
+  const parsed = Number.parseFloat(trimmed.replace(/(dip|px|dp)$/, ''));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export function parseMarginEdgeShorthand(raw: EdgeValue | undefined): [any, any, any, any] {
+  if (raw === undefined || raw === '') {
+    return [0, 0, 0, 0];
+  }
+  if (typeof raw === 'number') {
+    const n = Number.isFinite(raw) ? raw : 0;
+    return [n, n, n, n];
+  }
+  if (typeof raw === 'object' && raw !== null && 'unit' in raw && 'value' in raw) {
+    const v = parseMarginEdgeValue(raw);
+    return [v, v, v, v];
+  }
+
+  const parts = String(raw).trim().split(/[\s,]+/).filter(Boolean).map(parseMarginEdgeValue);
+  if (parts.length === 0) {
+    return [0, 0, 0, 0];
+  }
+  if (parts.length === 1) {
+    return [parts[0]!, parts[0]!, parts[0]!, parts[0]!];
+  }
+  if (parts.length === 2) {
+    return [parts[0]!, parts[1]!, parts[0]!, parts[1]!];
+  }
+  if (parts.length === 3) {
+    return [parts[0]!, parts[1]!, parts[2]!, parts[1]!];
+  }
+  return [parts[0]!, parts[1]!, parts[2]!, parts[3]!];
+}
+
+export function resolveEdgePx(raw: unknown, basis: number, density = 1): number {
+  if (raw === undefined || raw === null) {
+    return 0;
+  }
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? raw * density : 0;
+  }
+  if (typeof raw === 'object' && 'unit' in (raw as object) && 'value' in (raw as object)) {
+    const u = raw as { unit: string; value: number };
+    if (!Number.isFinite(u.value)) return 0;
+    if (u.unit === '%') {
+      return Number.isFinite(basis) && basis >= 0 ? Math.round(u.value * basis) : 0;
+    }
+    if (u.unit === 'px') {
+      return u.value;
+    }
+    return u.value * density;
+  }
+  const trimmed = String(raw).trim().toLowerCase();
+  if (trimmed.endsWith('%')) {
+    const parsed = Number.parseFloat(trimmed.slice(0, -1));
+    return Number.isFinite(parsed) && Number.isFinite(basis) && basis >= 0
+      ? Math.round((parsed / 100) * basis)
+      : 0;
+  }
+  if (trimmed.endsWith('px')) {
+    const parsed = Number.parseFloat(trimmed.slice(0, -2));
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  const parsed = Number.parseFloat(trimmed.replace(/(dip|dp)$/, ''));
+  return Number.isFinite(parsed) ? parsed * density : 0;
+}
+
+export const marginTopProperty = new CssProperty<View, any>({
   name: 'marginTop',
   cssName: 'margin-top',
   defaultValue: 0,
   affectsLayout: true,
-  valueConverter: parseSingleEdgeNumber,
+  valueConverter: parseMarginEdgeValue,
+  valueChanged: onHeadlessLayoutPropChanged,
 });
 
-export const marginRightProperty = new CssProperty<View, number>({
+export const marginRightProperty = new CssProperty<View, any>({
   name: 'marginRight',
   cssName: 'margin-right',
   defaultValue: 0,
   affectsLayout: true,
-  valueConverter: parseSingleEdgeNumber,
+  valueConverter: parseMarginEdgeValue,
+  valueChanged: onHeadlessLayoutPropChanged,
 });
 
-export const marginBottomProperty = new CssProperty<View, number>({
+export const marginBottomProperty = new CssProperty<View, any>({
   name: 'marginBottom',
   cssName: 'margin-bottom',
   defaultValue: 0,
   affectsLayout: true,
-  valueConverter: parseSingleEdgeNumber,
+  valueConverter: parseMarginEdgeValue,
+  valueChanged: onHeadlessLayoutPropChanged,
 });
 
-export const marginLeftProperty = new CssProperty<View, number>({
+export const marginLeftProperty = new CssProperty<View, any>({
   name: 'marginLeft',
   cssName: 'margin-left',
   defaultValue: 0,
   affectsLayout: true,
-  valueConverter: parseSingleEdgeNumber,
+  valueConverter: parseMarginEdgeValue,
+  valueChanged: onHeadlessLayoutPropChanged,
 });
 
-export const marginProperty = new ShorthandProperty<View, string | number>({
+export const marginProperty = new ShorthandProperty<View, any>({
   name: 'margin',
   cssName: 'margin',
   subProperties: [marginTopProperty, marginRightProperty, marginBottomProperty, marginLeftProperty],
-  getter(this: View): string | number {
+  getter(this: View): any {
     if (
       this.marginTop === this.marginRight &&
       this.marginTop === this.marginBottom &&
@@ -1258,8 +1805,8 @@ export const marginProperty = new ShorthandProperty<View, string | number>({
     }
     return `${this.marginTop} ${this.marginRight} ${this.marginBottom} ${this.marginLeft}`;
   },
-  converter(value: string | number) {
-    const [top, right, bottom, left] = parseEdgeShorthand(value);
+  converter(value: any) {
+    const [top, right, bottom, left] = parseMarginEdgeShorthand(value);
     return [
       [marginTopProperty, top],
       [marginRightProperty, right],
@@ -2088,11 +2635,16 @@ export const dockProperty = new Property<View, DockValue>({
   defaultValue: 'left',
   affectsLayout: true,
   valueConverter: (v) => {
-    const normalized = v.trim().toLowerCase();
-    if (normalized === 'top' || normalized === 'right' || normalized === 'bottom') {
+    const normalized = String(v).trim().toLowerCase();
+    if (
+      normalized === 'left' ||
+      normalized === 'top' ||
+      normalized === 'right' ||
+      normalized === 'bottom'
+    ) {
       return normalized;
     }
-    return 'left';
+    throw new Error(`Invalid dock value: ${String(v)}`);
   },
   valueChanged: (target) => target.parent?._onChildLayoutPropChanged(target),
 });
@@ -2122,11 +2674,11 @@ export class View extends ViewBase {
   declare minHeight: LengthValue;
   declare maxWidth: LengthValue;
   declare maxHeight: LengthValue;
-  declare margin: string | number;
-  declare marginTop: number;
-  declare marginRight: number;
-  declare marginBottom: number;
-  declare marginLeft: number;
+  declare margin: any;
+  declare marginTop: any;
+  declare marginRight: any;
+  declare marginBottom: any;
+  declare marginLeft: any;
   declare padding: string | number;
   declare paddingTop: number;
   declare paddingRight: number;
@@ -2227,12 +2779,43 @@ export class View extends ViewBase {
     this.colSpan = value;
   }
 
-  isLayoutValid = false;
+  effectiveMinWidth = 0;
+  effectiveMinHeight = 0;
+  effectiveMaxWidth = Number.POSITIVE_INFINITY;
+  effectiveMaxHeight = Number.POSITIVE_INFINITY;
+  effectiveWidth = -2;
+  effectiveHeight = -2;
+  effectivePaddingTop = 0;
+  effectivePaddingRight = 0;
+  effectivePaddingBottom = 0;
+  effectivePaddingLeft = 0;
+  effectiveMarginTop = 0;
+  effectiveMarginRight = 0;
+  effectiveMarginBottom = 0;
+  effectiveMarginLeft = 0;
+  effectiveBorderTopWidth = 0;
+  effectiveBorderRightWidth = 0;
+  effectiveBorderBottomWidth = 0;
+  effectiveBorderLeftWidth = 0;
+
+  _currentWidthMeasureSpec = 0;
+  _currentHeightMeasureSpec = 0;
+
+  private _isLayoutValid = false;
+  private _isRaisingLayoutChanged = false;
+  private _isFlushingHeadlessLayout = false;
+  private _isMeasuredInCurrentPass = false;
 
   private _measuredWidth = 0;
   private _measuredHeight = 0;
   private _layoutX = 0;
   private _layoutY = 0;
+  private _oldLeft = 0;
+  private _oldTop = 0;
+  private _oldRight = 0;
+  private _oldBottom = 0;
+  private _lastWindowX = Number.NaN;
+  private _lastWindowY = Number.NaN;
   private _hasBeenLaidOut = false;
   private _isBatchSyncingAndroidMount = false;
   private _androidPaddingDirty = false;
@@ -2243,11 +2826,143 @@ export class View extends ViewBase {
     | ((availW: number, availH: number) => { width: number; height: number })
     | undefined;
 
+  get isLayoutValid(): boolean {
+    if (
+      !this._isLayoutValid &&
+      !this._isRaisingLayoutChanged &&
+      this._isHeadlessTree() &&
+      this.parent != null &&
+      (this._isAddedToNativeVisualTree || this.isLoaded || this._getHeadlessRoot().isLoaded)
+    ) {
+      this._flushHeadlessLayoutRoot();
+    }
+    return this._isLayoutValid;
+  }
+
+  set isLayoutValid(value: boolean) {
+    this._isLayoutValid = value;
+  }
+
+  private _isHeadlessTree(): boolean {
+    return this.kernelHost === null && !isHostableNativeView(this.nativeViewProtected);
+  }
+
+  private _getHeadlessRoot(): View {
+    let root: View = this;
+    while (root.parent instanceof View) {
+      root = root.parent;
+    }
+    return root;
+  }
+
+  private static _subtreeHasLayoutChangedListeners(root: ViewBase): boolean {
+    if (root.hasListeners(ViewBase.layoutChangedEvent)) {
+      return true;
+    }
+    let found = false;
+    root.eachChild((child) => {
+      if (View._subtreeHasLayoutChangedListeners(child)) {
+        found = true;
+        return false;
+      }
+      return true;
+    });
+    return found;
+  }
+
+  private _flushHeadlessLayoutRoot(): void {
+    const root = this._getHeadlessRoot();
+    if (root._isFlushingHeadlessLayout) {
+      return;
+    }
+    root._isFlushingHeadlessLayout = true;
+    try {
+      const vpW = DEFAULT_HEADLESS_VIEWPORT_WIDTH;
+      const vpH = DEFAULT_HEADLESS_VIEWPORT_HEIGHT;
+      const wSpec = makeMeasureSpec(vpW, MEASURE_EXACTLY);
+      const hSpec = makeMeasureSpec(vpH, MEASURE_EXACTLY);
+      root._updateEffectiveLayoutValues(vpW, MEASURE_EXACTLY, vpH, MEASURE_EXACTLY);
+      root.measure(wSpec, hSpec);
+      root.layout(0, 0, vpW, vpH);
+    } finally {
+      root._isFlushingHeadlessLayout = false;
+    }
+  }
+
+  private _maybeFlushOnLayoutChangedListener(eventName: unknown): void {
+    if (
+      eventName === ViewBase.layoutChangedEvent &&
+      this._isHeadlessTree() &&
+      !this._isLayoutValid &&
+      (this.isLoaded || this._getHeadlessRoot().isLoaded)
+    ) {
+      this._flushHeadlessLayoutRoot();
+    }
+  }
+
+  override on<T extends EventData = EventData>(
+    eventName: string,
+    callback: (data: T) => void,
+    thisArg?: unknown,
+  ): void {
+    super.on(eventName, callback, thisArg);
+    this._maybeFlushOnLayoutChangedListener(eventName);
+  }
+
+  override once<T extends EventData = EventData>(
+    eventName: string,
+    callback: (data: T) => void,
+    thisArg?: unknown,
+  ): void {
+    super.once(eventName, callback, thisArg);
+    this._maybeFlushOnLayoutChangedListener(eventName);
+  }
+
+  override addEventListener<T extends EventData = EventData>(
+    eventName: string,
+    callback: (data: T) => void,
+    thisArg?: unknown,
+    once?: boolean,
+  ): void {
+    super.addEventListener(eventName, callback, thisArg, once);
+    this._maybeFlushOnLayoutChangedListener(eventName);
+  }
+
+  override onLoaded(): void {
+    super.onLoaded();
+    if (
+      this._isHeadlessTree() &&
+      !this._isLayoutValid &&
+      View._subtreeHasLayoutChangedListeners(this._getHeadlessRoot())
+    ) {
+      this._flushHeadlessLayoutRoot();
+    }
+  }
+
+  _flushHeadlessIfListening(): void {
+    if (
+      !this._isLayoutValid &&
+      this._suspendNativeUpdatesCount === 0 &&
+      this._isHeadlessTree()
+    ) {
+      const root = this._getHeadlessRoot();
+      if (
+        root.isLoaded &&
+        !root._isFlushingHeadlessLayout &&
+        View._subtreeHasLayoutChangedListeners(root)
+      ) {
+        this._flushHeadlessLayoutRoot();
+      }
+    }
+  }
+
   override requestLayout(): void {
-    this.isLayoutValid = false;
+    this._isLayoutValid = false;
+    this._isMeasuredInCurrentPass = false;
     let cursor = this.parent;
-    while (cursor instanceof View && cursor.isLayoutValid) {
-      cursor.isLayoutValid = false;
+    while (cursor instanceof View) {
+      cursor._isLayoutValid = false;
+      cursor._isMeasuredInCurrentPass = false;
       cursor = cursor.parent;
     }
     super.requestLayout();
@@ -2278,6 +2993,10 @@ export class View extends ViewBase {
       this._androidBgDirty = false;
       this._syncAndroidBackground();
     }
+  }
+
+  _redrawNativeBackground(_value?: unknown): void {
+    this._syncAndroidBackground();
   }
 
   /**
@@ -2321,19 +3040,28 @@ export class View extends ViewBase {
       this._measuredHeight !== rect.height;
     this._layoutX = rect.x;
     this._layoutY = rect.y;
+    this._oldLeft = rect.x;
+    this._oldTop = rect.y;
+    this._oldRight = rect.x + rect.width;
+    this._oldBottom = rect.y + rect.height;
     this._measuredWidth = rect.width;
     this._measuredHeight = rect.height;
     this._hasBeenLaidOut = true;
     if (boundsChanged) {
-      this.isLayoutValid = false;
-      if (this.hasListeners(ViewBase.layoutChangedEvent)) {
-        this.notify({
-          eventName: ViewBase.layoutChangedEvent,
-          object: this,
-        });
+      this._isLayoutValid = false;
+      this._isRaisingLayoutChanged = true;
+      try {
+        if (this.hasListeners(ViewBase.layoutChangedEvent)) {
+          this.notify({
+            eventName: ViewBase.layoutChangedEvent,
+            object: this,
+          });
+        }
+      } finally {
+        this._isRaisingLayoutChanged = false;
       }
     }
-    this.isLayoutValid = true;
+    this._isLayoutValid = true;
     return rect;
   }
 
@@ -2365,45 +3093,456 @@ export class View extends ViewBase {
     return result < 0 ? 0 : result;
   }
 
+  static resolveSizeAndState(
+    size: number,
+    specSize: number,
+    specMode: number,
+    childMeasuredState: number,
+  ): number {
+    let result = Math.ceil(size);
+    switch (specMode) {
+      case MEASURE_UNSPECIFIED:
+        result = Math.ceil(size);
+        break;
+      case MEASURE_AT_MOST:
+        if (specSize < size) {
+          result = Math.ceil(specSize) | MEASURED_STATE_TOO_SMALL;
+        }
+        break;
+      case MEASURE_EXACTLY:
+        result = Math.ceil(specSize);
+        break;
+    }
+    return result | (childMeasuredState & MEASURED_STATE_MASK);
+  }
+
+  static combineMeasuredStates(curState: number, newState: number): number {
+    return curState | newState;
+  }
+
+  private static _getChildMeasureSpec(
+    parentSpec: number,
+    margins: number,
+    childLength: number,
+    stretched: boolean,
+    maxLength: number = Number.POSITIVE_INFINITY,
+  ): number {
+    const parentLength = getMeasureSpecSize(parentSpec);
+    const parentSpecMode = getMeasureSpecMode(parentSpec);
+
+    let resultSize: number;
+    let resultMode: number;
+
+    if (childLength >= 0) {
+      resultSize =
+        parentSpecMode === MEASURE_UNSPECIFIED ? childLength : Math.min(parentLength, childLength);
+      resultMode = MEASURE_EXACTLY;
+    } else {
+      switch (parentSpecMode) {
+        case MEASURE_EXACTLY:
+          resultSize = Math.max(0, parentLength - margins);
+          resultMode = stretched ? MEASURE_EXACTLY : MEASURE_AT_MOST;
+          break;
+        case MEASURE_AT_MOST:
+          resultSize = Math.max(0, parentLength - margins);
+          resultMode = MEASURE_AT_MOST;
+          break;
+        case MEASURE_UNSPECIFIED:
+        default:
+          resultSize = 0;
+          resultMode = MEASURE_UNSPECIFIED;
+          break;
+      }
+    }
+
+    if (Number.isFinite(maxLength) && maxLength >= 0) {
+      if (resultMode === MEASURE_UNSPECIFIED) {
+        resultSize = maxLength;
+        resultMode = MEASURE_AT_MOST;
+      } else if (resultSize > maxLength) {
+        resultSize = maxLength;
+        if (resultMode === MEASURE_EXACTLY && childLength < 0) {
+          resultMode = MEASURE_AT_MOST;
+        }
+      }
+    }
+
+    return makeMeasureSpec(resultSize, resultMode);
+  }
+
+  static measureChild(
+    parent: View | null | undefined,
+    child: View | null | undefined,
+    widthMeasureSpec: number,
+    heightMeasureSpec: number,
+  ): { measuredWidth: number; measuredHeight: number } {
+    let measureWidth = 0;
+    let measureHeight = 0;
+
+    if (child && !child.isCollapsed) {
+      const widthSpec = parent ? parent._currentWidthMeasureSpec : widthMeasureSpec;
+      const heightSpec = parent ? parent._currentHeightMeasureSpec : heightMeasureSpec;
+
+      const width = getMeasureSpecSize(widthSpec);
+      const widthMode = getMeasureSpecMode(widthSpec);
+      const height = getMeasureSpecSize(heightSpec);
+      const heightMode = getMeasureSpecMode(heightSpec);
+
+      child._updateEffectiveLayoutValues(width, widthMode, height, heightMode);
+
+      const horizontalMargins = child.effectiveMarginLeft + child.effectiveMarginRight;
+      const verticalMargins = child.effectiveMarginTop + child.effectiveMarginBottom;
+
+      const childWidthMeasureSpec = View._getChildMeasureSpec(
+        widthMeasureSpec,
+        horizontalMargins,
+        child.effectiveWidth,
+        child.horizontalAlignment === 'stretch',
+        child.effectiveMaxWidth,
+      );
+      const childHeightMeasureSpec = View._getChildMeasureSpec(
+        heightMeasureSpec,
+        verticalMargins,
+        child.effectiveHeight,
+        child.verticalAlignment === 'stretch',
+        child.effectiveMaxHeight,
+      );
+
+      child.measure(childWidthMeasureSpec, childHeightMeasureSpec);
+      measureWidth = Math.round(child.getMeasuredWidth() + horizontalMargins);
+      measureHeight = Math.round(child.getMeasuredHeight() + verticalMargins);
+    }
+
+    return { measuredWidth: measureWidth, measuredHeight: measureHeight };
+  }
+
+  static layoutChild(
+    _parent: View | null | undefined,
+    child: View | null | undefined,
+    left: number,
+    top: number,
+    right: number,
+    bottom: number,
+    setFrame = true,
+  ): void {
+    if (!child || child.isCollapsed) {
+      if (child && child.isCollapsed) {
+        child._zeroSubtreeRects();
+      }
+      return;
+    }
+
+    let childTop: number;
+    let childLeft: number;
+
+    let childWidth = child.getMeasuredWidth();
+    let childHeight = child.getMeasuredHeight();
+
+    const effectiveMarginTop = child.effectiveMarginTop;
+    const effectiveMarginBottom = child.effectiveMarginBottom;
+
+    let vAlignment = child.verticalAlignment;
+    if (child.effectiveHeight >= 0 && vAlignment === 'stretch') {
+      vAlignment = 'middle';
+    }
+
+    switch (vAlignment) {
+      case 'top':
+        childTop = top + effectiveMarginTop;
+        break;
+      case 'middle':
+      case 'center':
+        childTop =
+          top + (bottom - top - childHeight + (effectiveMarginTop - effectiveMarginBottom)) / 2;
+        break;
+      case 'bottom':
+        childTop = bottom - childHeight - effectiveMarginBottom;
+        break;
+      case 'stretch':
+      default:
+        childTop = top + effectiveMarginTop;
+        childHeight = bottom - top - (effectiveMarginTop + effectiveMarginBottom);
+        if (childHeight < 0) {
+          childHeight = 0;
+        }
+        break;
+    }
+
+    const effectiveMarginLeft = child.effectiveMarginLeft;
+    const effectiveMarginRight = child.effectiveMarginRight;
+
+    let hAlignment = child.horizontalAlignment;
+    if (child.effectiveWidth >= 0 && hAlignment === 'stretch') {
+      hAlignment = 'center';
+    }
+
+    switch (hAlignment) {
+      case 'left':
+        childLeft = left + effectiveMarginLeft;
+        break;
+      case 'center':
+        childLeft =
+          left + (right - left - childWidth + (effectiveMarginLeft - effectiveMarginRight)) / 2;
+        break;
+      case 'right':
+        childLeft = right - childWidth - effectiveMarginRight;
+        break;
+      case 'stretch':
+      default:
+        childLeft = left + effectiveMarginLeft;
+        childWidth = right - left - (effectiveMarginLeft + effectiveMarginRight);
+        if (childWidth < 0) {
+          childWidth = 0;
+        }
+        break;
+    }
+
+    const childRight = Math.round(childLeft + childWidth);
+    const childBottom = Math.round(childTop + childHeight);
+    childLeft = Math.round(childLeft);
+    childTop = Math.round(childTop);
+
+    child.layout(childLeft, childTop, childRight, childBottom, setFrame);
+  }
+
+  _updateEffectiveLayoutValues(
+    parentWidthMeasureSize: number,
+    parentWidthMeasureMode: number,
+    parentHeightMeasureSize: number,
+    parentHeightMeasureMode: number,
+  ): void {
+    const availW = parentWidthMeasureMode === MEASURE_UNSPECIFIED ? -1 : parentWidthMeasureSize;
+    const availH = parentHeightMeasureMode === MEASURE_UNSPECIFIED ? -1 : parentHeightMeasureSize;
+
+    const wDim = resolveDimensionPx(this.width, availW >= 0 ? availW : Number.NaN);
+    const hDim = resolveDimensionPx(this.height, availH >= 0 ? availH : Number.NaN);
+    this.effectiveWidth = wDim !== null ? Math.round(wDim) : -2;
+    this.effectiveHeight = hDim !== null ? Math.round(hDim) : -2;
+
+    const minWDim = resolveDimensionPx(this.minWidth, availW >= 0 ? availW : Number.NaN);
+    const minHDim = resolveDimensionPx(this.minHeight, availH >= 0 ? availH : Number.NaN);
+    this.effectiveMinWidth = minWDim !== null ? Math.max(0, Math.round(minWDim)) : 0;
+    this.effectiveMinHeight = minHDim !== null ? Math.max(0, Math.round(minHDim)) : 0;
+
+    const maxWDim = resolveDimensionPx(this.maxWidth, availW >= 0 ? availW : Number.NaN);
+    const maxHDim = resolveDimensionPx(this.maxHeight, availH >= 0 ? availH : Number.NaN);
+    this.effectiveMaxWidth = maxWDim !== null ? Math.max(0, Math.round(maxWDim)) : Number.POSITIVE_INFINITY;
+    this.effectiveMaxHeight = maxHDim !== null ? Math.max(0, Math.round(maxHDim)) : Number.POSITIVE_INFINITY;
+
+    const mLeftRaw = this._style?._getPercentEdge('marginLeft') ?? this.marginLeft;
+    const mRightRaw = this._style?._getPercentEdge('marginRight') ?? this.marginRight;
+    const mTopRaw = this._style?._getPercentEdge('marginTop') ?? this.marginTop;
+    const mBottomRaw = this._style?._getPercentEdge('marginBottom') ?? this.marginBottom;
+
+    this.effectiveMarginLeft = resolveEdgePx(mLeftRaw, availW);
+    this.effectiveMarginRight = resolveEdgePx(mRightRaw, availW);
+    this.effectiveMarginTop = resolveEdgePx(mTopRaw, availH);
+    this.effectiveMarginBottom = resolveEdgePx(mBottomRaw, availH);
+
+    this.effectivePaddingLeft = resolveEdgePx(this.paddingLeft, availW);
+    this.effectivePaddingRight = resolveEdgePx(this.paddingRight, availW);
+    this.effectivePaddingTop = resolveEdgePx(this.paddingTop, availH);
+    this.effectivePaddingBottom = resolveEdgePx(this.paddingBottom, availH);
+
+    this.effectiveBorderLeftWidth = resolveEdgePx(this.borderLeftWidth, availW);
+    this.effectiveBorderRightWidth = resolveEdgePx(this.borderRightWidth, availW);
+    this.effectiveBorderTopWidth = resolveEdgePx(this.borderTopWidth, availH);
+    this.effectiveBorderBottomWidth = resolveEdgePx(this.borderBottomWidth, availH);
+  }
+
+  _setCurrentMeasureSpecs(widthMeasureSpec: number, heightMeasureSpec: number): boolean {
+    const changed =
+      this._currentWidthMeasureSpec !== widthMeasureSpec ||
+      this._currentHeightMeasureSpec !== heightMeasureSpec;
+    this._currentWidthMeasureSpec = widthMeasureSpec;
+    this._currentHeightMeasureSpec = heightMeasureSpec;
+    return changed;
+  }
+
+  _getCurrentLayoutBounds(): LayoutBounds {
+    return {
+      left: this._oldLeft,
+      top: this._oldTop,
+      right: this._oldRight,
+      bottom: this._oldBottom,
+    };
+  }
+
+  _setCurrentLayoutBounds(
+    left: number,
+    top: number,
+    right: number,
+    bottom: number,
+  ): { boundsChanged: boolean; sizeChanged: boolean } {
+    const boundsChanged =
+      this._oldLeft !== left ||
+      this._oldTop !== top ||
+      this._oldRight !== right ||
+      this._oldBottom !== bottom;
+    const sizeChanged =
+      this._oldRight - this._oldLeft !== right - left ||
+      this._oldBottom - this._oldTop !== bottom - top;
+    this._oldLeft = left;
+    this._oldTop = top;
+    this._oldRight = right;
+    this._oldBottom = bottom;
+    this._layoutX = left;
+    this._layoutY = top;
+    return { boundsChanged, sizeChanged };
+  }
+
+  getSafeAreaInsets(): LayoutBounds {
+    return { left: 0, top: 0, right: 0, bottom: 0 };
+  }
+
+  setMeasuredDimension(measuredWidth: number, measuredHeight: number): void {
+    this._measuredWidth = measuredWidth;
+    this._measuredHeight = measuredHeight;
+  }
+
+  getMeasuredState(): number {
+    return (
+      (this._measuredWidth & MEASURED_STATE_MASK) |
+      ((this._measuredHeight >> MEASURED_HEIGHT_STATE_SHIFT) &
+        (MEASURED_STATE_MASK >> MEASURED_HEIGHT_STATE_SHIFT))
+    );
+  }
+
+  measure(widthMeasureSpec: number, heightMeasureSpec: number): void {
+    this._setCurrentMeasureSpecs(widthMeasureSpec, heightMeasureSpec);
+    this._isMeasuredInCurrentPass = true;
+    if (this.isCollapsed) {
+      this.setMeasuredDimension(0, 0);
+      return;
+    }
+    this.onMeasure(widthMeasureSpec, heightMeasureSpec);
+  }
+
+  onMeasure(widthMeasureSpec: number, heightMeasureSpec: number): void {
+    const width = getMeasureSpecSize(widthMeasureSpec);
+    const widthMode = getMeasureSpecMode(widthMeasureSpec);
+    const height = getMeasureSpecSize(heightMeasureSpec);
+    const heightMode = getMeasureSpecMode(heightMeasureSpec);
+
+    const padX =
+      this.effectivePaddingLeft +
+      this.effectivePaddingRight +
+      this.effectiveBorderLeftWidth +
+      this.effectiveBorderRightWidth;
+    const padY =
+      this.effectivePaddingTop +
+      this.effectivePaddingBottom +
+      this.effectiveBorderTopWidth +
+      this.effectiveBorderBottomWidth;
+
+    let desiredW = 0;
+    let desiredH = 0;
+
+    if (this._intrinsicMeasure) {
+      const innerAvailW =
+        widthMode === MEASURE_UNSPECIFIED ? Number.NaN : Math.max(0, width - padX);
+      const innerAvailH =
+        heightMode === MEASURE_UNSPECIFIED ? Number.NaN : Math.max(0, height - padY);
+      const res = this._intrinsicMeasure(innerAvailW, innerAvailH);
+      desiredW = res.width + padX;
+      desiredH = res.height + padY;
+    } else {
+      const childViews: View[] = [];
+      this.eachChild((c) => {
+        if (c instanceof View && !c.isCollapsed) {
+          childViews.push(c);
+        }
+        return true;
+      });
+
+      if (childViews.length > 0) {
+        const innerWSpec = makeMeasureSpec(Math.max(0, width - padX), widthMode);
+        const innerHSpec = makeMeasureSpec(Math.max(0, height - padY), heightMode);
+        for (let i = 0; i < childViews.length; i++) {
+          const child = childViews[i]!;
+          const size = View.measureChild(this, child, innerWSpec, innerHSpec);
+          if (size.measuredWidth > desiredW) desiredW = size.measuredWidth;
+          if (size.measuredHeight > desiredH) desiredH = size.measuredHeight;
+        }
+        desiredW += padX;
+        desiredH += padY;
+      } else if ('text' in this) {
+        const textStr = typeof (this as unknown as { text?: unknown }).text === 'string'
+          ? (this as unknown as { text: string }).text
+          : '';
+        const fs = Number.isFinite(this.fontSize) && this.fontSize > 0 ? this.fontSize : 14;
+        const charW = Math.ceil(fs * 0.6);
+        const lineH = Math.ceil(fs * 1.4);
+        const lines = textStr.length > 0 ? textStr.split('\n') : [''];
+        let maxChars = 1;
+        for (let i = 0; i < lines.length; i++) {
+          if (lines[i]!.length > maxChars) maxChars = lines[i]!.length;
+        }
+        let textW = maxChars * charW;
+        let textH = lines.length * lineH;
+        const innerAvailW = Math.max(0, width - padX);
+        if (
+          (this as unknown as { textWrap?: boolean }).textWrap &&
+          widthMode !== MEASURE_UNSPECIFIED &&
+          innerAvailW > 0 &&
+          textW > innerAvailW
+        ) {
+          const wrappedLines = Math.max(1, Math.ceil(textW / innerAvailW));
+          textW = innerAvailW;
+          textH = wrappedLines * lineH;
+        }
+        desiredW = textW + padX;
+        desiredH = textH + padY;
+      } else {
+        desiredW = padX;
+        desiredH = padY;
+      }
+    }
+
+    let measureWidth = Math.max(desiredW, this.effectiveMinWidth);
+    let measureHeight = Math.max(desiredH, this.effectiveMinHeight);
+    measureWidth = Math.min(measureWidth, this.effectiveMaxWidth);
+    measureHeight = Math.min(measureHeight, this.effectiveMaxHeight);
+
+    const widthAndState = View.resolveSizeAndState(measureWidth, width, widthMode, 0);
+    const heightAndState = View.resolveSizeAndState(measureHeight, height, heightMode, 0);
+    this.setMeasuredDimension(widthAndState, heightAndState);
+  }
+
+  onLayout(left: number, top: number, right: number, bottom: number): void {
+    const padL = this.effectivePaddingLeft + this.effectiveBorderLeftWidth;
+    const padT = this.effectivePaddingTop + this.effectiveBorderTopWidth;
+    const padR = this.effectivePaddingRight + this.effectiveBorderRightWidth;
+    const padB = this.effectivePaddingBottom + this.effectiveBorderBottomWidth;
+    const childRight = Math.max(padL, right - left - padR);
+    const childBottom = Math.max(padT, bottom - top - padB);
+    this.eachChild((c) => {
+      if (c instanceof View) {
+        View.layoutChild(this, c, padL, padT, childRight, childBottom);
+      }
+      return true;
+    });
+  }
+
   /**
    * Pure-TS headless measurement returning this view's border/content box `(width, height)`
-   * (excluding margins). Overridden via `_measureContent` by specialized layout containers.
+   * (excluding margins). Kept for backward compatibility with subclasses overriding `_measureContent`.
    */
   _measure(availW: number, availH: number): { width: number; height: number } {
-    const vis = (this.visibility ?? 'visible').trim().toLowerCase();
-    if (vis === 'collapse' || vis === 'collapsed') {
-      return { width: 0, height: 0 };
-    }
-
-    const explicitW = resolveDimensionPx(this.width, availW);
-    const explicitH = resolveDimensionPx(this.height, availH);
-    if (explicitW !== null && explicitH !== null) {
-      return {
-        width: this._clampWidth(explicitW, availW),
-        height: this._clampHeight(explicitH, availH),
-      };
-    }
-
-    const padX = this.paddingLeft + this.paddingRight;
-    const padY = this.paddingTop + this.paddingBottom;
-    const innerAvailW =
-      explicitW !== null
-        ? Math.max(0, explicitW - padX)
-        : Number.isFinite(availW)
-          ? Math.max(0, availW - padX)
-          : Number.NaN;
-    const innerAvailH =
-      explicitH !== null
-        ? Math.max(0, explicitH - padY)
-        : Number.isFinite(availH)
-          ? Math.max(0, availH - padY)
-          : Number.NaN;
-
-    const content = this._measureContent(innerAvailW, innerAvailH);
-    return {
-      width: this._clampWidth(explicitW ?? content.width + padX, availW),
-      height: this._clampHeight(explicitH ?? content.height + padY, availH),
-    };
+    const wSpec = Number.isFinite(availW)
+      ? makeMeasureSpec(availW, MEASURE_AT_MOST)
+      : makeMeasureSpec(0, MEASURE_UNSPECIFIED);
+    const hSpec = Number.isFinite(availH)
+      ? makeMeasureSpec(availH, MEASURE_AT_MOST)
+      : makeMeasureSpec(0, MEASURE_UNSPECIFIED);
+    this._updateEffectiveLayoutValues(
+      getMeasureSpecSize(wSpec),
+      getMeasureSpecMode(wSpec),
+      getMeasureSpecSize(hSpec),
+      getMeasureSpecMode(hSpec),
+    );
+    this.measure(wSpec, hSpec);
+    return { width: this.getMeasuredWidth(), height: this.getMeasuredHeight() };
   }
 
   /** Measure intrinsic inner content box (excluding padding). Overridden by layout containers. */
@@ -2411,130 +3550,66 @@ export class View extends ViewBase {
     if (this._intrinsicMeasure) {
       return this._intrinsicMeasure(availW, availH);
     }
-    if (this._children.length === 0) {
-      return { width: 0, height: 0 };
-    }
-    let maxW = 0;
-    let totalH = 0;
-    for (const child of this._children) {
-      if (!(child instanceof View)) continue;
-      const vis = (child.visibility ?? 'visible').trim().toLowerCase();
-      if (vis === 'collapse' || vis === 'collapsed') continue;
-      const measured = child._measure(availW, availH);
-      const outerW = measured.width + child.marginLeft + child.marginRight;
-      const outerH = measured.height + child.marginTop + child.marginBottom;
-      if (outerW > maxW) maxW = outerW;
-      totalH += outerH;
-    }
-    return { width: maxW, height: totalH };
+    return { width: 0, height: 0 };
   }
 
   /** Zero out this subtree's headless rects (used for `visibility: 'collapse'`). */
   _zeroSubtreeRects(): void {
     this._layoutX = 0;
     this._layoutY = 0;
+    this._oldLeft = 0;
+    this._oldTop = 0;
+    this._oldRight = 0;
+    this._oldBottom = 0;
     this._measuredWidth = 0;
     this._measuredHeight = 0;
-    for (const child of this._children) {
+    this.eachChild((child) => {
       if (child instanceof View) {
         child._zeroSubtreeRects();
       }
-    }
+      return true;
+    });
   }
 
   /** Pure-TS headless arrange step setting `(x, y, width, height)` and laying out children. */
   _arrange(x: number, y: number, width: number, height: number): void {
-    const vis = (this.visibility ?? 'visible').trim().toLowerCase();
-    if (vis === 'collapse' || vis === 'collapsed') {
-      const boundsChanged =
-        !this._hasBeenLaidOut ||
-        this._layoutX !== 0 ||
-        this._layoutY !== 0 ||
-        this._measuredWidth !== 0 ||
-        this._measuredHeight !== 0;
-      this._zeroSubtreeRects();
-      this._hasBeenLaidOut = true;
-      if (boundsChanged) {
-        this.isLayoutValid = false;
-        if (this.hasListeners(ViewBase.layoutChangedEvent)) {
-          this.notify({
-            eventName: ViewBase.layoutChangedEvent,
-            object: this,
-          });
-        }
-      }
-      this.isLayoutValid = true;
-      return;
-    }
-    const nextW = Math.max(0, width);
-    const nextH = Math.max(0, height);
-    const boundsChanged =
-      !this._hasBeenLaidOut ||
-      this._layoutX !== x ||
-      this._layoutY !== y ||
-      this._measuredWidth !== nextW ||
-      this._measuredHeight !== nextH;
-    this._layoutX = x;
-    this._layoutY = y;
-    this._measuredWidth = nextW;
-    this._measuredHeight = nextH;
-    this._hasBeenLaidOut = true;
-    this._layoutChildren(this._measuredWidth, this._measuredHeight);
-    if (boundsChanged) {
-      this.isLayoutValid = false;
-      if (this.hasListeners(ViewBase.layoutChangedEvent)) {
-        this.notify({
-          eventName: ViewBase.layoutChangedEvent,
-          object: this,
-        });
-      }
-    }
-    this.isLayoutValid = true;
+    this.layout(x, y, x + Math.max(0, width), y + Math.max(0, height));
   }
 
   /** Lay out child views inside `(width, height)` in pure-TS headless mode. */
   protected _layoutChildren(width: number, height: number): void {
-    const padL = this.paddingLeft;
-    const padT = this.paddingTop;
-    const innerW = Math.max(0, width - padL - this.paddingRight);
-    const innerH = Math.max(0, height - padT - this.paddingBottom);
-    let cursorY = padT;
-    for (const child of this._children) {
-      if (!(child instanceof View)) continue;
-      const vis = (child.visibility ?? 'visible').trim().toLowerCase();
-      if (vis === 'collapse' || vis === 'collapsed') {
-        child._zeroSubtreeRects();
-        continue;
-      }
-      const availChildW = Math.max(0, innerW - child.marginLeft - child.marginRight);
-      const explicitW = resolveDimensionPx(child.width, availChildW);
-      const explicitH = resolveDimensionPx(child.height, innerH);
-      const measured = child._measure(explicitW ?? availChildW, explicitH ?? Number.NaN);
-      const childW =
-        explicitW !== null
-          ? child._clampWidth(explicitW, availChildW)
-          : child.horizontalAlignment === 'stretch'
-            ? child._clampWidth(availChildW, availChildW)
-            : measured.width;
-      const childH = explicitH !== null ? child._clampHeight(explicitH, innerH) : measured.height;
-      child._arrange(padL + child.marginLeft, cursorY + child.marginTop, childW, childH);
-      cursorY += child.marginTop + childH + child.marginBottom;
+    this.onLayout(0, 0, width, height);
+  }
+
+  private _computeWindowOrigin(): { x: number; y: number } {
+    let x = 0;
+    let y = 0;
+    let cur: ViewBase | null | undefined = this;
+    while (cur instanceof View) {
+      x += cur._oldLeft;
+      y += cur._oldTop;
+      cur = cur.parent;
     }
+    return { x, y };
   }
 
   /**
    * Perform layout for this view bounds `[left, top, right, bottom]`.
    * - When mounted on a kernel host (`this.kernelHost !== null`), dispatches `computeLayout`,
    *   flushes the ring, and synchronizes measured dimensions across the subtree.
-   * - Otherwise runs the standalone pure-TS layout pass with zero MasonKit dependency.
+   * - Otherwise runs the standalone pure-TS MeasureSpec + `onLayout` pass with zero MasonKit dependency.
    */
-  layout(left: number, top: number, right: number, bottom: number): void {
+  layout(left: number, top: number, right: number, bottom: number, _setNative = true): void {
     const availW = Math.max(0, right - left);
     const availH = Math.max(0, bottom - top);
 
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this._layoutX = left;
       this._layoutY = top;
+      this._oldLeft = left;
+      this._oldTop = top;
+      this._oldRight = right;
+      this._oldBottom = bottom;
       this._measuredWidth = availW;
       this._measuredHeight = availH;
       this.kernelHost.computeLayout(this.nodeId, availW, availH);
@@ -2543,11 +3618,63 @@ export class View extends ViewBase {
       return;
     }
 
-    const explicitW = resolveDimensionPx(this.width, availW);
-    const explicitH = resolveDimensionPx(this.height, availH);
-    const finalW = this._clampWidth(explicitW ?? availW, availW);
-    const finalH = this._clampHeight(explicitH ?? availH, availH);
-    this._arrange(left, top, finalW, finalH);
+    if (this.isCollapsed) {
+      const wasLaidOut = this._hasBeenLaidOut;
+      const { boundsChanged } = this._setCurrentLayoutBounds(0, 0, 0, 0);
+      this._zeroSubtreeRects();
+      this._hasBeenLaidOut = true;
+      this._isMeasuredInCurrentPass = false;
+      if (!wasLaidOut || boundsChanged) {
+        this._isLayoutValid = false;
+        this._isRaisingLayoutChanged = true;
+        try {
+          if (this.hasListeners(ViewBase.layoutChangedEvent)) {
+            this.notify({ eventName: ViewBase.layoutChangedEvent, object: this });
+          }
+        } finally {
+          this._isRaisingLayoutChanged = false;
+        }
+      }
+      this._isLayoutValid = true;
+      return;
+    }
+
+    // If `layout()` was called directly without a preceding `measure()` (e.g. standalone unit tests),
+    // run the measure pass first so `effective*` values and child measured dimensions are populated.
+    if (!this._isMeasuredInCurrentPass) {
+      const wSpec = makeMeasureSpec(availW, MEASURE_EXACTLY);
+      const hSpec = makeMeasureSpec(availH, MEASURE_EXACTLY);
+      this._updateEffectiveLayoutValues(availW, MEASURE_EXACTLY, availH, MEASURE_EXACTLY);
+      this.measure(wSpec, hSpec);
+    }
+
+    const wasLaidOut = this._hasBeenLaidOut;
+    const { boundsChanged } = this._setCurrentLayoutBounds(left, top, right, bottom);
+    const winOrigin = this._computeWindowOrigin();
+    const windowPosChanged =
+      this._lastWindowX !== winOrigin.x || this._lastWindowY !== winOrigin.y;
+    this._lastWindowX = winOrigin.x;
+    this._lastWindowY = winOrigin.y;
+    this._hasBeenLaidOut = true;
+    this._isMeasuredInCurrentPass = false;
+
+    this.onLayout(left, top, right, bottom);
+
+    if (!wasLaidOut || boundsChanged || windowPosChanged) {
+      this._isLayoutValid = false;
+      this._isRaisingLayoutChanged = true;
+      try {
+        if (this.hasListeners(ViewBase.layoutChangedEvent)) {
+          this.notify({
+            eventName: ViewBase.layoutChangedEvent,
+            object: this,
+          });
+        }
+      } finally {
+        this._isRaisingLayoutChanged = false;
+      }
+    }
+    this._isLayoutValid = true;
   }
 
   /** Push Android `NsLegacyLayoutGroup` child size/percent/margin/alignment/minSize onto parent native ViewGroup. */
@@ -2578,7 +3705,10 @@ export class View extends ViewBase {
         }
       | undefined;
     const childNative = this.nativeViewProtected;
-    if (!parentNative || childNative === undefined) return;
+    if (!parentNative || childNative === undefined) {
+      this._flushHeadlessIfListening();
+      return;
+    }
 
     const hasBatched = typeof parentNative.applyChildLayoutParams === 'function';
     if (!hasBatched && typeof parentNative.setChildSize !== 'function') {
@@ -2648,10 +3778,22 @@ export class View extends ViewBase {
       }
     }
 
-    const mL = this.marginLeft !== 0 ? Math.round(this.marginLeft * density) : 0;
-    const mT = this.marginTop !== 0 ? Math.round(this.marginTop * density) : 0;
-    const mR = this.marginRight !== 0 ? Math.round(this.marginRight * density) : 0;
-    const mB = this.marginBottom !== 0 ? Math.round(this.marginBottom * density) : 0;
+    const mL =
+      typeof this.marginLeft === 'number' && this.marginLeft !== 0
+        ? Math.round(this.marginLeft * density)
+        : 0;
+    const mT =
+      typeof this.marginTop === 'number' && this.marginTop !== 0
+        ? Math.round(this.marginTop * density)
+        : 0;
+    const mR =
+      typeof this.marginRight === 'number' && this.marginRight !== 0
+        ? Math.round(this.marginRight * density)
+        : 0;
+    const mB =
+      typeof this.marginBottom === 'number' && this.marginBottom !== 0
+        ? Math.round(this.marginBottom * density)
+        : 0;
 
     const hAlign =
       this.horizontalAlignment === 'left'
@@ -2759,6 +3901,8 @@ export class View extends ViewBase {
         Math.round(this.paddingRight * d),
         Math.round(this.paddingBottom * d),
       );
+    } else {
+      this._flushHeadlessIfListening();
     }
   }
 
@@ -2787,41 +3931,56 @@ export class View extends ViewBase {
 
   getMeasuredWidth(): number {
     this._syncRectFromKernel();
-    return this._measuredWidth;
+    return (this._measuredWidth & MEASURED_SIZE_MASK) || 0;
   }
 
   getMeasuredHeight(): number {
     this._syncRectFromKernel();
-    return this._measuredHeight;
+    return (this._measuredHeight & MEASURED_SIZE_MASK) || 0;
   }
 
   getActualSize(): { width: number; height: number } {
-    this._syncRectFromKernel();
-    return { width: this._measuredWidth, height: this._measuredHeight };
+    if (this.kernelHost !== null && this.nodeId !== 0) {
+      this._syncRectFromKernel();
+      return { width: this._measuredWidth, height: this._measuredHeight };
+    }
+    return {
+      width: Math.max(0, this._oldRight - this._oldLeft),
+      height: Math.max(0, this._oldBottom - this._oldTop),
+    };
   }
 
-  getLocationInWindow(): { x: number; y: number } {
-    this._syncRectFromKernel();
-    return { x: this._layoutX, y: this._layoutY };
+  getLocationInWindow(): { x: number; y: number } | undefined {
+    if (this.kernelHost !== null && this.nodeId !== 0) {
+      this._syncRectFromKernel();
+      return { x: this._layoutX, y: this._layoutY };
+    }
+    if (!this._isAddedToNativeVisualTree && !this._hasBeenLaidOut) {
+      return undefined;
+    }
+    return this._computeWindowOrigin();
   }
 
   getLocationOnScreen(): { x: number; y: number } | undefined {
     if (!this._isAddedToNativeVisualTree && !this._hasBeenLaidOut) {
       return undefined;
     }
-    this._syncRectFromKernel();
-    return { x: this._layoutX, y: this._layoutY };
+    if (this.kernelHost !== null && this.nodeId !== 0) {
+      this._syncRectFromKernel();
+      return { x: this._layoutX, y: this._layoutY };
+    }
+    return this._computeWindowOrigin();
   }
 
   getLocationRelativeTo(otherView: View): { x: number; y: number } {
     const absPos = (v: View): { x: number; y: number } => {
       let x = 0;
       let y = 0;
-      let cur: ViewBase | null = v;
+      let cur: ViewBase | null | undefined = v;
       while (cur instanceof View) {
         cur._syncRectFromKernel();
-        x += cur._layoutX;
-        y += cur._layoutY;
+        x += cur._oldLeft;
+        y += cur._oldTop;
         cur = cur.parent;
       }
       return { x, y };
@@ -2881,33 +4040,37 @@ export class View extends ViewBase {
     }
   }
 
-  [marginTopProperty.setNative](value: number): void {
+  [marginTopProperty.setNative](value: any): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
-      this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, value, CompatEdgeMask.TOP);
+      const n = typeof value === 'number' ? value : 0;
+      this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, n, CompatEdgeMask.TOP);
       return;
     }
     this._syncSelfToAndroidParent();
   }
 
-  [marginRightProperty.setNative](value: number): void {
+  [marginRightProperty.setNative](value: any): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
-      this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, value, CompatEdgeMask.RIGHT);
+      const n = typeof value === 'number' ? value : 0;
+      this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, n, CompatEdgeMask.RIGHT);
       return;
     }
     this._syncSelfToAndroidParent();
   }
 
-  [marginBottomProperty.setNative](value: number): void {
+  [marginBottomProperty.setNative](value: any): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
-      this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, value, CompatEdgeMask.BOTTOM);
+      const n = typeof value === 'number' ? value : 0;
+      this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, n, CompatEdgeMask.BOTTOM);
       return;
     }
     this._syncSelfToAndroidParent();
   }
 
-  [marginLeftProperty.setNative](value: number): void {
+  [marginLeftProperty.setNative](value: any): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
-      this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, value, CompatEdgeMask.LEFT);
+      const n = typeof value === 'number' ? value : 0;
+      this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, n, CompatEdgeMask.LEFT);
       return;
     }
     this._syncSelfToAndroidParent();
