@@ -73,3 +73,13 @@ export {
   nsAngularPlugin,
   type NsAngularPluginOptions,
 } from './angular.js';
+
+export {
+  RESOLVED_VIRTUAL_XML_MODULES_ID,
+  VIRTUAL_XML_MODULES_ID,
+  discoverXmlModules,
+  generateXmlModulesCode,
+  nsXmlPlugin,
+  type DiscoveredXmlModule,
+  type NsXmlPluginOptions,
+} from './xml.js';

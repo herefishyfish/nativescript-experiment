@@ -229,16 +229,18 @@ export function nsExperimentPlugin(
     },
 
     transform(code: string, id: string): null {
+      const cleanId = id.split('?')[0] ?? id;
+      const lowerCleanId = cleanId.toLowerCase();
       if (
         id.startsWith('\0') ||
         id.includes('node_modules') ||
-        id.endsWith('.json') ||
-        id.endsWith('.css')
+        lowerCleanId.endsWith('.json') ||
+        lowerCleanId.endsWith('.css') ||
+        lowerCleanId.endsWith('.xml')
       ) {
         return null;
       }
 
-      const cleanId = id.split('?')[0] ?? id;
       const aotResult = analyzeSourceCompatibility(code, cleanId);
       liveAotResults.set(cleanId, aotResult);
 
