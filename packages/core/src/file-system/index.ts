@@ -72,7 +72,7 @@ function encodeUtf8(text: string): Uint8Array {
 }
 
 function decodeUtf8(bytes: Uint8Array): string {
-  return new TextDecoder().decode(bytes);
+  return new TextDecoder('utf-8', { ignoreBOM: false }).decode(bytes);
 }
 
 function toBytes(content: Uint8Array | ArrayBuffer | ArrayBufferView | string): Uint8Array {
@@ -452,7 +452,7 @@ export class File extends FileSystemEntity {
   }
 
   static exists(filePath: string): boolean {
-    return activeBackend.isFile(filePath);
+    return activeBackend.exists(filePath);
   }
 
   static fromPath(filePath: string): File {

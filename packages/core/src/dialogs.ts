@@ -1,24 +1,64 @@
 /**
- * Native dialog primitives (`alert`, `confirm`, `prompt`, `action`) matching
+ * Native dialog primitives (`alert`, `confirm`, `prompt`, `login`, `action`) matching
  * `@nativescript/core`'s `Dialogs` API with zero UI tree dependencies.
  *
  * On Android, delegates directly to `NsAndroidRuntime` native `AlertDialog`s.
  * In headless / test environments, supports a pluggable `DialogAdapter`.
  */
 
-export interface AlertOptions {
+export const DialogStrings = {
+  STRING: 'string',
+  PROMPT: 'Prompt',
+  CONFIRM: 'Confirm',
+  ALERT: 'Alert',
+  LOGIN: 'Login',
+  OK: 'OK',
+  CANCEL: 'Cancel',
+} as const;
+
+export const inputType = {
+  text: 'text',
+  password: 'password',
+  email: 'email',
+  number: 'number',
+  decimal: 'decimal',
+  phone: 'phone',
+} as const;
+
+export type InputType = (typeof inputType)[keyof typeof inputType];
+
+export const capitalizationType = {
+  none: 'none',
+  all: 'all',
+  sentences: 'sentences',
+  words: 'words',
+} as const;
+
+export type CapitalizationType = (typeof capitalizationType)[keyof typeof capitalizationType];
+
+export interface CancelableOptions {
+  cancelable?: boolean | undefined;
+  theme?: number | undefined;
+}
+
+export interface DialogOptions extends CancelableOptions {
   title?: string | undefined;
   message?: string | undefined;
+}
+
+export interface AlertOptions extends DialogOptions {
   okButtonText?: string | undefined;
-  cancelable?: boolean | undefined;
 }
 
 export interface ConfirmOptions extends AlertOptions {
   cancelButtonText?: string | undefined;
+  neutralButtonText?: string | undefined;
 }
 
 export interface PromptOptions extends ConfirmOptions {
   defaultText?: string | undefined;
+  inputType?: string | undefined;
+  capitalizationType?: string | undefined;
 }
 
 export interface PromptResult {
@@ -26,12 +66,27 @@ export interface PromptResult {
   text: string;
 }
 
-export interface ActionOptions {
+export interface LoginOptions extends ConfirmOptions {
+  userNameHint?: string | undefined;
+  passwordHint?: string | undefined;
+  userName?: string | undefined;
+  password?: string | undefined;
+  /** Legacy snippet alias tolerated alongside `userName`. */
+  username?: string | undefined;
+}
+
+export interface LoginResult {
+  result: boolean;
+  userName: string;
+  password: string;
+}
+
+export interface ActionOptions extends CancelableOptions {
   title?: string | undefined;
   message?: string | undefined;
   cancelButtonText?: string | undefined;
   actions?: readonly string[] | undefined;
-  cancelable?: boolean | undefined;
+  destructiveActionsIndexes?: readonly number[] | undefined;
 }
 
 export interface DialogAdapter {
@@ -39,6 +94,7 @@ export interface DialogAdapter {
   confirm(options: ConfirmOptions): Promise<boolean>;
   prompt(options: PromptOptions): Promise<PromptResult>;
   action(options: ActionOptions): Promise<string>;
+  login?(options: LoginOptions): Promise<LoginResult>;
 }
 
 interface AndroidDialogBridge {
@@ -59,6 +115,15 @@ interface AndroidDialogBridge {
     title: string,
     message: string,
     defaultText: string,
+    okButtonText: string,
+    cancelButtonText: string,
+    callback: unknown,
+  ): void;
+  showLoginDialog?(
+    title: string,
+    message: string,
+    userName: string,
+    password: string,
     okButtonText: string,
     cancelButtonText: string,
     callback: unknown,
@@ -98,6 +163,49 @@ export function setDialogAdapter(adapter: DialogAdapter | null): void {
   customDialogAdapter = adapter;
 }
 
+export function isDialogOptions(arg: unknown): arg is DialogOptions {
+  return Boolean(
+    arg &&
+      typeof arg === 'object' &&
+      ('message' in arg || 'title' in arg),
+  );
+}
+
+export function parseLoginOptions(args: readonly unknown[]): LoginOptions {
+  if (args.length === 1 && args[0] && typeof args[0] === 'object') {
+    const raw = args[0] as LoginOptions;
+    const userName = raw.userName ?? raw.username;
+    return {
+      ...raw,
+      ...(userName !== undefined ? { userName } : {}),
+    };
+  }
+
+  const options: LoginOptions = {
+    title: DialogStrings.LOGIN,
+    okButtonText: DialogStrings.OK,
+    cancelButtonText: DialogStrings.CANCEL,
+  };
+
+  if (typeof args[0] === 'string') {
+    options.message = args[0];
+  }
+  if (typeof args[1] === 'string') {
+    options.userNameHint = args[1];
+  }
+  if (typeof args[2] === 'string') {
+    options.passwordHint = args[2];
+  }
+  if (typeof args[3] === 'string') {
+    options.userName = args[3];
+  }
+  if (typeof args[4] === 'string') {
+    options.password = args[4];
+  }
+
+  return options;
+}
+
 function getAndroidRuntime(): {
   runtime: AndroidDialogBridge;
   CallbackCtor?: (new (impl: { onResult(payload: string): void }) => unknown) | undefined;
@@ -127,7 +235,12 @@ function makeCallback(
 }
 
 export function alert(options: string | AlertOptions): Promise<void> {
-  const opts: AlertOptions = typeof options === 'string' ? { message: options } : options;
+  const opts: AlertOptions =
+    typeof options === 'string'
+      ? { message: options }
+      : options && typeof options === 'object'
+        ? options
+        : { message: String(options ?? '') };
   if (customDialogAdapter) {
     return customDialogAdapter.alert(opts);
   }
@@ -137,7 +250,7 @@ export function alert(options: string | AlertOptions): Promise<void> {
       android.runtime.showAlertDialog!(
         opts.title ?? '',
         opts.message ?? '',
-        opts.okButtonText ?? 'OK',
+        opts.okButtonText ?? DialogStrings.OK,
         makeCallback(android.CallbackCtor, () => resolve()),
       );
     });
@@ -146,7 +259,12 @@ export function alert(options: string | AlertOptions): Promise<void> {
 }
 
 export function confirm(options: string | ConfirmOptions): Promise<boolean> {
-  const opts: ConfirmOptions = typeof options === 'string' ? { message: options } : options;
+  const opts: ConfirmOptions =
+    typeof options === 'string'
+      ? { message: options }
+      : options && typeof options === 'object'
+        ? options
+        : { message: String(options ?? '') };
   if (customDialogAdapter) {
     return customDialogAdapter.confirm(opts);
   }
@@ -156,8 +274,8 @@ export function confirm(options: string | ConfirmOptions): Promise<boolean> {
       android.runtime.showConfirmDialog!(
         opts.title ?? '',
         opts.message ?? '',
-        opts.okButtonText ?? 'OK',
-        opts.cancelButtonText ?? 'Cancel',
+        opts.okButtonText ?? DialogStrings.OK,
+        opts.cancelButtonText ?? DialogStrings.CANCEL,
         makeCallback(android.CallbackCtor, (payload) => resolve(payload === 'true')),
       );
     });
@@ -168,8 +286,12 @@ export function confirm(options: string | ConfirmOptions): Promise<boolean> {
 export function prompt(options: string | PromptOptions, defaultText?: string): Promise<PromptResult> {
   const opts: PromptOptions =
     typeof options === 'string'
-      ? { message: options, defaultText }
-      : { ...options, defaultText: options.defaultText ?? defaultText };
+      ? { message: options, defaultText, inputType: inputType.text }
+      : {
+          inputType: inputType.text,
+          ...options,
+          defaultText: options.defaultText ?? defaultText,
+        };
   if (customDialogAdapter) {
     return customDialogAdapter.prompt(opts);
   }
@@ -180,8 +302,8 @@ export function prompt(options: string | PromptOptions, defaultText?: string): P
         opts.title ?? '',
         opts.message ?? '',
         opts.defaultText ?? '',
-        opts.okButtonText ?? 'OK',
-        opts.cancelButtonText ?? 'Cancel',
+        opts.okButtonText ?? DialogStrings.OK,
+        opts.cancelButtonText ?? DialogStrings.CANCEL,
         makeCallback(android.CallbackCtor, (payload) => {
           if (payload.startsWith('1:')) {
             resolve({ result: true, text: payload.slice(2) });
@@ -193,6 +315,54 @@ export function prompt(options: string | PromptOptions, defaultText?: string): P
     });
   }
   return Promise.resolve({ result: false, text: opts.defaultText ?? '' });
+}
+
+export function login(options: LoginOptions): Promise<LoginResult>;
+export function login(
+  message: string,
+  userNameHint?: string,
+  passwordHint?: string,
+  userName?: string,
+  password?: string,
+): Promise<LoginResult>;
+export function login(...args: unknown[]): Promise<LoginResult> {
+  const opts = parseLoginOptions(args);
+  if (customDialogAdapter?.login) {
+    return customDialogAdapter.login(opts);
+  }
+  const android = getAndroidRuntime();
+  if (android?.runtime.showLoginDialog) {
+    return new Promise<LoginResult>((resolve) => {
+      android.runtime.showLoginDialog!(
+        opts.title ?? DialogStrings.LOGIN,
+        opts.message ?? '',
+        opts.userName ?? '',
+        opts.password ?? '',
+        opts.okButtonText ?? DialogStrings.OK,
+        opts.cancelButtonText ?? DialogStrings.CANCEL,
+        makeCallback(android.CallbackCtor, (payload) => {
+          if (payload.startsWith('1:')) {
+            const rest = payload.slice(2);
+            const sep = rest.indexOf('\u001f');
+            const userName = sep >= 0 ? rest.slice(0, sep) : rest;
+            const password = sep >= 0 ? rest.slice(sep + 1) : '';
+            resolve({ result: true, userName, password });
+          } else {
+            resolve({
+              result: false,
+              userName: opts.userName ?? '',
+              password: opts.password ?? '',
+            });
+          }
+        }),
+      );
+    });
+  }
+  return Promise.resolve({
+    result: false,
+    userName: opts.userName ?? '',
+    password: opts.password ?? '',
+  });
 }
 
 export function action(
@@ -213,19 +383,23 @@ export function action(
       android.runtime.showActionDialog!(
         opts.title ?? '',
         opts.message ?? '',
-        opts.cancelButtonText ?? 'Cancel',
+        opts.cancelButtonText ?? DialogStrings.CANCEL,
         (opts.actions ?? []).join('\u001f'),
         makeCallback(android.CallbackCtor, (payload) => resolve(payload)),
       );
     });
   }
-  return Promise.resolve(opts.cancelButtonText ?? 'Cancel');
+  return Promise.resolve(opts.cancelButtonText ?? DialogStrings.CANCEL);
 }
 
 export const Dialogs = {
   alert,
   confirm,
   prompt,
+  login,
   action,
+  inputType,
+  capitalizationType,
+  DialogStrings,
   setDialogAdapter,
 } as const;

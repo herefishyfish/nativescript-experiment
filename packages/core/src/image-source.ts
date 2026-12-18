@@ -11,7 +11,7 @@
 
 import { Application } from './application/index.js';
 import type { Color } from './color/index.js';
-import { File, knownFolders, path as fsPath } from './file-system/index.js';
+import { File, Folder, knownFolders, path as fsPath } from './file-system/index.js';
 import {
   FILE_PREFIX,
   RESOURCE_PREFIX,
@@ -144,6 +144,13 @@ export function resolveImageFilePath(rawPath: string): string {
   }
   if (trimmed.startsWith(FILE_PREFIX)) {
     const rest = trimmed.slice(FILE_PREFIX.length);
+    // Preserve Windows drive letter paths like file:///C:/path/img.png -> C:/path/img.png
+    if (/^[A-Za-z]:\//.test(rest)) {
+      return rest;
+    }
+    if (/^\/[A-Za-z]:\//.test(rest)) {
+      return rest.slice(1);
+    }
     return rest.startsWith('/') ? rest : `/${rest}`;
   }
   return trimmed;
@@ -540,12 +547,15 @@ export function getScaledDimensions(
   height: number,
   maxSize: number,
 ): { width: number; height: number } {
+  if (!Number.isFinite(maxSize) || maxSize <= 0) {
+    return { width: 1, height: 1 };
+  }
   if (height >= width) {
     if (height <= maxSize) {
       return { width, height };
     }
     return {
-      width: Math.round((maxSize * width) / height),
+      width: Math.max(1, Math.round((maxSize * width) / height)),
       height: maxSize,
     };
   }
@@ -556,7 +566,7 @@ export function getScaledDimensions(
 
   return {
     width: maxSize,
-    height: Math.round((maxSize * height) / width),
+    height: Math.max(1, Math.round((maxSize * height) / width)),
   };
 }
 
@@ -640,7 +650,22 @@ function normalizeFormat(format: ImageFormat): 'png' | 'jpeg' {
 // ImageSource
 // ---------------------------------------------------------------------------
 
+const RESOURCE_SEARCH_DIRS = [
+  'res',
+  'assets',
+  'App_Resources/Android/src/main/res/drawable',
+  'App_Resources/Android/src/main/res/drawable-mdpi',
+  'App_Resources/Android/src/main/res/drawable-hdpi',
+  'App_Resources/Android/src/main/res/drawable-xhdpi',
+  'App_Resources/iOS',
+  '',
+] as const;
+
+const RESOURCE_EXTENSIONS = ['', '.png', '.jpg', '.jpeg', '.webp', '.gif'] as const;
+
 export class ImageSource {
+  private static readonly _resources = new Map<string, ImageSource | Uint8Array | string>();
+
   public android: AndroidBitmapLike | undefined;
   public ios: unknown;
 
@@ -784,8 +809,34 @@ export class ImageSource {
     return img;
   }
 
+  public static registerResource(
+    name: string,
+    source: ImageSource | Uint8Array | string,
+  ): void {
+    const clean = typeof name === 'string' ? name.trim().replace(/^res:\/\//, '') : '';
+    if (!clean) {
+      return;
+    }
+    ImageSource._resources.set(clean, source);
+  }
+
+  public static unregisterResource(name: string): void {
+    const clean = typeof name === 'string' ? name.trim().replace(/^res:\/\//, '') : '';
+    if (clean) {
+      ImageSource._resources.delete(clean);
+    }
+  }
+
+  public static clearResources(): void {
+    ImageSource._resources.clear();
+  }
+
   public static fromResourceSync(name: string): ImageSource | null {
     if (typeof name !== 'string' || !name.trim()) {
+      return null;
+    }
+    const cleanName = name.trim().replace(/^res:\/\//, '');
+    if (!cleanName) {
       return null;
     }
     const g = getAndroidGlobals();
@@ -803,7 +854,7 @@ export class ImageSource {
     const resources = appCtx?.getResources?.();
     const pkg = appCtx?.getPackageName?.();
     if (resources && pkg) {
-      const identifier = resources.getIdentifier(name, 'drawable', pkg);
+      const identifier = resources.getIdentifier(cleanName, 'drawable', pkg);
       if (identifier > 0) {
         const drawable = resources.getDrawable(identifier);
         if (drawable) {
@@ -811,6 +862,38 @@ export class ImageSource {
             return new ImageSource(drawable.getBitmap());
           }
           return new ImageSource(drawable);
+        }
+      }
+    }
+
+    // Registered headless resource lookup
+    const registered = ImageSource._resources.get(cleanName);
+    if (registered !== undefined) {
+      if (registered instanceof ImageSource) {
+        const clone = new ImageSource();
+        clone._copyFrom(registered);
+        return clone;
+      }
+      if (registered instanceof Uint8Array) {
+        return ImageSource.fromDataSync(registered);
+      }
+      if (typeof registered === 'string') {
+        return ImageSource.fromBase64Sync(registered) ?? ImageSource.fromFileSync(registered);
+      }
+    }
+
+    // Headless file-system resource lookup inside knownFolders.currentApp()
+    const appPath = knownFolders.currentApp().path;
+    for (const dir of RESOURCE_SEARCH_DIRS) {
+      for (const ext of RESOURCE_EXTENSIONS) {
+        const candidate = dir
+          ? fsPath.join(appPath, dir, `${cleanName}${ext}`)
+          : fsPath.join(appPath, `${cleanName}${ext}`);
+        if (File.exists(candidate) && !Folder.exists(candidate)) {
+          const loaded = ImageSource.fromFileSync(candidate);
+          if (loaded) {
+            return loaded;
+          }
         }
       }
     }
@@ -838,9 +921,13 @@ export class ImageSource {
       }
     }
 
-    if (File.exists(resolved)) {
-      const bytes = File.fromPath(resolved).readSync();
-      return ImageSource.fromDataSync(bytes);
+    if (File.exists(resolved) && !Folder.exists(resolved)) {
+      try {
+        const bytes = File.fromPath(resolved).readSync();
+        return ImageSource.fromDataSync(bytes);
+      } catch {
+        return null;
+      }
     }
 
     return null;
@@ -860,6 +947,10 @@ export class ImageSource {
     }
 
     return ImageSource.fromFileSync(filePath);
+  }
+
+  public static fromFileOrResource(filePath: string): Promise<ImageSource | null> {
+    return Promise.resolve(ImageSource.fromFileOrResourceSync(filePath));
   }
 
   public static iosSymbolScaleFor(_scale: iosSymbolScaleType): number {
@@ -950,13 +1041,83 @@ export class ImageSource {
 
   public static fromFontIconCodeSync(
     source: string,
-    font?: { fontSize?: number } | null,
-    _color?: Color | null,
+    font?: { fontSize?: number; getAndroidTypeface?: () => unknown } | null,
+    color?: Color | null,
   ): ImageSource | null {
     if (typeof source !== 'string' || source.length === 0) {
       return null;
     }
-    const size = Math.max(1, Math.round(font?.fontSize ?? 16));
+
+    const g = getAndroidGlobals() as AndroidImageGlobals & {
+      android?: {
+        graphics?: {
+          Paint?: new () => {
+            setTypeface?(tf: unknown): void;
+            setAntiAlias?(aa: boolean): void;
+            setColor?(argb: number): void;
+            setTextSize?(size: number): void;
+            getTextBounds?(text: string, start: number, end: number, bounds: unknown): void;
+          };
+          Rect?: new () => {
+            left: number;
+            top: number;
+            width(): number;
+            height(): number;
+          };
+          Canvas?: new (bitmap: AndroidBitmapLike) => {
+            drawText(text: string, x: number, y: number, paint: unknown): void;
+          };
+        };
+      };
+    };
+
+    const Paint = g.android?.graphics?.Paint;
+    const Rect = g.android?.graphics?.Rect;
+    const Canvas = g.android?.graphics?.Canvas;
+    const Bitmap = g.android?.graphics?.Bitmap;
+    if (
+      Paint &&
+      Rect &&
+      Canvas &&
+      typeof Bitmap?.createBitmap === 'function' &&
+      Bitmap.Config?.ARGB_8888 !== undefined
+    ) {
+      try {
+        const paint = new Paint();
+        if (typeof font?.getAndroidTypeface === 'function') {
+          paint.setTypeface?.(font.getAndroidTypeface());
+        }
+        paint.setAntiAlias?.(true);
+        if (color) {
+          const androidColor =
+            (color as unknown as { android?: number }).android ?? (color.argb | 0);
+          paint.setColor?.(androidColor);
+        }
+        const rawFontSize = font?.fontSize;
+        if (typeof rawFontSize === 'number' && Number.isFinite(rawFontSize) && rawFontSize > 0) {
+          paint.setTextSize?.(rawFontSize);
+        }
+        const bounds = new Rect();
+        paint.getTextBounds?.(source, 0, source.length, bounds);
+        const padding = 1;
+        const textWidth = bounds.width() + padding * 2;
+        const textHeight = bounds.height() + padding * 2;
+        if (textWidth > 0 && textHeight > 0) {
+          const bitmap = Bitmap.createBitmap(textWidth, textHeight, Bitmap.Config.ARGB_8888);
+          const canvas = new Canvas(bitmap);
+          canvas.drawText(source, -bounds.left + padding, -bounds.top + padding, paint);
+          return new ImageSource(bitmap);
+        }
+      } catch {
+        // Fall through to headless PNG synthesis
+      }
+    }
+
+    const rawSize = font?.fontSize;
+    const size =
+      typeof rawSize === 'number' && Number.isFinite(rawSize) && rawSize > 0
+        ? Math.max(1, Math.round(rawSize))
+        : 16;
     const img = new ImageSource();
     img._setHeadlessImage(encodeMinimalPng(size, size), size, size, 'png');
     return img;
@@ -1086,7 +1247,13 @@ export class ImageSource {
   // ---- Serialization & transformation -------------------------------------
 
   private _encodeHeadlessBytes(format: ImageFormat): Uint8Array | null {
-    if (!this._hasImageData() || Number.isNaN(this.width) || Number.isNaN(this.height)) {
+    if (
+      !this._hasImageData() ||
+      Number.isNaN(this.width) ||
+      Number.isNaN(this.height) ||
+      this.width <= 0 ||
+      this.height <= 0
+    ) {
       return null;
     }
     const target = normalizeFormat(format);
@@ -1100,9 +1267,11 @@ export class ImageSource {
 
   public saveToFile(filePath: string, format: ImageFormat, quality = 100): boolean {
     const resolved = resolveImageFilePath(filePath);
-    if (!resolved) {
+    if (!resolved || Folder.exists(resolved)) {
       return false;
     }
+
+    const clampedQuality = Math.max(0, Math.min(100, Number.isFinite(quality) ? quality : 100));
 
     const g = getAndroidGlobals();
     if (
@@ -1116,7 +1285,7 @@ export class ImageSource {
         new g.java.io.FileOutputStream(resolved),
       );
       try {
-        return this.android.compress(targetFormat, quality, outputStream);
+        return this.android.compress(targetFormat, clampedQuality, outputStream);
       } finally {
         outputStream.close();
       }
@@ -1126,9 +1295,13 @@ export class ImageSource {
     if (!bytes) {
       return false;
     }
-    const file = File.fromPath(resolved);
-    file.writeSync(bytes);
-    return true;
+    try {
+      const file = File.fromPath(resolved);
+      file.writeSync(bytes);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   public saveToFileAsync(
@@ -1140,6 +1313,7 @@ export class ImageSource {
   }
 
   public toBase64String(format: ImageFormat, quality = 100): string | null {
+    const clampedQuality = Math.max(0, Math.min(100, Number.isFinite(quality) ? quality : 100));
     const g = getAndroidGlobals();
     if (
       this.android &&
@@ -1155,7 +1329,7 @@ export class ImageSource {
         g.android.util.Base64.NO_WRAP,
       );
       try {
-        this.android.compress(targetFormat, quality, base64Stream);
+        this.android.compress(targetFormat, clampedQuality, base64Stream);
       } finally {
         base64Stream.close();
         outputStream.close();
