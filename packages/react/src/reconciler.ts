@@ -59,6 +59,14 @@ import {
   SLIDER_WIDGET_PROPS,
   SWITCH_WIDGET_PROPS,
 } from './constants.js';
+import {
+  LEGACY_TAG_OPCODES,
+  LegacyLayoutKind,
+  applyLegacyContainerDefaults,
+  applyLegacyOrientation,
+  convertLegacyGridTracks,
+  formatLegacyGridPlacement,
+} from './legacy.js';
 
 ensureReactTimers();
 
@@ -115,6 +123,7 @@ export type NsReactUpdatePayload = ReadonlyArray<readonly [key: string, value: u
 export type NsReactTimeoutHandle = ReturnType<typeof setTimeout> | number;
 
 export const TAG_OPCODES: Readonly<Record<string, number>> = {
+  ...LEGACY_TAG_OPCODES,
   view: WidgetOpcode.VIEW,
   View: WidgetOpcode.VIEW,
   'ns-view': WidgetOpcode.VIEW,
@@ -172,6 +181,24 @@ const NAMED_COLORS: Readonly<Record<string, number>> = {
   red: 0xff0000ff,
   green: 0x008000ff,
   blue: 0x0000ffff,
+  gray: 0x808080ff,
+  grey: 0x808080ff,
+  lightgray: 0xd3d3d3ff,
+  darkgray: 0xa9a9a9ff,
+  silver: 0xc0c0c0ff,
+  yellow: 0xffff00ff,
+  orange: 0xffa500ff,
+  purple: 0x800080ff,
+  cyan: 0x00ffffff,
+  aqua: 0x00ffffff,
+  magenta: 0xff00ffff,
+  fuchsia: 0xff00ffff,
+  pink: 0xffc0cbff,
+  navy: 0x000080ff,
+  teal: 0x008080ff,
+  lime: 0x00ff00ff,
+  maroon: 0x800000ff,
+  olive: 0x808000ff,
 };
 
 const FLEX_DIR: Readonly<Record<string, FlexDirection>> = {
@@ -232,10 +259,12 @@ const DISPLAY: Readonly<Record<string, number>> = {
 const VISIBILITY: Readonly<Record<string, HostVisibility>> = {
   visible: HostVisibility.VISIBLE,
   hidden: HostVisibility.HIDDEN,
+  collapse: HostVisibility.COLLAPSED,
   collapsed: HostVisibility.COLLAPSED,
 };
 
 const TEXT_ALIGN: Readonly<Record<string, number>> = {
+  initial: 0,
   left: 0,
   start: 0,
   center: 1,
@@ -404,7 +433,7 @@ function parseEdgeShorthand(
   if (typeof value !== 'string') return null;
   const parts = value
     .trim()
-    .split(/\s+/)
+    .split(/[\s,]+/)
     .map((p) => Number.parseFloat(p))
     .filter((n) => Number.isFinite(n));
   if (parts.length === 1) {
@@ -529,19 +558,29 @@ function resetSingleStyleProp(kernel: Kernel, nodeId: NodeId, key: string): void
   }
 }
 
+function hasExplicitPosition(props: Record<string, unknown>): boolean {
+  if (props['position'] !== undefined) return true;
+  const style = props['style'];
+  if (style && typeof style === 'object') {
+    return (style as Record<string, unknown>)['position'] !== undefined;
+  }
+  return false;
+}
+
 function applyReactProp(
   kernel: Kernel,
   nodeId: NodeId,
   opcode: number,
   key: string,
   value: unknown,
+  allProps?: Record<string, unknown>,
 ): void {
   if (key === 'children' || key === 'key' || key === 'ref') return;
   if (key === 'style') {
     if (typeof value === 'object' && value !== null) {
       for (const [sk, sv] of Object.entries(value as Record<string, unknown>)) {
         if (sv !== undefined) {
-          applyReactProp(kernel, nodeId, opcode, sk, sv);
+          applyReactProp(kernel, nodeId, opcode, sk, sv, allProps);
         }
       }
     }
@@ -613,6 +652,134 @@ function applyReactProp(
     case 'flexDirection': {
       const m = typeof value === 'number' ? value : FLEX_DIR[String(value).trim().toLowerCase()];
       if (m !== undefined) setStyleI32(kernel, nodeId, StyleProp.FLEX_DIRECTION, m);
+      return;
+    }
+    case 'orientation': {
+      applyLegacyOrientation(kernel, nodeId, opcode, value);
+      return;
+    }
+    case 'left':
+    case 'top':
+    case 'right':
+    case 'bottom': {
+      const n = typeof value === 'number' ? value : Number.parseFloat(String(value));
+      if (Number.isFinite(n)) {
+        const edge =
+          norm === 'left'
+            ? EdgeMask.LEFT
+            : norm === 'top'
+              ? EdgeMask.TOP
+              : norm === 'right'
+                ? EdgeMask.RIGHT
+                : EdgeMask.BOTTOM;
+        setStyleEdgesF32(kernel, nodeId, StyleProp.INSET, n, edge);
+      }
+      return;
+    }
+    case 'dock': {
+      const d = String(value).trim().toLowerCase();
+      if (d === 'left') setStyleI32(kernel, nodeId, StyleProp.ALIGN_SELF, AlignSelf.FLEX_START);
+      else if (d === 'right') setStyleI32(kernel, nodeId, StyleProp.ALIGN_SELF, AlignSelf.FLEX_END);
+      return;
+    }
+    case 'horizontalAlignment': {
+      const a = String(value).trim().toLowerCase();
+      const self =
+        a === 'left' || a === 'start'
+          ? AlignSelf.FLEX_START
+          : a === 'center'
+            ? AlignSelf.CENTER
+            : a === 'right' || a === 'end'
+              ? AlignSelf.FLEX_END
+              : a === 'stretch'
+                ? AlignSelf.STRETCH
+                : undefined;
+      if (self !== undefined) setStyleI32(kernel, nodeId, StyleProp.ALIGN_SELF, self);
+      return;
+    }
+    case 'verticalAlignment': {
+      const a = String(value).trim().toLowerCase();
+      const self =
+        a === 'top' || a === 'start'
+          ? AlignSelf.FLEX_START
+          : a === 'middle' || a === 'center'
+            ? AlignSelf.CENTER
+            : a === 'bottom' || a === 'end'
+              ? AlignSelf.FLEX_END
+              : a === 'stretch'
+                ? AlignSelf.STRETCH
+                : undefined;
+      if (self !== undefined) setStyleI32(kernel, nodeId, StyleProp.ALIGN_SELF, self);
+      return;
+    }
+    case 'columns': {
+      const str = convertLegacyGridTracks(value);
+      if (str) {
+        forwardHeadlessGridTemplate(kernel, nodeId, str);
+        setWidgetStringProp(
+          kernel,
+          nodeId,
+          WidgetOpcode.VIEW,
+          MASON_VIEW_STYLE_PROPS.GRID_TEMPLATE_COLUMNS,
+          str,
+        );
+      }
+      return;
+    }
+    case 'rows': {
+      const str = convertLegacyGridTracks(value);
+      if (str) {
+        setWidgetStringProp(
+          kernel,
+          nodeId,
+          WidgetOpcode.VIEW,
+          MASON_VIEW_STYLE_PROPS.GRID_TEMPLATE_ROWS,
+          str,
+        );
+      }
+      return;
+    }
+    case 'row':
+    case 'rowSpan': {
+      const rowVal = norm === 'row' ? value : allProps?.['row'];
+      const spanVal = norm === 'rowSpan' ? value : (allProps?.['rowSpan'] ?? allProps?.['row-span']);
+      const placement = formatLegacyGridPlacement(rowVal, spanVal);
+      if (placement) {
+        setWidgetStringProp(
+          kernel,
+          nodeId,
+          WidgetOpcode.VIEW,
+          MASON_VIEW_STYLE_PROPS.GRID_ROW,
+          placement,
+        );
+      }
+      return;
+    }
+    case 'col':
+    case 'column':
+    case 'colSpan':
+    case 'columnSpan': {
+      const colVal =
+        norm === 'col' || norm === 'column'
+          ? value
+          : (allProps?.['col'] ?? allProps?.['column']);
+      const spanVal =
+        norm === 'colSpan' || norm === 'columnSpan'
+          ? value
+          : (allProps?.['colSpan'] ??
+              allProps?.['col-span'] ??
+              allProps?.['columnSpan'] ??
+              allProps?.['column-span']);
+      const placement = formatLegacyGridPlacement(colVal, spanVal);
+      if (placement) {
+        setWidgetStringProp(
+          kernel,
+          nodeId,
+          WidgetOpcode.VIEW,
+          MASON_VIEW_STYLE_PROPS.GRID_COLUMN,
+          placement,
+        );
+      }
       return;
     }
     case 'flexWrap': {
@@ -1038,7 +1205,8 @@ function applyReactProp(
       }
       return;
     }
-    case 'textAlign': {
+    case 'textAlign':
+    case 'textAlignment': {
       const align =
         typeof value === 'number'
           ? value
@@ -1047,6 +1215,11 @@ function applyReactProp(
         const textOp = opcode === WidgetOpcode.BUTTON ? WidgetOpcode.BUTTON : WidgetOpcode.TEXT;
         setWidgetProp(kernel, nodeId, textOp, 4, (align | 0) >>> 0);
       }
+      return;
+    }
+    case 'textWrap': {
+      const textOp = opcode === WidgetOpcode.BUTTON ? WidgetOpcode.BUTTON : WidgetOpcode.TEXT;
+      setWidgetProp(kernel, nodeId, textOp, 5, parseBoolAttr(value) ? 0 : 1);
       return;
     }
     case 'maxLines': {
@@ -1221,10 +1394,15 @@ function applyReactProp(
 }
 
 function isInteractiveClickable(props: Record<string, unknown>): boolean {
-  return typeof props['onTap'] === 'function' || typeof props['onClick'] === 'function';
+  return (
+    typeof props['onTap'] === 'function' ||
+    typeof props['onClick'] === 'function' ||
+    typeof props['tap'] === 'function'
+  );
 }
 
 function isEventHandlerPropKey(key: string): boolean {
+  if (key === 'tap') return true;
   if (key.length <= 2 || !key.startsWith('on')) return false;
   const code = key.charCodeAt(2);
   return code >= 65 && code <= 90;
@@ -1420,6 +1598,7 @@ export function createNsReactHostConfig(
   const destroyedIds = new Set<NodeId>();
   const activeClickable = new Set<NodeId>();
   const pendingClickable = new Map<NodeId, boolean>();
+  const absoluteLayoutNodes = new WeakSet<NsReactInstance>();
   const hostTransitionContext = createContext<null>(null);
 
   let _currentUpdatePriority: number = NoEventPriority;
@@ -1491,6 +1670,9 @@ export function createNsReactHostConfig(
       if (idx !== -1) child.parent.children.splice(idx, 1);
     }
     child.parent = parent;
+    if (absoluteLayoutNodes.has(parent) && !hasExplicitPosition(child.props)) {
+      setStyleI32(kernel, child.id, StyleProp.POSITION_TYPE, PositionType.ABSOLUTE);
+    }
     if (anchor) {
       const idx = parent.children.indexOf(anchor);
       if (idx !== -1) {
@@ -1529,8 +1711,13 @@ export function createNsReactHostConfig(
     };
     nodesById.set(id, instance);
 
+    const legacyKind = applyLegacyContainerDefaults(kernel, id, type);
+    if (legacyKind === LegacyLayoutKind.ABSOLUTE) {
+      absoluteLayoutNodes.add(instance);
+    }
+
     for (const [k, v] of Object.entries(props)) {
-      applyReactProp(kernel, id, opcode, k, v);
+      applyReactProp(kernel, id, opcode, k, v, props);
     }
     if (
       isTextAggregatingOpcode(opcode) &&
@@ -1604,9 +1791,9 @@ export function createNsReactHostConfig(
 
     const handlerNames: string[] = [];
     if (eventName === 'tap') {
-      handlerNames.push('onTap', 'onClick');
+      handlerNames.push('onTap', 'onClick', 'tap');
     } else if (eventName === 'click') {
-      handlerNames.push('onClick', 'onTap');
+      handlerNames.push('onClick', 'onTap', 'tap');
     } else if (eventName === 'textChange') {
       handlerNames.push('onTextChange', 'onInput');
     } else if (eventName === 'input') {
@@ -1865,7 +2052,7 @@ export function createNsReactHostConfig(
               resetSingleStyleProp(kernel, instance.id, normalizePropKey(removedKey));
             }
             for (const [sk, sv] of diff.changed) {
-              applyReactProp(kernel, instance.id, instance.opcode, sk, sv);
+              applyReactProp(kernel, instance.id, instance.opcode, sk, sv, nextProps);
             }
             continue;
           }
@@ -1874,7 +2061,7 @@ export function createNsReactHostConfig(
           } else if (instance.opcode === WidgetOpcode.INPUT && (k === 'text' || k === 'value')) {
             instance.text = String(v ?? '');
           }
-          applyReactProp(kernel, instance.id, instance.opcode, k, v);
+          applyReactProp(kernel, instance.id, instance.opcode, k, v, nextProps);
         }
       }
       syncClickableState(instance);
@@ -1898,7 +2085,7 @@ export function createNsReactHostConfig(
         props['visibility'] !== undefined
           ? typeof props['visibility'] === 'number'
             ? (props['visibility'] as HostVisibility)
-            : (VISIBILITY[String(props['visibility'])] ?? HostVisibility.VISIBLE)
+            : (VISIBILITY[String(props['visibility']).trim().toLowerCase()] ?? HostVisibility.VISIBLE)
           : HostVisibility.VISIBLE;
       setHostVisibility(kernel, instance.id, vis);
     },
@@ -1948,7 +2135,7 @@ export function createNsReactHostConfig(
       } else if (instance.opcode === WidgetOpcode.INPUT && (name === 'text' || name === 'value')) {
         instance.text = String(value ?? '');
       }
-      applyReactProp(kernel, instance.id, instance.opcode, name, value);
+      applyReactProp(kernel, instance.id, instance.opcode, name, value, instance.props);
       syncClickableState(instance);
     },
     flush: () => flushKernelWithTelemetry(),

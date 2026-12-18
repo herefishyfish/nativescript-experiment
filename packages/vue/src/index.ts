@@ -11,6 +11,15 @@ export {
   type NsVueRendererOptions,
   type NsVueViewport,
 } from './renderer.js';
+export {
+  LEGACY_TAG_OPCODES,
+  LegacyLayoutKind,
+  applyLegacyContainerDefaults,
+  applyLegacyOrientation,
+  convertLegacyGridTracks,
+  formatLegacyGridPlacement,
+  getLegacyLayoutKind,
+} from './legacy.js';
 
 export {
   INPUT_WIDGET_PROPS,

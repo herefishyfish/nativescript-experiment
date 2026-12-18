@@ -55,6 +55,13 @@ import {
   SLIDER_WIDGET_PROPS,
   SWITCH_WIDGET_PROPS,
 } from './context.js';
+import {
+  LegacyLayoutKind,
+  applyLegacyContainerDefaults,
+  applyLegacyOrientation,
+  convertLegacyGridTracks,
+  formatLegacyGridPlacement,
+} from './legacy.js';
 import { DEFAULT_TAG_OPCODES, getRegisteredElementOpcode } from './registry.js';
 import {
   compileStylesheet,
@@ -98,6 +105,7 @@ export interface NsAngularRendererOptions {
 const VIRTUAL_TAGS = new Set<string>(['router-outlet']);
 
 const TEXT_ALIGN: Readonly<Record<string, number>> = {
+  initial: 0,
   left: 0,
   start: 0,
   center: 1,
@@ -127,6 +135,24 @@ const NAMED_COLORS: Readonly<Record<string, number>> = {
   red: 0xff0000ff,
   green: 0x008000ff,
   blue: 0x0000ffff,
+  gray: 0x808080ff,
+  grey: 0x808080ff,
+  lightgray: 0xd3d3d3ff,
+  darkgray: 0xa9a9a9ff,
+  silver: 0xc0c0c0ff,
+  yellow: 0xffff00ff,
+  orange: 0xffa500ff,
+  purple: 0x800080ff,
+  cyan: 0x00ffffff,
+  aqua: 0x00ffffff,
+  magenta: 0xff00ffff,
+  fuchsia: 0xff00ffff,
+  pink: 0xffc0cbff,
+  navy: 0x000080ff,
+  teal: 0x008080ff,
+  lime: 0x00ff00ff,
+  maroon: 0x800000ff,
+  olive: 0x808000ff,
 };
 
 function isTextAggregatingOpcode(opcode: number): boolean {
@@ -205,7 +231,7 @@ function parseEdgeShorthand(
   if (typeof value !== 'string') return null;
   const parts = value
     .trim()
-    .split(/\s+/)
+    .split(/[\s,]+/)
     .map((p) => Number.parseFloat(p))
     .filter((n) => Number.isFinite(n));
   if (parts.length === 1) {
@@ -297,6 +323,7 @@ const DISPLAY: Readonly<Record<string, number>> = {
 const VISIBILITY: Readonly<Record<string, HostVisibility>> = {
   visible: HostVisibility.VISIBLE,
   hidden: HostVisibility.HIDDEN,
+  collapse: HostVisibility.COLLAPSED,
   collapsed: HostVisibility.COLLAPSED,
 };
 
@@ -403,6 +430,11 @@ export class NsAngularRenderer implements Renderer2 {
   private readonly activeClickable = new Set<NodeId>();
   private readonly pendingClickable = new Map<NodeId, boolean>();
   private readonly onTapPropUnlisten = new Map<NodeId, () => void>();
+  private readonly absoluteLayoutNodes = new WeakSet<NsAngularNode>();
+  private readonly gridPlacements = new WeakMap<
+    NsAngularNode,
+    { row?: unknown; rowSpan?: unknown; col?: unknown; colSpan?: unknown }
+  >();
   private rootHostNode: NsAngularNode | null = null;
 
   constructor(kernel: Kernel, options: NsAngularRendererOptions = {}) {
@@ -497,6 +529,10 @@ export class NsAngularRenderer implements Renderer2 {
       destroyed: false,
     };
     this.nodesById.set(id, node);
+    const legacyKind = applyLegacyContainerDefaults(this.kernel, id, name);
+    if (legacyKind === LegacyLayoutKind.ABSOLUTE) {
+      this.absoluteLayoutNodes.add(node);
+    }
     if (componentSheet || getGlobalStylesheets().length > 0) {
       this.syncElementStyles(node);
     }
@@ -632,6 +668,13 @@ export class NsAngularRenderer implements Renderer2 {
     }
 
     if (parent.id !== NODE_ID_NULL && newChild.id !== NODE_ID_NULL) {
+      if (
+        this.absoluteLayoutNodes.has(parent) &&
+        !newChild.inlineStyles.has('position') &&
+        !newChild.attributes.has('position')
+      ) {
+        setStyleI32(this.kernel, newChild.id, StyleProp.POSITION_TYPE, PositionType.ABSOLUTE);
+      }
       appendChild(this.kernel, parent.id, newChild.id);
     }
 
@@ -667,6 +710,13 @@ export class NsAngularRenderer implements Renderer2 {
     }
 
     if (parent.id !== NODE_ID_NULL && newChild.id !== NODE_ID_NULL) {
+      if (
+        this.absoluteLayoutNodes.has(parent) &&
+        !newChild.inlineStyles.has('position') &&
+        !newChild.attributes.has('position')
+      ) {
+        setStyleI32(this.kernel, newChild.id, StyleProp.POSITION_TYPE, PositionType.ABSOLUTE);
+      }
       const insertIdx = idx !== -1 ? idx : parent.children.length - 1;
       const anchorId = this.findNextRealAnchorId(parent, insertIdx + 1);
       if (anchorId !== NODE_ID_NULL) {
@@ -876,10 +926,24 @@ export class NsAngularRenderer implements Renderer2 {
           cb(event);
         }
       }
+    } else if (eventName === 'click') {
+      const tapBucket = target.listeners.get('tap');
+      if (tapBucket) {
+        for (const cb of [...tapBucket]) {
+          cb(event);
+        }
+      }
     } else if (eventName === 'textChange') {
       const inputBucket = target.listeners.get('input');
       if (inputBucket) {
         for (const cb of [...inputBucket]) {
+          cb(event);
+        }
+      }
+    } else if (eventName === 'input') {
+      const textChangeBucket = target.listeners.get('textChange');
+      if (textChangeBucket) {
+        for (const cb of [...textChangeBucket]) {
           cb(event);
         }
       }
@@ -897,9 +961,13 @@ export class NsAngularRenderer implements Renderer2 {
     const fallback =
       eventName === 'tap'
         ? node.listeners.get('click')
-        : eventName === 'textChange'
-          ? node.listeners.get('input')
-          : undefined;
+        : eventName === 'click'
+          ? node.listeners.get('tap')
+          : eventName === 'textChange'
+            ? node.listeners.get('input')
+            : eventName === 'input'
+              ? node.listeners.get('textChange')
+              : undefined;
     const hasPrimary = primary !== undefined && primary.size > 0;
     const hasFallback = fallback !== undefined && fallback.size > 0;
     if (!hasPrimary && !hasFallback) return false;
@@ -1179,6 +1247,135 @@ export class NsAngularRenderer implements Renderer2 {
       case 'flexDirection': {
         const m = typeof value === 'number' ? value : FLEX_DIR[String(value).trim().toLowerCase()];
         if (m !== undefined) setStyleI32(this.kernel, el.id, StyleProp.FLEX_DIRECTION, m);
+        return;
+      }
+      case 'orientation': {
+        applyLegacyOrientation(this.kernel, el.id, el.opcode, value);
+        return;
+      }
+      case 'left':
+      case 'top':
+      case 'right':
+      case 'bottom': {
+        const n = typeof value === 'number' ? value : Number.parseFloat(String(value));
+        if (Number.isFinite(n)) {
+          const edge =
+            norm === 'left'
+              ? EdgeMask.LEFT
+              : norm === 'top'
+                ? EdgeMask.TOP
+                : norm === 'right'
+                  ? EdgeMask.RIGHT
+                  : EdgeMask.BOTTOM;
+          setStyleEdgesF32(this.kernel, el.id, StyleProp.INSET, n, edge);
+        }
+        return;
+      }
+      case 'dock': {
+        const d = String(value ?? '').trim().toLowerCase();
+        if (d === 'left') setStyleI32(this.kernel, el.id, StyleProp.ALIGN_SELF, AlignSelf.FLEX_START);
+        else if (d === 'right') setStyleI32(this.kernel, el.id, StyleProp.ALIGN_SELF, AlignSelf.FLEX_END);
+        return;
+      }
+      case 'horizontalAlignment': {
+        const a = String(value ?? '').trim().toLowerCase();
+        const self =
+          a === 'left' || a === 'start'
+            ? AlignSelf.FLEX_START
+            : a === 'center'
+              ? AlignSelf.CENTER
+              : a === 'right' || a === 'end'
+                ? AlignSelf.FLEX_END
+                : a === 'stretch'
+                  ? AlignSelf.STRETCH
+                  : undefined;
+        if (self !== undefined) setStyleI32(this.kernel, el.id, StyleProp.ALIGN_SELF, self);
+        return;
+      }
+      case 'verticalAlignment': {
+        const a = String(value ?? '').trim().toLowerCase();
+        const self =
+          a === 'top' || a === 'start'
+            ? AlignSelf.FLEX_START
+            : a === 'middle' || a === 'center'
+              ? AlignSelf.CENTER
+              : a === 'bottom' || a === 'end'
+                ? AlignSelf.FLEX_END
+                : a === 'stretch'
+                  ? AlignSelf.STRETCH
+                  : undefined;
+        if (self !== undefined) setStyleI32(this.kernel, el.id, StyleProp.ALIGN_SELF, self);
+        return;
+      }
+      case 'columns': {
+        const str = convertLegacyGridTracks(value);
+        if (str) {
+          this.forwardHeadlessGridTemplate(el.id, str);
+          setWidgetStringProp(
+            this.kernel,
+            el.id,
+            WidgetOpcode.VIEW,
+            MASON_VIEW_STYLE_PROPS.GRID_TEMPLATE_COLUMNS,
+            str,
+          );
+        }
+        return;
+      }
+      case 'rows': {
+        const str = convertLegacyGridTracks(value);
+        if (str) {
+          setWidgetStringProp(
+            this.kernel,
+            el.id,
+            WidgetOpcode.VIEW,
+            MASON_VIEW_STYLE_PROPS.GRID_TEMPLATE_ROWS,
+            str,
+          );
+        }
+        return;
+      }
+      case 'row':
+      case 'rowSpan': {
+        let gp = this.gridPlacements.get(el);
+        if (!gp) {
+          gp = {};
+          this.gridPlacements.set(el, gp);
+        }
+        if (norm === 'row') gp.row = value;
+        else gp.rowSpan = value;
+        const placement = formatLegacyGridPlacement(gp.row, gp.rowSpan);
+        if (placement) {
+          setWidgetStringProp(
+            this.kernel,
+            el.id,
+            WidgetOpcode.VIEW,
+            MASON_VIEW_STYLE_PROPS.GRID_ROW,
+            placement,
+          );
+        }
+        return;
+      }
+      case 'col':
+      case 'column':
+      case 'colSpan':
+      case 'columnSpan': {
+        let gp = this.gridPlacements.get(el);
+        if (!gp) {
+          gp = {};
+          this.gridPlacements.set(el, gp);
+        }
+        if (norm === 'col' || norm === 'column') gp.col = value;
+        else gp.colSpan = value;
+        const placement = formatLegacyGridPlacement(gp.col, gp.colSpan);
+        if (placement) {
+          setWidgetStringProp(
+            this.kernel,
+            el.id,
+            WidgetOpcode.VIEW,
+            MASON_VIEW_STYLE_PROPS.GRID_COLUMN,
+            placement,
+          );
+        }
         return;
       }
       case 'flexWrap': {
@@ -1630,7 +1827,8 @@ export class NsAngularRenderer implements Renderer2 {
         }
         return;
       }
-      case 'textAlign': {
+      case 'textAlign':
+      case 'textAlignment': {
         const align =
           typeof value === 'number'
             ? value
@@ -1639,6 +1837,11 @@ export class NsAngularRenderer implements Renderer2 {
           const textOp = el.opcode === WidgetOpcode.BUTTON ? WidgetOpcode.BUTTON : WidgetOpcode.TEXT;
           setWidgetProp(this.kernel, el.id, textOp, 4, (align | 0) >>> 0);
         }
+        return;
+      }
+      case 'textWrap': {
+        const textOp = el.opcode === WidgetOpcode.BUTTON ? WidgetOpcode.BUTTON : WidgetOpcode.TEXT;
+        setWidgetProp(this.kernel, el.id, textOp, 5, parseBoolAttr(value) ? 0 : 1);
         return;
       }
       case 'maxLines': {
@@ -1733,7 +1936,9 @@ export class NsAngularRenderer implements Renderer2 {
         }
         return;
       }
-      case 'onTap': {
+      case 'onTap':
+      case 'onClick':
+      case 'tap': {
         const prev = this.onTapPropUnlisten.get(el.id);
         if (prev) {
           prev();

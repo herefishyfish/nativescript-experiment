@@ -89,8 +89,15 @@ export interface NsReactStyle {
   background?: string | number | undefined;
   boxShadow?: string | undefined;
   opacity?: number | undefined;
-  visibility?: 'visible' | 'hidden' | 'collapsed' | number | undefined;
+  visibility?: 'visible' | 'hidden' | 'collapse' | 'collapsed' | number | undefined;
   clip?: boolean | undefined;
+  orientation?: 'vertical' | 'horizontal' | 'both' | string | undefined;
+  left?: number | string | undefined;
+  top?: number | string | undefined;
+  right?: number | string | undefined;
+  bottom?: number | string | undefined;
+  horizontalAlignment?: 'left' | 'start' | 'center' | 'right' | 'end' | 'stretch' | undefined;
+  verticalAlignment?: 'top' | 'start' | 'middle' | 'center' | 'bottom' | 'end' | 'stretch' | undefined;
   border?: string | undefined;
   borderRadius?: number | string | undefined;
   cornerRadius?: number | string | undefined;
@@ -98,7 +105,9 @@ export interface NsReactStyle {
   borderColor?: string | number | undefined;
   fontSize?: number | string | undefined;
   color?: string | number | undefined;
-  textAlign?: 'left' | 'start' | 'center' | 'right' | 'end' | number | undefined;
+  textAlign?: 'initial' | 'left' | 'start' | 'center' | 'right' | 'end' | number | undefined;
+  textAlignment?: 'initial' | 'left' | 'start' | 'center' | 'right' | 'end' | number | undefined;
+  textWrap?: boolean | string | undefined;
   maxLines?: number | undefined;
   bold?: boolean | undefined;
   fontWeight?: 'normal' | 'bold' | 'semibold' | number | string | undefined;
@@ -144,13 +153,56 @@ export interface NsReactCommonProps extends NsReactStyle, NsReactA11yProps {
   ref?: Ref<NsReactInstance> | undefined;
   children?: ReactNode | undefined;
   style?: NsReactStyle | undefined;
+  row?: number | string | undefined;
+  col?: number | string | undefined;
+  column?: number | string | undefined;
+  rowSpan?: number | string | undefined;
+  colSpan?: number | string | undefined;
+  columnSpan?: number | string | undefined;
+  dock?: 'left' | 'top' | 'right' | 'bottom' | undefined;
   onTap?: ((event: NsReactEvent) => void) | undefined;
   onClick?: ((event: NsReactEvent) => void) | undefined;
+  tap?: ((event: NsReactEvent) => void) | undefined;
 }
 
 export interface NsReactViewProps extends NsReactCommonProps {}
 
-export interface NsReactScrollProps extends NsReactCommonProps {}
+export interface NsReactStackLayoutProps extends NsReactViewProps {
+  orientation?: 'vertical' | 'horizontal' | undefined;
+}
+
+export interface NsReactFlexboxLayoutProps extends NsReactViewProps {}
+
+export interface NsReactGridLayoutProps extends NsReactViewProps {
+  rows?: string | undefined;
+  columns?: string | undefined;
+}
+
+export interface NsReactWrapLayoutProps extends NsReactViewProps {
+  orientation?: 'horizontal' | 'vertical' | undefined;
+  itemWidth?: NsDimension | undefined;
+  itemHeight?: NsDimension | undefined;
+}
+
+export interface NsReactDockLayoutProps extends NsReactViewProps {
+  stretchLastChild?: boolean | undefined;
+}
+
+export interface NsReactAbsoluteLayoutProps extends NsReactViewProps {}
+
+export interface NsReactContentViewProps extends NsReactViewProps {}
+
+export interface NsReactPageProps extends NsReactViewProps {
+  actionBarHidden?: boolean | undefined;
+}
+
+export interface NsReactActionBarProps extends NsReactViewProps {
+  title?: string | undefined;
+}
+
+export interface NsReactScrollProps extends NsReactCommonProps {
+  orientation?: 'vertical' | 'horizontal' | 'both' | undefined;
+}
 
 export interface NsReactTextProps extends NsReactCommonProps {
   text?: string | undefined;
@@ -224,17 +276,39 @@ interface NsIntrinsicElements {
   View: NsReactViewProps;
   Text: NsReactTextProps;
   Label: NsReactTextProps;
+  label: NsReactTextProps;
   Image: NsReactImageProps;
   Img: NsReactImageProps;
   scroll: NsReactScrollProps;
   Scroll: NsReactScrollProps;
   ScrollView: NsReactScrollProps;
+  'scroll-view': NsReactScrollProps;
   Input: NsReactInputProps;
   TextField: NsReactInputProps;
   'text-field': NsReactInputProps;
+  TextView: NsReactInputProps;
+  'text-view': NsReactInputProps;
   Button: NsReactButtonProps;
   Switch: NsReactSwitchProps;
   Slider: NsReactSliderProps;
+  StackLayout: NsReactStackLayoutProps;
+  'stack-layout': NsReactStackLayoutProps;
+  FlexboxLayout: NsReactFlexboxLayoutProps;
+  'flexbox-layout': NsReactFlexboxLayoutProps;
+  GridLayout: NsReactGridLayoutProps;
+  'grid-layout': NsReactGridLayoutProps;
+  WrapLayout: NsReactWrapLayoutProps;
+  'wrap-layout': NsReactWrapLayoutProps;
+  DockLayout: NsReactDockLayoutProps;
+  'dock-layout': NsReactDockLayoutProps;
+  AbsoluteLayout: NsReactAbsoluteLayoutProps;
+  'absolute-layout': NsReactAbsoluteLayoutProps;
+  ContentView: NsReactContentViewProps;
+  'content-view': NsReactContentViewProps;
+  Page: NsReactPageProps;
+  page: NsReactPageProps;
+  ActionBar: NsReactActionBarProps;
+  'action-bar': NsReactActionBarProps;
   'ns-view': NsReactViewProps;
   'ns-text': NsReactTextProps;
   'ns-image': NsReactImageProps;

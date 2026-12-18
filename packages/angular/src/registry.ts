@@ -1,4 +1,5 @@
 import { WidgetOpcode } from '@ns-experiment/kernel';
+import { LEGACY_TAG_OPCODES } from './legacy.js';
 
 const NS_ELEMENT_REGISTRY_SYMBOL = Symbol.for('@ns-experiment/element-registry');
 
@@ -22,6 +23,8 @@ function getSharedRegistry(): Map<string, number> {
 
 /** Built-in semantic HTML & NativeScript/MasonKit tag-to-opcode mapping. */
 export const DEFAULT_TAG_OPCODES: Readonly<Record<string, number>> = {
+  ...LEGACY_TAG_OPCODES,
+
   // Container / View elements (0xA0)
   view: WidgetOpcode.VIEW,
   View: WidgetOpcode.VIEW,

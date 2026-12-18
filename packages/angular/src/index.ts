@@ -6,6 +6,15 @@ export {
   registerElement,
 } from './registry.js';
 export {
+  LEGACY_TAG_OPCODES,
+  LegacyLayoutKind,
+  applyLegacyContainerDefaults,
+  applyLegacyOrientation,
+  convertLegacyGridTracks,
+  formatLegacyGridPlacement,
+  getLegacyLayoutKind,
+} from './legacy.js';
+export {
   clearGlobalStyles,
   compileStylesheet,
   getGlobalStylesheets,

@@ -1,17 +1,36 @@
 import './ensure-timers.js';
 import { createElement, type ReactElement } from 'react';
 import type {
+  NsReactAbsoluteLayoutProps,
+  NsReactActionBarProps,
   NsReactButtonProps,
+  NsReactContentViewProps,
+  NsReactDockLayoutProps,
+  NsReactFlexboxLayoutProps,
+  NsReactGridLayoutProps,
   NsReactImageProps,
   NsReactInputProps,
+  NsReactPageProps,
   NsReactScrollProps,
   NsReactSliderProps,
+  NsReactStackLayoutProps,
   NsReactSwitchProps,
   NsReactTextProps,
   NsReactViewProps,
+  NsReactWrapLayoutProps,
 } from './jsx.js';
 
 export { ensureReactTimers } from './ensure-timers.js';
+
+export {
+  LEGACY_TAG_OPCODES,
+  LegacyLayoutKind,
+  applyLegacyContainerDefaults,
+  applyLegacyOrientation,
+  convertLegacyGridTracks,
+  formatLegacyGridPlacement,
+  getLegacyLayoutKind,
+} from './legacy.js';
 
 export {
   TAG_OPCODES,
@@ -70,18 +89,27 @@ export {
 export type {
   NsDimension,
   NsReactA11yProps,
+  NsReactAbsoluteLayoutProps,
+  NsReactActionBarProps,
   NsReactButtonProps,
   NsReactCommonProps,
+  NsReactContentViewProps,
+  NsReactDockLayoutProps,
   NsReactEvent,
+  NsReactFlexboxLayoutProps,
+  NsReactGridLayoutProps,
   NsReactImageProps,
   NsReactInputProps,
+  NsReactPageProps,
   NsReactScrollProps,
   NsReactSliderProps,
+  NsReactStackLayoutProps,
   NsReactStyle,
   NsReactSwitchProps,
   NsReactTextProps,
   NsReactValueEvent,
   NsReactViewProps,
+  NsReactWrapLayoutProps,
 } from './jsx.js';
 
 export function View(props: NsReactViewProps): ReactElement {
@@ -114,4 +142,53 @@ export function Switch(props: NsReactSwitchProps): ReactElement {
 
 export function Slider(props: NsReactSliderProps): ReactElement {
   return createElement('Slider', props);
+}
+
+// Legacy NativeScript element wrappers
+export function StackLayout(props: NsReactStackLayoutProps): ReactElement {
+  return createElement('StackLayout', props);
+}
+
+export function FlexboxLayout(props: NsReactFlexboxLayoutProps): ReactElement {
+  return createElement('FlexboxLayout', props);
+}
+
+export function GridLayout(props: NsReactGridLayoutProps): ReactElement {
+  return createElement('GridLayout', props);
+}
+
+export function WrapLayout(props: NsReactWrapLayoutProps): ReactElement {
+  return createElement('WrapLayout', props);
+}
+
+export function DockLayout(props: NsReactDockLayoutProps): ReactElement {
+  return createElement('DockLayout', props);
+}
+
+export function AbsoluteLayout(props: NsReactAbsoluteLayoutProps): ReactElement {
+  return createElement('AbsoluteLayout', props);
+}
+
+export function ContentView(props: NsReactContentViewProps): ReactElement {
+  return createElement('ContentView', props);
+}
+
+export function Page(props: NsReactPageProps): ReactElement {
+  return createElement('Page', props);
+}
+
+export function ActionBar(props: NsReactActionBarProps): ReactElement {
+  return createElement('ActionBar', props);
+}
+
+export function Label(props: NsReactTextProps): ReactElement {
+  return createElement('Label', props);
+}
+
+export function ScrollView(props: NsReactScrollProps): ReactElement {
+  return createElement('ScrollView', props);
+}
+
+export function TextView(props: NsReactInputProps): ReactElement {
+  return createElement('TextView', props);
 }
