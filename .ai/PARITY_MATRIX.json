@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "activePhase": 5,
-  "lastVerifiedAt": "2026-12-18T06:00:22.379Z",
+  "lastVerifiedAt": "2026-12-18T07:12:09.943Z",
   "lastVerificationRun": {
     "mode": "full",
     "passed": true,
@@ -72,6 +72,11 @@
               "failed": 0,
               "total": 5
             },
+            "tests/wave4-core-polish.spec.ts": {
+              "passed": 14,
+              "failed": 0,
+              "total": 14
+            },
             "tests/dialogs.spec.ts": {
               "passed": 2,
               "failed": 0,
@@ -81,11 +86,6 @@
               "passed": 5,
               "failed": 0,
               "total": 5
-            },
-            "tests/wave4-core-polish.spec.ts": {
-              "passed": 14,
-              "failed": 0,
-              "total": 14
             },
             "tests/tk-unit-ported.spec.ts": {
               "passed": 25,
@@ -182,15 +182,20 @@
               "failed": 0,
               "total": 4
             },
+            "tests/css-engine.test.ts": {
+              "passed": 30,
+              "failed": 0,
+              "total": 30
+            },
             "tests/css-style-wiring.test.ts": {
               "passed": 16,
               "failed": 0,
               "total": 16
             },
-            "tests/css-engine.test.ts": {
-              "passed": 30,
+            "tests/native-view-hosting.test.ts": {
+              "passed": 7,
               "failed": 0,
-              "total": 30
+              "total": 7
             },
             "tests/tk-unit-lifecycle.test.ts": {
               "passed": 2,
@@ -202,20 +207,15 @@
               "failed": 0,
               "total": 2
             },
-            "tests/native-view-hosting.test.ts": {
-              "passed": 7,
+            "tests/view-lifecycle-mason.test.ts": {
+              "passed": 2,
               "failed": 0,
-              "total": 7
+              "total": 2
             },
             "tests/properties.test.ts": {
               "passed": 8,
               "failed": 0,
               "total": 8
-            },
-            "tests/view-lifecycle-mason.test.ts": {
-              "passed": 2,
-              "failed": 0,
-              "total": 2
             },
             "tests/wave5-layouts-view.test.ts": {
               "passed": 8,
@@ -282,50 +282,20 @@
               "failed": 0,
               "total": 6
             },
-            "tests/compat-alias.spec.ts": {
-              "passed": 4,
-              "failed": 0,
-              "total": 4
-            },
             "tests/virtual-registry.spec.ts": {
               "passed": 5,
               "failed": 0,
               "total": 5
             },
+            "tests/compat-alias.spec.ts": {
+              "passed": 4,
+              "failed": 0,
+              "total": 4
+            },
             "tests/angular-plugin.spec.ts": {
               "passed": 2,
               "failed": 0,
               "total": 2
-            }
-          }
-        },
-        "@ns-experiment/angular": {
-          "failedSuites": 0,
-          "passedSuites": 4,
-          "totalSuites": 4,
-          "failedTests": 0,
-          "passedTests": 14,
-          "totalTests": 14,
-          "files": {
-            "tests/angular-renderer.spec.ts": {
-              "passed": 4,
-              "failed": 0,
-              "total": 4
-            },
-            "tests/angular-bootstrap.spec.ts": {
-              "passed": 3,
-              "failed": 0,
-              "total": 3
-            },
-            "tests/masonkit-angular.spec.ts": {
-              "passed": 4,
-              "failed": 0,
-              "total": 4
-            },
-            "tests/legacy-tags.spec.ts": {
-              "passed": 3,
-              "failed": 0,
-              "total": 3
             }
           }
         },
@@ -351,6 +321,36 @@
               "passed": 7,
               "failed": 0,
               "total": 7
+            }
+          }
+        },
+        "@ns-experiment/angular": {
+          "failedSuites": 0,
+          "passedSuites": 4,
+          "totalSuites": 4,
+          "failedTests": 0,
+          "passedTests": 14,
+          "totalTests": 14,
+          "files": {
+            "tests/angular-renderer.spec.ts": {
+              "passed": 4,
+              "failed": 0,
+              "total": 4
+            },
+            "tests/masonkit-angular.spec.ts": {
+              "passed": 4,
+              "failed": 0,
+              "total": 4
+            },
+            "tests/legacy-tags.spec.ts": {
+              "passed": 3,
+              "failed": 0,
+              "total": 3
+            },
+            "tests/angular-bootstrap.spec.ts": {
+              "passed": 3,
+              "failed": 0,
+              "total": 3
             }
           }
         },
@@ -532,27 +532,27 @@
           "passedTests": 16,
           "totalTests": 16,
           "files": {
+            "tests/events.wpt.spec.ts": {
+              "passed": 6,
+              "failed": 0,
+              "total": 6
+            },
             "tests/abort.wpt.spec.ts": {
               "passed": 3,
               "failed": 0,
               "total": 3
+            },
+            "tests/timers.wpt.spec.ts": {
+              "passed": 2,
+              "failed": 0,
+              "total": 2
             },
             "tests/url.wpt.spec.ts": {
               "passed": 3,
               "failed": 0,
               "total": 3
             },
-            "tests/events.wpt.spec.ts": {
-              "passed": 6,
-              "failed": 0,
-              "total": 6
-            },
             "tests/encoding.wpt.spec.ts": {
-              "passed": 2,
-              "failed": 0,
-              "total": 2
-            },
-            "tests/timers.wpt.spec.ts": {
               "passed": 2,
               "failed": 0,
               "total": 2
