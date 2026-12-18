@@ -58,7 +58,23 @@ export interface AndroidLegacyLayoutGroup {
   setPadding?(left: number, top: number, right: number, bottom: number): void;
   setClipChildren?(clip: boolean): void;
   setClipToPadding?(clip: boolean): void;
+  applyChildLayoutParams?(
+    child: unknown,
+    widthPx: number,
+    heightPx: number,
+    widthPercent: number,
+    heightPercent: number,
+    marginLeftPx: number,
+    marginTopPx: number,
+    marginRightPx: number,
+    marginBottomPx: number,
+    horizontalAlignment: number,
+    verticalAlignment: number,
+    minWidthPx: number,
+    minHeightPx: number,
+  ): void;
   setChildSize?(child: unknown, widthPx: number, heightPx: number): void;
+  setChildSizePercent?(child: unknown, widthPercent: number, heightPercent: number): void;
   setChildMargins?(
     child: unknown,
     leftPx: number,
@@ -110,6 +126,19 @@ export interface AndroidExperimentNamespace {
 }
 
 export interface AndroidGlobalsNamespace {
+  graphics?: {
+    Typeface?: {
+      DEFAULT?: unknown;
+      DEFAULT_BOLD?: unknown;
+    };
+    drawable?: {
+      GradientDrawable?: new () => {
+        setColor(argb: number): void;
+        setCornerRadius(radiusPx: number): void;
+        setStroke(widthPx: number, argb: number): void;
+      };
+    };
+  };
   view?: {
     View?: new (context: unknown) => any;
     Gravity?: {
@@ -146,17 +175,27 @@ export function getAndroidNamespace(): AndroidGlobalsNamespace | null {
   return g.android ?? null;
 }
 
-/** Read display density from an Android `Context`, defaulting cleanly to `1` in tests/mocks. */
+const androidDensityCache = new WeakMap<object, number>();
+
+/** Read display density from an Android `Context` (cached per context), defaulting cleanly to `1` in tests/mocks. */
 export function getAndroidDensity(context: unknown): number {
   if (context === null || context === undefined || typeof context !== 'object') {
     return 1;
+  }
+  const cached = androidDensityCache.get(context);
+  if (cached !== undefined) {
+    return cached;
   }
   try {
     const ctx = context as {
       getResources?: () => { getDisplayMetrics?: () => { density?: number } };
     };
     const d = ctx.getResources?.()?.getDisplayMetrics?.()?.density;
-    return typeof d === 'number' && Number.isFinite(d) && d > 0 ? d : 1;
+    if (typeof d === 'number' && Number.isFinite(d) && d > 0) {
+      androidDensityCache.set(context, d);
+      return d;
+    }
+    return 1;
   } catch {
     return 1;
   }
@@ -170,29 +209,182 @@ export function dipToAndroidPx(dip: number, context: unknown): number {
 }
 
 /**
+ * Parse a compat `LengthValue` into either exact pixels / `MATCH_PARENT` / `WRAP_CONTENT`
+ * or a fractional percentage (`0.8` for `'80%'`, `-1` when not a fractional percent).
+ * `'100%'` maps to `MATCH_PARENT` (`px = -1, percent = -1`).
+ */
+export function parseAndroidLengthParam(
+  raw: LengthValue | undefined,
+  density: number,
+): { px: number; percent: number } {
+  if (raw === undefined || raw === 'auto' || raw === '') {
+    return { px: ANDROID_WRAP_CONTENT, percent: -1 };
+  }
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw)
+      ? { px: Math.max(0, Math.round(raw * density)), percent: -1 }
+      : { px: ANDROID_WRAP_CONTENT, percent: -1 };
+  }
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed === '' || trimmed === 'auto') {
+    return { px: ANDROID_WRAP_CONTENT, percent: -1 };
+  }
+  if (trimmed === '100%') {
+    return { px: ANDROID_MATCH_PARENT, percent: -1 };
+  }
+  if (trimmed.endsWith('%')) {
+    const pct = Number.parseFloat(trimmed.slice(0, -1));
+    return Number.isFinite(pct) && pct >= 0
+      ? { px: ANDROID_WRAP_CONTENT, percent: pct / 100 }
+      : { px: ANDROID_WRAP_CONTENT, percent: -1 };
+  }
+  if (trimmed.endsWith('px')) {
+    const px = Number.parseFloat(trimmed.slice(0, -2));
+    return Number.isFinite(px)
+      ? { px: Math.max(0, Math.round(px)), percent: -1 }
+      : { px: ANDROID_WRAP_CONTENT, percent: -1 };
+  }
+  const dip = resolveDimensionPx(trimmed, Number.NaN);
+  return dip !== null
+    ? { px: Math.max(0, Math.round(dip * density)), percent: -1 }
+    : { px: ANDROID_WRAP_CONTENT, percent: -1 };
+}
+
+/**
  * Convert a compat `LengthValue` to an Android `NsLegacyLayoutGroup.setChildSize` int:
  * `-1` = MATCH_PARENT (`100%`), `-2` = WRAP_CONTENT (`auto`), `>= 0` = exact px.
  */
 export function lengthToAndroidSizePx(raw: LengthValue | undefined, context: unknown): number {
-  if (raw === undefined || raw === 'auto' || raw === '') {
-    return ANDROID_WRAP_CONTENT;
+  return parseAndroidLengthParam(raw, getAndroidDensity(context)).px;
+}
+
+let cachedAndroidRoot: unknown = undefined;
+let cachedGradientDrawableCtor:
+  | (new () => {
+      setColor(argb: number): void;
+      setCornerRadius(radiusPx: number): void;
+      setStroke(widthPx: number, argb: number): void;
+    })
+  | null = null;
+let cachedTypefaceDefault: unknown = undefined;
+let cachedTypefaceBold: unknown = undefined;
+
+function refreshAndroidGraphicsCache(): void {
+  const g = getAndroidNamespace();
+  if (g === cachedAndroidRoot) {
+    return;
   }
-  if (typeof raw === 'number') {
-    return Number.isFinite(raw) ? Math.max(0, dipToAndroidPx(raw, context)) : ANDROID_WRAP_CONTENT;
+  cachedAndroidRoot = g;
+  const gd = g?.graphics?.drawable?.GradientDrawable;
+  cachedGradientDrawableCtor = typeof gd === 'function' ? gd : null;
+  const tf = g?.graphics?.Typeface;
+  cachedTypefaceDefault = tf?.DEFAULT;
+  cachedTypefaceBold = tf?.DEFAULT_BOLD;
+}
+
+function isBoldFontWeight(weight: string | number | undefined): boolean {
+  if (weight === undefined || weight === null) {
+    return false;
   }
-  const trimmed = raw.trim().toLowerCase();
-  if (trimmed === '' || trimmed === 'auto') {
-    return ANDROID_WRAP_CONTENT;
+  if (typeof weight === 'number') {
+    return Number.isFinite(weight) && weight >= 600;
   }
-  if (trimmed === '100%') {
-    return ANDROID_MATCH_PARENT;
+  const normalized = weight.trim().toLowerCase();
+  if (
+    normalized === 'bold' ||
+    normalized === 'semibold' ||
+    normalized === 'semi-bold' ||
+    normalized === 'extrabold' ||
+    normalized === 'extra-bold' ||
+    normalized === 'black'
+  ) {
+    return true;
   }
-  if (trimmed.endsWith('px')) {
-    const px = Number.parseFloat(trimmed.slice(0, -2));
-    return Number.isFinite(px) ? Math.max(0, Math.round(px)) : ANDROID_WRAP_CONTENT;
+  const parsed = Number.parseInt(normalized, 10);
+  return Number.isFinite(parsed) && parsed >= 600;
+}
+
+/** Apply CSS `fontWeight` onto an Android `TextView` subclass (`Label`, `Button`, etc.). */
+export function applyAndroidFontWeight(
+  nativeView: unknown,
+  weight: string | number | undefined,
+): void {
+  const tv = nativeView as { setTypeface?: (tf: unknown) => void } | undefined;
+  if (!tv || typeof tv.setTypeface !== 'function') {
+    return;
   }
-  const dip = resolveDimensionPx(trimmed, Number.NaN);
-  return dip !== null ? Math.max(0, dipToAndroidPx(dip, context)) : ANDROID_WRAP_CONTENT;
+  refreshAndroidGraphicsCache();
+  const tf = isBoldFontWeight(weight) ? cachedTypefaceBold : cachedTypefaceDefault;
+  if (tf !== undefined) {
+    tv.setTypeface(tf);
+  }
+}
+
+/**
+ * Apply `backgroundColor`, `borderWidth`, `borderColor`, and `borderRadius` onto an Android `View`.
+ * Avoids allocating a `GradientDrawable` unless border width or corner radius is actually set (> 0),
+ * and reuses any previously attached `GradientDrawable` on subsequent style mutations.
+ */
+export function applyAndroidBackgroundAndBorder(
+  nativeView: unknown,
+  existingDrawable: unknown,
+  bgColor: string | number | undefined,
+  borderWidth: number,
+  borderColor: string | number | undefined,
+  borderRadius: number,
+  density: number,
+): unknown {
+  const native = nativeView as
+    | {
+        setBackgroundColor?: (argb: number) => void;
+        setBackground?: (drawable: unknown) => void;
+      }
+    | undefined;
+  if (!native) {
+    return existingDrawable;
+  }
+
+  const bw = Number.isFinite(borderWidth) && borderWidth > 0 ? borderWidth : 0;
+  const br = Number.isFinite(borderRadius) && borderRadius > 0 ? borderRadius : 0;
+  const needsDrawable = bw > 0 || br > 0;
+
+  if (!needsDrawable) {
+    if (bgColor !== undefined) {
+      native.setBackgroundColor?.(colorToAndroidArgb(bgColor));
+    } else if (existingDrawable !== undefined) {
+      native.setBackground?.(null);
+    }
+    return undefined;
+  }
+
+  refreshAndroidGraphicsCache();
+  const GradientDrawableCtor = cachedGradientDrawableCtor;
+  if (!GradientDrawableCtor || typeof native.setBackground !== 'function') {
+    // Graceful fallback when running with minimal mock views that only implement setBackgroundColor
+    if (bgColor !== undefined) {
+      native.setBackgroundColor?.(colorToAndroidArgb(bgColor));
+    }
+    return undefined;
+  }
+
+  const gd = (existingDrawable ?? new GradientDrawableCtor()) as {
+    setColor(argb: number): void;
+    setCornerRadius(radiusPx: number): void;
+    setStroke(widthPx: number, argb: number): void;
+  };
+  gd.setColor(bgColor !== undefined ? colorToAndroidArgb(bgColor) : 0);
+  gd.setCornerRadius(br > 0 ? br * density : 0);
+  if (bw > 0) {
+    const strokePx = Math.max(1, Math.round(bw * density));
+    const strokeArgb = borderColor !== undefined ? colorToAndroidArgb(borderColor) : 0xff000000 | 0;
+    gd.setStroke(strokePx, strokeArgb);
+  } else {
+    gd.setStroke(0, 0);
+  }
+  if (existingDrawable === undefined) {
+    native.setBackground(gd);
+  }
+  return gd;
 }
 
 /** Convert canonical `0xRRGGBBAA` uint32 to Android `0xAARRGGBB` signed 32-bit int. */

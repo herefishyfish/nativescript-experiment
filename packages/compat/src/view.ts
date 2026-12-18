@@ -24,6 +24,10 @@ import {
   type CompatNativeViewBridge,
   type CompatRect,
 } from './kernel-host.js';
+import {
+  applyAndroidBackgroundAndBorder,
+  applyAndroidFontWeight,
+} from './layouts/android-legacy.js';
 import { Observable } from './observable.js';
 import {
   CoercibleProperty,
@@ -74,6 +78,25 @@ export interface MountOptions {
 }
 
 let nativeViewBridge: CompatNativeViewBridge | null = null;
+let cachedAndroidDensity: number | null = null;
+let activeSetupDepth = 0;
+let activeSetupContext: unknown = undefined;
+const activeSetupRegisteredProps = new Map<object, PropertyDescriptorLike[]>();
+
+function getRegisteredPropertiesFast(instance: object): PropertyDescriptorLike[] {
+  if (activeSetupDepth > 0) {
+    const proto = Object.getPrototypeOf(instance) as object | null;
+    if (proto !== null) {
+      let cached = activeSetupRegisteredProps.get(proto);
+      if (cached === undefined) {
+        cached = getRegisteredProperties(instance);
+        activeSetupRegisteredProps.set(proto, cached);
+      }
+      return cached;
+    }
+  }
+  return getRegisteredProperties(instance);
+}
 
 /**
  * Install the platform bridge that lets legacy `createNativeView()` results render inside the
@@ -81,6 +104,7 @@ let nativeViewBridge: CompatNativeViewBridge | null = null;
  */
 export function installNativeViewBridge(bridge: CompatNativeViewBridge | null): void {
   nativeViewBridge = bridge;
+  cachedAndroidDensity = null;
 }
 
 const placeholders = new WeakSet<object>();
@@ -133,7 +157,7 @@ export class ViewBase extends Observable implements PropertyHost {
 
   /** Android `Context` for plugins that build views in `createNativeView()`. */
   get _context(): any {
-    return nativeViewBridge?.context;
+    return activeSetupContext !== undefined ? activeSetupContext : nativeViewBridge?.context;
   }
 
   get android(): any {
@@ -237,25 +261,47 @@ export class ViewBase extends Observable implements PropertyHost {
     const pending = this._suspendedUpdates;
     this._suspendedUpdates = null;
 
-    const syncedKeys = new Set<symbol>();
+    let hasPending = false;
+    if (pending) {
+      for (const _ in pending) {
+        hasPending = true;
+        break;
+      }
+    }
+
+    const syncedKeys = hasPending ? new Set<symbol>() : null;
     if (syncAllSetProperties) {
-      for (const prop of getRegisteredProperties(this)) {
+      const props = getRegisteredPropertiesFast(this);
+      for (let i = 0; i < props.length; i++) {
+        const prop = props[i]!;
         if (prop.isSet(this)) {
           prop._syncToNative(this);
-          syncedKeys.add(prop.key);
+          if (syncedKeys !== null) {
+            syncedKeys.add(prop.key);
+          }
         }
       }
     }
 
-    if (pending) {
+    if (hasPending && pending) {
       for (const propName of Object.keys(pending)) {
         const prop = pending[propName]!;
-        if (!syncedKeys.has(prop.key)) {
+        if (syncedKeys === null || !syncedKeys.has(prop.key)) {
           prop._syncToNative(this);
-          syncedKeys.add(prop.key);
+          syncedKeys?.add(prop.key);
         }
       }
     }
+  }
+
+  /** Hook overridden by `View` to coalesce Android native style/padding/layout syncs during `_setupUI`. */
+  protected _beginAndroidMountBatch(): void {
+    // Overridden by `View`.
+  }
+
+  /** Flush coalesced Android native padding/background updates once after `_resumeNativeUpdates(true)`. */
+  protected _endAndroidMountBatch(): void {
+    // Overridden by `View`.
   }
 
   _setupUI(context?: CompatKernelHost<any> | null, atIndex?: number): void {
@@ -268,44 +314,67 @@ export class ViewBase extends Observable implements PropertyHost {
       return;
     }
 
-    this.kernelHost = host;
-    this._suspendNativeUpdates();
+    const isTopLevelSetup = activeSetupDepth === 0;
+    activeSetupDepth++;
+    if (isTopLevelSetup && host === null) {
+      activeSetupContext = nativeViewBridge?.context ?? undefined;
+    }
 
     try {
-      if (host !== null && this.nodeId === 0) {
-        this.nodeId = host.createNode(this._widgetOpcode);
-      }
+      this.kernelHost = host;
+      this._suspendNativeUpdates();
 
-      if (this.nativeViewProtected === undefined) {
-        const created = this.createNativeView();
-        // A plugin may already have assigned `this.nativeView` inside `createNativeView()`.
-        if (created !== undefined || this.nativeViewProtected === undefined) {
-          this.nativeViewProtected = created;
+      try {
+        if (host !== null && this.nodeId === 0) {
+          this.nodeId = host.createNode(this._widgetOpcode);
         }
-        this._syncHostedNativeView();
-        this.initNativeView();
-      } else {
-        this._syncHostedNativeView();
+
+        if (this.nativeViewProtected === undefined) {
+          const created = this.createNativeView();
+          // A plugin may already have assigned `this.nativeView` inside `createNativeView()`.
+          if (created !== undefined || this.nativeViewProtected === undefined) {
+            this.nativeViewProtected = created;
+          }
+          this._syncHostedNativeView();
+          this.initNativeView();
+        } else {
+          this._syncHostedNativeView();
+        }
+
+        if (host !== null && this.parent !== null && this.parent.nodeId !== 0 && this.nodeId !== 0) {
+          this._attachToParentInKernel(host, this.parent, atIndex);
+        } else if (host === null && this.parent !== null) {
+          this.parent._attachChildNativeView(this, atIndex);
+        }
+
+        this._isAddedToNativeVisualTree = true;
+      } finally {
+        if (host === null) {
+          this._beginAndroidMountBatch();
+          try {
+            this._resumeNativeUpdates(true);
+          } finally {
+            this._endAndroidMountBatch();
+          }
+        } else {
+          this._resumeNativeUpdates(true);
+        }
       }
 
-      if (host !== null && this.parent !== null && this.parent.nodeId !== 0 && this.nodeId !== 0) {
-        this._attachToParentInKernel(host, this.parent, atIndex);
-      } else if (host === null && this.parent !== null) {
-        this.parent._attachChildNativeView(this, atIndex);
+      if (host === null && this.parent !== null) {
+        this.parent._syncChildNativeLayoutParams(this);
       }
 
-      this._isAddedToNativeVisualTree = true;
+      for (let i = 0; i < this._children.length; i++) {
+        const child = this._children[i]!;
+        child._setupUI(host, i);
+      }
     } finally {
-      this._resumeNativeUpdates(true);
-    }
-
-    if (host === null && this.parent !== null) {
-      this.parent._syncChildNativeLayoutParams(this);
-    }
-
-    for (let i = 0; i < this._children.length; i++) {
-      const child = this._children[i]!;
-      child._setupUI(host, i);
+      activeSetupDepth--;
+      if (activeSetupDepth === 0) {
+        activeSetupContext = undefined;
+        activeSetupRegisteredProps.clear();
+      }
     }
   }
 
@@ -451,9 +520,14 @@ export class ViewBase extends Observable implements PropertyHost {
     this._children.splice(clampedIndex, 0, child);
     child.parent = this;
 
-    // Propagate inherited properties from parent to newly attached child
-    for (const inheritedProp of getInheritedProperties(this)) {
-      inheritedProp.propagateToChild(this, child);
+    // Propagate inherited properties from parent to newly attached child (skipping O(subtree)
+    // walks whenever neither parent nor child has the inherited property set).
+    const inheritedProps = getInheritedProperties(this);
+    for (let i = 0; i < inheritedProps.length; i++) {
+      const inheritedProp = inheritedProps[i]!;
+      if (inheritedProp.key in this || inheritedProp.key in child) {
+        inheritedProp.propagateToChild(this, child);
+      }
     }
 
     if (this._isAddedToNativeVisualTree) {
@@ -848,6 +922,26 @@ export const backgroundColorProperty = new CssProperty<View, string | number | u
   defaultValue: undefined,
 });
 
+export const borderWidthProperty = new CssProperty<View, number>({
+  name: 'borderWidth',
+  cssName: 'border-width',
+  defaultValue: 0,
+  valueConverter: parseSingleEdgeNumber,
+});
+
+export const borderColorProperty = new CssProperty<View, string | number | undefined>({
+  name: 'borderColor',
+  cssName: 'border-color',
+  defaultValue: undefined,
+});
+
+export const borderRadiusProperty = new CssProperty<View, number>({
+  name: 'borderRadius',
+  cssName: 'border-radius',
+  defaultValue: 0,
+  valueConverter: parseSingleEdgeNumber,
+});
+
 export const opacityProperty = new CoercibleProperty<View, number>({
   name: 'opacity',
   defaultValue: 1,
@@ -1108,6 +1202,9 @@ export class View extends ViewBase {
   declare paddingBottom: number;
   declare paddingLeft: number;
   declare backgroundColor: string | number | undefined;
+  declare borderWidth: number;
+  declare borderColor: string | number | undefined;
+  declare borderRadius: number;
   declare opacity: number;
   declare visibility: VisibilityValue;
   declare flexDirection: FlexDirectionValue;
@@ -1158,9 +1255,41 @@ export class View extends ViewBase {
   private _measuredHeight = 0;
   private _layoutX = 0;
   private _layoutY = 0;
+  private _isBatchSyncingAndroidMount = false;
+  private _androidPaddingDirty = false;
+  private _androidBgDirty = false;
+  private _hasSyncedNonDefaultAndroidLayoutParams = false;
+  private _androidBgDrawable: unknown = undefined;
   private _intrinsicMeasure?:
     | ((availW: number, availH: number) => { width: number; height: number })
     | undefined;
+
+  override disposeNativeView(): void {
+    this._isBatchSyncingAndroidMount = false;
+    this._androidPaddingDirty = false;
+    this._androidBgDirty = false;
+    this._hasSyncedNonDefaultAndroidLayoutParams = false;
+    this._androidBgDrawable = undefined;
+    super.disposeNativeView();
+  }
+
+  protected override _beginAndroidMountBatch(): void {
+    this._isBatchSyncingAndroidMount = true;
+    this._androidPaddingDirty = false;
+    this._androidBgDirty = false;
+  }
+
+  protected override _endAndroidMountBatch(): void {
+    this._isBatchSyncingAndroidMount = false;
+    if (this._androidPaddingDirty) {
+      this._androidPaddingDirty = false;
+      this._syncAndroidPadding();
+    }
+    if (this._androidBgDirty) {
+      this._androidBgDirty = false;
+      this._syncAndroidBackground();
+    }
+  }
 
   /**
    * Optional intrinsic measurement callback for headless pure-TS layout (e.g. mocking
@@ -1379,12 +1508,28 @@ export class View extends ViewBase {
     this._arrange(left, top, finalW, finalH);
   }
 
-  /** Push Android `NsLegacyLayoutGroup` child size/margin/alignment/minSize onto parent native ViewGroup. */
+  /** Push Android `NsLegacyLayoutGroup` child size/percent/margin/alignment/minSize onto parent native ViewGroup. */
   protected _syncSelfToAndroidParent(): void {
-    if (this.kernelHost !== null) return;
+    if (this.kernelHost !== null || this._isBatchSyncingAndroidMount) return;
     const parentNative = this.parent?.nativeViewProtected as
       | {
+          applyChildLayoutParams?: (
+            c: unknown,
+            wPx: number,
+            hPx: number,
+            wPct: number,
+            hPct: number,
+            mL: number,
+            mT: number,
+            mR: number,
+            mB: number,
+            hAlign: number,
+            vAlign: number,
+            minW: number,
+            minH: number,
+          ) => void;
           setChildSize?: (c: unknown, w: number, h: number) => void;
+          setChildSizePercent?: (c: unknown, wPct: number, hPct: number) => void;
           setChildMargins?: (c: unknown, l: number, t: number, r: number, b: number) => void;
           setChildAlignment?: (c: unknown, h: number, v: number) => void;
           setChildMinSize?: (c: unknown, mw: number, mh: number) => void;
@@ -1392,28 +1537,60 @@ export class View extends ViewBase {
       | undefined;
     const childNative = this.nativeViewProtected;
     if (!parentNative || childNative === undefined) return;
+
+    const hasBatched = typeof parentNative.applyChildLayoutParams === 'function';
+    if (!hasBatched && typeof parentNative.setChildSize !== 'function') {
+      return;
+    }
+
     const density = this._getAndroidDensity();
-    const toSizePx = (raw: LengthValue): number => {
-      if (raw === undefined || raw === 'auto' || raw === '') return -2;
-      if (typeof raw === 'number') return Number.isFinite(raw) ? Math.max(0, Math.round(raw * density)) : -2;
-      const t = raw.trim().toLowerCase();
-      if (t === '' || t === 'auto') return -2;
-      if (t === '100%') return -1;
-      if (t.endsWith('px')) {
+    const rawW = this.width;
+    const rawH = this.height;
+    let wPx = -2;
+    let wPct = -1;
+    if (typeof rawW === 'number') {
+      if (Number.isFinite(rawW)) wPx = Math.max(0, Math.round(rawW * density));
+    } else if (rawW !== undefined && rawW !== 'auto' && rawW !== '') {
+      const t = rawW.trim().toLowerCase();
+      if (t === '100%') {
+        wPx = -1;
+      } else if (t.endsWith('%')) {
+        const pct = Number.parseFloat(t.slice(0, -1));
+        if (Number.isFinite(pct) && pct >= 0) wPct = pct / 100;
+      } else if (t.endsWith('px')) {
         const px = Number.parseFloat(t.slice(0, -2));
-        return Number.isFinite(px) ? Math.max(0, Math.round(px)) : -2;
+        if (Number.isFinite(px)) wPx = Math.max(0, Math.round(px));
+      } else if (t !== '' && t !== 'auto') {
+        const dip = resolveDimensionPx(t, Number.NaN);
+        if (dip !== null) wPx = Math.max(0, Math.round(dip * density));
       }
-      const dip = resolveDimensionPx(t, Number.NaN);
-      return dip !== null ? Math.max(0, Math.round(dip * density)) : -2;
-    };
-    parentNative.setChildSize?.(childNative, toSizePx(this.width), toSizePx(this.height));
-    parentNative.setChildMargins?.(
-      childNative,
-      Math.round(this.marginLeft * density),
-      Math.round(this.marginTop * density),
-      Math.round(this.marginRight * density),
-      Math.round(this.marginBottom * density),
-    );
+    }
+
+    let hPx = -2;
+    let hPct = -1;
+    if (typeof rawH === 'number') {
+      if (Number.isFinite(rawH)) hPx = Math.max(0, Math.round(rawH * density));
+    } else if (rawH !== undefined && rawH !== 'auto' && rawH !== '') {
+      const t = rawH.trim().toLowerCase();
+      if (t === '100%') {
+        hPx = -1;
+      } else if (t.endsWith('%')) {
+        const pct = Number.parseFloat(t.slice(0, -1));
+        if (Number.isFinite(pct) && pct >= 0) hPct = pct / 100;
+      } else if (t.endsWith('px')) {
+        const px = Number.parseFloat(t.slice(0, -2));
+        if (Number.isFinite(px)) hPx = Math.max(0, Math.round(px));
+      } else if (t !== '' && t !== 'auto') {
+        const dip = resolveDimensionPx(t, Number.NaN);
+        if (dip !== null) hPx = Math.max(0, Math.round(dip * density));
+      }
+    }
+
+    const mL = this.marginLeft !== 0 ? Math.round(this.marginLeft * density) : 0;
+    const mT = this.marginTop !== 0 ? Math.round(this.marginTop * density) : 0;
+    const mR = this.marginRight !== 0 ? Math.round(this.marginRight * density) : 0;
+    const mB = this.marginBottom !== 0 ? Math.round(this.marginBottom * density) : 0;
+
     const hAlign =
       this.horizontalAlignment === 'left'
         ? 1
@@ -1430,24 +1607,74 @@ export class View extends ViewBase {
           : this.verticalAlignment === 'bottom'
             ? 3
             : 0;
-    parentNative.setChildAlignment?.(childNative, hAlign, vAlign);
-    const minW = resolveDimensionPx(this.minWidth, Number.NaN);
-    const minH = resolveDimensionPx(this.minHeight, Number.NaN);
-    if (minW !== null || minH !== null) {
-      parentNative.setChildMinSize?.(
+
+    const minWRaw = this.minWidth;
+    const minHRaw = this.minHeight;
+    const minWDip = minWRaw !== 'auto' ? resolveDimensionPx(minWRaw, Number.NaN) : null;
+    const minHDip = minHRaw !== 'auto' ? resolveDimensionPx(minHRaw, Number.NaN) : null;
+    const minW = minWDip !== null ? Math.max(0, Math.round(minWDip * density)) : 0;
+    const minH = minHDip !== null ? Math.max(0, Math.round(minHDip * density)) : 0;
+
+    if (hasBatched) {
+      const isAllDefaults =
+        wPx === -2 &&
+        hPx === -2 &&
+        wPct < 0 &&
+        hPct < 0 &&
+        mL === 0 &&
+        mT === 0 &&
+        mR === 0 &&
+        mB === 0 &&
+        hAlign === 0 &&
+        vAlign === 0 &&
+        minW === 0 &&
+        minH === 0;
+      if (isAllDefaults && !this._hasSyncedNonDefaultAndroidLayoutParams) {
+        return;
+      }
+      parentNative.applyChildLayoutParams!(
         childNative,
-        minW !== null ? Math.max(0, Math.round(minW * density)) : 0,
-        minH !== null ? Math.max(0, Math.round(minH * density)) : 0,
+        wPx,
+        hPx,
+        wPct,
+        hPct,
+        mL,
+        mT,
+        mR,
+        mB,
+        hAlign,
+        vAlign,
+        minW,
+        minH,
       );
+      this._hasSyncedNonDefaultAndroidLayoutParams = !isAllDefaults;
+      return;
+    }
+
+    parentNative.setChildSize?.(childNative, wPx, hPx);
+    if (wPct >= 0 || hPct >= 0) {
+      parentNative.setChildSizePercent?.(childNative, wPct, hPct);
+    }
+    parentNative.setChildMargins?.(childNative, mL, mT, mR, mB);
+    parentNative.setChildAlignment?.(childNative, hAlign, vAlign);
+    if (minWDip !== null || minHDip !== null) {
+      parentNative.setChildMinSize?.(childNative, minW, minH);
     }
   }
 
   protected _getAndroidDensity(): number {
+    if (cachedAndroidDensity !== null) {
+      return cachedAndroidDensity;
+    }
     try {
       const d = (this._context as { getResources?: () => { getDisplayMetrics?: () => { density?: number } } })
         ?.getResources?.()
         ?.getDisplayMetrics?.()?.density;
-      return typeof d === 'number' && Number.isFinite(d) && d > 0 ? d : 1;
+      if (typeof d === 'number' && Number.isFinite(d) && d > 0) {
+        cachedAndroidDensity = d;
+        return d;
+      }
+      return 1;
     } catch {
       return 1;
     }
@@ -1455,6 +1682,10 @@ export class View extends ViewBase {
 
   protected _syncAndroidPadding(): void {
     if (this.kernelHost !== null) return;
+    if (this._isBatchSyncingAndroidMount) {
+      this._androidPaddingDirty = true;
+      return;
+    }
     const native = this.nativeViewProtected as
       | { setPadding?: (l: number, t: number, r: number, b: number) => void }
       | undefined;
@@ -1467,6 +1698,23 @@ export class View extends ViewBase {
         Math.round(this.paddingBottom * d),
       );
     }
+  }
+
+  protected _syncAndroidBackground(): void {
+    if (this.kernelHost !== null) return;
+    if (this._isBatchSyncingAndroidMount) {
+      this._androidBgDirty = true;
+      return;
+    }
+    this._androidBgDrawable = applyAndroidBackgroundAndBorder(
+      this.nativeViewProtected,
+      this._androidBgDrawable,
+      this.backgroundColor,
+      this.borderWidth,
+      this.borderColor,
+      this.borderRadius,
+      this._getAndroidDensity(),
+    );
   }
 
   protected override _syncChildNativeLayoutParams(child: ViewBase): void {
@@ -1622,12 +1870,24 @@ export class View extends ViewBase {
       this.kernelHost.setHostBgColor(this.nodeId, parseColorToRgba(value));
       return;
     }
-    const native = this.nativeViewProtected as { setBackgroundColor?: (c: number) => void } | undefined;
-    if (native && typeof native.setBackgroundColor === 'function') {
-      const rgba = parseColorToRgba(value) >>> 0;
-      const argb = (((rgba & 0xff) << 24) | (rgba >>> 8)) | 0;
-      native.setBackgroundColor(argb);
-    }
+    this._syncAndroidBackground();
+  }
+
+  [borderWidthProperty.setNative](_value: number): void {
+    this._syncAndroidBackground();
+  }
+
+  [borderColorProperty.setNative](_value: string | number | undefined): void {
+    this._syncAndroidBackground();
+  }
+
+  [borderRadiusProperty.setNative](_value: number): void {
+    this._syncAndroidBackground();
+  }
+
+  [fontWeightProperty.setNative](value: string | number): void {
+    if (this.kernelHost !== null) return;
+    applyAndroidFontWeight(this.nativeViewProtected, value);
   }
 
   [opacityProperty.setNative](value: number): void {
@@ -1772,6 +2032,9 @@ paddingBottomProperty.register(View);
 paddingLeftProperty.register(View);
 paddingProperty.register(View);
 backgroundColorProperty.register(View);
+borderWidthProperty.register(View);
+borderColorProperty.register(View);
+borderRadiusProperty.register(View);
 opacityProperty.register(View);
 visibilityProperty.register(View);
 flexDirectionProperty.register(View);
