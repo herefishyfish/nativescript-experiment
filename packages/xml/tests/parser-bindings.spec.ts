@@ -242,4 +242,38 @@ describe('@ns-experiment/xml parser, observables & bindings', () => {
     expect(pageVm.get('appTitle')).toBe('Updated Title');
     expect(assignBindingPath(scope, 'count + 1', 10)).toBe(false);
   });
+
+  it('parses Windows CRLF line endings across tags, comments, CDATA, and multi-line whitespace without index overshoot', () => {
+    const crlfXml = [
+      '<Page>',
+      '  <!-- multi-line',
+      '       comment -->',
+      '  <StackLayout>',
+      '    <Label text="One" />',
+      '    <Label><![CDATA[line1',
+      'line2]]></Label>',
+      '  </StackLayout>',
+      '</Page>',
+    ].join('\r\n');
+
+    const root = parseXml(crlfXml, 'crlf-page.xml');
+    expect(root.tag).toBe('Page');
+    expect(root.pos).toEqual({ line: 1, column: 1 });
+    expect(root.children).toHaveLength(1);
+    const stack = root.children[0]!;
+    expect(stack.kind).toBe('element');
+    if (stack.kind === 'element') {
+      expect(stack.tag).toBe('StackLayout');
+      expect(stack.pos).toEqual({ line: 4, column: 3 });
+      expect(stack.children).toHaveLength(2);
+      const second = stack.children[1]!;
+      expect(second.kind).toBe('element');
+      if (second.kind === 'element') {
+        expect(second.children[0]?.kind).toBe('text');
+        if (second.children[0]?.kind === 'text') {
+          expect(second.children[0].value).toBe('line1\r\nline2');
+        }
+      }
+    }
+  });
 });

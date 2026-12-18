@@ -158,8 +158,9 @@ class XmlReader {
     return this.source.startsWith(literal, this.index);
   }
 
-  advance(count = 1): void {
-    for (let k = 0; k < count && this.index < this.len; k++) {
+  advanceTo(targetIndex: number): void {
+    const end = Math.min(targetIndex, this.len);
+    while (this.index < end) {
       const ch = this.source.charCodeAt(this.index);
       this.index++;
       if (ch === 13 /* \r */) {
@@ -175,6 +176,10 @@ class XmlReader {
         this.column++;
       }
     }
+  }
+
+  advance(count = 1): void {
+    this.advanceTo(this.index + count);
   }
 
   skipWhitespace(): void {
@@ -202,7 +207,7 @@ class XmlReader {
       throw this.error(`Unclosed ${label}`, startPos);
     }
     const slice = this.source.slice(this.index, found);
-    this.advance(found - this.index + delimiter.length);
+    this.advanceTo(found + delimiter.length);
     return slice;
   }
 
@@ -295,7 +300,7 @@ export function parseXml(source: string, fileName = '<xml>'): XmlElementNode {
         nextLt === -1
           ? reader.source.slice(reader.index)
           : reader.source.slice(reader.index, nextLt);
-      reader.advance(rawText.length);
+      reader.advanceTo(nextLt === -1 ? reader.len : nextLt);
       const decoded = decodeXmlEntities(rawText);
       const current = stack[stack.length - 1];
       if (!current) {
