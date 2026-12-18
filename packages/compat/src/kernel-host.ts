@@ -70,6 +70,11 @@ export const CompatWidgetOpcode = {
   VIEW: 0xa0,
   TEXT: 0xa1,
   IMAGE: 0xa2,
+  SCROLL: 0xa3,
+  INPUT: 0xa4,
+  BUTTON: 0xaa,
+  SWITCH: 0xab,
+  SLIDER: 0xac,
   PLUGIN_MIN: 0xa3,
   PLUGIN_MAX: 0xff,
 } as const;
@@ -122,6 +127,66 @@ export const CompatHostVisibility = {
   HIDDEN: 1,
   COLLAPSED: 2,
 } as const;
+
+export const CompatDisplayMode = {
+  FLEX: 0,
+  BLOCK: 1,
+  NONE: 2,
+  GRID: 3,
+} as const;
+
+export const CompatFlexDirection = {
+  ROW: 0,
+  COLUMN: 1,
+  ROW_REVERSE: 2,
+  COLUMN_REVERSE: 3,
+} as const;
+
+export const CompatFlexWrap = {
+  NO_WRAP: 0,
+  WRAP: 1,
+  WRAP_REVERSE: 2,
+} as const;
+
+export const CompatJustifyContent = {
+  FLEX_START: 0,
+  FLEX_END: 1,
+  CENTER: 2,
+  SPACE_BETWEEN: 3,
+  SPACE_AROUND: 4,
+  SPACE_EVENLY: 5,
+} as const;
+
+export const CompatAlignItems = {
+  STRETCH: 0,
+  FLEX_START: 1,
+  FLEX_END: 2,
+  CENTER: 3,
+  BASELINE: 4,
+} as const;
+
+export const CompatAlignSelf = {
+  AUTO: 0,
+  STRETCH: 1,
+  FLEX_START: 2,
+  FLEX_END: 3,
+  CENTER: 4,
+  BASELINE: 5,
+} as const;
+
+export const CompatPositionType = {
+  RELATIVE: 0,
+  ABSOLUTE: 1,
+} as const;
+
+const f32Scratch = new Float32Array(1);
+const u32Scratch = new Uint32Array(f32Scratch.buffer);
+
+/** Reinterpret an IEEE-754 float32 as an unsigned 32-bit integer for widget commands. */
+export function compatF32ToU32(value: number): number {
+  f32Scratch[0] = value;
+  return u32Scratch[0] ?? 0;
+}
 
 const NAMED_COLORS: Record<string, number> = {
   transparent: 0x00000000,
