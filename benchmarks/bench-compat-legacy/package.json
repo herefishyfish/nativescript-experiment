@@ -1,0 +1,12 @@
+{
+  "name": "@ns-experiment/bench-compat-legacy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "nativescript": {
+    "id": "org.nativescript.benchcompatlegacy"
+  },
+  "scripts": {
+    "build": "vite build"
+  }
+}
