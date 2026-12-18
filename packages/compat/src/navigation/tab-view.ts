@@ -10,7 +10,8 @@
 import { ensureViewBaseBindingSupport } from '../builder/binding-builder.js';
 import { getAndroidExperimentNamespace } from '../layouts/android-legacy.js';
 import type { EventData } from '../observable.js';
-import { CoercibleProperty, Property, booleanConverter } from '../properties.js';
+import { CoercibleProperty, CssProperty, Property, booleanConverter } from '../properties.js';
+import type { CssColorLike } from '../css/style.js';
 import { View, ViewBase } from '../view.js';
 import { isFrame } from './frame.js';
 
@@ -186,6 +187,33 @@ export const androidIconRenderingModeProperty = new Property<
   defaultValue: 'alwaysOriginal',
 });
 
+export const tabTextColorProperty = new CssProperty<TabView, string | number | CssColorLike | undefined>({
+  name: 'tabTextColor',
+  cssName: 'tab-text-color',
+  defaultValue: undefined,
+});
+
+export const tabBackgroundColorProperty = new CssProperty<TabView, string | number | CssColorLike | undefined>({
+  name: 'tabBackgroundColor',
+  cssName: 'tab-background-color',
+  defaultValue: undefined,
+});
+
+export const selectedTabTextColorProperty = new CssProperty<TabView, string | number | CssColorLike | undefined>({
+  name: 'selectedTabTextColor',
+  cssName: 'selected-tab-text-color',
+  defaultValue: undefined,
+});
+
+export const androidSelectedTabHighlightColorProperty = new CssProperty<
+  TabView,
+  string | number | CssColorLike | undefined
+>({
+  name: 'androidSelectedTabHighlightColor',
+  cssName: 'android-selected-tab-highlight-color',
+  defaultValue: undefined,
+});
+
 export class TabView extends View {
   static readonly selectedIndexChangedEvent = 'selectedIndexChanged';
 
@@ -196,6 +224,10 @@ export class TabView extends View {
   declare androidSwipeEnabled: boolean;
   declare iosIconRenderingMode: 'automatic' | 'alwaysOriginal' | 'alwaysTemplate';
   declare androidIconRenderingMode: 'alwaysOriginal' | 'alwaysTemplate';
+  declare tabTextColor: string | number | CssColorLike | undefined;
+  declare tabBackgroundColor: string | number | CssColorLike | undefined;
+  declare selectedTabTextColor: string | number | CssColorLike | undefined;
+  declare androidSelectedTabHighlightColor: string | number | CssColorLike | undefined;
 
   get _selectedView(): View | null {
     const idx = this.selectedIndex;
@@ -389,6 +421,17 @@ export class TabView extends View {
     super.onUnloaded();
   }
 
+  _onRootViewReset(): void {
+    const items = this.items;
+    if (items) {
+      for (const item of items) {
+        if (item.view && isFrame(item.view)) {
+          item.view._onRootViewReset();
+        }
+      }
+    }
+  }
+
   protected override _measureContent(availW: number, availH: number): { width: number; height: number } {
     const view = this._selectedView;
     if (!view) {
@@ -413,3 +456,7 @@ androidTabsPositionProperty.register(TabView);
 androidSwipeEnabledProperty.register(TabView);
 iosIconRenderingModeProperty.register(TabView);
 androidIconRenderingModeProperty.register(TabView);
+tabTextColorProperty.register(TabView);
+tabBackgroundColorProperty.register(TabView);
+selectedTabTextColorProperty.register(TabView);
+androidSelectedTabHighlightColorProperty.register(TabView);

@@ -32,6 +32,9 @@ export const actionBarHiddenProperty = new Property<Page, boolean>({
   name: 'actionBarHidden',
   defaultValue: false,
   valueConverter: booleanConverter,
+  valueChanged(target) {
+    target._updateActionBarVisibility();
+  },
 });
 
 export const backgroundSpanUnderStatusBarProperty = new Property<Page, boolean>({
@@ -66,6 +69,10 @@ export class Page extends ContentView {
   private _navigationContext: unknown = undefined;
   private _actionBar: ActionBar | undefined;
   private _cssFiles: string[] = [];
+
+  _updateActionBarVisibility(): void {
+    this._actionBar?.update();
+  }
 
   get navigationContext(): unknown {
     return this._navigationContext;
@@ -267,14 +274,33 @@ export class Page extends ContentView {
   }
 
   override onLoaded(): void {
+    if (this.isLoaded) {
+      return;
+    }
     this._applyCssToSubtree(true);
-    super.onLoaded();
+    // Match `@nativescript/core` Page loaded order: content -> actionBar -> page
+    if (this.content && !this.content.isLoaded) {
+      this.content.onLoaded();
+    }
     if (this._actionBar && !this._actionBar.isLoaded) {
       this._actionBar.onLoaded();
     }
+    for (const child of this._children) {
+      if (!child.isLoaded) {
+        child.onLoaded();
+      }
+    }
+    this.isLoaded = true;
+    this.notify({
+      eventName: ViewBase.loadedEvent,
+      object: this,
+    });
   }
 
   override onUnloaded(): void {
+    if (!this.isLoaded) {
+      return;
+    }
     if (this._actionBar && this._actionBar.isLoaded) {
       this._actionBar.onUnloaded();
     }

@@ -141,6 +141,7 @@ export {
 export {
   CompatColor,
   Style,
+  hasExternalColorConstructor,
   isCssColorValid,
   parseCssColorValue,
   setColorConstructor,

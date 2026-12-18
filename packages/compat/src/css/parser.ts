@@ -1021,11 +1021,16 @@ export function _evaluateCssCalcExpression(value: string, percentBasis?: number)
 
     if (evaluated !== null) {
       out += `${formatCalcNumber(evaluated.value)}${evaluated.unit}`;
+      i = closeIdx + 1;
+      // Match postcss-value-parser / reduce-css-calc tolerance for stray trailing `)` when
+      // the outer expression has no unmatched `(` left open (e.g. `calc(calc(16 / 2) * 2))`).
+      if (out.indexOf('(') === -1 && /^\)+$/.test(prepared.slice(i).trim())) {
+        i = len;
+      }
     } else {
       out += fullSpan;
+      i = closeIdx + 1;
     }
-
-    i = closeIdx + 1;
   }
 
   return out;

@@ -14,6 +14,7 @@ import type { EventData } from '../observable.js';
 import { Property } from '../properties.js';
 import { View, type ViewBase } from '../view.js';
 import { Page } from './page.js';
+import { SharedTransition, SharedTransitionAnimationType, type Transition } from './transition.js';
 
 ensureViewBaseBindingSupport();
 
@@ -218,6 +219,9 @@ export const defaultPageProperty = new Property<Frame, string | undefined>({
 export const actionBarVisibilityProperty = new Property<Frame, 'auto' | 'never' | 'always'>({
   name: 'actionBarVisibility',
   defaultValue: 'auto',
+  valueChanged(frame) {
+    frame.currentPage?._updateActionBarVisibility();
+  },
 });
 
 export class Frame extends View {
@@ -242,6 +246,7 @@ export class Frame extends View {
   _resolvedPage: Page | null = null;
   _executingContext: NavigationContext | null = null;
   _isInFrameStack = false;
+  private _hasFiredLoadedNavigation = false;
 
   static topmost(): Frame | undefined {
     return frameStack[frameStack.length - 1];
@@ -398,14 +403,52 @@ export class Frame extends View {
         entry.resolvedPage._tearDownUI(force);
       }
     }
+    this._removeFromFrameStack();
     super._tearDownUI(force);
   }
 
+  _dialogClosed(): void {
+    this._removeFromFrameStack();
+  }
+
+  _onRootViewReset(): void {
+    this._removeFromFrameStack();
+  }
+
   override onLoaded(): void {
-    super.onLoaded();
+    if (this.isLoaded) {
+      return;
+    }
     const page = this._resolvedPage ?? this.currentPage;
-    if (page && !page.isLoaded) {
-      page.onLoaded();
+    if (page && this._hasFiredLoadedNavigation) {
+      // Returning to an already-navigated frame (e.g. switching back to a previously visited TabView tab):
+      // child page fires `loaded` before the frame fires `loaded`.
+      if (!page.isLoaded) {
+        page.onLoaded();
+      }
+      this.isLoaded = true;
+      this.notify({
+        eventName: View.loadedEvent,
+        object: this,
+      });
+      this._processNextNavigationEntry();
+      return;
+    }
+
+    this.isLoaded = true;
+    this.notify({
+      eventName: View.loadedEvent,
+      object: this,
+    });
+
+    if (page && !this._hasFiredLoadedNavigation) {
+      this._hasFiredLoadedNavigation = true;
+      const currentEntry = this._currentEntry;
+      page.onNavigatingTo(currentEntry?.entry.context, false, currentEntry?.entry.bindingContext);
+      if (!page.isLoaded) {
+        page.onLoaded();
+      }
+      page.onNavigatedTo(false);
     }
     this._processNextNavigationEntry();
   }
@@ -610,6 +653,20 @@ export class Frame extends View {
     const fromEntry = this._currentEntry;
     const newPage = entry.resolvedPage;
 
+    // Update SharedTransition state if a shared transition instance is attached
+    const navTransition = this._getNavigationTransition(entry.entry);
+    const transInst = navTransition?.instance as Transition | undefined;
+    if (transInst && typeof transInst.id === 'number') {
+      const existingState = SharedTransition.getState(transInst.id);
+      if (existingState) {
+        SharedTransition.updateState(transInst.id, {
+          page: existingState.page ?? (this.currentPage ?? undefined),
+          toPage: newPage,
+          activeType: SharedTransitionAnimationType.present,
+        });
+      }
+    }
+
     // 1. NavigatingFrom (old) + NavigatingTo (new)
     if (this.currentPage) {
       this.currentPage.onNavigatingFrom(false);
@@ -639,6 +696,9 @@ export class Frame extends View {
 
     // 4. Commit current entry & fire NavigatedTo
     this._currentEntry = entry;
+    if (this.isLoaded) {
+      this._hasFiredLoadedNavigation = true;
+    }
     newPage.onNavigatedTo(false);
     this.notify<NavigationData>({
       eventName: Frame.navigatedToEvent,

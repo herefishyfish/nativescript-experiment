@@ -326,7 +326,7 @@ export class ProxyViewContainer extends LayoutBase {
     if (child === this) {
       throw new Error('Cannot add a view as a child of itself.');
     }
-    if (child.parent !== null) {
+    if (child.parent) {
       child.parent.removeChild(child);
     }
 

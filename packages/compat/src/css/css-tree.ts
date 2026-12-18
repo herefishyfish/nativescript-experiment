@@ -13,7 +13,7 @@
  */
 
 import { loadRegisteredModule } from '../builder/module-name-resolver.js';
-import { PercentLength } from '../core-types.js';
+import { Length, PercentLength } from '../core-types.js';
 import { WrappedValue } from '../observable.js';
 import {
   CssProperty,
@@ -55,6 +55,7 @@ import {
   type CssNode,
   type RuleSet,
 } from './selector.js';
+import { hasExternalColorConstructor, parseCssColorValue } from './style.js';
 
 export enum ValueSource {
   Default = 0,
@@ -617,6 +618,39 @@ function kebabToCamel(name: string): string {
 
 const CSS_WIDE_KEYWORDS = new Set(['initial', 'unset', 'revert', 'inherit']);
 
+const CSS_COLOR_PROPERTIES = new Set([
+  'color',
+  'background-color',
+  'border-top-color',
+  'border-right-color',
+  'border-bottom-color',
+  'border-left-color',
+  'placeholder-color',
+  'tint-color',
+  'tab-text-color',
+  'tab-background-color',
+  'selected-tab-text-color',
+  'android-selected-tab-highlight-color',
+  'separator-color',
+  'selected-background-color',
+  'selected-text-color',
+  'android-status-bar-background',
+  'clear-button-color',
+  'off-background-color',
+]);
+
+const CSS_PERCENT_LENGTH_PROPERTIES = new Set([
+  'width',
+  'height',
+  'max-width',
+  'max-height',
+]);
+
+const CSS_LENGTH_PROPERTIES = new Set([
+  'min-width',
+  'min-height',
+]);
+
 function findPropertyDescriptor(
   view: ViewBase,
   cssName: string,
@@ -757,42 +791,58 @@ export function applyCssPropertyValue(
 
   syncPercentMarginEdges(view, cssName, rawValue);
 
+  let effectiveValue = rawValue;
+  if (typeof effectiveValue === 'string' && hasExternalColorConstructor()) {
+    if (CSS_COLOR_PROPERTIES.has(cssName)) {
+      effectiveValue = parseCssColorValue(effectiveValue);
+    } else if (CSS_PERCENT_LENGTH_PROPERTIES.has(cssName)) {
+      effectiveValue = PercentLength.parse(effectiveValue);
+    } else if (CSS_LENGTH_PROPERTIES.has(cssName)) {
+      effectiveValue = Length.parse(effectiveValue);
+    }
+  }
+
   if (descriptor instanceof ShorthandProperty) {
     if (origin === 'css') {
-      descriptor.setCssValue(target, rawValue as any);
+      descriptor.setCssValue(target, effectiveValue as any);
     } else {
-      target[descriptor.name] = rawValue;
+      target[descriptor.name] = effectiveValue;
     }
     return { cssName, descriptor, targetKey: descriptor.name, onStyle };
   }
 
   if (descriptor instanceof CssProperty) {
     if (origin === 'css') {
-      descriptor.setCssValue(target, rawValue as any);
+      descriptor.setCssValue(target, effectiveValue as any);
     } else {
-      target[descriptor.name] = rawValue;
+      target[descriptor.name] = effectiveValue;
     }
     return { cssName, descriptor, targetKey: descriptor.name, onStyle };
   }
 
   if (descriptor instanceof CssAnimationProperty) {
     if (origin === 'css') {
-      descriptor.setCssValue(target, rawValue as any);
+      descriptor.setCssValue(target, effectiveValue as any);
     } else {
-      descriptor.setLocalValue(target, rawValue as any);
+      descriptor.setLocalValue(target, effectiveValue as any);
     }
     return { cssName, descriptor, targetKey: descriptor.name, onStyle };
   }
 
   if (descriptor instanceof Property) {
-    target[descriptor.name] = rawValue;
+    target[descriptor.name] = effectiveValue;
     return { cssName, descriptor, targetKey: descriptor.name, onStyle };
   }
 
-  // Fallback to plain property on view if present
+  // Fallback to plain property on view if present, or on `view.style` (e.g. `selected-tab-text-color`)
   if (camel in view) {
-    (view as unknown as Record<string, unknown>)[camel] = rawValue;
+    (view as unknown as Record<string, unknown>)[camel] = effectiveValue;
     return { cssName, descriptor: null, targetKey: camel };
+  }
+  const styleObj = (view as unknown as { style?: Record<string, unknown> }).style;
+  if (styleObj && typeof styleObj === 'object' && camel in styleObj) {
+    styleObj[camel] = effectiveValue;
+    return { cssName, descriptor: null, targetKey: camel, onStyle: true };
   }
 
   return null;
@@ -940,7 +990,7 @@ function unsetAppliedRecord(view: ViewBase, record: AppliedCssRecord): void {
     } else if (descriptor instanceof Property) {
       target[descriptor.name] = unsetValue;
     } else if (targetKey in target) {
-      target[targetKey] = undefined;
+      target[targetKey] = onStyle ? unsetValue : undefined;
     }
   } catch {
     // Ignore reset errors on custom properties
@@ -998,6 +1048,7 @@ export function applyInlineStyle(view: ViewBase, styleStr: string): void {
   const declarations = parseInlineDeclarations(styleStr);
 
   // Reset inline CSS variables and register new ones first
+  const hadInlineVars = (viewInlineCssVars.get(view)?.size ?? 0) > 0;
   resetInlineCssVariables(view);
   const nextDeclared = new Set<string>();
   const varDecls: CssDeclaration[] = [];
@@ -1055,9 +1106,13 @@ export function applyInlineStyle(view: ViewBase, styleStr: string): void {
 
   viewInlineProps.set(view, appliedSet);
 
-  // If inline style updated CSS variables and the view belongs to an active scope, re-apply CSS
-  if (varDecls.length > 0) {
-    const scope = viewActiveScope.get(view);
+  // If inline style updated or cleared CSS variables and the view belongs to an active scope, re-apply CSS
+  if (varDecls.length > 0 || hadInlineVars) {
+    const ownScope = view.styleScope;
+    const scope =
+      ownScope && ownScope._hasExplicitCss
+        ? ownScope
+        : (viewActiveScope.get(view) ?? ownScope);
     scope?.apply(view);
   }
 }
@@ -1105,6 +1160,8 @@ export class CssScope {
   private _localRuleSets: RuleSet[] = [];
   private _localKeyframes: Keyframes[] = [];
   private _localVersion = 0;
+  /** @internal True once `css` or `addCss` was explicitly invoked on this scope (distinguishes explicit scopes from empty auto-created fallback scopes). */
+  _hasExplicitCss = false;
 
   private _compiledSelectors: SelectorCore[] = [];
   private _mergedKeyframes: Keyframes[] = [];
@@ -1126,6 +1183,7 @@ export class CssScope {
   }
 
   set css(value: string) {
+    this._hasExplicitCss = true;
     this._css = value ?? '';
     const { rulesets, keyframes } = parseCssToRulesAndKeyframes(this._css);
     this._localRuleSets = rulesets;
@@ -1138,6 +1196,7 @@ export class CssScope {
     if (!cssString) {
       return;
     }
+    this._hasExplicitCss = true;
     this._css = this._css ? `${this._css}\n${cssString}` : cssString;
     const { rulesets, keyframes } = parseCssToRulesAndKeyframes(cssString, cssFileName);
     this._localRuleSets.push(...rulesets);
@@ -1391,16 +1450,51 @@ export class CssScope {
 
   /** Apply CSS top-down across `root` and all its descendants. */
   apply(root: ViewBase, options?: ApplyCssOptions): void {
+    // If this scope was auto-created empty (never had `css`/`addCss` set), delegate to an
+    // explicit ancestor scope when available so detached-then-attached views inherit page CSS.
+    if (!this._hasExplicitCss) {
+      let ancestor: ViewBase | null | undefined = root.parent;
+      while (ancestor) {
+        if (ancestor.styleScope && ancestor.styleScope !== this && ancestor.styleScope._hasExplicitCss) {
+          ancestor.styleScope.apply(root, options);
+          return;
+        }
+        ancestor = ancestor.parent;
+      }
+      const mapped = viewActiveScope.get(root);
+      if (mapped && mapped !== this && mapped._hasExplicitCss) {
+        mapped.apply(root, options);
+        return;
+      }
+    }
+
     this.ensureSelectors();
-    this.applyToView(root, options);
-    if (typeof root.eachChild === 'function') {
-      root.eachChild((child) => {
-        this.apply(child, options);
-        return true;
-      });
+
+    // If applying to a direct child of this scope's owner (e.g. `stack.addChild(label)` after
+    // mutating an attribute on `stack`), refresh the owner first so CSS variables & attribute
+    // selectors on the owner are settled before evaluating the child.
+    if (root.parent && root.parent.styleScope === this && this._hasExplicitCss) {
+      this.applyToView(root.parent, options);
+    }
+
+    this._applySubtree(root, options);
+  }
+
+  private _applySubtree(node: ViewBase, options?: ApplyCssOptions): void {
+    this.applyToView(node, options);
+    const visitChild = (child: ViewBase): boolean => {
+      if (child.styleScope && child.styleScope !== this && child.styleScope._hasExplicitCss) {
+        child.styleScope.apply(child, options);
+      } else {
+        this._applySubtree(child, options);
+      }
+      return true;
+    };
+    if (typeof node.eachChild === 'function') {
+      node.eachChild(visitChild);
     } else {
-      for (const child of root._children) {
-        this.apply(child, options);
+      for (const child of node._children) {
+        visitChild(child);
       }
     }
   }
