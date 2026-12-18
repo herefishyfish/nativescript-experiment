@@ -3,10 +3,20 @@
  * Backed by `org.nativescript.experiment.NsAbsoluteLayout` on Android and pure-TS layout headlessly.
  */
 
-import { View, leftProperty, resolveDimensionPx, topProperty, type ViewBase } from '../view.js';
+import {
+  MEASURE_UNSPECIFIED,
+  View,
+  getMeasureSpecMode,
+  getMeasureSpecSize,
+  leftProperty,
+  makeMeasureSpec,
+  resolveEdgePx,
+  topProperty,
+  type ViewBase,
+} from '../view.js';
 import { dipToAndroidPx, getAndroidExperimentNamespace } from './android-legacy.js';
 import { LayoutBase } from './layout-base.js';
-import { clampMinMax, isViewCollapsed } from './layout-utils.js';
+import { isViewCollapsed } from './layout-utils.js';
 
 export { leftProperty, topProperty };
 
@@ -63,27 +73,53 @@ export class AbsoluteLayout extends LayoutBase {
     this.requestLayout();
   }
 
-  protected override _measureContent(availW: number, availH: number): { width: number; height: number } {
-    let maxRight = 0;
-    let maxBottom = 0;
+  override onMeasure(widthMeasureSpec: number, heightMeasureSpec: number): void {
+    const w = getMeasureSpecSize(widthMeasureSpec);
+    const wMode = getMeasureSpecMode(widthMeasureSpec);
+    const h = getMeasureSpecSize(heightMeasureSpec);
+    const hMode = getMeasureSpecMode(heightMeasureSpec);
+
+    const padX =
+      this.effectivePaddingLeft +
+      this.effectivePaddingRight +
+      this.effectiveBorderLeftWidth +
+      this.effectiveBorderRightWidth;
+    const padY =
+      this.effectivePaddingTop +
+      this.effectivePaddingBottom +
+      this.effectiveBorderTopWidth +
+      this.effectiveBorderBottomWidth;
+
+    const childSpec = makeMeasureSpec(0, MEASURE_UNSPECIFIED);
+    let maxW = 0;
+    let maxH = 0;
+
     for (const child of this._children) {
       if (!(child instanceof View) || isViewCollapsed(child)) {
         continue;
       }
-      const measured = child._measure(availW, availH);
-      const right = child.left + child.marginLeft + measured.width + child.marginRight;
-      const bottom = child.top + child.marginTop + measured.height + child.marginBottom;
-      if (right > maxRight) maxRight = right;
-      if (bottom > maxBottom) maxBottom = bottom;
+      const size = View.measureChild(this, child, childSpec, childSpec);
+      const childLeft = resolveEdgePx(child.left, w);
+      const childTop = resolveEdgePx(child.top, h);
+      const right = childLeft + size.measuredWidth;
+      const bottom = childTop + size.measuredHeight;
+      if (right > maxW) maxW = right;
+      if (bottom > maxH) maxH = bottom;
     }
-    return { width: maxRight, height: maxBottom };
+
+    const measureW = Math.min(Math.max(maxW + padX, this.effectiveMinWidth), this.effectiveMaxWidth);
+    const measureH = Math.min(Math.max(maxH + padY, this.effectiveMinHeight), this.effectiveMaxHeight);
+
+    const widthAndState = View.resolveSizeAndState(measureW, w, wMode, 0);
+    const heightAndState = View.resolveSizeAndState(measureH, h, hMode, 0);
+    this.setMeasuredDimension(widthAndState, heightAndState);
   }
 
-  protected override _layoutChildren(width: number, height: number): void {
-    const padL = this.paddingLeft;
-    const padT = this.paddingTop;
-    const innerW = Math.max(0, width - padL - this.paddingRight);
-    const innerH = Math.max(0, height - padT - this.paddingBottom);
+  override onLayout(left: number, top: number, right: number, bottom: number): void {
+    const padL = this.effectivePaddingLeft + this.effectiveBorderLeftWidth;
+    const padT = this.effectivePaddingTop + this.effectiveBorderTopWidth;
+    const availW = Math.max(0, right - left);
+    const availH = Math.max(0, bottom - top);
 
     for (const child of this._children) {
       if (!(child instanceof View)) {
@@ -93,28 +129,14 @@ export class AbsoluteLayout extends LayoutBase {
         child._zeroSubtreeRects();
         continue;
       }
-      const explicitW = resolveDimensionPx(child.width, innerW);
-      const explicitH = resolveDimensionPx(child.height, innerH);
-      const measured =
-        explicitW === null || explicitH === null
-          ? child._measure(explicitW ?? Number.NaN, explicitH ?? Number.NaN)
-          : null;
-
+      const childLeft = padL + resolveEdgePx(child.left, availW);
+      const childTop = padT + resolveEdgePx(child.top, availH);
       const childW =
-        explicitW !== null
-          ? clampMinMax(explicitW, child.minWidth, child.maxWidth, innerW)
-          : (measured?.width ?? 0);
+        child.getMeasuredWidth() + child.effectiveMarginLeft + child.effectiveMarginRight;
       const childH =
-        explicitH !== null
-          ? clampMinMax(explicitH, child.minHeight, child.maxHeight, innerH)
-          : (measured?.height ?? 0);
+        child.getMeasuredHeight() + child.effectiveMarginTop + child.effectiveMarginBottom;
 
-      child._arrange(
-        padL + child.left + child.marginLeft,
-        padT + child.top + child.marginTop,
-        childW,
-        childH,
-      );
+      View.layoutChild(this, child, childLeft, childTop, childLeft + childW, childTop + childH);
     }
   }
 }

@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 function rectOf(view: View) {
-  const loc = view.getLocationInWindow();
+  const loc = view.getLocationInWindow() ?? { x: 0, y: 0 };
   const size = view.getActualSize();
   return { x: loc.x, y: loc.y, width: size.width, height: size.height };
 }
@@ -84,7 +84,7 @@ describe('Zero-MasonKit compat layout containers (pure-TS headless geometry)', (
     second.horizontalAlignment = 'center';
     second.verticalAlignment = 'middle';
     cv.content = second;
-    expect(first.parent).toBeNull();
+    expect(first.parent).toBeUndefined();
     expect(cv.getChildrenCount()).toBe(1);
 
     cv.layout(0, 0, 300, 200);
@@ -118,8 +118,9 @@ describe('Zero-MasonKit compat layout containers (pure-TS headless geometry)', (
     vStack.layout(0, 0, 300, 240);
 
     // Inner width = 300 - 20 - 20 = 260, padTop = 10, padLeft = 20
+    // In `@nativescript/core`, default `stretch` with an explicit width centers horizontally: 20 + (260 - 100) / 2 = 100.
     expect(rectOf(v1)).toEqual({ x: 20, y: 10, width: 260, height: 40 });
-    expect(rectOf(v2)).toEqual({ x: 20, y: 60, width: 100, height: 50 });
+    expect(rectOf(v2)).toEqual({ x: 100, y: 60, width: 100, height: 50 });
     expect(rectOf(collapsed)).toEqual({ x: 0, y: 0, width: 0, height: 0 });
     expect(rectOf(v3)).toEqual({ x: 20, y: 110, width: 260, height: 30 });
 
@@ -142,14 +143,14 @@ describe('Zero-MasonKit compat layout containers (pure-TS headless geometry)', (
 
     hStack.layout(0, 0, 300, 120);
     expect(rectOf(h1)).toEqual({ x: 10, y: 10, width: 70, height: 100 });
-    expect(rectOf(h2)).toEqual({ x: 90, y: 10, width: 90, height: 40 });
+    expect(rectOf(h2)).toEqual({ x: 90, y: 40, width: 90, height: 40 });
 
     // Dynamic orientation flip from horizontal -> vertical
     hStack.orientation = 'vertical';
     h1.height = 30;
     hStack.layout(0, 0, 300, 120);
-    expect(rectOf(h1)).toEqual({ x: 10, y: 10, width: 70, height: 30 });
-    expect(rectOf(h2)).toEqual({ x: 20, y: 40, width: 90, height: 40 });
+    expect(rectOf(h1)).toEqual({ x: 115, y: 10, width: 70, height: 30 });
+    expect(rectOf(h2)).toEqual({ x: 110, y: 40, width: 90, height: 40 });
   });
 
   it('GridLayout rows="auto,*" with auto-measured nested StackLayout and intrinsic Label', () => {
@@ -283,6 +284,7 @@ describe('Zero-MasonKit compat layout containers (pure-TS headless geometry)', (
 
     const grid = new GridLayout();
     grid.flexGrow = 1;
+    grid.flexBasis = 0;
     grid.height = 200;
     grid.rows = '50, *';
     grid.columns = '*, 2*';
@@ -302,8 +304,8 @@ describe('Zero-MasonKit compat layout containers (pure-TS headless geometry)', (
     root.layout(0, 0, 400, 200);
 
     expect(rectOf(grid)).toEqual({ x: 100, y: 0, width: 300, height: 200 });
-    expect(rectOf(cellA)).toEqual({ x: 0, y: 0, width: 100, height: 50 });
-    expect(rectOf(cellB)).toEqual({ x: 100, y: 50, width: 200, height: 150 });
+    expect(rectOf(cellA)).toEqual({ x: 100, y: 0, width: 100, height: 50 });
+    expect(rectOf(cellB)).toEqual({ x: 200, y: 50, width: 200, height: 150 });
   });
 
   it('FlexboxLayout container & child properties (flexDirection, CssProperty, justifyContent, alignItems, alignSelf, order, flexBasis, flexGrow, flexShrink, flexWrap, alignContent)', () => {
@@ -581,7 +583,7 @@ describe('Zero-MasonKit compat layout containers (pure-TS headless geometry)', (
     scroll.layout(0, 0, 300, 400);
     expect(rectOf(label)).toEqual({ x: 0, y: 0, width: 300, height: 30 });
     expect(rectOf(btn)).toEqual({ x: 0, y: 30, width: 300, height: 44 });
-    expect(rectOf(img)).toEqual({ x: 0, y: 74, width: 64, height: 64 });
+    expect(rectOf(img)).toEqual({ x: 118, y: 74, width: 64, height: 64 });
 
     let tapped = 0;
     btn.on(Button.tapEvent, () => {

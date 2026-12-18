@@ -1,89 +1,179 @@
 /**
  * `@nativescript/core`-compatible `GridLayout` + `ItemSpec`.
- * Backed by `org.nativescript.experiment.NsGridLayout` on Android and pure-TS layout headlessly.
+ * Backed by `org.nativescript.experiment.NsGridLayout` on Android and pure-TS
+ * MeasureSpec grid solver headlessly.
  */
 
+import { Observable } from '../observable.js';
 import { Property } from '../properties.js';
 import {
+  MEASURE_AT_MOST,
+  MEASURE_EXACTLY,
+  MEASURE_UNSPECIFIED,
   View,
   columnProperty,
   columnSpanProperty,
-  resolveDimensionPx,
+  getMeasureSpecMode,
+  getMeasureSpecSize,
+  makeMeasureSpec,
   rowProperty,
   rowSpanProperty,
   type ViewBase,
 } from '../view.js';
 import { getAndroidExperimentNamespace } from './android-legacy.js';
 import { LayoutBase } from './layout-base.js';
-import { alignChildX, alignChildY, clampMinMax, isViewCollapsed } from './layout-utils.js';
+import { isViewCollapsed } from './layout-utils.js';
 
 export type GridUnitType = 'pixel' | 'star' | 'auto';
 
-export class ItemSpec {
-  readonly value: number;
-  readonly gridUnitType: GridUnitType;
-  actualLength = 0;
+function parseGridUnitType(value: string): GridUnitType {
+  if (value === 'pixel' || value === 'star' || value === 'auto') {
+    return value;
+  }
+  throw new Error(`Invalid GridUnitType value: ${String(value)}`);
+}
 
-  constructor(value = 1, gridUnitType: GridUnitType = 'star') {
-    this.gridUnitType = gridUnitType;
-    this.value =
-      gridUnitType === 'auto' ? 0 : Number.isFinite(value) && value >= 0 ? value : 1;
+function validateViewArg(element: View): View {
+  if (!element) {
+    throw new Error('element cannot be null or undefined.');
+  }
+  return element;
+}
+
+function validateItemSpec(itemSpec: ItemSpec): void {
+  if (!itemSpec) {
+    throw new Error('Value cannot be undefined.');
+  }
+  if (itemSpec.owner) {
+    throw new Error('itemSpec is already added to GridLayout.');
+  }
+}
+
+export class ItemSpec extends Observable {
+  private _value: number;
+  private _unitType: GridUnitType;
+
+  owner: GridLayout | undefined = undefined;
+  index = -1;
+  _actualLength = 0;
+
+  constructor();
+  constructor(value: number, gridUnitType: GridUnitType);
+  constructor(...args: unknown[]) {
+    super();
+    if (args.length === 0) {
+      this._value = 1;
+      this._unitType = 'star';
+    } else if (args.length === 2) {
+      const value = args[0];
+      const type = args[1];
+      if (typeof value === 'number' && typeof type === 'string') {
+        if (value < 0 || Number.isNaN(value) || !Number.isFinite(value)) {
+          throw new Error(`Value should not be negative, NaN or Infinity: ${value}`);
+        }
+        this._value = value;
+        this._unitType = parseGridUnitType(type);
+      } else {
+        throw new Error('First argument should be number, second argument should be string.');
+      }
+    } else {
+      throw new Error('ItemSpec expects 0 or 2 arguments');
+    }
+    this.index = -1;
+  }
+
+  static create(value: number, type: GridUnitType): ItemSpec {
+    const spec = new ItemSpec();
+    spec._value = value;
+    spec._unitType = type;
+    return spec;
+  }
+
+  get actualLength(): number {
+    return this._actualLength;
+  }
+
+  set actualLength(value: number) {
+    this._actualLength = value;
+  }
+
+  get gridUnitType(): GridUnitType {
+    return this._unitType;
   }
 
   get isAbsolute(): boolean {
-    return this.gridUnitType === 'pixel';
+    return this._unitType === 'pixel';
   }
 
   get isAuto(): boolean {
-    return this.gridUnitType === 'auto';
+    return this._unitType === 'auto';
   }
 
   get isStar(): boolean {
-    return this.gridUnitType === 'star';
+    return this._unitType === 'star';
+  }
+
+  get value(): number {
+    return this._value;
   }
 
   toSpecString(): string {
-    if (this.gridUnitType === 'auto') {
+    if (this._unitType === 'auto') {
       return 'auto';
     }
-    if (this.gridUnitType === 'star') {
-      return this.value === 1 ? '*' : `${this.value}*`;
+    if (this._unitType === 'star') {
+      return this._value === 1 ? '*' : `${this._value}*`;
     }
-    return String(this.value);
+    return String(this._value);
   }
 
   static equals(a: ItemSpec, b: ItemSpec): boolean {
-    return a.gridUnitType === b.gridUnitType && a.value === b.value;
+    return (
+      a.gridUnitType === b.gridUnitType &&
+      a.value === b.value &&
+      a.owner === b.owner &&
+      a.index === b.index
+    );
   }
 }
 
 export function parseItemSpecToken(token: string): ItemSpec {
   const trimmed = token.trim().toLowerCase();
   if (trimmed === '' || trimmed === '*') {
-    return new ItemSpec(1, 'star');
+    return ItemSpec.create(1, 'star');
   }
   if (trimmed === 'auto') {
-    return new ItemSpec(0, 'auto');
+    return ItemSpec.create(1, 'auto');
   }
-  if (trimmed.endsWith('*')) {
-    const numStr = trimmed.slice(0, -1).trim();
+  if (trimmed.indexOf('*') !== -1) {
+    const numStr = trimmed.replace('*', '').trim();
     const weight = numStr === '' ? 1 : Number.parseFloat(numStr);
-    return new ItemSpec(Number.isFinite(weight) && weight > 0 ? weight : 1, 'star');
+    if (!Number.isFinite(weight) || weight < 0) {
+      throw new Error(`Cannot parse item spec from string: ${token}`);
+    }
+    return ItemSpec.create(weight, 'star');
   }
   const px = Number.parseFloat(trimmed.replace(/(dip|px|dp)$/, ''));
-  return new ItemSpec(Number.isFinite(px) && px >= 0 ? px : 0, 'pixel');
+  if (!Number.isFinite(px) || px < 0) {
+    throw new Error(`Cannot parse item spec from string: ${token}`);
+  }
+  return ItemSpec.create(px, 'pixel');
 }
 
 export function parseItemSpecs(specString: string): ItemSpec[] {
-  const trimmed = specString.trim();
+  const trimmed = `${specString ?? ''}`.trim();
   if (trimmed === '') {
     return [];
   }
-  return trimmed
-    .split(',')
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0)
-    .map(parseItemSpecToken);
+  const parts = trimmed.split(/[\s,]+/);
+  const specs: ItemSpec[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]!.trim();
+    if (part.length > 0) {
+      specs.push(parseItemSpecToken(part));
+    }
+  }
+  return specs;
 }
 
 export const rowsProperty = new Property<GridLayout, string>({
@@ -106,51 +196,813 @@ export const columnsProperty = new Property<GridLayout, string>({
 
 export { rowProperty, columnProperty, rowSpanProperty, columnSpanProperty };
 
-interface GridCellEntry {
+/* ============================================================================
+ * Internal MeasureSpec Grid Solver (aligned with `@nativescript/core` MeasureHelper)
+ * ============================================================================ */
+
+class GridMeasureSpecs {
+  private _columnSpan = 1;
+  private _rowSpan = 1;
+
+  pixelWidth = 0;
+  pixelHeight = 0;
+
+  starColumnsCount = 0;
+  starRowsCount = 0;
+
+  autoColumnsCount = 0;
+  autoRowsCount = 0;
+
+  measured = false;
+
   child: View;
-  row: number;
-  col: number;
-  rowSpan: number;
-  colSpan: number;
+  private column!: ItemSpec;
+  private row!: ItemSpec;
+  private columnIndex = 0;
+  private rowIndex = 0;
+
+  constructor(child: View) {
+    this.child = child;
+  }
+
+  getSpanned(): boolean {
+    return this._columnSpan > 1 || this._rowSpan > 1;
+  }
+
+  getIsStar(): boolean {
+    return this.starRowsCount > 0 || this.starColumnsCount > 0;
+  }
+
+  getColumnSpan(): number {
+    return this._columnSpan;
+  }
+
+  getRowSpan(): number {
+    return this._rowSpan;
+  }
+
+  setRowSpan(value: number): void {
+    this._rowSpan = Math.max(1, value);
+  }
+
+  setColumnSpan(value: number): void {
+    this._columnSpan = Math.max(1, value);
+  }
+
+  getRowIndex(): number {
+    return this.rowIndex;
+  }
+
+  getColumnIndex(): number {
+    return this.columnIndex;
+  }
+
+  setRowIndex(value: number): void {
+    this.rowIndex = value;
+  }
+
+  setColumnIndex(value: number): void {
+    this.columnIndex = value;
+  }
+
+  getRow(): ItemSpec {
+    return this.row;
+  }
+
+  getColumn(): ItemSpec {
+    return this.column;
+  }
+
+  setRow(value: ItemSpec): void {
+    this.row = value;
+  }
+
+  setColumn(value: ItemSpec): void {
+    this.column = value;
+  }
 }
+
+class GridItemGroup {
+  length = 0;
+  measuredCount = 0;
+  rowOrColumn: ItemSpec;
+  children: GridMeasureSpecs[] = [];
+
+  measureToFix = 0;
+  currentMeasureToFixCount = 0;
+  private infinityLength = false;
+
+  constructor(spec: ItemSpec) {
+    this.rowOrColumn = spec;
+  }
+
+  setIsLengthInfinity(infinityLength: boolean): void {
+    this.infinityLength = infinityLength;
+  }
+
+  init(): void {
+    this.measuredCount = 0;
+    this.measureToFix = 0;
+    this.currentMeasureToFixCount = 0;
+    this.length = this.rowOrColumn.isAbsolute ? this.rowOrColumn.value : 0;
+  }
+
+  getAllMeasured(): boolean {
+    return this.measuredCount === this.children.length;
+  }
+
+  getCanBeFixed(): boolean {
+    return this.currentMeasureToFixCount === this.measureToFix;
+  }
+
+  getIsAuto(): boolean {
+    return this.rowOrColumn.isAuto || (this.rowOrColumn.isStar && this.infinityLength);
+  }
+
+  getIsStar(): boolean {
+    return this.rowOrColumn.isStar && !this.infinityLength;
+  }
+
+  getIsAbsolute(): boolean {
+    return this.rowOrColumn.isAbsolute;
+  }
+}
+
+class GridMeasureHelper {
+  readonly singleRow: ItemSpec;
+  readonly singleColumn: ItemSpec;
+  readonly grid: GridLayout;
+
+  readonly infinity = makeMeasureSpec(0, MEASURE_UNSPECIFIED);
+  rows: GridItemGroup[] = [];
+  columns: GridItemGroup[] = [];
+
+  width = 0;
+  height = 0;
+  rowGap = 0;
+  colGap = 0;
+  stretchedHorizontally = false;
+  stretchedVertically = false;
+
+  infinityWidth = false;
+  infinityHeight = false;
+
+  private minColumnStarValue = -1;
+  private maxColumnStarValue = -1;
+
+  private minRowStarValue = -1;
+  private maxRowStarValue = -1;
+
+  measuredWidth = 0;
+  measuredHeight = 0;
+
+  private fakeRowAdded = false;
+  private fakeColumnAdded = false;
+
+  private readonly singleRowGroup: GridItemGroup;
+  private readonly singleColumnGroup: GridItemGroup;
+
+  constructor(grid: GridLayout) {
+    this.grid = grid;
+    this.singleRow = new ItemSpec();
+    this.singleColumn = new ItemSpec();
+    this.singleRowGroup = new GridItemGroup(this.singleRow);
+    this.singleColumnGroup = new GridItemGroup(this.singleColumn);
+  }
+
+  setInfinityWidth(value: boolean): void {
+    this.infinityWidth = value;
+    for (let i = 0; i < this.columns.length; i++) {
+      this.columns[i]!.setIsLengthInfinity(value);
+    }
+  }
+
+  setInfinityHeight(value: boolean): void {
+    this.infinityHeight = value;
+    for (let i = 0; i < this.rows.length; i++) {
+      this.rows[i]!.setIsLengthInfinity(value);
+    }
+  }
+
+  addMeasureSpec(measureSpec: GridMeasureSpecs): void {
+    const colStart = measureSpec.getColumnIndex();
+    const colEnd = colStart + measureSpec.getColumnSpan();
+    for (let i = colStart; i < colEnd; i++) {
+      const columnGroup = this.columns[i]!;
+      if (columnGroup.getIsAuto()) {
+        measureSpec.autoColumnsCount++;
+      } else if (columnGroup.getIsStar()) {
+        measureSpec.starColumnsCount += columnGroup.rowOrColumn.value;
+      } else if (columnGroup.getIsAbsolute()) {
+        measureSpec.pixelWidth += columnGroup.rowOrColumn.value;
+      }
+    }
+    if (measureSpec.getColumnSpan() > 1 && this.colGap > 0) {
+      measureSpec.pixelWidth += (measureSpec.getColumnSpan() - 1) * this.colGap;
+    }
+
+    if (measureSpec.autoColumnsCount > 0 && measureSpec.starColumnsCount === 0) {
+      for (let i = colStart; i < colEnd; i++) {
+        const columnGroup = this.columns[i]!;
+        if (columnGroup.getIsAuto()) {
+          columnGroup.measureToFix++;
+        }
+      }
+    }
+
+    const rowStart = measureSpec.getRowIndex();
+    const rowEnd = rowStart + measureSpec.getRowSpan();
+    for (let i = rowStart; i < rowEnd; i++) {
+      const rowGroup = this.rows[i]!;
+      if (rowGroup.getIsAuto()) {
+        measureSpec.autoRowsCount++;
+      } else if (rowGroup.getIsStar()) {
+        measureSpec.starRowsCount += rowGroup.rowOrColumn.value;
+      } else if (rowGroup.getIsAbsolute()) {
+        measureSpec.pixelHeight += rowGroup.rowOrColumn.value;
+      }
+    }
+    if (measureSpec.getRowSpan() > 1 && this.rowGap > 0) {
+      measureSpec.pixelHeight += (measureSpec.getRowSpan() - 1) * this.rowGap;
+    }
+
+    if (measureSpec.autoRowsCount > 0 && measureSpec.starRowsCount === 0) {
+      for (let i = rowStart; i < rowEnd; i++) {
+        const rowGroup = this.rows[i]!;
+        if (rowGroup.getIsAuto()) {
+          rowGroup.measureToFix++;
+        }
+      }
+    }
+
+    this.columns[colStart]!.children.push(measureSpec);
+    this.rows[rowStart]!.children.push(measureSpec);
+  }
+
+  clearMeasureSpecs(): void {
+    for (let i = 0; i < this.columns.length; i++) {
+      this.columns[i]!.children.length = 0;
+    }
+    for (let i = 0; i < this.rows.length; i++) {
+      this.rows[i]!.children.length = 0;
+    }
+  }
+
+  init(): void {
+    if (this.rows.length === 0) {
+      this.singleRowGroup.setIsLengthInfinity(this.infinityHeight);
+      this.rows.push(this.singleRowGroup);
+      this.fakeRowAdded = true;
+    } else if (this.rows.length > 1 && this.fakeRowAdded) {
+      this.rows.splice(0, 1);
+      this.fakeRowAdded = false;
+    }
+
+    if (this.columns.length === 0) {
+      this.fakeColumnAdded = true;
+      this.singleColumnGroup.setIsLengthInfinity(this.infinityWidth);
+      this.columns.push(this.singleColumnGroup);
+    } else if (this.columns.length > 1 && this.fakeColumnAdded) {
+      this.columns.splice(0, 1);
+      this.fakeColumnAdded = false;
+    }
+
+    for (let i = 0; i < this.rows.length; i++) {
+      this.rows[i]!.init();
+    }
+    for (let i = 0; i < this.columns.length; i++) {
+      this.columns[i]!.init();
+    }
+
+    this.minColumnStarValue = -1;
+    this.minRowStarValue = -1;
+    this.maxColumnStarValue = -1;
+    this.maxRowStarValue = -1;
+  }
+
+  private itemMeasured(measureSpec: GridMeasureSpecs, isFakeMeasure: boolean): void {
+    if (!isFakeMeasure) {
+      this.columns[measureSpec.getColumnIndex()]!.measuredCount++;
+      this.rows[measureSpec.getRowIndex()]!.measuredCount++;
+      measureSpec.measured = true;
+    }
+
+    if (measureSpec.autoColumnsCount > 0 && measureSpec.starColumnsCount === 0) {
+      const end = measureSpec.getColumnIndex() + measureSpec.getColumnSpan();
+      for (let i = measureSpec.getColumnIndex(); i < end; i++) {
+        const columnGroup = this.columns[i]!;
+        if (columnGroup.getIsAuto()) {
+          columnGroup.currentMeasureToFixCount++;
+        }
+      }
+    }
+
+    if (measureSpec.autoRowsCount > 0 && measureSpec.starRowsCount === 0) {
+      const end = measureSpec.getRowIndex() + measureSpec.getRowSpan();
+      for (let i = measureSpec.getRowIndex(); i < end; i++) {
+        const rowGroup = this.rows[i]!;
+        if (rowGroup.getIsAuto()) {
+          rowGroup.currentMeasureToFixCount++;
+        }
+      }
+    }
+  }
+
+  private fixColumns(): void {
+    const totalColGaps = this.columns.length > 1 ? this.colGap * (this.columns.length - 1) : 0;
+    let currentColumnWidth = totalColGaps;
+    let columnStarCount = 0;
+
+    for (let i = 0; i < this.columns.length; i++) {
+      const item = this.columns[i]!;
+      if (item.rowOrColumn.isStar) {
+        columnStarCount += item.rowOrColumn.value;
+      } else {
+        currentColumnWidth += item.length;
+      }
+    }
+
+    const widthForStarColumns = Math.max(0, this.width - currentColumnWidth);
+    this.maxColumnStarValue = columnStarCount > 0 ? widthForStarColumns / columnStarCount : 0;
+
+    GridMeasureHelper.updateStarLength(this.columns, this.maxColumnStarValue);
+  }
+
+  private fixRows(): void {
+    const totalRowGaps = this.rows.length > 1 ? this.rowGap * (this.rows.length - 1) : 0;
+    let currentRowHeight = totalRowGaps;
+    let rowStarCount = 0;
+
+    for (let i = 0; i < this.rows.length; i++) {
+      const item = this.rows[i]!;
+      if (item.rowOrColumn.isStar) {
+        rowStarCount += item.rowOrColumn.value;
+      } else {
+        currentRowHeight += item.length;
+      }
+    }
+
+    const heightForStarRows = Math.max(0, this.height - currentRowHeight);
+    this.maxRowStarValue = rowStarCount > 0 ? heightForStarRows / rowStarCount : 0;
+
+    GridMeasureHelper.updateStarLength(this.rows, this.maxRowStarValue);
+  }
+
+  private static updateStarLength(list: GridItemGroup[], starValue: number): void {
+    let offset = 0;
+    let roundedOffset = 0;
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i]!;
+      if (item.getIsStar()) {
+        offset += item.rowOrColumn.value * starValue;
+        const actualLength = offset - roundedOffset;
+        const roundedLength = Math.round(actualLength);
+        item.length = roundedLength;
+        roundedOffset += roundedLength;
+      }
+    }
+  }
+
+  private fakeMeasure(): void {
+    for (let i = 0; i < this.columns.length; i++) {
+      const columnGroup = this.columns[i]!;
+      if (columnGroup.getAllMeasured()) continue;
+      for (let j = 0; j < columnGroup.children.length; j++) {
+        const measureSpec = columnGroup.children[j]!;
+        if (
+          measureSpec.starRowsCount > 0 &&
+          measureSpec.autoColumnsCount > 0 &&
+          measureSpec.starColumnsCount === 0
+        ) {
+          this.measureChild(measureSpec, true);
+        }
+      }
+    }
+  }
+
+  private measureFixedColumnsNoStarRows(): void {
+    for (let i = 0; i < this.columns.length; i++) {
+      const columnGroup = this.columns[i]!;
+      for (let j = 0; j < columnGroup.children.length; j++) {
+        const measureSpec = columnGroup.children[j]!;
+        if (measureSpec.starColumnsCount > 0 && measureSpec.starRowsCount === 0) {
+          this.measureChildFixedColumns(measureSpec);
+        }
+      }
+    }
+  }
+
+  private measureNoStarColumnsFixedRows(): void {
+    for (let i = 0; i < this.columns.length; i++) {
+      const columnGroup = this.columns[i]!;
+      for (let j = 0; j < columnGroup.children.length; j++) {
+        const measureSpec = columnGroup.children[j]!;
+        if (measureSpec.starRowsCount > 0 && measureSpec.starColumnsCount === 0) {
+          this.measureChildFixedRows(measureSpec);
+        }
+      }
+    }
+  }
+
+  private static canFix(list: GridItemGroup[]): boolean {
+    for (let i = 0; i < list.length; i++) {
+      if (!list[i]!.getCanBeFixed()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static getMeasureLength(list: GridItemGroup[], gap: number): number {
+    let result = 0;
+    for (let i = 0; i < list.length; i++) {
+      result += list[i]!.length;
+    }
+    if (list.length > 1 && gap > 0) {
+      result += gap * (list.length - 1);
+    }
+    return result;
+  }
+
+  measure(): void {
+    const colLen = this.columns.length;
+    // 1. Auto & pixel columns and rows (no spans)
+    for (let i = 0; i < colLen; i++) {
+      const columnGroup = this.columns[i]!;
+      for (let j = 0; j < columnGroup.children.length; j++) {
+        const measureSpec = columnGroup.children[j]!;
+        if (measureSpec.getIsStar() || measureSpec.getSpanned()) continue;
+        this.measureChild(measureSpec, false);
+      }
+    }
+
+    // 2. Auto & pixel columns and rows (with spans)
+    for (let i = 0; i < colLen; i++) {
+      const columnGroup = this.columns[i]!;
+      for (let j = 0; j < columnGroup.children.length; j++) {
+        const measureSpec = columnGroup.children[j]!;
+        if (measureSpec.getIsStar() || !measureSpec.getSpanned()) continue;
+        this.measureChild(measureSpec, false);
+      }
+    }
+
+    // 3. Fix stars
+    const fixColumns = GridMeasureHelper.canFix(this.columns);
+    const fixRows = GridMeasureHelper.canFix(this.rows);
+
+    if (fixColumns) {
+      this.fixColumns();
+    }
+    if (fixRows) {
+      this.fixRows();
+    }
+
+    if (!fixColumns && !fixRows) {
+      this.fakeMeasure();
+      this.fixColumns();
+      this.measureFixedColumnsNoStarRows();
+      this.fixRows();
+    } else if (fixColumns && !fixRows) {
+      this.measureFixedColumnsNoStarRows();
+      this.fixRows();
+    } else if (!fixColumns && fixRows) {
+      this.measureNoStarColumnsFixedRows();
+      this.fixColumns();
+    }
+
+    // 4. Measure remaining elements
+    for (let i = 0; i < colLen; i++) {
+      const columnGroup = this.columns[i]!;
+      for (let j = 0; j < columnGroup.children.length; j++) {
+        const measureSpec = columnGroup.children[j]!;
+        if (!measureSpec.measured) {
+          this.measureChildFixedColumnsAndRows(measureSpec);
+        }
+      }
+    }
+
+    // 5. Shrink star tracks if not stretched and minStar < maxStar
+    if (
+      !this.stretchedHorizontally &&
+      this.minColumnStarValue !== -1 &&
+      this.minColumnStarValue < this.maxColumnStarValue
+    ) {
+      GridMeasureHelper.updateStarLength(this.columns, this.minColumnStarValue);
+    }
+
+    if (
+      !this.stretchedVertically &&
+      this.minRowStarValue !== -1 &&
+      this.minRowStarValue < this.maxRowStarValue
+    ) {
+      GridMeasureHelper.updateStarLength(this.rows, this.minRowStarValue);
+    }
+
+    this.measuredWidth = GridMeasureHelper.getMeasureLength(this.columns, this.colGap);
+    this.measuredHeight = GridMeasureHelper.getMeasureLength(this.rows, this.rowGap);
+  }
+
+  private measureChild(measureSpec: GridMeasureSpecs, isFakeMeasure: boolean): void {
+    const widthMeasureSpec =
+      measureSpec.autoColumnsCount > 0
+        ? this.infinity
+        : makeMeasureSpec(measureSpec.pixelWidth, MEASURE_EXACTLY);
+    const heightMeasureSpec =
+      isFakeMeasure || measureSpec.autoRowsCount > 0
+        ? this.infinity
+        : makeMeasureSpec(measureSpec.pixelHeight, MEASURE_EXACTLY);
+
+    const childSize = View.measureChild(
+      this.grid,
+      measureSpec.child,
+      widthMeasureSpec,
+      heightMeasureSpec,
+    );
+    const childMeasuredWidth = childSize.measuredWidth;
+    const childMeasuredHeight = childSize.measuredHeight;
+
+    const columnSpanEnd = measureSpec.getColumnIndex() + measureSpec.getColumnSpan();
+    const rowSpanEnd = measureSpec.getRowIndex() + measureSpec.getRowSpan();
+
+    if (measureSpec.autoColumnsCount > 0) {
+      let remainingSpace =
+        childMeasuredWidth - (measureSpec.getColumnSpan() - 1) * this.colGap;
+      for (let i = measureSpec.getColumnIndex(); i < columnSpanEnd; i++) {
+        remainingSpace -= this.columns[i]!.length;
+      }
+      if (remainingSpace > 0) {
+        const growSize = remainingSpace / measureSpec.autoColumnsCount;
+        for (let i = measureSpec.getColumnIndex(); i < columnSpanEnd; i++) {
+          const columnGroup = this.columns[i]!;
+          if (columnGroup.getIsAuto()) {
+            columnGroup.length += growSize;
+          }
+        }
+      }
+    }
+
+    if (!isFakeMeasure && measureSpec.autoRowsCount > 0) {
+      let remainingSpace =
+        childMeasuredHeight - (measureSpec.getRowSpan() - 1) * this.rowGap;
+      for (let i = measureSpec.getRowIndex(); i < rowSpanEnd; i++) {
+        remainingSpace -= this.rows[i]!.length;
+      }
+      if (remainingSpace > 0) {
+        const growSize = remainingSpace / measureSpec.autoRowsCount;
+        for (let i = measureSpec.getRowIndex(); i < rowSpanEnd; i++) {
+          const rowGroup = this.rows[i]!;
+          if (rowGroup.getIsAuto()) {
+            rowGroup.length += growSize;
+          }
+        }
+      }
+    }
+
+    this.itemMeasured(measureSpec, isFakeMeasure);
+  }
+
+  private measureChildFixedColumns(measureSpec: GridMeasureSpecs): void {
+    const columnIndex = measureSpec.getColumnIndex();
+    const columnSpanEnd = columnIndex + measureSpec.getColumnSpan();
+    const rowIndex = measureSpec.getRowIndex();
+    const rowSpanEnd = rowIndex + measureSpec.getRowSpan();
+
+    let measureWidth = (measureSpec.getColumnSpan() - 1) * this.colGap;
+    for (let i = columnIndex; i < columnSpanEnd; i++) {
+      measureWidth += this.columns[i]!.length;
+    }
+
+    const widthMeasureSpec = makeMeasureSpec(
+      measureWidth,
+      this.stretchedHorizontally ? MEASURE_EXACTLY : MEASURE_AT_MOST,
+    );
+    const heightMeasureSpec =
+      measureSpec.autoRowsCount > 0
+        ? this.infinity
+        : makeMeasureSpec(measureSpec.pixelHeight, MEASURE_EXACTLY);
+
+    const childSize = View.measureChild(
+      this.grid,
+      measureSpec.child,
+      widthMeasureSpec,
+      heightMeasureSpec,
+    );
+    const childMeasuredWidth = childSize.measuredWidth;
+    const childMeasuredHeight = childSize.measuredHeight;
+
+    this.updateMinColumnStarValueIfNeeded(measureSpec, childMeasuredWidth);
+
+    if (measureSpec.autoRowsCount > 0) {
+      let remainingSpace =
+        childMeasuredHeight - (measureSpec.getRowSpan() - 1) * this.rowGap;
+      for (let i = rowIndex; i < rowSpanEnd; i++) {
+        remainingSpace -= this.rows[i]!.length;
+      }
+      if (remainingSpace > 0) {
+        const growSize = remainingSpace / measureSpec.autoRowsCount;
+        for (let i = rowIndex; i < rowSpanEnd; i++) {
+          const rowGroup = this.rows[i]!;
+          if (rowGroup.getIsAuto()) {
+            rowGroup.length += growSize;
+          }
+        }
+      }
+    }
+
+    this.itemMeasured(measureSpec, false);
+  }
+
+  private measureChildFixedRows(measureSpec: GridMeasureSpecs): void {
+    const columnIndex = measureSpec.getColumnIndex();
+    const columnSpanEnd = columnIndex + measureSpec.getColumnSpan();
+    const rowIndex = measureSpec.getRowIndex();
+    const rowSpanEnd = rowIndex + measureSpec.getRowSpan();
+
+    let measureHeight = (measureSpec.getRowSpan() - 1) * this.rowGap;
+    for (let i = rowIndex; i < rowSpanEnd; i++) {
+      measureHeight += this.rows[i]!.length;
+    }
+
+    const widthMeasureSpec =
+      measureSpec.autoColumnsCount > 0
+        ? this.infinity
+        : makeMeasureSpec(measureSpec.pixelWidth, MEASURE_EXACTLY);
+    const heightMeasureSpec = makeMeasureSpec(
+      measureHeight,
+      this.stretchedVertically ? MEASURE_EXACTLY : MEASURE_AT_MOST,
+    );
+
+    const childSize = View.measureChild(
+      this.grid,
+      measureSpec.child,
+      widthMeasureSpec,
+      heightMeasureSpec,
+    );
+    const childMeasuredWidth = childSize.measuredWidth;
+    const childMeasuredHeight = childSize.measuredHeight;
+
+    if (measureSpec.autoColumnsCount > 0) {
+      let remainingSpace =
+        childMeasuredWidth - (measureSpec.getColumnSpan() - 1) * this.colGap;
+      for (let i = columnIndex; i < columnSpanEnd; i++) {
+        remainingSpace -= this.columns[i]!.length;
+      }
+      if (remainingSpace > 0) {
+        const growSize = remainingSpace / measureSpec.autoColumnsCount;
+        for (let i = columnIndex; i < columnSpanEnd; i++) {
+          const columnGroup = this.columns[i]!;
+          if (columnGroup.getIsAuto()) {
+            columnGroup.length += growSize;
+          }
+        }
+      }
+    }
+
+    this.updateMinRowStarValueIfNeeded(measureSpec, childMeasuredHeight);
+    this.itemMeasured(measureSpec, false);
+  }
+
+  private measureChildFixedColumnsAndRows(measureSpec: GridMeasureSpecs): void {
+    const columnIndex = measureSpec.getColumnIndex();
+    const columnSpanEnd = columnIndex + measureSpec.getColumnSpan();
+    const rowIndex = measureSpec.getRowIndex();
+    const rowSpanEnd = rowIndex + measureSpec.getRowSpan();
+
+    let measureWidth = (measureSpec.getColumnSpan() - 1) * this.colGap;
+    for (let i = columnIndex; i < columnSpanEnd; i++) {
+      measureWidth += this.columns[i]!.length;
+    }
+
+    let measureHeight = (measureSpec.getRowSpan() - 1) * this.rowGap;
+    for (let i = rowIndex; i < rowSpanEnd; i++) {
+      measureHeight += this.rows[i]!.length;
+    }
+
+    const widthMeasureSpec = makeMeasureSpec(
+      measureWidth,
+      measureSpec.starColumnsCount > 0 && !this.stretchedHorizontally
+        ? MEASURE_AT_MOST
+        : MEASURE_EXACTLY,
+    );
+    const heightMeasureSpec = makeMeasureSpec(
+      measureHeight,
+      measureSpec.starRowsCount > 0 && !this.stretchedVertically
+        ? MEASURE_AT_MOST
+        : MEASURE_EXACTLY,
+    );
+
+    const childSize = View.measureChild(
+      this.grid,
+      measureSpec.child,
+      widthMeasureSpec,
+      heightMeasureSpec,
+    );
+
+    this.updateMinColumnStarValueIfNeeded(measureSpec, childSize.measuredWidth);
+    this.updateMinRowStarValueIfNeeded(measureSpec, childSize.measuredHeight);
+    this.itemMeasured(measureSpec, false);
+  }
+
+  private updateMinRowStarValueIfNeeded(
+    measureSpec: GridMeasureSpecs,
+    childMeasuredHeight: number,
+  ): void {
+    if (!this.stretchedVertically && measureSpec.starRowsCount > 0) {
+      let remainingSpace =
+        childMeasuredHeight - (measureSpec.getRowSpan() - 1) * this.rowGap;
+      const rowIndex = measureSpec.getRowIndex();
+      const rowSpanEnd = rowIndex + measureSpec.getRowSpan();
+      for (let i = rowIndex; i < rowSpanEnd; i++) {
+        const rowGroup = this.rows[i]!;
+        if (!rowGroup.getIsStar()) {
+          remainingSpace -= rowGroup.length;
+        }
+      }
+      if (remainingSpace > 0) {
+        this.minRowStarValue = Math.max(
+          remainingSpace / measureSpec.starRowsCount,
+          this.minRowStarValue,
+        );
+      }
+    }
+  }
+
+  private updateMinColumnStarValueIfNeeded(
+    measureSpec: GridMeasureSpecs,
+    childMeasuredWidth: number,
+  ): void {
+    if (!this.stretchedHorizontally && measureSpec.starColumnsCount > 0) {
+      let remainingSpace =
+        childMeasuredWidth - (measureSpec.getColumnSpan() - 1) * this.colGap;
+      const columnIndex = measureSpec.getColumnIndex();
+      const columnSpanEnd = columnIndex + measureSpec.getColumnSpan();
+      for (let i = columnIndex; i < columnSpanEnd; i++) {
+        const columnGroup = this.columns[i]!;
+        if (!columnGroup.getIsStar()) {
+          remainingSpace -= columnGroup.length;
+        }
+      }
+      if (remainingSpace > 0) {
+        this.minColumnStarValue = Math.max(
+          remainingSpace / measureSpec.starColumnsCount,
+          this.minColumnStarValue,
+        );
+      }
+    }
+  }
+}
+
+/* ============================================================================
+ * GridLayout
+ * ============================================================================ */
 
 export class GridLayout extends LayoutBase {
   declare rows: string;
   declare columns: string;
 
-  private _rows: ItemSpec[] = [];
-  private _columns: ItemSpec[] = [];
+  protected _rows: ItemSpec[] = [];
+  protected _cols: ItemSpec[] = [];
+
+  private readonly _helper: GridMeasureHelper;
+  private readonly _columnOffsets: number[] = [];
+  private readonly _rowOffsets: number[] = [];
+  private readonly _specMap = new Map<View, GridMeasureSpecs>();
+
+  constructor() {
+    super();
+    this._helper = new GridMeasureHelper(this);
+  }
 
   static getRow(view: View): number {
-    return view.row;
+    return validateViewArg(view).row;
   }
 
   static setRow(view: View, value: number): void {
-    view.row = value;
+    validateViewArg(view).row = value;
   }
 
   static getColumn(view: View): number {
-    return view.col;
+    return validateViewArg(view).col;
   }
 
   static setColumn(view: View, value: number): void {
-    view.col = value;
+    validateViewArg(view).col = value;
   }
 
   static getRowSpan(view: View): number {
-    return view.rowSpan;
+    return validateViewArg(view).rowSpan;
   }
 
   static setRowSpan(view: View, value: number): void {
-    view.rowSpan = value;
+    validateViewArg(view).rowSpan = value;
   }
 
   static getColumnSpan(view: View): number {
-    return view.colSpan;
+    return validateViewArg(view).colSpan;
   }
 
   static setColumnSpan(view: View, value: number): void {
-    view.colSpan = value;
+    validateViewArg(view).colSpan = value;
   }
 
   override createNativeView(): unknown {
@@ -171,8 +1023,8 @@ export class GridLayout extends LayoutBase {
     if (typeof native.setRows === 'function' && this._rows.length > 0) {
       native.setRows(this._rows.map((s) => s.toSpecString()).join(','));
     }
-    if (typeof native.setColumns === 'function' && this._columns.length > 0) {
-      native.setColumns(this._columns.map((s) => s.toSpecString()).join(','));
+    if (typeof native.setColumns === 'function' && this._cols.length > 0) {
+      native.setColumns(this._cols.map((s) => s.toSpecString()).join(','));
     }
   }
 
@@ -181,8 +1033,18 @@ export class GridLayout extends LayoutBase {
     const native = this.nativeViewProtected as
       | { setChildCell?: (c: unknown, r: number, col: number, rs: number, cs: number) => void }
       | undefined;
-    if (native && typeof native.setChildCell === 'function' && child.nativeViewProtected !== undefined) {
-      native.setChildCell(child.nativeViewProtected, child.row, child.col, child.rowSpan, child.colSpan);
+    if (
+      native &&
+      typeof native.setChildCell === 'function' &&
+      child.nativeViewProtected !== undefined
+    ) {
+      native.setChildCell(
+        child.nativeViewProtected,
+        child.row,
+        child.col,
+        child.rowSpan,
+        child.colSpan,
+      );
     }
   }
 
@@ -211,52 +1073,169 @@ export class GridLayout extends LayoutBase {
     this.requestLayout();
   }
 
+  override removeChild(child: ViewBase): void {
+    if (child instanceof View) {
+      this._specMap.delete(child);
+    }
+    super.removeChild(child);
+  }
+
   _setRowsFromString(spec: string): void {
-    this._rows = parseItemSpecs(spec);
+    this.removeRows();
+    const specs = parseItemSpecs(spec);
+    if (specs.length > 0) {
+      this.addRows(specs);
+    }
   }
 
   _setColumnsFromString(spec: string): void {
-    this._columns = parseItemSpecs(spec);
+    this.removeColumns();
+    const specs = parseItemSpecs(spec);
+    if (specs.length > 0) {
+      this.addColumns(specs);
+    }
+  }
+
+  _onRowAdded(itemSpec: ItemSpec): void {
+    itemSpec.index = this._rows.length - 1;
+    this._helper.rows.push(new GridItemGroup(itemSpec));
+  }
+
+  _onColumnAdded(itemSpec: ItemSpec): void {
+    itemSpec.index = this._cols.length - 1;
+    this._helper.columns.push(new GridItemGroup(itemSpec));
+  }
+
+  _onRowRemoved(_itemSpec: ItemSpec, index: number): void {
+    if (index >= 0 && index < this._helper.rows.length) {
+      this._helper.rows[index]!.children.length = 0;
+      this._helper.rows.splice(index, 1);
+    }
+  }
+
+  _onColumnRemoved(_itemSpec: ItemSpec, index: number): void {
+    if (index >= 0 && index < this._helper.columns.length) {
+      this._helper.columns[index]!.children.length = 0;
+      this._helper.columns.splice(index, 1);
+    }
+  }
+
+  private _addRowInternal(itemSpec: ItemSpec): void {
+    validateItemSpec(itemSpec);
+    itemSpec.owner = this;
+    this._rows.push(itemSpec);
+  }
+
+  private _addColumnInternal(itemSpec: ItemSpec): void {
+    validateItemSpec(itemSpec);
+    itemSpec.owner = this;
+    this._cols.push(itemSpec);
   }
 
   addRow(itemSpec: ItemSpec): void {
-    this._rows.push(itemSpec);
+    this._addRowInternal(itemSpec);
+    this._onRowAdded(itemSpec);
+    this._syncAndroidSpecs();
+    this.requestLayout();
+  }
+
+  addRows(itemSpecs: ItemSpec[]): void {
+    for (let i = 0; i < itemSpecs.length; i++) {
+      const itemSpec = itemSpecs[i]!;
+      this._addRowInternal(itemSpec);
+      this._onRowAdded(itemSpec);
+    }
     this._syncAndroidSpecs();
     this.requestLayout();
   }
 
   addColumn(itemSpec: ItemSpec): void {
-    this._columns.push(itemSpec);
+    this._addColumnInternal(itemSpec);
+    this._onColumnAdded(itemSpec);
     this._syncAndroidSpecs();
     this.requestLayout();
   }
 
-  removeRow(itemSpec: ItemSpec): void {
-    const idx = this._rows.indexOf(itemSpec);
-    if (idx !== -1) {
-      this._rows.splice(idx, 1);
-      this._syncAndroidSpecs();
-      this.requestLayout();
+  addColumns(itemSpecs: ItemSpec[]): void {
+    for (let i = 0; i < itemSpecs.length; i++) {
+      const itemSpec = itemSpecs[i]!;
+      this._addColumnInternal(itemSpec);
+      this._onColumnAdded(itemSpec);
     }
+    this._syncAndroidSpecs();
+    this.requestLayout();
+  }
+
+  addChildAtCell(
+    view: View,
+    row: number,
+    column: number,
+    rowSpan?: number,
+    columnSpan?: number,
+  ): void {
+    this.addChild(view);
+    GridLayout.setRow(view, row);
+    GridLayout.setColumn(view, column);
+    if (rowSpan) {
+      GridLayout.setRowSpan(view, rowSpan);
+    }
+    if (columnSpan) {
+      GridLayout.setColumnSpan(view, columnSpan);
+    }
+  }
+
+  removeRow(itemSpec: ItemSpec): void {
+    if (!itemSpec) {
+      throw new Error('Value is null.');
+    }
+    const index = this._rows.indexOf(itemSpec);
+    if (itemSpec.owner !== this || index < 0) {
+      throw new Error('Row is not child of this GridLayout');
+    }
+    itemSpec.index = -1;
+    itemSpec.owner = undefined;
+    this._rows.splice(index, 1);
+    this._onRowRemoved(itemSpec, index);
+    this._syncAndroidSpecs();
+    this.requestLayout();
   }
 
   removeColumn(itemSpec: ItemSpec): void {
-    const idx = this._columns.indexOf(itemSpec);
-    if (idx !== -1) {
-      this._columns.splice(idx, 1);
-      this._syncAndroidSpecs();
-      this.requestLayout();
+    if (!itemSpec) {
+      throw new Error('Value is null.');
     }
+    const index = this._cols.indexOf(itemSpec);
+    if (itemSpec.owner !== this || index < 0) {
+      throw new Error('Column is not child of this GridLayout');
+    }
+    itemSpec.index = -1;
+    itemSpec.owner = undefined;
+    this._cols.splice(index, 1);
+    this._onColumnRemoved(itemSpec, index);
+    this._syncAndroidSpecs();
+    this.requestLayout();
   }
 
   removeRows(): void {
+    for (let i = this._rows.length - 1; i >= 0; i--) {
+      const rowSpec = this._rows[i]!;
+      this._onRowRemoved(rowSpec, i);
+      rowSpec.index = -1;
+      rowSpec.owner = undefined;
+    }
     this._rows.length = 0;
     this._syncAndroidSpecs();
     this.requestLayout();
   }
 
   removeColumns(): void {
-    this._columns.length = 0;
+    for (let i = this._cols.length - 1; i >= 0; i--) {
+      const colSpec = this._cols[i]!;
+      this._onColumnRemoved(colSpec, i);
+      colSpec.index = -1;
+      colSpec.owner = undefined;
+    }
+    this._cols.length = 0;
     this._syncAndroidSpecs();
     this.requestLayout();
   }
@@ -266,241 +1245,196 @@ export class GridLayout extends LayoutBase {
   }
 
   getColumns(): ItemSpec[] {
-    return this._columns.slice();
+    return this._cols.slice();
   }
 
-  private _solveTracks(innerW: number, innerH: number): {
-    rowSpecs: ItemSpec[];
-    colSpecs: ItemSpec[];
-    rowSizes: number[];
-    colSizes: number[];
-    rowGap: number;
-    colGap: number;
-    entries: GridCellEntry[];
-  } {
-    const rowSpecs = this._rows.length > 0 ? this._rows : [new ItemSpec(1, 'star')];
-    const colSpecs = this._columns.length > 0 ? this._columns : [new ItemSpec(1, 'star')];
+  protected get columnsInternal(): ItemSpec[] {
+    return this._cols;
+  }
 
-    const rowCount = rowSpecs.length;
-    const colCount = colSpecs.length;
-    const rowGap = this.rowGap || this.gap || 0;
-    const colGap = this.columnGap || this.gap || 0;
+  protected get rowsInternal(): ItemSpec[] {
+    return this._rows;
+  }
 
-    const entries: GridCellEntry[] = [];
-    for (const child of this._children) {
+  private _getColumnIndex(view: View): number {
+    return Math.max(0, Math.min(GridLayout.getColumn(view), this._cols.length - 1));
+  }
+
+  private _getRowIndex(view: View): number {
+    return Math.max(0, Math.min(GridLayout.getRow(view), this._rows.length - 1));
+  }
+
+  private _getColumnSpan(view: View, columnIndex: number): number {
+    return Math.max(1, Math.min(GridLayout.getColumnSpan(view), this._cols.length - columnIndex));
+  }
+
+  private _getRowSpan(view: View, rowIndex: number): number {
+    return Math.max(1, Math.min(GridLayout.getRowSpan(view), this._rows.length - rowIndex));
+  }
+
+  private _getColumnSpec(view: View): ItemSpec {
+    return this._cols[this._getColumnIndex(view)] || this._helper.singleColumn;
+  }
+
+  private _getRowSpec(view: View): ItemSpec {
+    return this._rows[this._getRowIndex(view)] || this._helper.singleRow;
+  }
+
+  private _updateMeasureSpecs(child: View, measureSpec: GridMeasureSpecs): void {
+    const column = this._getColumnSpec(child);
+    const columnIndex = this._getColumnIndex(child);
+    const columnSpan = this._getColumnSpan(child, columnIndex);
+
+    const row = this._getRowSpec(child);
+    const rowIndex = this._getRowIndex(child);
+    const rowSpan = this._getRowSpan(child, rowIndex);
+
+    measureSpec.setColumn(column);
+    measureSpec.setColumnIndex(columnIndex);
+    measureSpec.setColumnSpan(columnSpan);
+
+    measureSpec.setRow(row);
+    measureSpec.setRowIndex(rowIndex);
+    measureSpec.setRowSpan(rowSpan);
+
+    measureSpec.autoColumnsCount = 0;
+    measureSpec.autoRowsCount = 0;
+    measureSpec.measured = false;
+    measureSpec.pixelHeight = 0;
+    measureSpec.pixelWidth = 0;
+    measureSpec.starColumnsCount = 0;
+    measureSpec.starRowsCount = 0;
+  }
+
+  override onMeasure(widthMeasureSpec: number, heightMeasureSpec: number): void {
+    const width = getMeasureSpecSize(widthMeasureSpec);
+    const widthMode = getMeasureSpecMode(widthMeasureSpec);
+    const height = getMeasureSpecSize(heightMeasureSpec);
+    const heightMode = getMeasureSpecMode(heightMeasureSpec);
+
+    const padX =
+      this.effectivePaddingLeft +
+      this.effectivePaddingRight +
+      this.effectiveBorderLeftWidth +
+      this.effectiveBorderRightWidth;
+    const padY =
+      this.effectivePaddingTop +
+      this.effectivePaddingBottom +
+      this.effectiveBorderTopWidth +
+      this.effectiveBorderBottomWidth;
+
+    const infinityWidth = widthMode === MEASURE_UNSPECIFIED;
+    const infinityHeight = heightMode === MEASURE_UNSPECIFIED;
+
+    this._helper.width = Math.max(0, width - padX);
+    this._helper.height = Math.max(0, height - padY);
+    this._helper.rowGap = this.rowGap || this.gap || 0;
+    this._helper.colGap = this.columnGap || this.gap || 0;
+
+    this._helper.stretchedHorizontally =
+      widthMode === MEASURE_EXACTLY || (this.horizontalAlignment === 'stretch' && !infinityWidth);
+    this._helper.stretchedVertically =
+      heightMode === MEASURE_EXACTLY || (this.verticalAlignment === 'stretch' && !infinityHeight);
+
+    this._helper.setInfinityWidth(infinityWidth);
+    this._helper.setInfinityHeight(infinityHeight);
+
+    this._helper.clearMeasureSpecs();
+    this._helper.init();
+
+    for (let i = 0; i < this._children.length; i++) {
+      const child = this._children[i];
       if (!(child instanceof View)) continue;
       if (isViewCollapsed(child)) {
         child._zeroSubtreeRects();
         continue;
       }
-      const r = Math.max(0, Math.min(child.row, rowCount - 1));
-      const c = Math.max(0, Math.min(child.col, colCount - 1));
-      const rSpan = Math.max(1, Math.min(child.rowSpan, rowCount - r));
-      const cSpan = Math.max(1, Math.min(child.colSpan, colCount - c));
-      entries.push({ child, row: r, col: c, rowSpan: rSpan, colSpan: cSpan });
+      let ms = this._specMap.get(child);
+      if (!ms) {
+        ms = new GridMeasureSpecs(child);
+        this._specMap.set(child, ms);
+      }
+      this._updateMeasureSpecs(child, ms);
+      this._helper.addMeasureSpec(ms);
     }
 
-    const colSizes = new Array<number>(colCount).fill(0);
-    const rowSizes = new Array<number>(rowCount).fill(0);
+    this._helper.measure();
 
-    // 1. Pixel tracks
-    for (let c = 0; c < colCount; c++) {
-      if (colSpecs[c]!.isAbsolute) colSizes[c] = colSpecs[c]!.value;
-    }
-    for (let r = 0; r < rowCount; r++) {
-      if (rowSpecs[r]!.isAbsolute) rowSizes[r] = rowSpecs[r]!.value;
-    }
+    let measureWidth = this._helper.measuredWidth + padX;
+    let measureHeight = this._helper.measuredHeight + padY;
 
-    // 2. Auto columns (single-span first, then multi-span all-auto)
-    for (const entry of entries) {
-      if (entry.colSpan === 1 && colSpecs[entry.col]!.isAuto) {
-        const knownH =
-          entry.rowSpan === 1 && rowSpecs[entry.row]!.isAbsolute
-            ? Math.max(0, rowSizes[entry.row]! - entry.child.marginTop - entry.child.marginBottom)
-            : Number.NaN;
-        const measured = entry.child._measure(Number.NaN, knownH);
-        const outerW = measured.width + entry.child.marginLeft + entry.child.marginRight;
-        if (outerW > colSizes[entry.col]!) colSizes[entry.col] = outerW;
-      }
-    }
-    for (const entry of entries) {
-      if (entry.colSpan > 1) {
-        const autoCols: number[] = [];
-        let spannedW = (entry.colSpan - 1) * colGap;
-        for (let c = entry.col; c < entry.col + entry.colSpan; c++) {
-          spannedW += colSizes[c]!;
-          if (colSpecs[c]!.isAuto) autoCols.push(c);
-        }
-        if (autoCols.length > 0 && autoCols.length === entry.colSpan) {
-          const measured = entry.child._measure(Number.NaN, Number.NaN);
-          const outerW = measured.width + entry.child.marginLeft + entry.child.marginRight;
-          if (outerW > spannedW) {
-            const extra = (outerW - spannedW) / autoCols.length;
-            for (const c of autoCols) colSizes[c] = colSizes[c]! + extra;
-          }
-        }
-      }
-    }
+    measureWidth = Math.max(measureWidth, this.effectiveMinWidth);
+    measureHeight = Math.max(measureHeight, this.effectiveMinHeight);
+    measureWidth = Math.min(measureWidth, this.effectiveMaxWidth);
+    measureHeight = Math.min(measureHeight, this.effectiveMaxHeight);
 
-    // 3. Star columns
-    const totalColGaps = colCount > 1 ? colGap * (colCount - 1) : 0;
-    let fixedAndAutoW = totalColGaps;
-    let totalColStars = 0;
-    for (let c = 0; c < colCount; c++) {
-      if (colSpecs[c]!.isStar) totalColStars += colSpecs[c]!.value;
-      else fixedAndAutoW += colSizes[c]!;
-    }
-    if (Number.isFinite(innerW)) {
-      const freeW = Math.max(0, innerW - fixedAndAutoW);
-      if (totalColStars > 0) {
-        for (let c = 0; c < colCount; c++) {
-          if (colSpecs[c]!.isStar) colSizes[c] = (freeW * colSpecs[c]!.value) / totalColStars;
-        }
-      }
-    } else if (totalColStars > 0) {
-      // Unconstrained width measurement: size star columns to fit their content
-      for (const entry of entries) {
-        if (entry.colSpan === 1 && colSpecs[entry.col]!.isStar) {
-          const measured = entry.child._measure(Number.NaN, Number.NaN);
-          const outerW = measured.width + entry.child.marginLeft + entry.child.marginRight;
-          if (outerW > colSizes[entry.col]!) colSizes[entry.col] = outerW;
-        }
-      }
-    }
-
-    // 4. Auto rows (columns are now resolved)
-    for (const entry of entries) {
-      if (entry.rowSpan === 1 && rowSpecs[entry.row]!.isAuto) {
-        let spanW = (entry.colSpan - 1) * colGap;
-        for (let c = entry.col; c < entry.col + entry.colSpan; c++) spanW += colSizes[c]!;
-        const availCellW = Math.max(0, spanW - entry.child.marginLeft - entry.child.marginRight);
-        const measured = entry.child._measure(availCellW, Number.NaN);
-        const outerH = measured.height + entry.child.marginTop + entry.child.marginBottom;
-        if (outerH > rowSizes[entry.row]!) rowSizes[entry.row] = outerH;
-      }
-    }
-    for (const entry of entries) {
-      if (entry.rowSpan > 1) {
-        const autoRows: number[] = [];
-        let spannedH = (entry.rowSpan - 1) * rowGap;
-        for (let r = entry.row; r < entry.row + entry.rowSpan; r++) {
-          spannedH += rowSizes[r]!;
-          if (rowSpecs[r]!.isAuto) autoRows.push(r);
-        }
-        if (autoRows.length > 0 && autoRows.length === entry.rowSpan) {
-          let spanW = (entry.colSpan - 1) * colGap;
-          for (let c = entry.col; c < entry.col + entry.colSpan; c++) spanW += colSizes[c]!;
-          const availCellW = Math.max(0, spanW - entry.child.marginLeft - entry.child.marginRight);
-          const measured = entry.child._measure(availCellW, Number.NaN);
-          const outerH = measured.height + entry.child.marginTop + entry.child.marginBottom;
-          if (outerH > spannedH) {
-            const extra = (outerH - spannedH) / autoRows.length;
-            for (const r of autoRows) rowSizes[r] = rowSizes[r]! + extra;
-          }
-        }
-      }
-    }
-
-    // 5. Star rows
-    const totalRowGaps = rowCount > 1 ? rowGap * (rowCount - 1) : 0;
-    let fixedAndAutoH = totalRowGaps;
-    let totalRowStars = 0;
-    for (let r = 0; r < rowCount; r++) {
-      if (rowSpecs[r]!.isStar) totalRowStars += rowSpecs[r]!.value;
-      else fixedAndAutoH += rowSizes[r]!;
-    }
-    if (Number.isFinite(innerH)) {
-      const freeH = Math.max(0, innerH - fixedAndAutoH);
-      if (totalRowStars > 0) {
-        for (let r = 0; r < rowCount; r++) {
-          if (rowSpecs[r]!.isStar) rowSizes[r] = (freeH * rowSpecs[r]!.value) / totalRowStars;
-        }
-      }
-    } else if (totalRowStars > 0) {
-      for (const entry of entries) {
-        if (entry.rowSpan === 1 && rowSpecs[entry.row]!.isStar) {
-          let spanW = (entry.colSpan - 1) * colGap;
-          for (let c = entry.col; c < entry.col + entry.colSpan; c++) spanW += colSizes[c]!;
-          const availCellW = Math.max(0, spanW - entry.child.marginLeft - entry.child.marginRight);
-          const measured = entry.child._measure(availCellW, Number.NaN);
-          const outerH = measured.height + entry.child.marginTop + entry.child.marginBottom;
-          if (outerH > rowSizes[entry.row]!) rowSizes[entry.row] = outerH;
-        }
-      }
-    }
-
-    return { rowSpecs, colSpecs, rowSizes, colSizes, rowGap, colGap, entries };
+    const widthSizeAndState = View.resolveSizeAndState(measureWidth, width, widthMode, 0);
+    const heightSizeAndState = View.resolveSizeAndState(measureHeight, height, heightMode, 0);
+    this.setMeasuredDimension(widthSizeAndState, heightSizeAndState);
   }
 
-  protected override _measureContent(availW: number, availH: number): { width: number; height: number } {
-    const { colSizes, rowSizes, colGap, rowGap } = this._solveTracks(availW, availH);
-    const totalW =
-      colSizes.reduce((acc, v) => acc + v, 0) + (colSizes.length > 1 ? colGap * (colSizes.length - 1) : 0);
-    const totalH =
-      rowSizes.reduce((acc, v) => acc + v, 0) + (rowSizes.length > 1 ? rowGap * (rowSizes.length - 1) : 0);
-    return { width: totalW, height: totalH };
-  }
+  override onLayout(_left: number, _top: number, _right: number, _bottom: number): void {
+    const insets = this.getSafeAreaInsets();
+    const padL = this.effectiveBorderLeftWidth + this.effectivePaddingLeft + insets.left;
+    const padT = this.effectiveBorderTopWidth + this.effectivePaddingTop + insets.top;
 
-  protected override _layoutChildren(width: number, height: number): void {
-    const padL = this.paddingLeft;
-    const padT = this.paddingTop;
-    const innerW = Math.max(0, width - padL - this.paddingRight);
-    const innerH = Math.max(0, height - padT - this.paddingBottom);
+    const colGap = this._helper.colGap;
+    const rowGap = this._helper.rowGap;
 
-    const { rowSpecs, colSpecs, rowSizes, colSizes, rowGap, colGap, entries } =
-      this._solveTracks(innerW, innerH);
+    this._columnOffsets.length = 0;
+    this._rowOffsets.length = 0;
+    this._columnOffsets.push(padL);
+    this._rowOffsets.push(padT);
 
-    for (let c = 0; c < colSpecs.length; c++) colSpecs[c]!.actualLength = colSizes[c]!;
-    for (let r = 0; r < rowSpecs.length; r++) rowSpecs[r]!.actualLength = rowSizes[r]!;
-
-    const colOffsets = new Array<number>(colSizes.length).fill(0);
-    let cx = padL;
-    for (let c = 0; c < colSizes.length; c++) {
-      colOffsets[c] = cx;
-      cx += colSizes[c]! + colGap;
+    let offset = padL;
+    let roundedOffset = padL;
+    for (let i = 0; i < this._helper.columns.length; i++) {
+      const columnGroup = this._helper.columns[i]!;
+      offset += columnGroup.length;
+      const actualLength = offset - roundedOffset;
+      const roundedLength = Math.round(actualLength);
+      columnGroup.rowOrColumn._actualLength = roundedLength;
+      roundedOffset += roundedLength;
+      this._columnOffsets.push(roundedOffset);
+      if (colGap > 0 && i < this._helper.columns.length - 1) {
+        offset += colGap;
+        roundedOffset += colGap;
+      }
     }
 
-    const rowOffsets = new Array<number>(rowSizes.length).fill(0);
-    let cy = padT;
-    for (let r = 0; r < rowSizes.length; r++) {
-      rowOffsets[r] = cy;
-      cy += rowSizes[r]! + rowGap;
+    offset = padT;
+    roundedOffset = padT;
+    for (let i = 0; i < this._helper.rows.length; i++) {
+      const rowGroup = this._helper.rows[i]!;
+      offset += rowGroup.length;
+      const actualLength = offset - roundedOffset;
+      const roundedLength = Math.round(actualLength);
+      rowGroup.rowOrColumn._actualLength = roundedLength;
+      roundedOffset += roundedLength;
+      this._rowOffsets.push(roundedOffset);
+      if (rowGap > 0 && i < this._helper.rows.length - 1) {
+        offset += rowGap;
+        roundedOffset += rowGap;
+      }
     }
 
-    for (const entry of entries) {
-      const { child, row, col, rowSpan, colSpan } = entry;
-      const cellX = colOffsets[col]!;
-      const cellY = rowOffsets[row]!;
+    // Recompute exact track start/end tables when gap > 0
+    for (let i = 0; i < this._helper.columns.length; i++) {
+      const columnGroup = this._helper.columns[i]!;
+      for (let j = 0; j < columnGroup.children.length; j++) {
+        const ms = columnGroup.children[j]!;
+        const cIdx = ms.getColumnIndex();
+        const cEnd = cIdx + ms.getColumnSpan();
+        const rIdx = ms.getRowIndex();
+        const rEnd = rIdx + ms.getRowSpan();
 
-      let cellW = (colSpan - 1) * colGap;
-      for (let c = col; c < col + colSpan; c++) cellW += colSizes[c]!;
+        const childLeft = this._columnOffsets[cIdx]! + (colGap > 0 && cIdx > 0 ? colGap : 0);
+        const childRight = this._columnOffsets[cEnd]!;
+        const childTop = this._rowOffsets[rIdx]! + (rowGap > 0 && rIdx > 0 ? rowGap : 0);
+        const childBottom = this._rowOffsets[rEnd]!;
 
-      let cellH = (rowSpan - 1) * rowGap;
-      for (let r = row; r < row + rowSpan; r++) cellH += rowSizes[r]!;
-
-      const availCellW = Math.max(0, cellW - child.marginLeft - child.marginRight);
-      const availCellH = Math.max(0, cellH - child.marginTop - child.marginBottom);
-
-      const explicitW = resolveDimensionPx(child.width, availCellW);
-      const explicitH = resolveDimensionPx(child.height, availCellH);
-
-      const childW =
-        explicitW !== null
-          ? clampMinMax(explicitW, child.minWidth, child.maxWidth, availCellW)
-          : child.horizontalAlignment === 'stretch'
-            ? clampMinMax(availCellW, child.minWidth, child.maxWidth, availCellW)
-            : Math.min(availCellW, child._measure(availCellW, availCellH).width);
-
-      const childH =
-        explicitH !== null
-          ? clampMinMax(explicitH, child.minHeight, child.maxHeight, availCellH)
-          : child.verticalAlignment === 'stretch'
-            ? clampMinMax(availCellH, child.minHeight, child.maxHeight, availCellH)
-            : Math.min(availCellH, child._measure(childW, availCellH).height);
-
-      const x = alignChildX(cellX, cellW, childW, child.marginLeft, child.marginRight, child.horizontalAlignment);
-      const y = alignChildY(cellY, cellH, childH, child.marginTop, child.marginBottom, child.verticalAlignment);
-      child._arrange(x, y, childW, childH);
+        View.layoutChild(this, ms.child, childLeft, childTop, childRight, childBottom);
+      }
     }
   }
 }

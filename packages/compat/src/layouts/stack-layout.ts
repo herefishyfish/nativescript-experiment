@@ -4,18 +4,29 @@
  */
 
 import { Property } from '../properties.js';
-import { View, resolveDimensionPx } from '../view.js';
+import {
+  MEASURE_AT_MOST,
+  MEASURE_UNSPECIFIED,
+  View,
+  getMeasureSpecMode,
+  getMeasureSpecSize,
+  makeMeasureSpec,
+} from '../view.js';
 import {
   AndroidLegacyOrientation,
   getAndroidExperimentNamespace,
 } from './android-legacy.js';
 import { LayoutBase } from './layout-base.js';
-import { alignChildX, alignChildY, clampMinMax, isViewCollapsed } from './layout-utils.js';
+import { isViewCollapsed } from './layout-utils.js';
 
 export type OrientationValue = 'vertical' | 'horizontal';
 
 function parseOrientation(value: string): OrientationValue {
-  return value.trim().toLowerCase() === 'horizontal' ? 'horizontal' : 'vertical';
+  const normalized = String(value).trim().toLowerCase();
+  if (normalized === 'horizontal' || normalized === 'vertical') {
+    return normalized;
+  }
+  throw new Error(`Invalid orientation value: ${String(value)}`);
 }
 
 export const orientationProperty = new Property<StackLayout, OrientationValue>({
@@ -57,7 +68,25 @@ export class StackLayout extends LayoutBase {
     );
   }
 
-  protected override _measureContent(availW: number, availH: number): { width: number; height: number } {
+  override onMeasure(widthMeasureSpec: number, heightMeasureSpec: number): void {
+    const w = getMeasureSpecSize(widthMeasureSpec);
+    const wMode = getMeasureSpecMode(widthMeasureSpec);
+    const h = getMeasureSpecSize(heightMeasureSpec);
+    const hMode = getMeasureSpecMode(heightMeasureSpec);
+
+    const padX =
+      this.effectivePaddingLeft +
+      this.effectivePaddingRight +
+      this.effectiveBorderLeftWidth +
+      this.effectiveBorderRightWidth;
+    const padY =
+      this.effectivePaddingTop +
+      this.effectivePaddingBottom +
+      this.effectiveBorderTopWidth +
+      this.effectiveBorderBottomWidth;
+
+    const innerW = Math.max(0, w - padX);
+    const innerH = Math.max(0, h - padY);
     const isHorizontal = this.orientation === 'horizontal';
     const gap = isHorizontal ? this.columnGap || this.gap || 0 : this.rowGap || this.gap || 0;
 
@@ -65,31 +94,30 @@ export class StackLayout extends LayoutBase {
     let crossMax = 0;
     let count = 0;
 
+    const childWSpec = isHorizontal
+      ? makeMeasureSpec(
+          innerW,
+          wMode === MEASURE_UNSPECIFIED ? MEASURE_UNSPECIFIED : MEASURE_AT_MOST,
+        )
+      : makeMeasureSpec(innerW, wMode);
+    const childHSpec = isHorizontal
+      ? makeMeasureSpec(innerH, hMode)
+      : makeMeasureSpec(
+          innerH,
+          hMode === MEASURE_UNSPECIFIED ? MEASURE_UNSPECIFIED : MEASURE_AT_MOST,
+        );
+
     for (const child of this._children) {
       if (!(child instanceof View) || isViewCollapsed(child)) {
         continue;
       }
-      const childAvailW = isHorizontal
-        ? Number.NaN
-        : Number.isFinite(availW)
-          ? Math.max(0, availW - child.marginLeft - child.marginRight)
-          : Number.NaN;
-      const childAvailH = isHorizontal
-        ? Number.isFinite(availH)
-          ? Math.max(0, availH - child.marginTop - child.marginBottom)
-          : Number.NaN
-        : Number.NaN;
-
-      const measured = child._measure(childAvailW, childAvailH);
-      const outerW = measured.width + child.marginLeft + child.marginRight;
-      const outerH = measured.height + child.marginTop + child.marginBottom;
-
+      const size = View.measureChild(this, child, childWSpec, childHSpec);
       if (isHorizontal) {
-        mainTotal += outerW;
-        if (outerH > crossMax) crossMax = outerH;
+        mainTotal += size.measuredWidth;
+        if (size.measuredHeight > crossMax) crossMax = size.measuredHeight;
       } else {
-        mainTotal += outerH;
-        if (outerW > crossMax) crossMax = outerW;
+        mainTotal += size.measuredHeight;
+        if (size.measuredWidth > crossMax) crossMax = size.measuredWidth;
       }
       count++;
     }
@@ -98,17 +126,25 @@ export class StackLayout extends LayoutBase {
       mainTotal += gap * (count - 1);
     }
 
-    return isHorizontal
-      ? { width: mainTotal, height: crossMax }
-      : { width: crossMax, height: mainTotal };
+    const totalW = (isHorizontal ? mainTotal : crossMax) + padX;
+    const totalH = (isHorizontal ? crossMax : mainTotal) + padY;
+
+    const measureW = Math.min(Math.max(totalW, this.effectiveMinWidth), this.effectiveMaxWidth);
+    const measureH = Math.min(Math.max(totalH, this.effectiveMinHeight), this.effectiveMaxHeight);
+
+    const widthAndState = View.resolveSizeAndState(measureW, w, wMode, 0);
+    const heightAndState = View.resolveSizeAndState(measureH, h, hMode, 0);
+    this.setMeasuredDimension(widthAndState, heightAndState);
   }
 
-  protected override _layoutChildren(width: number, height: number): void {
-    const padL = this.paddingLeft;
-    const padT = this.paddingTop;
-    const innerW = Math.max(0, width - padL - this.paddingRight);
-    const innerH = Math.max(0, height - padT - this.paddingBottom);
+  override onLayout(left: number, top: number, right: number, bottom: number): void {
+    const padL = this.effectivePaddingLeft + this.effectiveBorderLeftWidth;
+    const padT = this.effectivePaddingTop + this.effectiveBorderTopWidth;
+    const padR = this.effectivePaddingRight + this.effectiveBorderRightWidth;
+    const padB = this.effectivePaddingBottom + this.effectiveBorderBottomWidth;
 
+    const innerW = Math.max(0, right - left - padL - padR);
+    const innerH = Math.max(0, bottom - top - padT - padB);
     const isHorizontal = this.orientation === 'horizontal';
     const gap = isHorizontal ? this.columnGap || this.gap || 0 : this.rowGap || this.gap || 0;
 
@@ -129,53 +165,15 @@ export class StackLayout extends LayoutBase {
       }
 
       if (isHorizontal) {
-        const availH = Math.max(0, innerH - child.marginTop - child.marginBottom);
-        const explicitW = resolveDimensionPx(child.width, innerW);
-        const explicitH = resolveDimensionPx(child.height, availH);
-        const measured =
-          explicitW === null || (explicitH === null && child.verticalAlignment !== 'stretch')
-            ? child._measure(explicitW ?? Number.NaN, explicitH ?? availH)
-            : null;
-
         const childW =
-          explicitW !== null
-            ? clampMinMax(explicitW, child.minWidth, child.maxWidth, innerW)
-            : (measured?.width ?? 0);
-        const childH =
-          explicitH !== null
-            ? clampMinMax(explicitH, child.minHeight, child.maxHeight, availH)
-            : child.verticalAlignment === 'stretch'
-              ? clampMinMax(availH, child.minHeight, child.maxHeight, availH)
-              : (measured?.height ?? 0);
-
-        const x = cursor + child.marginLeft;
-        const y = alignChildY(padT, innerH, childH, child.marginTop, child.marginBottom, child.verticalAlignment);
-        child._arrange(x, y, childW, childH);
-        cursor += child.marginLeft + childW + child.marginRight;
+          child.getMeasuredWidth() + child.effectiveMarginLeft + child.effectiveMarginRight;
+        View.layoutChild(this, child, cursor, padT, cursor + childW, padT + innerH);
+        cursor += childW;
       } else {
-        const availW = Math.max(0, innerW - child.marginLeft - child.marginRight);
-        const explicitW = resolveDimensionPx(child.width, availW);
-        const explicitH = resolveDimensionPx(child.height, innerH);
-        const measured =
-          explicitH === null || (explicitW === null && child.horizontalAlignment !== 'stretch')
-            ? child._measure(explicitW ?? availW, explicitH ?? Number.NaN)
-            : null;
-
-        const childW =
-          explicitW !== null
-            ? clampMinMax(explicitW, child.minWidth, child.maxWidth, availW)
-            : child.horizontalAlignment === 'stretch'
-              ? clampMinMax(availW, child.minWidth, child.maxWidth, availW)
-              : (measured?.width ?? 0);
         const childH =
-          explicitH !== null
-            ? clampMinMax(explicitH, child.minHeight, child.maxHeight, innerH)
-            : (measured?.height ?? 0);
-
-        const x = alignChildX(padL, innerW, childW, child.marginLeft, child.marginRight, child.horizontalAlignment);
-        const y = cursor + child.marginTop;
-        child._arrange(x, y, childW, childH);
-        cursor += child.marginTop + childH + child.marginBottom;
+          child.getMeasuredHeight() + child.effectiveMarginTop + child.effectiveMarginBottom;
+        View.layoutChild(this, child, padL, cursor, padL + innerW, cursor + childH);
+        cursor += childH;
       }
 
       visibleIndex++;

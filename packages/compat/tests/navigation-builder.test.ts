@@ -283,7 +283,7 @@ describe('Frame navigation stack and Page lifecycle', () => {
     frame.goBack();
     expect(frame.currentPage).toBe(page1);
     expect(frame.backStack).toHaveLength(0);
-    expect(page2.parent).toBeNull();
+    expect(page2.parent).toBeUndefined();
     expect(page2.frame).toBeNull();
     expect(page2.navigationContext).toBeUndefined();
 
@@ -320,15 +320,15 @@ describe('Frame navigation stack and Page lifecycle', () => {
 
     // pHidden was skipped from backStack and detached
     expect(frame.backStack.map((b) => b.resolvedPage)).toEqual([p1, p3]);
-    expect(pHidden.parent).toBeNull();
+    expect(pHidden.parent).toBeUndefined();
     expect(pHidden.frame).toBeNull();
 
     // Jump directly back to backStack[0] (p1)
     frame.goBack(frame.backStack[0]);
     expect(frame.currentPage).toBe(p1);
     expect(frame.canGoBack()).toBe(false);
-    expect(p3.parent).toBeNull();
-    expect(p4.parent).toBeNull();
+    expect(p3.parent).toBeUndefined();
+    expect(p4.parent).toBeUndefined();
 
     // replacePage preserves backStack depth
     const p2 = new Page();
@@ -338,15 +338,15 @@ describe('Frame navigation stack and Page lifecycle', () => {
     frame.replacePage({ create: () => p2Replaced });
     expect(frame.currentPage).toBe(p2Replaced);
     expect(frame.backStack).toHaveLength(1);
-    expect(p2.parent).toBeNull();
+    expect(p2.parent).toBeUndefined();
 
     // clearHistory wipes backStack and detaches old pages
     const pFresh = new Page();
     frame.navigate({ create: () => pFresh, clearHistory: true });
     expect(frame.backStack).toHaveLength(0);
     expect(frame.canGoBack()).toBe(false);
-    expect(p1.parent).toBeNull();
-    expect(p2Replaced.parent).toBeNull();
+    expect(p1.parent).toBeUndefined();
+    expect(p2Replaced.parent).toBeUndefined();
   });
 
   it('Page applies css / addCss / addCssFile rules to matching descendants', () => {
