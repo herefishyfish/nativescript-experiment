@@ -1,0 +1,4074 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-18T01:49:33.032Z",
+  "legacySourceLabel": "NativeScript/apps/automated/src",
+  "summary": {
+    "totalSuites": 94,
+    "registeredInTestRunner": 89,
+    "upstreamEnabled": 83,
+    "upstreamDisabled": 6,
+    "standaloneSuites": 5,
+    "runnableSuites": 70,
+    "passingSuites": 5,
+    "failingSuites": 65,
+    "skippedSuites": 24,
+    "loadFailureSuites": 35,
+    "runtimeFailureSuites": 30,
+    "passedTests": 158,
+    "executedTests": 624,
+    "skipCategories": {
+      "live-network-only": 1,
+      "platform-native-ui": 12,
+      "upstream-disabled": 6,
+      "platform-ios-only": 5
+    }
+  },
+  "implementedApi": {
+    "coreExportsCount": 81,
+    "compatExportsCount": 55,
+    "subpaths": [
+      "@nativescript/core/application",
+      "@nativescript/core/color",
+      "@nativescript/core/connectivity",
+      "@nativescript/core/data/observable",
+      "@nativescript/core/data/observable-array",
+      "@nativescript/core/file-system",
+      "@nativescript/core/platform",
+      "@nativescript/core/timer",
+      "@nativescript/core/trace",
+      "@nativescript/core/ui/core/properties",
+      "@nativescript/core/ui/core/view",
+      "@nativescript/core/ui/core/view-base",
+      "@nativescript/core/ui/dialogs",
+      "@nativescript/core/utils",
+      "@nativescript/core/utils/types"
+    ]
+  },
+  "portedWorkspaceSuites": [
+    "application-tests.ts",
+    "builder-register-element-tests.ts",
+    "color-tests.ts",
+    "connectivity-tests.ts",
+    "file-system-tests.ts",
+    "label-image-layout-tests.ts",
+    "legacy-smoke-tests.ts",
+    "legacy-unmodified/color-tests-common.ts",
+    "legacy-unmodified/connectivity-tests.ts",
+    "legacy-unmodified/console-tests.ts",
+    "legacy-unmodified/dialogs-legacy-tests.ts",
+    "legacy-unmodified/file-system-access-tests.ts",
+    "legacy-unmodified/observable-array-legacy-tests.ts",
+    "legacy-unmodified/observable-legacy-tests.ts",
+    "legacy-unmodified/properties-legacy-tests.ts",
+    "legacy-unmodified/trace-error-tests.ts",
+    "legacy-unmodified/trace-tests.ts",
+    "legacy-unmodified/utils-legacy-tests.ts",
+    "observable-array-tests.ts",
+    "observable-tests.ts",
+    "platform-tests.ts",
+    "trace-tests.ts",
+    "utils-tests.ts",
+    "view-lifecycle-tests.ts"
+  ],
+  "backlog": {
+    "topMissingExports": [
+      {
+        "name": "Button",
+        "suiteCount": 19,
+        "suites": [
+          "debugger/dom-node-tests.ts",
+          "ui/core/bindable/bindable-tests.ts",
+          "ui/proxy-view-container/proxy-view-container-tests.ts",
+          "ui/scroll-view/scroll-view-tests.ts",
+          "ui/action-bar/action-bar-tests-common.ts",
+          "ui/layouts/grid-layout-tests.ts",
+          "ui/layouts/stack-layout-tests.ts",
+          "ui/layouts/flexbox-layout-tests.ts",
+          "ui/styling/root-views-css-classes-tests.ts",
+          "ui/styling/style-properties-tests.ts",
+          "ui/view/view-tests-common.ts",
+          "ui/view/view-tests-layout-event.ts",
+          "ui/styling/style-tests.ts",
+          "ui/styling/css-keywords-tests.ts",
+          "ui/styling/value-source-tests.ts",
+          "ui/builder/builder-file-qualifiers-tests.ts",
+          "ui/tab-view/tab-view-navigation-tests.ts",
+          "ui/page/page-tests-common.ts",
+          "ui/root-view/reset-root-view-tests.ts"
+        ]
+      },
+      {
+        "name": "Label",
+        "suiteCount": 17,
+        "suites": [
+          "debugger/dom-node-tests.ts",
+          "data/observable-array-tests.ts",
+          "ui/core/bindable/bindable-tests.ts",
+          "text/formatted-string-tests.ts",
+          "ui/action-bar/action-bar-tests-common.ts",
+          "ui/layouts/wrap-layout-tests.ts",
+          "ui/styling/style-properties-tests.ts",
+          "ui/frame/frame-tests-common.ts",
+          "ui/view/view-tests-common.ts",
+          "ui/styling/style-tests.ts",
+          "ui/tab-view/tab-view-tests-new.ts",
+          "ui/tab-view/tab-view-navigation-tests.ts",
+          "ui/page/page-tests-common.ts",
+          "ui/list-view/list-view-tests.ts",
+          "ui/repeater/repeater-tests.ts",
+          "ui/root-view/reset-root-view-tests.ts",
+          "ui/gestures/gestures-tests.ts"
+        ]
+      },
+      {
+        "name": "StackLayout",
+        "suiteCount": 15,
+        "suites": [
+          "debugger/dom-node-tests.ts",
+          "ui/core/bindable/bindable-tests.ts",
+          "ui/proxy-view-container/proxy-view-container-tests.ts",
+          "ui/layouts/stack-layout-tests.ts",
+          "ui/styling/style-properties-tests.ts",
+          "ui/view/view-tests-layout-event.ts",
+          "ui/styling/style-tests.ts",
+          "ui/styling/css-keywords-tests.ts",
+          "ui/styling/value-source-tests.ts",
+          "ui/tab-view/tab-view-navigation-tests.ts",
+          "ui/image/image-tests.ts",
+          "ui/page/page-tests-common.ts",
+          "ui/repeater/repeater-tests.ts",
+          "navigation/navigation-tests.ts",
+          "ui/root-view/reset-root-view-tests.ts"
+        ]
+      },
+      {
+        "name": "Page",
+        "suiteCount": 14,
+        "suites": [
+          "ui/scroll-view/scroll-view-tests.ts",
+          "ui/action-bar/action-bar-tests-common.ts",
+          "ui/styling/root-views-css-classes-tests.ts",
+          "ui/frame/frame-tests-common.ts",
+          "ui/styling/style-tests.ts",
+          "ui/builder/builder-file-qualifiers-tests.ts",
+          "ui/tab-view/tab-view-navigation-tests.ts",
+          "ui/page/page-tests-common.ts",
+          "ui/list-view/list-view-tests.ts",
+          "navigation/transition-tests.ts",
+          "navigation/navigation-tests.ts",
+          "ui/tab-view/tab-view-root-tests.ts",
+          "ui/root-view/reset-root-view-tests.ts",
+          "ui/root-view/root-view-tests.ts"
+        ]
+      },
+      {
+        "name": "Frame",
+        "suiteCount": 10,
+        "suites": [
+          "ui/action-bar/action-bar-tests-common.ts",
+          "ui/frame/frame-tests-common.ts",
+          "ui/view/view-tests-common.ts",
+          "ui/tab-view/tab-view-navigation-tests.ts",
+          "ui/page/page-tests-common.ts",
+          "navigation/transition-tests.ts",
+          "navigation/navigation-tests.ts",
+          "ui/tab-view/tab-view-root-tests.ts",
+          "ui/root-view/reset-root-view-tests.ts",
+          "ui/root-view/root-view-tests.ts"
+        ]
+      },
+      {
+        "name": "Builder",
+        "suiteCount": 8,
+        "suites": [
+          "xml-parser-tests/xml-parser-tests.ts",
+          "ui/action-bar/action-bar-tests-common.ts",
+          "ui/layouts/grid-layout-tests.ts",
+          "ui/layouts/flexbox-layout-tests.ts",
+          "ui/builder/builder-tests.ts",
+          "ui/builder/builder-file-qualifiers-tests.ts",
+          "ui/tab-view/tab-view-tests-new.ts",
+          "ui/page/page-tests-common.ts"
+        ]
+      },
+      {
+        "name": "TabView",
+        "suiteCount": 7,
+        "suites": [
+          "ui/styling/style-tests.ts",
+          "ui/tab-view/tab-view-tests-new.ts",
+          "ui/tab-view/tab-view-navigation-tests.ts",
+          "ui/page/page-tests-common.ts",
+          "ui/tab-view/tab-view-root-tests.ts",
+          "ui/root-view/reset-root-view-tests.ts",
+          "ui/root-view/root-view-tests.ts"
+        ]
+      },
+      {
+        "name": "CoreTypes",
+        "suiteCount": 6,
+        "suites": [
+          "name-resolvers-tests/qualifier-matcher-tests.ts",
+          "ui/layouts/dock-layout-tests.ts",
+          "ui/layouts/stack-layout-tests.ts",
+          "ui/styling/root-views-css-classes-tests.ts",
+          "ui/animation/css-animation-tests.ts",
+          "navigation/transition-tests.ts"
+        ]
+      },
+      {
+        "name": "TabViewItem",
+        "suiteCount": 6,
+        "suites": [
+          "ui/styling/style-tests.ts",
+          "ui/tab-view/tab-view-tests-new.ts",
+          "ui/tab-view/tab-view-navigation-tests.ts",
+          "ui/page/page-tests-common.ts",
+          "ui/tab-view/tab-view-root-tests.ts",
+          "ui/root-view/reset-root-view-tests.ts"
+        ]
+      },
+      {
+        "name": "GridLayout",
+        "suiteCount": 5,
+        "suites": [
+          "ui/proxy-view-container/proxy-view-container-tests.ts",
+          "ui/layouts/grid-layout-tests.ts",
+          "ui/image/image-tests.ts",
+          "navigation/transition-tests.ts",
+          "ui/root-view/root-view-tests.ts"
+        ]
+      },
+      {
+        "name": "ImageSource",
+        "suiteCount": 4,
+        "suites": [
+          "http/http-tests.ts",
+          "image-source/image-source-tests.ts",
+          "ui/image/image-tests.ts",
+          "ui/image-cache/image-cache-tests.ts"
+        ]
+      },
+      {
+        "name": "ListView",
+        "suiteCount": 3,
+        "suites": [
+          "ui/proxy-view-container/proxy-view-container-tests.ts",
+          "ui/tab-view/tab-view-navigation-tests.ts",
+          "ui/list-view/list-view-tests.ts"
+        ]
+      },
+      {
+        "name": "PercentLength",
+        "suiteCount": 3,
+        "suites": [
+          "ui/layouts/flexbox-layout-tests.ts",
+          "ui/styling/style-properties-tests.ts",
+          "ui/page/page-tests-common.ts"
+        ]
+      },
+      {
+        "name": "FormattedString",
+        "suiteCount": 2,
+        "suites": [
+          "text/formatted-string-tests.ts",
+          "ui/root-view/reset-root-view-tests.ts"
+        ]
+      },
+      {
+        "name": "LayoutBase",
+        "suiteCount": 2,
+        "suites": [
+          "ui/view/view-tests-common.ts",
+          "ui/repeater/repeater-tests.ts"
+        ]
+      },
+      {
+        "name": "Length",
+        "suiteCount": 2,
+        "suites": [
+          "ui/layouts/flexbox-layout-tests.ts",
+          "ui/styling/style-properties-tests.ts"
+        ]
+      },
+      {
+        "name": "ModuleNameResolver",
+        "suiteCount": 2,
+        "suites": [
+          "name-resolvers-tests/module-name-resolver-tests.ts",
+          "ui/builder/builder-file-qualifiers-tests.ts"
+        ]
+      },
+      {
+        "name": "ScrollView",
+        "suiteCount": 2,
+        "suites": [
+          "ui/proxy-view-container/proxy-view-container-tests.ts",
+          "ui/scroll-view/scroll-view-tests.ts"
+        ]
+      },
+      {
+        "name": "Slider",
+        "suiteCount": 2,
+        "suites": [
+          "debugger/dom-node-tests.ts",
+          "ui/slider/slider-tests.ts"
+        ]
+      },
+      {
+        "name": "Span",
+        "suiteCount": 2,
+        "suites": [
+          "text/formatted-string-tests.ts",
+          "ui/root-view/reset-root-view-tests.ts"
+        ]
+      },
+      {
+        "name": "TextView",
+        "suiteCount": 2,
+        "suites": [
+          "debugger/dom-node-tests.ts",
+          "ui/styling/style-properties-tests.ts"
+        ]
+      },
+      {
+        "name": "WrapLayout",
+        "suiteCount": 2,
+        "suites": [
+          "ui/styling/style-tests.ts",
+          "ui/repeater/repeater-tests.ts"
+        ]
+      },
+      {
+        "name": "_rootModalViews",
+        "suiteCount": 1,
+        "suites": [
+          "ui/styling/root-views-css-classes-tests.ts"
+        ]
+      },
+      {
+        "name": "_setResolver",
+        "suiteCount": 1,
+        "suites": [
+          "ui/builder/builder-file-qualifiers-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/core/properties::_evaluateCssCalcExpression",
+        "suiteCount": 1,
+        "suites": [
+          "ui/styling/style-tests.ts"
+        ]
+      },
+      {
+        "name": "AbsoluteLayout",
+        "suiteCount": 1,
+        "suites": [
+          "ui/view/view-tests-common.ts"
+        ]
+      },
+      {
+        "name": "ActionBar",
+        "suiteCount": 1,
+        "suites": [
+          "ui/action-bar/action-bar-tests-common.ts"
+        ]
+      },
+      {
+        "name": "ActionItem",
+        "suiteCount": 1,
+        "suites": [
+          "ui/action-bar/action-bar-tests-common.ts"
+        ]
+      },
+      {
+        "name": "addHeader",
+        "suiteCount": 1,
+        "suites": [
+          "http/http-tests.ts"
+        ]
+      },
+      {
+        "name": "addTaggedAdditionalCSS",
+        "suiteCount": 1,
+        "suites": [
+          "ui/styling/style-tests.ts"
+        ]
+      },
+      {
+        "name": "addWeakEventListener",
+        "suiteCount": 1,
+        "suites": [
+          "ui/core/weak-event-listener/weak-event-listener-tests.ts"
+        ]
+      },
+      {
+        "name": "ApplicationSettings",
+        "suiteCount": 1,
+        "suites": [
+          "application-settings/application-settings-tests.ts"
+        ]
+      },
+      {
+        "name": "attachCSSInspectorCommandCallbacks",
+        "suiteCount": 1,
+        "suites": [
+          "debugger/dom-node-tests.ts"
+        ]
+      },
+      {
+        "name": "attachDOMInspectorCommandCallbacks",
+        "suiteCount": 1,
+        "suites": [
+          "debugger/dom-node-tests.ts"
+        ]
+      },
+      {
+        "name": "attachDOMInspectorEventCallbacks",
+        "suiteCount": 1,
+        "suites": [
+          "debugger/dom-node-tests.ts"
+        ]
+      },
+      {
+        "name": "CssAnimationProperty",
+        "suiteCount": 1,
+        "suites": [
+          "ui/view/view-tests-common.ts"
+        ]
+      },
+      {
+        "name": "disable",
+        "suiteCount": 1,
+        "suites": [
+          "profiling/profiling-tests.ts"
+        ]
+      },
+      {
+        "name": "DockLayout",
+        "suiteCount": 1,
+        "suites": [
+          "ui/layouts/dock-layout-tests.ts"
+        ]
+      },
+      {
+        "name": "eachDescendant",
+        "suiteCount": 1,
+        "suites": [
+          "ui/view/view-tests-common.ts"
+        ]
+      },
+      {
+        "name": "enable",
+        "suiteCount": 1,
+        "suites": [
+          "profiling/profiling-tests.ts"
+        ]
+      },
+      {
+        "name": "findMatch",
+        "suiteCount": 1,
+        "suites": [
+          "name-resolvers-tests/qualifier-matcher-tests.ts"
+        ]
+      },
+      {
+        "name": "FlexboxLayout",
+        "suiteCount": 1,
+        "suites": [
+          "ui/layouts/flexbox-layout-tests.ts"
+        ]
+      },
+      {
+        "name": "Font",
+        "suiteCount": 1,
+        "suites": [
+          "image-source/image-source-tests.ts"
+        ]
+      },
+      {
+        "name": "GestureTypes",
+        "suiteCount": 1,
+        "suites": [
+          "ui/repeater/repeater-tests.ts"
+        ]
+      },
+      {
+        "name": "getViewById",
+        "suiteCount": 1,
+        "suites": [
+          "ui/view/view-tests-common.ts"
+        ]
+      },
+      {
+        "name": "Image",
+        "suiteCount": 1,
+        "suites": [
+          "ui/image/image-tests.ts"
+        ]
+      },
+      {
+        "name": "inputType",
+        "suiteCount": 1,
+        "suites": [
+          "ui/dialogs/dialog-tests.ts"
+        ]
+      },
+      {
+        "name": "isRunning",
+        "suiteCount": 1,
+        "suites": [
+          "profiling/profiling-tests.ts"
+        ]
+      },
+      {
+        "name": "ItemSpec",
+        "suiteCount": 1,
+        "suites": [
+          "ui/layouts/grid-layout-tests.ts"
+        ]
+      },
+      {
+        "name": "LinearGradient",
+        "suiteCount": 1,
+        "suites": [
+          "ui/slider/slider-tests.ts"
+        ]
+      },
+      {
+        "name": "Placeholder",
+        "suiteCount": 1,
+        "suites": [
+          "ui/placeholder/placeholder-tests.ts"
+        ]
+      },
+      {
+        "name": "profile",
+        "suiteCount": 1,
+        "suites": [
+          "profiling/profiling-tests.ts"
+        ]
+      },
+      {
+        "name": "ProxyViewContainer",
+        "suiteCount": 1,
+        "suites": [
+          "ui/proxy-view-container/proxy-view-container-tests.ts"
+        ]
+      },
+      {
+        "name": "removeTaggedAdditionalCSS",
+        "suiteCount": 1,
+        "suites": [
+          "ui/styling/style-tests.ts"
+        ]
+      },
+      {
+        "name": "removeWeakEventListener",
+        "suiteCount": 1,
+        "suites": [
+          "ui/core/weak-event-listener/weak-event-listener-tests.ts"
+        ]
+      },
+      {
+        "name": "Repeater",
+        "suiteCount": 1,
+        "suites": [
+          "ui/repeater/repeater-tests.ts"
+        ]
+      },
+      {
+        "name": "requestInternal",
+        "suiteCount": 1,
+        "suites": [
+          "http/http-tests.ts"
+        ]
+      },
+      {
+        "name": "resetProfiles",
+        "suiteCount": 1,
+        "suites": [
+          "profiling/profiling-tests.ts"
+        ]
+      },
+      {
+        "name": "resolveFileNameFromUrl",
+        "suiteCount": 1,
+        "suites": [
+          "ui/styling/style-tests.ts"
+        ]
+      },
+      {
+        "name": "sanitizeModuleName",
+        "suiteCount": 1,
+        "suites": [
+          "ui/builder/builder-tests.ts"
+        ]
+      },
+      {
+        "name": "SharedTransition",
+        "suiteCount": 1,
+        "suites": [
+          "navigation/transition-tests.ts"
+        ]
+      },
+      {
+        "name": "ShorthandProperty",
+        "suiteCount": 1,
+        "suites": [
+          "ui/view/view-tests-common.ts"
+        ]
+      },
+      {
+        "name": "start",
+        "suiteCount": 1,
+        "suites": [
+          "profiling/profiling-tests.ts"
+        ]
+      },
+      {
+        "name": "stop",
+        "suiteCount": 1,
+        "suites": [
+          "profiling/profiling-tests.ts"
+        ]
+      },
+      {
+        "name": "Style",
+        "suiteCount": 1,
+        "suites": [
+          "ui/view/view-tests-common.ts"
+        ]
+      },
+      {
+        "name": "StyleScope",
+        "suiteCount": 1,
+        "suites": [
+          "ui/animation/css-animation-tests.ts"
+        ]
+      },
+      {
+        "name": "Switch",
+        "suiteCount": 1,
+        "suites": [
+          "ui/switch/switch-tests.ts"
+        ]
+      },
+      {
+        "name": "TextField",
+        "suiteCount": 1,
+        "suites": [
+          "ui/styling/style-properties-tests.ts"
+        ]
+      },
+      {
+        "name": "textProperty",
+        "suiteCount": 1,
+        "suites": [
+          "debugger/dom-node-tests.ts"
+        ]
+      },
+      {
+        "name": "time",
+        "suiteCount": 1,
+        "suites": [
+          "profiling/profiling-tests.ts"
+        ]
+      },
+      {
+        "name": "timer",
+        "suiteCount": 1,
+        "suites": [
+          "profiling/profiling-tests.ts"
+        ]
+      },
+      {
+        "name": "VirtualArray",
+        "suiteCount": 1,
+        "suites": [
+          "data/virtual-array-tests.ts"
+        ]
+      }
+    ],
+    "topMissingModules": [
+      {
+        "name": "@nativescript/core/ui/label",
+        "suiteCount": 5,
+        "suites": [
+          "text/formatted-string-tests.ts",
+          "ui/layouts/wrap-layout-tests.ts",
+          "ui/layouts/absolute-layout-tests.ts",
+          "ui/frame/frame-tests-common.ts",
+          "ui/animation/css-animation-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/button",
+        "suiteCount": 4,
+        "suites": [
+          "ui/proxy-view-container/proxy-view-container-tests.ts",
+          "ui/layouts/dock-layout-tests.ts",
+          "ui/layouts/grid-layout-tests.ts",
+          "ui/layouts/stack-layout-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/layouts/stack-layout",
+        "suiteCount": 4,
+        "suites": [
+          "ui/proxy-view-container/proxy-view-container-tests.ts",
+          "ui/layouts/stack-layout-tests.ts",
+          "ui/image/image-tests.ts",
+          "ui/animation/css-animation-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/image-source",
+        "suiteCount": 3,
+        "suites": [
+          "image-source/image-source-tests.ts",
+          "ui/image/image-tests.ts",
+          "ui/image-cache/image-cache-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/layouts/grid-layout",
+        "suiteCount": 3,
+        "suites": [
+          "ui/proxy-view-container/proxy-view-container-tests.ts",
+          "ui/layouts/grid-layout-tests.ts",
+          "ui/image/image-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/builder",
+        "suiteCount": 2,
+        "suites": [
+          "xml-parser-tests/xml-parser-tests.ts",
+          "ui/layouts/grid-layout-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/frame",
+        "suiteCount": 2,
+        "suites": [
+          "ui/frame/frame-tests-common.ts",
+          "navigation/navigation-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/image",
+        "suiteCount": 2,
+        "suites": [
+          "ui/image/image-tests.ts",
+          "ui/activity-indicator/activity-indicator-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/scroll-view",
+        "suiteCount": 2,
+        "suites": [
+          "ui/proxy-view-container/proxy-view-container-tests.ts",
+          "ui/scroll-view/scroll-view-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/utils/lazy",
+        "suiteCount": 2,
+        "suites": [
+          "xml-parser-tests/xml-parser-tests.ts",
+          "ui/image-cache/image-cache-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/application/helpers-common",
+        "suiteCount": 1,
+        "suites": [
+          "ui/image/image-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/debugger/devtools-elements",
+        "suiteCount": 1,
+        "suites": [
+          "debugger/dom-node-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/fps-meter",
+        "suiteCount": 1,
+        "suites": [
+          "fps-meter/fps-meter-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/globals",
+        "suiteCount": 1,
+        "suites": [
+          "globals/globals-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/http",
+        "suiteCount": 1,
+        "suites": [
+          "http/http-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/http/http-request-internal",
+        "suiteCount": 1,
+        "suites": [
+          "http/http-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/image-asset",
+        "suiteCount": 1,
+        "suites": [
+          "image-source/image-source-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/module-name-resolver/qualifier-matcher",
+        "suiteCount": 1,
+        "suites": [
+          "name-resolvers-tests/qualifier-matcher-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/profiling",
+        "suiteCount": 1,
+        "suites": [
+          "profiling/profiling-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/text/formatted-string",
+        "suiteCount": 1,
+        "suites": [
+          "text/formatted-string-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/text/span",
+        "suiteCount": 1,
+        "suites": [
+          "text/formatted-string-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui",
+        "suiteCount": 1,
+        "suites": [
+          "ui/tab-view/tab-view-tests-new.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/activity-indicator",
+        "suiteCount": 1,
+        "suites": [
+          "ui/activity-indicator/activity-indicator-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/animation/keyframe-animation",
+        "suiteCount": 1,
+        "suites": [
+          "ui/animation/css-animation-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/builder/binding-builder",
+        "suiteCount": 1,
+        "suites": [
+          "ui/core/bindable/bindable-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/core/view/view-common",
+        "suiteCount": 1,
+        "suites": [
+          "ui/styling/root-views-css-classes-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/core/weak-event-listener",
+        "suiteCount": 1,
+        "suites": [
+          "ui/core/weak-event-listener/weak-event-listener-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/html-view",
+        "suiteCount": 1,
+        "suites": [
+          "ui/html-view/html-view-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/image-cache",
+        "suiteCount": 1,
+        "suites": [
+          "ui/image-cache/image-cache-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/layouts/absolute-layout",
+        "suiteCount": 1,
+        "suites": [
+          "ui/layouts/absolute-layout-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/layouts/dock-layout",
+        "suiteCount": 1,
+        "suites": [
+          "ui/layouts/dock-layout-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/layouts/wrap-layout",
+        "suiteCount": 1,
+        "suites": [
+          "ui/layouts/wrap-layout-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/list-view",
+        "suiteCount": 1,
+        "suites": [
+          "ui/proxy-view-container/proxy-view-container-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/page",
+        "suiteCount": 1,
+        "suites": [
+          "ui/frame/frame-tests-common.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/progress",
+        "suiteCount": 1,
+        "suites": [
+          "ui/progress/progress-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/proxy-view-container",
+        "suiteCount": 1,
+        "suites": [
+          "ui/proxy-view-container/proxy-view-container-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/slider",
+        "suiteCount": 1,
+        "suites": [
+          "ui/slider/slider-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/styling/font",
+        "suiteCount": 1,
+        "suites": [
+          "ui/styling/style-properties-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/styling/linear-gradient",
+        "suiteCount": 1,
+        "suites": [
+          "ui/slider/slider-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/styling/style-scope",
+        "suiteCount": 1,
+        "suites": [
+          "ui/animation/css-animation-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/ui/text-base",
+        "suiteCount": 1,
+        "suites": [
+          "debugger/dom-node-tests.ts"
+        ]
+      },
+      {
+        "name": "@nativescript/core/xml",
+        "suiteCount": 1,
+        "suites": [
+          "xml-parser-tests/xml-parser-tests.ts"
+        ]
+      }
+    ],
+    "topRuntimeErrors": [
+      {
+        "name": "typeerror:Cannot read properties of undefined (reading 'topmost')",
+        "suiteCount": 6,
+        "suites": [
+          "ui/view/view-tests-layout-event.ts",
+          "ui/styling/visual-state-tests.ts",
+          "ui/styling/css-keywords-tests.ts",
+          "ui/styling/value-source-tests.ts",
+          "ui/tab-view/tab-view-navigation-tests.ts",
+          "ui/page/page-tests-common.ts"
+        ],
+        "sample": "test_event_LayoutChanged_GetActualSize: TypeError: Cannot read properties of undefined (reading 'topmost')"
+      },
+      {
+        "name": "typeerror:Cannot read properties of undefined (reading 'createViewFromEntry')",
+        "suiteCount": 5,
+        "suites": [
+          "ui/action-bar/action-bar-tests-common.ts",
+          "ui/layouts/flexbox-layout-tests.ts",
+          "ui/builder/builder-tests.ts",
+          "ui/page/page-tests-common.ts",
+          "ui/lifecycle/lifecycle-tests.ts"
+        ],
+        "sample": "test_actionItem_inherit_bindingContext: TypeError: Cannot read properties of undefined (reading 'createViewFromEntry')"
+      },
+      {
+        "name": "typeerror:Label is not a constructor",
+        "suiteCount": 3,
+        "suites": [
+          "data/observable-array-tests.ts",
+          "ui/styling/style-tests.ts",
+          "ui/gestures/gestures-tests.ts"
+        ],
+        "sample": "test_ObservableArray_popShouldRemoveTheLastElement: TypeError: __vite_ssr_import_1__.Label is not a constructor"
+      },
+      {
+        "name": "global:java",
+        "suiteCount": 2,
+        "suites": [
+          "file-system/file-system-tests.ts",
+          "utils/utils-tests.ts"
+        ],
+        "sample": "testFileReadWriteBinary: ReferenceError: java is not defined"
+      },
+      {
+        "name": "module:../layouts/layout-helper",
+        "suiteCount": 2,
+        "suites": [
+          "ui/scroll-view/scroll-view-tests.ts",
+          "ui/list-view/list-view-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Cannot find module '../layouts/layout-helper' imported from D:/Code/NativeScript/NativeScript/apps/automated/src/ui/scroll-view/scroll-view-tests.ts"
+      },
+      {
+        "name": "module:@nativescript/core/module-name-resolver/qualifier-matcher",
+        "suiteCount": 2,
+        "suites": [
+          "name-resolvers-tests/qualifier-matcher-tests.ts",
+          "name-resolvers-tests/module-name-resolver-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/module-name-resolver/qualifier-matcher"
+      },
+      {
+        "name": "module:@nativescript/core/ui/button",
+        "suiteCount": 2,
+        "suites": [
+          "ui/proxy-view-container/proxy-view-container-tests.ts",
+          "ui/layouts/dock-layout-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/button"
+      },
+      {
+        "name": "module:@nativescript/core/ui/frame",
+        "suiteCount": 2,
+        "suites": [
+          "ui/frame/frame-tests-common.ts",
+          "navigation/navigation-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/frame"
+      },
+      {
+        "name": "module:@nativescript/core/ui/image",
+        "suiteCount": 2,
+        "suites": [
+          "ui/image/image-tests.ts",
+          "ui/activity-indicator/activity-indicator-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/image"
+      },
+      {
+        "name": "module:@nativescript/core/ui/label",
+        "suiteCount": 2,
+        "suites": [
+          "ui/layouts/wrap-layout-tests.ts",
+          "ui/layouts/absolute-layout-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/label"
+      },
+      {
+        "name": "typeerror:Cannot read properties of undefined (reading 'parse')",
+        "suiteCount": 2,
+        "suites": [
+          "ui/action-bar/action-bar-tests-common.ts",
+          "ui/layouts/flexbox-layout-tests.ts"
+        ],
+        "sample": "test_actionBar_inherit_bindingContext_inXML: TypeError: Cannot read properties of undefined (reading 'parse')"
+      },
+      {
+        "name": "typeerror:Page is not a constructor",
+        "suiteCount": 2,
+        "suites": [
+          "ui/tab-view/tab-view-root-tests.ts",
+          "ui/root-view/reset-root-view-tests.ts"
+        ],
+        "sample": "test_frame_topmost_matches_selectedIndex: TypeError: __vite_ssr_import_1__.Page is not a constructor"
+      },
+      {
+        "name": "typeerror:StackLayout is not a constructor",
+        "suiteCount": 2,
+        "suites": [
+          "ui/styling/style-tests.ts",
+          "ui/repeater/repeater-tests.ts"
+        ],
+        "sample": "test_css_dataURI_is_applied_to_backgroundImageSource: TypeError: __vite_ssr_import_1__.StackLayout is not a constructor"
+      },
+      {
+        "name": "global:XMLHttpRequest",
+        "suiteCount": 1,
+        "suites": [
+          "xhr/xhr-tests.ts"
+        ],
+        "sample": "__suite_load__: ReferenceError: XMLHttpRequest is not defined"
+      },
+      {
+        "name": "module:./custom-transition",
+        "suiteCount": 1,
+        "suites": [
+          "navigation/transition-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Cannot find module './custom-transition' imported from D:/Code/NativeScript/NativeScript/apps/automated/src/navigation/transition-tests.ts"
+      },
+      {
+        "name": "module:@nativescript/core/debugger/devtools-elements",
+        "suiteCount": 1,
+        "suites": [
+          "debugger/dom-node-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/debugger/devtools-elements"
+      },
+      {
+        "name": "module:@nativescript/core/fps-meter",
+        "suiteCount": 1,
+        "suites": [
+          "fps-meter/fps-meter-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/fps-meter"
+      },
+      {
+        "name": "module:@nativescript/core/globals",
+        "suiteCount": 1,
+        "suites": [
+          "globals/globals-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/globals"
+      },
+      {
+        "name": "module:@nativescript/core/http",
+        "suiteCount": 1,
+        "suites": [
+          "http/http-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/http"
+      },
+      {
+        "name": "module:@nativescript/core/image-source",
+        "suiteCount": 1,
+        "suites": [
+          "image-source/image-source-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/image-source"
+      },
+      {
+        "name": "module:@nativescript/core/profiling",
+        "suiteCount": 1,
+        "suites": [
+          "profiling/profiling-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/profiling"
+      },
+      {
+        "name": "module:@nativescript/core/text/formatted-string",
+        "suiteCount": 1,
+        "suites": [
+          "text/formatted-string-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/text/formatted-string"
+      },
+      {
+        "name": "module:@nativescript/core/ui",
+        "suiteCount": 1,
+        "suites": [
+          "ui/tab-view/tab-view-tests-new.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui"
+      },
+      {
+        "name": "module:@nativescript/core/ui/builder/binding-builder",
+        "suiteCount": 1,
+        "suites": [
+          "ui/core/bindable/bindable-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/builder/binding-builder"
+      },
+      {
+        "name": "module:@nativescript/core/ui/core/view/view-common",
+        "suiteCount": 1,
+        "suites": [
+          "ui/styling/root-views-css-classes-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/core/view/view-common"
+      },
+      {
+        "name": "module:@nativescript/core/ui/core/weak-event-listener",
+        "suiteCount": 1,
+        "suites": [
+          "ui/core/weak-event-listener/weak-event-listener-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/core/weak-event-listener"
+      },
+      {
+        "name": "module:@nativescript/core/ui/html-view",
+        "suiteCount": 1,
+        "suites": [
+          "ui/html-view/html-view-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/html-view"
+      },
+      {
+        "name": "module:@nativescript/core/ui/image-cache",
+        "suiteCount": 1,
+        "suites": [
+          "ui/image-cache/image-cache-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/image-cache"
+      },
+      {
+        "name": "module:@nativescript/core/ui/layouts/grid-layout",
+        "suiteCount": 1,
+        "suites": [
+          "ui/layouts/grid-layout-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/layouts/grid-layout"
+      },
+      {
+        "name": "module:@nativescript/core/ui/layouts/stack-layout",
+        "suiteCount": 1,
+        "suites": [
+          "ui/layouts/stack-layout-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/layouts/stack-layout"
+      },
+      {
+        "name": "module:@nativescript/core/ui/progress",
+        "suiteCount": 1,
+        "suites": [
+          "ui/progress/progress-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/progress"
+      },
+      {
+        "name": "module:@nativescript/core/ui/slider",
+        "suiteCount": 1,
+        "suites": [
+          "ui/slider/slider-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/slider"
+      },
+      {
+        "name": "module:@nativescript/core/ui/styling/font",
+        "suiteCount": 1,
+        "suites": [
+          "ui/styling/style-properties-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/styling/font"
+      },
+      {
+        "name": "module:@nativescript/core/ui/styling/style-scope",
+        "suiteCount": 1,
+        "suites": [
+          "ui/animation/css-animation-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/styling/style-scope"
+      },
+      {
+        "name": "module:@nativescript/core/xml",
+        "suiteCount": 1,
+        "suites": [
+          "xml-parser-tests/xml-parser-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/xml"
+      },
+      {
+        "name": "typeerror:(0 , sanitizeModuleName) is not a function",
+        "suiteCount": 1,
+        "suites": [
+          "ui/builder/builder-tests.ts"
+        ],
+        "sample": "test_sanitize_module_name_with_removable_extension: TypeError: (0 , __vite_ssr_import_0__.sanitizeModuleName) is not a function"
+      },
+      {
+        "name": "typeerror:Application.addCss is not a function",
+        "suiteCount": 1,
+        "suites": [
+          "ui/styling/style-tests.ts"
+        ],
+        "sample": "test_applies_css_changes_to_application_rules_before_page_load: TypeError: __vite_ssr_import_1__.Application.addCss is not a function"
+      },
+      {
+        "name": "typeerror:array.join is not a function",
+        "suiteCount": 1,
+        "suites": [
+          "data/observable-array-tests.ts"
+        ],
+        "sample": "test_ObservableArray_joinShouldReturnStringWithAllItemsSeparatedWithComma: TypeError: array.join is not a function"
+      },
+      {
+        "name": "typeerror:Cannot read properties of undefined (reading 'getString')",
+        "suiteCount": 1,
+        "suites": [
+          "application-settings/application-settings-tests.ts"
+        ],
+        "sample": "testDefaults: TypeError: Cannot read properties of undefined (reading 'getString')"
+      },
+      {
+        "name": "typeerror:Cannot read properties of undefined (reading 'getViewById')",
+        "suiteCount": 1,
+        "suites": [
+          "ui/root-view/root-view-tests.ts"
+        ],
+        "sample": "test_custom_component_rootview_layout_updates: TypeError: Cannot read properties of undefined (reading 'getViewById')"
+      },
+      {
+        "name": "typeerror:Cannot read properties of undefined (reading 'MajorVersion')",
+        "suiteCount": 1,
+        "suites": [
+          "platform/platform-tests.ts"
+        ],
+        "sample": "test_device_screen: TypeError: Cannot read properties of undefined (reading 'MajorVersion')"
+      },
+      {
+        "name": "typeerror:Cannot read properties of undefined (reading 'setBoolean')",
+        "suiteCount": 1,
+        "suites": [
+          "application-settings/application-settings-tests.ts"
+        ],
+        "sample": "testBoolean: TypeError: Cannot read properties of undefined (reading 'setBoolean')"
+      },
+      {
+        "name": "typeerror:Cannot read properties of undefined (reading 'setNumber')",
+        "suiteCount": 1,
+        "suites": [
+          "application-settings/application-settings-tests.ts"
+        ],
+        "sample": "testNumber: TypeError: Cannot read properties of undefined (reading 'setNumber')"
+      },
+      {
+        "name": "typeerror:Cannot read properties of undefined (reading 'setString')",
+        "suiteCount": 1,
+        "suites": [
+          "application-settings/application-settings-tests.ts"
+        ],
+        "sample": "testString: TypeError: Cannot read properties of undefined (reading 'setString')"
+      },
+      {
+        "name": "typeerror:Cannot read properties of undefined (reading 'text')",
+        "suiteCount": 1,
+        "suites": [
+          "ui/dialogs/dialog-tests.ts"
+        ],
+        "sample": "test_DummyTestForSnippetOnly4: TypeError: Cannot read properties of undefined (reading 'text')"
+      },
+      {
+        "name": "typeerror:Class extends value undefined is not a constructor or null",
+        "suiteCount": 1,
+        "suites": [
+          "ui/view/view-tests-common.ts"
+        ],
+        "sample": "__suite_load__: TypeError: Class extends value undefined is not a constructor or null"
+      },
+      {
+        "name": "typeerror:Dialogs.login is not a function",
+        "suiteCount": 1,
+        "suites": [
+          "ui/dialogs/dialog-tests.ts"
+        ],
+        "sample": "test_DummyTestForSnippetOnly3: TypeError: __vite_ssr_import_0__.Dialogs.login is not a function"
+      },
+      {
+        "name": "typeerror:ModuleNameResolver is not a constructor",
+        "suiteCount": 1,
+        "suites": [
+          "ui/builder/builder-file-qualifiers-tests.ts"
+        ],
+        "sample": "testPageWithXmlCssJs_NoQualifiers: TypeError: __vite_ssr_import_1__.ModuleNameResolver is not a constructor"
+      },
+      {
+        "name": "typeerror:Placeholder is not a constructor",
+        "suiteCount": 1,
+        "suites": [
+          "ui/placeholder/placeholder-tests.ts"
+        ],
+        "sample": "test_placeholder_creatingView: TypeError: __vite_ssr_import_1__.Placeholder is not a constructor"
+      },
+      {
+        "name": "typeerror:Repeater is not a constructor",
+        "suiteCount": 1,
+        "suites": [
+          "ui/repeater/repeater-tests.ts"
+        ],
+        "sample": "test_set_items_to_array_loads_all_items: TypeError: __vite_ssr_import_2__.Repeater is not a constructor"
+      },
+      {
+        "name": "typeerror:result.getItem is not a function",
+        "suiteCount": 1,
+        "suites": [
+          "data/observable-array-tests.ts"
+        ],
+        "sample": "test_ObservableArray_concatShouldReturnNewObservableArrayWithNewItemsAtTheEnd: TypeError: result.getItem is not a function"
+      },
+      {
+        "name": "typeerror:Right-hand side of 'instanceof' is not an object",
+        "suiteCount": 1,
+        "suites": [
+          "ui/root-view/root-view-tests.ts"
+        ],
+        "sample": "test_tabview_rootview_css_applied: TypeError: Right-hand side of 'instanceof' is not an object"
+      },
+      {
+        "name": "typeerror:Switch is not a constructor",
+        "suiteCount": 1,
+        "suites": [
+          "ui/switch/switch-tests.ts"
+        ],
+        "sample": "test_default_TNS_values: TypeError: __vite_ssr_import_2__.Switch is not a constructor"
+      },
+      {
+        "name": "typeerror:this._emit is not a function",
+        "suiteCount": 1,
+        "suites": [
+          "data/observable-tests.ts"
+        ],
+        "sample": "test_Observable_addEventListener_MultipleEvents: TypeError: this._emit is not a function"
+      },
+      {
+        "name": "typeerror:VirtualArray is not a constructor",
+        "suiteCount": 1,
+        "suites": [
+          "data/virtual-array-tests.ts"
+        ],
+        "sample": "test_VirtualArray_shouldCreateArrayFromSpecifiedLength: TypeError: __vite_ssr_import_2__.VirtualArray is not a constructor"
+      }
+    ]
+  },
+  "suites": [
+    {
+      "id": "GLOBALS",
+      "relPath": "globals/globals-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 10,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/globals"
+      ],
+      "missingExports": [],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/globals"
+      ]
+    },
+    {
+      "id": "DOM-NODE",
+      "relPath": "debugger/dom-node-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 16,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/debugger/devtools-elements",
+        "@nativescript/core/ui/text-base"
+      ],
+      "missingExports": [
+        "Button",
+        "Label",
+        "Slider",
+        "StackLayout",
+        "TextView",
+        "attachCSSInspectorCommandCallbacks",
+        "attachDOMInspectorCommandCallbacks",
+        "attachDOMInspectorEventCallbacks",
+        "textProperty"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/debugger/devtools-elements"
+      ]
+    },
+    {
+      "id": "PLATFORM",
+      "relPath": "platform/platform-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": true,
+      "staticTestCount": 3,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 1,
+      "failedTests": 2,
+      "totalTests": 3,
+      "durationMs": 4,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": [
+        "test_platform: Error: Expected Windows to equal iOS",
+        "test_device_screen: TypeError: Cannot read properties of undefined (reading 'MajorVersion')"
+      ]
+    },
+    {
+      "id": "FILE-SYSTEM",
+      "relPath": "file-system/file-system-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": true,
+      "staticTestCount": 38,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 34,
+      "failedTests": 3,
+      "totalTests": 37,
+      "durationMs": 14,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": [
+        "testFileReadWriteBinary: ReferenceError: java is not defined",
+        "testAndroidCreate: Error: Trying to retrieve createFile on a platform different from Android should throw!",
+        "test_FileAppend: ReferenceError: java is not defined"
+      ]
+    },
+    {
+      "id": "HTTP",
+      "relPath": "http/http-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 45,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 2,
+      "missingModules": [
+        "@nativescript/core/http",
+        "@nativescript/core/http/http-request-internal"
+      ],
+      "missingExports": [
+        "ImageSource",
+        "addHeader",
+        "requestInternal"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/http"
+      ]
+    },
+    {
+      "id": "XHR",
+      "relPath": "xhr/xhr-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 33,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": [
+        "__suite_load__: ReferenceError: XMLHttpRequest is not defined"
+      ]
+    },
+    {
+      "id": "FETCH",
+      "relPath": "fetch/fetch-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 15,
+      "status": "skipped",
+      "skipCategory": "live-network-only",
+      "skipReason": "Requires live external HTTP server (https://http-echo.nativescript.org)",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": []
+    },
+    {
+      "id": "TIMER",
+      "relPath": "timer/timer-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": true,
+      "staticTestCount": 21,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 12,
+      "failedTests": 9,
+      "totalTests": 21,
+      "durationMs": 1470,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": [
+        "test_setTimeout: Error: Callback should be called!",
+        "test_setTimeout_extraArgs: Error: Callback called with expected argument!",
+        "test_setTimeout_callbackCalledAfterSpecifiedTime: Error: Callback should be called after the specified time!",
+        "test_setTimeout_callbackCalledWithBooleanPeriod: Error: Callback should be called in 0 seconds!",
+        "test_setTimeout_shouldReturnNumber: Error: Callback should return number!"
+      ]
+    },
+    {
+      "id": "PROFILING",
+      "relPath": "profiling/profiling-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 13,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/profiling"
+      ],
+      "missingExports": [
+        "disable",
+        "enable",
+        "isRunning",
+        "profile",
+        "resetProfiles",
+        "start",
+        "stop",
+        "time",
+        "timer"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/profiling"
+      ]
+    },
+    {
+      "id": "A11Y-PROPERTIES",
+      "relPath": "accessibility/accessibility-properties-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 4,
+      "status": "skipped",
+      "skipCategory": "platform-native-ui",
+      "skipReason": "Every test is guarded on iOS/Android native platform APIs (no-ops headlessly)",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [],
+      "missingExports": [
+        "@nativescript/core/application::getAndroidAccessibilityManager",
+        "@nativescript/core/application::isAccessibilityServiceEnabled",
+        "AccessibilityRole",
+        "Button",
+        "Label",
+        "StackLayout"
+      ],
+      "errors": []
+    },
+    {
+      "id": "APPLICATION-SETTINGS",
+      "relPath": "application-settings/application-settings-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 12,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 1,
+      "failedTests": 11,
+      "totalTests": 12,
+      "durationMs": 7,
+      "missingModules": [],
+      "missingExports": [
+        "ApplicationSettings"
+      ],
+      "errors": [
+        "testBoolean: TypeError: Cannot read properties of undefined (reading 'setBoolean')",
+        "testString: TypeError: Cannot read properties of undefined (reading 'setString')",
+        "testNumber: TypeError: Cannot read properties of undefined (reading 'setNumber')",
+        "testDefaults: TypeError: Cannot read properties of undefined (reading 'getString')",
+        "testDefaultsWithNoDefaultValueProvided: TypeError: Cannot read properties of undefined (reading 'getString')"
+      ]
+    },
+    {
+      "id": "APPLICATION",
+      "relPath": "application/application-tests-common.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": true,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 3,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 2,
+      "failedTests": 1,
+      "totalTests": 3,
+      "durationMs": 4,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": [
+        "testDisplayedEvent: Error: application.displayedEvent not fired"
+      ]
+    },
+    {
+      "id": "IMAGE-SOURCE",
+      "relPath": "image-source/image-source-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": true,
+      "staticTestCount": 21,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/image-asset",
+        "@nativescript/core/image-source"
+      ],
+      "missingExports": [
+        "Font",
+        "ImageSource"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/image-source"
+      ]
+    },
+    {
+      "id": "OBSERVABLE-ARRAY",
+      "relPath": "data/observable-array-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 77,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 44,
+      "failedTests": 33,
+      "totalTests": 77,
+      "durationMs": 18,
+      "missingModules": [],
+      "missingExports": [
+        "Label"
+      ],
+      "errors": [
+        "test_ObservableArray_concatShouldReturnNewObservableArrayWithNewItemsAtTheEnd: TypeError: result.getItem is not a function",
+        "test_ObservableArray_joinShouldReturnStringWithAllItemsSeparatedWithComma: TypeError: array.join is not a function",
+        "test_ObservableArray_joinShouldReturnStringWithAllItemsSeparatedWithDot: TypeError: array.join is not a function",
+        "test_ObservableArray_popShouldRemoveTheLastElement: TypeError: __vite_ssr_import_1__.Label is not a constructor",
+        "test_ObservableArray_pushShouldAppendNewElement: TypeError: __vite_ssr_import_1__.Label is not a constructor"
+      ]
+    },
+    {
+      "id": "VIRTUAL-ARRAY",
+      "relPath": "data/virtual-array-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 9,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 9,
+      "totalTests": 9,
+      "durationMs": 7,
+      "missingModules": [],
+      "missingExports": [
+        "VirtualArray"
+      ],
+      "errors": [
+        "test_VirtualArray_shouldCreateArrayFromSpecifiedLength: TypeError: __vite_ssr_import_2__.VirtualArray is not a constructor",
+        "test_VirtualArray_setItemShouldSetCorrectItem: TypeError: __vite_ssr_import_2__.VirtualArray is not a constructor",
+        "test_VirtualArray_setItemShouldRaiseChangeEventWhenYouSetDifferentItem: TypeError: __vite_ssr_import_2__.VirtualArray is not a constructor",
+        "test_VirtualArray_loadShouldRaiseChangeEventWithCorrectArgs: TypeError: __vite_ssr_import_2__.VirtualArray is not a constructor",
+        "test_VirtualArray_lengthIncreaseShouldRaiseChangeEventWithCorrectArgs: TypeError: __vite_ssr_import_2__.VirtualArray is not a constructor"
+      ]
+    },
+    {
+      "id": "OBSERVABLE",
+      "relPath": "data/observable-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 31,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 21,
+      "failedTests": 8,
+      "totalTests": 29,
+      "durationMs": 11,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": [
+        "test_Observable_Members: Error: Observable.createPropertyChangeData not defined",
+        "test_Observable_addEventListener_MultipleEvents: TypeError: this._emit is not a function",
+        "test_Observable_addEventListener_MultipleEvents_ShouldTrim: Error: Expected a listener to be present for event name 'propertyChange  ,  tested', as we have dropped support for splitting plural event names.",
+        "test_Observable_addEventListener_MultipleCallbacks_MultipleEvents: TypeError: this._emit is not a function",
+        "test_Observable_identity: Error: Expected Observable to fire exactly once upon a property change, having passed the same callback into addEventListener() twice"
+      ]
+    },
+    {
+      "id": "ANIMATION-FRAME",
+      "relPath": "animation-frame/animation-frame.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": false,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 6,
+      "status": "skipped",
+      "skipCategory": "upstream-disabled",
+      "skipReason": "Commented out / disabled in upstream @nativescript/core test-runner.ts",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [
+        "@nativescript/core/animation-frame",
+        "@nativescript/core/fps-meter/fps-native"
+      ],
+      "missingExports": [],
+      "errors": []
+    },
+    {
+      "id": "COLOR",
+      "relPath": "color/color-tests-common.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": true,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 10,
+      "status": "passed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 10,
+      "failedTests": 0,
+      "totalTests": 10,
+      "durationMs": 4,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": []
+    },
+    {
+      "id": "BINDABLE",
+      "relPath": "ui/core/bindable/bindable-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 56,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/ui/builder/binding-builder"
+      ],
+      "missingExports": [
+        "Button",
+        "Label",
+        "StackLayout"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/builder/binding-builder"
+      ]
+    },
+    {
+      "id": "BINDING-EXPRESSIONS",
+      "relPath": "ui/core/bindable/binding-expressions-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": false,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 8,
+      "status": "skipped",
+      "skipCategory": "upstream-disabled",
+      "skipReason": "Commented out / disabled in upstream @nativescript/core test-runner.ts",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [
+        "@nativescript/core/ui/frame"
+      ],
+      "missingExports": [
+        "Frame"
+      ],
+      "errors": []
+    },
+    {
+      "id": "XML-PARSER",
+      "relPath": "xml-parser-tests/xml-parser-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 12,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 2,
+      "missingModules": [
+        "@nativescript/core/ui/builder",
+        "@nativescript/core/utils/lazy",
+        "@nativescript/core/xml"
+      ],
+      "missingExports": [
+        "Builder"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/xml"
+      ]
+    },
+    {
+      "id": "FORMATTEDSTRING",
+      "relPath": "text/formatted-string-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 4,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/text/formatted-string",
+        "@nativescript/core/text/span",
+        "@nativescript/core/ui/label"
+      ],
+      "missingExports": [
+        "FormattedString",
+        "Label",
+        "Span"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/text/formatted-string"
+      ]
+    },
+    {
+      "id": "FILE-SYSTEM-ACCESS",
+      "relPath": "file-system-access-tests/file-system-access-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 3,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 2,
+      "failedTests": 1,
+      "totalTests": 3,
+      "durationMs": 5,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": [
+        "test_file_exists_on_folder: Error: File.exists() returned false for folder!"
+      ]
+    },
+    {
+      "id": "QUALIFIER-MATCHER",
+      "relPath": "name-resolvers-tests/qualifier-matcher-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": true,
+      "staticTestCount": 17,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/module-name-resolver/qualifier-matcher"
+      ],
+      "missingExports": [
+        "CoreTypes",
+        "findMatch"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/module-name-resolver/qualifier-matcher"
+      ]
+    },
+    {
+      "id": "MODULE-NAME-RESOLVER",
+      "relPath": "name-resolvers-tests/module-name-resolver-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 5,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [],
+      "missingExports": [
+        "ModuleNameResolver"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/module-name-resolver/qualifier-matcher"
+      ]
+    },
+    {
+      "id": "WEAK-EVENTS",
+      "relPath": "ui/core/weak-event-listener/weak-event-listener-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 12,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/ui/core/weak-event-listener"
+      ],
+      "missingExports": [
+        "addWeakEventListener",
+        "removeWeakEventListener"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/core/weak-event-listener"
+      ]
+    },
+    {
+      "id": "TRACE-ERROR",
+      "relPath": "trace/trace-error-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 4,
+      "status": "passed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 4,
+      "failedTests": 0,
+      "totalTests": 4,
+      "durationMs": 3,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": []
+    },
+    {
+      "id": "CONNECTIVITY",
+      "relPath": "connectivity/connectivity-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 2,
+      "status": "passed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 2,
+      "failedTests": 0,
+      "totalTests": 2,
+      "durationMs": 2,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": []
+    },
+    {
+      "id": "PROXY-VIEW-CONTAINER",
+      "relPath": "ui/proxy-view-container/proxy-view-container-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 16,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/ui/button",
+        "@nativescript/core/ui/layouts/grid-layout",
+        "@nativescript/core/ui/layouts/stack-layout",
+        "@nativescript/core/ui/list-view",
+        "@nativescript/core/ui/proxy-view-container",
+        "@nativescript/core/ui/scroll-view"
+      ],
+      "missingExports": [
+        "Button",
+        "GridLayout",
+        "ListView",
+        "ProxyViewContainer",
+        "ScrollView",
+        "StackLayout"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/button"
+      ]
+    },
+    {
+      "id": "SCROLL-VIEW",
+      "relPath": "ui/scroll-view/scroll-view-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 25,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 4,
+      "missingModules": [
+        "@nativescript/core/ui/scroll-view"
+      ],
+      "missingExports": [
+        "Button",
+        "Page",
+        "ScrollView"
+      ],
+      "errors": [
+        "__suite_load__: Error: Cannot find module '../layouts/layout-helper' imported from D:/Code/NativeScript/NativeScript/apps/automated/src/ui/scroll-view/scroll-view-tests.ts"
+      ]
+    },
+    {
+      "id": "ACTION-BAR",
+      "relPath": "ui/action-bar/action-bar-tests-common.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": true,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 25,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 1,
+      "failedTests": 23,
+      "totalTests": 24,
+      "durationMs": 11,
+      "missingModules": [],
+      "missingExports": [
+        "ActionBar",
+        "ActionItem",
+        "Builder",
+        "Button",
+        "Frame",
+        "Label",
+        "Page"
+      ],
+      "errors": [
+        "test_actionItem_inherit_bindingContext: TypeError: Cannot read properties of undefined (reading 'createViewFromEntry')",
+        "test_actionBar_inherit_bindingContext_inXML: TypeError: Cannot read properties of undefined (reading 'parse')",
+        "test_actionItem_inherit_bindingContext_inXML: TypeError: Cannot read properties of undefined (reading 'parse')",
+        "test_actionItem_page_property_inXML: TypeError: Cannot read properties of undefined (reading 'parse')",
+        "test_actionItem_actionView_inXML: TypeError: Cannot read properties of undefined (reading 'parse')"
+      ]
+    },
+    {
+      "id": "XML-DECLARATION",
+      "relPath": "xml-declaration/xml-declaration-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": false,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 75,
+      "status": "skipped",
+      "skipCategory": "upstream-disabled",
+      "skipReason": "Commented out / disabled in upstream @nativescript/core test-runner.ts",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [],
+      "missingExports": [
+        "AbsoluteLayout",
+        "Builder",
+        "GestureTypes",
+        "GridLayout",
+        "Label",
+        "Length",
+        "ListView",
+        "Page",
+        "PercentLength",
+        "SegmentedBar",
+        "SegmentedBarItem",
+        "StackLayout",
+        "TextField",
+        "eachDescendant",
+        "getAncestor"
+      ],
+      "errors": []
+    },
+    {
+      "id": "DOCKLAYOUT",
+      "relPath": "ui/layouts/dock-layout-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 15,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/ui/button",
+        "@nativescript/core/ui/layouts/dock-layout"
+      ],
+      "missingExports": [
+        "CoreTypes",
+        "DockLayout"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/button"
+      ]
+    },
+    {
+      "id": "WRAPLAYOUT",
+      "relPath": "ui/layouts/wrap-layout-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 17,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/ui/label",
+        "@nativescript/core/ui/layouts/wrap-layout"
+      ],
+      "missingExports": [
+        "Label"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/label"
+      ]
+    },
+    {
+      "id": "ABSOLUTELAYOUT",
+      "relPath": "ui/layouts/absolute-layout-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 6,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/ui/label",
+        "@nativescript/core/ui/layouts/absolute-layout"
+      ],
+      "missingExports": [],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/label"
+      ]
+    },
+    {
+      "id": "GRIDLAYOUT",
+      "relPath": "ui/layouts/grid-layout-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 62,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/ui/builder",
+        "@nativescript/core/ui/button",
+        "@nativescript/core/ui/layouts/grid-layout"
+      ],
+      "missingExports": [
+        "Builder",
+        "Button",
+        "GridLayout",
+        "ItemSpec"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/layouts/grid-layout"
+      ]
+    },
+    {
+      "id": "STACKLAYOUT",
+      "relPath": "ui/layouts/stack-layout-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 19,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/ui/button",
+        "@nativescript/core/ui/layouts/stack-layout"
+      ],
+      "missingExports": [
+        "Button",
+        "CoreTypes",
+        "StackLayout"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/layouts/stack-layout"
+      ]
+    },
+    {
+      "id": "FLEXBOXLAYOUT",
+      "relPath": "ui/layouts/flexbox-layout-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 100,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 2,
+      "failedTests": 93,
+      "totalTests": 95,
+      "durationMs": 37,
+      "missingModules": [],
+      "missingExports": [
+        "Builder",
+        "Button",
+        "FlexboxLayout",
+        "Length",
+        "PercentLength"
+      ],
+      "errors": [
+        "testFlexboxPage: TypeError: Cannot read properties of undefined (reading 'createViewFromEntry')",
+        "testFlexWrap_wrap: TypeError: Cannot read properties of undefined (reading 'parse')",
+        "testFlexWrap_nowrap: TypeError: Cannot read properties of undefined (reading 'parse')",
+        "testFlexWrap_wrap_reverse: TypeError: Cannot read properties of undefined (reading 'parse')",
+        "testFlexWrap_wrap_flexDirection_column: TypeError: Cannot read properties of undefined (reading 'parse')"
+      ]
+    },
+    {
+      "id": "SAFEAREALAYOUT",
+      "relPath": "ui/layouts/safe-area-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 110,
+      "status": "skipped",
+      "skipCategory": "platform-ios-only",
+      "skipReason": "Explicitly gated on __APPLE__ && Utils.SDK_VERSION > 10 (iOS safe-area)",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [],
+      "missingExports": [
+        "Builder",
+        "TabView"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SAFEAREA-LISTVIEW",
+      "relPath": "ui/list-view/list-view-safe-area-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 9,
+      "status": "skipped",
+      "skipCategory": "platform-ios-only",
+      "skipReason": "Explicitly gated on __APPLE__ && Utils.SDK_VERSION > 10 (iOS safe-area)",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [
+        "@nativescript/core/ui/builder"
+      ],
+      "missingExports": [
+        "Builder"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SAFEAREA-SCROLL-VIEW",
+      "relPath": "ui/scroll-view/scroll-view-safe-area-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 13,
+      "status": "skipped",
+      "skipCategory": "platform-ios-only",
+      "skipReason": "Explicitly gated on __APPLE__ && Utils.SDK_VERSION > 10 (iOS safe-area)",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [
+        "@nativescript/core/ui/builder"
+      ],
+      "missingExports": [
+        "Builder"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SAFEAREA-REPEATER",
+      "relPath": "ui/repeater/repeater-safe-area-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 5,
+      "status": "skipped",
+      "skipCategory": "platform-ios-only",
+      "skipReason": "Explicitly gated on __APPLE__ && Utils.SDK_VERSION > 10 (iOS safe-area)",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [
+        "@nativescript/core/ui/builder"
+      ],
+      "missingExports": [
+        "Builder"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SAFEAREA-WEBVIEW",
+      "relPath": "ui/web-view/web-view-safe-area-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 5,
+      "status": "skipped",
+      "skipCategory": "platform-ios-only",
+      "skipReason": "Explicitly gated on __APPLE__ && Utils.SDK_VERSION > 10 (iOS safe-area)",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [
+        "@nativescript/core/ui/builder"
+      ],
+      "missingExports": [
+        "Builder"
+      ],
+      "errors": []
+    },
+    {
+      "id": "ROOT-VIEWS-CSS-CLASSES",
+      "relPath": "ui/styling/root-views-css-classes-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 24,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/ui/core/view/view-common"
+      ],
+      "missingExports": [
+        "Button",
+        "CoreTypes",
+        "Page",
+        "_rootModalViews"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/core/view/view-common"
+      ]
+    },
+    {
+      "id": "STYLE-PROPERTIES",
+      "relPath": "ui/styling/style-properties-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 126,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/ui/styling/font"
+      ],
+      "missingExports": [
+        "Button",
+        "Label",
+        "Length",
+        "PercentLength",
+        "StackLayout",
+        "TextField",
+        "TextView"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/styling/font"
+      ]
+    },
+    {
+      "id": "FRAME",
+      "relPath": "ui/frame/frame-tests-common.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": true,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 6,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/ui/frame",
+        "@nativescript/core/ui/label",
+        "@nativescript/core/ui/page"
+      ],
+      "missingExports": [
+        "Frame",
+        "Label",
+        "Page"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/frame"
+      ]
+    },
+    {
+      "id": "VIEW",
+      "relPath": "ui/view/view-tests-common.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": true,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 79,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 4,
+      "missingModules": [],
+      "missingExports": [
+        "AbsoluteLayout",
+        "Button",
+        "CssAnimationProperty",
+        "Frame",
+        "Label",
+        "LayoutBase",
+        "ShorthandProperty",
+        "Style",
+        "eachDescendant",
+        "getViewById"
+      ],
+      "errors": [
+        "__suite_load__: TypeError: Class extends value undefined is not a constructor or null"
+      ]
+    },
+    {
+      "id": "VIEW-LAYOUT-EVENT",
+      "relPath": "ui/view/view-tests-layout-event.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 8,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 8,
+      "totalTests": 8,
+      "durationMs": 7,
+      "missingModules": [],
+      "missingExports": [
+        "Button",
+        "StackLayout"
+      ],
+      "errors": [
+        "test_event_LayoutChanged_GetActualSize: TypeError: Cannot read properties of undefined (reading 'topmost')",
+        "test_event_LayoutChanged_IsLayoutValid: TypeError: Cannot read properties of undefined (reading 'topmost')",
+        "test_event_LayoutChanged_Listeners: TypeError: Cannot read properties of undefined (reading 'topmost')",
+        "test_event_LayoutChanged_IsRaised: TypeError: Cannot read properties of undefined (reading 'topmost')",
+        "test_event_LayoutChanged_IsRaised_ChildMarginChanged: TypeError: Cannot read properties of undefined (reading 'topmost')"
+      ]
+    },
+    {
+      "id": "STYLE",
+      "relPath": "ui/styling/style-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 122,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 120,
+      "totalTests": 120,
+      "durationMs": 39,
+      "missingModules": [],
+      "missingExports": [
+        "@nativescript/core/ui/core/properties::_evaluateCssCalcExpression",
+        "Button",
+        "Label",
+        "Page",
+        "StackLayout",
+        "TabView",
+        "TabViewItem",
+        "WrapLayout",
+        "addTaggedAdditionalCSS",
+        "removeTaggedAdditionalCSS",
+        "resolveFileNameFromUrl"
+      ],
+      "errors": [
+        "test_css_dataURI_is_applied_to_backgroundImageSource: TypeError: __vite_ssr_import_1__.StackLayout is not a constructor",
+        "test_css_is_applied_to_normal_properties: TypeError: __vite_ssr_import_1__.StackLayout is not a constructor",
+        "test_css_is_applied_to_special_properties: TypeError: __vite_ssr_import_1__.StackLayout is not a constructor",
+        "test_applies_css_changes_to_application_rules_before_page_load: TypeError: __vite_ssr_import_1__.Application.addCss is not a function",
+        "test_applies_css_changes_to_application_rules_after_page_load: TypeError: __vite_ssr_import_1__.Label is not a constructor"
+      ]
+    },
+    {
+      "id": "VISUAL-STATE",
+      "relPath": "ui/styling/visual-state-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 5,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 5,
+      "totalTests": 5,
+      "durationMs": 5,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": [
+        "test_goToVisualState: TypeError: Cannot read properties of undefined (reading 'topmost')",
+        "test_goToVisualState_NoState_ShouldResetStyledProperties: TypeError: Cannot read properties of undefined (reading 'topmost')",
+        "test_goToVisualState_NoState_ShouldGoToNormal: TypeError: Cannot read properties of undefined (reading 'topmost')",
+        "test_addVisualState: TypeError: Cannot read properties of undefined (reading 'topmost')",
+        "test_removeVisualState: TypeError: Cannot read properties of undefined (reading 'topmost')"
+      ]
+    },
+    {
+      "id": "CSS-KEYWORDS",
+      "relPath": "ui/styling/css-keywords-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 8,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 8,
+      "totalTests": 8,
+      "durationMs": 6,
+      "missingModules": [],
+      "missingExports": [
+        "Button",
+        "StackLayout"
+      ],
+      "errors": [
+        "test_value_after_initial: TypeError: Cannot read properties of undefined (reading 'topmost')",
+        "test_value_Inherited_after_initial: TypeError: Cannot read properties of undefined (reading 'topmost')",
+        "test_value_after_unset: TypeError: Cannot read properties of undefined (reading 'topmost')",
+        "test_value_Inherited_after_unset: TypeError: Cannot read properties of undefined (reading 'topmost')",
+        "test_value_after_revert: TypeError: Cannot read properties of undefined (reading 'topmost')"
+      ]
+    },
+    {
+      "id": "VALUE-SOURCE",
+      "relPath": "ui/styling/value-source-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 4,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 4,
+      "totalTests": 4,
+      "durationMs": 5,
+      "missingModules": [],
+      "missingExports": [
+        "Button",
+        "StackLayout"
+      ],
+      "errors": [
+        "test_value_Inherited_after_unset: TypeError: Cannot read properties of undefined (reading 'topmost')",
+        "test_value_Inherited_stronger_than_Default: TypeError: Cannot read properties of undefined (reading 'topmost')",
+        "test_value_Css_stronger_than_Inherited: TypeError: Cannot read properties of undefined (reading 'topmost')",
+        "test_value_Local_stronger_than_Css: TypeError: Cannot read properties of undefined (reading 'topmost')"
+      ]
+    },
+    {
+      "id": "BUILDER",
+      "relPath": "ui/builder/builder-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 7,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 1,
+      "failedTests": 6,
+      "totalTests": 7,
+      "durationMs": 5,
+      "missingModules": [],
+      "missingExports": [
+        "Builder",
+        "sanitizeModuleName"
+      ],
+      "errors": [
+        "test_view_is_module_root_component: TypeError: Cannot read properties of undefined (reading 'createViewFromEntry')",
+        "test_view_is_NOT_module_root_component: TypeError: Cannot read properties of undefined (reading 'createViewFromEntry')",
+        "test_create_view_from_entry_with_path_with_slash: TypeError: Cannot read properties of undefined (reading 'createViewFromEntry')",
+        "test_create_view_from_entry_with_path_with_tilde: TypeError: Cannot read properties of undefined (reading 'createViewFromEntry')",
+        "test_sanitize_module_name_with_removable_extension: TypeError: (0 , __vite_ssr_import_0__.sanitizeModuleName) is not a function"
+      ]
+    },
+    {
+      "id": "BUILDER-QUALIFIERS",
+      "relPath": "ui/builder/builder-file-qualifiers-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 22,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 22,
+      "totalTests": 22,
+      "durationMs": 11,
+      "missingModules": [],
+      "missingExports": [
+        "Builder",
+        "Button",
+        "ModuleNameResolver",
+        "Page",
+        "_setResolver"
+      ],
+      "errors": [
+        "testPageWithXmlCssJs_NoQualifiers: TypeError: __vite_ssr_import_1__.ModuleNameResolver is not a constructor",
+        "testPageWithJsCss_NoXML_NoQualifiers: TypeError: __vite_ssr_import_1__.ModuleNameResolver is not a constructor",
+        "testPageWithXmlCss_NoJS_NoQualifiers: TypeError: __vite_ssr_import_1__.ModuleNameResolver is not a constructor",
+        "testPageWithXmlCssJs_CssQualifier: TypeError: __vite_ssr_import_1__.ModuleNameResolver is not a constructor",
+        "testPageWithXmlCssJs_XmlQualifier: TypeError: __vite_ssr_import_1__.ModuleNameResolver is not a constructor"
+      ]
+    },
+    {
+      "id": "BUTTON",
+      "relPath": "ui/button/button-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 27,
+      "status": "skipped",
+      "skipCategory": "platform-native-ui",
+      "skipReason": "Imports platform-specific *-tests-native.{android,ios}.ts native widget assertions",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [],
+      "missingExports": [
+        "Button",
+        "FormattedString",
+        "Span"
+      ],
+      "errors": []
+    },
+    {
+      "id": "LABEL",
+      "relPath": "ui/label/label-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 45,
+      "status": "skipped",
+      "skipCategory": "platform-native-ui",
+      "skipReason": "Imports platform-specific *-tests-native.{android,ios}.ts native widget assertions",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [],
+      "missingExports": [
+        "CoreTypes",
+        "FormattedString",
+        "GridLayout",
+        "Label",
+        "Span",
+        "StackLayout"
+      ],
+      "errors": []
+    },
+    {
+      "id": "TAB-VIEW",
+      "relPath": "ui/tab-view/tab-view-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 1,
+      "status": "skipped",
+      "skipCategory": "platform-native-ui",
+      "skipReason": "Imports platform-specific *-tests-native.{android,ios}.ts native widget assertions",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [
+        "@nativescript/core/ui/label",
+        "@nativescript/core/ui/layouts/stack-layout",
+        "@nativescript/core/ui/tab-view"
+      ],
+      "missingExports": [
+        "Label",
+        "StackLayout"
+      ],
+      "errors": []
+    },
+    {
+      "id": "TAB-VIEW-NEW",
+      "relPath": "ui/tab-view/tab-view-tests-new.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 1,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/ui"
+      ],
+      "missingExports": [
+        "Builder",
+        "Label",
+        "TabView",
+        "TabViewItem"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui"
+      ]
+    },
+    {
+      "id": "TAB-VIEW-NAVIGATION",
+      "relPath": "ui/tab-view/tab-view-navigation-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 3,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 3,
+      "totalTests": 3,
+      "durationMs": 4,
+      "missingModules": [],
+      "missingExports": [
+        "Button",
+        "Frame",
+        "Label",
+        "ListView",
+        "Page",
+        "StackLayout",
+        "TabView",
+        "TabViewItem"
+      ],
+      "errors": [
+        "testBackNavigationToTabViewWithNestedFramesShouldWork: TypeError: Cannot read properties of undefined (reading 'topmost')",
+        "testWhenNavigatingBackToANonCachedPageContainingATabViewWithAListViewTheListViewIsThere: TypeError: Cannot read properties of undefined (reading 'topmost')",
+        "testLoadedAndUnloadedAreFired_WhenNavigatingAwayAndBack: TypeError: Cannot read properties of undefined (reading 'topmost')"
+      ]
+    },
+    {
+      "id": "IMAGE",
+      "relPath": "ui/image/image-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 20,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/application/helpers-common",
+        "@nativescript/core/image-source",
+        "@nativescript/core/ui/image",
+        "@nativescript/core/ui/layouts/grid-layout",
+        "@nativescript/core/ui/layouts/stack-layout"
+      ],
+      "missingExports": [
+        "GridLayout",
+        "Image",
+        "ImageSource",
+        "StackLayout"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/image"
+      ]
+    },
+    {
+      "id": "IMAGE-CACHE",
+      "relPath": "ui/image-cache/image-cache-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 2,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/image-source",
+        "@nativescript/core/ui/image-cache",
+        "@nativescript/core/utils/lazy"
+      ],
+      "missingExports": [
+        "ImageSource"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/image-cache"
+      ]
+    },
+    {
+      "id": "SLIDER",
+      "relPath": "ui/slider/slider-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 29,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/ui/slider",
+        "@nativescript/core/ui/styling/linear-gradient"
+      ],
+      "missingExports": [
+        "LinearGradient",
+        "Slider"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/slider"
+      ]
+    },
+    {
+      "id": "SWITCH",
+      "relPath": "ui/switch/switch-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 9,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 3,
+      "failedTests": 6,
+      "totalTests": 9,
+      "durationMs": 6,
+      "missingModules": [],
+      "missingExports": [
+        "Switch"
+      ],
+      "errors": [
+        "test_default_TNS_values: TypeError: __vite_ssr_import_2__.Switch is not a constructor",
+        "test_default_native_values: TypeError: __vite_ssr_import_2__.Switch is not a constructor",
+        "test_set_TNS_checked_updates_native_checked: TypeError: __vite_ssr_import_2__.Switch is not a constructor",
+        "test_set_native_checked_updates_TNS_checked: TypeError: __vite_ssr_import_2__.Switch is not a constructor",
+        "test_set_native_checked_triggers_propertyChanged: TypeError: __vite_ssr_import_2__.Switch is not a constructor"
+      ]
+    },
+    {
+      "id": "PROGRESS",
+      "relPath": "ui/progress/progress-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 9,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/ui/progress"
+      ],
+      "missingExports": [],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/progress"
+      ]
+    },
+    {
+      "id": "PLACEHOLDER",
+      "relPath": "ui/placeholder/placeholder-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 2,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 2,
+      "totalTests": 2,
+      "durationMs": 3,
+      "missingModules": [],
+      "missingExports": [
+        "Placeholder"
+      ],
+      "errors": [
+        "test_placeholder_creatingView: TypeError: __vite_ssr_import_1__.Placeholder is not a constructor",
+        "test_placeholder_will_not_crash_wihout_creatingView: TypeError: __vite_ssr_import_1__.Placeholder is not a constructor"
+      ]
+    },
+    {
+      "id": "PAGE",
+      "relPath": "ui/page/page-tests-common.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": true,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 34,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 1,
+      "failedTests": 33,
+      "totalTests": 34,
+      "durationMs": 16,
+      "missingModules": [],
+      "missingExports": [
+        "Builder",
+        "Button",
+        "Frame",
+        "Label",
+        "Page",
+        "PercentLength",
+        "StackLayout",
+        "TabView",
+        "TabViewItem"
+      ],
+      "errors": [
+        "test_AfterPageLoaded_is_called_NativeInstance_is_created: TypeError: Cannot read properties of undefined (reading 'createViewFromEntry')",
+        "test_PageLoaded_is_called_once: TypeError: Cannot read properties of undefined (reading 'createViewFromEntry')",
+        "test_NavigateToNewPage: TypeError: Cannot read properties of undefined (reading 'topmost')",
+        "test_PageNavigation_EventSequence_WithTransition: TypeError: Cannot read properties of undefined (reading 'createViewFromEntry')",
+        "test_PageNavigation_EventSequence_WithoutTransition: TypeError: Cannot read properties of undefined (reading 'createViewFromEntry')"
+      ]
+    },
+    {
+      "id": "LISTVIEW",
+      "relPath": "ui/list-view/list-view-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 49,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 5,
+      "missingModules": [],
+      "missingExports": [
+        "Label",
+        "ListView",
+        "Page"
+      ],
+      "errors": [
+        "__suite_load__: Error: Cannot find module '../layouts/layout-helper' imported from D:/Code/NativeScript/NativeScript/apps/automated/src/ui/list-view/list-view-tests.ts"
+      ]
+    },
+    {
+      "id": "ACTIVITY-INDICATOR",
+      "relPath": "ui/activity-indicator/activity-indicator-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 5,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/ui/activity-indicator",
+        "@nativescript/core/ui/image"
+      ],
+      "missingExports": [],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/image"
+      ]
+    },
+    {
+      "id": "TEXT-BASE",
+      "relPath": "ui/text-base/text-base-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 2,
+      "status": "skipped",
+      "skipCategory": "platform-native-ui",
+      "skipReason": "Every test is guarded on iOS/Android native platform APIs (no-ops headlessly)",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [],
+      "missingExports": [
+        "Button",
+        "FormattedString",
+        "Label",
+        "Span",
+        "StackLayout"
+      ],
+      "errors": []
+    },
+    {
+      "id": "TEXT-FIELD",
+      "relPath": "ui/text-field/text-field-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 48,
+      "status": "skipped",
+      "skipCategory": "platform-native-ui",
+      "skipReason": "Imports platform-specific *-tests-native.{android,ios}.ts native widget assertions",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [],
+      "missingExports": [
+        "FormattedString",
+        "Span",
+        "StackLayout",
+        "TextField"
+      ],
+      "errors": []
+    },
+    {
+      "id": "TEXT-VIEW",
+      "relPath": "ui/text-view/text-view-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 34,
+      "status": "skipped",
+      "skipCategory": "platform-native-ui",
+      "skipReason": "Imports platform-specific *-tests-native.{android,ios}.ts native widget assertions",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [],
+      "missingExports": [
+        "CoreTypes",
+        "TextView"
+      ],
+      "errors": []
+    },
+    {
+      "id": "LIST-PICKER",
+      "relPath": "ui/list-picker/list-picker-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 19,
+      "status": "skipped",
+      "skipCategory": "platform-native-ui",
+      "skipReason": "Imports platform-specific *-tests-native.{android,ios}.ts native widget assertions",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [
+        "@nativescript/core/ui/list-picker"
+      ],
+      "missingExports": [],
+      "errors": []
+    },
+    {
+      "id": "DATE-PICKER",
+      "relPath": "ui/date-picker/date-picker-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 28,
+      "status": "skipped",
+      "skipCategory": "platform-native-ui",
+      "skipReason": "Imports platform-specific *-tests-native.{android,ios}.ts native widget assertions",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [
+        "@nativescript/core/ui/date-picker"
+      ],
+      "missingExports": [],
+      "errors": []
+    },
+    {
+      "id": "TIME-PICKER",
+      "relPath": "ui/time-picker/time-picker-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 33,
+      "status": "skipped",
+      "skipCategory": "platform-native-ui",
+      "skipReason": "Imports platform-specific *-tests-native.{android,ios}.ts native widget assertions",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [
+        "@nativescript/core/ui/time-picker"
+      ],
+      "missingExports": [],
+      "errors": []
+    },
+    {
+      "id": "WEB-VIEW",
+      "relPath": "ui/web-view/web-view-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": false,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 5,
+      "status": "skipped",
+      "skipCategory": "upstream-disabled",
+      "skipReason": "Commented out / disabled in upstream @nativescript/core test-runner.ts",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [
+        "@nativescript/core/ui/web-view"
+      ],
+      "missingExports": [],
+      "errors": []
+    },
+    {
+      "id": "HTML-VIEW",
+      "relPath": "ui/html-view/html-view-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 2,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/ui/html-view"
+      ],
+      "missingExports": [],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/html-view"
+      ]
+    },
+    {
+      "id": "REPEATER",
+      "relPath": "ui/repeater/repeater-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 27,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 25,
+      "totalTests": 25,
+      "durationMs": 13,
+      "missingModules": [],
+      "missingExports": [
+        "GestureTypes",
+        "Label",
+        "LayoutBase",
+        "Repeater",
+        "StackLayout",
+        "WrapLayout"
+      ],
+      "errors": [
+        "test_recycling: TypeError: __vite_ssr_import_2__.StackLayout is not a constructor",
+        "test_set_items_to_array_loads_all_items: TypeError: __vite_ssr_import_2__.Repeater is not a constructor",
+        "test_set_items_to_array_creates_views: TypeError: __vite_ssr_import_2__.Repeater is not a constructor",
+        "test_refresh_after_adding_items_to_array_loads_new_items: TypeError: __vite_ssr_import_2__.Repeater is not a constructor",
+        "test_refresh_reloads_all_items: TypeError: __vite_ssr_import_2__.Repeater is not a constructor"
+      ]
+    },
+    {
+      "id": "SEGMENTED-BAR",
+      "relPath": "ui/segmented-bar/segmented-bar-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 20,
+      "status": "skipped",
+      "skipCategory": "platform-native-ui",
+      "skipReason": "Imports platform-specific *-tests-native.{android,ios}.ts native widget assertions",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [
+        "@nativescript/core/ui/segmented-bar"
+      ],
+      "missingExports": [],
+      "errors": []
+    },
+    {
+      "id": "ANIMATION",
+      "relPath": "ui/animation/animation-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": false,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 31,
+      "status": "skipped",
+      "skipCategory": "upstream-disabled",
+      "skipReason": "Commented out / disabled in upstream @nativescript/core test-runner.ts",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [
+        "@nativescript/core/ui/animation"
+      ],
+      "missingExports": [
+        "Animation",
+        "CoreTypes",
+        "Label",
+        "PercentLength",
+        "StackLayout"
+      ],
+      "errors": []
+    },
+    {
+      "id": "LIFECYCLE",
+      "relPath": "ui/lifecycle/lifecycle-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 6,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 5,
+      "totalTests": 5,
+      "durationMs": 7,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": [
+        "test_builder_sets_native_properties_once: TypeError: Cannot read properties of undefined (reading 'createViewFromEntry')",
+        "test_setting_properties_does_not_makes_excessive_calls: TypeError: Cannot read properties of undefined (reading 'createViewFromEntry')",
+        "test_setting_one_property_while_suspedned_does_not_call_other_properties_native_setter: TypeError: Cannot read properties of undefined (reading 'createViewFromEntry')",
+        "test_navigating_away_does_not_excessively_reset: TypeError: Cannot read properties of undefined (reading 'createViewFromEntry')",
+        "test_css_sets_properties: TypeError: Cannot read properties of undefined (reading 'createViewFromEntry')"
+      ]
+    },
+    {
+      "id": "CSS-ANIMATION",
+      "relPath": "ui/animation/css-animation-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 36,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/ui/animation/keyframe-animation",
+        "@nativescript/core/ui/label",
+        "@nativescript/core/ui/layouts/stack-layout",
+        "@nativescript/core/ui/styling/style-scope"
+      ],
+      "missingExports": [
+        "CoreTypes",
+        "StyleScope"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/styling/style-scope"
+      ]
+    },
+    {
+      "id": "TRANSITIONS",
+      "relPath": "navigation/transition-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": true,
+      "staticTestCount": 3,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 4,
+      "missingModules": [],
+      "missingExports": [
+        "CoreTypes",
+        "Frame",
+        "GridLayout",
+        "Page",
+        "SharedTransition"
+      ],
+      "errors": [
+        "__suite_load__: Error: Cannot find module './custom-transition' imported from D:/Code/NativeScript/NativeScript/apps/automated/src/navigation/transition-tests.ts"
+      ]
+    },
+    {
+      "id": "SEARCH-BAR",
+      "relPath": "ui/search-bar/search-bar-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 6,
+      "status": "skipped",
+      "skipCategory": "platform-native-ui",
+      "skipReason": "Imports platform-specific *-tests-native.{android,ios}.ts native widget assertions",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [
+        "@nativescript/core/ui/search-bar"
+      ],
+      "missingExports": [],
+      "errors": []
+    },
+    {
+      "id": "NAVIGATION",
+      "relPath": "navigation/navigation-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 19,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/ui/frame"
+      ],
+      "missingExports": [
+        "Frame",
+        "Page",
+        "StackLayout"
+      ],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/frame"
+      ]
+    },
+    {
+      "id": "LIVESYNC",
+      "relPath": "livesync/livesync-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": false,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 19,
+      "status": "skipped",
+      "skipCategory": "upstream-disabled",
+      "skipReason": "Commented out / disabled in upstream @nativescript/core test-runner.ts",
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "missingModules": [],
+      "missingExports": [
+        "Builder",
+        "Frame"
+      ],
+      "errors": []
+    },
+    {
+      "id": "TAB-VIEW-ROOT",
+      "relPath": "ui/tab-view/tab-view-root-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 3,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 1,
+      "failedTests": 2,
+      "totalTests": 3,
+      "durationMs": 6,
+      "missingModules": [],
+      "missingExports": [
+        "Frame",
+        "Page",
+        "TabView",
+        "TabViewItem"
+      ],
+      "errors": [
+        "test_frame_topmost_matches_selectedIndex: TypeError: __vite_ssr_import_1__.Page is not a constructor",
+        "test_offset_zero_should_raise_same_events: TypeError: __vite_ssr_import_1__.Page is not a constructor"
+      ]
+    },
+    {
+      "id": "RESET-ROOT-VIEW",
+      "relPath": "ui/root-view/reset-root-view-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 6,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 6,
+      "totalTests": 6,
+      "durationMs": 7,
+      "missingModules": [],
+      "missingExports": [
+        "Button",
+        "FormattedString",
+        "Frame",
+        "Label",
+        "Page",
+        "Span",
+        "StackLayout",
+        "TabView",
+        "TabViewItem"
+      ],
+      "errors": [
+        "test_reset_frame_to_frame: TypeError: __vite_ssr_import_2__.Page is not a constructor",
+        "test_reset_frame_to_tab: TypeError: __vite_ssr_import_2__.Page is not a constructor",
+        "test_reset_tab_to_frame: TypeError: __vite_ssr_import_2__.Page is not a constructor",
+        "test_reset_tab_to_tab: TypeError: __vite_ssr_import_2__.Page is not a constructor",
+        "test_reset_during_tab_index_change: TypeError: __vite_ssr_import_2__.Page is not a constructor"
+      ]
+    },
+    {
+      "id": "ROOT-VIEW",
+      "relPath": "ui/root-view/root-view-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 6,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 6,
+      "totalTests": 6,
+      "durationMs": 6,
+      "missingModules": [],
+      "missingExports": [
+        "Frame",
+        "GridLayout",
+        "Page",
+        "TabView"
+      ],
+      "errors": [
+        "test_custom_component_rootview_css_applied: Error: Expected non-null value, received undefined",
+        "test_custom_component_rootview_layout_updates: TypeError: Cannot read properties of undefined (reading 'getViewById')",
+        "test_tabview_rootview_css_applied: TypeError: Right-hand side of 'instanceof' is not an object",
+        "test_gridlayout_rootview_css_applied: TypeError: Right-hand side of 'instanceof' is not an object",
+        "test_gridlayout_rootview_layout_updates: TypeError: Cannot read properties of undefined (reading 'getViewById')"
+      ]
+    },
+    {
+      "id": "UTILS",
+      "relPath": "utils/utils-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": true,
+      "staticTestCount": 8,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 5,
+      "failedTests": 1,
+      "totalTests": 6,
+      "durationMs": 4,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": [
+        "test_releaseNativeObject_canBeCalledWithNativeObject: ReferenceError: java is not defined"
+      ]
+    },
+    {
+      "id": "CONSOLE (standalone)",
+      "relPath": "console/console-tests.ts",
+      "registeredInTestRunner": false,
+      "upstreamEnabled": false,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 5,
+      "status": "passed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 5,
+      "failedTests": 0,
+      "totalTests": 5,
+      "durationMs": 5,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": []
+    },
+    {
+      "id": "FPS-METER (standalone)",
+      "relPath": "fps-meter/fps-meter-tests.ts",
+      "registeredInTestRunner": false,
+      "upstreamEnabled": false,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 1,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": true,
+      "passedTests": 0,
+      "failedTests": 0,
+      "totalTests": 0,
+      "durationMs": 3,
+      "missingModules": [
+        "@nativescript/core/fps-meter"
+      ],
+      "missingExports": [],
+      "errors": [
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/fps-meter"
+      ]
+    },
+    {
+      "id": "TRACE (standalone)",
+      "relPath": "trace/trace-tests.ts",
+      "registeredInTestRunner": false,
+      "upstreamEnabled": false,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 3,
+      "status": "passed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 3,
+      "failedTests": 0,
+      "totalTests": 3,
+      "durationMs": 1,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": []
+    },
+    {
+      "id": "DIALOG (standalone)",
+      "relPath": "ui/dialogs/dialog-tests.ts",
+      "registeredInTestRunner": false,
+      "upstreamEnabled": false,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 5,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 3,
+      "failedTests": 2,
+      "totalTests": 5,
+      "durationMs": 5,
+      "missingModules": [],
+      "missingExports": [
+        "inputType"
+      ],
+      "errors": [
+        "test_DummyTestForSnippetOnly3: TypeError: __vite_ssr_import_0__.Dialogs.login is not a function",
+        "test_DummyTestForSnippetOnly4: TypeError: Cannot read properties of undefined (reading 'text')"
+      ]
+    },
+    {
+      "id": "GESTURES (standalone)",
+      "relPath": "ui/gestures/gestures-tests.ts",
+      "registeredInTestRunner": false,
+      "upstreamEnabled": false,
+      "platformSplit": false,
+      "usesUiHelper": false,
+      "usesNativeGlobals": false,
+      "staticTestCount": 9,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 0,
+      "failedTests": 9,
+      "totalTests": 9,
+      "durationMs": 7,
+      "missingModules": [],
+      "missingExports": [
+        "Label"
+      ],
+      "errors": [
+        "test_DummyTestForSnippetOnly01: TypeError: __vite_ssr_import_0__.Label is not a constructor",
+        "test_DummyTestForSnippetOnly11: TypeError: __vite_ssr_import_0__.Label is not a constructor",
+        "test_DummyTestForSnippetOnly22: TypeError: __vite_ssr_import_0__.Label is not a constructor",
+        "test_DummyTestForSnippetOnly33: TypeError: __vite_ssr_import_0__.Label is not a constructor",
+        "test_DummyTestForSnippetOnly44: TypeError: __vite_ssr_import_0__.Label is not a constructor"
+      ]
+    }
+  ]
+}
