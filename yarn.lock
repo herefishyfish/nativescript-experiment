@@ -540,6 +540,20 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@ns-experiment/demo-xml@workspace:apps/demo-xml":
+  version: 0.0.0-use.local
+  resolution: "@ns-experiment/demo-xml@workspace:apps/demo-xml"
+  dependencies:
+    "@ns-experiment/core": "workspace:*"
+    "@ns-experiment/kernel": "workspace:*"
+    "@ns-experiment/layout-mason": "workspace:*"
+    "@ns-experiment/vite-plugin": "workspace:*"
+    "@ns-experiment/xml": "workspace:*"
+    typescript: "npm:^5.9.3"
+    vite: "npm:^8.4.2"
+  languageName: unknown
+  linkType: soft
+
 "@ns-experiment/demo@workspace:apps/demo":
   version: 0.0.0-use.local
   resolution: "@ns-experiment/demo@workspace:apps/demo"
@@ -852,6 +866,21 @@ __metadata:
 "@ns-experiment/widget-view@workspace:*, @ns-experiment/widget-view@workspace:packages/widget-view":
   version: 0.0.0-use.local
   resolution: "@ns-experiment/widget-view@workspace:packages/widget-view"
+  languageName: unknown
+  linkType: soft
+
+"@ns-experiment/xml@workspace:*, @ns-experiment/xml@workspace:packages/xml":
+  version: 0.0.0-use.local
+  resolution: "@ns-experiment/xml@workspace:packages/xml"
+  dependencies:
+    "@ns-experiment/core": "workspace:*"
+    "@ns-experiment/kernel": "workspace:*"
+    "@ns-experiment/layout-mason": "workspace:*"
+  peerDependencies:
+    vitest: ^5.0.0
+  peerDependenciesMeta:
+    vitest:
+      optional: true
   languageName: unknown
   linkType: soft
 

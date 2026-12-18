@@ -117,13 +117,14 @@ Layout lives behind `ns_layout_vtable_t`. The default engine is MasonKit (`@ns-e
 
 ### Framework-agnostic adapters
 
-Every framework compiles down to the exact same flat `NodeId` intrinsics (`createNode`, `setStyleF32`, `setWidgetProp`, `setWidgetStringProp`, `flush`). Four adapters live in this repository with matching widget, CSS Grid, form control, and lazy accessibility support:
+Every framework compiles down to the exact same flat `NodeId` intrinsics (`createNode`, `setStyleF32`, `setWidgetProp`, `setWidgetStringProp`, `flush`). Five adapters live in this repository with matching widget, CSS Grid, form control, and lazy accessibility support:
 
 | Framework | Package | Runtime | Android 9-demo app | Bundle size |
 | --- | --- | --- | --- | ---: |
 | Angular 22 (zoneless) | `@ns-experiment/angular` | Ivy `Renderer2` + `signal()` + `@angular/router` | `apps/demo-angular` (`org.nativescript.experiment.angular`) | 574 kB |
 | Vue 3 | `@ns-experiment/vue` | `@vue/runtime-core` custom renderer + Composition API | `apps/demo-vue` (`org.nativescript.experiment.vue`) | 163 kB |
 | React 19 (TSX) | `@ns-experiment/react` | `react-reconciler` custom host + shallow style diffing | `apps/demo-react` (`org.nativescript.experiment.react`) | 256 kB |
+| NativeScript XML | `@ns-experiment/xml` | XML AST renderer + `Observable` `{{ bindings }}` + `<Frame>`/`<Page>` + CSS | `apps/demo-xml` (`org.nativescript.experiment.xml`) | 209 kB |
 | Solid | `@ns-experiment/solid` | Universal renderer host over SAB intrinsics | Headless verified (`packages/solid`) | Tree-shaken |
 
 None of the framework adapters depend on a browser DOM (`window` or `document`), `zone.js`, or legacy `@nativescript/core`.
@@ -163,7 +164,7 @@ See [.ai/DECISIONS.md](.ai/DECISIONS.md) for the full ADR log. The table below s
 | Layout engine | Custom Android/iOS Java/ObjC measure/layout passes | Swappable C vtable (`ns_layout_vtable_t`), default Rust MasonKit (Flexbox + CSS Grid) | Brings real CSS Grid, faster C/Rust layout, and zero-layout canvas apps, while adding a native AAR/XCFramework dependency when MasonKit is enabled. |
 | Accessibility | Eager delegates and property hooks on every view | Sparse native metadata + shared stateless delegate + TalkBack listener | Zero overhead for unannotated views when TalkBack is off, at the cost of a small lookup map for annotated nodes. |
 | Web platform APIs | Custom globals and bundled polyfills | WinterTC (ECMA-429) split into Tier 1 (`web-core`) and auto-linked Tier 2 (`web-fetch`, `web-streams`, `web-crypto`, `web-observable`) | Minimal baseline bundle (25.4 kB headless/minimal app), while apps relying on legacy Node-style polyfills must import standard WinterTC modules. |
-| Framework support | Separate community renderer packages with diverging DOM shims | Thin, uniform adapters over identical SAB intrinsics (Angular 22, Vue 3, React 19, Solid) | New widgets and host features work in all four frameworks at once, but framework-specific CSS features (such as Angular scoped stylesheets) must compile down to numeric style props. |
+| Framework support | Separate community renderer packages with diverging DOM shims | Thin, uniform adapters over identical SAB intrinsics (Angular 22, Vue 3, React 19, NativeScript XML, Solid) | New widgets and host features work in all five flavours at once, but framework-specific CSS features (such as Angular scoped stylesheets) must compile down to numeric style props. |
 | Native form controls | Per-widget JS wrapper subclasses | `NsNativeControlBox` leaf `MasonView` hosting native `EditText`, `SwitchCompat`, `SeekBar`, and `AlertDialog` | Native platform feel and TalkBack support with MasonKit styling, while custom native platform hooks require registering a widget opcode or using `@ns-experiment/compat`. |
 
 ---
@@ -183,7 +184,8 @@ packages/
   vue/                  Vue 3 custom renderer + Composition API runtime
   react/                React 19 reconciler + shallow style diffing + typed JSX runtime
   solid/                Solid universal renderer over SAB intrinsics
-  vite-plugin/          Zero-manifest platform resolver, deterministic opcodes, conditional compat alias
+  xml/                  NativeScript XML parser, Observable {{ bindings }}, CSS, and Frame/Page navigation over SAB
+  vite-plugin/          Zero-manifest platform resolver, deterministic opcodes, Angular/XML plugins, conditional compat alias
   aot/                  Typed AOT IR + Swift, Kotlin, and C++ emitters
   router-hybrid/        AOT + lazy JS/N-API OTA hybrid router
   web-core/             WinterTC Tier 1 (EventTarget, AbortController, URL, TextEncoder/Decoder, timers)
@@ -194,6 +196,7 @@ apps/
   demo-angular/         9-demo Angular 22 app (org.nativescript.experiment.angular)
   demo-vue/             9-demo Vue 3 app (org.nativescript.experiment.vue)
   demo-react/           9-demo React 19 TSX app (org.nativescript.experiment.react)
+  demo-xml/             9-demo NativeScript XML app (org.nativescript.experiment.xml)
   demo/                 Minimal kernel demo + shared Android N-API/JNI C11 bridge + NsAndroidRuntime.kt
   automated/            Legacy TKUnit test suites running through @ns-experiment/test-harness
 benchmarks/
@@ -225,7 +228,7 @@ node scripts/verify-parity.mjs
 
 ### Build and install the 9-demo Android apps
 
-Each framework demo builds to its own Android package ID so you can install and compare Angular, Vue, and React side by side on the same device.
+Each framework demo builds to its own Android package ID so you can install and compare Angular, Vue, React, and XML side by side on the same device.
 
 ```bash
 # Angular 22
@@ -244,6 +247,12 @@ node scripts/build-android-app.mjs apps/demo-vue \
 node scripts/build-android-app.mjs apps/demo-react \
 	--app-id=org.nativescript.experiment.react \
 	--app-name="NS Experiment React" \
+	--abis=arm64-v8a
+
+# NativeScript XML
+node scripts/build-android-app.mjs apps/demo-xml \
+	--app-id=org.nativescript.experiment.xml \
+	--app-name="NS Experiment XML" \
 	--abis=arm64-v8a
 ```
 
