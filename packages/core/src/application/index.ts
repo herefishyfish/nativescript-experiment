@@ -1,3 +1,4 @@
+import { isAndroid, isIOS } from '../platform/index.js';
 import { Trace } from '../trace/index.js';
 
 export type SystemAppearance = 'light' | 'dark';
@@ -80,6 +81,9 @@ export interface PlatformHostSlot {
   nativeApp?: unknown;
   context?: unknown;
   foregroundWindow?: unknown;
+  orientation?: () => DeviceOrientation;
+  systemAppearance?: () => SystemAppearance;
+  layoutDirection?: () => LayoutDirection;
   [key: string]: unknown;
 }
 
@@ -232,11 +236,31 @@ export class ApplicationManager {
 
   private readonly _hosts: Partial<Record<PlatformHostKey, PlatformHostSlot>> = {};
 
+  private _decorateHostSlot(host: PlatformHostSlot): PlatformHostSlot {
+    const decorated: PlatformHostSlot = { ...host };
+    if (typeof decorated.orientation !== 'function') {
+      decorated.orientation = () => this.orientation();
+    }
+    if (typeof decorated.systemAppearance !== 'function') {
+      decorated.systemAppearance = () => this.systemAppearance();
+    }
+    if (typeof decorated.layoutDirection !== 'function') {
+      decorated.layoutDirection = () => this.layoutDirection();
+    }
+    return decorated;
+  }
+
   get android(): PlatformHostSlot | undefined {
+    if (!this._hosts.android && isAndroid) {
+      this._hosts.android = this._decorateHostSlot({ platform: 'android' });
+    }
     return this._hosts.android;
   }
 
   get ios(): PlatformHostSlot | undefined {
+    if (!this._hosts.ios && isIOS) {
+      this._hosts.ios = this._decorateHostSlot({ platform: 'ios' });
+    }
     return this._hosts.ios;
   }
 
@@ -280,7 +304,7 @@ export class ApplicationManager {
     if (host === undefined) {
       delete this._hosts[platform];
     } else {
-      this._hosts[platform] = host;
+      this._hosts[platform] = this._decorateHostSlot(host);
     }
   }
 

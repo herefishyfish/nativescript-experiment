@@ -1,3 +1,60 @@
+import { isAndroid, isIOS } from '../platform/index.js';
+
+interface NodeFsStatsLike {
+  isDirectory(): boolean;
+  isFile(): boolean;
+  size: number;
+  mtime: Date;
+}
+
+interface NodeFsDirentLike {
+  name: string;
+  isDirectory(): boolean;
+}
+
+interface NodeFsModuleLike {
+  statSync(p: string): NodeFsStatsLike;
+  readFileSync(p: string): Uint8Array;
+  readdirSync(p: string, opts: { withFileTypes: true }): NodeFsDirentLike[];
+}
+
+function getNodeFs(): NodeFsModuleLike | null {
+  const proc = (
+    globalThis as {
+      process?: { getBuiltinModule?: (id: string) => unknown };
+    }
+  ).process;
+  if (typeof proc?.getBuiltinModule === 'function') {
+    const mod = proc.getBuiltinModule('node:fs');
+    if (mod) {
+      return mod as NodeFsModuleLike;
+    }
+  }
+  return null;
+}
+
+export enum AndroidDirectory {
+  ALARMS = 'alarms',
+  AUDIOBOOKS = 'audiobooks',
+  DCIM = 'dcim',
+  DOCUMENTS = 'documents',
+  DOWNLOADS = 'downloads',
+  MOVIES = 'movies',
+  MUSIC = 'music',
+  NOTIFICATIONS = 'notifications',
+  PICTURES = 'pictures',
+  PODCASTS = 'podcasts',
+  RINGTONES = 'ringtones',
+  SCREENSHOTS = 'screenshots',
+}
+
+export interface AndroidCreateFileOptions {
+  relativePath?: string | undefined;
+  name: string;
+  mime: string;
+  directory: AndroidDirectory;
+}
+
 export const path = {
   separator: '/' as const,
 
@@ -117,17 +174,68 @@ function getExtension(name: string): string {
   return name.slice(dot + 1);
 }
 
-export function createMemoryFileSystemBackend(rootPrefix = '/app-sandbox'): FileSystemBackend {
-  const root = path.normalize(rootPrefix);
+export interface MemoryFileSystemOptions {
+  rootPrefix?: string | undefined;
+  /** Optional real host directory mounted read-through at `knownFolders.currentApp()`. */
+  currentAppDir?: string | undefined;
+}
+
+function isWindowsDrivePath(p: string): boolean {
+  return /^[A-Za-z]:\//.test(p);
+}
+
+function normalizeHostPath(rawPath: string): string {
+  const unified = String(rawPath).replace(/\\/g, '/');
+  if (isWindowsDrivePath(unified)) {
+    const drive = unified.slice(0, 2);
+    const rest = path.normalize(unified.slice(2));
+    return `${drive}${rest.startsWith('/') ? rest : `/${rest}`}`;
+  }
+  return path.normalize(unified);
+}
+
+export function createMemoryFileSystemBackend(
+  rootPrefixOrOptions: string | MemoryFileSystemOptions = '/app-sandbox',
+): FileSystemBackend {
+  const opts: MemoryFileSystemOptions =
+    typeof rootPrefixOrOptions === 'string'
+      ? { rootPrefix: rootPrefixOrOptions }
+      : rootPrefixOrOptions;
+  const root = path.normalize(opts.rootPrefix ?? '/app-sandbox');
   const documentsPath = path.join(root, 'documents');
   const externalDocumentsPath = path.join(root, 'external-documents');
   const tempPath = path.join(root, 'temp');
-  const currentAppPath = path.join(root, 'app');
+  const hostAppRoot = opts.currentAppDir ? normalizeHostPath(opts.currentAppDir) : null;
+  const currentAppPath = hostAppRoot ?? path.join(root, 'app');
 
   const nodes = new Map<string, MemoryNode>();
+  const deletedHostPaths = new Set<string>();
+
+  const isUnderHostApp = (norm: string): boolean => {
+    if (!hostAppRoot) return false;
+    return norm === hostAppRoot || norm.startsWith(`${hostAppRoot}/`);
+  };
+
+  const hostStat = (norm: string): NodeFsStatsLike | null => {
+    if (!hostAppRoot || !isUnderHostApp(norm) || deletedHostPaths.has(norm)) {
+      return null;
+    }
+    const nodeFs = getNodeFs();
+    if (!nodeFs) {
+      return null;
+    }
+    try {
+      return nodeFs.statSync(norm);
+    } catch {
+      return null;
+    }
+  };
 
   const ensureFolder = (folderPath: string): void => {
-    const norm = path.normalize(folderPath);
+    const norm = normalizeHostPath(folderPath);
+    if (isUnderHostApp(norm) && hostStat(norm)?.isDirectory()) {
+      return;
+    }
     const segments = norm.split('/').filter(Boolean);
     let current = norm.startsWith('/') ? '/' : '';
     if (norm.startsWith('/') && !nodes.has('/')) {
@@ -147,10 +255,15 @@ export function createMemoryFileSystemBackend(rootPrefix = '/app-sandbox'): File
   ensureFolder(documentsPath);
   ensureFolder(externalDocumentsPath);
   ensureFolder(tempPath);
-  ensureFolder(currentAppPath);
+  if (!hostAppRoot) {
+    ensureFolder(currentAppPath);
+  }
 
   const ensureFile = (filePath: string): void => {
-    const norm = path.normalize(filePath);
+    const norm = normalizeHostPath(filePath);
+    if (isUnderHostApp(norm) && hostStat(norm)?.isFile()) {
+      return;
+    }
     const parent = getParentPath(norm);
     if (parent) {
       ensureFolder(parent);
@@ -170,32 +283,52 @@ export function createMemoryFileSystemBackend(rootPrefix = '/app-sandbox'): File
     currentAppPath,
 
     exists(targetPath: string): boolean {
-      return nodes.has(path.normalize(targetPath));
+      const norm = normalizeHostPath(targetPath);
+      if (nodes.has(norm)) return true;
+      return hostStat(norm) !== null;
     },
 
     isFolder(targetPath: string): boolean {
-      return nodes.get(path.normalize(targetPath))?.kind === 'folder';
+      const norm = normalizeHostPath(targetPath);
+      const mem = nodes.get(norm);
+      if (mem) return mem.kind === 'folder';
+      return hostStat(norm)?.isDirectory() ?? false;
     },
 
     isFile(targetPath: string): boolean {
-      return nodes.get(path.normalize(targetPath))?.kind === 'file';
+      const norm = normalizeHostPath(targetPath);
+      const mem = nodes.get(norm);
+      if (mem) return mem.kind === 'file';
+      return hostStat(norm)?.isFile() ?? false;
     },
 
     ensureFolder,
     ensureFile,
 
     readBytes(filePath: string): Uint8Array {
-      const norm = path.normalize(filePath);
+      const norm = normalizeHostPath(filePath);
       const node = nodes.get(norm);
-      if (!node || node.kind !== 'file') {
-        throw new Error(`File not found: ${norm}`);
+      if (node) {
+        if (node.kind !== 'file') {
+          throw new Error(`File not found: ${norm}`);
+        }
+        return node.data.slice();
       }
-      return node.data.slice();
+      const nodeFs = getNodeFs();
+      if (nodeFs && hostStat(norm)?.isFile()) {
+        const buf = nodeFs.readFileSync(norm);
+        return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength).slice();
+      }
+      throw new Error(`File not found: ${norm}`);
     },
 
     writeBytes(filePath: string, data: Uint8Array): void {
-      const norm = path.normalize(filePath);
-      ensureFile(norm);
+      const norm = normalizeHostPath(filePath);
+      deletedHostPaths.delete(norm);
+      const parent = getParentPath(norm);
+      if (parent && !isUnderHostApp(parent)) {
+        ensureFolder(parent);
+      }
       nodes.set(norm, {
         kind: 'file',
         data: data.slice(),
@@ -204,12 +337,21 @@ export function createMemoryFileSystemBackend(rootPrefix = '/app-sandbox'): File
     },
 
     appendBytes(filePath: string, data: Uint8Array): void {
-      const norm = path.normalize(filePath);
-      ensureFile(norm);
-      const existing = nodes.get(norm)!;
-      const merged = new Uint8Array(existing.data.length + data.length);
-      merged.set(existing.data, 0);
-      merged.set(data, existing.data.length);
+      const norm = normalizeHostPath(filePath);
+      let existingData: Uint8Array;
+      const nodeFs = getNodeFs();
+      if (nodes.has(norm)) {
+        existingData = nodes.get(norm)!.data;
+      } else if (nodeFs && hostStat(norm)?.isFile()) {
+        const buf = nodeFs.readFileSync(norm);
+        existingData = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+      } else {
+        ensureFile(norm);
+        existingData = nodes.get(norm)?.data ?? new Uint8Array(0);
+      }
+      const merged = new Uint8Array(existingData.length + data.length);
+      merged.set(existingData, 0);
+      merged.set(data, existingData.length);
       nodes.set(norm, {
         kind: 'file',
         data: merged,
@@ -223,8 +365,8 @@ export function createMemoryFileSystemBackend(rootPrefix = '/app-sandbox'): File
     },
 
     rename(oldPath: string, newPath: string): void {
-      const from = path.normalize(oldPath);
-      const to = path.normalize(newPath);
+      const from = normalizeHostPath(oldPath);
+      const to = normalizeHostPath(newPath);
       const existing = nodes.get(from);
       if (!existing) {
         throw new Error(`Entity not found: ${from}`);
@@ -259,17 +401,20 @@ export function createMemoryFileSystemBackend(rootPrefix = '/app-sandbox'): File
     },
 
     remove(targetPath: string): void {
-      const norm = path.normalize(targetPath);
+      const norm = normalizeHostPath(targetPath);
       const prefix = `${norm}/`;
       for (const key of Array.from(nodes.keys())) {
         if (key === norm || key.startsWith(prefix)) {
           nodes.delete(key);
         }
       }
+      if (isUnderHostApp(norm)) {
+        deletedHostPaths.add(norm);
+      }
     },
 
     clearFolder(folderPath: string): void {
-      const norm = path.normalize(folderPath);
+      const norm = normalizeHostPath(folderPath);
       const prefix = `${norm}/`;
       for (const key of Array.from(nodes.keys())) {
         if (key.startsWith(prefix)) {
@@ -279,35 +424,53 @@ export function createMemoryFileSystemBackend(rootPrefix = '/app-sandbox'): File
     },
 
     listEntries(folderPath: string): Array<{ name: string; path: string; isFolder: boolean }> {
-      const norm = path.normalize(folderPath);
+      const norm = normalizeHostPath(folderPath);
       const prefix = norm === '/' ? '/' : `${norm}/`;
-      const result: Array<{ name: string; path: string; isFolder: boolean }> = [];
+      const byName = new Map<string, { name: string; path: string; isFolder: boolean }>();
+
+      const nodeFs = getNodeFs();
+      if (nodeFs && hostStat(norm)?.isDirectory()) {
+        for (const entry of nodeFs.readdirSync(norm, { withFileTypes: true })) {
+          const entryPath = `${prefix}${entry.name}`;
+          if (!deletedHostPaths.has(entryPath)) {
+            byName.set(entry.name, {
+              name: entry.name,
+              path: entryPath,
+              isFolder: entry.isDirectory(),
+            });
+          }
+        }
+      }
+
       for (const [key, node] of nodes.entries()) {
         if (key === norm || !key.startsWith(prefix)) continue;
         const remainder = key.slice(prefix.length);
         if (!remainder.includes('/')) {
-          result.push({
+          byName.set(remainder, {
             name: remainder,
             path: key,
             isFolder: node.kind === 'folder',
           });
         }
       }
-      return result;
+      return Array.from(byName.values());
     },
 
     getSize(filePath: string): number {
-      const norm = path.normalize(filePath);
+      const norm = normalizeHostPath(filePath);
       const node = nodes.get(norm);
-      if (!node || node.kind !== 'file') {
-        return 0;
+      if (node) {
+        return node.kind === 'file' ? node.data.byteLength : 0;
       }
-      return node.data.byteLength;
+      const stat = hostStat(norm);
+      return stat?.isFile() ? stat.size : 0;
     },
 
     getLastModified(targetPath: string): Date {
-      const norm = path.normalize(targetPath);
-      return nodes.get(norm)?.lastModified ?? new Date(0);
+      const norm = normalizeHostPath(targetPath);
+      const node = nodes.get(norm);
+      if (node) return node.lastModified;
+      return hostStat(norm)?.mtime ?? new Date(0);
     },
   };
 }
@@ -432,7 +595,33 @@ export abstract class FileSystemEntity {
   }
 }
 
+const fileAndroidHelper = {
+  createFile(options: AndroidCreateFileOptions): File {
+    if (!isAndroid) {
+      throw new Error('createFile is available on Android only!');
+    }
+    const dirName = String(options.directory || AndroidDirectory.DOWNLOADS);
+    const rel = options.relativePath ? options.relativePath.replace(/^\/+|\/+$/g, '') : '';
+    const segments = [knownFolders.externalDocuments().path, dirName];
+    if (rel) {
+      segments.push(rel);
+    }
+    segments.push(options.name);
+    return File.fromPath(path.join(...segments));
+  },
+};
+
+const fileIosHelper = {};
+
 export class File extends FileSystemEntity {
+  public static get android(): typeof fileAndroidHelper {
+    return fileAndroidHelper;
+  }
+
+  public static get ios(): typeof fileIosHelper {
+    return fileIosHelper;
+  }
+
   private _isLocked = false;
 
   constructor(filePath: string) {
@@ -704,6 +893,13 @@ export class Folder extends FileSystemEntity {
   }
 }
 
+function getIosKnownFolder(name: string): Folder {
+  if (!isIOS) {
+    throw new Error(`The "${name}" known folder is available on iOS only!`);
+  }
+  return getOrCreateCachedFolder(path.join(activeBackend.documentsPath, '..', name), true);
+}
+
 export const knownFolders = {
   documents(): Folder {
     return getOrCreateCachedFolder(activeBackend.documentsPath, true);
@@ -716,5 +912,31 @@ export const knownFolders = {
   },
   currentApp(): Folder {
     return getOrCreateCachedFolder(activeBackend.currentAppPath, true);
+  },
+  ios: {
+    library(): Folder {
+      return getIosKnownFolder('library');
+    },
+    developer(): Folder {
+      return getIosKnownFolder('developer');
+    },
+    desktop(): Folder {
+      return getIosKnownFolder('desktop');
+    },
+    downloads(): Folder {
+      return getIosKnownFolder('downloads');
+    },
+    movies(): Folder {
+      return getIosKnownFolder('movies');
+    },
+    music(): Folder {
+      return getIosKnownFolder('music');
+    },
+    pictures(): Folder {
+      return getIosKnownFolder('pictures');
+    },
+    sharedPublic(): Folder {
+      return getIosKnownFolder('sharedPublic');
+    },
   },
 } as const;

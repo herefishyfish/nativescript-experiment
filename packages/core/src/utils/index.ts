@@ -1,4 +1,14 @@
-import { Screen } from '../platform/index.js';
+import '../globals.js';
+import { Application } from '../application/index.js';
+import { Device, Screen, isIOS } from '../platform/index.js';
+import {
+  clearInterval,
+  clearTimeout,
+  setInterval,
+  setTimeout,
+} from '../timer.js';
+
+export { clearInterval, clearTimeout, setInterval, setTimeout };
 
 export const FILE_PREFIX = 'file:///';
 export const FONT_PREFIX = 'font://';
@@ -278,36 +288,77 @@ export function openUrl(url: string): boolean {
   return false;
 }
 
-export function setTimeout(
-  callback: (...args: unknown[]) => void,
-  milliseconds = 0,
-  ...args: unknown[]
-): ReturnType<typeof globalThis.setTimeout> {
-  return globalThis.setTimeout(callback, milliseconds, ...args);
+export const ios = {
+  get MajorVersion(): number {
+    if (!isIOS) {
+      return 0;
+    }
+    const parsed = Number.parseInt(Device.osVersion, 10);
+    return Number.isFinite(parsed) ? parsed : 0;
+  },
+
+  getter<T>(thisArg: T, property: unknown): unknown {
+    if (typeof property === 'function') {
+      return (property as (this: T) => unknown).call(thisArg);
+    }
+    return property;
+  },
+
+  collections: {
+    jsArrayToNSArray<T>(arr: readonly T[]): readonly T[] {
+      return arr;
+    },
+    nsArrayToJSArray<T>(arr: readonly T[] | null | undefined): T[] {
+      return arr ? Array.from(arr) : [];
+    },
+  },
+};
+
+interface AndroidRuntimeGlobals {
+  com?: {
+    tns?: {
+      NativeScriptApplication?: {
+        getInstance?(): {
+          getApplicationContext?(): unknown;
+        } | null;
+      };
+    };
+  };
 }
 
-export function clearTimeout(
-  id: ReturnType<typeof globalThis.setTimeout> | number | undefined,
-): void {
-  if (id !== undefined) {
-    globalThis.clearTimeout(id as ReturnType<typeof globalThis.setTimeout>);
-  }
-}
+export const android = {
+  getApplication(): unknown {
+    const g = globalThis as unknown as AndroidRuntimeGlobals;
+    return (
+      Application.android?.nativeApp ??
+      g.com?.tns?.NativeScriptApplication?.getInstance?.() ??
+      undefined
+    );
+  },
 
-export function setInterval(
-  callback: (...args: unknown[]) => void,
-  milliseconds = 0,
-  ...args: unknown[]
-): ReturnType<typeof globalThis.setInterval> {
-  return globalThis.setInterval(callback, milliseconds, ...args);
-}
+  getApplicationContext(): unknown {
+    const g = globalThis as unknown as AndroidRuntimeGlobals;
+    return (
+      Application.android?.context ??
+      g.com?.tns?.NativeScriptApplication?.getInstance?.()?.getApplicationContext?.() ??
+      undefined
+    );
+  },
 
-export function clearInterval(
-  id: ReturnType<typeof globalThis.setInterval> | number | undefined,
-): void {
-  if (id !== undefined) {
-    globalThis.clearInterval(id as ReturnType<typeof globalThis.setInterval>);
-  }
+  getCurrentActivity(): unknown {
+    return Application.android?.foregroundActivity ?? Application.android?.startActivity;
+  },
+
+  collections: {
+    stringSetToStringArray(set: Iterable<string> | null | undefined): string[] {
+      return set ? Array.from(set) : [];
+    },
+  },
+};
+
+export function getSdkVersion(): number {
+  const parsed = Number.parseFloat(Device.sdkVersion);
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 export function setMainThreadHooks(hooks: {
@@ -388,6 +439,11 @@ export const Utils = {
   FONT_PREFIX,
   RESOURCE_PREFIX,
   SYSTEM_PREFIX,
+  get SDK_VERSION(): number {
+    return getSdkVersion();
+  },
+  ios,
+  android,
   isNullOrUndefined,
   isDefined,
   isUndefined,

@@ -658,13 +658,46 @@ const RESOURCE_SEARCH_DIRS = [
   'App_Resources/Android/src/main/res/drawable-hdpi',
   'App_Resources/Android/src/main/res/drawable-xhdpi',
   'App_Resources/iOS',
+  '../App_Resources/Android/src/main/res/drawable',
+  '../App_Resources/Android/src/main/res/drawable-mdpi',
+  '../App_Resources/Android/src/main/res/drawable-hdpi',
+  '../App_Resources/Android/src/main/res/drawable-xhdpi',
+  '../App_Resources/iOS',
   '',
 ] as const;
+
+interface NodeFsReadLike {
+  existsSync(p: string): boolean;
+  statSync(p: string): { isFile(): boolean };
+  readFileSync(p: string): Uint8Array;
+}
+
+function readRealHostFileBytes(filePath: string): Uint8Array | null {
+  try {
+    const proc = (
+      globalThis as {
+        process?: { getBuiltinModule?: (id: string) => unknown };
+      }
+    ).process;
+    const nodeFs =
+      typeof proc?.getBuiltinModule === 'function'
+        ? (proc.getBuiltinModule('node:fs') as NodeFsReadLike | undefined)
+        : undefined;
+    if (nodeFs && nodeFs.existsSync(filePath) && nodeFs.statSync(filePath).isFile()) {
+      const buf = nodeFs.readFileSync(filePath);
+      return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength).slice();
+    }
+  } catch {
+    // Ignore host filesystem errors in sandboxed/mobile runtimes
+  }
+  return null;
+}
 
 const RESOURCE_EXTENSIONS = ['', '.png', '.jpg', '.jpeg', '.webp', '.gif'] as const;
 
 export class ImageSource {
   private static readonly _resources = new Map<string, ImageSource | Uint8Array | string>();
+  private static readonly _extraResourceDirs: string[] = [];
 
   public android: AndroidBitmapLike | undefined;
   public ios: unknown;
@@ -831,6 +864,17 @@ export class ImageSource {
     ImageSource._resources.clear();
   }
 
+  public static addResourceSearchDir(dir: string): void {
+    const clean = typeof dir === 'string' ? dir.trim() : '';
+    if (clean && !ImageSource._extraResourceDirs.includes(clean)) {
+      ImageSource._extraResourceDirs.push(clean);
+    }
+  }
+
+  public static clearResourceSearchDirs(): void {
+    ImageSource._extraResourceDirs.length = 0;
+  }
+
   public static fromResourceSync(name: string): ImageSource | null {
     if (typeof name !== 'string' || !name.trim()) {
       return null;
@@ -882,6 +926,26 @@ export class ImageSource {
       }
     }
 
+    // Extra host-registered resource search directories (e.g. App_Resources)
+    for (const extraDir of ImageSource._extraResourceDirs) {
+      for (const ext of RESOURCE_EXTENSIONS) {
+        const candidate = fsPath.join(extraDir, `${cleanName}${ext}`);
+        if (File.exists(candidate) && !Folder.exists(candidate)) {
+          const loaded = ImageSource.fromFileSync(candidate);
+          if (loaded) {
+            return loaded;
+          }
+        }
+        const diskBytes = readRealHostFileBytes(candidate);
+        if (diskBytes) {
+          const loaded = ImageSource.fromDataSync(diskBytes);
+          if (loaded) {
+            return loaded;
+          }
+        }
+      }
+    }
+
     // Headless file-system resource lookup inside knownFolders.currentApp()
     const appPath = knownFolders.currentApp().path;
     for (const dir of RESOURCE_SEARCH_DIRS) {
@@ -891,6 +955,13 @@ export class ImageSource {
           : fsPath.join(appPath, `${cleanName}${ext}`);
         if (File.exists(candidate) && !Folder.exists(candidate)) {
           const loaded = ImageSource.fromFileSync(candidate);
+          if (loaded) {
+            return loaded;
+          }
+        }
+        const diskBytes = readRealHostFileBytes(candidate);
+        if (diskBytes) {
+          const loaded = ImageSource.fromDataSync(diskBytes);
           if (loaded) {
             return loaded;
           }
@@ -928,6 +999,11 @@ export class ImageSource {
       } catch {
         return null;
       }
+    }
+
+    const diskBytes = readRealHostFileBytes(resolved);
+    if (diskBytes) {
+      return ImageSource.fromDataSync(diskBytes);
     }
 
     return null;
