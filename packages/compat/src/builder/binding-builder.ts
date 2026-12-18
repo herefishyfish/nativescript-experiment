@@ -1730,8 +1730,6 @@ declare module '../view.js' {
     _moduleName?: string | undefined;
     exports?: any;
     readonly page: any;
-    readonly typeName: string;
-    readonly cssType: string;
     bind(options: BindingOptions, source?: unknown): void;
     unbind(property: string): void;
     getViewById<T extends ViewBase = ViewBase>(id: string): T | undefined;

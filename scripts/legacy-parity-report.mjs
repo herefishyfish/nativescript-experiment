@@ -284,9 +284,9 @@ function inspectImplementedApi() {
         path.resolve(REPO_ROOT, 'packages/core/src/globals/index.ts'),
         path.resolve(REPO_ROOT, 'packages/core/src/globals.ts'),
       ],
-      fallback: coreIndex,
+      fallback: compatIndex,
       symbols: ['registerModule'],
-      exportSets: [coreExports],
+      exportSets: [coreExports, compatExports],
     },
     {
       spec: '@nativescript/core/ui/repeater',
@@ -659,6 +659,10 @@ function runSuitesInVitest(suitesToRun, legacyRoot, api, timeoutMs, keepTemp) {
     writeFileSync(
       coreShimPath,
       [
+        `import { Color } from ${JSON.stringify(coreEntry)};`,
+        `import { setColorConstructor, ensureViewGestureSupport, type ExternalColorConstructor } from ${JSON.stringify(compatEntry)};`,
+        `setColorConstructor(Color as unknown as ExternalColorConstructor);`,
+        `ensureViewGestureSupport();`,
         `export * from ${JSON.stringify(coreEntry)};`,
         `export * from ${JSON.stringify(compatEntry)};`,
         '',
@@ -748,8 +752,30 @@ export function assertDeepSuperset(actual: any, expected: any, pathSegs: string[
       `import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from 'vitest';
-import { Application } from '@ns-experiment/core';
-import { Frame, Page, clearResolverCache } from '@ns-experiment/compat';
+import { Application, Color, Screen, type CssChangedEventData, type LoadAppCSSEventData } from '@ns-experiment/core';
+import {
+  Frame,
+  Page,
+  addTaggedAdditionalCSS,
+  clearResolverCache,
+  clearTaggedAdditionalCSS,
+  createViewFromEntry,
+  ensureViewGestureSupport,
+  loadCssFile,
+  removeTaggedAdditionalCSS,
+  setColorConstructor,
+  setDefaultMediaQueryContextProvider,
+  type ExternalColorConstructor,
+} from '@ns-experiment/compat';
+
+setColorConstructor(Color as unknown as ExternalColorConstructor);
+ensureViewGestureSupport();
+setDefaultMediaQueryContextProvider(() => ({
+  width: Screen.mainScreen.widthDIPs,
+  height: Screen.mainScreen.heightDIPs,
+  orientation: Application.orientation() === 'landscape' ? 'landscape' : 'portrait',
+  prefersColorScheme: Application.systemAppearance(),
+}));
 
 const LEGACY_ROOT = ${JSON.stringify(toPosix(legacyRoot))};
 const LEGACY_STATIC_ASSETS = new Set<string>(${JSON.stringify(legacyStaticAssets)});
@@ -847,11 +873,71 @@ function tearDownFrameStack(): void {
   }
 }
 
-let displayedListenerRegistered = false;
+function refreshActiveCssTrees(): void {
+  const seen = new Set<unknown>();
+  const applyTo = (view: unknown): void => {
+    if (!view || typeof view !== 'object' || seen.has(view)) return;
+    seen.add(view);
+    const v = view as { _onCssStateChange?: () => void; currentPage?: unknown };
+    if (typeof v._onCssStateChange === 'function') {
+      v._onCssStateChange();
+    }
+    if (v.currentPage) {
+      applyTo(v.currentPage);
+    }
+  };
+  applyTo(Application.getRootView());
+  for (const frame of Frame._stack()) {
+    applyTo(frame);
+  }
+}
+
+const onApplicationDisplayed = (): void => {
+  (globalThis as unknown as GlobalModuleHost).isDisplayedEventFired = true;
+};
+
+const onApplicationCssChanged = (args: CssChangedEventData): void => {
+  if (typeof args.cssText === 'string' && args.cssText.length > 0) {
+    addTaggedAdditionalCSS(args.cssText, '__app_css__');
+    refreshActiveCssTrees();
+  }
+  if (typeof args.cssFile === 'string' && args.cssFile.length > 0) {
+    const loaded = loadCssFile(args.cssFile);
+    if (typeof loaded === 'string' && loaded.length > 0) {
+      removeTaggedAdditionalCSS('__app_css_file__');
+      addTaggedAdditionalCSS(loaded, '__app_css_file__');
+      refreshActiveCssTrees();
+    }
+  }
+};
+
+const onApplicationLoadAppCss = (args: LoadAppCSSEventData): void => {
+  if (typeof args.cssFile === 'string' && args.cssFile.length > 0) {
+    const loaded = loadCssFile(args.cssFile);
+    if (typeof loaded === 'string' && loaded.length > 0) {
+      removeTaggedAdditionalCSS('__app_css_file__');
+      addTaggedAdditionalCSS(loaded, '__app_css_file__');
+      refreshActiveCssTrees();
+    }
+  }
+};
+
+function ensureApplicationBridges(): void {
+  setColorConstructor(Color as unknown as ExternalColorConstructor);
+  ensureViewGestureSupport();
+  Application.setRootViewFactory((entry) => createViewFromEntry(entry));
+  Application.off(Application.displayedEvent, onApplicationDisplayed);
+  Application.on(Application.displayedEvent, onApplicationDisplayed);
+  Application.off(Application.cssChangedEvent, onApplicationCssChanged);
+  Application.on(Application.cssChangedEvent, onApplicationCssChanged);
+  Application.off(Application.loadAppCssEvent, onApplicationLoadAppCss);
+  Application.on(Application.loadAppCssEvent, onApplicationLoadAppCss);
+}
 
 function bootDefaultRootFrame(): Frame {
   tearDownFrameStack();
   Frame.defaultAnimatedNavigation = false;
+  ensureApplicationBridges();
 
   const rootFrame = new Frame();
   rootFrame.id = 'root-frame';
@@ -863,18 +949,13 @@ function bootDefaultRootFrame(): Frame {
     clearHistory: true,
   });
 
-  if (!displayedListenerRegistered) {
-    displayedListenerRegistered = true;
-    Application.on(Application.displayedEvent, () => {
-      (globalThis as unknown as GlobalModuleHost).isDisplayedEventFired = true;
-    });
-  }
   Application.run({ create: () => rootFrame });
 
   return rootFrame;
 }
 
 function ensureDefaultRootFrame(): void {
+  ensureApplicationBridges();
   const top = Frame.topmost();
   if (!top || !top.currentPage) {
     bootDefaultRootFrame();
@@ -955,6 +1036,7 @@ export async function registerUnmodifiedLegacySuite(suiteId: string, loader: () 
     beforeAll(async () => {
       installLegacyModuleGlobals();
       resetDynamicModuleGlobals();
+      clearTaggedAdditionalCSS();
       bootDefaultRootFrame();
       if (typeof instance.setUpModule === 'function') {
         await invokeFn(instance.setUpModule as Function, instance);
@@ -968,6 +1050,7 @@ export async function registerUnmodifiedLegacySuite(suiteId: string, loader: () 
         }
       } finally {
         tearDownFrameStack();
+        clearTaggedAdditionalCSS();
         resetDynamicModuleGlobals();
       }
     });

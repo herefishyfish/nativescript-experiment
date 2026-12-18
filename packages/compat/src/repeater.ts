@@ -38,7 +38,7 @@ export class Repeater extends CustomLayoutView {
   declare itemTemplates: string | Array<KeyedTemplate> | undefined;
   declare itemsLayout: RepeaterItemsLayout;
 
-  public recycleNativeView: 'auto' | 'always' | 'never' = 'auto';
+  public override recycleNativeView: 'auto' | 'always' | 'never' = 'auto';
 
   private _isDirty = false;
   private _itemTemplateSelector:
@@ -49,10 +49,6 @@ export class Repeater extends CustomLayoutView {
   constructor() {
     super();
     this.itemsLayout = new StackLayout();
-  }
-
-  public get isLayoutValid(): boolean {
-    return !this._isDirty;
   }
 
   public override onLoaded(): void {
@@ -107,6 +103,7 @@ export class Repeater extends CustomLayoutView {
 
   public _requestRefresh(): void {
     this._isDirty = true;
+    this.isLayoutValid = false;
     if (this.isLoaded) {
       this.refresh();
     }
@@ -118,6 +115,7 @@ export class Repeater extends CustomLayoutView {
     }
 
     this._isDirty = false;
+    this.isLayoutValid = true;
 
     if (!this.items || !this.itemsLayout) {
       return;

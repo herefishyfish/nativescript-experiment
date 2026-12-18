@@ -23,6 +23,33 @@
       "linux": "./dist/application/index.js",
       "default": "./dist/application/index.js"
     },
+    "./application/helpers-common": {
+      "types": "./dist/application/index.d.ts",
+      "android": "./dist/application/index.js",
+      "ios": "./dist/application/index.js",
+      "macos": "./dist/application/index.js",
+      "windows": "./dist/application/index.js",
+      "linux": "./dist/application/index.js",
+      "default": "./dist/application/index.js"
+    },
+    "./application-settings": {
+      "types": "./dist/application-settings.d.ts",
+      "android": "./dist/application-settings.js",
+      "ios": "./dist/application-settings.js",
+      "macos": "./dist/application-settings.js",
+      "windows": "./dist/application-settings.js",
+      "linux": "./dist/application-settings.js",
+      "default": "./dist/application-settings.js"
+    },
+    "./dialogs": {
+      "types": "./dist/dialogs.d.ts",
+      "android": "./dist/dialogs.js",
+      "ios": "./dist/dialogs.js",
+      "macos": "./dist/dialogs.js",
+      "windows": "./dist/dialogs.js",
+      "linux": "./dist/dialogs.js",
+      "default": "./dist/dialogs.js"
+    },
     "./utils": {
       "types": "./dist/utils/index.d.ts",
       "android": "./dist/utils/index.js",

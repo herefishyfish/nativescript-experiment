@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-18T03:49:06.058Z",
+  "generatedAt": "2026-12-18T04:47:39.754Z",
   "legacySourceLabel": "next/.ai/research/NativeScript/apps/automated/src",
   "summary": {
     "totalSuites": 94,
@@ -9,13 +9,13 @@
     "upstreamDisabled": 6,
     "standaloneSuites": 5,
     "runnableSuites": 70,
-    "passingSuites": 17,
-    "failingSuites": 53,
+    "passingSuites": 31,
+    "failingSuites": 39,
     "skippedSuites": 24,
-    "loadFailureSuites": 16,
-    "runtimeFailureSuites": 37,
-    "passedTests": 428,
-    "executedTests": 893,
+    "loadFailureSuites": 3,
+    "runtimeFailureSuites": 36,
+    "passedTests": 1023,
+    "executedTests": 1364,
     "skipCategories": {
       "live-network-only": 1,
       "platform-native-ui": 12,
@@ -24,11 +24,12 @@
     }
   },
   "implementedApi": {
-    "coreExportsCount": 131,
-    "compatExportsCount": 352,
+    "coreExportsCount": 190,
+    "compatExportsCount": 440,
     "subpaths": [
       "@nativescript/core/application",
       "@nativescript/core/application-settings",
+      "@nativescript/core/application/helpers-common",
       "@nativescript/core/color",
       "@nativescript/core/connectivity",
       "@nativescript/core/core-types",
@@ -37,6 +38,7 @@
       "@nativescript/core/data/virtual-array",
       "@nativescript/core/file-system",
       "@nativescript/core/fps-meter",
+      "@nativescript/core/globals",
       "@nativescript/core/http",
       "@nativescript/core/http/http-request-internal",
       "@nativescript/core/image-asset",
@@ -60,9 +62,11 @@
       "@nativescript/core/ui/core/properties",
       "@nativescript/core/ui/core/view",
       "@nativescript/core/ui/core/view-base",
+      "@nativescript/core/ui/core/view/view-common",
       "@nativescript/core/ui/core/weak-event-listener",
       "@nativescript/core/ui/dialogs",
       "@nativescript/core/ui/frame",
+      "@nativescript/core/ui/gestures",
       "@nativescript/core/ui/html-view",
       "@nativescript/core/ui/image",
       "@nativescript/core/ui/image-cache",
@@ -79,11 +83,15 @@
       "@nativescript/core/ui/placeholder",
       "@nativescript/core/ui/progress",
       "@nativescript/core/ui/proxy-view-container",
+      "@nativescript/core/ui/repeater",
       "@nativescript/core/ui/scroll-view",
       "@nativescript/core/ui/search-bar",
       "@nativescript/core/ui/segmented-bar",
       "@nativescript/core/ui/slider",
       "@nativescript/core/ui/styling/css-selector",
+      "@nativescript/core/ui/styling/font",
+      "@nativescript/core/ui/styling/linear-gradient",
+      "@nativescript/core/ui/styling/style",
       "@nativescript/core/ui/styling/style-scope",
       "@nativescript/core/ui/switch",
       "@nativescript/core/ui/tab-view",
@@ -126,13 +134,6 @@
   "backlog": {
     "topMissingExports": [
       {
-        "name": "_rootModalViews",
-        "suiteCount": 1,
-        "suites": [
-          "ui/styling/root-views-css-classes-tests.ts"
-        ]
-      },
-      {
         "name": "attachCSSInspectorCommandCallbacks",
         "suiteCount": 1,
         "suites": [
@@ -154,137 +155,23 @@
         ]
       },
       {
-        "name": "Font",
-        "suiteCount": 1,
-        "suites": [
-          "image-source/image-source-tests.ts"
-        ]
-      },
-      {
-        "name": "GestureTypes",
-        "suiteCount": 1,
-        "suites": [
-          "ui/repeater/repeater-tests.ts"
-        ]
-      },
-      {
-        "name": "inputType",
-        "suiteCount": 1,
-        "suites": [
-          "ui/dialogs/dialog-tests.ts"
-        ]
-      },
-      {
-        "name": "LinearGradient",
-        "suiteCount": 1,
-        "suites": [
-          "ui/slider/slider-tests.ts"
-        ]
-      },
-      {
-        "name": "Repeater",
-        "suiteCount": 1,
-        "suites": [
-          "ui/repeater/repeater-tests.ts"
-        ]
-      },
-      {
         "name": "SharedTransition",
         "suiteCount": 1,
         "suites": [
           "navigation/transition-tests.ts"
         ]
-      },
-      {
-        "name": "Style",
-        "suiteCount": 1,
-        "suites": [
-          "ui/view/view-tests-common.ts"
-        ]
       }
     ],
     "topMissingModules": [
-      {
-        "name": "@nativescript/core/application/helpers-common",
-        "suiteCount": 1,
-        "suites": [
-          "ui/image/image-tests.ts"
-        ]
-      },
       {
         "name": "@nativescript/core/debugger/devtools-elements",
         "suiteCount": 1,
         "suites": [
           "debugger/dom-node-tests.ts"
         ]
-      },
-      {
-        "name": "@nativescript/core/globals",
-        "suiteCount": 1,
-        "suites": [
-          "globals/globals-tests.ts"
-        ]
-      },
-      {
-        "name": "@nativescript/core/ui/core/view/view-common",
-        "suiteCount": 1,
-        "suites": [
-          "ui/styling/root-views-css-classes-tests.ts"
-        ]
-      },
-      {
-        "name": "@nativescript/core/ui/styling/font",
-        "suiteCount": 1,
-        "suites": [
-          "ui/styling/style-properties-tests.ts"
-        ]
-      },
-      {
-        "name": "@nativescript/core/ui/styling/linear-gradient",
-        "suiteCount": 1,
-        "suites": [
-          "ui/slider/slider-tests.ts"
-        ]
       }
     ],
     "topRuntimeErrors": [
-      {
-        "name": "typeerror:Cannot read properties of undefined (reading 'currentPage')",
-        "suiteCount": 18,
-        "suites": [
-          "ui/core/bindable/bindable-tests.ts",
-          "ui/proxy-view-container/proxy-view-container-tests.ts",
-          "ui/action-bar/action-bar-tests-common.ts",
-          "ui/layouts/flexbox-layout-tests.ts",
-          "ui/view/view-tests-layout-event.ts",
-          "ui/styling/style-tests.ts",
-          "ui/styling/visual-state-tests.ts",
-          "ui/styling/css-keywords-tests.ts",
-          "ui/styling/value-source-tests.ts",
-          "ui/tab-view/tab-view-navigation-tests.ts",
-          "ui/switch/switch-tests.ts",
-          "ui/progress/progress-tests.ts",
-          "ui/placeholder/placeholder-tests.ts",
-          "ui/page/page-tests-common.ts",
-          "ui/activity-indicator/activity-indicator-tests.ts",
-          "ui/html-view/html-view-tests.ts",
-          "ui/animation/css-animation-tests.ts",
-          "navigation/navigation-tests.ts"
-        ],
-        "sample": "test_bind_NoSource_WillUse_BindingContext: TypeError: Cannot read properties of undefined (reading 'currentPage')"
-      },
-      {
-        "name": "module:./layout-helper",
-        "suiteCount": 5,
-        "suites": [
-          "ui/layouts/dock-layout-tests.ts",
-          "ui/layouts/wrap-layout-tests.ts",
-          "ui/layouts/absolute-layout-tests.ts",
-          "ui/layouts/grid-layout-tests.ts",
-          "ui/layouts/stack-layout-tests.ts"
-        ],
-        "sample": "__suite_load__: Error: Cannot find module './layout-helper' imported from D:/Code/NativeScript/next/.ai/research/NativeScript/apps/automated/src/ui/layouts/dock-layout-tests.ts"
-      },
       {
         "name": "global:java",
         "suiteCount": 2,
@@ -295,22 +182,20 @@
         "sample": "testFileReadWriteBinary: ReferenceError: java is not defined"
       },
       {
-        "name": "module:../layouts/layout-helper",
-        "suiteCount": 2,
+        "name": "global:org",
+        "suiteCount": 1,
         "suites": [
-          "ui/scroll-view/scroll-view-tests.ts",
-          "ui/list-view/list-view-tests.ts"
+          "ui/scroll-view/scroll-view-tests.ts"
         ],
-        "sample": "__suite_load__: Error: Cannot find module '../layouts/layout-helper' imported from D:/Code/NativeScript/next/.ai/research/NativeScript/apps/automated/src/ui/scroll-view/scroll-view-tests.ts"
+        "sample": "test_vertical_oriantation_creates_correct_native_view: ReferenceError: org is not defined"
       },
       {
-        "name": "typeerror:Cannot read properties of undefined (reading 'navigate')",
-        "suiteCount": 2,
+        "name": "global:System",
+        "suiteCount": 1,
         "suites": [
-          "ui/frame/frame-tests-common.ts",
-          "ui/page/page-tests-common.ts"
+          "globals/globals-tests.ts"
         ],
-        "sample": "test_can_go_back: TypeError: Cannot read properties of undefined (reading 'navigate')"
+        "sample": "test_global_system_import: ReferenceError: System is not defined"
       },
       {
         "name": "global:Worker",
@@ -329,22 +214,6 @@
         "sample": "__suite_load__: ReferenceError: XMLHttpRequest is not defined"
       },
       {
-        "name": "module:./custom-transition",
-        "suiteCount": 1,
-        "suites": [
-          "navigation/transition-tests.ts"
-        ],
-        "sample": "__suite_load__: Error: Cannot find module './custom-transition' imported from D:/Code/NativeScript/next/.ai/research/NativeScript/apps/automated/src/navigation/transition-tests.ts"
-      },
-      {
-        "name": "module:@nativescript/core/application/helpers-common",
-        "suiteCount": 1,
-        "suites": [
-          "ui/image/image-tests.ts"
-        ],
-        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/application/helpers-common"
-      },
-      {
         "name": "module:@nativescript/core/debugger/devtools-elements",
         "suiteCount": 1,
         "suites": [
@@ -353,76 +222,28 @@
         "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/debugger/devtools-elements"
       },
       {
-        "name": "module:@nativescript/core/globals",
-        "suiteCount": 1,
-        "suites": [
-          "globals/globals-tests.ts"
-        ],
-        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/globals"
-      },
-      {
-        "name": "module:@nativescript/core/ui/core/view/view-common",
+        "name": "typeerror:button.showModal is not a function",
         "suiteCount": 1,
         "suites": [
           "ui/styling/root-views-css-classes-tests.ts"
         ],
-        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/core/view/view-common"
+        "sample": "test_modal_root_view_class_name_preserve_device_type_css_class: TypeError: button.showModal is not a function"
       },
       {
-        "name": "module:@nativescript/core/ui/styling/font",
-        "suiteCount": 1,
-        "suites": [
-          "ui/styling/style-properties-tests.ts"
-        ],
-        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/styling/font"
-      },
-      {
-        "name": "module:@nativescript/core/ui/styling/linear-gradient",
-        "suiteCount": 1,
-        "suites": [
-          "ui/slider/slider-tests.ts"
-        ],
-        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/styling/linear-gradient"
-      },
-      {
-        "name": "typeerror:Application.addCss is not a function",
-        "suiteCount": 1,
-        "suites": [
-          "ui/styling/style-tests.ts"
-        ],
-        "sample": "test_applies_css_changes_to_application_rules_before_page_load: TypeError: __vite_ssr_import_1__.Application.addCss is not a function"
-      },
-      {
-        "name": "typeerror:Cannot read properties of null (reading 'height')",
+        "name": "typeerror:Cannot read properties of null (reading 'toBase64String')",
         "suiteCount": 1,
         "suites": [
           "image-source/image-source-tests.ts"
         ],
-        "sample": "testFromResource: TypeError: Cannot read properties of null (reading 'height')"
+        "sample": "testBase64Encode_JPEG: TypeError: Cannot read properties of null (reading 'toBase64String')"
       },
       {
-        "name": "typeerror:Cannot read properties of null (reading 'length')",
+        "name": "typeerror:Cannot read properties of undefined (reading 'items')",
         "suiteCount": 1,
         "suites": [
-          "ui/animation/css-animation-tests.ts"
+          "ui/repeater/repeater-tests.ts"
         ],
-        "sample": "test_ReadAnimationsWithCSSImport: TypeError: Cannot read properties of null (reading 'length')"
-      },
-      {
-        "name": "typeerror:Cannot read properties of null (reading 'saveToFile')",
-        "suiteCount": 1,
-        "suites": [
-          "image-source/image-source-tests.ts"
-        ],
-        "sample": "testSaveToFile: TypeError: Cannot read properties of null (reading 'saveToFile')"
-      },
-      {
-        "name": "typeerror:Cannot read properties of undefined (reading 'getViewById')",
-        "suiteCount": 1,
-        "suites": [
-          "ui/root-view/root-view-tests.ts"
-        ],
-        "sample": "test_custom_component_rootview_layout_updates: TypeError: Cannot read properties of undefined (reading 'getViewById')"
+        "sample": "test_RepeaterItemsBindingsShouldWork: TypeError: Cannot read properties of undefined (reading 'items')"
       },
       {
         "name": "typeerror:Cannot read properties of undefined (reading 'MajorVersion')",
@@ -433,52 +254,84 @@
         "sample": "test_device_screen: TypeError: Cannot read properties of undefined (reading 'MajorVersion')"
       },
       {
-        "name": "typeerror:Cannot read properties of undefined (reading 'prototype')",
+        "name": "typeerror:Cannot read properties of undefined (reading 'measureCount')",
         "suiteCount": 1,
         "suites": [
-          "ui/view/view-tests-common.ts"
+          "ui/list-view/list-view-tests.ts"
         ],
-        "sample": "__suite_load__: TypeError: Cannot read properties of undefined (reading 'prototype')"
+        "sample": "test_layout_is_done_on_items_when_requested: TypeError: Cannot read properties of undefined (reading 'measureCount')"
       },
       {
-        "name": "typeerror:Cannot read properties of undefined (reading 'text')",
+        "name": "typeerror:Cannot read properties of undefined (reading 'selectedViewController')",
         "suiteCount": 1,
         "suites": [
-          "ui/dialogs/dialog-tests.ts"
+          "ui/tab-view/tab-view-navigation-tests.ts"
         ],
-        "sample": "test_DummyTestForSnippetOnly4: TypeError: Cannot read properties of undefined (reading 'text')"
+        "sample": "testWhenNavigatingBackToANonCachedPageContainingATabViewWithAListViewTheListViewIsThere: TypeError: Cannot read properties of undefined (reading 'selectedViewController')"
       },
       {
-        "name": "typeerror:Dialogs.login is not a function",
+        "name": "typeerror:Class extends value undefined is not a constructor or null",
         "suiteCount": 1,
         "suites": [
-          "ui/dialogs/dialog-tests.ts"
+          "navigation/transition-tests.ts"
         ],
-        "sample": "test_DummyTestForSnippetOnly3: TypeError: __vite_ssr_import_0__.Dialogs.login is not a function"
+        "sample": "__suite_load__: TypeError: Class extends value undefined is not a constructor or null"
       },
       {
-        "name": "typeerror:global.loadModule is not a function",
+        "name": "typeerror:label._getCurrentLayoutBounds is not a function",
         "suiteCount": 1,
         "suites": [
-          "xml-parser-tests/xml-parser-tests.ts"
+          "ui/layouts/absolute-layout-tests.ts"
         ],
-        "sample": "test_MultiParserTemplate: TypeError: global.loadModule is not a function"
+        "sample": "testAll: TypeError: label._getCurrentLayoutBounds is not a function"
       },
       {
-        "name": "typeerror:global.registerModule is not a function",
+        "name": "typeerror:page.actionBar.nativeView.isShown is not a function",
         "suiteCount": 1,
         "suites": [
-          "ui/builder/builder-file-qualifiers-tests.ts"
+          "ui/action-bar/action-bar-tests-common.ts"
         ],
-        "sample": "testPageWithXmlCssJs_NoQualifiers: TypeError: global.registerModule is not a function"
+        "sample": "test_ActionBarVisibility_Always_ShouldShownHiddenActionBar: TypeError: page.actionBar.nativeView.isShown is not a function"
       },
       {
-        "name": "typeerror:Repeater is not a constructor",
+        "name": "typeerror:page.content.showModal is not a function",
         "suiteCount": 1,
         "suites": [
-          "ui/repeater/repeater-tests.ts"
+          "ui/page/page-tests-common.ts"
         ],
-        "sample": "test_set_items_to_array_loads_all_items: TypeError: __vite_ssr_import_2__.Repeater is not a constructor"
+        "sample": "test_WhenInnerViewCallsCloseCallback_WithArguments_ShouldPassResult: TypeError: page.content.showModal is not a function"
+      },
+      {
+        "name": "typeerror:scroll.addScrollEdgeContainer is not a function",
+        "suiteCount": 1,
+        "suites": [
+          "ui/scroll-view/scroll-view-tests.ts"
+        ],
+        "sample": "test_addScrollEdgeContainer_accepts_unloaded_views: TypeError: scroll.addScrollEdgeContainer is not a function"
+      },
+      {
+        "name": "typeerror:this._getCurrentLayoutBounds is not a function",
+        "suiteCount": 1,
+        "suites": [
+          "ui/layouts/dock-layout-tests.ts"
+        ],
+        "sample": "test_dock_left: TypeError: this._getCurrentLayoutBounds is not a function"
+      },
+      {
+        "name": "typeerror:this.testView.addChildAtCell is not a function",
+        "suiteCount": 1,
+        "suites": [
+          "ui/layouts/grid-layout-tests.ts"
+        ],
+        "sample": "test_addChildAtCell_with_all_params: TypeError: this.testView.addChildAtCell is not a function"
+      },
+      {
+        "name": "typeerror:this.testView.getChildAt(...)._getCurrentLayoutBounds is not a function",
+        "suiteCount": 1,
+        "suites": [
+          "ui/layouts/wrap-layout-tests.ts"
+        ],
+        "sample": "testHorizontalOrientation: TypeError: this.testView.getChildAt(...)._getCurrentLayoutBounds is not a function"
       }
     ]
   },
@@ -495,17 +348,19 @@
       "status": "failed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
-      "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 3,
-      "missingModules": [
-        "@nativescript/core/globals"
-      ],
+      "loadFailed": false,
+      "passedTests": 4,
+      "failedTests": 6,
+      "totalTests": 10,
+      "durationMs": 6,
+      "missingModules": [],
       "missingExports": [],
       "errors": [
-        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/globals"
+        "test_global_Deprecated: Error: global.Deprecated not a function",
+        "test_global_Experimental: Error: global.Experimental not a function",
+        "test_global_moduleMerge: Error: global.moduleMerge not a function",
+        "test_global_registerBundlerModules: Error: global.registerBundlerModules not a function",
+        "test_global_system_import: ReferenceError: System is not defined"
       ]
     },
     {
@@ -557,8 +412,8 @@
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_platform: Error: Expected Windows to equal iOS",
-        "test_device_screen: TypeError: Cannot read properties of undefined (reading 'MajorVersion')"
+        "test_device_screen: TypeError: Cannot read properties of undefined (reading 'MajorVersion')",
+        "test_platform: Error: Expected Windows to equal iOS"
       ]
     },
     {
@@ -577,12 +432,12 @@
       "passedTests": 34,
       "failedTests": 3,
       "totalTests": 37,
-      "durationMs": 18,
+      "durationMs": 14,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "testFileReadWriteBinary: ReferenceError: java is not defined",
         "testAndroidCreate: Error: Trying to retrieve createFile on a platform different from Android should throw!",
+        "testFileReadWriteBinary: ReferenceError: java is not defined",
         "test_FileAppend: ReferenceError: java is not defined"
       ]
     },
@@ -599,15 +454,13 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 41,
-      "failedTests": 3,
+      "passedTests": 43,
+      "failedTests": 1,
       "totalTests": 44,
-      "durationMs": 1335,
+      "durationMs": 2118,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_request_headersSentAndReceivedProperly: Error: Headers not sent/received properly!",
-        "test_request_FormDataContentSentAndReceivedProperly: Error: Content not sent/received properly!",
         "test_getString_WorksProperlyInWorker: ReferenceError: Worker is not defined"
       ]
     },
@@ -627,7 +480,7 @@
       "passedTests": 0,
       "failedTests": 0,
       "totalTests": 0,
-      "durationMs": 4,
+      "durationMs": 5,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -670,15 +523,15 @@
       "passedTests": 12,
       "failedTests": 9,
       "totalTests": 21,
-      "durationMs": 1470,
+      "durationMs": 1542,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_setTimeout: Error: Callback should be called!",
-        "test_setTimeout_extraArgs: Error: Callback called with expected argument!",
-        "test_setTimeout_callbackCalledAfterSpecifiedTime: Error: Callback should be called after the specified time!",
-        "test_setTimeout_callbackCalledWithBooleanPeriod: Error: Callback should be called in 0 seconds!",
-        "test_setTimeout_shouldReturnNumber: Error: Callback should return number!"
+        "test_clearTimeout_insideCallback: Error: Callback should be called",
+        "test_clearTimeout_multipleTimes_afterTick: Error: Callback should be called",
+        "test_setInterval_callbackNotDelayedByBusyWork: Error: Callback should be called multiple times with busy wait",
+        "test_setInterval_callbackSkippedByBusyWork: Error: Callback should be called skipped when it takes too long to process",
+        "test_setTimeout: Error: Callback should be called!"
       ]
     },
     {
@@ -697,7 +550,7 @@
       "passedTests": 11,
       "failedTests": 0,
       "totalTests": 11,
-      "durationMs": 14,
+      "durationMs": 12,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -735,19 +588,17 @@
       "usesUiHelper": false,
       "usesNativeGlobals": false,
       "staticTestCount": 12,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 11,
-      "failedTests": 1,
+      "passedTests": 12,
+      "failedTests": 0,
       "totalTests": 12,
-      "durationMs": 6,
+      "durationMs": 42,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "testHasKey: Error: There is no key: boolKey"
-      ]
+      "errors": []
     },
     {
       "id": "APPLICATION",
@@ -758,19 +609,17 @@
       "usesUiHelper": false,
       "usesNativeGlobals": false,
       "staticTestCount": 3,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 2,
-      "failedTests": 1,
+      "passedTests": 3,
+      "failedTests": 0,
       "totalTests": 3,
-      "durationMs": 6,
+      "durationMs": 2,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "testDisplayedEvent: Error: application.displayedEvent not fired"
-      ]
+      "errors": []
     },
     {
       "id": "IMAGE-SOURCE",
@@ -785,20 +634,18 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 5,
-      "failedTests": 15,
+      "passedTests": 6,
+      "failedTests": 14,
       "totalTests": 20,
-      "durationMs": 443,
+      "durationMs": 503,
       "missingModules": [],
-      "missingExports": [
-        "Font"
-      ],
+      "missingExports": [],
       "errors": [
-        "testFromResource: TypeError: Cannot read properties of null (reading 'height')",
-        "testSaveToFile: TypeError: Cannot read properties of null (reading 'saveToFile')",
-        "testSaveToFile_WithQuality: TypeError: Cannot read properties of null (reading 'saveToFile')",
-        "testFromAssetSimple: Error: Image asset could not be loaded: /app-sandbox/app/assets/splashscreen.png",
-        "testFromAssetWithExactScaling: Error: Image asset could not be loaded: /app-sandbox/app/assets/splashscreen.png"
+        "testBase64Encode_JPEG: TypeError: Cannot read properties of null (reading 'toBase64String')",
+        "testBase64Encode_JPEG_With_Quality: TypeError: Cannot read properties of null (reading 'toBase64String')",
+        "testBase64Encode_PNG: TypeError: Cannot read properties of null (reading 'toBase64String')",
+        "testBase64Encode_PNG_WithQuality: TypeError: Cannot read properties of null (reading 'toBase64String')",
+        "testFromAssetSimple: Error: Image asset could not be loaded: /app-sandbox/app/assets/splashscreen.png"
       ]
     },
     {
@@ -838,7 +685,7 @@
       "passedTests": 9,
       "failedTests": 0,
       "totalTests": 9,
-      "durationMs": 4,
+      "durationMs": 3,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -859,7 +706,7 @@
       "passedTests": 29,
       "failedTests": 0,
       "totalTests": 29,
-      "durationMs": 5,
+      "durationMs": 8,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -903,7 +750,7 @@
       "passedTests": 10,
       "failedTests": 0,
       "totalTests": 10,
-      "durationMs": 4,
+      "durationMs": 5,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -921,18 +768,14 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 26,
-      "failedTests": 29,
+      "passedTests": 54,
+      "failedTests": 1,
       "totalTests": 55,
-      "durationMs": 43,
+      "durationMs": 36,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_Binding_to_bindingContext_of_View: Error: Expected  to equal a",
-        "test_bind_NoSource_WillUse_BindingContext: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_bindingContext_ValueSource_IsInherited: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_bindingContext_Change_IsReflected_Properly: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_WhenBindingSetsInvalidValue_NoExceptionIsThrown: Error: Trying to set invalid value."
+        "test_BindingContext_NavigatingForwardAndBack: Error: Expected  to equal Tralala"
       ]
     },
     {
@@ -964,19 +807,17 @@
       "usesUiHelper": false,
       "usesNativeGlobals": false,
       "staticTestCount": 12,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 11,
-      "failedTests": 1,
+      "passedTests": 12,
+      "failedTests": 0,
       "totalTests": 12,
-      "durationMs": 6,
+      "durationMs": 18,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_MultiParserTemplate: TypeError: global.loadModule is not a function"
-      ]
+      "errors": []
     },
     {
       "id": "FORMATTEDSTRING",
@@ -1008,19 +849,17 @@
       "usesUiHelper": false,
       "usesNativeGlobals": false,
       "staticTestCount": 3,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 2,
-      "failedTests": 1,
+      "passedTests": 3,
+      "failedTests": 0,
       "totalTests": 3,
-      "durationMs": 7,
+      "durationMs": 15,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_file_exists_on_folder: Error: File.exists() returned false for folder!"
-      ]
+      "errors": []
     },
     {
       "id": "QUALIFIER-MATCHER",
@@ -1038,7 +877,7 @@
       "passedTests": 17,
       "failedTests": 0,
       "totalTests": 17,
-      "durationMs": 4,
+      "durationMs": 19,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1059,7 +898,7 @@
       "passedTests": 5,
       "failedTests": 0,
       "totalTests": 5,
-      "durationMs": 4,
+      "durationMs": 30,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1080,7 +919,7 @@
       "passedTests": 10,
       "failedTests": 0,
       "totalTests": 10,
-      "durationMs": 5,
+      "durationMs": 14,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1122,7 +961,7 @@
       "passedTests": 2,
       "failedTests": 0,
       "totalTests": 2,
-      "durationMs": 2,
+      "durationMs": 1,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1140,18 +979,18 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 0,
-      "failedTests": 14,
+      "passedTests": 5,
+      "failedTests": 9,
       "totalTests": 14,
-      "durationMs": 19,
+      "durationMs": 66,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_add_children_to_attached_proxy: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_children_immediately_registered_in_parent_grid_layout: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_proxy_layout_properties: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_children_registered_in_parent_grid_layout_on_attach: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_add_children_to_detached_proxy: TypeError: Cannot read properties of undefined (reading 'currentPage')"
+        "test_add_children_to_attached_proxy: Error: No native view to assert",
+        "test_add_children_to_detached_proxy: Error: No native view to assert",
+        "test_children_immediately_registered_in_parent_grid_layout: Error: No native view to assert",
+        "test_children_registered_in_parent_grid_layout_on_attach: Error: No native view to assert",
+        "test_insert_after_proxy: Error: No native view to assert"
       ]
     },
     {
@@ -1166,15 +1005,19 @@
       "status": "failed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
-      "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 4,
+      "loadFailed": false,
+      "passedTests": 14,
+      "failedTests": 11,
+      "totalTests": 25,
+      "durationMs": 21,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "__suite_load__: Error: Cannot find module '../layouts/layout-helper' imported from D:/Code/NativeScript/next/.ai/research/NativeScript/apps/automated/src/ui/scroll-view/scroll-view-tests.ts"
+        "test_default_iosScrollEdgeEffect: Error: Default iosScrollEdgeEffect",
+        "test_addScrollEdgeContainer_accepts_unloaded_views: TypeError: scroll.addScrollEdgeContainer is not a function",
+        "test_vertical_oriantation_creates_correct_native_view: ReferenceError: org is not defined",
+        "test_horizontal_oriantation_creates_correct_native_view: ReferenceError: org is not defined",
+        "test_scrollableHeight_vertical_orientation_when_content_is_small: Error: this.testView.scrollableHeight"
       ]
     },
     {
@@ -1190,18 +1033,18 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 12,
-      "failedTests": 12,
+      "passedTests": 18,
+      "failedTests": 6,
       "totalTests": 24,
-      "durationMs": 25,
+      "durationMs": 188,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_actionItem_inherit_bindingContext: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_ActionBarItemBindingToEvent: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_Setting_ActionItems_doesnt_thrown: Error: Expected: false, Actual: true",
-        "test_Setting_ActionItemsWithNumberAsText_doesnt_thrown: Error: Expected: false, Actual: true",
-        "test_ActionBar_set_title_as_number_doesnt_thrown: Error: Expected: false, Actual: true"
+        "test_ActionBarVisibility_Always_ShouldShownHiddenActionBar: TypeError: page.actionBar.nativeView.isShown is not a function",
+        "test_ActionBarVisibility_Auto_ShouldRespectPageActionBarHiddenProperty: TypeError: page.actionBar.nativeView.isShown is not a function",
+        "test_ActionBarVisibility_Never_ShouldNotShowDeclaredActionBar: TypeError: page.actionBar.nativeView.isShown is not a function",
+        "test_CanDefineEverythingAsContentBetweenTheTwoTags: Error: Expected null/undefined, received",
+        "test_LoadedEventsOrder: Error: Array element mismatch at index 0: actual=page, expected=content"
       ]
     },
     {
@@ -1222,7 +1065,6 @@
       "totalTests": 0,
       "missingModules": [],
       "missingExports": [
-        "GestureTypes",
         "getAncestor"
       ],
       "errors": []
@@ -1239,15 +1081,19 @@
       "status": "failed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
-      "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 4,
+      "loadFailed": false,
+      "passedTests": 6,
+      "failedTests": 9,
+      "totalTests": 15,
+      "durationMs": 138,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "__suite_load__: Error: Cannot find module './layout-helper' imported from D:/Code/NativeScript/next/.ai/research/NativeScript/apps/automated/src/ui/layouts/dock-layout-tests.ts"
+        "test_setInvalidDock_Throws: Error: Expected function to throw an error, but it did not",
+        "test_dock_left: TypeError: this._getCurrentLayoutBounds is not a function",
+        "test_dock_right: TypeError: this._getCurrentLayoutBounds is not a function",
+        "test_dock_top: TypeError: this._getCurrentLayoutBounds is not a function",
+        "test_dock_button: TypeError: this._getCurrentLayoutBounds is not a function"
       ]
     },
     {
@@ -1262,15 +1108,19 @@
       "status": "failed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
-      "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 6,
+      "loadFailed": false,
+      "passedTests": 2,
+      "failedTests": 15,
+      "totalTests": 17,
+      "durationMs": 39,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "__suite_load__: Error: Cannot find module './layout-helper' imported from D:/Code/NativeScript/next/.ai/research/NativeScript/apps/automated/src/ui/layouts/wrap-layout-tests.ts"
+        "testItemWidhtItemHeight: Error: lbl1.measureWidth",
+        "testPaddingReduceAvailableSize: Error: lbl1.measureWidth",
+        "testHorizontalOrientation: TypeError: this.testView.getChildAt(...)._getCurrentLayoutBounds is not a function",
+        "testVerticalOrientation: TypeError: this.testView.getChildAt(...)._getCurrentLayoutBounds is not a function",
+        "testChangeOrientation: TypeError: this.testView.getChildAt(...)._getCurrentLayoutBounds is not a function"
       ]
     },
     {
@@ -1285,15 +1135,17 @@
       "status": "failed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
-      "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 4,
+      "loadFailed": false,
+      "passedTests": 3,
+      "failedTests": 3,
+      "totalTests": 6,
+      "durationMs": 13,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "__suite_load__: Error: Cannot find module './layout-helper' imported from D:/Code/NativeScript/next/.ai/research/NativeScript/apps/automated/src/ui/layouts/absolute-layout-tests.ts"
+        "testAll: TypeError: label._getCurrentLayoutBounds is not a function",
+        "test_padding: Error: width: actual=0, expected=100, delta=0.1",
+        "test_percent_children_support: Error: width: actual=0, expected=100, delta=0.1"
       ]
     },
     {
@@ -1308,15 +1160,19 @@
       "status": "failed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
-      "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 5,
+      "loadFailed": false,
+      "passedTests": 38,
+      "failedTests": 25,
+      "totalTests": 63,
+      "durationMs": 41,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "__suite_load__: Error: Cannot find module './layout-helper' imported from D:/Code/NativeScript/next/.ai/research/NativeScript/apps/automated/src/ui/layouts/grid-layout-tests.ts"
+        "test_addChildAtCell_with_all_params: TypeError: this.testView.addChildAtCell is not a function",
+        "test_addChildAtCell_without_optional_params: TypeError: this.testView.addChildAtCell is not a function",
+        "test_addChildAtCell_without_rowSpan: TypeError: this.testView.addChildAtCell is not a function",
+        "test_addChildAtCell_without_columnSpan: TypeError: this.testView.addChildAtCell is not a function",
+        "test_addRow_shouldThrow_onNullValues: Error: addRow called with null should throw exception"
       ]
     },
     {
@@ -1331,15 +1187,19 @@
       "status": "failed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
-      "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 4,
+      "loadFailed": false,
+      "passedTests": 8,
+      "failedTests": 11,
+      "totalTests": 19,
+      "durationMs": 24,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "__suite_load__: Error: Cannot find module './layout-helper' imported from D:/Code/NativeScript/next/.ai/research/NativeScript/apps/automated/src/ui/layouts/stack-layout-tests.ts"
+        "test_SetWrongOrientation_ShouldThrowError: Error: Setting invalid value for orientation should throw exception.",
+        "test_Orientation_Change: Error: Orientation change should trigger a new measure. Before: 0, After: 0",
+        "test_ShouldMeasureWith_AtMost_OnVertical: Error: Layout should be measured.",
+        "test_ShouldMeasureWith_AtMost_OnHorizontal: Error: Layout should be measured.",
+        "test_maxWidth_caps_child_measured_width: Error: maxWidth should cap the child measured width to 100.: actual=0, expected=100, delta=1"
       ]
     },
     {
@@ -1355,18 +1215,18 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 2,
-      "failedTests": 93,
+      "passedTests": 57,
+      "failedTests": 38,
       "totalTests": 95,
-      "durationMs": 62,
+      "durationMs": 113,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "testFlexboxPage: Error: Failed to load component from module: ui/layouts/flexbox-layout-page",
-        "testFlexWrap_wrap: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "testFlexWrap_nowrap: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "testFlexWrap_wrap_reverse: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "testFlexWrap_wrap_flexDirection_column: TypeError: Cannot read properties of undefined (reading 'currentPage')"
+        "testAlignContent_flexEnd_parentPadding: Error: Expected 0 to equal -32",
+        "testAlignContent_flexEnd_parentPadding_column: Error: Expected 0 to equal -32",
+        "testAlignItems_center: Error: Expected 0 not to equal 0",
+        "testAlignItems_center_flexDirection_column: Error: Expected 0 not to equal 0",
+        "testAlignItems_center_wrapReverse: Error: Expected 0 not to equal 0"
       ]
     },
     {
@@ -1481,19 +1341,19 @@
       "status": "failed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
+      "loadFailed": false,
       "passedTests": 0,
-      "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 3,
-      "missingModules": [
-        "@nativescript/core/ui/core/view/view-common"
-      ],
-      "missingExports": [
-        "_rootModalViews"
-      ],
+      "failedTests": 24,
+      "totalTests": 24,
+      "durationMs": 140,
+      "missingModules": [],
+      "missingExports": [],
       "errors": [
-        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/core/view/view-common"
+        "test_modal_root_view_class_name_preserve_device_type_css_class: TypeError: button.showModal is not a function",
+        "test_modal_root_view_class_name_preserve_modal_css_class: TypeError: button.showModal is not a function",
+        "test_modal_root_view_class_name_preserve_orientation_css_class: TypeError: button.showModal is not a function",
+        "test_modal_root_view_class_name_preserve_platform_css_class: TypeError: button.showModal is not a function",
+        "test_modal_root_view_class_name_preserve_system_appearance_css_class: TypeError: button.showModal is not a function"
       ]
     },
     {
@@ -1505,21 +1365,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": true,
       "staticTestCount": 126,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
+      "loadFailed": false,
+      "passedTests": 116,
       "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 3,
-      "missingModules": [
-        "@nativescript/core/ui/styling/font"
-      ],
+      "totalTests": 116,
+      "durationMs": 174,
+      "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/styling/font"
-      ]
+      "errors": []
     },
     {
       "id": "FRAME",
@@ -1530,23 +1386,17 @@
       "usesUiHelper": false,
       "usesNativeGlobals": false,
       "staticTestCount": 6,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 1,
-      "failedTests": 5,
+      "passedTests": 6,
+      "failedTests": 0,
       "totalTests": 6,
-      "durationMs": 10,
+      "durationMs": 7,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_can_go_back: TypeError: Cannot read properties of undefined (reading 'navigate')",
-        "test_go_back_to_backstack_entry: TypeError: Cannot read properties of undefined (reading 'navigate')",
-        "test_page_parent_when_backstackVisible_is_false: TypeError: Cannot read properties of undefined (reading 'navigate')",
-        "test_page_parent_when_navigate_with_clear_history: TypeError: Cannot read properties of undefined (reading 'navigate')",
-        "test_page_parent_when_navigate_back: TypeError: Cannot read properties of undefined (reading 'navigate')"
-      ]
+      "errors": []
     },
     {
       "id": "VIEW",
@@ -1560,17 +1410,19 @@
       "status": "failed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
-      "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 6,
+      "loadFailed": false,
+      "passedTests": 42,
+      "failedTests": 37,
+      "totalTests": 79,
+      "durationMs": 48,
       "missingModules": [],
-      "missingExports": [
-        "Style"
-      ],
+      "missingExports": [],
       "errors": [
-        "__suite_load__: TypeError: Cannot read properties of undefined (reading 'prototype')"
+        "testSetInlineStyle: Error: Expected undefined to equal #FF0000",
+        "test_InheritableProperties_resetValuesOnRemoveFromVisualTree: Error: Expected: 42 Actual: 35",
+        "test_NativeSetter_called_only_once_with_cssValue: Error: CssAnimationNativeSetter count called once",
+        "test_NativeSetter_called_only_once_with_cssValue_and_localValue: Error: CssAnimNativeSetter count called once",
+        "test_NativeSetter_called_only_once_with_localValue: Error: Native value"
       ]
     },
     {
@@ -1586,18 +1438,18 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 0,
-      "failedTests": 8,
+      "passedTests": 2,
+      "failedTests": 6,
       "totalTests": 8,
       "durationMs": 10,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_event_LayoutChanged_GetActualSize: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_event_LayoutChanged_IsLayoutValid: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_event_LayoutChanged_Listeners: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_event_LayoutChanged_IsRaised: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_event_LayoutChanged_IsRaised_ChildMarginChanged: TypeError: Cannot read properties of undefined (reading 'currentPage')"
+        "test_event_LayoutChanged_GetActualSize: Error: Expected truthy value, received false",
+        "test_event_LayoutChanged_IsLayoutValid: Error: Expected false, received undefined",
+        "test_event_LayoutChanged_IsRaised: Error: Expected truthy value, received false",
+        "test_event_LayoutChanged_IsRaised_ChildMarginChanged: Error: Expected truthy value, received false",
+        "test_event_LayoutChanged_IsRaised_ParentMarginChanged: Error: Expected truthy value, received false"
       ]
     },
     {
@@ -1613,18 +1465,18 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 10,
-      "failedTests": 111,
+      "passedTests": 104,
+      "failedTests": 17,
       "totalTests": 121,
-      "durationMs": 56,
+      "durationMs": 127,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_css_dataURI_is_applied_to_backgroundImageSource: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_css_is_applied_to_normal_properties: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_css_is_applied_to_special_properties: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_applies_css_changes_to_application_rules_before_page_load: TypeError: __vite_ssr_import_1__.Application.addCss is not a function",
-        "test_applies_css_changes_to_application_rules_after_page_load: TypeError: Cannot read properties of undefined (reading 'currentPage')"
+        "test_class_and_state_selector: Error: Color property not applied correctly. Style value is not defined.",
+        "test_class_and_state_selector_with_multiple_classes: Error: Color property not applied correctly. Style value is not defined.",
+        "test_composite_selector_type_class_state: Error: Color property not applied correctly. Style value is not defined.",
+        "test_css_calc: Error: Stack - width === 10",
+        "test_css_calc_and_variables: Error: Stack - width === 100%: expected 'auto' to deeply equal { unit: '%', value: 1 }"
       ]
     },
     {
@@ -1636,23 +1488,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 5,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 0,
-      "failedTests": 5,
+      "passedTests": 5,
+      "failedTests": 0,
       "totalTests": 5,
-      "durationMs": 9,
+      "durationMs": 11,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_goToVisualState: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_goToVisualState_NoState_ShouldResetStyledProperties: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_goToVisualState_NoState_ShouldGoToNormal: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_addVisualState: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_removeVisualState: TypeError: Cannot read properties of undefined (reading 'currentPage')"
-      ]
+      "errors": []
     },
     {
       "id": "CSS-KEYWORDS",
@@ -1667,18 +1513,16 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 0,
-      "failedTests": 8,
+      "passedTests": 5,
+      "failedTests": 3,
       "totalTests": 8,
-      "durationMs": 6,
+      "durationMs": 13,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_value_after_initial: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_value_Inherited_after_initial: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_value_after_unset: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_value_Inherited_after_unset: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_value_after_revert: TypeError: Cannot read properties of undefined (reading 'currentPage')"
+        "test_value_Inherited_after_inherit: Error: color property",
+        "test_value_Inherited_after_revert: Error: color property",
+        "test_value_Inherited_after_unset: Error: color property"
       ]
     },
     {
@@ -1690,22 +1534,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 4,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 0,
-      "failedTests": 4,
+      "passedTests": 4,
+      "failedTests": 0,
       "totalTests": 4,
-      "durationMs": 6,
+      "durationMs": 8,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_value_Inherited_after_unset: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_value_Inherited_stronger_than_Default: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_value_Css_stronger_than_Inherited: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_value_Local_stronger_than_Css: TypeError: Cannot read properties of undefined (reading 'currentPage')"
-      ]
+      "errors": []
     },
     {
       "id": "BUILDER",
@@ -1716,22 +1555,17 @@
       "usesUiHelper": false,
       "usesNativeGlobals": false,
       "staticTestCount": 7,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 3,
-      "failedTests": 4,
+      "passedTests": 7,
+      "failedTests": 0,
       "totalTests": 7,
       "durationMs": 7,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_view_is_module_root_component: Error: Failed to load component from module: ui/builder/component-module",
-        "test_view_is_NOT_module_root_component: Error: Failed to load component from module: ui/builder/component-module",
-        "test_create_view_from_entry_with_path_with_slash: Error: Failed to load component from module: ui/builder/component-module",
-        "test_create_view_from_entry_with_path_with_tilde: Error: Failed to load component from module: ui/builder/component-module"
-      ]
+      "errors": []
     },
     {
       "id": "BUILDER-QUALIFIERS",
@@ -1742,23 +1576,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 22,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 0,
-      "failedTests": 22,
+      "passedTests": 22,
+      "failedTests": 0,
       "totalTests": 22,
-      "durationMs": 19,
+      "durationMs": 184,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "testPageWithXmlCssJs_NoQualifiers: TypeError: global.registerModule is not a function",
-        "testPageWithJsCss_NoXML_NoQualifiers: TypeError: global.registerModule is not a function",
-        "testPageWithXmlCss_NoJS_NoQualifiers: TypeError: global.registerModule is not a function",
-        "testPageWithXmlCssJs_CssQualifier: TypeError: global.registerModule is not a function",
-        "testPageWithXmlCssJs_XmlQualifier: TypeError: global.registerModule is not a function"
-      ]
+      "errors": []
     },
     {
       "id": "BUTTON",
@@ -1836,7 +1664,7 @@
       "passedTests": 1,
       "failedTests": 0,
       "totalTests": 1,
-      "durationMs": 3,
+      "durationMs": 5,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1854,16 +1682,14 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 0,
-      "failedTests": 3,
+      "passedTests": 2,
+      "failedTests": 1,
       "totalTests": 3,
-      "durationMs": 7,
+      "durationMs": 30,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "testBackNavigationToTabViewWithNestedFramesShouldWork: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "testWhenNavigatingBackToANonCachedPageContainingATabViewWithAListViewTheListViewIsThere: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "testLoadedAndUnloadedAreFired_WhenNavigatingAwayAndBack: TypeError: Cannot read properties of undefined (reading 'currentPage')"
+        "testWhenNavigatingBackToANonCachedPageContainingATabViewWithAListViewTheListViewIsThere: TypeError: Cannot read properties of undefined (reading 'selectedViewController')"
       ]
     },
     {
@@ -1878,17 +1704,19 @@
       "status": "failed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
-      "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 3,
-      "missingModules": [
-        "@nativescript/core/application/helpers-common"
-      ],
+      "loadFailed": false,
+      "passedTests": 7,
+      "failedTests": 10,
+      "totalTests": 17,
+      "durationMs": 18,
+      "missingModules": [],
       "missingExports": [],
       "errors": [
-        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/application/helpers-common"
+        "test_DimensionsAreRoundedAfterScale: Error: Actual width is different from expected width.",
+        "test_Image_Members: Error: Image.src is defined",
+        "test_SettingImageSrcToDataURI_async: Error: Image.isLoading should be true.",
+        "test_SettingImageSrcToDataURI_sync: Error: Image.isLoading should be false.",
+        "test_SettingImageSrcToFileWithinApp_async: Error: Image.isLoading should be true."
       ]
     },
     {
@@ -1907,7 +1735,7 @@
       "passedTests": 2,
       "failedTests": 0,
       "totalTests": 2,
-      "durationMs": 736,
+      "durationMs": 890,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1924,19 +1752,19 @@
       "status": "failed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
-      "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 3,
-      "missingModules": [
-        "@nativescript/core/ui/styling/linear-gradient"
-      ],
-      "missingExports": [
-        "LinearGradient"
-      ],
+      "loadFailed": false,
+      "passedTests": 24,
+      "failedTests": 5,
+      "totalTests": 29,
+      "durationMs": 21,
+      "missingModules": [],
+      "missingExports": [],
       "errors": [
-        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/styling/linear-gradient"
+        "test_default_native_values: Error: Default native slider.value",
+        "test_set_TNS_value_updates_native_value: Error: Native value is different from TNS value.",
+        "test_set_native_value_triggers_propertyChanged: Error: Property changed for value not called.",
+        "test_set_native_value_updates_TNS_value: Error: Native value is different from TNS value.",
+        "test_values_change_native_values: Error: 1: wrong native slider.value"
       ]
     },
     {
@@ -1952,18 +1780,17 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 4,
-      "failedTests": 5,
+      "passedTests": 5,
+      "failedTests": 4,
       "totalTests": 9,
-      "durationMs": 7,
+      "durationMs": 12,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_default_native_values: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_set_TNS_checked_updates_native_checked: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_set_native_checked_updates_TNS_checked: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_set_native_checked_triggers_propertyChanged: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_binding_value_to_model: TypeError: Cannot read properties of undefined (reading 'currentPage')"
+        "test_default_native_values: Error: Default native switch.checked",
+        "test_set_TNS_checked_updates_native_checked: Error: Native checked is different from TNS checked.",
+        "test_set_native_checked_triggers_propertyChanged: Error: Property changed for checked not called.",
+        "test_set_native_checked_updates_TNS_checked: Error: Native checked is different from TNS checked."
       ]
     },
     {
@@ -1979,18 +1806,15 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 4,
-      "failedTests": 5,
+      "passedTests": 7,
+      "failedTests": 2,
       "totalTests": 9,
-      "durationMs": 8,
+      "durationMs": 10,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_default_native_values: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_set_TNS_value_updates_native_value: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_set_value_greater_than_max_should_set_value_to_max: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_set_maxValue_should_adjust_value: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_property_changed_event_when_setting_maxValue_with_adjust: TypeError: Cannot read properties of undefined (reading 'currentPage')"
+        "test_default_native_values: Error: Default native progress.value",
+        "test_set_TNS_value_updates_native_value: Error: Native value is different from TNS value.: actual=undefined, expected=5, delta=0.001"
       ]
     },
     {
@@ -2002,20 +1826,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": true,
       "staticTestCount": 2,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 0,
-      "failedTests": 2,
+      "passedTests": 2,
+      "failedTests": 0,
       "totalTests": 2,
       "durationMs": 5,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_placeholder_creatingView: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_placeholder_will_not_crash_wihout_creatingView: TypeError: Cannot read properties of undefined (reading 'currentPage')"
-      ]
+      "errors": []
     },
     {
       "id": "PAGE",
@@ -2030,18 +1851,18 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 1,
-      "failedTests": 33,
+      "passedTests": 18,
+      "failedTests": 16,
       "totalTests": 34,
-      "durationMs": 31,
+      "durationMs": 43,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_AfterPageLoaded_is_called_NativeInstance_is_created: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_PageLoaded_is_called_once: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_NavigateToNewPage: TypeError: Cannot read properties of undefined (reading 'navigate')",
-        "test_PageNavigation_EventSequence_WithTransition: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_PageNavigation_EventSequence_WithoutTransition: TypeError: Cannot read properties of undefined (reading 'currentPage')"
+        "test_LoadPageFromModule: Error: Failed to load component from module: ui/page/test-page-module",
+        "test_LoadPageFromModuleWithCSS: Error: Failed to load component from module: ui/page/test-module-css-page",
+        "test_WhenInnerViewCallsCloseCallback_WithArguments_ShouldPassResult: TypeError: page.content.showModal is not a function",
+        "test_WhenInnerViewCallsCloseCallback_WithoutArguments_ShouldWork: TypeError: page.content.showModal is not a function",
+        "test_WhenInnerViewCallsCloseModal_WithArguments_ShouldPassResult: TypeError: page.content.showModal is not a function"
       ]
     },
     {
@@ -2056,15 +1877,19 @@
       "status": "failed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
-      "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 6,
+      "loadFailed": false,
+      "passedTests": 15,
+      "failedTests": 36,
+      "totalTests": 51,
+      "durationMs": 2731,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "__suite_load__: Error: Cannot find module '../layouts/layout-helper' imported from D:/Code/NativeScript/next/.ai/research/NativeScript/apps/automated/src/ui/list-view/list-view-tests.ts"
+        "test_set_items_to_array_loads_all_items: TestTimeoutError: Test timed out in 2500ms.",
+        "test_layout_is_done_on_items_when_requested: TypeError: Cannot read properties of undefined (reading 'measureCount')",
+        "test_set_items_to_array_creates_native_views: Error: Cannot get native view count",
+        "test_refresh_after_adding_items_to_array_loads_new_items: Error: Cannot get native view count",
+        "test_refresh_reloads_all_items: Error: itemLoading called more than once"
       ]
     },
     {
@@ -2083,12 +1908,12 @@
       "passedTests": 3,
       "failedTests": 2,
       "totalTests": 5,
-      "durationMs": 10,
+      "durationMs": 15,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_default_native_values: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_set_TNS_value_updates_native_value: TypeError: Cannot read properties of undefined (reading 'currentPage')"
+        "test_default_native_values: Error: Default native indicator.busy",
+        "test_set_TNS_value_updates_native_value: Error: Native value is different from TNS value."
       ]
     },
     {
@@ -2246,19 +2071,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": true,
       "staticTestCount": 2,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 1,
-      "failedTests": 1,
+      "passedTests": 2,
+      "failedTests": 0,
       "totalTests": 2,
-      "durationMs": 4,
+      "durationMs": 2,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "testLoadHTMLString: TypeError: Cannot read properties of undefined (reading 'currentPage')"
-      ]
+      "errors": []
     },
     {
       "id": "REPEATER",
@@ -2273,21 +2096,15 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 1,
-      "failedTests": 24,
+      "passedTests": 23,
+      "failedTests": 2,
       "totalTests": 25,
-      "durationMs": 16,
+      "durationMs": 41,
       "missingModules": [],
-      "missingExports": [
-        "GestureTypes",
-        "Repeater"
-      ],
+      "missingExports": [],
       "errors": [
-        "test_set_items_to_array_loads_all_items: TypeError: __vite_ssr_import_2__.Repeater is not a constructor",
-        "test_set_items_to_array_creates_views: TypeError: __vite_ssr_import_2__.Repeater is not a constructor",
-        "test_refresh_after_adding_items_to_array_loads_new_items: TypeError: __vite_ssr_import_2__.Repeater is not a constructor",
-        "test_refresh_reloads_all_items: TypeError: __vite_ssr_import_2__.Repeater is not a constructor",
-        "test_set_itmes_to_null_clears_items: TypeError: __vite_ssr_import_2__.Repeater is not a constructor"
+        "test_RepeaterItemsBindingsShouldWork: TypeError: Cannot read properties of undefined (reading 'items')",
+        "test_RepeaterItemsGestureBindings: Error: Every item should have tap observer!"
       ]
     },
     {
@@ -2350,15 +2167,15 @@
       "passedTests": 0,
       "failedTests": 5,
       "totalTests": 5,
-      "durationMs": 8,
+      "durationMs": 26,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_builder_sets_native_properties_once: Error: Failed to load component from module: ui/lifecycle/pages/page-one",
-        "test_setting_properties_does_not_makes_excessive_calls: Error: Failed to load component from module: ui/lifecycle/pages/page-one",
-        "test_setting_one_property_while_suspedned_does_not_call_other_properties_native_setter: Error: Failed to load component from module: ui/lifecycle/pages/page-one",
-        "test_navigating_away_does_not_excessively_reset: Error: Failed to load component from module: ui/lifecycle/pages/page-one",
-        "test_css_sets_properties: Error: Failed to load component from module: ui/lifecycle/pages/page-two"
+        "test_builder_sets_native_properties_once: Error: Parsing XML at 4:9: Module 'ui/lifecycle/pages/button-counter' not found for element 'ui/lifecycle/pages/button-counter:Button'.",
+        "test_css_sets_properties: Error: Parsing XML at 3:9: Module 'ui/lifecycle/pages/button-counter' not found for element 'ui/lifecycle/pages/button-counter:Button'.",
+        "test_navigating_away_does_not_excessively_reset: Error: Parsing XML at 4:9: Module 'ui/lifecycle/pages/button-counter' not found for element 'ui/lifecycle/pages/button-counter:Button'.",
+        "test_setting_one_property_while_suspedned_does_not_call_other_properties_native_setter: Error: Parsing XML at 4:9: Module 'ui/lifecycle/pages/button-counter' not found for element 'ui/lifecycle/pages/button-counter:Button'.",
+        "test_setting_properties_does_not_makes_excessive_calls: Error: Parsing XML at 4:9: Module 'ui/lifecycle/pages/button-counter' not found for element 'ui/lifecycle/pages/button-counter:Button'."
       ]
     },
     {
@@ -2374,18 +2191,14 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 30,
-      "failedTests": 5,
+      "passedTests": 34,
+      "failedTests": 1,
       "totalTests": 35,
-      "durationMs": 24,
+      "durationMs": 22,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_ReadAnimationsWithCSSImport: TypeError: Cannot read properties of null (reading 'length')",
-        "test_LoadAnimationProgrammatically: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_IgnoreNonMatchingMediaQueryKeyframe: Error: Expected [object Object],[object Object] to equal null",
-        "test_IgnoreNonMatchingNestedMediaQueryKeyframe: Error: Expected [object Object],[object Object] to equal null",
-        "test_ExecuteCSSAnimation: TypeError: Cannot read properties of undefined (reading 'currentPage')"
+        "test_ExecuteCSSAnimation: Error: Expected green to equal #008000"
       ]
     },
     {
@@ -2404,13 +2217,13 @@
       "passedTests": 0,
       "failedTests": 0,
       "totalTests": 0,
-      "durationMs": 3,
+      "durationMs": 6,
       "missingModules": [],
       "missingExports": [
         "SharedTransition"
       ],
       "errors": [
-        "__suite_load__: Error: Cannot find module './custom-transition' imported from D:/Code/NativeScript/next/.ai/research/NativeScript/apps/automated/src/navigation/transition-tests.ts"
+        "__suite_load__: TypeError: Class extends value undefined is not a constructor or null"
       ]
     },
     {
@@ -2446,18 +2259,14 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 0,
-      "failedTests": 15,
+      "passedTests": 14,
+      "failedTests": 1,
       "totalTests": 15,
-      "durationMs": 12,
+      "durationMs": 22,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_backstackVisible: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_backstackVisible_WithTransition: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_backAndForwardParentPage_nestedFrames: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_backToEntry: TypeError: Cannot read properties of undefined (reading 'currentPage')",
-        "test_backToEntry_WithTransition: TypeError: Cannot read properties of undefined (reading 'currentPage')"
+        "test_backAndForwardParentPage_nestedFrames: Error: There should be only one frame left in the stack"
       ]
     },
     {
@@ -2500,7 +2309,7 @@
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_offset_zero_should_raise_same_events: AssertionError: expected [ [], [], [] ] to deeply equal [ Array(3) ]"
+        "test_offset_zero_should_raise_same_events: AssertionError: expected [ Array(3) ] to deeply equal [ Array(3) ]"
       ]
     },
     {
@@ -2512,22 +2321,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 6,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 2,
-      "failedTests": 4,
+      "passedTests": 6,
+      "failedTests": 0,
       "totalTests": 6,
-      "durationMs": 11,
+      "durationMs": 35,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_reset_frame_to_frame: Error: Expected 2 to equal 1",
-        "test_reset_frame_to_tab: Error: Expected 3 to equal 1",
-        "test_reset_tab_to_frame: Error: Expected 5 to equal 2",
-        "test_reset_tab_to_tab: Error: Expected 7 to equal 2"
-      ]
+      "errors": []
     },
     {
       "id": "ROOT-VIEW",
@@ -2542,18 +2346,17 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 0,
-      "failedTests": 6,
+      "passedTests": 2,
+      "failedTests": 4,
       "totalTests": 6,
-      "durationMs": 5,
+      "durationMs": 22,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_custom_component_rootview_css_applied: Error: Expected non-null value, received undefined",
-        "test_custom_component_rootview_layout_updates: TypeError: Cannot read properties of undefined (reading 'getViewById')",
-        "test_tabview_rootview_css_applied: Error: Expected truthy value, received false",
-        "test_gridlayout_rootview_css_applied: Error: Expected truthy value, received false",
-        "test_gridlayout_rootview_layout_updates: TypeError: Cannot read properties of undefined (reading 'getViewById')"
+        "test_custom_component_rootview_css_applied: Error: Parsing XML at 1:1: Module 'ui/root-view/mymodule' not found for element 'ui/root-view/mymodule:MyControl'.",
+        "test_custom_component_rootview_layout_updates: Error: Parsing XML at 1:1: Module 'ui/root-view/mymodule' not found for element 'ui/root-view/mymodule:MyControl'.",
+        "test_gridlayout_rootview_css_applied: Error: Background color property not applied correctly. Style value is not defined.",
+        "test_tabview_rootview_css_applied: Error: selectedTabTextColor property not applied correctly. Style value is not defined."
       ]
     },
     {
@@ -2572,7 +2375,7 @@
       "passedTests": 5,
       "failedTests": 1,
       "totalTests": 6,
-      "durationMs": 4,
+      "durationMs": 5,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -2595,7 +2398,7 @@
       "passedTests": 5,
       "failedTests": 0,
       "totalTests": 5,
-      "durationMs": 4,
+      "durationMs": 6,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2651,22 +2454,17 @@
       "usesUiHelper": false,
       "usesNativeGlobals": false,
       "staticTestCount": 5,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 3,
-      "failedTests": 2,
+      "passedTests": 5,
+      "failedTests": 0,
       "totalTests": 5,
-      "durationMs": 6,
+      "durationMs": 2,
       "missingModules": [],
-      "missingExports": [
-        "inputType"
-      ],
-      "errors": [
-        "test_DummyTestForSnippetOnly3: TypeError: __vite_ssr_import_0__.Dialogs.login is not a function",
-        "test_DummyTestForSnippetOnly4: TypeError: Cannot read properties of undefined (reading 'text')"
-      ]
+      "missingExports": [],
+      "errors": []
     },
     {
       "id": "GESTURES (standalone)",
@@ -2684,7 +2482,7 @@
       "passedTests": 9,
       "failedTests": 0,
       "totalTests": 9,
-      "durationMs": 3,
+      "durationMs": 2,
       "missingModules": [],
       "missingExports": [],
       "errors": []

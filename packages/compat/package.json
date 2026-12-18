@@ -73,6 +73,26 @@
     "./css": {
       "types": "./dist/css/index.d.ts",
       "default": "./dist/css/index.js"
+    },
+    "./css/font": {
+      "types": "./dist/css/font.d.ts",
+      "default": "./dist/css/font.js"
+    },
+    "./css/linear-gradient": {
+      "types": "./dist/css/linear-gradient.d.ts",
+      "default": "./dist/css/linear-gradient.js"
+    },
+    "./css/style": {
+      "types": "./dist/css/style.d.ts",
+      "default": "./dist/css/style.js"
+    },
+    "./repeater": {
+      "types": "./dist/repeater.d.ts",
+      "default": "./dist/repeater.js"
+    },
+    "./gestures": {
+      "types": "./dist/gestures.d.ts",
+      "default": "./dist/gestures.js"
     }
   },
   "scripts": {
