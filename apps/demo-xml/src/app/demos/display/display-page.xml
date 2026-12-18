@@ -1,0 +1,53 @@
+<Page xmlns:shared="../../shared" navigatingTo="onNavigatingTo">
+  <shared:demo-topbar title="Display &amp; Opacity" icon="D" color="#E84393" iconTextColor="#F8FAFC" backTap="onBack" />
+
+  <Scroll class="page">
+    <main class="page-body stack">
+      <section class="stage display-stage">
+        <div class="demo-box box-a" opacity="{{ boxAOpacity }}">
+          <Label class="box-text" maxLines="2" text="Box A α={{ boxAOpacity }}" />
+        </div>
+
+        <div class="demo-box box-b" display="{{ boxBDisplay }}">
+          <Label class="box-text" maxLines="2" text="Box B {{ boxBDisplay }}" />
+        </div>
+
+        <div class="demo-box box-c" visibility="{{ boxCVisibility }}">
+          <Label class="box-text box-text-dark" maxLines="2" text="Box C {{ boxCVisibility }}" />
+        </div>
+      </section>
+
+      <Label class="summary" text="{{ summary }}" />
+
+      <section class="block">
+        <Label class="section-label" text="INTERACTIVE CONTROLS" />
+
+        <Button
+          class="ctrl-btn {{ boxAOpacity &lt; 1 ? 'ctrl-purple' : '' }}"
+          tap="cycleOpacity"
+          text="Box A Opacity: {{ boxAOpacity }}  (Cycle 1.0 / 0.6 / 0.25)"
+        />
+
+        <Button
+          class="ctrl-btn {{ boxBDisplay === 'none' ? 'ctrl-pink' : '' }}"
+          tap="toggleDisplay"
+          text="Box B Display: {{ boxBDisplay }}  (Toggle flex / none)"
+        />
+
+        <Button
+          class="ctrl-btn {{ boxCVisibility === 'hidden' ? 'ctrl-emerald' : '' }}"
+          tap="toggleVisibility"
+          text="Box C Visibility: {{ boxCVisibility }}  (Toggle visible / hidden)"
+        />
+      </section>
+
+      <section class="card">
+        <Label
+          class="note-text"
+          maxLines="3"
+          text="display:none collapses Box B out of MasonKit layout (Box A &amp; Box C expand). visibility:hidden hides Box C while preserving its flex space."
+        />
+      </section>
+    </main>
+  </Scroll>
+</Page>

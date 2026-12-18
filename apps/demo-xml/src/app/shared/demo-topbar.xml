@@ -1,0 +1,11 @@
+<header class="topbar">
+  <div class="back-btn" role="button" aria-label="Back to Demos" testId="back-btn" tap="{{ backTap }}">
+    <Label class="back-label" text="‹ Demos" />
+  </div>
+
+  <div class="badge" backgroundColor="{{ color }}">
+    <Label class="badge-icon" color="{{ iconTextColor }}" text="{{ icon }}" />
+  </div>
+
+  <Label class="title" maxLines="1" role="header" text="{{ title }}" />
+</header>

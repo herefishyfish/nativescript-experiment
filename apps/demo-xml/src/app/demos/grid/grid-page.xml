@@ -1,0 +1,87 @@
+<Page xmlns:shared="../../shared" navigatingTo="onNavigatingTo">
+  <shared:demo-topbar title="CSS Grid" icon="G" color="#0984E3" iconTextColor="#F8FAFC" backTap="onBack" />
+
+  <Scroll class="page">
+    <main class="page-body stack">
+      <section class="block">
+        <Label class="section-label" text="INTERACTIVE CSS GRID (RUST TAFFY)" />
+        <Repeater
+          class="grid-stage"
+          items="{{ cells }}"
+          gridTemplateColumns="{{ template }}"
+          gap="{{ gap }}"
+        >
+          <Repeater.itemTemplate>
+            <div class="grid-cell {{ dark ? 'cell-dark' : '' }}" backgroundColor="{{ color }}">
+              <Label class="cell-label" text="{{ label }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+        <Label class="summary" maxLines="2" text="{{ summary }}" />
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="GRID-TEMPLATE-COLUMNS" />
+        <Repeater class="chip-row" items="{{ templateOptions }}">
+          <Repeater.itemTemplate>
+            <div
+              class="chip chip-blue {{ value === $parent.template ? 'active' : '' }}"
+              role="button"
+              tap="setTemplate(value)"
+            >
+              <Label class="chip-label" text="{{ label }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="GRID GAP" />
+        <Repeater class="chip-row" items="{{ gapOptions }}">
+          <Repeater.itemTemplate>
+            <div
+              class="chip chip-blue {{ value === $parent.gap ? 'active' : '' }}"
+              role="button"
+              tap="setGap(value)"
+            >
+              <Label class="chip-label" text="{{ label }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="COLUMN SPAN (3-COL GRID)" />
+        <div class="grid-3col">
+          <div class="grid-cell cell-sm span-1-3" backgroundColor="#0984E3">
+            <Label class="cell-label cell-label-sm" text="Span 2 cols" />
+          </div>
+          <div class="grid-cell cell-sm" backgroundColor="#A29BFE">
+            <Label class="cell-label" text="1" />
+          </div>
+          <div class="grid-cell cell-sm" backgroundColor="#FF6B6B">
+            <Label class="cell-label" text="2" />
+          </div>
+          <div class="grid-cell cell-sm span-2-4" backgroundColor="#00B894">
+            <Label class="cell-label cell-label-sm" text="Span 2 cols" />
+          </div>
+        </div>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="MIXED SIZING · 80dp / 1fr / 2fr" />
+        <div class="grid-mixed">
+          <div class="grid-cell cell-xs" backgroundColor="#FF6B6B">
+            <Label class="cell-label" text="80" />
+          </div>
+          <div class="grid-cell cell-xs cell-dark" backgroundColor="#4ECDC4">
+            <Label class="cell-label" text="1fr" />
+          </div>
+          <div class="grid-cell cell-xs cell-dark" backgroundColor="#FFD93D">
+            <Label class="cell-label" text="2fr" />
+          </div>
+        </div>
+      </section>
+    </main>
+  </Scroll>
+</Page>

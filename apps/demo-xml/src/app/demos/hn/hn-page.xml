@@ -1,0 +1,47 @@
+<Page xmlns:shared="../../shared" navigatingTo="onNavigatingTo">
+  <shared:demo-topbar title="Hacker News" icon="Y" color="#FF6600" iconTextColor="#F8FAFC" backTap="onBack" />
+
+  <Scroll class="page">
+    <main class="page-body stack">
+      <Repeater class="chip-row" items="{{ sortOptions }}">
+        <Repeater.itemTemplate>
+          <div
+            class="chip chip-orange {{ value === $parent.sortMode ? 'active' : '' }}"
+            role="button"
+            tap="setSort(value)"
+          >
+            <Label class="chip-label" text="{{ label }}" />
+          </div>
+        </Repeater.itemTemplate>
+      </Repeater>
+
+      <Repeater class="story-list" items="{{ sortedStories }}">
+        <Repeater.itemTemplate>
+          <article class="card story-card">
+            <Label class="story-title" maxLines="2" text="{{ title }}" />
+            <Label class="story-meta" maxLines="1" text="{{ domain }}  •  by {{ author }}" />
+
+            <div class="story-actions">
+              <Button
+                class="upvote-btn {{ upvoted ? 'upvoted' : '' }}"
+                tap="upvote(id)"
+                text="▲ {{ points }}"
+              />
+
+              <Button
+                class="comments-btn {{ id === $parent.expandedStoryId ? 'expanded' : '' }}"
+                tap="toggleComments(id)"
+                text="{{ id === $parent.expandedStoryId ? 'Hide thread (' + commentCount + ')' : commentCount + ' comments ›' }}"
+              />
+            </div>
+
+            <div class="comment-box" if="{{ id === $parent.expandedStoryId }}">
+              <Label class="comment-author" text="@{{ topCommentAuthor }} • top comment" />
+              <Label class="comment-body" maxLines="3" text="{{ topComment }}" />
+            </div>
+          </article>
+        </Repeater.itemTemplate>
+      </Repeater>
+    </main>
+  </Scroll>
+</Page>

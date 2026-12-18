@@ -1,0 +1,95 @@
+.story-list {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 12;
+}
+
+.story-card {
+  padding: 12;
+  gap: 8;
+}
+
+.story-title {
+  height: 40;
+  font-size: 14;
+  color: #f8fafc;
+  font-weight: bold;
+}
+
+.story-meta {
+  height: 18;
+  font-size: 11;
+  color: #94a3b8;
+}
+
+.story-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 34;
+  gap: 8;
+}
+
+.upvote-btn {
+  width: 96;
+  height: 34;
+  flex-shrink: 0;
+  font-size: 13;
+  font-weight: bold;
+  text-align: center;
+  color: #ff6600;
+  background-color: #0f172a;
+  border-radius: 10;
+  border-width: 1;
+  border-color: #334155;
+}
+
+.upvote-btn.upvoted {
+  background-color: #ff6600;
+  border-color: #ff6600;
+  color: #f8fafc;
+}
+
+.comments-btn {
+  flex-grow: 1;
+  height: 34;
+  font-size: 12;
+  font-weight: bold;
+  text-align: center;
+  color: #cbd5e1;
+  background-color: #0f172a;
+  border-radius: 10;
+  border-width: 1;
+  border-color: #334155;
+}
+
+.comments-btn.expanded {
+  background-color: #334155;
+}
+
+.comment-box {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  height: 84;
+  padding: 10;
+  gap: 4;
+  background-color: #0f172a;
+  border-radius: 10;
+  border-width: 1;
+  border-color: #ff6600;
+}
+
+.comment-author {
+  height: 18;
+  font-size: 11;
+  color: #ff6600;
+  font-weight: bold;
+}
+
+.comment-body {
+  height: 44;
+  font-size: 12;
+  color: #cbd5e1;
+}

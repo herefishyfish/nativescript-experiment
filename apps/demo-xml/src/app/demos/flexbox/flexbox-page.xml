@@ -1,0 +1,113 @@
+<Page xmlns:shared="../../shared" navigatingTo="onNavigatingTo">
+  <shared:demo-topbar title="Flexbox" icon="F" color="#6C5CE7" iconTextColor="#F8FAFC" backTap="onBack" />
+
+  <Scroll class="page">
+    <main class="page-body stack">
+      <section class="block">
+        <Label class="section-label" text="INTERACTIVE STAGE" />
+        <Repeater
+          class="stage flex-stage"
+          items="{{ boxes }}"
+          flexDirection="{{ direction }}"
+          justifyContent="{{ justify }}"
+          alignItems="{{ align }}"
+          gap="{{ gap }}"
+        >
+          <Repeater.itemTemplate>
+            <div
+              class="cell {{ dark ? 'cell-dark' : '' }}"
+              backgroundColor="{{ color }}"
+              width="{{ $parent.boxWidth }}"
+              height="{{ $parent.boxHeight }}"
+            >
+              <Label class="cell-label" text="{{ label }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+        <Label class="summary" maxLines="2" text="{{ summary }}" />
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="FLEX DIRECTION" />
+        <Repeater class="chip-row" items="{{ directionOptions }}">
+          <Repeater.itemTemplate>
+            <div
+              class="chip {{ value === $parent.direction ? 'active' : '' }}"
+              role="button"
+              tap="setDirection(value)"
+            >
+              <Label class="chip-label" text="{{ label }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="JUSTIFY CONTENT" />
+        <Repeater class="chip-row" items="{{ justifyOptions }}">
+          <Repeater.itemTemplate>
+            <div
+              class="chip {{ value === $parent.justify ? 'active' : '' }}"
+              role="button"
+              tap="setJustify(value)"
+            >
+              <Label class="chip-label" text="{{ label }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="ALIGN ITEMS" />
+        <Repeater class="chip-row" items="{{ alignOptions }}">
+          <Repeater.itemTemplate>
+            <div
+              class="chip {{ value === $parent.align ? 'active' : '' }}"
+              role="button"
+              tap="setAlign(value)"
+            >
+              <Label class="chip-label" text="{{ label }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="GAP" />
+        <Repeater class="chip-row" items="{{ gapOptions }}">
+          <Repeater.itemTemplate>
+            <div
+              class="chip {{ value === $parent.gap ? 'active' : '' }}"
+              role="button"
+              tap="setGap(value)"
+            >
+              <Label class="chip-label" text="{{ label }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="FLEX WRAP · 7 ITEMS" />
+        <Repeater class="track track-wrap" items="{{ wrapItems }}">
+          <Repeater.itemTemplate>
+            <div class="cell cell-wrap {{ dark ? 'cell-dark' : '' }}" backgroundColor="{{ color }}">
+              <Label class="cell-label" text="{{ label }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="FLEX GROW · 1 : 2 : 1 RATIO" />
+        <Repeater class="track track-grow" items="{{ growItems }}">
+          <Repeater.itemTemplate>
+            <div class="cell cell-grow {{ dark ? 'cell-dark' : '' }}" backgroundColor="{{ color }}" flexGrow="{{ grow }}">
+              <Label class="cell-label" text="{{ grow }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+    </main>
+  </Scroll>
+</Page>

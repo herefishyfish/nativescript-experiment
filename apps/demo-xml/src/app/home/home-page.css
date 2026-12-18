@@ -1,0 +1,183 @@
+.home {
+  gap: 14;
+}
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  padding: 16;
+  gap: 12;
+  background-color: #1e293b;
+  border-radius: 18;
+  border-width: 1.5;
+  border-color: #38bdf8;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.hero-top {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 62;
+  gap: 12;
+}
+
+.hero-logo {
+  width: 52;
+  height: 52;
+  flex-shrink: 0;
+}
+
+.hero-meta {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex-grow: 1;
+  height: 62;
+  gap: 2;
+}
+
+.hero-kicker {
+  height: 16;
+  font-size: 11;
+  font-weight: bold;
+  color: #fdcb6e;
+}
+
+.hero-title {
+  height: 28;
+  font-size: 22;
+  font-weight: bold;
+  color: #f8fafc;
+}
+
+.hero-sub {
+  height: 16;
+  font-size: 11;
+  color: #94a3b8;
+}
+
+.status-pill {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 30;
+  padding: 0 10;
+  background-color: #0f172a;
+  border-radius: 15;
+  border-width: 1;
+  border-color: #334155;
+}
+
+.status-pill-text {
+  flex-grow: 1;
+  height: 20;
+  font-size: 12;
+  font-weight: bold;
+  color: #00b894;
+  text-align: center;
+}
+
+.group-list {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 14;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 8;
+}
+
+.nav-list {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 8;
+}
+
+.nav-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-shrink: 0;
+  height: 70;
+  padding: 0 12;
+  gap: 12;
+  background-color: #1e293b;
+  border-radius: 14;
+  border-width: 1;
+  border-color: #334155;
+}
+
+.nav-icon {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  width: 44;
+  height: 44;
+  flex-shrink: 0;
+  border-radius: 12;
+}
+
+.nav-icon-text {
+  width: 36;
+  height: 26;
+  font-size: 18;
+  font-weight: bold;
+  text-align: center;
+}
+
+.nav-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex-grow: 1;
+  height: 48;
+  gap: 2;
+}
+
+.nav-title {
+  height: 22;
+  font-size: 16;
+  font-weight: bold;
+  color: #f8fafc;
+}
+
+.nav-desc {
+  height: 18;
+  font-size: 12;
+  color: #94a3b8;
+}
+
+.nav-arrow {
+  width: 20;
+  height: 28;
+  flex-shrink: 0;
+  font-size: 22;
+  color: #94a3b8;
+  text-align: center;
+}
+
+.foot {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 30;
+  margin-top: 4;
+}
+
+.foot-label {
+  flex-grow: 1;
+  height: 22;
+  font-size: 11;
+  color: #94a3b8;
+  text-align: center;
+}

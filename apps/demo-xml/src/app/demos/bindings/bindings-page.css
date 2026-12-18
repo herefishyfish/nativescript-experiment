@@ -1,0 +1,106 @@
+.hero-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  height: 158;
+  padding: 16;
+  gap: 8;
+  background-color: #1e293b;
+  border-radius: 18;
+  border-width: 1.5;
+  border-color: #00b894;
+}
+
+.hero-kicker {
+  width: 240;
+  height: 20;
+  font-size: 12;
+  color: #94a3b8;
+  text-align: center;
+  font-weight: bold;
+}
+
+.hero-count {
+  width: 260;
+  height: 52;
+  font-size: 40;
+  color: #f8fafc;
+  text-align: center;
+  font-weight: bold;
+}
+
+.parity-pill {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  width: 110;
+  height: 28;
+  border-radius: 14;
+}
+
+.parity-text {
+  width: 96;
+  height: 20;
+  font-size: 12;
+  text-align: center;
+  font-weight: bold;
+}
+
+.action-row {
+  display: flex;
+  flex-direction: row;
+  flex-shrink: 0;
+  height: 46;
+  gap: 8;
+}
+
+.action-btn {
+  flex-grow: 1;
+  height: 46;
+  font-size: 15;
+  color: #f8fafc;
+  text-align: center;
+  font-weight: bold;
+  background-color: #1e293b;
+  border-radius: 12;
+  border-width: 1.5;
+  border-color: #334155;
+}
+
+.btn-emerald {
+  background-color: #00b894;
+  border-color: #00b894;
+  color: #0f172a;
+}
+
+.btn-blue {
+  background-color: #0984e3;
+  border-color: #0984e3;
+  color: #f8fafc;
+}
+
+.btn-reset {
+  border-color: #e84393;
+  color: #e84393;
+}
+
+.telemetry-card {
+  height: 126;
+  gap: 6;
+}
+
+.telemetry-highlight {
+  height: 22;
+  font-size: 13;
+  color: #00b894;
+  font-weight: bold;
+}
+
+.telemetry-line {
+  height: 20;
+  font-size: 12;
+  color: #cbd5e1;
+}

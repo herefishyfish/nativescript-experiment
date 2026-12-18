@@ -1,0 +1,85 @@
+<Page xmlns:shared="../../shared" navigatingTo="onNavigatingTo">
+  <shared:demo-topbar title="Controls &amp; Dialogs" icon="C" color="#38BDF8" iconTextColor="#0F172A" backTap="onBack" />
+
+  <Scroll class="page">
+    <main class="page-body stack">
+      <section class="card">
+        <Label class="section-label" text="NATIVE TEXT INPUT (0xA4 EditText)" />
+        <TextField
+          class="text-input"
+          hint="Type your name..."
+          text="{{ name }}"
+          secure="{{ secureMode }}"
+          aria-label="Name text input"
+          returnPress="onReturnPress"
+        />
+        <Label class="readout" aria-live="polite" text="Hello, {{ displayName }}! ({{ nameLength }} chars)" />
+        <div class="chip-row">
+          <Button class="chip" tap="setNamePreset('Pixel 7')" text="Pixel 7" />
+          <Button class="chip" tap="setNamePreset('NS Experiment')" text="NS Experiment" />
+          <Button class="chip" tap="setNamePreset('')" text="Clear" />
+        </div>
+      </section>
+
+      <section class="card">
+        <Label class="section-label" text="NATIVE SWITCHES (0xAB SwitchCompat)" />
+        <div class="switch-row">
+          <div class="switch-copy">
+            <Label class="row-title" text="Mask Input (Password)" />
+            <Label class="row-sub" text="Toggles EditText secure mode live" />
+          </div>
+          <Switch checked="{{ secureMode }}" color="#6C5CE7" aria-label="Mask input switch" />
+        </div>
+        <div class="switch-row">
+          <div class="switch-copy">
+            <Label class="row-title" text="Notifications" />
+            <Label class="row-sub" text="NativeSwitch two-way state sync" />
+          </div>
+          <Switch checked="{{ notifications }}" color="#00B894" aria-label="Notifications switch" />
+        </div>
+        <Label class="status-line" text="{{ switchSummary }}" />
+      </section>
+
+      <section class="card">
+        <div class="slider-header">
+          <Label class="section-label slider-title" text="NATIVE SLIDER (0xAC SeekBar)" />
+          <Label class="slider-value" color="{{ accentColor }}" text="{{ intensityLabel }}" />
+        </div>
+        <Slider
+          class="native-slider"
+          minValue="0"
+          maxValue="100"
+          step="1"
+          value="{{ intensity }}"
+          color="{{ accentColor }}"
+          aria-label="Intensity slider"
+        />
+        <div class="meter-track">
+          <div class="meter-fill" width="{{ sliderBarWidth }}" backgroundColor="{{ accentColor }}" />
+        </div>
+        <Repeater class="chip-row" items="{{ intensityPresets }}">
+          <Repeater.itemTemplate>
+            <Button
+              class="chip {{ $value === $parent.intensity ? 'active' : '' }}"
+              tap="setIntensity($value)"
+              text="{{ $value + '%' }}"
+            />
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="card">
+        <Label class="section-label" text="NATIVE DIALOGS (AlertDialog)" />
+        <div class="dialog-grid">
+          <Button class="dlg-btn btn-cyan" tap="openAlert" text="Alert" />
+          <Button class="dlg-btn btn-emerald" tap="openConfirm" text="Confirm" />
+          <Button class="dlg-btn btn-purple" tap="openPrompt" text="Prompt" />
+          <Button class="dlg-btn btn-pink" tap="openAction" text="Action Sheet" />
+        </div>
+        <div class="result-box">
+          <Label class="result-text" aria-live="polite" text="{{ lastDialogResult }}" />
+        </div>
+      </section>
+    </main>
+  </Scroll>
+</Page>

@@ -1,0 +1,52 @@
+<Page navigatingTo="onNavigatingTo" unloaded="onUnloaded">
+  <Scroll class="page">
+    <main class="page-body home">
+      <header class="hero">
+        <div class="hero-top">
+          <Image src="res://ns_experiment_logo" stretch="aspectFit" class="hero-logo" />
+          <div class="hero-meta">
+            <Label class="hero-kicker" maxLines="1" text="NativeScript XML" />
+            <Label class="hero-title" maxLines="1" role="header" testId="hero-title" text="MasonKit" />
+            <Label class="hero-sub" maxLines="1" text="Flexbox, Grid &amp; web-shaped elements on native views" />
+          </div>
+        </div>
+
+        <div class="status-pill" aria-live="polite" testId="status-pill">
+          <Label class="status-pill-text" maxLines="1" text="{{ statusPill }}" />
+        </div>
+      </header>
+
+      <Repeater class="group-list" items="{{ demoGroups }}">
+        <Repeater.itemTemplate>
+          <section class="group">
+            <Label class="section-label" text="{{ title }}" />
+            <Repeater class="nav-list" items="{{ items }}">
+              <Repeater.itemTemplate>
+                <div
+                  class="nav-row"
+                  role="button"
+                  aria-label="{{ title + ', ' + desc }}"
+                  testId="{{ 'nav-' + path }}"
+                  tap="openDemo(path)"
+                >
+                  <div class="nav-icon" backgroundColor="{{ color }}">
+                    <Label class="nav-icon-text" color="{{ iconTextColor }}" text="{{ icon }}" />
+                  </div>
+                  <div class="nav-body">
+                    <Label class="nav-title" maxLines="1" text="{{ title }}" />
+                    <Label class="nav-desc" maxLines="1" text="{{ desc }}" />
+                  </div>
+                  <Label class="nav-arrow" text="›" />
+                </div>
+              </Repeater.itemTemplate>
+            </Repeater>
+          </section>
+        </Repeater.itemTemplate>
+      </Repeater>
+
+      <footer class="foot">
+        <Label class="foot-label" text="{{ viewportLabel }}" />
+      </footer>
+    </main>
+  </Scroll>
+</Page>

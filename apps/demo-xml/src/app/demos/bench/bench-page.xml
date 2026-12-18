@@ -1,0 +1,43 @@
+<Page xmlns:shared="../../shared" navigatingTo="onNavigatingTo">
+  <shared:demo-topbar title="Layout Benchmark" icon="B" color="#00B894" iconTextColor="#0F172A" backTap="onBack" />
+
+  <Scroll class="page">
+    <main class="page-body stack">
+      <section class="block">
+        <Label class="section-label" text="RUST MASONKIT + C11 N-API SINGLE-FLUSH BENCHMARK" />
+        <Repeater class="preset-row" items="{{ presets }}">
+          <Repeater.itemTemplate>
+            <Button
+              class="preset-btn {{ $value === $parent.selectedNodes ? 'active' : '' }}"
+              tap="runPreset($value)"
+              text="{{ $value + ' Nodes' }}"
+            />
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="hero-bench">
+        <Label class="bench-kicker" text="{{ primaryTitle }}" />
+        <Label class="bench-time" text="{{ elapsedText }}" />
+        <Label class="bench-sub" text="{{ sabText }}" />
+      </section>
+
+      <section class="metric-row">
+        <div class="metric-card">
+          <Label class="metric-label" text="SAB Throughput" />
+          <Label class="metric-val cyan" text="{{ throughputText }}" />
+        </div>
+        <div class="metric-card">
+          <Label class="metric-label" text="Bench Runs" />
+          <Label class="metric-val purple" text="#{{ runCount }}" />
+        </div>
+      </section>
+
+      <section class="card napi-card">
+        <Label class="napi-kicker" text="NATIVE C11 N-API + RUST MASONKIT" />
+        <Label class="napi-val" text="{{ napiText }}" />
+        <Label class="napi-sub" text="{{ jsComparisonText }}" />
+      </section>
+    </main>
+  </Scroll>
+</Page>

@@ -1,0 +1,43 @@
+<Page xmlns:shared="../../shared" navigatingTo="onNavigatingTo" unloaded="onUnloaded">
+  <shared:demo-topbar title="XML Bindings" icon="X" color="#00B894" iconTextColor="#0F172A" backTap="onBack" />
+
+  <Scroll class="page">
+    <main class="page-body stack">
+      <section class="hero-card">
+        <Label class="hero-kicker" text="OBSERVABLE {{ COUNT }}" />
+        <Label class="hero-count" text="{{ count }}" />
+        <div class="parity-pill" backgroundColor="{{ isEven ? '#00B894' : '#E84393' }}">
+          <Label class="parity-text" color="{{ isEven ? '#0F172A' : '#F8FAFC' }}" text="{{ parityLabel }}" />
+        </div>
+      </section>
+
+      <section class="metric-row">
+        <div class="metric-card">
+          <Label class="metric-label" text="computed doubled" />
+          <Label class="metric-val cyan" text="{{ doubled }}" />
+        </div>
+        <div class="metric-card">
+          <Label class="metric-label" text="computed squared" />
+          <Label class="metric-val purple" text="{{ squared }}" />
+        </div>
+      </section>
+
+      <section class="action-row">
+        <Button class="action-btn" tap="add(-1)" text="-1" />
+        <Button class="action-btn btn-emerald" tap="add(1)" text="+1" />
+        <Button class="action-btn btn-blue" tap="add(10)" text="+10" />
+        <Button class="action-btn btn-reset" tap="reset" text="Reset" />
+      </section>
+
+      <section class="card telemetry-card">
+        <Label class="section-label" text="LIVE N-API + SAB RING TELEMETRY" />
+        <Label class="telemetry-highlight" text="{{ flushTimingText }}" />
+        <Label class="telemetry-line" text="Total SAB Commands Drained: {{ totalDrained }}" />
+        <Label
+          class="telemetry-line"
+          text="Flush #{{ flushCount }}  •  Last: {{ lastDrained }} cmds  •  Live Nodes: {{ activeNodes }}"
+        />
+      </section>
+    </main>
+  </Scroll>
+</Page>

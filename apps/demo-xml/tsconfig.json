@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2022"],
+    "types": ["node"],
+    "paths": {
+      "@ns-experiment/core": ["../../packages/core/src/index.ts"],
+      "@ns-experiment/kernel": ["../../packages/kernel/src/index.ts"],
+      "@ns-experiment/layout-mason": ["../../packages/layout-mason/src/index.ts"],
+      "@ns-experiment/xml": ["../../packages/xml/src/index.ts"],
+      "@ns-experiment/vite-plugin": ["../../packages/vite-plugin/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.d.ts", "tests/**/*.ts", "vite.config.ts", "vitest.config.ts"]
+}

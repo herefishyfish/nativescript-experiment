@@ -1,0 +1,47 @@
+<Page xmlns:shared="../../shared" navigatingTo="onNavigatingTo" unloaded="onUnloaded">
+  <shared:demo-topbar title="Spacing" icon="S" color="#FDCB6E" iconTextColor="#0F172A" backTap="onBack" />
+
+  <Scroll class="page">
+    <main class="page-body stack">
+      <section class="stage box-outer">
+        <div
+          id="padded-box"
+          class="box-middle"
+          margin="{{ margin }}"
+          padding="{{ padding }}"
+          gap="{{ gap }}"
+        >
+          <div id="child-a" class="box-child child-a">
+            <Label class="child-label" text="Item A" />
+          </div>
+          <div id="child-b" class="box-child child-b">
+            <Label class="child-label" text="Item B" />
+          </div>
+        </div>
+      </section>
+
+      <section class="card rects-card">
+        <Label class="rect-primary" text="{{ boxRectLine }}" />
+        <Label class="rect-sub" text="{{ childrenRectLine }}" />
+      </section>
+
+      <section class="stepper">
+        <Label class="stepper-label" text="Padding: {{ padding }} dp" />
+        <Button class="step-btn" testId="pad-dec" tap="stepPadding(-4)" text="- 4" />
+        <Button class="step-btn step-accent" testId="pad-inc" tap="stepPadding(4)" text="+ 4" />
+      </section>
+
+      <section class="stepper">
+        <Label class="stepper-label" text="Margin: {{ margin }} dp" />
+        <Button class="step-btn" testId="margin-dec" tap="stepMargin(-4)" text="- 4" />
+        <Button class="step-btn step-accent" testId="margin-inc" tap="stepMargin(4)" text="+ 4" />
+      </section>
+
+      <section class="stepper">
+        <Label class="stepper-label" text="Gap: {{ gap }} dp" />
+        <Button class="step-btn" testId="gap-dec" tap="stepGap(-4)" text="- 4" />
+        <Button class="step-btn step-accent" testId="gap-inc" tap="stepGap(4)" text="+ 4" />
+      </section>
+    </main>
+  </Scroll>
+</Page>

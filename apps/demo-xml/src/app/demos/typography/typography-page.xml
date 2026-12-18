@@ -1,0 +1,94 @@
+<Page xmlns:shared="../../shared" navigatingTo="onNavigatingTo">
+  <shared:demo-topbar title="Typography &amp; Borders" icon="T" color="#38BDF8" iconTextColor="#0F172A" backTap="onBack" />
+
+  <Scroll class="page">
+    <main class="page-body stack">
+      <section class="preview-card" borderRadius="{{ borderRadius }}" borderColor="{{ borderColor }}">
+        <Label
+          class="preview-title"
+          maxLines="2"
+          fontSize="{{ fontSize }}"
+          textAlign="{{ textAlign }}"
+          text="NativeScript Experiment"
+        />
+        <Label
+          class="preview-meta"
+          textAlign="{{ textAlign }}"
+          text="{{ summary }}"
+        />
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="FONT SIZE" />
+        <Repeater class="chip-row" items="{{ fontSizes }}">
+          <Repeater.itemTemplate>
+            <div
+              class="chip chip-cyan {{ $value === $parent.fontSize ? 'active' : '' }}"
+              role="button"
+              tap="setFontSize($value)"
+            >
+              <Label class="chip-label" text="{{ $value + 'sp' }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="TEXT ALIGN" />
+        <Repeater class="chip-row" items="{{ alignOptions }}">
+          <Repeater.itemTemplate>
+            <div
+              class="chip chip-cyan {{ value === $parent.textAlign ? 'active' : '' }}"
+              role="button"
+              tap="setTextAlign(value)"
+            >
+              <Label class="chip-label" text="{{ label }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="CORNER RADIUS" />
+        <Repeater class="chip-row" items="{{ radii }}">
+          <Repeater.itemTemplate>
+            <div
+              class="chip chip-cyan {{ $value === $parent.borderRadius ? 'active' : '' }}"
+              role="button"
+              tap="setBorderRadius($value)"
+            >
+              <Label class="chip-label" text="{{ $value + ' dp' }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="BORDER COLOR" />
+        <Repeater class="swatch-row" items="{{ swatches }}">
+          <Repeater.itemTemplate>
+            <div
+              class="swatch {{ color === $parent.borderColor ? 'swatch-selected' : '' }}"
+              role="button"
+              backgroundColor="{{ color }}"
+              tap="setBorderColor(color)"
+            >
+              <Label
+                class="swatch-label"
+                color="{{ darkText ? '#0F172A' : '#F8FAFC' }}"
+                text="{{ name }}"
+              />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="card specimen">
+        <Label class="spec-display" text="Display 24sp Bold" />
+        <Label class="spec-heading" text="Heading 18sp SemiBold" />
+        <Label class="spec-body" text="Body 14sp Regular — crisp native MasonKit TextView" />
+        <Label class="spec-caption" text="Caption 11sp • Zero DOM • Direct C11 N-API SAB Props" />
+      </section>
+    </main>
+  </Scroll>
+</Page>
