@@ -1,6 +1,7 @@
 /**
  * Legacy `@nativescript/core` property descriptor system:
- * `Property`, `CssProperty`, `CoercibleProperty`, `InheritedProperty`, `booleanConverter`,
+ * `Property`, `CssProperty`, `CoercibleProperty`, `InheritedProperty`,
+ * `InheritedCssProperty`, `ShorthandProperty`, `booleanConverter`,
  * and `[prop.setNative]` / `[prop.getDefault]` symbol hooks.
  */
 
@@ -16,11 +17,24 @@ export type UnsetValue = typeof unsetValue;
 
 export interface PropertyHost extends Observable {
   nativeViewProtected?: unknown;
+  parent?: PropertyHost | null | undefined;
   _suspendNativeUpdatesCount: number;
-  _suspendedUpdates: Record<string, Property<any, any>> | null;
+  _suspendedUpdates: Record<string, PropertyDescriptorLike> | null;
   requestLayout(): void;
   eachChild(callback: (child: PropertyHost) => boolean): void;
   [key: symbol]: any;
+}
+
+export interface PropertyDescriptorLike {
+  readonly name: string;
+  readonly key: symbol;
+  isSet(instance: any): boolean;
+  _syncToNative(target: any): void;
+}
+
+export interface InheritedPropertyDescriptorLike {
+  readonly key: symbol;
+  propagateToChild(parent: any, child: any): void;
 }
 
 export interface PropertyOptions<T extends PropertyHost, U> {
@@ -45,6 +59,20 @@ export interface CssPropertyOptions<T extends PropertyHost, U>
 export interface InheritedPropertyOptions<T extends PropertyHost, U>
   extends PropertyOptions<T, U> {}
 
+export interface InheritedCssPropertyOptions<T extends PropertyHost, U>
+  extends CssPropertyOptions<T, U> {}
+
+export interface ShorthandPropertyOptions<T extends PropertyHost, U> {
+  readonly name: string;
+  readonly cssName: string;
+  readonly converter: (
+    this: T,
+    value: string | U,
+  ) => ReadonlyArray<readonly [Property<any, any>, any]>;
+  readonly getter: (this: T) => U;
+  readonly subProperties?: readonly Property<any, any>[] | undefined;
+}
+
 export function booleanConverter(value: string | boolean): boolean {
   if (typeof value === 'boolean') {
     return value;
@@ -62,30 +90,30 @@ export function booleanConverter(value: string | boolean): boolean {
 const REGISTERED_PROPERTIES = Symbol('ns:registeredProperties');
 const INHERITED_PROPERTIES = Symbol('ns:inheritedProperties');
 
-function recordRegisteredProperty(proto: object, prop: Property<any, any>): void {
-  const host = proto as Record<symbol, Property<any, any>[] | undefined>;
+function recordRegisteredProperty(proto: object, prop: PropertyDescriptorLike): void {
+  const host = proto as Record<symbol, PropertyDescriptorLike[] | undefined>;
   const existing = Object.prototype.hasOwnProperty.call(proto, REGISTERED_PROPERTIES)
     ? host[REGISTERED_PROPERTIES]!
     : (host[REGISTERED_PROPERTIES] = []);
   existing.push(prop);
 }
 
-function recordInheritedProperty(proto: object, prop: InheritedProperty<any, any>): void {
-  const host = proto as Record<symbol, InheritedProperty<any, any>[] | undefined>;
+function recordInheritedProperty(proto: object, prop: InheritedPropertyDescriptorLike): void {
+  const host = proto as Record<symbol, InheritedPropertyDescriptorLike[] | undefined>;
   const existing = Object.prototype.hasOwnProperty.call(proto, INHERITED_PROPERTIES)
     ? host[INHERITED_PROPERTIES]!
     : (host[INHERITED_PROPERTIES] = []);
   existing.push(prop);
 }
 
-/** Collect all `Property` descriptors registered along an instance's prototype chain. */
-export function getRegisteredProperties(instance: object): Property<any, any>[] {
-  const collected: Property<any, any>[] = [];
+/** Collect all `Property` / `ShorthandProperty` descriptors registered along an instance's prototype chain. */
+export function getRegisteredProperties(instance: object): PropertyDescriptorLike[] {
+  const collected: PropertyDescriptorLike[] = [];
   const seen = new Set<symbol>();
   let proto: object | null = Object.getPrototypeOf(instance);
   while (proto && proto !== Object.prototype) {
     if (Object.prototype.hasOwnProperty.call(proto, REGISTERED_PROPERTIES)) {
-      const props = (proto as Record<symbol, Property<any, any>[]>)[REGISTERED_PROPERTIES]!;
+      const props = (proto as Record<symbol, PropertyDescriptorLike[]>)[REGISTERED_PROPERTIES]!;
       for (const prop of props) {
         if (!seen.has(prop.key)) {
           seen.add(prop.key);
@@ -98,14 +126,16 @@ export function getRegisteredProperties(instance: object): Property<any, any>[] 
   return collected;
 }
 
-/** Collect all `InheritedProperty` descriptors registered along an instance's prototype chain. */
-export function getInheritedProperties(instance: object): InheritedProperty<any, any>[] {
-  const collected: InheritedProperty<any, any>[] = [];
+/** Collect all `InheritedProperty` and `InheritedCssProperty` descriptors registered along an instance's prototype chain. */
+export function getInheritedProperties(instance: object): InheritedPropertyDescriptorLike[] {
+  const collected: InheritedPropertyDescriptorLike[] = [];
   const seen = new Set<symbol>();
   let proto: object | null = Object.getPrototypeOf(instance);
   while (proto && proto !== Object.prototype) {
     if (Object.prototype.hasOwnProperty.call(proto, INHERITED_PROPERTIES)) {
-      const props = (proto as Record<symbol, InheritedProperty<any, any>[]>)[INHERITED_PROPERTIES]!;
+      const props = (proto as Record<symbol, InheritedPropertyDescriptorLike[]>)[
+        INHERITED_PROPERTIES
+      ]!;
       for (const prop of props) {
         if (!seen.has(prop.key)) {
           seen.add(prop.key);
@@ -237,7 +267,20 @@ export class Property<T extends PropertyHost, U> {
     this._applyToNative(target, value, false);
   }
 
-  protected _setValue(target: T, boxedValue: U | UnsetValue, origin: PropertyChangeOrigin = 'script'): void {
+  /** Internal entry point used by `ShorthandProperty` to apply sub-property updates. */
+  _setFromShorthand(
+    target: T,
+    boxedValue: U | UnsetValue,
+    origin: PropertyChangeOrigin = 'script',
+  ): void {
+    this._setValue(target, boxedValue, origin);
+  }
+
+  protected _commitValue(
+    target: T,
+    boxedValue: U | UnsetValue,
+    origin: PropertyChangeOrigin = 'script',
+  ): void {
     const reset = isResetValue(boxedValue);
     const wrapped = !reset && boxedValue instanceof WrappedValue;
     let value: U;
@@ -245,7 +288,7 @@ export class Property<T extends PropertyHost, U> {
     if (reset) {
       value = this.defaultValue;
     } else {
-      value = wrapped ? WrappedValue.unwrap(boxedValue as WrappedValue) as U : (boxedValue as U);
+      value = wrapped ? (WrappedValue.unwrap(boxedValue as WrappedValue) as U) : (boxedValue as U);
       if (this._valueConverter && typeof value === 'string') {
         value = this._valueConverter.call(target, value);
       }
@@ -285,6 +328,10 @@ export class Property<T extends PropertyHost, U> {
         origin,
       });
     }
+  }
+
+  protected _setValue(target: T, boxedValue: U | UnsetValue, origin: PropertyChangeOrigin = 'script'): void {
+    this._commitValue(target, boxedValue, origin);
   }
 
   nativeValueChange(owner: T, value: U): void {
@@ -394,14 +441,22 @@ export class CssProperty<T extends PropertyHost, U> extends Property<T, U> {
   readonly cssName: string;
   override readonly isStyleProperty: boolean = true;
 
-  private readonly _cssKey: symbol;
-  private readonly _localKey: symbol;
+  protected readonly _cssKey: symbol;
+  protected readonly _localKey: symbol;
 
   constructor(options: CssPropertyOptions<T, U>) {
     super(options);
     this.cssName = options.cssName;
     this._cssKey = Symbol(`${options.name}:cssValue`);
     this._localKey = Symbol(`${options.name}:localValue`);
+  }
+
+  isLocalValueSet(target: T): boolean {
+    return this._localKey in target;
+  }
+
+  isCssValueSet(target: T): boolean {
+    return this._cssKey in target;
   }
 
   /** Apply a CSS-originated value (yields to any explicit local script value). */
@@ -508,5 +563,285 @@ export class InheritedProperty<T extends PropertyHost, U> extends Property<T, U>
   override register(cls: { prototype: T }): void {
     super.register(cls);
     recordInheritedProperty(cls.prototype, this);
+  }
+}
+
+/**
+ * Legacy `@nativescript/core` `InheritedCssProperty`: combines CSS vs local precedence
+ * with automatic inheritance down the view tree (`local > css > inherited > defaultValue`).
+ */
+export class InheritedCssProperty<T extends PropertyHost, U> extends CssProperty<T, U> {
+  protected readonly _inheritedKey: symbol;
+
+  constructor(options: InheritedCssPropertyOptions<T, U>) {
+    super(options);
+    this._inheritedKey = Symbol(`${options.name}:inheritedCssValue`);
+  }
+
+  private _propagateChildren(parent: T): void {
+    parent.eachChild((child) => {
+      this.propagateToChild(parent, child as T);
+      return true;
+    });
+  }
+
+  private _resolveEffectiveAndPropagate(target: T, fallbackOrigin: PropertyChangeOrigin): void {
+    if (this._localKey in target) {
+      this._commitValue(target, target[this._localKey] as U, 'script');
+    } else if (this._cssKey in target) {
+      this._commitValue(target, target[this._cssKey] as U, 'css');
+    } else if (this._inheritedKey in target) {
+      this._commitValue(target, target[this._inheritedKey] as U, 'inherited');
+    } else {
+      this._commitValue(target, unsetValue, fallbackOrigin);
+    }
+    this._propagateChildren(target);
+  }
+
+  /** Propagate a parent's effective value into a child (always updating inherited cache). */
+  propagateToChild(parent: T, child: T): void {
+    if (this.isSet(parent)) {
+      setSymbolSlot(child, this._inheritedKey, this._getValue(parent));
+    } else {
+      deleteSymbolSlot(child, this._inheritedKey);
+    }
+
+    // Local or CSS overrides on child block inherited value from taking effect
+    if (this._localKey in child || this._cssKey in child) {
+      return;
+    }
+
+    if (this._inheritedKey in child) {
+      this._commitValue(child, child[this._inheritedKey] as U, 'inherited');
+    } else if (this.isSet(child)) {
+      this._commitValue(child, unsetValue, 'inherited');
+    }
+
+    this._propagateChildren(child);
+  }
+
+  override setCssValue(target: T, value: U | UnsetValue): void {
+    const reset = isResetValue(value);
+    if (reset) {
+      deleteSymbolSlot(target, this._cssKey);
+    } else {
+      let converted = value as U;
+      if (this._valueConverter && typeof converted === 'string') {
+        converted = this._valueConverter.call(target, converted);
+      }
+      setSymbolSlot(target, this._cssKey, converted);
+    }
+
+    // Local value takes precedence over CSS value
+    if (this._localKey in target) {
+      return;
+    }
+    this._resolveEffectiveAndPropagate(target, 'css');
+  }
+
+  protected override _setValue(
+    target: T,
+    boxedValue: U | UnsetValue,
+    origin: PropertyChangeOrigin = 'script',
+  ): void {
+    if (origin === 'css') {
+      this.setCssValue(target, boxedValue);
+      return;
+    }
+
+    const reset = isResetValue(boxedValue);
+    if (origin === 'script') {
+      if (reset) {
+        deleteSymbolSlot(target, this._localKey);
+        this._resolveEffectiveAndPropagate(target, 'script');
+        return;
+      }
+      const wrapped = boxedValue instanceof WrappedValue;
+      let stored = wrapped ? (WrappedValue.unwrap(boxedValue as WrappedValue) as U) : (boxedValue as U);
+      if (this._valueConverter && typeof stored === 'string') {
+        stored = this._valueConverter.call(target, stored);
+      }
+      setSymbolSlot(target, this._localKey, stored);
+      this._commitValue(target, wrapped ? boxedValue : stored, 'script');
+      this._propagateChildren(target);
+      return;
+    }
+
+    // origin === 'inherited'
+    if (reset) {
+      deleteSymbolSlot(target, this._inheritedKey);
+    } else {
+      setSymbolSlot(target, this._inheritedKey, boxedValue);
+    }
+    if (!(this._localKey in target) && !(this._cssKey in target)) {
+      this._resolveEffectiveAndPropagate(target, 'inherited');
+    }
+  }
+
+  override register(cls: { prototype: T }): void {
+    super.register(cls);
+    recordInheritedProperty(cls.prototype, this);
+  }
+}
+
+/**
+ * Legacy `@nativescript/core` `ShorthandProperty`: splits a composite shorthand value
+ * (e.g. `margin: "10 20"`, `borderWidth: "1 2 3 4"`, `font: ...`) into constituent
+ * sub-properties via `converter`, synthesizes reads via `getter`, and supports
+ * CSS precedence (`setCssValue`) as well as optional `[prop.setNative]` hooks.
+ */
+export class ShorthandProperty<T extends PropertyHost, U> implements PropertyDescriptorLike {
+  readonly name: string;
+  readonly cssName: string;
+  readonly key: symbol;
+  readonly getDefault: symbol;
+  readonly setNative: symbol;
+  readonly defaultValueKey: symbol;
+  readonly isStyleProperty = true;
+
+  private registered = false;
+  private readonly _converter: (
+    this: T,
+    value: string | U,
+  ) => ReadonlyArray<readonly [Property<any, any>, any]>;
+  private readonly _getter: (this: T) => U;
+  private readonly _subProperties: Set<Property<any, any>>;
+
+  constructor(options: ShorthandPropertyOptions<T, U>) {
+    this.name = options.name;
+    this.cssName = options.cssName;
+    this.key = Symbol(`${options.name}:shorthandKey`);
+    this.getDefault = Symbol(`${options.name}:getDefault`);
+    this.setNative = Symbol(`${options.name}:setNative`);
+    this.defaultValueKey = Symbol(`${options.name}:nativeDefaultValue`);
+    this._converter = options.converter;
+    this._getter = options.getter;
+    this._subProperties = new Set(options.subProperties ?? []);
+  }
+
+  isSet(instance: T): boolean {
+    return this.key in instance;
+  }
+
+  private _applyToNative(target: T, value: U | UnsetValue, reset: boolean): void {
+    const setNativeFn = target[this.setNative] as ((val: U | UnsetValue) => void) | undefined;
+    if (typeof setNativeFn !== 'function') {
+      return;
+    }
+
+    if (target._suspendNativeUpdatesCount > 0) {
+      if (target._suspendedUpdates) {
+        target._suspendedUpdates[this.name] = this;
+      }
+      return;
+    }
+
+    if (target.nativeViewProtected === undefined) {
+      return;
+    }
+
+    if (reset) {
+      if (this.defaultValueKey in target) {
+        const nativeDefault = target[this.defaultValueKey] as U;
+        deleteSymbolSlot(target, this.defaultValueKey);
+        setNativeFn.call(target, nativeDefault);
+      } else {
+        setNativeFn.call(target, this._getter.call(target));
+      }
+      return;
+    }
+
+    if (!(this.defaultValueKey in target)) {
+      const getDefaultFn = target[this.getDefault] as (() => U) | undefined;
+      setSymbolSlot(
+        target,
+        this.defaultValueKey,
+        typeof getDefaultFn === 'function' ? getDefaultFn.call(target) : this._getter.call(target),
+      );
+    }
+    setNativeFn.call(target, value as U);
+  }
+
+  _syncToNative(target: T): void {
+    if (!this.isSet(target)) {
+      return;
+    }
+    const value = this._getter.call(target);
+    this._applyToNative(target, value, false);
+  }
+
+  /** Apply a CSS-originated shorthand value (each sub-property yields to local overrides). */
+  setCssValue(target: T, value: string | U | UnsetValue): void {
+    this._apply(target, value, 'css');
+  }
+
+  private _apply(
+    target: T,
+    rawValue: string | U | UnsetValue,
+    origin: PropertyChangeOrigin,
+  ): void {
+    const reset = isResetValue(rawValue);
+    if (reset) {
+      let anySubSet = false;
+      for (const subProp of this._subProperties) {
+        if (origin === 'css' && subProp instanceof CssProperty) {
+          subProp.setCssValue(target, unsetValue);
+        } else {
+          subProp._setFromShorthand(target, unsetValue, origin);
+        }
+        if (subProp.isSet(target)) {
+          anySubSet = true;
+        }
+      }
+      if (!anySubSet) {
+        deleteSymbolSlot(target, this.key);
+        this._applyToNative(target, unsetValue, true);
+      } else {
+        const synthesized = this._getter.call(target);
+        setSymbolSlot(target, this.key, synthesized);
+        this._applyToNative(target, synthesized, false);
+      }
+      return;
+    }
+
+    const pairs = this._converter.call(target, rawValue as string | U);
+    for (const [subProp, subVal] of pairs) {
+      this._subProperties.add(subProp);
+      if (origin === 'css' && subProp instanceof CssProperty) {
+        subProp.setCssValue(target, subVal);
+      } else {
+        subProp._setFromShorthand(target, subVal, origin);
+      }
+    }
+
+    const synthesized = this._getter.call(target);
+    setSymbolSlot(target, this.key, synthesized);
+    this._applyToNative(target, synthesized, false);
+  }
+
+  register(cls: { prototype: T }): void {
+    if (this.registered) {
+      throw new Error(`ShorthandProperty "${this.name}" is already registered.`);
+    }
+    this.registered = true;
+    const property = this;
+
+    const descriptor: PropertyDescriptor = {
+      configurable: true,
+      enumerable: true,
+      get(this: T): U {
+        return property._getter.call(this);
+      },
+      set(this: T, value: string | U | UnsetValue): void {
+        property._apply(this, value, 'script');
+      },
+    };
+
+    Object.defineProperty(cls.prototype, this.name, descriptor);
+    if (this.cssName && this.cssName !== this.name) {
+      Object.defineProperty(cls.prototype, this.cssName, descriptor);
+    }
+
+    recordRegisteredProperty(cls.prototype, this);
   }
 }

@@ -8,8 +8,14 @@
  */
 
 import {
+  CompatAlignItems,
+  CompatAlignSelf,
+  CompatDisplayMode,
   CompatEdgeMask,
+  CompatFlexDirection,
+  CompatFlexWrap,
   CompatHostVisibility,
+  CompatJustifyContent,
   CompatStyleProp,
   CompatStyleUnit,
   CompatWidgetOpcode,
@@ -22,15 +28,19 @@ import { Observable } from './observable.js';
 import {
   CoercibleProperty,
   CssProperty,
+  InheritedCssProperty,
+  Property,
+  ShorthandProperty,
   getInheritedProperties,
   getRegisteredProperties,
-  type Property,
+  type PropertyDescriptorLike,
   type PropertyHost,
 } from './properties.js';
 
 export type LengthValue = number | 'auto' | `${number}%` | string;
 export type VisibilityValue = 'visible' | 'hidden' | 'collapse' | 'collapsed';
 export type FlexDirectionValue = 'row' | 'column' | 'row-reverse' | 'column-reverse';
+export type FlexWrapValue = 'nowrap' | 'wrap' | 'wrap-reverse';
 export type JustifyContentValue =
   | 'flex-start'
   | 'flex-end'
@@ -39,6 +49,18 @@ export type JustifyContentValue =
   | 'space-around'
   | 'space-evenly';
 export type AlignItemsValue = 'flex-start' | 'flex-end' | 'center' | 'stretch' | 'baseline';
+export type AlignSelfValue = 'auto' | 'flex-start' | 'flex-end' | 'center' | 'stretch' | 'baseline';
+export type AlignContentValue =
+  | 'stretch'
+  | 'flex-start'
+  | 'flex-end'
+  | 'center'
+  | 'space-between'
+  | 'space-around';
+export type HorizontalAlignmentValue = 'left' | 'center' | 'right' | 'stretch';
+export type VerticalAlignmentValue = 'top' | 'middle' | 'center' | 'bottom' | 'stretch';
+export type TextAlignmentValue = 'initial' | 'left' | 'center' | 'right';
+export type DockValue = 'left' | 'top' | 'right' | 'bottom';
 
 export interface NativeViewPlaceholder {
   readonly nodeId: number;
@@ -93,7 +115,7 @@ export class ViewBase extends Observable implements PropertyHost {
   isLoaded = false;
   _isAddedToNativeVisualTree = false;
   _suspendNativeUpdatesCount = 0;
-  _suspendedUpdates: Record<string, Property<any, any>> | null = null;
+  _suspendedUpdates: Record<string, PropertyDescriptorLike> | null = null;
 
   readonly _children: ViewBase[] = [];
   [key: symbol]: any;
@@ -200,7 +222,7 @@ export class ViewBase extends Observable implements PropertyHost {
   _suspendNativeUpdates(): void {
     this._suspendNativeUpdatesCount++;
     if (this._suspendNativeUpdatesCount === 1) {
-      this._suspendedUpdates = Object.create(null) as Record<string, Property<any, any>>;
+      this._suspendedUpdates = Object.create(null) as Record<string, PropertyDescriptorLike>;
     }
   }
 
@@ -268,6 +290,8 @@ export class ViewBase extends Observable implements PropertyHost {
 
       if (host !== null && this.parent !== null && this.parent.nodeId !== 0 && this.nodeId !== 0) {
         this._attachToParentInKernel(host, this.parent, atIndex);
+      } else if (host === null && this.parent !== null) {
+        this.parent._attachChildNativeView(this, atIndex);
       }
 
       this._isAddedToNativeVisualTree = true;
@@ -275,10 +299,58 @@ export class ViewBase extends Observable implements PropertyHost {
       this._resumeNativeUpdates(true);
     }
 
+    if (host === null && this.parent !== null) {
+      this.parent._syncChildNativeLayoutParams(this);
+    }
+
     for (let i = 0; i < this._children.length; i++) {
       const child = this._children[i]!;
       child._setupUI(host, i);
     }
+  }
+
+  /**
+   * Attach a child's native platform view to this container (used on Android
+   * pure-ViewGroup trees when `kernelHost === null`).
+   */
+  protected _attachChildNativeView(child: ViewBase, atIndex?: number): void {
+    const parentNative = this.nativeViewProtected as
+      | { addView?: (v: unknown, idx?: number) => void }
+      | undefined;
+    const childNative = child.nativeViewProtected;
+    if (
+      !parentNative ||
+      typeof parentNative.addView !== 'function' ||
+      !isHostableNativeView(childNative)
+    ) {
+      return;
+    }
+    if (atIndex !== undefined && atIndex >= 0 && atIndex < this._children.length) {
+      parentNative.addView(childNative, atIndex);
+    } else {
+      parentNative.addView(childNative);
+    }
+  }
+
+  /** Detach a child's native platform view from this container on teardown. */
+  protected _detachChildNativeView(child: ViewBase): void {
+    const parentNative = this.nativeViewProtected as
+      | { removeView?: (v: unknown) => void }
+      | undefined;
+    const childNative = child.nativeViewProtected;
+    if (
+      !parentNative ||
+      typeof parentNative.removeView !== 'function' ||
+      !isHostableNativeView(childNative)
+    ) {
+      return;
+    }
+    parentNative.removeView(childNative);
+  }
+
+  /** Sync child layout metadata onto an Android `NsLegacyLayoutGroup` parent. */
+  protected _syncChildNativeLayoutParams(_child: ViewBase): void {
+    // Implemented by `View` and specialized by layout containers (`GridLayout`, `DockLayout`, etc.).
   }
 
   private _attachToParentInKernel(
@@ -317,6 +389,8 @@ export class ViewBase extends Observable implements PropertyHost {
       this._isAddedToNativeVisualTree
     ) {
       host.removeChild(this.parent.nodeId, this.nodeId);
+    } else if (host === null && this.parent !== null && this._isAddedToNativeVisualTree) {
+      this.parent._detachChildNativeView(this);
     }
 
     if (this.nativeViewProtected !== undefined) {
@@ -353,6 +427,11 @@ export class ViewBase extends Observable implements PropertyHost {
   requestLayout(): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.markDirty(this.nodeId);
+      return;
+    }
+    const native = this.nativeViewProtected as { requestLayout?: () => void } | undefined;
+    if (native && typeof native.requestLayout === 'function') {
+      native.requestLayout();
     }
   }
 
@@ -416,13 +495,18 @@ export class ViewBase extends Observable implements PropertyHost {
   getChildAt(index: number): ViewBase | undefined {
     return this._children[index];
   }
+
+  /** Hook invoked when a child's attached layout property (`row`, `col`, `dock`, `left`, `top`, `order`) changes. */
+  _onChildLayoutPropChanged(_child: ViewBase): void {
+    // Overridden by layout containers that react to child layout metadata.
+  }
 }
 
 /* ============================================================================
  * Length / Edge / Enum parsing helpers for `View` layout & host properties
  * ============================================================================ */
 
-function parseDimension(raw: LengthValue | undefined): { value: number; unit: number } {
+export function parseDimension(raw: LengthValue | undefined): { value: number; unit: number } {
   if (raw === undefined || raw === 'auto' || raw === '') {
     return { value: 0, unit: CompatStyleUnit.AUTO };
   }
@@ -450,7 +534,18 @@ function parseDimension(raw: LengthValue | undefined): { value: number; unit: nu
     : { value: 0, unit: CompatStyleUnit.AUTO };
 }
 
-function parseSingleEdgeNumber(token: string | number): number {
+export function resolveDimensionPx(raw: LengthValue | undefined, basis: number): number | null {
+  const dim = parseDimension(raw);
+  if (dim.unit === CompatStyleUnit.POINTS) {
+    return dim.value;
+  }
+  if (dim.unit === CompatStyleUnit.PERCENT) {
+    return Number.isFinite(basis) ? (dim.value / 100) * basis : null;
+  }
+  return null;
+}
+
+export function parseSingleEdgeNumber(token: string | number): number {
   if (typeof token === 'number') {
     return Number.isFinite(token) ? token : 0;
   }
@@ -458,40 +553,29 @@ function parseSingleEdgeNumber(token: string | number): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function applyShorthandEdges(
-  view: View,
-  styleProp: number,
-  raw: string | number | undefined,
-): void {
-  const host = view.kernelHost;
-  if (host === null || view.nodeId === 0) {
-    return;
-  }
+export function parseEdgeShorthand(raw: string | number | undefined): [number, number, number, number] {
   if (raw === undefined || raw === '') {
-    host.setStyleEdgesF32(view.nodeId, styleProp, 0, CompatEdgeMask.ALL);
-    return;
+    return [0, 0, 0, 0];
   }
   if (typeof raw === 'number') {
-    host.setStyleEdgesF32(view.nodeId, styleProp, raw, CompatEdgeMask.ALL);
-    return;
+    const n = Number.isFinite(raw) ? raw : 0;
+    return [n, n, n, n];
   }
 
   const parts = raw.trim().split(/[\s,]+/).filter(Boolean).map(parseSingleEdgeNumber);
-  if (parts.length === 1) {
-    host.setStyleEdgesF32(view.nodeId, styleProp, parts[0]!, CompatEdgeMask.ALL);
-  } else if (parts.length === 2) {
-    host.setStyleEdgesF32(view.nodeId, styleProp, parts[0]!, CompatEdgeMask.VERTICAL);
-    host.setStyleEdgesF32(view.nodeId, styleProp, parts[1]!, CompatEdgeMask.HORIZONTAL);
-  } else if (parts.length === 3) {
-    host.setStyleEdgesF32(view.nodeId, styleProp, parts[0]!, CompatEdgeMask.TOP);
-    host.setStyleEdgesF32(view.nodeId, styleProp, parts[1]!, CompatEdgeMask.HORIZONTAL);
-    host.setStyleEdgesF32(view.nodeId, styleProp, parts[2]!, CompatEdgeMask.BOTTOM);
-  } else if (parts.length >= 4) {
-    host.setStyleEdgesF32(view.nodeId, styleProp, parts[0]!, CompatEdgeMask.TOP);
-    host.setStyleEdgesF32(view.nodeId, styleProp, parts[1]!, CompatEdgeMask.RIGHT);
-    host.setStyleEdgesF32(view.nodeId, styleProp, parts[2]!, CompatEdgeMask.BOTTOM);
-    host.setStyleEdgesF32(view.nodeId, styleProp, parts[3]!, CompatEdgeMask.LEFT);
+  if (parts.length === 0) {
+    return [0, 0, 0, 0];
   }
+  if (parts.length === 1) {
+    return [parts[0]!, parts[0]!, parts[0]!, parts[0]!];
+  }
+  if (parts.length === 2) {
+    return [parts[0]!, parts[1]!, parts[0]!, parts[1]!];
+  }
+  if (parts.length === 3) {
+    return [parts[0]!, parts[1]!, parts[2]!, parts[1]!];
+  }
+  return [parts[0]!, parts[1]!, parts[2]!, parts[3]!];
 }
 
 function mapVisibility(value: VisibilityValue | string | undefined): number {
@@ -505,58 +589,91 @@ function mapVisibility(value: VisibilityValue | string | undefined): number {
   return CompatHostVisibility.VISIBLE;
 }
 
-function mapFlexDirection(value: FlexDirectionValue | string | undefined): number {
+export function mapFlexDirection(value: FlexDirectionValue | string | undefined): number {
   switch ((value ?? 'column').trim().toLowerCase()) {
     case 'row':
-      return 0;
+      return CompatFlexDirection.ROW;
     case 'column':
-      return 1;
+      return CompatFlexDirection.COLUMN;
     case 'row-reverse':
-      return 2;
+      return CompatFlexDirection.ROW_REVERSE;
     case 'column-reverse':
-      return 3;
+      return CompatFlexDirection.COLUMN_REVERSE;
     default:
-      return 1;
+      return CompatFlexDirection.COLUMN;
   }
 }
 
-function mapJustifyContent(value: JustifyContentValue | string | undefined): number {
+export function mapFlexWrap(value: FlexWrapValue | string | undefined): number {
+  switch ((value ?? 'nowrap').trim().toLowerCase()) {
+    case 'wrap':
+      return CompatFlexWrap.WRAP;
+    case 'wrap-reverse':
+      return CompatFlexWrap.WRAP_REVERSE;
+    case 'nowrap':
+    default:
+      return CompatFlexWrap.NO_WRAP;
+  }
+}
+
+export function mapJustifyContent(value: JustifyContentValue | string | undefined): number {
   switch ((value ?? 'flex-start').trim().toLowerCase()) {
     case 'flex-start':
     case 'start':
-      return 0;
+      return CompatJustifyContent.FLEX_START;
     case 'flex-end':
     case 'end':
-      return 1;
+      return CompatJustifyContent.FLEX_END;
     case 'center':
-      return 2;
+      return CompatJustifyContent.CENTER;
     case 'space-between':
-      return 3;
+      return CompatJustifyContent.SPACE_BETWEEN;
     case 'space-around':
-      return 4;
+      return CompatJustifyContent.SPACE_AROUND;
     case 'space-evenly':
-      return 5;
+      return CompatJustifyContent.SPACE_EVENLY;
     default:
-      return 0;
+      return CompatJustifyContent.FLEX_START;
   }
 }
 
-function mapAlignItems(value: AlignItemsValue | string | undefined): number {
+export function mapAlignItems(value: AlignItemsValue | string | undefined): number {
   switch ((value ?? 'stretch').trim().toLowerCase()) {
+    case 'stretch':
+      return CompatAlignItems.STRETCH;
     case 'flex-start':
     case 'start':
-      return 0;
+      return CompatAlignItems.FLEX_START;
     case 'flex-end':
     case 'end':
-      return 1;
+      return CompatAlignItems.FLEX_END;
     case 'center':
-      return 2;
-    case 'stretch':
-      return 3;
+      return CompatAlignItems.CENTER;
     case 'baseline':
-      return 4;
+      return CompatAlignItems.BASELINE;
     default:
-      return 3;
+      return CompatAlignItems.STRETCH;
+  }
+}
+
+export function mapAlignSelf(value: AlignSelfValue | string | undefined): number {
+  switch ((value ?? 'auto').trim().toLowerCase()) {
+    case 'auto':
+      return CompatAlignSelf.AUTO;
+    case 'stretch':
+      return CompatAlignSelf.STRETCH;
+    case 'flex-start':
+    case 'start':
+      return CompatAlignSelf.FLEX_START;
+    case 'flex-end':
+    case 'end':
+      return CompatAlignSelf.FLEX_END;
+    case 'center':
+      return CompatAlignSelf.CENTER;
+    case 'baseline':
+      return CompatAlignSelf.BASELINE;
+    default:
+      return CompatAlignSelf.AUTO;
   }
 }
 
@@ -606,13 +723,6 @@ export const maxHeightProperty = new CssProperty<View, LengthValue>({
   affectsLayout: true,
 });
 
-export const marginProperty = new CssProperty<View, string | number>({
-  name: 'margin',
-  cssName: 'margin',
-  defaultValue: 0,
-  affectsLayout: true,
-});
-
 export const marginTopProperty = new CssProperty<View, number>({
   name: 'marginTop',
   cssName: 'margin-top',
@@ -645,11 +755,29 @@ export const marginLeftProperty = new CssProperty<View, number>({
   valueConverter: parseSingleEdgeNumber,
 });
 
-export const paddingProperty = new CssProperty<View, string | number>({
-  name: 'padding',
-  cssName: 'padding',
-  defaultValue: 0,
-  affectsLayout: true,
+export const marginProperty = new ShorthandProperty<View, string | number>({
+  name: 'margin',
+  cssName: 'margin',
+  subProperties: [marginTopProperty, marginRightProperty, marginBottomProperty, marginLeftProperty],
+  getter(this: View): string | number {
+    if (
+      this.marginTop === this.marginRight &&
+      this.marginTop === this.marginBottom &&
+      this.marginTop === this.marginLeft
+    ) {
+      return this.marginTop;
+    }
+    return `${this.marginTop} ${this.marginRight} ${this.marginBottom} ${this.marginLeft}`;
+  },
+  converter(value: string | number) {
+    const [top, right, bottom, left] = parseEdgeShorthand(value);
+    return [
+      [marginTopProperty, top],
+      [marginRightProperty, right],
+      [marginBottomProperty, bottom],
+      [marginLeftProperty, left],
+    ];
+  },
 });
 
 export const paddingTopProperty = new CssProperty<View, number>({
@@ -682,6 +810,36 @@ export const paddingLeftProperty = new CssProperty<View, number>({
   defaultValue: 0,
   affectsLayout: true,
   valueConverter: parseSingleEdgeNumber,
+});
+
+export const paddingProperty = new ShorthandProperty<View, string | number>({
+  name: 'padding',
+  cssName: 'padding',
+  subProperties: [
+    paddingTopProperty,
+    paddingRightProperty,
+    paddingBottomProperty,
+    paddingLeftProperty,
+  ],
+  getter(this: View): string | number {
+    if (
+      this.paddingTop === this.paddingRight &&
+      this.paddingTop === this.paddingBottom &&
+      this.paddingTop === this.paddingLeft
+    ) {
+      return this.paddingTop;
+    }
+    return `${this.paddingTop} ${this.paddingRight} ${this.paddingBottom} ${this.paddingLeft}`;
+  },
+  converter(value: string | number) {
+    const [top, right, bottom, left] = parseEdgeShorthand(value);
+    return [
+      [paddingTopProperty, top],
+      [paddingRightProperty, right],
+      [paddingBottomProperty, bottom],
+      [paddingLeftProperty, left],
+    ];
+  },
 });
 
 export const backgroundColorProperty = new CssProperty<View, string | number | undefined>({
@@ -754,6 +912,184 @@ export const alignItemsProperty = new CssProperty<View, AlignItemsValue>({
   affectsLayout: true,
 });
 
+export const flexWrapProperty = new CssProperty<View, FlexWrapValue>({
+  name: 'flexWrap',
+  cssName: 'flex-wrap',
+  defaultValue: 'nowrap',
+  affectsLayout: true,
+});
+
+export const flexBasisProperty = new CssProperty<View, LengthValue>({
+  name: 'flexBasis',
+  cssName: 'flex-basis',
+  defaultValue: 'auto',
+  affectsLayout: true,
+});
+
+export const alignSelfProperty = new CssProperty<View, AlignSelfValue>({
+  name: 'alignSelf',
+  cssName: 'align-self',
+  defaultValue: 'auto',
+  affectsLayout: true,
+});
+
+export const alignContentProperty = new CssProperty<View, AlignContentValue>({
+  name: 'alignContent',
+  cssName: 'align-content',
+  defaultValue: 'stretch',
+  affectsLayout: true,
+});
+
+export const orderProperty = new CssProperty<View, number>({
+  name: 'order',
+  cssName: 'order',
+  defaultValue: 0,
+  affectsLayout: true,
+  valueConverter: (v) => {
+    const parsed = Number.parseInt(v, 10);
+    return Number.isFinite(parsed) ? parsed : 0;
+  },
+  valueChanged: (target) => {
+    target.parent?._onChildLayoutPropChanged(target);
+  },
+});
+
+export const rowGapProperty = new CssProperty<View, number>({
+  name: 'rowGap',
+  cssName: 'row-gap',
+  defaultValue: 0,
+  affectsLayout: true,
+  valueConverter: parseSingleEdgeNumber,
+});
+
+export const columnGapProperty = new CssProperty<View, number>({
+  name: 'columnGap',
+  cssName: 'column-gap',
+  defaultValue: 0,
+  affectsLayout: true,
+  valueConverter: parseSingleEdgeNumber,
+});
+
+export const horizontalAlignmentProperty = new CssProperty<View, HorizontalAlignmentValue>({
+  name: 'horizontalAlignment',
+  cssName: 'horizontal-align',
+  defaultValue: 'stretch',
+  affectsLayout: true,
+});
+
+export const verticalAlignmentProperty = new CssProperty<View, VerticalAlignmentValue>({
+  name: 'verticalAlignment',
+  cssName: 'vertical-align',
+  defaultValue: 'stretch',
+  affectsLayout: true,
+});
+
+export const colorProperty = new InheritedCssProperty<View, string | number | undefined>({
+  name: 'color',
+  cssName: 'color',
+  defaultValue: undefined,
+});
+
+export const fontSizeProperty = new InheritedCssProperty<View, number>({
+  name: 'fontSize',
+  cssName: 'font-size',
+  defaultValue: 14,
+  affectsLayout: true,
+  valueConverter: parseSingleEdgeNumber,
+});
+
+export const fontFamilyProperty = new InheritedCssProperty<View, string | undefined>({
+  name: 'fontFamily',
+  cssName: 'font-family',
+  defaultValue: undefined,
+});
+
+export const fontWeightProperty = new InheritedCssProperty<View, string | number>({
+  name: 'fontWeight',
+  cssName: 'font-weight',
+  defaultValue: 'normal',
+});
+
+export const textAlignmentProperty = new InheritedCssProperty<View, TextAlignmentValue>({
+  name: 'textAlignment',
+  cssName: 'text-align',
+  defaultValue: 'initial',
+});
+
+function parseNonNegativeInt(v: string | number): number {
+  const parsed = typeof v === 'number' ? Math.floor(v) : Number.parseInt(v, 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+}
+
+function parsePositiveInt(v: string | number): number {
+  const parsed = typeof v === 'number' ? Math.floor(v) : Number.parseInt(v, 10);
+  return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+}
+
+export const rowProperty = new Property<View, number>({
+  name: 'row',
+  defaultValue: 0,
+  affectsLayout: true,
+  valueConverter: parseNonNegativeInt,
+  valueChanged: (target) => target.parent?._onChildLayoutPropChanged(target),
+});
+
+export const columnProperty = new Property<View, number>({
+  name: 'col',
+  defaultValue: 0,
+  affectsLayout: true,
+  valueConverter: parseNonNegativeInt,
+  valueChanged: (target) => target.parent?._onChildLayoutPropChanged(target),
+});
+
+export const rowSpanProperty = new Property<View, number>({
+  name: 'rowSpan',
+  defaultValue: 1,
+  affectsLayout: true,
+  valueConverter: parsePositiveInt,
+  valueChanged: (target) => target.parent?._onChildLayoutPropChanged(target),
+});
+
+export const columnSpanProperty = new Property<View, number>({
+  name: 'colSpan',
+  defaultValue: 1,
+  affectsLayout: true,
+  valueConverter: parsePositiveInt,
+  valueChanged: (target) => target.parent?._onChildLayoutPropChanged(target),
+});
+
+export const dockProperty = new Property<View, DockValue>({
+  name: 'dock',
+  defaultValue: 'left',
+  affectsLayout: true,
+  valueConverter: (v) => {
+    const normalized = v.trim().toLowerCase();
+    if (normalized === 'top' || normalized === 'right' || normalized === 'bottom') {
+      return normalized;
+    }
+    return 'left';
+  },
+  valueChanged: (target) => target.parent?._onChildLayoutPropChanged(target),
+});
+
+export const leftProperty = new CssProperty<View, number>({
+  name: 'left',
+  cssName: 'left',
+  defaultValue: 0,
+  affectsLayout: true,
+  valueConverter: parseSingleEdgeNumber,
+  valueChanged: (target) => target.parent?._onChildLayoutPropChanged(target),
+});
+
+export const topProperty = new CssProperty<View, number>({
+  name: 'top',
+  cssName: 'top',
+  defaultValue: 0,
+  affectsLayout: true,
+  valueConverter: parseSingleEdgeNumber,
+  valueChanged: (target) => target.parent?._onChildLayoutPropChanged(target),
+});
+
 export class View extends ViewBase {
   declare width: LengthValue;
   declare height: LengthValue;
@@ -775,16 +1111,77 @@ export class View extends ViewBase {
   declare opacity: number;
   declare visibility: VisibilityValue;
   declare flexDirection: FlexDirectionValue;
+  declare flexWrap: FlexWrapValue;
   declare flexGrow: number;
   declare flexShrink: number;
+  declare flexBasis: LengthValue;
   declare gap: number;
+  declare rowGap: number;
+  declare columnGap: number;
   declare justifyContent: JustifyContentValue;
   declare alignItems: AlignItemsValue;
+  declare alignSelf: AlignSelfValue;
+  declare alignContent: AlignContentValue;
+  declare order: number;
+  declare horizontalAlignment: HorizontalAlignmentValue;
+  declare verticalAlignment: VerticalAlignmentValue;
+  declare color: string | number | undefined;
+  declare fontSize: number;
+  declare fontFamily: string | undefined;
+  declare fontWeight: string | number;
+  declare textAlignment: TextAlignmentValue;
+  declare row: number;
+  declare col: number;
+  declare rowSpan: number;
+  declare colSpan: number;
+  declare dock: DockValue;
+  declare left: number;
+  declare top: number;
+
+  get column(): number {
+    return this.col;
+  }
+
+  set column(value: number) {
+    this.col = value;
+  }
+
+  get columnSpan(): number {
+    return this.colSpan;
+  }
+
+  set columnSpan(value: number) {
+    this.colSpan = value;
+  }
 
   private _measuredWidth = 0;
   private _measuredHeight = 0;
   private _layoutX = 0;
   private _layoutY = 0;
+  private _intrinsicMeasure?:
+    | ((availW: number, availH: number) => { width: number; height: number })
+    | undefined;
+
+  /**
+   * Optional intrinsic measurement callback for headless pure-TS layout (e.g. mocking
+   * text/image measurement in Node/Vitest without MasonKit).
+   */
+  setIntrinsicMeasure(
+    measure: ((availW: number, availH: number) => { width: number; height: number }) | undefined,
+  ): void {
+    this._intrinsicMeasure = measure;
+  }
+
+  override createNativeView(): unknown {
+    if (this.kernelHost === null && this._context !== undefined && this._context !== null) {
+      const androidViewCtor = (globalThis as { android?: { view?: { View?: new (c: unknown) => unknown } } })
+        .android?.view?.View;
+      if (typeof androidViewCtor === 'function') {
+        return new androidViewCtor(this._context);
+      }
+    }
+    return super.createNativeView();
+  }
 
   private _syncRectFromKernel(): CompatRect | null {
     const host = this.kernelHost;
@@ -814,23 +1211,267 @@ export class View extends ViewBase {
     }
   }
 
+  /** Clamp a dimension against this view's `minWidth`/`maxWidth` or `minHeight`/`maxHeight`. */
+  protected _clampWidth(value: number, basis: number): number {
+    let result = value;
+    const maxW = resolveDimensionPx(this.maxWidth, basis);
+    if (maxW !== null && result > maxW) result = maxW;
+    const minW = resolveDimensionPx(this.minWidth, basis);
+    if (minW !== null && result < minW) result = minW;
+    return result < 0 ? 0 : result;
+  }
+
+  protected _clampHeight(value: number, basis: number): number {
+    let result = value;
+    const maxH = resolveDimensionPx(this.maxHeight, basis);
+    if (maxH !== null && result > maxH) result = maxH;
+    const minH = resolveDimensionPx(this.minHeight, basis);
+    if (minH !== null && result < minH) result = minH;
+    return result < 0 ? 0 : result;
+  }
+
+  /**
+   * Pure-TS headless measurement returning this view's border/content box `(width, height)`
+   * (excluding margins). Overridden via `_measureContent` by specialized layout containers.
+   */
+  _measure(availW: number, availH: number): { width: number; height: number } {
+    const vis = (this.visibility ?? 'visible').trim().toLowerCase();
+    if (vis === 'collapse' || vis === 'collapsed') {
+      return { width: 0, height: 0 };
+    }
+
+    const explicitW = resolveDimensionPx(this.width, availW);
+    const explicitH = resolveDimensionPx(this.height, availH);
+    if (explicitW !== null && explicitH !== null) {
+      return {
+        width: this._clampWidth(explicitW, availW),
+        height: this._clampHeight(explicitH, availH),
+      };
+    }
+
+    const padX = this.paddingLeft + this.paddingRight;
+    const padY = this.paddingTop + this.paddingBottom;
+    const innerAvailW =
+      explicitW !== null
+        ? Math.max(0, explicitW - padX)
+        : Number.isFinite(availW)
+          ? Math.max(0, availW - padX)
+          : Number.NaN;
+    const innerAvailH =
+      explicitH !== null
+        ? Math.max(0, explicitH - padY)
+        : Number.isFinite(availH)
+          ? Math.max(0, availH - padY)
+          : Number.NaN;
+
+    const content = this._measureContent(innerAvailW, innerAvailH);
+    return {
+      width: this._clampWidth(explicitW ?? content.width + padX, availW),
+      height: this._clampHeight(explicitH ?? content.height + padY, availH),
+    };
+  }
+
+  /** Measure intrinsic inner content box (excluding padding). Overridden by layout containers. */
+  protected _measureContent(availW: number, availH: number): { width: number; height: number } {
+    if (this._intrinsicMeasure) {
+      return this._intrinsicMeasure(availW, availH);
+    }
+    if (this._children.length === 0) {
+      return { width: 0, height: 0 };
+    }
+    let maxW = 0;
+    let totalH = 0;
+    for (const child of this._children) {
+      if (!(child instanceof View)) continue;
+      const vis = (child.visibility ?? 'visible').trim().toLowerCase();
+      if (vis === 'collapse' || vis === 'collapsed') continue;
+      const measured = child._measure(availW, availH);
+      const outerW = measured.width + child.marginLeft + child.marginRight;
+      const outerH = measured.height + child.marginTop + child.marginBottom;
+      if (outerW > maxW) maxW = outerW;
+      totalH += outerH;
+    }
+    return { width: maxW, height: totalH };
+  }
+
+  /** Zero out this subtree's headless rects (used for `visibility: 'collapse'`). */
+  _zeroSubtreeRects(): void {
+    this._layoutX = 0;
+    this._layoutY = 0;
+    this._measuredWidth = 0;
+    this._measuredHeight = 0;
+    for (const child of this._children) {
+      if (child instanceof View) {
+        child._zeroSubtreeRects();
+      }
+    }
+  }
+
+  /** Pure-TS headless arrange step setting `(x, y, width, height)` and laying out children. */
+  _arrange(x: number, y: number, width: number, height: number): void {
+    const vis = (this.visibility ?? 'visible').trim().toLowerCase();
+    if (vis === 'collapse' || vis === 'collapsed') {
+      this._zeroSubtreeRects();
+      return;
+    }
+    this._layoutX = x;
+    this._layoutY = y;
+    this._measuredWidth = Math.max(0, width);
+    this._measuredHeight = Math.max(0, height);
+    this._layoutChildren(this._measuredWidth, this._measuredHeight);
+  }
+
+  /** Lay out child views inside `(width, height)` in pure-TS headless mode. */
+  protected _layoutChildren(width: number, height: number): void {
+    const padL = this.paddingLeft;
+    const padT = this.paddingTop;
+    const innerW = Math.max(0, width - padL - this.paddingRight);
+    const innerH = Math.max(0, height - padT - this.paddingBottom);
+    let cursorY = padT;
+    for (const child of this._children) {
+      if (!(child instanceof View)) continue;
+      const vis = (child.visibility ?? 'visible').trim().toLowerCase();
+      if (vis === 'collapse' || vis === 'collapsed') {
+        child._zeroSubtreeRects();
+        continue;
+      }
+      const availChildW = Math.max(0, innerW - child.marginLeft - child.marginRight);
+      const explicitW = resolveDimensionPx(child.width, availChildW);
+      const explicitH = resolveDimensionPx(child.height, innerH);
+      const measured = child._measure(explicitW ?? availChildW, explicitH ?? Number.NaN);
+      const childW =
+        explicitW !== null
+          ? child._clampWidth(explicitW, availChildW)
+          : child.horizontalAlignment === 'stretch'
+            ? child._clampWidth(availChildW, availChildW)
+            : measured.width;
+      const childH = explicitH !== null ? child._clampHeight(explicitH, innerH) : measured.height;
+      child._arrange(padL + child.marginLeft, cursorY + child.marginTop, childW, childH);
+      cursorY += child.marginTop + childH + child.marginBottom;
+    }
+  }
+
   /**
    * Perform layout for this view bounds `[left, top, right, bottom]`.
-   * When mounted on a kernel host with a layout engine (e.g. MasonKit), dispatches
-   * `computeLayout`, flushes the ring, and synchronizes measured dimensions across the subtree.
+   * - When mounted on a kernel host (`this.kernelHost !== null`), dispatches `computeLayout`,
+   *   flushes the ring, and synchronizes measured dimensions across the subtree.
+   * - Otherwise runs the standalone pure-TS layout pass with zero MasonKit dependency.
    */
   layout(left: number, top: number, right: number, bottom: number): void {
     const availW = Math.max(0, right - left);
     const availH = Math.max(0, bottom - top);
-    this._layoutX = left;
-    this._layoutY = top;
-    this._measuredWidth = availW;
-    this._measuredHeight = availH;
 
     if (this.kernelHost !== null && this.nodeId !== 0) {
+      this._layoutX = left;
+      this._layoutY = top;
+      this._measuredWidth = availW;
+      this._measuredHeight = availH;
       this.kernelHost.computeLayout(this.nodeId, availW, availH);
       this.kernelHost.flush?.();
       this._syncSubtreeRectsFromKernel();
+      return;
+    }
+
+    const explicitW = resolveDimensionPx(this.width, availW);
+    const explicitH = resolveDimensionPx(this.height, availH);
+    const finalW = this._clampWidth(explicitW ?? availW, availW);
+    const finalH = this._clampHeight(explicitH ?? availH, availH);
+    this._arrange(left, top, finalW, finalH);
+  }
+
+  /** Push Android `NsLegacyLayoutGroup` child size/margin/alignment/minSize onto parent native ViewGroup. */
+  protected _syncSelfToAndroidParent(): void {
+    if (this.kernelHost !== null) return;
+    const parentNative = this.parent?.nativeViewProtected as
+      | {
+          setChildSize?: (c: unknown, w: number, h: number) => void;
+          setChildMargins?: (c: unknown, l: number, t: number, r: number, b: number) => void;
+          setChildAlignment?: (c: unknown, h: number, v: number) => void;
+          setChildMinSize?: (c: unknown, mw: number, mh: number) => void;
+        }
+      | undefined;
+    const childNative = this.nativeViewProtected;
+    if (!parentNative || childNative === undefined) return;
+    const density = this._getAndroidDensity();
+    const toSizePx = (raw: LengthValue): number => {
+      if (raw === undefined || raw === 'auto' || raw === '') return -2;
+      if (typeof raw === 'number') return Number.isFinite(raw) ? Math.max(0, Math.round(raw * density)) : -2;
+      const t = raw.trim().toLowerCase();
+      if (t === '' || t === 'auto') return -2;
+      if (t === '100%') return -1;
+      if (t.endsWith('px')) {
+        const px = Number.parseFloat(t.slice(0, -2));
+        return Number.isFinite(px) ? Math.max(0, Math.round(px)) : -2;
+      }
+      const dip = resolveDimensionPx(t, Number.NaN);
+      return dip !== null ? Math.max(0, Math.round(dip * density)) : -2;
+    };
+    parentNative.setChildSize?.(childNative, toSizePx(this.width), toSizePx(this.height));
+    parentNative.setChildMargins?.(
+      childNative,
+      Math.round(this.marginLeft * density),
+      Math.round(this.marginTop * density),
+      Math.round(this.marginRight * density),
+      Math.round(this.marginBottom * density),
+    );
+    const hAlign =
+      this.horizontalAlignment === 'left'
+        ? 1
+        : this.horizontalAlignment === 'center'
+          ? 2
+          : this.horizontalAlignment === 'right'
+            ? 3
+            : 0;
+    const vAlign =
+      this.verticalAlignment === 'top'
+        ? 1
+        : this.verticalAlignment === 'middle' || this.verticalAlignment === 'center'
+          ? 2
+          : this.verticalAlignment === 'bottom'
+            ? 3
+            : 0;
+    parentNative.setChildAlignment?.(childNative, hAlign, vAlign);
+    const minW = resolveDimensionPx(this.minWidth, Number.NaN);
+    const minH = resolveDimensionPx(this.minHeight, Number.NaN);
+    if (minW !== null || minH !== null) {
+      parentNative.setChildMinSize?.(
+        childNative,
+        minW !== null ? Math.max(0, Math.round(minW * density)) : 0,
+        minH !== null ? Math.max(0, Math.round(minH * density)) : 0,
+      );
+    }
+  }
+
+  protected _getAndroidDensity(): number {
+    try {
+      const d = (this._context as { getResources?: () => { getDisplayMetrics?: () => { density?: number } } })
+        ?.getResources?.()
+        ?.getDisplayMetrics?.()?.density;
+      return typeof d === 'number' && Number.isFinite(d) && d > 0 ? d : 1;
+    } catch {
+      return 1;
+    }
+  }
+
+  protected _syncAndroidPadding(): void {
+    if (this.kernelHost !== null) return;
+    const native = this.nativeViewProtected as
+      | { setPadding?: (l: number, t: number, r: number, b: number) => void }
+      | undefined;
+    if (native && typeof native.setPadding === 'function') {
+      const d = this._getAndroidDensity();
+      native.setPadding(
+        Math.round(this.paddingLeft * d),
+        Math.round(this.paddingTop * d),
+        Math.round(this.paddingRight * d),
+        Math.round(this.paddingBottom * d),
+      );
+    }
+  }
+
+  protected override _syncChildNativeLayoutParams(child: ViewBase): void {
+    if (child instanceof View) {
+      child._syncSelfToAndroidParent();
     }
   }
 
@@ -858,28 +1499,36 @@ export class View extends ViewBase {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       const dim = parseDimension(value);
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.WIDTH, dim.value, dim.unit);
+      return;
     }
+    this._syncSelfToAndroidParent();
   }
 
   [heightProperty.setNative](value: LengthValue): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       const dim = parseDimension(value);
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.HEIGHT, dim.value, dim.unit);
+      return;
     }
+    this._syncSelfToAndroidParent();
   }
 
   [minWidthProperty.setNative](value: LengthValue): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       const dim = parseDimension(value);
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.MIN_WIDTH, dim.value, dim.unit);
+      return;
     }
+    this._syncSelfToAndroidParent();
   }
 
   [minHeightProperty.setNative](value: LengthValue): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       const dim = parseDimension(value);
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.MIN_HEIGHT, dim.value, dim.unit);
+      return;
     }
+    this._syncSelfToAndroidParent();
   }
 
   [maxWidthProperty.setNative](value: LengthValue): void {
@@ -896,77 +1545,119 @@ export class View extends ViewBase {
     }
   }
 
-  [marginProperty.setNative](value: string | number): void {
-    applyShorthandEdges(this, CompatStyleProp.MARGIN, value);
-  }
-
   [marginTopProperty.setNative](value: number): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, value, CompatEdgeMask.TOP);
+      return;
     }
+    this._syncSelfToAndroidParent();
   }
 
   [marginRightProperty.setNative](value: number): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, value, CompatEdgeMask.RIGHT);
+      return;
     }
+    this._syncSelfToAndroidParent();
   }
 
   [marginBottomProperty.setNative](value: number): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, value, CompatEdgeMask.BOTTOM);
+      return;
     }
+    this._syncSelfToAndroidParent();
   }
 
   [marginLeftProperty.setNative](value: number): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, value, CompatEdgeMask.LEFT);
+      return;
     }
-  }
-
-  [paddingProperty.setNative](value: string | number): void {
-    applyShorthandEdges(this, CompatStyleProp.PADDING, value);
+    this._syncSelfToAndroidParent();
   }
 
   [paddingTopProperty.setNative](value: number): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.PADDING, value, CompatEdgeMask.TOP);
+      return;
     }
+    this._syncAndroidPadding();
   }
 
   [paddingRightProperty.setNative](value: number): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.PADDING, value, CompatEdgeMask.RIGHT);
+      return;
     }
+    this._syncAndroidPadding();
   }
 
   [paddingBottomProperty.setNative](value: number): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.PADDING, value, CompatEdgeMask.BOTTOM);
+      return;
     }
+    this._syncAndroidPadding();
   }
 
   [paddingLeftProperty.setNative](value: number): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.PADDING, value, CompatEdgeMask.LEFT);
+      return;
     }
+    this._syncAndroidPadding();
+  }
+
+  [horizontalAlignmentProperty.setNative](_value: HorizontalAlignmentValue): void {
+    this._syncSelfToAndroidParent();
+  }
+
+  [verticalAlignmentProperty.setNative](_value: VerticalAlignmentValue): void {
+    this._syncSelfToAndroidParent();
   }
 
   [backgroundColorProperty.setNative](value: string | number | undefined): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setHostBgColor(this.nodeId, parseColorToRgba(value));
+      return;
+    }
+    const native = this.nativeViewProtected as { setBackgroundColor?: (c: number) => void } | undefined;
+    if (native && typeof native.setBackgroundColor === 'function') {
+      const rgba = parseColorToRgba(value) >>> 0;
+      const argb = (((rgba & 0xff) << 24) | (rgba >>> 8)) | 0;
+      native.setBackgroundColor(argb);
     }
   }
 
   [opacityProperty.setNative](value: number): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setHostOpacity(this.nodeId, value);
+      return;
+    }
+    const native = this.nativeViewProtected as { setAlpha?: (a: number) => void } | undefined;
+    if (native && typeof native.setAlpha === 'function') {
+      native.setAlpha(value);
     }
   }
 
   [visibilityProperty.setNative](value: VisibilityValue): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
-      this.kernelHost.setHostVisibility(this.nodeId, mapVisibility(value));
+      const mapped = mapVisibility(value);
+      this.kernelHost.setHostVisibility(this.nodeId, mapped);
+      this.kernelHost.setStyleI32(
+        this.nodeId,
+        CompatStyleProp.DISPLAY,
+        mapped === CompatHostVisibility.COLLAPSED ? CompatDisplayMode.NONE : CompatDisplayMode.FLEX,
+      );
+      return;
+    }
+    const native = this.nativeViewProtected as { setVisibility?: (v: number) => void } | undefined;
+    if (native && typeof native.setVisibility === 'function') {
+      const normalized = (value ?? 'visible').trim().toLowerCase();
+      const androidVis =
+        normalized === 'hidden' ? 4 : normalized === 'collapse' || normalized === 'collapsed' ? 8 : 0;
+      native.setVisibility(androidVis);
     }
   }
 
@@ -980,10 +1671,18 @@ export class View extends ViewBase {
     }
   }
 
+  [flexWrapProperty.setNative](value: FlexWrapValue): void {
+    if (this.kernelHost !== null && this.nodeId !== 0) {
+      this.kernelHost.setStyleI32(this.nodeId, CompatStyleProp.FLEX_WRAP, mapFlexWrap(value));
+    }
+  }
+
   [flexGrowProperty.setNative](value: number): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.FLEX_GROW, value, CompatStyleUnit.POINTS);
+      return;
     }
+    this.parent?._onChildLayoutPropChanged(this);
   }
 
   [flexShrinkProperty.setNative](value: number): void {
@@ -994,12 +1693,40 @@ export class View extends ViewBase {
         value,
         CompatStyleUnit.POINTS,
       );
+      return;
     }
+    this.parent?._onChildLayoutPropChanged(this);
+  }
+
+  [flexBasisProperty.setNative](value: LengthValue): void {
+    if (this.kernelHost !== null && this.nodeId !== 0) {
+      const dim = parseDimension(value);
+      this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.FLEX_BASIS, dim.value, dim.unit);
+      return;
+    }
+    this.parent?._onChildLayoutPropChanged(this);
   }
 
   [gapProperty.setNative](value: number): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.GAP, value, CompatStyleUnit.POINTS);
+    }
+  }
+
+  [rowGapProperty.setNative](value: number): void {
+    if (this.kernelHost !== null && this.nodeId !== 0) {
+      this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.ROW_GAP, value, CompatStyleUnit.POINTS);
+    }
+  }
+
+  [columnGapProperty.setNative](value: number): void {
+    if (this.kernelHost !== null && this.nodeId !== 0) {
+      this.kernelHost.setStyleF32(
+        this.nodeId,
+        CompatStyleProp.COLUMN_GAP,
+        value,
+        CompatStyleUnit.POINTS,
+      );
     }
   }
 
@@ -1018,6 +1745,14 @@ export class View extends ViewBase {
       this.kernelHost.setStyleI32(this.nodeId, CompatStyleProp.ALIGN_ITEMS, mapAlignItems(value));
     }
   }
+
+  [alignSelfProperty.setNative](value: AlignSelfValue): void {
+    if (this.kernelHost !== null && this.nodeId !== 0) {
+      this.kernelHost.setStyleI32(this.nodeId, CompatStyleProp.ALIGN_SELF, mapAlignSelf(value));
+      return;
+    }
+    this.parent?._onChildLayoutPropChanged(this);
+  }
 }
 
 widthProperty.register(View);
@@ -1026,22 +1761,43 @@ minWidthProperty.register(View);
 minHeightProperty.register(View);
 maxWidthProperty.register(View);
 maxHeightProperty.register(View);
-marginProperty.register(View);
 marginTopProperty.register(View);
 marginRightProperty.register(View);
 marginBottomProperty.register(View);
 marginLeftProperty.register(View);
-paddingProperty.register(View);
+marginProperty.register(View);
 paddingTopProperty.register(View);
 paddingRightProperty.register(View);
 paddingBottomProperty.register(View);
 paddingLeftProperty.register(View);
+paddingProperty.register(View);
 backgroundColorProperty.register(View);
 opacityProperty.register(View);
 visibilityProperty.register(View);
 flexDirectionProperty.register(View);
+flexWrapProperty.register(View);
 flexGrowProperty.register(View);
 flexShrinkProperty.register(View);
+flexBasisProperty.register(View);
 gapProperty.register(View);
+rowGapProperty.register(View);
+columnGapProperty.register(View);
 justifyContentProperty.register(View);
 alignItemsProperty.register(View);
+alignSelfProperty.register(View);
+alignContentProperty.register(View);
+orderProperty.register(View);
+horizontalAlignmentProperty.register(View);
+verticalAlignmentProperty.register(View);
+colorProperty.register(View);
+fontSizeProperty.register(View);
+fontFamilyProperty.register(View);
+fontWeightProperty.register(View);
+textAlignmentProperty.register(View);
+rowProperty.register(View);
+columnProperty.register(View);
+rowSpanProperty.register(View);
+columnSpanProperty.register(View);
+dockProperty.register(View);
+leftProperty.register(View);
+topProperty.register(View);

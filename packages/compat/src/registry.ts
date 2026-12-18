@@ -15,6 +15,8 @@ export interface ElementRegistrationMeta {
   widgetOpcode?: number | undefined;
   /** Allow replacing an existing registration for the same normalized element name. */
   overrides?: boolean | undefined;
+  /** Allow sharing an explicit widget opcode with other registered element names. */
+  allowSharedOpcode?: boolean | undefined;
   /** Optional legacy metadata attribute list. */
   attributes?: readonly string[] | undefined;
 }
@@ -35,7 +37,11 @@ function normalizeElementName(name: string): string {
   return name.trim().toLowerCase();
 }
 
-function allocatePluginOpcode(normalizedName: string, requested?: number): number {
+function allocatePluginOpcode(
+  normalizedName: string,
+  requested?: number,
+  allowSharedOpcode = false,
+): number {
   if (requested !== undefined) {
     if (
       !Number.isInteger(requested) ||
@@ -46,11 +52,14 @@ function allocatePluginOpcode(normalizedName: string, requested?: number): numbe
         `Widget opcode for "${normalizedName}" must be in 0xA0..0xFF, received ${String(requested)}.`,
       );
     }
-    const existingOwner = opcodeOwner.get(requested);
-    if (existingOwner !== undefined && existingOwner !== normalizedName) {
-      throw new Error(
-        `Widget opcode 0x${requested.toString(16).toUpperCase()} is already assigned to "${existingOwner}".`,
-      );
+    const isBuiltInShared = requested < CompatWidgetOpcode.PLUGIN_MIN;
+    if (!isBuiltInShared && !allowSharedOpcode) {
+      const existingOwner = opcodeOwner.get(requested);
+      if (existingOwner !== undefined && existingOwner !== normalizedName) {
+        throw new Error(
+          `Widget opcode 0x${requested.toString(16).toUpperCase()} is already assigned to "${existingOwner}".`,
+        );
+      }
     }
     return requested;
   }
@@ -96,6 +105,7 @@ export function registerElement<T extends ViewBase = ViewBase>(
   const widgetOpcode = allocatePluginOpcode(
     normalizedName,
     meta?.widgetOpcode ?? (existing ? existing.widgetOpcode : undefined),
+    meta?.allowSharedOpcode === true,
   );
 
   const registration: ElementRegistration<T> = {
@@ -107,7 +117,9 @@ export function registerElement<T extends ViewBase = ViewBase>(
   };
 
   registry.set(normalizedName, registration);
-  opcodeOwner.set(widgetOpcode, normalizedName);
+  if (widgetOpcode >= CompatWidgetOpcode.PLUGIN_MIN && !meta?.allowSharedOpcode) {
+    opcodeOwner.set(widgetOpcode, normalizedName);
+  }
   return registration;
 }
 
