@@ -20,6 +20,7 @@ import {
   type BindingOptions,
 } from './builder/binding-builder.js';
 import type { KeyedTemplate } from './builder/builder.js';
+import { loadRegisteredModule } from './builder/module-name-resolver.js';
 import {
   CompatFlexDirection,
   CompatStyleProp,
@@ -42,12 +43,19 @@ import {
   getAndroidNamespace,
   type OrientationValue,
 } from './layouts/index.js';
+import {
+  alignChildX,
+  alignChildY,
+  clampMinMax,
+  isViewCollapsed,
+} from './layouts/layout-utils.js';
 import type { SelectedIndexChangedEventData } from './navigation/tab-view.js';
 import {
   Observable,
   ObservableArray,
   type ChangedData,
   type EventData,
+  type EventHandler,
   type PropertyChangeData,
 } from './observable.js';
 import { CoercibleProperty, CssProperty, Property, booleanConverter } from './properties.js';
@@ -57,6 +65,7 @@ import {
   ViewBase,
   colorProperty,
   fontSizeProperty,
+  resolveDimensionPx,
   textAlignmentProperty,
   type LengthValue,
   type TextAlignmentValue,
@@ -191,11 +200,13 @@ function mapImageStretch(value: ImageStretchValue | string | undefined): number 
 }
 
 function mapAndroidScaleType(value: ImageStretchValue | string | undefined): unknown {
-  const scaleTypes = getAndroidNamespace()?.widget?.ImageView?.ScaleType;
+  const scaleTypes = getAndroidNamespace()?.widget?.ImageView?.ScaleType as
+    | { MATRIX?: unknown; CENTER?: unknown; FIT_CENTER?: unknown; CENTER_CROP?: unknown; FIT_XY?: unknown }
+    | undefined;
   if (!scaleTypes) return undefined;
   switch ((value ?? 'aspectFit').trim().toLowerCase()) {
     case 'none':
-      return scaleTypes.CENTER;
+      return scaleTypes.MATRIX ?? scaleTypes.CENTER;
     case 'aspectfill':
       return scaleTypes.CENTER_CROP;
     case 'fill':
@@ -970,6 +981,8 @@ export class Switch extends View {
   declare checked: boolean;
   declare offBackgroundColor: string | number | undefined;
 
+  private _suppressNativeChecked = false;
+
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
       const SwitchCompatCtor = getAndroidXWidget()?.SwitchCompat;
@@ -987,18 +1000,31 @@ export class Switch extends View {
   override initNativeView(): void {
     super.initNativeView();
     const native = this.nativeViewProtected as
-      | { setOnCheckedChangeListener?: (listener: unknown) => void }
+      | {
+          setOnCheckedChangeListener?: (listener: unknown) => void;
+          setChecked?: (v: boolean) => void;
+        }
       | undefined;
     if (native && typeof native.setOnCheckedChangeListener === 'function') {
       const ListenerCtor = getAndroidGlobals()?.widget?.CompoundButton?.OnCheckedChangeListener;
       const impl = {
         onCheckedChanged: (_view: unknown, isChecked: boolean) => {
-          this._onNativeCheckedChange(Boolean(isChecked));
+          if (!this._suppressNativeChecked) {
+            this._onNativeCheckedChange(Boolean(isChecked));
+          }
         },
       };
       native.setOnCheckedChangeListener(
         typeof ListenerCtor === 'function' ? new ListenerCtor(impl) : impl,
       );
+    }
+    if (native && typeof native.setChecked === 'function') {
+      this._suppressNativeChecked = true;
+      try {
+        native.setChecked(Boolean(this.checked));
+      } finally {
+        this._suppressNativeChecked = false;
+      }
     }
   }
 
@@ -1012,7 +1038,14 @@ export class Switch extends View {
 
   [checkedProperty.setNative](value: boolean): void {
     const native = this.nativeViewProtected as { setChecked?: (v: boolean) => void } | undefined;
-    native?.setChecked?.(value);
+    if (native && typeof native.setChecked === 'function') {
+      this._suppressNativeChecked = true;
+      try {
+        native.setChecked(value);
+      } finally {
+        this._suppressNativeChecked = false;
+      }
+    }
   }
 }
 
@@ -1066,6 +1099,8 @@ export class Slider extends View {
   declare minValue: number;
   declare maxValue: number;
 
+  private _suppressNativeProgress = false;
+
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
       const Ctor = getAndroidGlobals()?.widget?.SeekBar;
@@ -1085,7 +1120,9 @@ export class Slider extends View {
       const ListenerCtor = getAndroidGlobals()?.widget?.SeekBar?.OnSeekBarChangeListener;
       const impl = {
         onProgressChanged: (_seekBar: unknown, progress: number, _fromUser: boolean) => {
-          this._onNativeProgressChange(progress);
+          if (!this._suppressNativeProgress) {
+            this._onNativeProgressChange(progress);
+          }
         },
         onStartTrackingTouch: () => {},
         onStopTrackingTouch: () => {},
@@ -1108,8 +1145,25 @@ export class Slider extends View {
     if (!native) return;
     const range = Math.max(0, this.maxValue - this.minValue);
     const progress = Math.max(0, this.value - this.minValue);
-    native.setMax?.(range);
-    native.setProgress?.(progress);
+    this._suppressNativeProgress = true;
+    try {
+      native.setMax?.(range);
+      native.setProgress?.(progress);
+    } finally {
+      this._suppressNativeProgress = false;
+    }
+  }
+
+  [sliderValueProperty.getDefault](): number {
+    return 0;
+  }
+
+  [sliderMinValueProperty.getDefault](): number {
+    return 0;
+  }
+
+  [sliderMaxValueProperty.getDefault](): number {
+    return 100;
   }
 
   [sliderValueProperty.setNative](_value: number): void {
@@ -1180,6 +1234,14 @@ export class Progress extends View {
     native?.setProgress?.(this.value);
   }
 
+  [progressValueProperty.getDefault](): number {
+    return 0;
+  }
+
+  [progressMaxValueProperty.getDefault](): number {
+    return 100;
+  }
+
   [progressMaxValueProperty.setNative](value: number): void {
     const native = this.nativeViewProtected as { setMax?: (max: number) => void } | undefined;
     native?.setMax?.(value);
@@ -1222,6 +1284,10 @@ export class ActivityIndicator extends View {
     native?.setVisibility?.(this.busy ? AndroidVisibility.VISIBLE : AndroidVisibility.INVISIBLE);
   }
 
+  [busyProperty.getDefault](): boolean {
+    return false;
+  }
+
   [busyProperty.setNative](value: boolean): void {
     const native = this.nativeViewProtected as { setVisibility?: (vis: number) => void } | undefined;
     native?.setVisibility?.(value ? AndroidVisibility.VISIBLE : AndroidVisibility.INVISIBLE);
@@ -1246,6 +1312,24 @@ export interface ItemEventData extends EventData {
   android?: any;
 }
 
+type ListViewTemplateParseFn = (value: string, context?: unknown) => View;
+type ListViewMultiTemplateParseFn = (value: string, context?: unknown) => KeyedTemplate[];
+
+let listViewParseTemplate: ListViewTemplateParseFn | null = null;
+let listViewParseMultipleTemplates: ListViewMultiTemplateParseFn | null = null;
+
+/**
+ * Registers XML template parsers used by `ListView` (`itemTemplate` / `itemTemplates`).
+ * Wired automatically by `./builder/builder.ts` to avoid circular module initialization.
+ */
+export function setListViewTemplateParsers(
+  parseFn: ListViewTemplateParseFn,
+  parseMultipleFn: ListViewMultiTemplateParseFn,
+): void {
+  listViewParseTemplate = parseFn;
+  listViewParseMultipleTemplates = parseMultipleFn;
+}
+
 export const listViewItemsProperty = new Property<ListView, any[] | ItemsSource | null | undefined>({
   name: 'items',
   defaultValue: undefined,
@@ -1258,13 +1342,19 @@ export const itemTemplateProperty = new Property<ListView, string | (() => View)
   name: 'itemTemplate',
   defaultValue: undefined,
   valueChanged(target) {
-    target.refresh();
+    target._onTemplatePropertyChanged();
   },
 });
 
 export const itemTemplatesProperty = new Property<ListView, string | KeyedTemplate[] | undefined>({
   name: 'itemTemplates',
   defaultValue: undefined,
+  valueConverter: function (this: ListView, value: string): KeyedTemplate[] {
+    if (typeof value === 'string' && listViewParseMultipleTemplates) {
+      return listViewParseMultipleTemplates(value, this);
+    }
+    return [];
+  },
   valueChanged(target, _oldVal, newVal) {
     target._updateItemTemplates(newVal);
   },
@@ -1282,6 +1372,31 @@ export const separatorColorProperty = new CssProperty<ListView, string | number 
   defaultValue: undefined,
 });
 
+export const sectionedProperty = new Property<ListView, boolean>({
+  name: 'sectioned',
+  defaultValue: false,
+  valueConverter: booleanConverter,
+});
+
+export const stickyHeaderProperty = new Property<ListView, boolean>({
+  name: 'stickyHeader',
+  defaultValue: false,
+  valueConverter: booleanConverter,
+});
+
+export const stickyHeaderTemplateProperty = new Property<
+  ListView,
+  string | (() => View) | undefined
+>({
+  name: 'stickyHeaderTemplate',
+  defaultValue: undefined,
+});
+
+export const stickyHeaderHeightProperty = new Property<ListView, LengthValue>({
+  name: 'stickyHeaderHeight',
+  defaultValue: 'auto',
+});
+
 export class ListView extends View {
   static readonly itemLoadingEvent = 'itemLoading';
   static readonly itemTapEvent = 'itemTap';
@@ -1293,6 +1408,10 @@ export class ListView extends View {
   declare itemTemplates: string | KeyedTemplate[] | undefined;
   declare rowHeight: LengthValue;
   declare separatorColor: string | number | undefined;
+  declare sectioned: boolean;
+  declare stickyHeader: boolean;
+  declare stickyHeaderTemplate: string | (() => View) | undefined;
+  declare stickyHeaderHeight: LengthValue;
 
   iosScrollEdgeEffect = 'automatic';
 
@@ -1301,14 +1420,31 @@ export class ListView extends View {
   private _itemTemplateSelector:
     | ((item: any, index: number, items: any) => string)
     | undefined = undefined;
+  private _itemTemplateSelectorBindable: ViewBase | undefined = undefined;
   private _realizedViews: View[] = [];
+  private _realizedTemplateKeys: string[] = [];
+  private readonly _recycledPools = new Map<string, View[]>();
   private _scrollIndex = 0;
+  private _dataDirty = false;
+  private _microtaskScheduled = false;
+  private _reachedEnd = false;
+  private _loadMoreEmittedForDataset = false;
+  private _isLayingOutDirtyChild = false;
+
+  /** Compatibility maps for inspecting realized item/template reuse. */
+  readonly _realizedItems = new Map<unknown, View>();
+  readonly _realizedTemplates = new Map<string, Map<unknown, View>>();
 
   readonly _defaultTemplate: KeyedTemplate = {
     key: 'default',
     createView: () => {
       if (typeof this.itemTemplate === 'function') {
         return this.itemTemplate();
+      }
+      if (typeof this.itemTemplate === 'string' && this.itemTemplate.trim().length > 0) {
+        if (listViewParseTemplate) {
+          return listViewParseTemplate(this.itemTemplate, this);
+        }
       }
       return undefined as unknown as View;
     },
@@ -1325,15 +1461,42 @@ export class ListView extends View {
   }
 
   get itemTemplateSelector():
+    | string
     | ((item: any, index: number, items: any) => string)
     | undefined {
     return this._itemTemplateSelector;
   }
 
   set itemTemplateSelector(
-    fn: ((item: any, index: number, items: any) => string) | undefined,
+    value: string | ((item: any, index: number, items: any) => string) | undefined,
   ) {
-    this._itemTemplateSelector = fn;
+    if (typeof value === 'string') {
+      if (!this._itemTemplateSelectorBindable) {
+        this._itemTemplateSelectorBindable = new ViewBase();
+      }
+      this._itemTemplateSelectorBindable.bind({
+        sourceProperty: null as unknown as string,
+        targetProperty: 'templateKey',
+        expression: value,
+      });
+      this._itemTemplateSelector = (item: any, index: number, _items: any): string => {
+        if (item !== null && item !== undefined && typeof item === 'object') {
+          item['$index'] = index;
+        }
+        const bindable = this._itemTemplateSelectorBindable!;
+        if (bindable.bindingContext === item) {
+          bindable.bindingContext = null;
+        }
+        bindable.bindingContext = item;
+        return bindable.get('templateKey');
+      };
+    } else if (typeof value === 'function') {
+      this._itemTemplateSelector = value;
+    } else {
+      this._itemTemplateSelector = undefined;
+    }
+
+    this._onTemplatePropertyChanged();
   }
 
   override createNativeView(): unknown {
@@ -1346,21 +1509,59 @@ export class ListView extends View {
     return super.createNativeView();
   }
 
-  _updateItemTemplates(templates: string | KeyedTemplate[] | undefined): void {
-    this._itemTemplatesInternal = [this._defaultTemplate];
-    if (Array.isArray(templates)) {
-      for (const tpl of templates) {
-        if (tpl && typeof tpl.key === 'string' && typeof tpl.createView === 'function') {
-          this._itemTemplatesInternal.push(tpl);
+  private _hasTemplateOrLoadingHandler(): boolean {
+    return (
+      this.hasListeners(ListView.itemLoadingEvent) ||
+      this.itemTemplate !== undefined ||
+      (Array.isArray(this.itemTemplates) && this.itemTemplates.length > 0)
+    );
+  }
+
+  private _getItemsCount(): number {
+    const source = this.items;
+    return source && typeof source.length === 'number' ? source.length : 0;
+  }
+
+  private _scheduleDeferredRefresh(): void {
+    this._dataDirty = true;
+    if (!this._microtaskScheduled) {
+      this._microtaskScheduled = true;
+      queueMicrotask(() => {
+        this._microtaskScheduled = false;
+        if (this._dataDirty && this._getItemsCount() > 0) {
+          this.refresh();
         }
-      }
+      });
     }
   }
 
-  _getItemTemplate(index: number): KeyedTemplate {
+  /** @internal */
+  _onTemplatePropertyChanged(): void {
+    if (this._getItemsCount() > 0) {
+      this.refresh();
+    }
+  }
+
+  _updateItemTemplates(templates: string | KeyedTemplate[] | undefined): void {
+    this._itemTemplatesInternal = [this._defaultTemplate];
+    const parsed =
+      typeof templates === 'string' && listViewParseMultipleTemplates
+        ? listViewParseMultipleTemplates(templates, this)
+        : Array.isArray(templates)
+          ? templates
+          : [];
+    for (const tpl of parsed) {
+      if (tpl && typeof tpl.key === 'string' && typeof tpl.createView === 'function') {
+        this._itemTemplatesInternal.push(tpl);
+      }
+    }
+    this._onTemplatePropertyChanged();
+  }
+
+  private _resolveTemplateForItem(item: any, index: number, items: any): KeyedTemplate {
     let key = 'default';
     if (typeof this._itemTemplateSelector === 'function') {
-      key = this._itemTemplateSelector(this._getDataItem(index), index, this.items);
+      key = this._itemTemplateSelector(item, index, items);
     }
     for (const tpl of this._itemTemplatesInternal) {
       if (tpl.key === key) {
@@ -1368,6 +1569,21 @@ export class ListView extends View {
       }
     }
     return this._defaultTemplate;
+  }
+
+  _getItemTemplate(index: number): KeyedTemplate {
+    return this._resolveTemplateForItem(this._getDataItem(index), index, this.items);
+  }
+
+  _getItemTemplateInSection(section: number, index: number): KeyedTemplate {
+    const sectionObj = this._getDataItem(section) as { items?: any } | undefined;
+    const sectionItems = sectionObj?.items;
+    const item = sectionItems
+      ? typeof sectionItems.getItem === 'function'
+        ? sectionItems.getItem(index)
+        : sectionItems[index]
+      : undefined;
+    return this._resolveTemplateForItem(item, index, sectionItems);
   }
 
   _getDataItem(index: number): any {
@@ -1399,11 +1615,144 @@ export class ListView extends View {
         this,
       );
     }
-    this.refresh();
+    this._scrollIndex = 0;
+    this._reachedEnd = false;
+    this._loadMoreEmittedForDataset = false;
+
+    const count = this._getItemsCount();
+    if (count === 0) {
+      this.refresh();
+      return;
+    }
+
+    if (this._hasTemplateOrLoadingHandler()) {
+      this.refresh();
+    } else {
+      this._scheduleDeferredRefresh();
+    }
   }
 
   private _onItemsCollectionChanged(): void {
-    this.refresh();
+    this._loadMoreEmittedForDataset = false;
+    const count = this._getItemsCount();
+    if (count === 0 || this._hasTemplateOrLoadingHandler()) {
+      this.refresh();
+    } else {
+      this._scheduleDeferredRefresh();
+    }
+  }
+
+  override addEventListener<T extends EventData = EventData>(
+    eventName: string,
+    callback: EventHandler<T>,
+    thisArg?: unknown,
+    once?: boolean,
+  ): void {
+    super.addEventListener(eventName, callback, thisArg, once);
+
+    const names = typeof eventName === 'string' ? eventName.split(',').map((s) => s.trim()) : [];
+    if (names.includes(ListView.itemLoadingEvent) && this._dataDirty && this._getItemsCount() > 0) {
+      this.refresh();
+    }
+    if (
+      names.includes(ListView.loadMoreItemsEvent) &&
+      this._reachedEnd &&
+      !this._loadMoreEmittedForDataset &&
+      this._getItemsCount() > 0
+    ) {
+      this._loadMoreEmittedForDataset = true;
+      this._emitLoadMoreItems();
+    }
+  }
+
+  private _recycleView(key: string, view: View): void {
+    if (view.parent === this) {
+      this.removeChild(view);
+    }
+    let pool = this._recycledPools.get(key);
+    if (!pool) {
+      pool = [];
+      this._recycledPools.set(key, pool);
+    }
+    if (!pool.includes(view)) {
+      pool.push(view);
+    }
+  }
+
+  private _dequeueRecycledView(key: string): View | undefined {
+    const pool = this._recycledPools.get(key);
+    if (pool && pool.length > 0) {
+      return pool.pop();
+    }
+    return undefined;
+  }
+
+  private _estimateItemHeight(sampleView?: View): number {
+    const explicitRow = resolveDimensionPx(this.rowHeight, Number.NaN);
+    if (explicitRow !== null && explicitRow > 0) {
+      return explicitRow;
+    }
+    if (sampleView) {
+      const measured = sampleView.getMeasuredHeight();
+      if (measured > 0) return measured;
+      const explicitH = resolveDimensionPx(sampleView.height, Number.NaN);
+      if (explicitH !== null && explicitH > 0) return explicitH;
+      const minH = resolveDimensionPx(sampleView.minHeight, Number.NaN);
+      if (minH !== null && minH > 0) return minH;
+    }
+    return 44;
+  }
+
+  private _getViewportHeight(): number {
+    const measured = this.getMeasuredHeight();
+    if (measured > 0) return measured;
+    const explicit = resolveDimensionPx(this.height, Number.NaN);
+    if (explicit !== null && explicit > 0) return explicit;
+    return 800;
+  }
+
+  private _layoutItemView(view: View, index: number): void {
+    const availW = this.getMeasuredWidth() || resolveDimensionPx(this.width, Number.NaN) || 400;
+    const explicitRowH = resolveDimensionPx(this.rowHeight, Number.NaN);
+    const measured = view._measure(availW, explicitRowH ?? Number.NaN);
+    const itemH = explicitRowH ?? (measured.height || this._estimateItemHeight(view));
+    const itemW = Math.max(measured.width, availW);
+    view._arrange(0, index * itemH, itemW, itemH);
+  }
+
+  override requestLayout(): void {
+    if (this._isLayingOutDirtyChild) {
+      return;
+    }
+    super.requestLayout();
+    if (this._realizedViews.length > 0) {
+      this._isLayingOutDirtyChild = true;
+      try {
+        for (let i = 0; i < this._realizedViews.length; i++) {
+          const itemView = this._realizedViews[i];
+          if (itemView && !itemView.isLayoutValid) {
+            this._layoutItemView(itemView, i);
+          }
+        }
+      } finally {
+        this._isLayingOutDirtyChild = false;
+      }
+    }
+  }
+
+  /** Remove a realized child view safely without throwing during teardown. */
+  override _removeView(view: ViewBase): void {
+    if (!view) return;
+    if (view.parent === this) {
+      this.removeChild(view);
+    }
+    if (view instanceof View) {
+      const idx = this._realizedViews.indexOf(view);
+      if (idx !== -1) {
+        this._realizedViews.splice(idx, 1);
+        this._realizedTemplateKeys.splice(idx, 1);
+      }
+    }
   }
 
   /**
@@ -1411,32 +1760,59 @@ export class ListView extends View {
    * for each row. Works identically in headless Node/Vitest and on Android.
    */
   refresh(): void {
-    // Clear previous realized views if items were emptied/cleared
-    const source = this.items;
-    const count = source && typeof source.length === 'number' ? source.length : 0;
+    this._dataDirty = false;
+    const count = this._getItemsCount();
 
     if (count === 0) {
-      for (const view of this._realizedViews) {
-        if (view.parent === this) {
-          this.removeChild(view);
-        }
+      for (let i = 0; i < this._realizedViews.length; i++) {
+        const view = this._realizedViews[i]!;
+        const key = this._realizedTemplateKeys[i] ?? 'default';
+        this._recycleView(key, view);
       }
       this._realizedViews = [];
+      this._realizedTemplateKeys = [];
+      this._realizedItems.clear();
+      this._realizedTemplates.clear();
+      this._reachedEnd = false;
       this._notifyAndroidAdapter();
       return;
     }
 
+    const prevViews = this._realizedViews;
+    const prevKeys = this._realizedTemplateKeys;
     const nextRealized: View[] = [];
+    const nextKeys: string[] = [];
+
+    this._realizedItems.clear();
+    this._realizedTemplates.clear();
+
     for (let i = 0; i < count; i++) {
       const dataItem = this._getDataItem(i);
-      let view: View | undefined = this._realizedViews[i];
+      const template = this._getItemTemplate(i);
+      const templateKey = template.key;
 
-      if (!view) {
-        const template = this._getItemTemplate(i);
-        view = template.createView();
+      let view: View | undefined;
+      let isReused = false;
+      if (i < prevViews.length && prevKeys[i] === templateKey) {
+        view = prevViews[i];
+        isReused = true;
+      } else {
+        if (i < prevViews.length && prevViews[i]) {
+          this._recycleView(prevKeys[i] ?? 'default', prevViews[i]!);
+        }
+        const pooled = this._dequeueRecycledView(templateKey);
+        if (pooled) {
+          view = pooled;
+          isReused = true;
+        } else {
+          view = template.createView();
+        }
       }
 
       if (view) {
+        if (isReused && view.bindingContext === dataItem) {
+          view.bindingContext = null;
+        }
         view.bindingContext = dataItem;
       }
 
@@ -1457,23 +1833,57 @@ export class ListView extends View {
         finalView = fallback;
       }
 
-      finalView.bindingContext = dataItem;
+      if (finalView !== view) {
+        if (view && view.parent === this) {
+          this._recycleView(templateKey, view);
+        }
+        finalView.bindingContext = dataItem;
+      }
+
       if (finalView.parent !== this) {
         this.addChild(finalView);
       }
+
+      this._layoutItemView(finalView, i);
+
       nextRealized.push(finalView);
+      nextKeys.push(templateKey);
+
+      const mapKey = finalView.nativeViewProtected ?? finalView;
+      this._realizedItems.set(mapKey, finalView);
+      let tplMap = this._realizedTemplates.get(templateKey);
+      if (!tplMap) {
+        tplMap = new Map<unknown, View>();
+        this._realizedTemplates.set(templateKey, tplMap);
+      }
+      tplMap.set(mapKey, finalView);
     }
 
-    // Detach any surplus views from previous longer item lists
-    for (let i = count; i < this._realizedViews.length; i++) {
-      const stale = this._realizedViews[i];
-      if (stale && stale.parent === this) {
-        this.removeChild(stale);
+    // Recycle any surplus views from previous longer item lists
+    for (let i = count; i < prevViews.length; i++) {
+      const stale = prevViews[i];
+      if (stale) {
+        this._recycleView(prevKeys[i] ?? 'default', stale);
       }
     }
 
     this._realizedViews = nextRealized;
+    this._realizedTemplateKeys = nextKeys;
     this._notifyAndroidAdapter();
+
+    // Determine whether all items fit within the viewport (triggers loadMoreItems)
+    const itemHeight = this._estimateItemHeight(nextRealized[0]);
+    const viewportH = this._getViewportHeight();
+    const visibleCapacity = Math.max(1, Math.ceil(viewportH / itemHeight));
+    this._reachedEnd = count > 0 && count <= visibleCapacity;
+    if (
+      this._reachedEnd &&
+      !this._loadMoreEmittedForDataset &&
+      this.hasListeners(ListView.loadMoreItemsEvent)
+    ) {
+      this._loadMoreEmittedForDataset = true;
+      this._emitLoadMoreItems();
+    }
   }
 
   private _notifyAndroidAdapter(): void {
@@ -1484,25 +1894,73 @@ export class ListView extends View {
   }
 
   getItemView(index: number): View | undefined {
+    if (this._dataDirty && this._getItemsCount() > 0) {
+      this.refresh();
+    }
     return this._realizedViews[index];
   }
 
   get realizedItemCount(): number {
+    if (this._dataDirty && this._getItemsCount() > 0) {
+      this.refresh();
+    }
     return this._realizedViews.length;
   }
 
+  isItemAtIndexVisible(index: number): boolean {
+    const count = this._getItemsCount();
+    if (count === 0 || index < 0 || index >= count) {
+      return false;
+    }
+    if (this._dataDirty) {
+      this.refresh();
+    }
+    const itemHeight = this._estimateItemHeight(this._realizedViews[0]);
+    const viewportH = this._getViewportHeight();
+    const visibleCount = Math.max(1, Math.ceil(viewportH / itemHeight));
+    const start = Math.max(0, Math.min(this._scrollIndex, count - 1));
+    const end = Math.min(count - 1, start + visibleCount - 1);
+    return index >= start && index <= end;
+  }
+
   scrollToIndex(index: number): void {
-    this._scrollIndex = index;
+    const count = this._getItemsCount();
+    if (count === 0) {
+      return;
+    }
+    const clamped = Math.max(0, Math.min(index, count - 1));
+    this._scrollIndex = clamped;
     const native = this.nativeViewProtected as { setSelection?: (i: number) => void } | undefined;
-    native?.setSelection?.(index);
+    native?.setSelection?.(clamped);
+
+    if (clamped >= count - 1) {
+      this._reachedEnd = true;
+      if (!this._loadMoreEmittedForDataset && this.hasListeners(ListView.loadMoreItemsEvent)) {
+        this._loadMoreEmittedForDataset = true;
+        this._emitLoadMoreItems();
+      }
+    }
   }
 
   scrollToIndexAnimated(index: number): void {
-    this._scrollIndex = index;
+    const count = this._getItemsCount();
+    if (count === 0) {
+      return;
+    }
+    const clamped = Math.max(0, Math.min(index, count - 1));
+    this._scrollIndex = clamped;
     const native = this.nativeViewProtected as
       | { smoothScrollToPosition?: (i: number) => void }
       | undefined;
-    native?.smoothScrollToPosition?.(index);
+    native?.smoothScrollToPosition?.(clamped);
+
+    if (clamped >= count - 1) {
+      this._reachedEnd = true;
+      if (!this._loadMoreEmittedForDataset && this.hasListeners(ListView.loadMoreItemsEvent)) {
+        this._loadMoreEmittedForDataset = true;
+        this._emitLoadMoreItems();
+      }
+    }
   }
 
   get currentScrollIndex(): number {
@@ -1510,6 +1968,9 @@ export class ListView extends View {
   }
 
   _emitItemTap(index: number): void {
+    if (this._dataDirty && this._getItemsCount() > 0) {
+      this.refresh();
+    }
     const view = this._realizedViews[index];
     this.notify<ItemEventData>({
       eventName: ListView.itemTapEvent,
@@ -1534,6 +1995,10 @@ itemTemplateProperty.register(ListView);
 itemTemplatesProperty.register(ListView);
 rowHeightProperty.register(ListView);
 separatorColorProperty.register(ListView);
+sectionedProperty.register(ListView);
+stickyHeaderProperty.register(ListView);
+stickyHeaderTemplateProperty.register(ListView);
+stickyHeaderHeightProperty.register(ListView);
 
 /* ============================================================================
  * HtmlView & WebView
@@ -2031,10 +2496,268 @@ selectedTextColorProperty.register(SegmentedBar);
  * Image & ScrollView
  * ============================================================================ */
 
-export const srcProperty = new Property<Image, string>({
+export interface ImageSourceLike {
+  readonly width: number;
+  readonly height: number;
+  android?: unknown;
+  ios?: unknown;
+}
+
+function decodeBase64ToBytes(raw: string): Uint8Array | null {
+  let cleaned = raw.trim();
+  const commaIdx = cleaned.indexOf(',');
+  if (cleaned.startsWith('data:') && commaIdx !== -1) {
+    cleaned = cleaned.slice(commaIdx + 1);
+  }
+  cleaned = cleaned.replace(/\s+/g, '');
+  if (!cleaned) {
+    return null;
+  }
+  if (typeof Buffer !== 'undefined') {
+    try {
+      const buf = Buffer.from(cleaned, 'base64');
+      return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength).slice();
+    } catch {
+      return null;
+    }
+  }
+  if (typeof globalThis.atob === 'function') {
+    try {
+      const binary = globalThis.atob(cleaned);
+      const out = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        out[i] = binary.charCodeAt(i);
+      }
+      return out;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function parseImageHeaderDimensions(bytes: Uint8Array): { width: number; height: number } | null {
+  if (bytes.length >= 24) {
+    // PNG: 89 50 4E 47 0D 0A 1A 0A + IHDR
+    if (
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47 &&
+      bytes[12] === 0x49 &&
+      bytes[13] === 0x48 &&
+      bytes[14] === 0x44 &&
+      bytes[15] === 0x52
+    ) {
+      const width =
+        ((bytes[16]! << 24) | (bytes[17]! << 16) | (bytes[18]! << 8) | bytes[19]!) >>> 0;
+      const height =
+        ((bytes[20]! << 24) | (bytes[21]! << 16) | (bytes[22]! << 8) | bytes[23]!) >>> 0;
+      if (width > 0 && height > 0) {
+        return { width, height };
+      }
+    }
+  }
+
+  // GIF87a / GIF89a
+  if (
+    bytes.length >= 10 &&
+    bytes[0] === 0x47 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x38
+  ) {
+    const width = (bytes[6]! | (bytes[7]! << 8)) >>> 0;
+    const height = (bytes[8]! | (bytes[9]! << 8)) >>> 0;
+    if (width > 0 && height > 0) {
+      return { width, height };
+    }
+  }
+
+  // JPEG SOF markers
+  if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 1 < bytes.length) {
+      if (bytes[offset] !== 0xff) {
+        offset++;
+        continue;
+      }
+      while (offset < bytes.length && bytes[offset] === 0xff) {
+        offset++;
+      }
+      if (offset >= bytes.length) break;
+      const marker = bytes[offset++]!;
+      if (marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
+        continue;
+      }
+      if (marker === 0xd9 || marker === 0xda) break;
+      if (offset + 1 >= bytes.length) break;
+      const segLen = ((bytes[offset]! << 8) | bytes[offset + 1]!) >>> 0;
+      if (segLen < 2) break;
+      const isSof =
+        (marker >= 0xc0 && marker <= 0xc3) ||
+        (marker >= 0xc5 && marker <= 0xc7) ||
+        (marker >= 0xc9 && marker <= 0xcb) ||
+        (marker >= 0xcd && marker <= 0xcf);
+      if (isSof && offset + 7 <= bytes.length) {
+        const height = ((bytes[offset + 3]! << 8) | bytes[offset + 4]!) >>> 0;
+        const width = ((bytes[offset + 5]! << 8) | bytes[offset + 6]!) >>> 0;
+        if (width > 0 && height > 0) {
+          return { width, height };
+        }
+        return null;
+      }
+      offset += segLen;
+    }
+  }
+
+  // WebP (RIFF....WEBP)
+  if (
+    bytes.length >= 30 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    if (bytes[12] === 0x56 && bytes[13] === 0x50 && bytes[14] === 0x38 && bytes[15] === 0x20) {
+      const width = (bytes[26]! | (bytes[27]! << 8)) & 0x3fff;
+      const height = (bytes[28]! | (bytes[29]! << 8)) & 0x3fff;
+      if (width > 0 && height > 0) {
+        return { width, height };
+      }
+    } else if (
+      bytes[12] === 0x56 &&
+      bytes[13] === 0x50 &&
+      bytes[14] === 0x38 &&
+      bytes[15] === 0x4c &&
+      bytes[20] === 0x2f
+    ) {
+      const bits =
+        (bytes[21]! | (bytes[22]! << 8) | (bytes[23]! << 16) | (bytes[24]! << 24)) >>> 0;
+      const width = (bits & 0x3fff) + 1;
+      const height = ((bits >>> 14) & 0x3fff) + 1;
+      if (width > 0 && height > 0) {
+        return { width, height };
+      }
+    } else if (
+      bytes[12] === 0x56 &&
+      bytes[13] === 0x50 &&
+      bytes[14] === 0x38 &&
+      bytes[15] === 0x58
+    ) {
+      const width = (bytes[24]! | (bytes[25]! << 8) | (bytes[26]! << 16)) + 1;
+      const height = (bytes[27]! | (bytes[28]! << 8) | (bytes[29]! << 16)) + 1;
+      if (width > 0 && height > 0) {
+        return { width, height };
+      }
+    }
+  }
+
+  return null;
+}
+
+function tryReadNodeFileBytes(filePath: string): Uint8Array | null {
+  try {
+    const proc = (globalThis as { process?: { getBuiltinModule?: (id: string) => any } }).process;
+    const fs = proc?.getBuiltinModule?.('node:fs');
+    if (fs && typeof fs.existsSync === 'function' && fs.existsSync(filePath)) {
+      const buf = fs.readFileSync(filePath);
+      if (buf && typeof buf.byteLength === 'number') {
+        return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength).slice();
+      }
+    }
+  } catch {
+    // Ignore when running outside Node or file is inaccessible
+  }
+  return null;
+}
+
+function tryLoadImageBytesFromGlobal(cleanPath: string): Uint8Array | ImageSourceLike | null {
+  const extractImage = (loaded: unknown): Uint8Array | ImageSourceLike | null => {
+    if (loaded instanceof Uint8Array) {
+      return loaded;
+    }
+    if (loaded instanceof ArrayBuffer) {
+      return new Uint8Array(loaded);
+    }
+    if (ArrayBuffer.isView(loaded)) {
+      return new Uint8Array(loaded.buffer, loaded.byteOffset, loaded.byteLength).slice();
+    }
+    if (
+      loaded &&
+      typeof loaded === 'object' &&
+      typeof (loaded as ImageSourceLike).width === 'number' &&
+      typeof (loaded as ImageSourceLike).height === 'number'
+    ) {
+      return loaded as ImageSourceLike;
+    }
+    return null;
+  };
+
+  const candidates = [cleanPath, `./${cleanPath}`];
+  for (const candidate of candidates) {
+    try {
+      const fromRegistered = extractImage(loadRegisteredModule(candidate));
+      if (fromRegistered) {
+        return fromRegistered;
+      }
+    } catch {
+      // Ignore loader misses
+    }
+  }
+
+  const g = globalThis as {
+    loadModule?: (name: string, isExtension?: boolean) => unknown;
+    moduleExists?: (name: string) => boolean;
+  };
+  if (typeof g.loadModule === 'function') {
+    for (const candidate of candidates) {
+      if (typeof g.moduleExists === 'function' && !g.moduleExists(candidate)) {
+        continue;
+      }
+      try {
+        const fromGlobal = extractImage(g.loadModule(candidate, true));
+        if (fromGlobal) {
+          return fromGlobal;
+        }
+      } catch {
+        // Ignore loader misses
+      }
+    }
+  }
+  return null;
+}
+
+export const srcProperty = new Property<Image, any>({
   name: 'src',
-  defaultValue: '',
+  defaultValue: undefined,
   affectsLayout: true,
+  valueChanged(target, _oldValue, newValue) {
+    target._createImageSourceFromSrc(newValue);
+  },
+});
+
+export const imageSourceProperty = new Property<Image, ImageSourceLike | null | undefined>({
+  name: 'imageSource',
+  defaultValue: undefined,
+  affectsLayout: true,
+  valueChanged(target, _oldValue, newValue) {
+    if (newValue && Number.isFinite(newValue.width) && Number.isFinite(newValue.height)) {
+      target._setIntrinsicImageSize(newValue.width, newValue.height);
+    } else if (!newValue) {
+      target._setIntrinsicImageSize(0, 0);
+    }
+  },
+});
+
+export const isLoadingProperty = new Property<Image, boolean>({
+  name: 'isLoading',
+  defaultValue: false,
+  valueConverter: booleanConverter,
 });
 
 export const stretchProperty = new Property<Image, ImageStretchValue>({
@@ -2055,12 +2778,305 @@ export const loadModeProperty = new Property<Image, ImageLoadModeValue>({
 });
 
 export class Image extends View {
-  declare src: string;
+  declare src: any;
+  declare imageSource: ImageSourceLike | null | undefined;
+  declare isLoading: boolean;
   declare stretch: ImageStretchValue;
   declare tintColor: string | number | undefined;
   declare loadMode: ImageLoadModeValue;
 
+  decodeWidth = 0;
+  decodeHeight = 0;
+  useCache = true;
+
   override _widgetOpcode: number = CompatWidgetOpcode.IMAGE;
+
+  private _intrinsicWidth = 0;
+  private _intrinsicHeight = 0;
+  private _loadToken = 0;
+
+  /** @internal */
+  _setIntrinsicImageSize(width: number, height: number): void {
+    this._intrinsicWidth = Number.isFinite(width) && width > 0 ? width : 0;
+    this._intrinsicHeight = Number.isFinite(height) && height > 0 ? height : 0;
+  }
+
+  private _resolveDimensionsForSrc(src: string): { width: number; height: number } | null {
+    const trimmed = src.trim();
+    if (!trimmed) {
+      return null;
+    }
+
+    if (trimmed.startsWith('data:')) {
+      const bytes = decodeBase64ToBytes(trimmed);
+      if (bytes) {
+        return parseImageHeaderDimensions(bytes) ?? { width: 1, height: 1 };
+      }
+      return null;
+    }
+
+    if (trimmed.startsWith('res://')) {
+      const resName = trimmed.slice('res://'.length).trim();
+      const loaded = resName ? tryLoadImageBytesFromGlobal(resName) : null;
+      if (loaded instanceof Uint8Array) {
+        return parseImageHeaderDimensions(loaded) ?? { width: 48, height: 48 };
+      }
+      if (loaded && typeof loaded === 'object') {
+        return { width: loaded.width, height: loaded.height };
+      }
+      // Resource icon/drawable intrinsic size fallback when running headlessly
+      return resName ? { width: 48, height: 48 } : null;
+    }
+
+    if (trimmed.startsWith('font://')) {
+      const fs = typeof this.fontSize === 'number' && this.fontSize > 0 ? this.fontSize : 16;
+      return { width: fs, height: fs };
+    }
+
+    const cleanRel = trimmed.startsWith('~/')
+      ? trimmed.slice(2)
+      : trimmed.startsWith('./')
+        ? trimmed.slice(2)
+        : trimmed;
+    const fromGlobal = tryLoadImageBytesFromGlobal(cleanRel);
+    if (fromGlobal instanceof Uint8Array) {
+      return parseImageHeaderDimensions(fromGlobal);
+    }
+    if (fromGlobal && typeof fromGlobal === 'object') {
+      return { width: fromGlobal.width, height: fromGlobal.height };
+    }
+
+    let diskPath = trimmed;
+    if (diskPath.startsWith('file://')) {
+      diskPath = diskPath.slice('file://'.length);
+      if (/^\/[A-Za-z]:\//.test(diskPath)) {
+        diskPath = diskPath.slice(1);
+      }
+    } else if (diskPath.startsWith('~/')) {
+      diskPath = diskPath.slice(2);
+    }
+    const bytes = tryReadNodeFileBytes(diskPath);
+    if (bytes) {
+      return parseImageHeaderDimensions(bytes);
+    }
+    return null;
+  }
+
+  /** @internal */
+  _createImageSourceFromSrc(value: unknown): void {
+    const token = ++this._loadToken;
+
+    if (value === null || value === undefined || value === '') {
+      this.imageSource = null;
+      this._setIntrinsicImageSize(0, 0);
+      this.isLoading = false;
+      return;
+    }
+
+    if (typeof value === 'object') {
+      const srcObj = value as ImageSourceLike;
+      if (typeof srcObj.width === 'number' && typeof srcObj.height === 'number') {
+        this.imageSource = srcObj;
+        this._setIntrinsicImageSize(srcObj.width, srcObj.height);
+      }
+      this.isLoading = false;
+      return;
+    }
+
+    if (typeof value !== 'string') {
+      this.isLoading = false;
+      return;
+    }
+
+    const src = value.trim();
+    if (!src) {
+      this.imageSource = null;
+      this._setIntrinsicImageSize(0, 0);
+      this.isLoading = false;
+      return;
+    }
+
+    const isHttpUrl = /^https?:\/\//i.test(src);
+    const shouldLoadAsync = this.loadMode === 'async' || isHttpUrl;
+
+    if (shouldLoadAsync) {
+      this.isLoading = true;
+
+      const finish = (dims: { width: number; height: number } | null): void => {
+        if (this._loadToken !== token) {
+          return;
+        }
+        if (dims && dims.width > 0 && dims.height > 0) {
+          this.imageSource = { width: dims.width, height: dims.height };
+          this._setIntrinsicImageSize(dims.width, dims.height);
+        } else {
+          this._setIntrinsicImageSize(0, 0);
+        }
+        this.requestLayout();
+        this.isLoading = false;
+      };
+
+      if (isHttpUrl && typeof globalThis.fetch === 'function') {
+        const controller =
+          typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+        const timer = controller ? setTimeout(() => controller.abort(), 350) : undefined;
+        globalThis
+          .fetch(src, controller ? { signal: controller.signal } : undefined)
+          .then(async (res) => {
+            if (!res.ok) return null;
+            const buf = await res.arrayBuffer();
+            return parseImageHeaderDimensions(new Uint8Array(buf));
+          })
+          .catch(() => null)
+          .then((dims) => {
+            if (timer !== undefined) clearTimeout(timer);
+            finish(dims);
+          });
+      } else {
+        Promise.resolve().then(() => {
+          if (this._loadToken !== token) {
+            return;
+          }
+          const dims = this._resolveDimensionsForSrc(src);
+          finish(dims);
+        });
+      }
+      return;
+    }
+
+    // Synchronous load mode
+    const dims = this._resolveDimensionsForSrc(src);
+    if (dims && dims.width > 0 && dims.height > 0) {
+      this.imageSource = { width: dims.width, height: dims.height };
+      this._setIntrinsicImageSize(dims.width, dims.height);
+    }
+    this.isLoading = false;
+  }
+
+  protected override _measureContent(
+    availW: number,
+    availH: number,
+  ): { width: number; height: number } {
+    const srcW =
+      this.imageSource && Number.isFinite(this.imageSource.width) && this.imageSource.width > 0
+        ? this.imageSource.width
+        : this._intrinsicWidth;
+    const srcH =
+      this.imageSource && Number.isFinite(this.imageSource.height) && this.imageSource.height > 0
+        ? this.imageSource.height
+        : this._intrinsicHeight;
+
+    if (srcW <= 0 || srcH <= 0) {
+      return super._measureContent(availW, availH);
+    }
+
+    const stretch = (this.stretch ?? 'aspectFit').trim().toLowerCase();
+    const hasW = Number.isFinite(availW) && availW >= 0;
+    const hasH = Number.isFinite(availH) && availH >= 0;
+
+    if (stretch === 'none') {
+      return { width: Math.round(srcW), height: Math.round(srcH) };
+    }
+
+    if (stretch === 'fill') {
+      return {
+        width: Math.round(hasW ? availW : srcW),
+        height: Math.round(hasH ? availH : srcH),
+      };
+    }
+
+    if (stretch === 'aspectfill') {
+      if (hasW && hasH) {
+        const scale = Math.max(availW / srcW, availH / srcH);
+        return {
+          width: Math.round(Math.min(availW, srcW * scale)),
+          height: Math.round(Math.min(availH, srcH * scale)),
+        };
+      }
+      if (hasW) {
+        const scale = availW / srcW;
+        return { width: Math.round(availW), height: Math.round(srcH * scale) };
+      }
+      if (hasH) {
+        const scale = availH / srcH;
+        return { width: Math.round(srcW * scale), height: Math.round(availH) };
+      }
+      return { width: Math.round(srcW), height: Math.round(srcH) };
+    }
+
+    // Default: 'aspectFit'
+    if (hasW && hasH) {
+      const scale = Math.min(availW / srcW, availH / srcH);
+      return {
+        width: Math.round(srcW * scale),
+        height: Math.round(srcH * scale),
+      };
+    }
+    if (hasW) {
+      const scale = availW / srcW;
+      return {
+        width: Math.round(availW),
+        height: Math.round(srcH * scale),
+      };
+    }
+    if (hasH) {
+      const scale = availH / srcH;
+      return {
+        width: Math.round(srcW * scale),
+        height: Math.round(availH),
+      };
+    }
+    return { width: Math.round(srcW), height: Math.round(srcH) };
+  }
+
+  private _computeFallbackMeasure(): { width: number; height: number } {
+    let availW = Number.NaN;
+    let availH = Number.NaN;
+    const parent = this.parent;
+    if (parent instanceof View) {
+      const parentW =
+        parent.getMeasuredWidth() || resolveDimensionPx(parent.width, Number.NaN) || Number.NaN;
+      const parentH =
+        parent.getMeasuredHeight() || resolveDimensionPx(parent.height, Number.NaN) || Number.NaN;
+      const padX = parent.paddingLeft + parent.paddingRight;
+      const padY = parent.paddingTop + parent.paddingBottom;
+      if (parent instanceof StackLayout) {
+        if (parent.orientation === 'horizontal') {
+          availH = Number.isFinite(parentH)
+            ? Math.max(0, parentH - padY - this.marginTop - this.marginBottom)
+            : Number.NaN;
+        } else {
+          availW = Number.isFinite(parentW)
+            ? Math.max(0, parentW - padX - this.marginLeft - this.marginRight)
+            : Number.NaN;
+        }
+      } else {
+        if (Number.isFinite(parentW)) {
+          availW = Math.max(0, parentW - padX - this.marginLeft - this.marginRight);
+        }
+        if (Number.isFinite(parentH)) {
+          availH = Math.max(0, parentH - padY - this.marginTop - this.marginBottom);
+        }
+      }
+    }
+    return this._measure(availW, availH);
+  }
+
+  override getMeasuredWidth(): number {
+    const w = super.getMeasuredWidth();
+    if (w === 0 && this.kernelHost === null && !this.isLayoutValid) {
+      return this._computeFallbackMeasure().width;
+    }
+    return w;
+  }
+
+  override getMeasuredHeight(): number {
+    const h = super.getMeasuredHeight();
+    if (h === 0 && this.kernelHost === null && !this.isLayoutValid) {
+      return this._computeFallbackMeasure().height;
+    }
+    return h;
+  }
 
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
@@ -2072,19 +3088,29 @@ export class Image extends View {
     return super.createNativeView();
   }
 
-  [srcProperty.setNative](value: string): void {
+  [srcProperty.setNative](value: unknown): void {
+    const strVal = typeof value === 'string' ? value : '';
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setWidgetStringProp(
         this.nodeId,
         this._widgetOpcode,
         ImageWidgetProp.SRC,
-        value ?? '',
+        strVal,
       );
       return;
     }
     const native = this.nativeViewProtected as { setImageURI?: (uri: unknown) => void } | undefined;
-    if (native && typeof native.setImageURI === 'function') {
-      native.setImageURI(value ?? '');
+    if (native && typeof native.setImageURI === 'function' && strVal) {
+      native.setImageURI(strVal);
+    }
+  }
+
+  [imageSourceProperty.setNative](value: ImageSourceLike | null | undefined): void {
+    const native = this.nativeViewProtected as
+      | { setImageBitmap?: (bmp: unknown) => void }
+      | undefined;
+    if (native && typeof native.setImageBitmap === 'function') {
+      native.setImageBitmap(value?.android ?? null);
     }
   }
 
@@ -2128,9 +3154,18 @@ export class Image extends View {
 }
 
 srcProperty.register(Image);
+imageSourceProperty.register(Image);
+isLoadingProperty.register(Image);
 stretchProperty.register(Image);
 tintColorProperty.register(Image);
 loadModeProperty.register(Image);
+
+export interface ScrollEventData extends EventData {
+  scrollX: number;
+  scrollY: number;
+}
+
+export type ScrollEdgeEffectValue = 'automatic' | 'hard' | 'soft' | 'none';
 
 export const scrollOrientationProperty = new Property<ScrollView, OrientationValue>({
   name: 'orientation',
@@ -2145,17 +3180,24 @@ export const scrollBarIndicatorVisibleProperty = new Property<ScrollView, boolea
   valueConverter: booleanConverter,
 });
 
+export const iosScrollEdgeEffectProperty = new Property<ScrollView, ScrollEdgeEffectValue>({
+  name: 'iosScrollEdgeEffect',
+  defaultValue: 'automatic',
+});
+
 export class ScrollView extends ContentView {
   static readonly scrollEvent = 'scroll';
 
   declare orientation: OrientationValue;
   declare scrollBarIndicatorVisible: boolean;
+  declare iosScrollEdgeEffect: ScrollEdgeEffectValue;
 
   override _widgetOpcode: number = CompatWidgetOpcode.SCROLL;
   protected override _stretchContentVertically = false;
 
   private _horizontalOffset = 0;
   private _verticalOffset = 0;
+  private readonly _scrollEdgeContainers = new Map<View, string>();
 
   get horizontalOffset(): number {
     return this._horizontalOffset;
@@ -2163,6 +3205,152 @@ export class ScrollView extends ContentView {
 
   get verticalOffset(): number {
     return this._verticalOffset;
+  }
+
+  get scrollableWidth(): number {
+    if (this.orientation !== 'horizontal') {
+      return 0;
+    }
+    const { scrollW, contentW } = this._computeScrollBounds();
+    return Math.max(0, contentW - scrollW);
+  }
+
+  get scrollableHeight(): number {
+    if (this.orientation === 'horizontal') {
+      return 0;
+    }
+    const { scrollH, contentH } = this._computeScrollBounds();
+    return Math.max(0, contentH - scrollH);
+  }
+
+  addScrollEdgeContainer(view: View, edge = 'top'): void {
+    if (!view) {
+      return;
+    }
+    this._scrollEdgeContainers.set(view, edge);
+  }
+
+  removeScrollEdgeContainer(view: View): void {
+    if (!view) {
+      return;
+    }
+    this._scrollEdgeContainers.delete(view);
+  }
+
+  private _computeScrollBounds(): {
+    scrollW: number;
+    scrollH: number;
+    contentW: number;
+    contentH: number;
+  } {
+    const child = this.content;
+    if (!(child instanceof View) || isViewCollapsed(child)) {
+      return { scrollW: 0, scrollH: 0, contentW: 0, contentH: 0 };
+    }
+
+    const explicitSelfW = resolveDimensionPx(this.width, Number.NaN);
+    const explicitSelfH = resolveDimensionPx(this.height, Number.NaN);
+    const scrollW = explicitSelfW ?? this.getMeasuredWidth();
+    const scrollH = explicitSelfH ?? this.getMeasuredHeight();
+
+    const innerW = Math.max(0, scrollW - this.paddingLeft - this.paddingRight);
+    const innerH = Math.max(0, scrollH - this.paddingTop - this.paddingBottom);
+
+    const explicitChildW = resolveDimensionPx(child.width, innerW > 0 ? innerW : Number.NaN);
+    const explicitChildH = resolveDimensionPx(child.height, innerH > 0 ? innerH : Number.NaN);
+
+    let contentW = explicitChildW ?? child.getMeasuredWidth();
+    let contentH = explicitChildH ?? child.getMeasuredHeight();
+
+    if (
+      (explicitChildW === null && contentW === 0) ||
+      (explicitChildH === null && contentH === 0)
+    ) {
+      const measured = child._measure(
+        this.orientation === 'horizontal' ? Number.NaN : innerW > 0 ? innerW : Number.NaN,
+        this.orientation === 'horizontal' ? (innerH > 0 ? innerH : Number.NaN) : Number.NaN,
+      );
+      if (explicitChildW === null && contentW === 0) {
+        contentW = measured.width;
+      }
+      if (explicitChildH === null && contentH === 0) {
+        contentH = measured.height;
+      }
+    }
+
+    return {
+      scrollW: innerW,
+      scrollH: innerH,
+      contentW: contentW + child.marginLeft + child.marginRight,
+      contentH: contentH + child.marginTop + child.marginBottom,
+    };
+  }
+
+  protected override _layoutChildren(width: number, height: number): void {
+    const child = this.content;
+    if (!(child instanceof View)) {
+      return;
+    }
+    if (isViewCollapsed(child)) {
+      child._zeroSubtreeRects();
+      return;
+    }
+
+    const padL = this.paddingLeft;
+    const padT = this.paddingTop;
+    const innerW = Math.max(0, width - padL - this.paddingRight);
+    const innerH = Math.max(0, height - padT - this.paddingBottom);
+
+    const isHorizontal = this.orientation === 'horizontal';
+    const availW = Math.max(0, innerW - child.marginLeft - child.marginRight);
+    const availH = Math.max(0, innerH - child.marginTop - child.marginBottom);
+
+    const explicitW = resolveDimensionPx(child.width, availW);
+    const explicitH = resolveDimensionPx(child.height, availH);
+
+    const measured =
+      explicitW === null || explicitH === null
+        ? child._measure(
+            explicitW ?? (isHorizontal ? Number.NaN : availW),
+            explicitH ?? (isHorizontal ? availH : Number.NaN),
+          )
+        : null;
+
+    const childW =
+      explicitW !== null
+        ? clampMinMax(explicitW, child.minWidth, child.maxWidth, availW)
+        : !isHorizontal && child.horizontalAlignment === 'stretch'
+          ? clampMinMax(availW, child.minWidth, child.maxWidth, availW)
+          : (measured?.width ?? 0);
+
+    const childH =
+      explicitH !== null
+        ? clampMinMax(explicitH, child.minHeight, child.maxHeight, availH)
+        : isHorizontal && child.verticalAlignment === 'stretch'
+          ? clampMinMax(availH, child.minHeight, child.maxHeight, availH)
+          : (measured?.height ?? 0);
+
+    const x = isHorizontal
+      ? padL + child.marginLeft
+      : alignChildX(
+          padL,
+          innerW,
+          childW,
+          child.marginLeft,
+          child.marginRight,
+          child.horizontalAlignment,
+        );
+    const y = !isHorizontal
+      ? padT + child.marginTop
+      : alignChildY(
+          padT,
+          innerH,
+          childH,
+          child.marginTop,
+          child.marginBottom,
+          child.verticalAlignment,
+        );
+    child._arrange(x, y, childW, childH);
   }
 
   override createNativeView(): unknown {
@@ -2221,7 +3409,7 @@ export class ScrollView extends ContentView {
         native.scrollTo(xPx, yPx);
       }
     }
-    this.notify({
+    this.notify<ScrollEventData>({
       eventName: ScrollView.scrollEvent,
       object: this,
       scrollX: x,
@@ -2287,6 +3475,7 @@ export class ScrollView extends ContentView {
 
 scrollOrientationProperty.register(ScrollView);
 scrollBarIndicatorVisibleProperty.register(ScrollView);
+iosScrollEdgeEffectProperty.register(ScrollView);
 
 /**
  * Opt-in helper registering all core compat layout containers and UI facades
