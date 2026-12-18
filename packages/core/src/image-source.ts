@@ -698,6 +698,7 @@ const RESOURCE_EXTENSIONS = ['', '.png', '.jpg', '.jpeg', '.webp', '.gif'] as co
 export class ImageSource {
   private static readonly _resources = new Map<string, ImageSource | Uint8Array | string>();
   private static readonly _extraResourceDirs: string[] = [];
+  private static readonly _pendingHttpCallbacks = new Set<unknown>();
 
   public android: AndroidBitmapLike | undefined;
   public ios: unknown;
@@ -826,20 +827,62 @@ export class ImageSource {
       throw new Error('URL must be a non-empty string.');
     }
     const fetchFn = globalThis.fetch;
-    if (typeof fetchFn !== 'function') {
-      throw new Error('Global fetch is not available to download image URL.');
+    if (typeof fetchFn === 'function') {
+      const response = await fetchFn(url);
+      if (!response.ok) {
+        throw new Error(`Failed to fetch image from ${url}: HTTP ${response.status}`);
+      }
+      const buffer = await response.arrayBuffer();
+      const bytes = new Uint8Array(buffer);
+      const img = ImageSource.fromDataSync(bytes);
+      if (!img) {
+        throw new Error(`Failed to decode image data from ${url}.`);
+      }
+      return img;
     }
-    const response = await fetchFn(url);
-    if (!response.ok) {
-      throw new Error(`Failed to fetch image from ${url}: HTTP ${response.status}`);
+
+    // Android native HttpURLConnection fallback when globalThis.fetch is unavailable on Android V8
+    const g = globalThis as Record<string, any>;
+    const nsHttpHelper = g.org?.nativescript?.experiment?.NsHttpHelper;
+    const NsHttpBytesCallback = g.org?.nativescript?.experiment?.NsHttpBytesCallback;
+    const bitmapFactory = g.android?.graphics?.BitmapFactory;
+    if (
+      nsHttpHelper &&
+      typeof nsHttpHelper.fetchBytes === 'function' &&
+      NsHttpBytesCallback &&
+      bitmapFactory &&
+      typeof bitmapFactory.decodeByteArray === 'function'
+    ) {
+      return new Promise<ImageSource>((resolve, reject) => {
+        const cb = new NsHttpBytesCallback({
+          onResponse(statusCode: number, body: any, error: string | null) {
+            ImageSource._pendingHttpCallbacks.delete(cb);
+            if (error) {
+              reject(new Error(`Failed to fetch image from ${url}: ${error}`));
+              return;
+            }
+            if (statusCode < 200 || statusCode >= 300 || !body) {
+              reject(new Error(`Failed to fetch image from ${url}: HTTP ${statusCode}`));
+              return;
+            }
+            try {
+              const bitmap = bitmapFactory.decodeByteArray(body, 0, body.length);
+              if (!bitmap) {
+                reject(new Error(`Failed to decode image data from ${url}.`));
+                return;
+              }
+              resolve(new ImageSource(bitmap));
+            } catch (err) {
+              reject(err instanceof Error ? err : new Error(String(err)));
+            }
+          },
+        });
+        ImageSource._pendingHttpCallbacks.add(cb);
+        nsHttpHelper.fetchBytes(url, 15000, cb);
+      });
     }
-    const buffer = await response.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-    const img = ImageSource.fromDataSync(bytes);
-    if (!img) {
-      throw new Error(`Failed to decode image data from ${url}.`);
-    }
-    return img;
+
+    throw new Error('Global fetch is not available to download image URL.');
   }
 
   public static registerResource(

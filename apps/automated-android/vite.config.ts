@@ -57,6 +57,7 @@ const compatBarrel = canonicalPath(path.resolve(repoRoot, 'apps/automated/native
 const compatIndex = canonicalPath(path.resolve(repoRoot, 'packages/compat/src/index.ts'));
 const coreAppIndex = canonicalPath(path.resolve(repoRoot, 'packages/core/src/application/index.ts'));
 const tkUnitAndroid = canonicalPath(path.resolve(__dirname, 'src/tk-unit-android.ts'));
+const layoutHelperAndroid = canonicalPath(path.resolve(__dirname, 'src/layout-helper-android.ts'));
 
 const p = (rel: string): string => canonicalPath(path.resolve(repoRoot, rel));
 
@@ -276,6 +277,15 @@ function androidLegacyPlugin(): Plugin {
             base.toLowerCase() === tkUnitLegacyTs.toLowerCase()
           ) {
             return tkUnitAndroid;
+          }
+
+          const layoutHelperLegacy = path.resolve(legacyRoot, 'ui/layouts/layout-helper');
+          const layoutHelperLegacyAndroid = path.resolve(legacyRoot, 'ui/layouts/layout-helper.android.ts');
+          if (
+            base.toLowerCase() === layoutHelperLegacy.toLowerCase() ||
+            base.toLowerCase() === layoutHelperLegacyAndroid.toLowerCase()
+          ) {
+            return layoutHelperAndroid;
           }
 
           // Try exact, .ts, .android.ts, /index.ts, /index.android.ts, -common.ts

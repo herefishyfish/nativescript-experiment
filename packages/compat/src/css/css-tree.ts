@@ -1378,43 +1378,52 @@ export class CssScope {
       viewAppliedCss.set(view, appliedMap);
     }
 
-    // Unset CSS properties that were previously applied but no longer match
-    for (const [oldProp, record] of Array.from(appliedMap.entries())) {
-      if (!normalDecls.has(oldProp)) {
-        unsetAppliedRecord(view, record);
-        appliedMap.delete(oldProp);
-      }
-    }
-
-    // Apply current winning declarations
-    for (const [propName, rawValue] of normalDecls) {
-      const evaluated =
-        isCssVariableExpression(rawValue) || isCssCalcExpression(rawValue)
-          ? _evaluateCssExpressions(view, propName, rawValue)
-          : rawValue;
-
-      if (evaluated === unsetValue) {
-        const existing = appliedMap.get(propName);
-        if (existing) {
-          unsetAppliedRecord(view, existing);
-          appliedMap.delete(propName);
-        }
-        continue;
-      }
-
-      try {
-        const record = applyCssPropertyValue(view, propName, evaluated, 'css');
-        if (record) {
-          appliedMap.set(propName, record);
-        }
-      } catch {
-        // Invalid CSS value: drop cleanly without crashing
-        const existing = appliedMap.get(propName);
-        if (existing) {
-          unsetAppliedRecord(view, existing);
-          appliedMap.delete(propName);
+    const applyBatch = () => {
+      // Unset CSS properties that were previously applied but no longer match
+      for (const [oldProp, record] of Array.from(appliedMap!.entries())) {
+        if (!normalDecls.has(oldProp)) {
+          unsetAppliedRecord(view, record);
+          appliedMap!.delete(oldProp);
         }
       }
+
+      // Apply current winning declarations
+      for (const [propName, rawValue] of normalDecls) {
+        const evaluated =
+          isCssVariableExpression(rawValue) || isCssCalcExpression(rawValue)
+            ? _evaluateCssExpressions(view, propName, rawValue)
+            : rawValue;
+
+        if (evaluated === unsetValue) {
+          const existing = appliedMap!.get(propName);
+          if (existing) {
+            unsetAppliedRecord(view, existing);
+            appliedMap!.delete(propName);
+          }
+          continue;
+        }
+
+        try {
+          const record = applyCssPropertyValue(view, propName, evaluated, 'css');
+          if (record) {
+            appliedMap!.set(propName, record);
+          }
+        } catch {
+          // Invalid CSS value: drop cleanly without crashing
+          const existing = appliedMap!.get(propName);
+          if (existing) {
+            unsetAppliedRecord(view, existing);
+            appliedMap!.delete(propName);
+          }
+        }
+      }
+    };
+
+    const batchable = view as ViewBase & { _batchUpdate?: (cb: () => void) => void };
+    if (typeof batchable._batchUpdate === 'function') {
+      batchable._batchUpdate(applyBatch);
+    } else {
+      applyBatch();
     }
 
     // Optionally play matched keyframe animations

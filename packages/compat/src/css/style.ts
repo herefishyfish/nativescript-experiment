@@ -1111,6 +1111,7 @@ function camelToKebab(name: string): string {
 export class Style extends Observable implements PropertyHost {
   public readonly viewRef: WeakRef<ViewBase>;
   public _localValueVersion = 0;
+  public _isForwardingFromStyle = false;
   public PropertyBag: new () => Record<string, any>;
 
   private readonly _owner: ViewBase;
@@ -1304,29 +1305,45 @@ export class Style extends Observable implements PropertyHost {
     return this._extraProps?.get(propName);
   }
 
+  private _batchViewUpdate<T>(fn: () => T): T {
+    const v = this.view as
+      | (ViewBase & { _batchUpdate?: <R>(cb: () => R) => R })
+      | undefined;
+    if (v && typeof v._batchUpdate === 'function') {
+      return v._batchUpdate(fn);
+    }
+    return fn();
+  }
+
   private _setViewProp(propName: string, cssName: string, value: unknown): void {
     const v = this.view;
     if (!v) return;
     this._localValueVersion++;
-    if (value === unsetValue || value === undefined) {
+    const prevForwarding = this._isForwardingFromStyle;
+    this._isForwardingFromStyle = true;
+    try {
+      if (value === unsetValue || value === undefined) {
+        const rec = v as unknown as Record<string, any>;
+        if (propName in rec) {
+          rec[propName] = unsetValue;
+        } else {
+          this._extraProps?.delete(propName);
+        }
+        return;
+      }
+      if (isCssWideKeyword(value)) {
+        applyCssPropertyValue(v, cssName, value, 'local');
+        return;
+      }
       const rec = v as unknown as Record<string, any>;
       if (propName in rec) {
-        rec[propName] = unsetValue;
+        rec[propName] = value;
       } else {
-        this._extraProps?.delete(propName);
+        if (!this._extraProps) this._extraProps = new Map();
+        this._extraProps.set(propName, value);
       }
-      return;
-    }
-    if (isCssWideKeyword(value)) {
-      applyCssPropertyValue(v, cssName, value, 'local');
-      return;
-    }
-    const rec = v as unknown as Record<string, any>;
-    if (propName in rec) {
-      rec[propName] = value;
-    } else {
-      if (!this._extraProps) this._extraProps = new Map();
-      this._extraProps.set(propName, value);
+    } finally {
+      this._isForwardingFromStyle = prevForwarding;
     }
   }
 
@@ -1463,10 +1480,12 @@ export class Style extends Observable implements PropertyHost {
       return;
     }
     const [t, r, b, l] = splitColorShorthand(value);
-    this.borderTopColor = t;
-    this.borderRightColor = r;
-    this.borderBottomColor = b;
-    this.borderLeftColor = l;
+    this._batchViewUpdate(() => {
+      this.borderTopColor = t;
+      this.borderRightColor = r;
+      this.borderBottomColor = b;
+      this.borderLeftColor = l;
+    });
     this._notifyChange('borderColor', this.borderColor, oldVal);
   }
 
@@ -1846,20 +1865,22 @@ export class Style extends Observable implements PropertyHost {
       this._notifyChange('margin', this.margin, oldVal);
       return;
     }
-    if (typeof value === 'string') {
-      const tokens = value.trim().split(/[\s,]+/).filter(Boolean);
-      const parsed = tokens.map((t) => PercentLength.parse(t));
-      const [t, r, b, l] = expandFourShorthand(parsed);
-      this.marginTop = t;
-      this.marginRight = r;
-      this.marginBottom = b;
-      this.marginLeft = l;
-    } else {
-      this.marginTop = value;
-      this.marginRight = value;
-      this.marginBottom = value;
-      this.marginLeft = value;
-    }
+    this._batchViewUpdate(() => {
+      if (typeof value === 'string') {
+        const tokens = value.trim().split(/[\s,]+/).filter(Boolean);
+        const parsed = tokens.map((t) => PercentLength.parse(t));
+        const [t, r, b, l] = expandFourShorthand(parsed);
+        this.marginTop = t;
+        this.marginRight = r;
+        this.marginBottom = b;
+        this.marginLeft = l;
+      } else {
+        this.marginTop = value;
+        this.marginRight = value;
+        this.marginBottom = value;
+        this.marginLeft = value;
+      }
+    });
     this._notifyChange('margin', this.margin, oldVal);
   }
 
@@ -1938,20 +1959,22 @@ export class Style extends Observable implements PropertyHost {
       this._notifyChange('padding', this.padding, oldVal);
       return;
     }
-    if (typeof value === 'string') {
-      const tokens = value.trim().split(/[\s,]+/).filter(Boolean);
-      const parsed = tokens.map((t) => Length.parse(t));
-      const [t, r, b, l] = expandFourShorthand(parsed);
-      this.paddingTop = t;
-      this.paddingRight = r;
-      this.paddingBottom = b;
-      this.paddingLeft = l;
-    } else {
-      this.paddingTop = value;
-      this.paddingRight = value;
-      this.paddingBottom = value;
-      this.paddingLeft = value;
-    }
+    this._batchViewUpdate(() => {
+      if (typeof value === 'string') {
+        const tokens = value.trim().split(/[\s,]+/).filter(Boolean);
+        const parsed = tokens.map((t) => Length.parse(t));
+        const [t, r, b, l] = expandFourShorthand(parsed);
+        this.paddingTop = t;
+        this.paddingRight = r;
+        this.paddingBottom = b;
+        this.paddingLeft = l;
+      } else {
+        this.paddingTop = value;
+        this.paddingRight = value;
+        this.paddingBottom = value;
+        this.paddingLeft = value;
+      }
+    });
     this._notifyChange('padding', this.padding, oldVal);
   }
 
@@ -2000,20 +2023,22 @@ export class Style extends Observable implements PropertyHost {
       this._notifyChange('borderWidth', this.borderWidth, oldVal);
       return;
     }
-    if (typeof value === 'string') {
-      const tokens = value.trim().split(/[\s,]+/).filter(Boolean);
-      const parsed = tokens.map((t) => Length.parse(t));
-      const [t, r, b, l] = expandFourShorthand(parsed);
-      this.borderTopWidth = t;
-      this.borderRightWidth = r;
-      this.borderBottomWidth = b;
-      this.borderLeftWidth = l;
-    } else {
-      this.borderTopWidth = value;
-      this.borderRightWidth = value;
-      this.borderBottomWidth = value;
-      this.borderLeftWidth = value;
-    }
+    this._batchViewUpdate(() => {
+      if (typeof value === 'string') {
+        const tokens = value.trim().split(/[\s,]+/).filter(Boolean);
+        const parsed = tokens.map((t) => Length.parse(t));
+        const [t, r, b, l] = expandFourShorthand(parsed);
+        this.borderTopWidth = t;
+        this.borderRightWidth = r;
+        this.borderBottomWidth = b;
+        this.borderLeftWidth = l;
+      } else {
+        this.borderTopWidth = value;
+        this.borderRightWidth = value;
+        this.borderBottomWidth = value;
+        this.borderLeftWidth = value;
+      }
+    });
     this._notifyChange('borderWidth', this.borderWidth, oldVal);
   }
 
@@ -2060,20 +2085,22 @@ export class Style extends Observable implements PropertyHost {
       this._notifyChange('borderRadius', this.borderRadius, oldVal);
       return;
     }
-    if (typeof value === 'string') {
-      const tokens = value.trim().split(/[\s,]+/).filter(Boolean);
-      const parsed = tokens.map((t) => Length.parse(t));
-      const [tl, tr, br, bl] = expandFourShorthand(parsed);
-      this.borderTopLeftRadius = tl;
-      this.borderTopRightRadius = tr;
-      this.borderBottomRightRadius = br;
-      this.borderBottomLeftRadius = bl;
-    } else {
-      this.borderTopLeftRadius = value;
-      this.borderTopRightRadius = value;
-      this.borderBottomRightRadius = value;
-      this.borderBottomLeftRadius = value;
-    }
+    this._batchViewUpdate(() => {
+      if (typeof value === 'string') {
+        const tokens = value.trim().split(/[\s,]+/).filter(Boolean);
+        const parsed = tokens.map((t) => Length.parse(t));
+        const [tl, tr, br, bl] = expandFourShorthand(parsed);
+        this.borderTopLeftRadius = tl;
+        this.borderTopRightRadius = tr;
+        this.borderBottomRightRadius = br;
+        this.borderBottomLeftRadius = bl;
+      } else {
+        this.borderTopLeftRadius = value;
+        this.borderTopRightRadius = value;
+        this.borderBottomRightRadius = value;
+        this.borderBottomLeftRadius = value;
+      }
+    });
     this._notifyChange('borderRadius', this.borderRadius, oldVal);
   }
 
@@ -2155,22 +2182,24 @@ export class Style extends Observable implements PropertyHost {
       return;
     }
     const parsed = parseFont(String(value));
-    if (parsed.fontSize !== undefined) {
-      const sizeNum = Number.parseFloat(parsed.fontSize.replace(/(dip|px|dp|pt)$/, ''));
-      if (!Number.isFinite(sizeNum)) {
-        throw new Error(`Invalid font value: ${value}`);
+    this._batchViewUpdate(() => {
+      if (parsed.fontSize !== undefined) {
+        const sizeNum = Number.parseFloat(parsed.fontSize.replace(/(dip|px|dp|pt)$/, ''));
+        if (!Number.isFinite(sizeNum)) {
+          throw new Error(`Invalid font value: ${value}`);
+        }
+        this.fontSize = sizeNum;
       }
-      this.fontSize = sizeNum;
-    }
-    if (parsed.fontFamily !== undefined) {
-      this.fontFamily = parsed.fontFamily;
-    }
-    if (parsed.fontStyle !== undefined) {
-      this.fontStyle = parsed.fontStyle;
-    }
-    if (parsed.fontWeight !== undefined) {
-      this.fontWeight = parsed.fontWeight;
-    }
+      if (parsed.fontFamily !== undefined) {
+        this.fontFamily = parsed.fontFamily;
+      }
+      if (parsed.fontStyle !== undefined) {
+        this.fontStyle = parsed.fontStyle;
+      }
+      if (parsed.fontWeight !== undefined) {
+        this.fontWeight = parsed.fontWeight;
+      }
+    });
     this._notifyChange('font', this.font, oldVal);
   }
 

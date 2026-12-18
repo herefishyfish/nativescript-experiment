@@ -40,7 +40,9 @@ import {
   WrapLayout,
   colorToAndroidArgb,
   dipToAndroidPx,
+  getAndroidExperimentNamespace,
   getAndroidNamespace,
+  parseAndroidLengthParam,
   type OrientationValue,
 } from './layouts/index.js';
 import {
@@ -1715,6 +1717,15 @@ export class ListView extends View {
   private _itemTemplateSelectorBindable: ViewBase | undefined = undefined;
   private _realizedViews: View[] = [];
   private _realizedTemplateKeys: string[] = [];
+  private _androidAdapter: any = undefined;
+  private _androidAdapterDelegate: any = undefined;
+  private _androidItemClickListener: any = undefined;
+  private _androidViewTypeCount = 1;
+  private _realizedTemplateKeysByNative = new Map<unknown, string>();
+  _stickyHeaderView: View | undefined = undefined;
+  private _stickyHeaderGlobalLayoutListener: any = undefined;
+  private _stickyHeaderObserverView: any = undefined;
+  private _stickyHeaderOverlayParent: any = undefined;
 
   protected override _attachChildNativeView(_child: ViewBase, _atIndex?: number): void {
     // Android android.widget.ListView extends AdapterView and forbids direct addView() calls.
@@ -1722,6 +1733,14 @@ export class ListView extends View {
 
   protected override _detachChildNativeView(_child: ViewBase): void {
     // Android android.widget.ListView extends AdapterView and forbids direct removeView() calls.
+  }
+
+  private _isAndroidNativeListView(): boolean {
+    return (
+      this.kernelHost === null &&
+      this.nativeViewProtected != null &&
+      typeof (this.nativeViewProtected as { setAdapter?: unknown }).setAdapter === 'function'
+    );
   }
   private readonly _recycledPools = new Map<string, View[]>();
   private _scrollIndex = 0;
@@ -1796,6 +1815,16 @@ export class ListView extends View {
       this._itemTemplateSelector = undefined;
     }
 
+    if (this._isAndroidNativeListView() && this._androidAdapter) {
+      const newCount = Math.max(1, this._itemTemplatesInternal.length);
+      if (newCount !== this._androidViewTypeCount) {
+        this._androidViewTypeCount = newCount;
+        this._realizedItems.clear();
+        this._realizedTemplates.clear();
+        this._realizedTemplateKeysByNative.clear();
+        (this.nativeViewProtected as any).setAdapter(this._androidAdapter);
+      }
+    }
     this._onTemplatePropertyChanged();
   }
 
@@ -1809,11 +1838,470 @@ export class ListView extends View {
     return super.createNativeView();
   }
 
+  override initNativeView(): void {
+    super.initNativeView();
+    if (!this._isAndroidNativeListView()) {
+      return;
+    }
+    const native = this.nativeViewProtected as any;
+    const g = globalThis as Record<string, any>;
+    const nsExp = getAndroidExperimentNamespace() as any;
+
+    if (nsExp?.NsListViewAdapter && nsExp?.NsListViewAdapterDelegate) {
+      const owner = this;
+      this._androidAdapterDelegate = new nsExp.NsListViewAdapterDelegate({
+        getCount(): number {
+          return owner._getItemsCount();
+        },
+        getItemId(position: number): any {
+          const item = owner._getDataItem(position);
+          const rawId = Number(owner._itemIdGenerator(item, position, owner.items));
+          const safeId = Number.isFinite(rawId) ? Math.trunc(rawId) : position;
+          return typeof g.long === 'function' ? g.long(safeId) : safeId;
+        },
+        getViewTypeCount(): number {
+          return Math.max(1, owner._itemTemplatesInternal.length);
+        },
+        getItemViewType(position: number): number {
+          const tpl = owner._getItemTemplate(position);
+          const idx = owner._itemTemplatesInternal.indexOf(tpl);
+          return idx >= 0 ? idx : 0;
+        },
+        getView(position: number, convertView: any, _parent: any): any {
+          return owner._getAndroidRowView(position, convertView);
+        },
+      });
+      this._androidAdapter = new nsExp.NsListViewAdapter(this._androidAdapterDelegate);
+      this._androidViewTypeCount = Math.max(1, this._itemTemplatesInternal.length);
+      native.setAdapter(this._androidAdapter);
+    }
+
+    const OnItemClickListener = g.android?.widget?.AdapterView?.OnItemClickListener;
+    if (OnItemClickListener && typeof native.setOnItemClickListener === 'function') {
+      const owner = this;
+      this._androidItemClickListener = new OnItemClickListener({
+        onItemClick(_parent: any, view: any, position: number, _id: number) {
+          const realized = owner._realizedItems.get(view) ?? owner._realizedViews[position];
+          owner.notify<ItemEventData>({
+            eventName: ListView.itemTapEvent,
+            object: owner,
+            index: position,
+            view: realized,
+            android: view,
+            ios: undefined,
+          });
+        },
+      });
+      native.setOnItemClickListener(this._androidItemClickListener);
+    }
+
+    if (this.sectioned && this.stickyHeader && this._getItemsCount() > 0) {
+      this._ensureAndroidStickyHeader();
+    }
+  }
+
+  override _tearDownUI(force?: boolean): void {
+    this._teardownAndroidStickyHeader();
+    super._tearDownUI(force);
+  }
+
+  override disposeNativeView(): void {
+    this._teardownAndroidStickyHeader();
+    const native = this.nativeViewProtected as any;
+    if (native && typeof native.setOnItemClickListener === 'function') {
+      try {
+        native.setOnItemClickListener(null);
+      } catch {
+        // ignore
+      }
+    }
+    if (native && typeof native.setAdapter === 'function') {
+      try {
+        native.setAdapter(null);
+      } catch {
+        // ignore
+      }
+    }
+    this._androidAdapter = undefined;
+    this._androidAdapterDelegate = undefined;
+    this._androidItemClickListener = undefined;
+    this._realizedItems.clear();
+    this._realizedTemplates.clear();
+    this._realizedTemplateKeysByNative.clear();
+    super.disposeNativeView();
+  }
+
+  private _syncRowChildToWrapper(child: View, wrapper: any): void {
+    const childNative = child.nativeViewProtected;
+    if (!childNative || !wrapper) {
+      return;
+    }
+    const density = this._getAndroidDensity();
+    const w = parseAndroidLengthParam(child.width, density);
+    const h = parseAndroidLengthParam(child.height, density);
+    const rowH =
+      this.rowHeight !== 'auto' && this.rowHeight !== undefined
+        ? parseAndroidLengthParam(this.rowHeight, density)
+        : null;
+    const effHPx = rowH && rowH.px >= 0 ? rowH.px : h.px;
+
+    const mL = typeof child.marginLeft === 'number' ? Math.round(child.marginLeft * density) : 0;
+    const mT = typeof child.marginTop === 'number' ? Math.round(child.marginTop * density) : 0;
+    const mR = typeof child.marginRight === 'number' ? Math.round(child.marginRight * density) : 0;
+    const mB = typeof child.marginBottom === 'number' ? Math.round(child.marginBottom * density) : 0;
+    const hAlign =
+      child.horizontalAlignment === 'left'
+        ? 1
+        : child.horizontalAlignment === 'center'
+          ? 2
+          : child.horizontalAlignment === 'right'
+            ? 3
+            : 0;
+    const vAlign =
+      child.verticalAlignment === 'top'
+        ? 1
+        : child.verticalAlignment === 'middle' || child.verticalAlignment === 'center'
+          ? 2
+          : child.verticalAlignment === 'bottom'
+            ? 3
+            : 0;
+    const minWDip = child.minWidth !== 'auto' ? resolveDimensionPx(child.minWidth, Number.NaN) : null;
+    const minHDip = child.minHeight !== 'auto' ? resolveDimensionPx(child.minHeight, Number.NaN) : null;
+    const minW = minWDip !== null ? Math.max(0, Math.round(minWDip * density)) : 0;
+    const minH = minHDip !== null ? Math.max(0, Math.round(minHDip * density)) : 0;
+
+    if (typeof wrapper.applyChildLayoutParams === 'function') {
+      wrapper.applyChildLayoutParams(
+        childNative,
+        w.px,
+        effHPx,
+        w.percent,
+        h.percent,
+        mL,
+        mT,
+        mR,
+        mB,
+        hAlign,
+        vAlign,
+        minW,
+        minH,
+      );
+    }
+    if (typeof wrapper.setChildMaxSize === 'function') {
+      const parseMax = (raw: LengthValue | undefined): { px: number; pct: number } => {
+        if (raw === undefined || raw === 'auto' || raw === 'none' || raw === '') {
+          return { px: -1, pct: -1 };
+        }
+        const parsed = parseAndroidLengthParam(raw, density);
+        return { px: parsed.px >= 0 ? parsed.px : -1, pct: parsed.percent };
+      };
+      const mxW = parseMax(child.maxWidth);
+      const mxH = parseMax(child.maxHeight);
+      if (mxW.px >= 0 || mxH.px >= 0 || mxW.pct >= 0 || mxH.pct >= 0) {
+        wrapper.setChildMaxSize(childNative, mxW.px, mxH.px, mxW.pct, mxH.pct);
+      }
+    }
+  }
+
+  private _getAndroidRowView(position: number, convertView: any): any {
+    const g = globalThis as Record<string, any>;
+    const nsExp = getAndroidExperimentNamespace();
+    const dataItem = this._getDataItem(position);
+    const template = this._getItemTemplate(position);
+    const templateKey = template.key;
+
+    let wrapper = convertView;
+    let view: View | undefined;
+    let isReused = false;
+
+    if (wrapper != null) {
+      const existing = this._realizedItems.get(wrapper);
+      if (existing) {
+        view = existing;
+        isReused = true;
+      }
+    } else {
+      const NsStack = nsExp?.NsStackLayout;
+      wrapper =
+        typeof NsStack === 'function'
+          ? new NsStack(this._context)
+          : new g.android.widget.LinearLayout(this._context);
+    }
+
+    if (!view) {
+      view = template.createView();
+    }
+
+    if (view) {
+      if (isReused && view.bindingContext === dataItem) {
+        view.bindingContext = null;
+      }
+      view.bindingContext = dataItem;
+    }
+
+    const args: ItemEventData = {
+      eventName: ListView.itemLoadingEvent,
+      object: this,
+      index: position,
+      view,
+      android: wrapper,
+      ios: undefined,
+    };
+    this.notify(args);
+
+    let finalView = args.view;
+    if (!finalView) {
+      const fallback = new Label();
+      fallback.text = dataItem === null || dataItem === undefined ? '' : String(dataItem);
+      finalView = fallback;
+    }
+
+    if (finalView !== view) {
+      if (view && view.parent === this) {
+        this.removeChild(view);
+      }
+      if (finalView.bindingContext !== dataItem) {
+        finalView.bindingContext = dataItem;
+      }
+    }
+
+    if (finalView.parent !== this) {
+      this.addChild(finalView);
+    } else if (this._isAddedToNativeVisualTree && !finalView._isAddedToNativeVisualTree) {
+      finalView._setupUI(this.kernelHost);
+      if (this.isLoaded && !finalView.isLoaded) {
+        finalView.onLoaded();
+      }
+    }
+
+    const childNative = finalView.nativeViewProtected as any;
+    if (childNative) {
+      const existingParent = childNative.getParent?.();
+      if (existingParent !== wrapper) {
+        if (existingParent && typeof existingParent.removeView === 'function') {
+          existingParent.removeView(childNative);
+        }
+        wrapper.removeAllViews?.();
+        wrapper.addView?.(childNative);
+      }
+      this._syncRowChildToWrapper(finalView, wrapper);
+    }
+
+    const prevKey = this._realizedTemplateKeysByNative.get(wrapper);
+    if (prevKey !== undefined && prevKey !== templateKey) {
+      this._realizedTemplates.get(prevKey)?.delete(wrapper);
+    }
+    this._realizedTemplateKeysByNative.set(wrapper, templateKey);
+    this._realizedItems.set(wrapper, finalView);
+    let tplMap = this._realizedTemplates.get(templateKey);
+    if (!tplMap) {
+      tplMap = new Map<unknown, View>();
+      this._realizedTemplates.set(templateKey, tplMap);
+    }
+    tplMap.set(wrapper, finalView);
+    this._realizedViews[position] = finalView;
+
+    const count = this._getItemsCount();
+    if (count > 0 && position === count - 1) {
+      this._reachedEnd = true;
+      if (!this._loadMoreEmittedForDataset && this.hasListeners(ListView.loadMoreItemsEvent)) {
+        this._loadMoreEmittedForDataset = true;
+        this._emitLoadMoreItems();
+      }
+    }
+
+    return wrapper;
+  }
+
+  private _removeStickyHeaderGlobalListener(): void {
+    const listener = this._stickyHeaderGlobalLayoutListener;
+    this._stickyHeaderGlobalLayoutListener = undefined;
+    if (!listener) {
+      this._stickyHeaderObserverView = undefined;
+      return;
+    }
+    const candidates = [
+      this._stickyHeaderObserverView,
+      this._stickyHeaderView?.nativeViewProtected,
+      this.nativeViewProtected,
+      this._stickyHeaderOverlayParent,
+    ];
+    this._stickyHeaderObserverView = undefined;
+    for (const v of candidates) {
+      if (!v) continue;
+      try {
+        const vto = v.getViewTreeObserver?.();
+        if (vto && vto.isAlive?.()) {
+          vto.removeOnGlobalLayoutListener?.(listener);
+        }
+      } catch {
+        // ignore disposed view
+      }
+    }
+  }
+
+  private _teardownAndroidStickyHeader(): void {
+    this._removeStickyHeaderGlobalListener();
+    const header = this._stickyHeaderView;
+    this._stickyHeaderView = undefined;
+    const overlayParent = this._stickyHeaderOverlayParent;
+    this._stickyHeaderOverlayParent = undefined;
+    if (header) {
+      const headerNative = header.nativeViewProtected as any;
+      if (headerNative && overlayParent) {
+        try {
+          overlayParent.removeView?.(headerNative);
+        } catch {
+          // ignore
+        }
+      }
+      if (header.parent === this) {
+        this.removeChild(header);
+      } else if (header._isAddedToNativeVisualTree) {
+        header._tearDownUI(true);
+      }
+    }
+  }
+
+  private _ensureAndroidStickyHeader(): void {
+    if (!this._isAndroidNativeListView() || !this.sectioned || !this.stickyHeader) {
+      return;
+    }
+    const count = this._getItemsCount();
+    if (count === 0) {
+      return;
+    }
+    if (!this._stickyHeaderView) {
+      let headerView: View | undefined;
+      if (typeof this.stickyHeaderTemplate === 'function') {
+        headerView = this.stickyHeaderTemplate();
+      } else if (
+        typeof this.stickyHeaderTemplate === 'string' &&
+        this.stickyHeaderTemplate.trim().length > 0 &&
+        listViewParseTemplate
+      ) {
+        headerView = listViewParseTemplate(this.stickyHeaderTemplate, this);
+      }
+      if (!headerView) {
+        headerView = new Label();
+      }
+      headerView.bindingContext = this._getDataItem(0);
+      this._stickyHeaderView = headerView;
+      this.addChild(headerView);
+
+      const headerNative = headerView.nativeViewProtected as any;
+      const listNative = this.nativeViewProtected as any;
+      const parentNative = (listNative?.getParent?.() ?? this.parent?.nativeViewProtected) as any;
+      if (headerNative && parentNative && typeof parentNative.addView === 'function') {
+        if (headerNative.getParent?.() !== parentNative) {
+          headerNative.getParent?.()?.removeView?.(headerNative);
+          parentNative.addView(headerNative);
+        }
+        this._stickyHeaderOverlayParent = parentNative;
+        const density = this._getAndroidDensity();
+        const explicitH = parseAndroidLengthParam(this.stickyHeaderHeight, density);
+        if (typeof parentNative.applyChildLayoutParams === 'function') {
+          parentNative.applyChildLayoutParams(
+            headerNative,
+            -1, // MATCH_PARENT width
+            explicitH.px,
+            -1,
+            -1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1, // ALIGN_START (top)
+            0,
+            0,
+          );
+        }
+      }
+      this._addListViewPadding();
+    } else {
+      this._updateStickyHeader(0);
+    }
+  }
+
+  _addListViewPadding(): void {
+    const header = this._stickyHeaderView;
+    const headerNative = header?.nativeViewProtected as any;
+    const listNative = this.nativeViewProtected as any;
+    if (!headerNative || !listNative) {
+      return;
+    }
+    const g = globalThis as Record<string, any>;
+    const owner = this;
+    const applyPadding = (): boolean => {
+      try {
+        if (
+          owner._stickyHeaderView !== header ||
+          header!.nativeViewProtected !== headerNative ||
+          owner.nativeViewProtected !== listNative
+        ) {
+          return false;
+        }
+        const h = Number(headerNative.getMeasuredHeight?.()) || 0;
+        if (h > 0 && typeof listNative.setPadding === 'function') {
+          listNative.setPadding(
+            Number(listNative.getPaddingLeft?.()) || 0,
+            h + 4,
+            Number(listNative.getPaddingRight?.()) || 0,
+            Number(listNative.getPaddingBottom?.()) || 0,
+          );
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    applyPadding();
+
+    this._removeStickyHeaderGlobalListener();
+    const OnGlobalLayoutListener = g.android?.view?.ViewTreeObserver?.OnGlobalLayoutListener;
+    if (OnGlobalLayoutListener) {
+      const listener = new OnGlobalLayoutListener({
+        onGlobalLayout() {
+          if (!applyPadding()) {
+            try {
+              const vto = headerNative.getViewTreeObserver?.();
+              if (vto && vto.isAlive?.()) {
+                vto.removeOnGlobalLayoutListener?.(listener);
+              }
+            } catch {
+              // ignore disposed view
+            }
+            if (owner._stickyHeaderGlobalLayoutListener === listener) {
+              owner._stickyHeaderGlobalLayoutListener = undefined;
+              owner._stickyHeaderObserverView = undefined;
+            }
+          }
+        },
+      });
+      this._stickyHeaderGlobalLayoutListener = listener;
+      this._stickyHeaderObserverView = headerNative;
+      headerNative.getViewTreeObserver?.()?.addOnGlobalLayoutListener?.(listener);
+    }
+  }
+
+  _updateStickyHeader(sectionIndex: number): void {
+    if (!this._stickyHeaderView) {
+      return;
+    }
+    const sectionItem = this._getDataItem(sectionIndex);
+    if (this._stickyHeaderView.bindingContext === sectionItem) {
+      this._stickyHeaderView.bindingContext = null;
+    }
+    this._stickyHeaderView.bindingContext = sectionItem;
+  }
+
   private _hasTemplateOrLoadingHandler(): boolean {
     return (
       this.hasListeners(ListView.itemLoadingEvent) ||
       this.itemTemplate !== undefined ||
-      (Array.isArray(this.itemTemplates) && this.itemTemplates.length > 0)
+      (Array.isArray(this.itemTemplates) && this.itemTemplates.length > 0) ||
+      this.stickyHeaderTemplate !== undefined
     );
   }
 
@@ -1853,6 +2341,16 @@ export class ListView extends View {
     for (const tpl of parsed) {
       if (tpl && typeof tpl.key === 'string' && typeof tpl.createView === 'function') {
         this._itemTemplatesInternal.push(tpl);
+      }
+    }
+    if (this._isAndroidNativeListView() && this._androidAdapter) {
+      const newCount = Math.max(1, this._itemTemplatesInternal.length);
+      if (newCount !== this._androidViewTypeCount) {
+        this._androidViewTypeCount = newCount;
+        this._realizedItems.clear();
+        this._realizedTemplates.clear();
+        this._realizedTemplateKeysByNative.clear();
+        (this.nativeViewProtected as any).setAdapter(this._androidAdapter);
       }
     }
     this._onTemplatePropertyChanged();
@@ -1925,7 +2423,7 @@ export class ListView extends View {
       return;
     }
 
-    if (this._hasTemplateOrLoadingHandler()) {
+    if (this._isAndroidNativeListView() || this._hasTemplateOrLoadingHandler()) {
       this.refresh();
     } else {
       this._scheduleDeferredRefresh();
@@ -2021,6 +2519,10 @@ export class ListView extends View {
   }
 
   override requestLayout(): void {
+    if (this._isAndroidNativeListView()) {
+      super.requestLayout();
+      return;
+    }
     if (this._isLayingOutDirtyChild) {
       return;
     }
@@ -2062,6 +2564,37 @@ export class ListView extends View {
   refresh(): void {
     this._dataDirty = false;
     const count = this._getItemsCount();
+
+    if (this._isAndroidNativeListView()) {
+      if (count === 0) {
+        for (const view of Array.from(this._realizedItems.values())) {
+          if (view.parent === this) {
+            this.removeChild(view);
+          }
+        }
+        this._realizedViews = [];
+        this._realizedTemplateKeys = [];
+        this._realizedItems.clear();
+        this._realizedTemplates.clear();
+        this._realizedTemplateKeysByNative.clear();
+        this._reachedEnd = false;
+        this._loadMoreEmittedForDataset = false;
+      } else {
+        const newTypeCount = Math.max(1, this._itemTemplatesInternal.length);
+        if (this._androidAdapter && newTypeCount !== this._androidViewTypeCount) {
+          this._androidViewTypeCount = newTypeCount;
+          this._realizedItems.clear();
+          this._realizedTemplates.clear();
+          this._realizedTemplateKeysByNative.clear();
+          (this.nativeViewProtected as any).setAdapter(this._androidAdapter);
+        }
+        if (this.sectioned && this.stickyHeader) {
+          this._ensureAndroidStickyHeader();
+        }
+      }
+      this._notifyAndroidAdapter();
+      return;
+    }
 
     if (count === 0) {
       for (let i = 0; i < this._realizedViews.length; i++) {
@@ -2211,6 +2744,17 @@ export class ListView extends View {
     const count = this._getItemsCount();
     if (count === 0 || index < 0 || index >= count) {
       return false;
+    }
+    if (this._isAndroidNativeListView()) {
+      const native = this.nativeViewProtected as {
+        getFirstVisiblePosition?: () => number;
+        getLastVisiblePosition?: () => number;
+      };
+      const first = Number(native.getFirstVisiblePosition?.() ?? -1);
+      const last = Number(native.getLastVisiblePosition?.() ?? -1);
+      if (last >= first && last >= 0) {
+        return index >= first && index <= last;
+      }
     }
     if (this._dataDirty) {
       this.refresh();
@@ -3738,19 +4282,58 @@ export class ScrollView extends ContentView {
 
   private _horizontalOffset = 0;
   private _verticalOffset = 0;
+  private _savedAndroidScrollX = 0;
+  private _savedAndroidScrollY = 0;
+  private _androidScrollChangeListener: any = undefined;
+  private _scrollEventFiredInCall = false;
   private readonly _scrollEdgeContainers = new Map<View, string>();
 
+  private _isAndroidNativeScrollView(): boolean {
+    return (
+      this.kernelHost === null &&
+      this.nativeViewProtected != null &&
+      typeof (this.nativeViewProtected as { getScrollY?: unknown }).getScrollY === 'function'
+    );
+  }
+
   get horizontalOffset(): number {
+    if (this._isAndroidNativeScrollView()) {
+      const native = this.nativeViewProtected as { getScrollX: () => number };
+      const d = this._getAndroidDensity();
+      const px = Number(native.getScrollX()) || 0;
+      return d > 0 ? px / d : px;
+    }
     return this._horizontalOffset;
   }
 
   get verticalOffset(): number {
+    if (this._isAndroidNativeScrollView()) {
+      const native = this.nativeViewProtected as { getScrollY: () => number };
+      const d = this._getAndroidDensity();
+      const px = Number(native.getScrollY()) || 0;
+      return d > 0 ? px / d : px;
+    }
     return this._verticalOffset;
   }
 
   get scrollableWidth(): number {
     if (this.orientation !== 'horizontal') {
       return 0;
+    }
+    if (this._isAndroidNativeScrollView()) {
+      const native = this.nativeViewProtected as any;
+      const childNative = this.content?.nativeViewProtected as any;
+      const svW = Number(native.getMeasuredWidth?.()) || 0;
+      const chW = Number(childNative?.getMeasuredWidth?.()) || 0;
+      if (svW > 0 || chW > 0) {
+        const innerW = Math.max(
+          0,
+          svW - (Number(native.getPaddingLeft?.()) || 0) - (Number(native.getPaddingRight?.()) || 0),
+        );
+        const d = this._getAndroidDensity();
+        const diffPx = Math.max(0, chW - innerW);
+        return d > 0 ? diffPx / d : diffPx;
+      }
     }
     const { scrollW, contentW } = this._computeScrollBounds();
     return Math.max(0, contentW - scrollW);
@@ -3759,6 +4342,21 @@ export class ScrollView extends ContentView {
   get scrollableHeight(): number {
     if (this.orientation === 'horizontal') {
       return 0;
+    }
+    if (this._isAndroidNativeScrollView()) {
+      const native = this.nativeViewProtected as any;
+      const childNative = this.content?.nativeViewProtected as any;
+      const svH = Number(native.getMeasuredHeight?.()) || 0;
+      const chH = Number(childNative?.getMeasuredHeight?.()) || 0;
+      if (svH > 0 || chH > 0) {
+        const innerH = Math.max(
+          0,
+          svH - (Number(native.getPaddingTop?.()) || 0) - (Number(native.getPaddingBottom?.()) || 0),
+        );
+        const d = this._getAndroidDensity();
+        const diffPx = Math.max(0, chH - innerH);
+        return d > 0 ? diffPx / d : diffPx;
+      }
     }
     const { scrollH, contentH } = this._computeScrollBounds();
     return Math.max(0, contentH - scrollH);
@@ -3896,11 +4494,12 @@ export class ScrollView extends ContentView {
 
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
+      const ns = getAndroidExperimentNamespace() as any;
       const widget = getAndroidNamespace()?.widget;
       const Ctor =
-        this.orientation === 'horizontal' && typeof widget?.HorizontalScrollView === 'function'
-          ? widget.HorizontalScrollView
-          : widget?.ScrollView;
+        this.orientation === 'horizontal'
+          ? (ns?.NsHorizontalScrollView ?? widget?.HorizontalScrollView)
+          : (ns?.NsVerticalScrollView ?? widget?.ScrollView);
       if (typeof Ctor === 'function') {
         return new Ctor(this._context);
       }
@@ -3908,14 +4507,116 @@ export class ScrollView extends ContentView {
     return super.createNativeView();
   }
 
+  private _attachAndroidScrollListener(native: any): void {
+    const g = globalThis as Record<string, any>;
+    const OnScrollChangeListener = g.android?.view?.View?.OnScrollChangeListener;
+    if (OnScrollChangeListener && typeof native?.setOnScrollChangeListener === 'function') {
+      const owner = this;
+      this._androidScrollChangeListener = new OnScrollChangeListener({
+        onScrollChange(_v: any, scrollX: number, scrollY: number) {
+          const d = owner._getAndroidDensity();
+          owner._scrollEventFiredInCall = true;
+          owner.notify<ScrollEventData>({
+            eventName: ScrollView.scrollEvent,
+            object: owner,
+            scrollX: d > 0 ? scrollX / d : scrollX,
+            scrollY: d > 0 ? scrollY / d : scrollY,
+          });
+        },
+      });
+      native.setOnScrollChangeListener(this._androidScrollChangeListener);
+    }
+  }
+
+  private _syncAndroidScrollBars(native: any): void {
+    const vis = Boolean(this.scrollBarIndicatorVisible);
+    native?.setVerticalScrollBarEnabled?.(vis);
+    native?.setHorizontalScrollBarEnabled?.(vis);
+  }
+
   scrollToVerticalOffset(value: number, animated = false): void {
+    if (this._isAndroidNativeScrollView()) {
+      const native = this.nativeViewProtected as any;
+      const xPx = Number(native.getScrollX?.()) || 0;
+      const yPx = dipToAndroidPx(value, this._context);
+      this._scrollEventFiredInCall = false;
+      if (animated && typeof native.smoothScrollTo === 'function') {
+        native.smoothScrollTo(xPx, yPx);
+      } else if (typeof native.scrollTo === 'function') {
+        native.scrollTo(xPx, yPx);
+        if (!this._scrollEventFiredInCall) {
+          this.notify<ScrollEventData>({
+            eventName: ScrollView.scrollEvent,
+            object: this,
+            scrollX: this.horizontalOffset,
+            scrollY: this.verticalOffset,
+          });
+        }
+      }
+      return;
+    }
     this._verticalOffset = value;
     this._dispatchScrollTo(this._horizontalOffset, this._verticalOffset, animated);
   }
 
   scrollToHorizontalOffset(value: number, animated = false): void {
+    if (this._isAndroidNativeScrollView()) {
+      const native = this.nativeViewProtected as any;
+      const xPx = dipToAndroidPx(value, this._context);
+      const yPx = Number(native.getScrollY?.()) || 0;
+      this._scrollEventFiredInCall = false;
+      if (animated && typeof native.smoothScrollTo === 'function') {
+        native.smoothScrollTo(xPx, yPx);
+      } else if (typeof native.scrollTo === 'function') {
+        native.scrollTo(xPx, yPx);
+        if (!this._scrollEventFiredInCall) {
+          this.notify<ScrollEventData>({
+            eventName: ScrollView.scrollEvent,
+            object: this,
+            scrollX: this.horizontalOffset,
+            scrollY: this.verticalOffset,
+          });
+        }
+      }
+      return;
+    }
     this._horizontalOffset = value;
     this._dispatchScrollTo(this._horizontalOffset, this._verticalOffset, animated);
+  }
+
+  override onUnloaded(): void {
+    if (this._isAndroidNativeScrollView()) {
+      const native = this.nativeViewProtected as any;
+      this._savedAndroidScrollX = Number(native.getScrollX?.()) || 0;
+      this._savedAndroidScrollY = Number(native.getScrollY?.()) || 0;
+    }
+    super.onUnloaded();
+  }
+
+  override onLoaded(): void {
+    super.onLoaded();
+    if (
+      this._isAndroidNativeScrollView() &&
+      (this._savedAndroidScrollX > 0 || this._savedAndroidScrollY > 0)
+    ) {
+      const native = this.nativeViewProtected as any;
+      const sx = this._savedAndroidScrollX;
+      const sy = this._savedAndroidScrollY;
+      native.scrollTo?.(sx, sy);
+    }
+  }
+
+  override disposeNativeView(): void {
+    const native = this.nativeViewProtected as any;
+    if (native && typeof native.setOnScrollChangeListener === 'function') {
+      try {
+        native.setOnScrollChangeListener(null);
+      } catch {
+        // ignore
+      }
+    }
+    this._androidScrollChangeListener = undefined;
+    super.disposeNativeView();
   }
 
   private _dispatchScrollTo(x: number, y: number, animated: boolean): void {
@@ -3973,6 +4674,11 @@ export class ScrollView extends ContentView {
         ScrollWidgetProp.ORIENTATION,
         isHorizontal ? 1 : 0,
       );
+      return;
+    }
+    if (this._isAndroidNativeScrollView()) {
+      this._attachAndroidScrollListener(this.nativeViewProtected);
+      this._syncAndroidScrollBars(this.nativeViewProtected);
     }
   }
 
@@ -3990,6 +4696,58 @@ export class ScrollView extends ContentView {
         ScrollWidgetProp.ORIENTATION,
         isHorizontal ? 1 : 0,
       );
+      return;
+    }
+    if (this._isAndroidNativeScrollView() && this._context != null) {
+      const ns = getAndroidExperimentNamespace() as any;
+      const widget = getAndroidNamespace()?.widget;
+      const TargetCtor =
+        value === 'horizontal'
+          ? (ns?.NsHorizontalScrollView ?? widget?.HorizontalScrollView)
+          : (ns?.NsVerticalScrollView ?? widget?.ScrollView);
+      const oldNative = this.nativeViewProtected as any;
+      if (typeof TargetCtor === 'function' && !(oldNative instanceof TargetCtor)) {
+        const parentGroup = oldNative.getParent?.();
+        const indexInParent =
+          parentGroup && typeof parentGroup.indexOfChild === 'function'
+            ? Number(parentGroup.indexOfChild(oldNative))
+            : -1;
+        const oldLp = oldNative.getLayoutParams?.();
+        const childNative = this.content?.nativeViewProtected as any;
+
+        oldNative.setOnScrollChangeListener?.(null);
+        oldNative.removeAllViews?.();
+
+        const newNative = new TargetCtor(this._context);
+        this.nativeViewProtected = newNative;
+        this._attachAndroidScrollListener(newNative);
+        this._syncAndroidScrollBars(newNative);
+
+        if (childNative) {
+          childNative.getParent?.()?.removeView?.(childNative);
+          newNative.addView?.(childNative);
+          if (this.content instanceof View) {
+            this._syncChildNativeLayoutParams(this.content);
+          }
+        }
+
+        if (parentGroup && typeof parentGroup.removeView === 'function') {
+          parentGroup.removeView(oldNative);
+          if (indexInParent >= 0) {
+            if (oldLp) {
+              parentGroup.addView(newNative, indexInParent, oldLp);
+            } else {
+              parentGroup.addView(newNative, indexInParent);
+            }
+          } else if (oldLp) {
+            parentGroup.addView(newNative, oldLp);
+          } else {
+            parentGroup.addView(newNative);
+          }
+          this._syncSelfToAndroidParent();
+        }
+        newNative.requestLayout?.();
+      }
     }
   }
 

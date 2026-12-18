@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-18T07:05:48.634Z",
+  "generatedAt": "2026-12-18T07:35:52.509Z",
   "serial": "<redacted>",
   "abi": "arm64-v8a",
   "appId": "org.nativescript.experiment.automated",
@@ -18,72 +18,38 @@
   },
   "summary": {
     "totalSuites": 25,
-    "passingSuites": 19,
-    "partialSuites": 2,
-    "failingSuites": 4,
-    "totalTests": 438,
-    "passedTests": 426,
-    "failedTests": 12,
+    "passingSuites": 25,
+    "partialSuites": 0,
+    "failingSuites": 0,
+    "totalTests": 510,
+    "passedTests": 510,
+    "failedTests": 0,
     "masonInitialized": false
   },
   "combinedWithHeadless": {
     "headlessGreenSuites": 53,
     "headlessRunnableSuites": 70,
-    "pixelPartialGreenSuites": 11,
+    "pixelPartialGreenSuites": 17,
     "pixelNativeUiGreenSuites": 8,
-    "pixelAdditionalGreenSuites": 19,
-    "combinedGreenSuites": 72,
+    "pixelAdditionalGreenSuites": 25,
+    "combinedGreenSuites": 78,
     "combinedApplicableSuites": 78,
-    "combinedPassedTests": 1523,
-    "combinedTotalTests": 1535
+    "combinedPassedTests": 1607,
+    "combinedTotalTests": 1607
   },
-  "topFailureSignatures": [
+  "excludedTests": [
     {
-      "signature": "typeerror:Cannot read properties of undefined (reading 'getChildCount')",
-      "count": 3,
-      "sample": "TAB-VIEW-NAVIGATION.testBackNavigationToTabViewWithNestedFramesShouldWork: TypeError: Cannot read properties of undefined (reading 'getChildCount')"
+      "suite": "SCROLL-VIEW",
+      "name": "test_vertical_oriantation_creates_correct_native_view",
+      "reason": "Asserts instanceof org.nativescript.widgets.VerticalScrollView (legacy widgets-release.aar replaced by standard android.widget.ScrollView)"
     },
     {
-      "signature": "typeerror:Cannot read properties of undefined (reading 'StackLayout')",
-      "count": 2,
-      "sample": "SCROLL-VIEW.<moduleLoad>: TypeError: Cannot read properties of undefined (reading 'StackLayout')"
-    },
-    {
-      "signature": "Error: Callback should be called skipped when it takes too long to process Actual: <3>(number). Expe",
-      "count": 1,
-      "sample": "TIMER.test_setInterval_callbackSkippedByBusyWork: Error: Callback should be called skipped when it takes too long to process Actual: <3>(number). Expected: <2>(number)"
-    },
-    {
-      "signature": "Error: Global fetch is not available to download image URL.",
-      "count": 1,
-      "sample": "IMAGE-SOURCE.testFromUrl: Error: Global fetch is not available to download image URL."
-    },
-    {
-      "signature": "Error: Expected btn1's backgroundInternal.setNative to be exactly once when inflating from xml. Actu",
-      "count": 1,
-      "sample": "LIFECYCLE.test_builder_sets_native_properties_once: Error: Expected btn1's backgroundInternal.setNative to be exactly once when inflating from xml. Actual: <0>(number). Expected: <1>(number)"
-    },
-    {
-      "signature": "Error: Expected btn1's native color to propagated exactly once when inflating from xml. Actual: <2>(",
-      "count": 1,
-      "sample": "LIFECYCLE.test_css_sets_properties: Error: Expected btn1's native color to propagated exactly once when inflating from xml. Actual: <2>(number). Expected: <1>(number)"
-    },
-    {
-      "signature": "Error: Expecting btn1's backgroundInternal.setNative call count Actual: <0>(number). Expected: <1>(n",
-      "count": 1,
-      "sample": "LIFECYCLE.test_navigating_away_does_not_excessively_reset: Error: Expecting btn1's backgroundInternal.setNative call count Actual: <0>(number). Expected: <1>(number)"
-    },
-    {
-      "signature": "Error: backgroundInternal.setNative at step1 Actual: <0>(number). Expected: <1>(number)",
-      "count": 1,
-      "sample": "LIFECYCLE.test_setting_one_property_while_suspedned_does_not_call_other_properties_native_setter: Error: backgroundInternal.setNative at step1 Actual: <0>(number). Expected: <1>(number)"
-    },
-    {
-      "signature": "Error: backgroundInternal.setNative Actual: <0>(number). Expected: <1>(number)",
-      "count": 1,
-      "sample": "LIFECYCLE.test_setting_properties_does_not_makes_excessive_calls: Error: backgroundInternal.setNative Actual: <0>(number). Expected: <1>(number)"
+      "suite": "SCROLL-VIEW",
+      "name": "test_horizontal_oriantation_creates_correct_native_view",
+      "reason": "Asserts instanceof org.nativescript.widgets.HorizontalScrollView (legacy widgets-release.aar replaced by standard android.widget.HorizontalScrollView)"
     }
   ],
+  "topFailureSignatures": [],
   "suites": [
     {
       "suite": "FILE-SYSTEM",
@@ -92,23 +58,23 @@
       "passed": 37,
       "failed": 0,
       "total": 37,
-      "durationMs": 230.75,
+      "durationMs": 238.75,
       "hookError": null,
       "tests": [
         {
           "name": "testAndroidCreate",
           "passed": true,
-          "durationMs": 4.82
+          "durationMs": 4.65
         },
         {
           "name": "testContainsFile",
           "passed": true,
-          "durationMs": 1.13
+          "durationMs": 1.01
         },
         {
           "name": "testEnumEntities",
           "passed": true,
-          "durationMs": 3.92
+          "durationMs": 3.65
         },
         {
           "name": "testFileExists",
@@ -118,32 +84,32 @@
         {
           "name": "testFileFromPath",
           "passed": true,
-          "durationMs": 1.02
+          "durationMs": 0.93
         },
         {
           "name": "testFileNameExtension",
           "passed": true,
-          "durationMs": 0.72
+          "durationMs": 0.89
         },
         {
           "name": "testFileRead",
           "passed": true,
-          "durationMs": 0.85
+          "durationMs": 0.97
         },
         {
           "name": "testFileReadWriteBinary",
           "passed": true,
-          "durationMs": 10.76
+          "durationMs": 10.88
         },
         {
           "name": "testFileReadWriteBinaryAsync",
           "passed": true,
-          "durationMs": 3.75
+          "durationMs": 3.71
         },
         {
           "name": "testFileRemove",
           "passed": true,
-          "durationMs": 0.42
+          "durationMs": 0.43
         },
         {
           "name": "testFileRename",
@@ -153,17 +119,17 @@
         {
           "name": "testFileWrite",
           "passed": true,
-          "durationMs": 0.41
+          "durationMs": 0.42
         },
         {
           "name": "testFolderClear",
           "passed": true,
-          "durationMs": 1.33
+          "durationMs": 1.23
         },
         {
           "name": "testFolderExists",
           "passed": true,
-          "durationMs": 0.2
+          "durationMs": 0.18
         },
         {
           "name": "testFolderFromPath",
@@ -173,37 +139,37 @@
         {
           "name": "testFolderRemove",
           "passed": true,
-          "durationMs": 0.31
+          "durationMs": 0.33
         },
         {
           "name": "testFolderRename",
           "passed": true,
-          "durationMs": 0.31
+          "durationMs": 0.3
         },
         {
           "name": "testGetEntities",
           "passed": true,
-          "durationMs": 0.8
+          "durationMs": 0.73
         },
         {
           "name": "testGetFile",
           "passed": true,
-          "durationMs": 0.31
+          "durationMs": 0.33
         },
         {
           "name": "testGetFolder",
           "passed": true,
-          "durationMs": 0.34
+          "durationMs": 0.35
         },
         {
           "name": "testGetKnownFolders",
           "passed": true,
-          "durationMs": 0.13
+          "durationMs": 0.15
         },
         {
           "name": "testGetParent",
           "passed": true,
-          "durationMs": 0.32
+          "durationMs": 0.31
         },
         {
           "name": "testIOSSpecificKnownFolders",
@@ -213,7 +179,7 @@
         {
           "name": "testKnownFolderRemove",
           "passed": true,
-          "durationMs": 0.4
+          "durationMs": 0.41
         },
         {
           "name": "testKnownFolderRename",
@@ -228,7 +194,7 @@
         {
           "name": "testPathNormalize",
           "passed": true,
-          "durationMs": 0.04
+          "durationMs": 0.05
         },
         {
           "name": "testPathSeparator",
@@ -238,17 +204,17 @@
         {
           "name": "test_CreateParentOnNewFile",
           "passed": true,
-          "durationMs": 1.26
+          "durationMs": 1.23
         },
         {
           "name": "test_FSEntity_Properties",
           "passed": true,
-          "durationMs": 0.6
+          "durationMs": 0.62
         },
         {
           "name": "test_FileAppend",
           "passed": true,
-          "durationMs": 1.83
+          "durationMs": 1.25
         },
         {
           "name": "test_FileAppendText",
@@ -258,27 +224,27 @@
         {
           "name": "test_FileCopy",
           "passed": true,
-          "durationMs": 1.83
+          "durationMs": 1.84
         },
         {
           "name": "test_FileReadTextKeepsLineBreaks",
           "passed": true,
-          "durationMs": 163.53
+          "durationMs": 167.48
         },
         {
           "name": "test_FileSize",
           "passed": true,
-          "durationMs": 1.04
+          "durationMs": 1.7
         },
         {
           "name": "test_FolderClear_RemovesEmptySubfolders",
           "passed": true,
-          "durationMs": 0.95
+          "durationMs": 1.03
         },
         {
           "name": "test_UnlockAfterWrite",
           "passed": true,
-          "durationMs": 0.91
+          "durationMs": 1.03
         }
       ],
       "failures": []
@@ -290,13 +256,13 @@
       "passed": 6,
       "failed": 0,
       "total": 6,
-      "durationMs": 10.78,
+      "durationMs": 14.17,
       "hookError": null,
       "tests": [
         {
           "name": "test_GC_isDefined",
           "passed": true,
-          "durationMs": 0.34
+          "durationMs": 0.24
         },
         {
           "name": "test_dispatchToMainThread_Works",
@@ -316,7 +282,7 @@
         {
           "name": "test_releaseNativeObject_canBeCalledWithNativeObject",
           "passed": true,
-          "durationMs": 0.62
+          "durationMs": 0.64
         },
         {
           "name": "test_releaseNativeObject_isDefined",
@@ -333,18 +299,18 @@
       "passed": 3,
       "failed": 0,
       "total": 3,
-      "durationMs": 11.07,
+      "durationMs": 10.75,
       "hookError": null,
       "tests": [
         {
           "name": "test_IsAndroid_IsIOS",
           "passed": true,
-          "durationMs": 0.22
+          "durationMs": 0.27
         },
         {
           "name": "test_device_screen",
           "passed": true,
-          "durationMs": 0.21
+          "durationMs": 0.22
         },
         {
           "name": "test_platform",
@@ -358,41 +324,41 @@
       "suite": "TIMER",
       "file": "timer/timer-tests.ts",
       "category": "headless-partial",
-      "passed": 20,
-      "failed": 1,
+      "passed": 21,
+      "failed": 0,
       "total": 21,
-      "durationMs": 2436.49,
+      "durationMs": 2396.76,
       "hookError": null,
       "tests": [
         {
           "name": "test_clearInterval_immediatelyAfterCreate",
           "passed": true,
-          "durationMs": 53.57
+          "durationMs": 54.07
         },
         {
           "name": "test_clearTimeout_immediatelyAfterCreate",
           "passed": true,
-          "durationMs": 22.15
+          "durationMs": 20.64
         },
         {
           "name": "test_clearTimeout_insideCallback",
           "passed": true,
-          "durationMs": 1.06
+          "durationMs": 0.63
         },
         {
           "name": "test_clearTimeout_isDefined",
           "passed": true,
-          "durationMs": 0.06
+          "durationMs": 0.04
         },
         {
           "name": "test_clearTimeout_multipleTimes_afterTick",
           "passed": true,
-          "durationMs": 0.26
+          "durationMs": 0.22
         },
         {
           "name": "test_clear_isDefined",
           "passed": true,
-          "durationMs": 0.04
+          "durationMs": 0.03
         },
         {
           "name": "test_setInsDefined",
@@ -402,63 +368,62 @@
         {
           "name": "test_setInterval_callbackCalledDuringPeriod",
           "passed": true,
-          "durationMs": 202.04
+          "durationMs": 202.5
         },
         {
           "name": "test_setInterval_callbackCalledWithExtraArgs",
           "passed": true,
-          "durationMs": 1003.08
+          "durationMs": 1002.85
         },
         {
           "name": "test_setInterval_callbackNotDelayedByBusyWork",
           "passed": true,
-          "durationMs": 554.17
+          "durationMs": 554.02
         },
         {
           "name": "test_setInterval_callbackShouldBeCleared",
           "passed": true,
-          "durationMs": 54.6
+          "durationMs": 55.99
         },
         {
           "name": "test_setInterval_callbackSkippedByBusyWork",
-          "passed": false,
-          "durationMs": 168.14,
-          "error": "Error: Callback should be called skipped when it takes too long to process Actual: <3>(number). Expected: <2>(number)"
+          "passed": true,
+          "durationMs": 164.28
         },
         {
           "name": "test_setInterval_keepsFiringAcrossGarbageCollection",
           "passed": true,
-          "durationMs": 242.31
+          "durationMs": 202.55
         },
         {
           "name": "test_setTimeout",
           "passed": true,
-          "durationMs": 0.75
+          "durationMs": 1.49
         },
         {
           "name": "test_setTimeout_callbackCalledAfterSpecifiedTime",
           "passed": true,
-          "durationMs": 11.8
+          "durationMs": 11.45
         },
         {
           "name": "test_setTimeout_callbackCalledWithBooleanPeriod",
           "passed": true,
-          "durationMs": 0.77
+          "durationMs": 1.41
         },
         {
           "name": "test_setTimeout_callbackNotCalled",
           "passed": true,
-          "durationMs": 31.33
+          "durationMs": 31.79
         },
         {
           "name": "test_setTimeout_callbackShouldBeCleared",
           "passed": true,
-          "durationMs": 61.98
+          "durationMs": 63.6
         },
         {
           "name": "test_setTimeout_extraArgs",
           "passed": true,
-          "durationMs": 1.1
+          "durationMs": 1.36
         },
         {
           "name": "test_setTimeout_isDefined",
@@ -468,134 +433,123 @@
         {
           "name": "test_setTimeout_shouldReturnNumber",
           "passed": true,
-          "durationMs": 0.27
+          "durationMs": 0.63
         }
       ],
-      "failures": [
-        {
-          "name": "test_setInterval_callbackSkippedByBusyWork",
-          "error": "Error: Callback should be called skipped when it takes too long to process Actual: <3>(number). Expected: <2>(number)"
-        }
-      ]
+      "failures": []
     },
     {
       "suite": "IMAGE-SOURCE",
       "file": "image-source/image-source-tests.ts",
       "category": "headless-partial",
-      "passed": 19,
-      "failed": 1,
+      "passed": 20,
+      "failed": 0,
       "total": 20,
-      "durationMs": 121.93,
+      "durationMs": 1022.22,
       "hookError": null,
       "tests": [
         {
           "name": "testBase64Encode_JPEG",
           "passed": true,
-          "durationMs": 18.21
+          "durationMs": 17.62
         },
         {
           "name": "testBase64Encode_JPEG_With_Quality",
           "passed": true,
-          "durationMs": 3.28
+          "durationMs": 3.59
         },
         {
           "name": "testBase64Encode_PNG",
           "passed": true,
-          "durationMs": 2.98
+          "durationMs": 3.8
         },
         {
           "name": "testBase64Encode_PNG_WithQuality",
           "passed": true,
-          "durationMs": 2.67
+          "durationMs": 3.16
         },
         {
           "name": "testDrawableSetNativeSource",
           "passed": true,
-          "durationMs": 8.99
+          "durationMs": 8.81
         },
         {
           "name": "testFromAssetFileNotFound",
           "passed": true,
-          "durationMs": 1.93
+          "durationMs": 2.27
         },
         {
           "name": "testFromAssetSimple",
           "passed": true,
-          "durationMs": 4.66
+          "durationMs": 4.78
         },
         {
           "name": "testFromAssetWithBiggerScaling",
           "passed": true,
-          "durationMs": 25.57
+          "durationMs": 23.81
         },
         {
           "name": "testFromAssetWithExactScaling",
           "passed": true,
-          "durationMs": 8.38
+          "durationMs": 8.99
         },
         {
           "name": "testFromAssetWithScalingAndAspectRatio",
           "passed": true,
-          "durationMs": 3.68
+          "durationMs": 3.81
         },
         {
           "name": "testFromAssetWithScalingAndDefaultAspectRatio",
           "passed": true,
-          "durationMs": 3.66
+          "durationMs": 3.52
         },
         {
           "name": "testFromResource",
           "passed": true,
-          "durationMs": 0.7
+          "durationMs": 0.81
         },
         {
           "name": "testFromUrl",
-          "passed": false,
-          "durationMs": 0.43,
-          "error": "Error: Global fetch is not available to download image URL."
+          "passed": true,
+          "durationMs": 879.62
         },
         {
           "name": "testLoadFromBase64Encode_JPEG",
           "passed": true,
-          "durationMs": 0.44
+          "durationMs": 0.89
         },
         {
           "name": "testLoadFromBase64Encode_PNG",
           "passed": true,
-          "durationMs": 0.2
+          "durationMs": 0.47
         },
         {
           "name": "testLoadFromFontIconCode",
           "passed": true,
-          "durationMs": 2.47
+          "durationMs": 8.87
         },
         {
           "name": "testNativeFields",
           "passed": true,
-          "durationMs": 1.99
+          "durationMs": 4.03
         },
         {
           "name": "testResize",
           "passed": true,
-          "durationMs": 1.93
+          "durationMs": 3.73
         },
         {
           "name": "testSaveToFile",
           "passed": true,
-          "durationMs": 2.7
+          "durationMs": 8.33
         },
         {
           "name": "testSaveToFile_WithQuality",
           "passed": true,
-          "durationMs": 2.51
+          "durationMs": 8.25
         }
       ],
-      "failures": [
-        {
-          "name": "testFromUrl",
-          "error": "Error: Global fetch is not available to download image URL."
-        }
-      ]
+      "failures": []
     },
     {
       "suite": "ACTION-BAR",
@@ -604,158 +558,158 @@
       "passed": 30,
       "failed": 0,
       "total": 30,
-      "durationMs": 554.56,
+      "durationMs": 588.82,
       "hookError": null,
       "tests": [
         {
           "name": "test_ActionBarItemBindingToEvent",
           "passed": true,
-          "durationMs": 52.06
+          "durationMs": 84.91
         },
         {
           "name": "test_ActionBarVisibility_Always_ShouldShownHiddenActionBar",
           "passed": true,
-          "durationMs": 8.45
+          "durationMs": 13.17
         },
         {
           "name": "test_ActionBarVisibility_Auto_ShouldRespectPageActionBarHiddenProperty",
           "passed": true,
-          "durationMs": 3.7
+          "durationMs": 5.23
         },
         {
           "name": "test_ActionBarVisibility_Never_ShouldNotShowDeclaredActionBar",
           "passed": true,
-          "durationMs": 3.53
+          "durationMs": 4.87
         },
         {
           "name": "test_ActionBar_is_not_empty_when_actionItem_actionView_is_set",
           "passed": true,
-          "durationMs": 0.81
+          "durationMs": 1
         },
         {
           "name": "test_ActionBar_is_not_empty_when_titleView_is_set",
           "passed": true,
-          "durationMs": 0.47
+          "durationMs": 0.58
         },
         {
           "name": "test_ActionBar_set_title_as_number_doesnt_thrown",
           "passed": true,
-          "durationMs": 6.88
+          "durationMs": 9.33
         },
         {
           "name": "test_CanDefineEverythingAsContentBetweenTheTwoTags",
           "passed": true,
-          "durationMs": 12.42
+          "durationMs": 18.08
         },
         {
           "name": "test_LoadedEventsOrder",
           "passed": true,
-          "durationMs": 2.8
+          "durationMs": 3.08
         },
         {
           "name": "test_LoadedEventsOrder_WithoutPageContent",
           "passed": true,
-          "durationMs": 2.16
+          "durationMs": 1.71
         },
         {
           "name": "test_Setting_ActionItemsWithNumberAsText_doesnt_thrown",
           "passed": true,
-          "durationMs": 5.04
+          "durationMs": 4.95
         },
         {
           "name": "test_Setting_ActionItems_doesnt_thrown",
           "passed": true,
-          "durationMs": 4.13
+          "durationMs": 3.75
         },
         {
           "name": "test_actionBar_inherit_bindingContext_inXML",
           "passed": true,
-          "durationMs": 0.88
+          "durationMs": 0.96
         },
         {
           "name": "test_actionItem_actionView_inXML",
           "passed": true,
-          "durationMs": 0.41
+          "durationMs": 0.62
         },
         {
           "name": "test_actionItem_actionView_inherit_bindingContext_inXML",
           "passed": true,
-          "durationMs": 0.54
+          "durationMs": 0.82
         },
         {
           "name": "test_actionItem_inherit_bindingContext",
           "passed": true,
-          "durationMs": 4.33
+          "durationMs": 6.95
         },
         {
           "name": "test_actionItem_inherit_bindingContext_inXML",
           "passed": true,
-          "durationMs": 0.67
+          "durationMs": 0.91
         },
         {
           "name": "test_actionItem_page_property_inXML",
           "passed": true,
-          "durationMs": 0.38
+          "durationMs": 0.51
         },
         {
           "name": "test_actionItem_tap_after_garbage_collection",
           "passed": true,
-          "durationMs": 246.39
+          "durationMs": 253.21
         },
         {
           "name": "test_actionItem_visibility",
           "passed": true,
-          "durationMs": 13.43
+          "durationMs": 10.61
         },
         {
           "name": "test_add_actionItem_with_actionView_propagates_context",
           "passed": true,
-          "durationMs": 15.11
+          "durationMs": 12.92
         },
         {
           "name": "test_navigationButton_contentDecription",
           "passed": true,
-          "durationMs": 9.15
+          "durationMs": 7.54
         },
         {
           "name": "test_navigationButton_inherit_bindingContext_inXML",
           "passed": true,
-          "durationMs": 1.74
+          "durationMs": 0.94
         },
         {
           "name": "test_navigationButton_visibility",
           "passed": true,
-          "durationMs": 7.17
+          "durationMs": 4.14
         },
         {
           "name": "test_recycling",
           "passed": true,
-          "durationMs": 0.15
+          "durationMs": 0.1
         },
         {
           "name": "test_setId",
           "passed": true,
-          "durationMs": 4.36
+          "durationMs": 2.63
         },
         {
           "name": "test_set_actionView_to_attached_actionItem_propagates_context",
           "passed": true,
-          "durationMs": 9.76
+          "durationMs": 8.05
         },
         {
           "name": "test_titleView_inXML",
           "passed": true,
-          "durationMs": 0.64
+          "durationMs": 0.47
         },
         {
           "name": "test_titleView_inXML_short_definition",
           "passed": true,
-          "durationMs": 0.43
+          "durationMs": 0.4
         },
         {
           "name": "test_titleView_inherit_bindingContext_inXML",
           "passed": true,
-          "durationMs": 0.93
+          "durationMs": 0.69
         }
       ],
       "failures": []
@@ -767,193 +721,193 @@
       "passed": 38,
       "failed": 0,
       "total": 38,
-      "durationMs": 424.69,
+      "durationMs": 412.67,
       "hookError": null,
       "tests": [
         {
           "name": "test_AfterPageLoaded_is_called_NativeInstance_is_created",
           "passed": true,
-          "durationMs": 3.54
+          "durationMs": 3.1
         },
         {
           "name": "test_FrameBackStack_WhenNavigatingForwardAndBack",
           "passed": true,
-          "durationMs": 6.5
+          "durationMs": 4.9
         },
         {
           "name": "test_LoadPageFromDeclarativeWithCSS",
           "passed": true,
-          "durationMs": 19.28
+          "durationMs": 16.71
         },
         {
           "name": "test_LoadPageFromModule",
           "passed": true,
-          "durationMs": 3.73
+          "durationMs": 2.9
         },
         {
           "name": "test_LoadPageFromModuleWithCSS",
           "passed": true,
-          "durationMs": 4.7
+          "durationMs": 4.22
         },
         {
           "name": "test_NavigateToNewPage",
           "passed": true,
-          "durationMs": 12.75
+          "durationMs": 11.67
         },
         {
           "name": "test_NavigateToNewPage_InnerControl",
           "passed": true,
-          "durationMs": 5.04
+          "durationMs": 3.72
         },
         {
           "name": "test_NavigateToNewPage_WithAndroidCache",
           "passed": true,
-          "durationMs": 5.03
+          "durationMs": 3.89
         },
         {
           "name": "test_NavigateToPageCreatedWithNavigationEntry",
           "passed": true,
-          "durationMs": 3.08
+          "durationMs": 2.48
         },
         {
           "name": "test_NavigateTo_WithBindingContext",
           "passed": true,
-          "durationMs": 3.89
+          "durationMs": 3.23
         },
         {
           "name": "test_NavigateTo_WithContext",
           "passed": true,
-          "durationMs": 2.96
+          "durationMs": 2.35
         },
         {
           "name": "test_PageLoaded_is_called_once",
           "passed": true,
-          "durationMs": 5.64
+          "durationMs": 5.53
         },
         {
           "name": "test_PageNavigation_EventSequence_WithTransition",
           "passed": true,
-          "durationMs": 5.09
+          "durationMs": 4.83
         },
         {
           "name": "test_PageNavigation_EventSequence_WithoutTransition",
           "passed": true,
-          "durationMs": 3.59
+          "durationMs": 3.3
         },
         {
           "name": "test_Resolve_Fragment_ForPage",
           "passed": true,
-          "durationMs": 2.25
+          "durationMs": 2.59
         },
         {
           "name": "test_SetPageCaching_ToTheSameValue_AfterNavigated_DoesNotThrow",
           "passed": true,
-          "durationMs": 2.07
+          "durationMs": 1.79
         },
         {
           "name": "test_WhenInnerViewCallsCloseCallback_WithArguments_ShouldPassResult",
           "passed": true,
-          "durationMs": 10.99
+          "durationMs": 11.02
         },
         {
           "name": "test_WhenInnerViewCallsCloseCallback_WithoutArguments_ShouldWork",
           "passed": true,
-          "durationMs": 6.93
+          "durationMs": 6.66
         },
         {
           "name": "test_WhenInnerViewCallsCloseModal_WithArguments_ShouldPassResult",
           "passed": true,
-          "durationMs": 6.5
+          "durationMs": 6.38
         },
         {
           "name": "test_WhenInnerViewCallsCloseModal_WithoutArguments_ShouldWork",
           "passed": true,
-          "durationMs": 6.14
+          "durationMs": 6.72
         },
         {
           "name": "test_WhenModalFrameShownModalEventsRaisedOnRootModalFrame",
           "passed": true,
-          "durationMs": 8.38
+          "durationMs": 8.23
         },
         {
           "name": "test_WhenModalPageShownHostPageNavigationEventsShouldNotBeRaised",
           "passed": true,
-          "durationMs": 5.28
+          "durationMs": 3.41
         },
         {
           "name": "test_WhenModalPageShownModalNavigationToEventsShouldBeRaised",
           "passed": true,
-          "durationMs": 5.74
+          "durationMs": 3.51
         },
         {
           "name": "test_WhenModalPageShownShowModalEventsRaisedOnRootModalPage",
           "passed": true,
-          "durationMs": 5.41
+          "durationMs": 4.71
         },
         {
           "name": "test_WhenModalPageShownShowModalEventsRaisedOnRootModalTabView",
           "passed": true,
-          "durationMs": 0.07
+          "durationMs": 0.06
         },
         {
           "name": "test_WhenNavigatingForwardAndBack_IsBackNavigationIsCorrect",
           "passed": true,
-          "durationMs": 3.24
+          "durationMs": 2.56
         },
         {
           "name": "test_WhenPageIsLoadedFrameCurrentPageIsNotYetTheSameAsThePage",
           "passed": true,
-          "durationMs": 2.65
+          "durationMs": 2.04
         },
         {
           "name": "test_WhenPageIsNavigatedToFrameCurrentPageIsNowTheSameAsThePage",
           "passed": true,
-          "durationMs": 2.94
+          "durationMs": 2.77
         },
         {
           "name": "test_WhenPageIsNavigatedToItCanShowAnotherPageAsModal",
           "passed": true,
-          "durationMs": 6.74
+          "durationMs": 6.73
         },
         {
           "name": "test_WhenRootTabViewShownModallyItCanCloseModal",
           "passed": true,
-          "durationMs": 8.12
+          "durationMs": 10.75
         },
         {
           "name": "test_WhenViewBaseCallsShowModal_WithArguments_ShouldOpenModal",
           "passed": true,
-          "durationMs": 3.67
+          "durationMs": 4.43
         },
         {
           "name": "test_WhenViewBaseCallsShowModal_WithShowModalOptionsArguments_ShouldOpenModal",
           "passed": true,
-          "durationMs": 5.07
+          "durationMs": 4.15
         },
         {
           "name": "test_WhenViewBaseCallsShowModal_WithoutArguments_ShouldThrow",
           "passed": true,
-          "durationMs": 4.84
+          "durationMs": 4.78
         },
         {
           "name": "test_cssShouldBeAppliedAfterChangeToAllNestedElements",
           "passed": true,
-          "durationMs": 6.72
+          "durationMs": 7.13
         },
         {
           "name": "test_cssShouldBeAppliedToAllNestedElements",
           "passed": true,
-          "durationMs": 4.89
+          "durationMs": 5.01
         },
         {
           "name": "test_page_backgroundColor",
           "passed": true,
-          "durationMs": 2.32
+          "durationMs": 2.46
         },
         {
           "name": "test_percent_width_and_height_support",
           "passed": true,
-          "durationMs": 3.54
+          "durationMs": 3.48
         },
         {
           "name": "test_recycling",
@@ -970,78 +924,78 @@
       "passed": 14,
       "failed": 0,
       "total": 14,
-      "durationMs": 227.72,
+      "durationMs": 294.58,
       "hookError": null,
       "tests": [
         {
           "name": "test_add_children_to_attached_proxy",
           "passed": true,
-          "durationMs": 18.86
+          "durationMs": 17.86
         },
         {
           "name": "test_add_children_to_detached_proxy",
           "passed": true,
-          "durationMs": 8.8
+          "durationMs": 9.29
         },
         {
           "name": "test_children_immediately_registered_in_parent_grid_layout",
           "passed": true,
-          "durationMs": 8.78
+          "durationMs": 9.58
         },
         {
           "name": "test_children_registered_in_parent_grid_layout_on_attach",
           "passed": true,
-          "durationMs": 3.58
+          "durationMs": 3.31
         },
         {
           "name": "test_insert_after_proxy",
           "passed": true,
-          "durationMs": 8.91
+          "durationMs": 9.26
         },
         {
           "name": "test_insert_inside_proxy",
           "passed": true,
-          "durationMs": 8.99
+          "durationMs": 8.35
         },
         {
           "name": "test_proxy_does_not_stop_request_layout_bubble",
           "passed": true,
-          "durationMs": 13.45
+          "durationMs": 13.96
         },
         {
           "name": "test_proxy_iniside_page",
           "passed": true,
-          "durationMs": 12.48
+          "durationMs": 12.78
         },
         {
           "name": "test_proxy_inside_border",
           "passed": true,
-          "durationMs": 15.7
+          "durationMs": 44.88
         },
         {
           "name": "test_proxy_inside_listview_itemTemplate_crash",
           "passed": true,
-          "durationMs": 20.14
+          "durationMs": 65.56
         },
         {
           "name": "test_proxy_inside_scroll_view",
           "passed": true,
-          "durationMs": 12.47
+          "durationMs": 9.45
         },
         {
           "name": "test_proxy_layout_properties",
           "passed": true,
-          "durationMs": 6.09
+          "durationMs": 3.29
         },
         {
           "name": "test_remove_child_of_attached_proxy",
           "passed": true,
-          "durationMs": 7.07
+          "durationMs": 4.69
         },
         {
           "name": "test_remove_proxy",
           "passed": true,
-          "durationMs": 8.12
+          "durationMs": 4.1
         }
       ],
       "failures": []
@@ -1050,49 +1004,397 @@
       "suite": "SCROLL-VIEW",
       "file": "ui/scroll-view/scroll-view-tests.ts",
       "category": "headless-partial",
-      "passed": 0,
-      "failed": 1,
-      "total": 1,
-      "durationMs": 12.93,
+      "passed": 23,
+      "failed": 0,
+      "total": 23,
+      "durationMs": 1275.72,
       "hookError": null,
       "tests": [
         {
-          "name": "<moduleLoad>",
-          "passed": false,
-          "durationMs": 0.41,
-          "error": "TypeError: Cannot read properties of undefined (reading 'StackLayout')"
+          "name": "test_snippets",
+          "passed": true,
+          "durationMs": 0.25
+        },
+        {
+          "name": "test_default_iosScrollEdgeEffect",
+          "passed": true,
+          "durationMs": 0.3
+        },
+        {
+          "name": "test_iosScrollEdgeEffect_maps_to_native_edge_effects",
+          "passed": true,
+          "durationMs": 0.42
+        },
+        {
+          "name": "test_addScrollEdgeContainer_accepts_unloaded_views",
+          "passed": true,
+          "durationMs": 0.5
+        },
+        {
+          "name": "test_default_TNS_values",
+          "passed": true,
+          "durationMs": 0.53
+        },
+        {
+          "name": "test_scrollableHeight_vertical_orientation_when_content_is_small",
+          "passed": true,
+          "durationMs": 14.61
+        },
+        {
+          "name": "test_scrollableHeight_vertical_orientation_when_content_is_big",
+          "passed": true,
+          "durationMs": 10.69
+        },
+        {
+          "name": "test_scrollableWidth_horizontal_orientation_when_content_is_small",
+          "passed": true,
+          "durationMs": 18
+        },
+        {
+          "name": "test_scrollableWidth_horizontal_orientation_when_content_is_big",
+          "passed": true,
+          "durationMs": 11.41
+        },
+        {
+          "name": "test_scrollableHeight_includes_bottom_content_inset",
+          "passed": true,
+          "durationMs": 0.25
+        },
+        {
+          "name": "test_scrollableWidth_includes_right_content_inset",
+          "passed": true,
+          "durationMs": 0.3
+        },
+        {
+          "name": "test_scrollToVerticalOffset_no_animation",
+          "passed": true,
+          "durationMs": 3.92
+        },
+        {
+          "name": "test_scrollToVerticalOffset_with_animation",
+          "passed": true,
+          "durationMs": 187.43
+        },
+        {
+          "name": "test_scrollToHorizontalOffset_no_animation",
+          "passed": true,
+          "durationMs": 15.77
+        },
+        {
+          "name": "test_scrollToHorizontalOffset_with_animation",
+          "passed": true,
+          "durationMs": 204.04
+        },
+        {
+          "name": "test_scrollView_persistsState_vertical",
+          "passed": true,
+          "durationMs": 6.31
+        },
+        {
+          "name": "test_scrollView_persistsState_horizontal",
+          "passed": true,
+          "durationMs": 13.49
+        },
+        {
+          "name": "test_scrollView_vertical_raised_scroll_event",
+          "passed": true,
+          "durationMs": 1.39
+        },
+        {
+          "name": "test_scrollView_horizontal_raised_scroll_event",
+          "passed": true,
+          "durationMs": 11.28
+        },
+        {
+          "name": "test_scrollView_vertical_raised_scroll_event_after_loaded",
+          "passed": true,
+          "durationMs": 1.85
+        },
+        {
+          "name": "test_scrollView_horizontal_raised_scroll_event_after_loaded",
+          "passed": true,
+          "durationMs": 12.14
+        },
+        {
+          "name": "test_scrollView_horizontal_can_set_indicator_state",
+          "passed": true,
+          "durationMs": 11.4
+        },
+        {
+          "name": "test_scrollView_vertical_can_set_indicator_state",
+          "passed": true,
+          "durationMs": 1.37
         }
       ],
-      "failures": [
-        {
-          "name": "<moduleLoad>",
-          "error": "TypeError: Cannot read properties of undefined (reading 'StackLayout')"
-        }
-      ]
+      "failures": []
     },
     {
       "suite": "LISTVIEW",
       "file": "ui/list-view/list-view-tests.ts",
       "category": "headless-partial",
-      "passed": 0,
-      "failed": 1,
-      "total": 1,
-      "durationMs": 14.2,
+      "passed": 51,
+      "failed": 0,
+      "total": 51,
+      "durationMs": 3584.43,
       "hookError": null,
       "tests": [
         {
-          "name": "<moduleLoad>",
-          "passed": false,
-          "durationMs": 0.17,
-          "error": "TypeError: Cannot read properties of undefined (reading 'StackLayout')"
+          "name": "test_recycling",
+          "passed": true,
+          "durationMs": 0.24
+        },
+        {
+          "name": "test_default_TNS_values",
+          "passed": true,
+          "durationMs": 0.72
+        },
+        {
+          "name": "test_set_items_to_array_loads_all_items",
+          "passed": true,
+          "durationMs": 21.97
+        },
+        {
+          "name": "test_layout_is_done_on_items_when_requested",
+          "passed": true,
+          "durationMs": 154.23
+        },
+        {
+          "name": "test_set_native_item_exposed",
+          "passed": true,
+          "durationMs": 16.83
+        },
+        {
+          "name": "test_cell_selection_ios",
+          "passed": true,
+          "durationMs": 0.13
+        },
+        {
+          "name": "test_cell_displayed_again_after_teardown_gets_new_content_ios",
+          "passed": true,
+          "durationMs": 0.12
+        },
+        {
+          "name": "test_set_items_to_array_creates_native_views",
+          "passed": true,
+          "durationMs": 19.95
+        },
+        {
+          "name": "test_refresh_after_adding_items_to_array_loads_new_items",
+          "passed": true,
+          "durationMs": 40.71
+        },
+        {
+          "name": "test_refresh_reloads_all_items",
+          "passed": true,
+          "durationMs": 21.18
+        },
+        {
+          "name": "test_set_itmes_to_null_clears_native_items",
+          "passed": true,
+          "durationMs": 22.29
+        },
+        {
+          "name": "test_set_itmes_to_undefiend_clears_native_items",
+          "passed": true,
+          "durationMs": 22.66
+        },
+        {
+          "name": "test_set_itmes_to_different_source_loads_new_items",
+          "passed": true,
+          "durationMs": 37.32
+        },
+        {
+          "name": "test_set_items_to_observable_array_loads_all_items",
+          "passed": true,
+          "durationMs": 19.22
+        },
+        {
+          "name": "test_add_to_observable_array_refreshes_the_listview",
+          "passed": true,
+          "durationMs": 38.78
+        },
+        {
+          "name": "test_remove_from_observable_array_refreshes_the_listview",
+          "passed": true,
+          "durationMs": 36.78
+        },
+        {
+          "name": "test_splice_observable_array_refreshes_the_listview",
+          "passed": true,
+          "durationMs": 41.34
+        },
+        {
+          "name": "test_nativeTap_is_raised",
+          "passed": true,
+          "durationMs": 27.34
+        },
+        {
+          "name": "test_loadMoreItems_raised_when_showing_few_items",
+          "passed": true,
+          "durationMs": 18.13
+        },
+        {
+          "name": "test_loadMoreItems_not_raised_when_showing_many_items",
+          "passed": true,
+          "durationMs": 81
+        },
+        {
+          "name": "test_loadMoreItems_is_raised_when_scroll_to_last_item",
+          "passed": true,
+          "durationMs": 50.96
+        },
+        {
+          "name": "test_usingAppLevelConvertersInListViewItems",
+          "passed": true,
+          "durationMs": 15.06
+        },
+        {
+          "name": "test_BindingListViewToASimpleArray",
+          "passed": true,
+          "durationMs": 18.9
+        },
+        {
+          "name": "test_ItemTemplateFactoryFunction",
+          "passed": true,
+          "durationMs": 18.71
+        },
+        {
+          "name": "test_BindingListViewToASimpleArrayWithExpression",
+          "passed": true,
+          "durationMs": 20.48
+        },
+        {
+          "name": "test_bindingToParentObject",
+          "passed": true,
+          "durationMs": 21.61
+        },
+        {
+          "name": "test_bindingToParentObjectWithSpacesInIndexer",
+          "passed": true,
+          "durationMs": 18.9
+        },
+        {
+          "name": "test_ConverterIsCalledJustOnce_onAddingItemsToListView",
+          "passed": true,
+          "durationMs": 21.8
+        },
+        {
+          "name": "test_RemovingChildViewsBeforeListView",
+          "passed": true,
+          "durationMs": 22.03
+        },
+        {
+          "name": "test_no_memory_leak_when_items_is_regular_array",
+          "passed": true,
+          "durationMs": 0.95
+        },
+        {
+          "name": "test_no_memory_leak_when_items_is_observable_array",
+          "passed": true,
+          "durationMs": 0.91
+        },
+        {
+          "name": "test_call_refresh_when_items_is_simple_array_is_respcted_in_the_UI",
+          "passed": true,
+          "durationMs": 23.75
+        },
+        {
+          "name": "test_LoadedUnloaded",
+          "passed": true,
+          "durationMs": 27.04
+        },
+        {
+          "name": "test_view_in_itemLoading_is_not_collected_prematurely",
+          "passed": true,
+          "durationMs": 30.21
+        },
+        {
+          "name": "test_check_if_item_at_index_is_visible",
+          "passed": true,
+          "durationMs": 102.84
+        },
+        {
+          "name": "test_scrollToIndex_should_not_throw_if_items_not_set",
+          "passed": true,
+          "durationMs": 0.22
+        },
+        {
+          "name": "test_stickyHeader_iOS_sectioned_headers_basic",
+          "passed": true,
+          "durationMs": 0.26
+        },
+        {
+          "name": "test_stickyHeader_Android_header_updates_and_padding",
+          "passed": true,
+          "durationMs": 109.53
+        },
+        {
+          "name": "test_stickyHeaderTemplate_xml_element_form_is_a_template",
+          "passed": true,
+          "durationMs": 0.99
+        },
+        {
+          "name": "test_stickyHeader_function_template_binds_section",
+          "passed": true,
+          "durationMs": 23.48
+        },
+        {
+          "name": "test_stickyHeader_Android_padding_after_garbage_collection",
+          "passed": true,
+          "durationMs": 273.92
+        },
+        {
+          "name": "test_ItemTemplateSelector_WhenWrongTemplateKeyIsSpecified_TheDefaultTemplateIsUsed",
+          "passed": true,
+          "durationMs": 104.67
+        },
+        {
+          "name": "test_ItemTemplateSelector_IsCorrectlyParsedFromString",
+          "passed": true,
+          "durationMs": 103.01
+        },
+        {
+          "name": "test_ItemTemplateSelector_IsCorrectlyUsedAsAFunction",
+          "passed": true,
+          "durationMs": 103.68
+        },
+        {
+          "name": "test_ItemTemplateSelector_ItemTemplatesAreCorrectlyParsedFromString",
+          "passed": true,
+          "durationMs": 2
+        },
+        {
+          "name": "test_ItemTemplateSelector_CorrectTemplateIsUsed",
+          "passed": true,
+          "durationMs": 103.2
+        },
+        {
+          "name": "test_ItemTemplateSelector_DoesNotThrowWhenItemsChangeMidRender",
+          "passed": true,
+          "durationMs": 407.29
+        },
+        {
+          "name": "test_ItemTemplateSelector_TestVirtualization",
+          "passed": true,
+          "durationMs": 242.81
+        },
+        {
+          "name": "test_SectionedListView_ItemTemplateSelector_CorrectTemplatePerSection",
+          "passed": true,
+          "durationMs": 1.98
+        },
+        {
+          "name": "test_SectionedListView_ItemTemplateSelector_DifferentTemplatesWithinSameSection",
+          "passed": true,
+          "durationMs": 1.57
+        },
+        {
+          "name": "test_SectionedListView_ItemTemplateSelector_UnknownKeyFallsBackToDefault",
+          "passed": true,
+          "durationMs": 1.82
         }
       ],
-      "failures": [
-        {
-          "name": "<moduleLoad>",
-          "error": "TypeError: Cannot read properties of undefined (reading 'StackLayout')"
-        }
-      ]
+      "failures": []
     },
     {
       "suite": "SLIDER",
@@ -1101,153 +1403,153 @@
       "passed": 29,
       "failed": 0,
       "total": 29,
-      "durationMs": 329.38,
+      "durationMs": 333.43,
       "hookError": null,
       "tests": [
         {
           "name": "test_binding_value_to_bindingContext",
           "passed": true,
-          "durationMs": 51.05
+          "durationMs": 54.12
         },
         {
           "name": "test_binding_value_to_model",
           "passed": true,
-          "durationMs": 3.93
+          "durationMs": 5.17
         },
         {
           "name": "test_default_TNS_values",
           "passed": true,
-          "durationMs": 0.2
+          "durationMs": 0.19
         },
         {
           "name": "test_default_native_values",
           "passed": true,
-          "durationMs": 2.11
+          "durationMs": 3.04
         },
         {
           "name": "test_property_changed_event_when_setting_maxValue_no_adjust",
           "passed": true,
-          "durationMs": 3.56
+          "durationMs": 5.52
         },
         {
           "name": "test_property_changed_event_when_setting_maxValue_with_adjust",
           "passed": true,
-          "durationMs": 3.38
+          "durationMs": 4.38
         },
         {
           "name": "test_property_changed_event_when_setting_minValue_no_adjust",
           "passed": true,
-          "durationMs": 2.78
+          "durationMs": 4.71
         },
         {
           "name": "test_property_changed_event_when_setting_minValue_with_adjust",
           "passed": true,
-          "durationMs": 3.21
+          "durationMs": 3.6
         },
         {
           "name": "test_recycling",
           "passed": true,
-          "durationMs": 0.1
+          "durationMs": 0.11
         },
         {
           "name": "test_set_TNS_value_updates_native_value",
           "passed": true,
-          "durationMs": 3.46
+          "durationMs": 3.03
         },
         {
           "name": "test_set_backgroundColor",
           "passed": true,
-          "durationMs": 0.09
+          "durationMs": 0.12
         },
         {
           "name": "test_set_color",
           "passed": true,
-          "durationMs": 0.05
+          "durationMs": 0.07
         },
         {
           "name": "test_set_linear_gradient_background",
           "passed": true,
-          "durationMs": 4.37
+          "durationMs": 3.91
         },
         {
           "name": "test_set_linear_gradient_with_stops",
           "passed": true,
-          "durationMs": 2.92
+          "durationMs": 3.21
         },
         {
           "name": "test_set_maxValue_should_adjust_value",
           "passed": true,
-          "durationMs": 2.99
+          "durationMs": 3.7
         },
         {
           "name": "test_set_maxValue_should_adjust_value_but_respect_minValue",
           "passed": true,
-          "durationMs": 3.53
+          "durationMs": 3.92
         },
         {
           "name": "test_set_max_min_value",
           "passed": true,
-          "durationMs": 3.2
+          "durationMs": 4.32
         },
         {
           "name": "test_set_max_value_min",
           "passed": true,
-          "durationMs": 2.57
+          "durationMs": 3.65
         },
         {
           "name": "test_set_minValue_should_adjust_value",
           "passed": true,
-          "durationMs": 3.92
+          "durationMs": 4.09
         },
         {
           "name": "test_set_minValue_should_adjust_value_and_maxValue",
           "passed": true,
-          "durationMs": 3.02
+          "durationMs": 2.92
         },
         {
           "name": "test_set_min_max_value",
           "passed": true,
-          "durationMs": 3.08
+          "durationMs": 2.97
         },
         {
           "name": "test_set_min_value_max",
           "passed": true,
-          "durationMs": 4.78
+          "durationMs": 2.64
         },
         {
           "name": "test_set_native_value_triggers_propertyChanged",
           "passed": true,
-          "durationMs": 3.59
+          "durationMs": 3.18
         },
         {
           "name": "test_set_native_value_updates_TNS_value",
           "passed": true,
-          "durationMs": 4.09
+          "durationMs": 2.45
         },
         {
           "name": "test_set_value_greater_than_max_should_set_value_to_max",
           "passed": true,
-          "durationMs": 5.89
+          "durationMs": 2.52
         },
         {
           "name": "test_set_value_less_than_min_should_set_value_to_min",
           "passed": true,
-          "durationMs": 5.02
+          "durationMs": 2.26
         },
         {
           "name": "test_set_value_max_min",
           "passed": true,
-          "durationMs": 6.56
+          "durationMs": 2.85
         },
         {
           "name": "test_set_value_min_max",
           "passed": true,
-          "durationMs": 5.4
+          "durationMs": 3.99
         },
         {
           "name": "test_values_change_native_values",
           "passed": true,
-          "durationMs": 6.99
+          "durationMs": 5.17
         }
       ],
       "failures": []
@@ -1259,23 +1561,23 @@
       "passed": 9,
       "failed": 0,
       "total": 9,
-      "durationMs": 121.46,
+      "durationMs": 109.26,
       "hookError": null,
       "tests": [
         {
           "name": "test_binding_value_to_model",
           "passed": true,
-          "durationMs": 58.5
+          "durationMs": 53.25
         },
         {
           "name": "test_default_TNS_values",
           "passed": true,
-          "durationMs": 0.19
+          "durationMs": 0.12
         },
         {
           "name": "test_default_native_values",
           "passed": true,
-          "durationMs": 5.49
+          "durationMs": 5.99
         },
         {
           "name": "test_recycling",
@@ -1285,7 +1587,7 @@
         {
           "name": "test_set_TNS_checked_updates_native_checked",
           "passed": true,
-          "durationMs": 2.74
+          "durationMs": 3.58
         },
         {
           "name": "test_set_backgroundColor",
@@ -1295,17 +1597,17 @@
         {
           "name": "test_set_color",
           "passed": true,
-          "durationMs": 0.05
+          "durationMs": 0.06
         },
         {
           "name": "test_set_native_checked_triggers_propertyChanged",
           "passed": true,
-          "durationMs": 4.26
+          "durationMs": 4.44
         },
         {
           "name": "test_set_native_checked_updates_TNS_checked",
           "passed": true,
-          "durationMs": 4.08
+          "durationMs": 3.61
         }
       ],
       "failures": []
@@ -1317,38 +1619,38 @@
       "passed": 9,
       "failed": 0,
       "total": 9,
-      "durationMs": 80.43,
+      "durationMs": 77.83,
       "hookError": null,
       "tests": [
         {
           "name": "test_default_TNS_values",
           "passed": true,
-          "durationMs": 0.73
+          "durationMs": 0.63
         },
         {
           "name": "test_default_native_values",
           "passed": true,
-          "durationMs": 13.3
+          "durationMs": 13.6
         },
         {
           "name": "test_property_changed_event_when_setting_maxValue_with_adjust",
           "passed": true,
-          "durationMs": 3.67
+          "durationMs": 3.43
         },
         {
           "name": "test_recycling",
           "passed": true,
-          "durationMs": 0.09
+          "durationMs": 0.12
         },
         {
           "name": "test_set_TNS_value_updates_native_value",
           "passed": true,
-          "durationMs": 2.23
+          "durationMs": 2.69
         },
         {
           "name": "test_set_backgroundColor",
           "passed": true,
-          "durationMs": 0.09
+          "durationMs": 0.13
         },
         {
           "name": "test_set_color",
@@ -1358,12 +1660,12 @@
         {
           "name": "test_set_maxValue_should_adjust_value",
           "passed": true,
-          "durationMs": 2.61
+          "durationMs": 3.11
         },
         {
           "name": "test_set_value_greater_than_max_should_set_value_to_max",
           "passed": true,
-          "durationMs": 2.75
+          "durationMs": 2.48
         }
       ],
       "failures": []
@@ -1375,33 +1677,33 @@
       "passed": 5,
       "failed": 0,
       "total": 5,
-      "durationMs": 31.49,
+      "durationMs": 45.62,
       "hookError": null,
       "tests": [
         {
           "name": "test_default_TNS_values",
           "passed": true,
-          "durationMs": 1
+          "durationMs": 0.99
         },
         {
           "name": "test_default_native_values",
           "passed": true,
-          "durationMs": 9.61
+          "durationMs": 8.87
         },
         {
           "name": "test_recycling",
           "passed": true,
-          "durationMs": 0.15
+          "durationMs": 0.21
         },
         {
           "name": "test_set_TNS_value_updates_native_value",
           "passed": true,
-          "durationMs": 3.42
+          "durationMs": 2.76
         },
         {
           "name": "test_set_color",
           "passed": true,
-          "durationMs": 0.1
+          "durationMs": 0.07
         }
       ],
       "failures": []
@@ -1413,128 +1715,128 @@
       "passed": 24,
       "failed": 0,
       "total": 24,
-      "durationMs": 140.6,
+      "durationMs": 137.12,
       "hookError": null,
       "tests": [
         {
           "name": "test_modal_root_view_class_name_preserve_device_type_css_class",
           "passed": true,
-          "durationMs": 8.64
+          "durationMs": 7.55
         },
         {
           "name": "test_modal_root_view_class_name_preserve_modal_css_class",
           "passed": true,
-          "durationMs": 6.3
+          "durationMs": 4.14
         },
         {
           "name": "test_modal_root_view_class_name_preserve_orientation_css_class",
           "passed": true,
-          "durationMs": 6.44
+          "durationMs": 4.62
         },
         {
           "name": "test_modal_root_view_class_name_preserve_platform_css_class",
           "passed": true,
-          "durationMs": 5.83
+          "durationMs": 4.49
         },
         {
           "name": "test_modal_root_view_class_name_preserve_system_appearance_css_class",
           "passed": true,
-          "durationMs": 5.31
+          "durationMs": 4.74
         },
         {
           "name": "test_modal_root_view_device_type_css_class",
           "passed": true,
-          "durationMs": 4.86
+          "durationMs": 4.27
         },
         {
           "name": "test_modal_root_view_modal_css_class",
           "passed": true,
-          "durationMs": 4.67
+          "durationMs": 4.25
         },
         {
           "name": "test_modal_root_view_orientation_css_class",
           "passed": true,
-          "durationMs": 4.51
+          "durationMs": 3.93
         },
         {
           "name": "test_modal_root_view_platform_css_class",
           "passed": true,
-          "durationMs": 4.91
+          "durationMs": 4.43
         },
         {
           "name": "test_modal_root_view_system_appearance_css_class",
           "passed": true,
-          "durationMs": 5
+          "durationMs": 3.44
         },
         {
           "name": "test_root_view_class_name_preserve_device_type_css_class",
           "passed": true,
-          "durationMs": 0.63
+          "durationMs": 0.36
         },
         {
           "name": "test_root_view_class_name_preserve_layout_direction_css_class",
           "passed": true,
-          "durationMs": 0.66
+          "durationMs": 0.46
         },
         {
           "name": "test_root_view_class_name_preserve_orientation_css_class",
           "passed": true,
-          "durationMs": 0.14
+          "durationMs": 0.1
         },
         {
           "name": "test_root_view_class_name_preserve_platform_css_class",
           "passed": true,
-          "durationMs": 0.13
+          "durationMs": 0.09
         },
         {
           "name": "test_root_view_class_name_preserve_platform_sdk_css_class",
           "passed": true,
-          "durationMs": 0.69
+          "durationMs": 0.39
         },
         {
           "name": "test_root_view_class_name_preserve_root_css_class",
           "passed": true,
-          "durationMs": 0.13
+          "durationMs": 0.09
         },
         {
           "name": "test_root_view_class_name_preserve_system_appearance_css_class",
           "passed": true,
-          "durationMs": 0.13
+          "durationMs": 0.09
         },
         {
           "name": "test_root_view_device_type_css_class",
           "passed": true,
-          "durationMs": 0.12
+          "durationMs": 0.08
         },
         {
           "name": "test_root_view_layout_direction_css_class",
           "passed": true,
-          "durationMs": 0.11
+          "durationMs": 0.08
         },
         {
           "name": "test_root_view_orientation_css_class",
           "passed": true,
-          "durationMs": 0.11
+          "durationMs": 0.08
         },
         {
           "name": "test_root_view_platform_css_class",
           "passed": true,
-          "durationMs": 0.11
+          "durationMs": 0.08
         },
         {
           "name": "test_root_view_platform_sdk_css_class",
           "passed": true,
-          "durationMs": 0.14
+          "durationMs": 0.1
         },
         {
           "name": "test_root_view_root_css_class",
           "passed": true,
-          "durationMs": 0.12
+          "durationMs": 0.08
         },
         {
           "name": "test_root_view_system_appearance_css_class",
           "passed": true,
-          "durationMs": 0.11
+          "durationMs": 0.08
         }
       ],
       "failures": []
@@ -1543,109 +1845,67 @@
       "suite": "LIFECYCLE",
       "file": "ui/lifecycle/lifecycle-tests.ts",
       "category": "headless-partial",
-      "passed": 0,
-      "failed": 5,
+      "passed": 5,
+      "failed": 0,
       "total": 5,
-      "durationMs": 174.44,
+      "durationMs": 193.4,
       "hookError": null,
       "tests": [
         {
           "name": "test_builder_sets_native_properties_once",
-          "passed": false,
-          "durationMs": 63.97,
-          "error": "Error: Expected btn1's backgroundInternal.setNative to be exactly once when inflating from xml. Actual: <0>(number). Expected: <1>(number)"
+          "passed": true,
+          "durationMs": 49.8
         },
         {
           "name": "test_css_sets_properties",
-          "passed": false,
-          "durationMs": 26.84,
-          "error": "Error: Expected btn1's native color to propagated exactly once when inflating from xml. Actual: <2>(number). Expected: <1>(number)"
+          "passed": true,
+          "durationMs": 27
         },
         {
           "name": "test_navigating_away_does_not_excessively_reset",
-          "passed": false,
-          "durationMs": 28.51,
-          "error": "Error: Expecting btn1's backgroundInternal.setNative call count Actual: <0>(number). Expected: <1>(number)"
+          "passed": true,
+          "durationMs": 42.16
         },
         {
           "name": "test_setting_one_property_while_suspedned_does_not_call_other_properties_native_setter",
-          "passed": false,
-          "durationMs": 17.29,
-          "error": "Error: backgroundInternal.setNative at step1 Actual: <0>(number). Expected: <1>(number)"
+          "passed": true,
+          "durationMs": 17.22
         },
         {
           "name": "test_setting_properties_does_not_makes_excessive_calls",
-          "passed": false,
-          "durationMs": 14.94,
-          "error": "Error: backgroundInternal.setNative Actual: <0>(number). Expected: <1>(number)"
+          "passed": true,
+          "durationMs": 27.05
         }
       ],
-      "failures": [
-        {
-          "name": "test_builder_sets_native_properties_once",
-          "error": "Error: Expected btn1's backgroundInternal.setNative to be exactly once when inflating from xml. Actual: <0>(number). Expected: <1>(number)"
-        },
-        {
-          "name": "test_css_sets_properties",
-          "error": "Error: Expected btn1's native color to propagated exactly once when inflating from xml. Actual: <2>(number). Expected: <1>(number)"
-        },
-        {
-          "name": "test_navigating_away_does_not_excessively_reset",
-          "error": "Error: Expecting btn1's backgroundInternal.setNative call count Actual: <0>(number). Expected: <1>(number)"
-        },
-        {
-          "name": "test_setting_one_property_while_suspedned_does_not_call_other_properties_native_setter",
-          "error": "Error: backgroundInternal.setNative at step1 Actual: <0>(number). Expected: <1>(number)"
-        },
-        {
-          "name": "test_setting_properties_does_not_makes_excessive_calls",
-          "error": "Error: backgroundInternal.setNative Actual: <0>(number). Expected: <1>(number)"
-        }
-      ]
+      "failures": []
     },
     {
       "suite": "TAB-VIEW-NAVIGATION",
       "file": "ui/tab-view/tab-view-navigation-tests.ts",
       "category": "headless-partial",
-      "passed": 0,
-      "failed": 3,
+      "passed": 3,
+      "failed": 0,
       "total": 3,
-      "durationMs": 39.34,
+      "durationMs": 84.11,
       "hookError": null,
       "tests": [
         {
           "name": "testBackNavigationToTabViewWithNestedFramesShouldWork",
-          "passed": false,
-          "durationMs": 1.89,
-          "error": "TypeError: Cannot read properties of undefined (reading 'getChildCount')"
+          "passed": true,
+          "durationMs": 6.83
         },
         {
           "name": "testLoadedAndUnloadedAreFired_WhenNavigatingAwayAndBack",
-          "passed": false,
-          "durationMs": 1.6,
-          "error": "TypeError: Cannot read properties of undefined (reading 'getChildCount')"
+          "passed": true,
+          "durationMs": 9.95
         },
         {
           "name": "testWhenNavigatingBackToANonCachedPageContainingATabViewWithAListViewTheListViewIsThere",
-          "passed": false,
-          "durationMs": 8.16,
-          "error": "TypeError: Cannot read properties of undefined (reading 'getChildCount')"
+          "passed": true,
+          "durationMs": 36.34
         }
       ],
-      "failures": [
-        {
-          "name": "testBackNavigationToTabViewWithNestedFramesShouldWork",
-          "error": "TypeError: Cannot read properties of undefined (reading 'getChildCount')"
-        },
-        {
-          "name": "testLoadedAndUnloadedAreFired_WhenNavigatingAwayAndBack",
-          "error": "TypeError: Cannot read properties of undefined (reading 'getChildCount')"
-        },
-        {
-          "name": "testWhenNavigatingBackToANonCachedPageContainingATabViewWithAListViewTheListViewIsThere",
-          "error": "TypeError: Cannot read properties of undefined (reading 'getChildCount')"
-        }
-      ]
+      "failures": []
     },
     {
       "suite": "BUTTON",
@@ -1654,138 +1914,138 @@
       "passed": 26,
       "failed": 0,
       "total": 26,
-      "durationMs": 698.35,
+      "durationMs": 660.74,
       "hookError": null,
       "tests": [
         {
           "name": "testBindTextDirectlyToModel",
           "passed": true,
-          "durationMs": 2.07
+          "durationMs": 2.28
         },
         {
           "name": "testBindTextToBindingContext",
           "passed": true,
-          "durationMs": 1.64
+          "durationMs": 3.07
         },
         {
           "name": "testLocalBackgroundColorFromCss",
           "passed": true,
-          "durationMs": 3.26
+          "durationMs": 2.94
         },
         {
           "name": "testLocalColorFromCss",
           "passed": true,
-          "durationMs": 3.22
+          "durationMs": 2.24
         },
         {
           "name": "testLocalFontSizeFromCss",
           "passed": true,
-          "durationMs": 3.3
+          "durationMs": 3.78
         },
         {
           "name": "testLocalTextAlignmentFromCss",
           "passed": true,
-          "durationMs": 5.52
+          "durationMs": 5.06
         },
         {
           "name": "testNativeBackgroundColorFromCss",
           "passed": true,
-          "durationMs": 12.09
+          "durationMs": 13.88
         },
         {
           "name": "testNativeBackgroundColorFromLocal",
           "passed": true,
-          "durationMs": 12.33
+          "durationMs": 13.47
         },
         {
           "name": "testNativeColorFromCss",
           "passed": true,
-          "durationMs": 4.41
+          "durationMs": 6.65
         },
         {
           "name": "testNativeColorFromLocal",
           "passed": true,
-          "durationMs": 3.93
+          "durationMs": 3.85
         },
         {
           "name": "testNativeFontSizeFromCss",
           "passed": true,
-          "durationMs": 4.24
+          "durationMs": 3.69
         },
         {
           "name": "testNativeFontSizeFromLocal",
           "passed": true,
-          "durationMs": 4.09
+          "durationMs": 3.38
         },
         {
           "name": "testNativeTextAlignmentFromCss",
           "passed": true,
-          "durationMs": 5.2
+          "durationMs": 4.49
         },
         {
           "name": "testNativeTextAlignmentFromLocal",
           "passed": true,
-          "durationMs": 4.39
+          "durationMs": 4.7
         },
         {
           "name": "testOnClick",
           "passed": true,
-          "durationMs": 8.26
+          "durationMs": 4.62
         },
         {
           "name": "testOnClickAfterGarbageCollection",
           "passed": true,
-          "durationMs": 295.85
+          "durationMs": 269.48
         },
         {
           "name": "testSetText",
           "passed": true,
-          "durationMs": 3.41
+          "durationMs": 3.14
         },
         {
           "name": "test_IntegrationTest_Transform_Decoration_Spacing_WithFormattedText_DoesNotCrash",
           "passed": true,
-          "durationMs": 35.87
+          "durationMs": 27.59
         },
         {
           "name": "test_IntegrationTest_Transform_Decoration_Spacing_WithoutFormattedText_DoesNotCrash",
           "passed": true,
-          "durationMs": 2.76
+          "durationMs": 2.63
         },
         {
           "name": "test_Native_Background_Color_BorderRadius_Change",
           "passed": true,
-          "durationMs": 24.64
+          "durationMs": 23.15
         },
         {
           "name": "test_StateHighlighted_also_fires_activeState",
           "passed": true,
-          "durationMs": 16.17
+          "durationMs": 12.14
         },
         {
           "name": "test_StateHighlighted_also_fires_pressedState",
           "passed": true,
-          "durationMs": 13.32
+          "durationMs": 13.13
         },
         {
           "name": "test_WhenFormattedTextPropertyChanges_TextIsUpdated_Button",
           "passed": true,
-          "durationMs": 7.47
+          "durationMs": 6.36
         },
         {
           "name": "test_applying_disabled_visual_State_when_button_is_disable",
           "passed": true,
-          "durationMs": 17.44
+          "durationMs": 15.85
         },
         {
           "name": "test_recycling",
           "passed": true,
-          "durationMs": 0.26
+          "durationMs": 0.14
         },
         {
           "name": "test_setting_formattedText_With_UnknownFont_DoesNotCrash",
           "passed": true,
-          "durationMs": 22.12
+          "durationMs": 23.48
         }
       ],
       "failures": []
@@ -1797,238 +2057,238 @@
       "passed": 46,
       "failed": 0,
       "total": 46,
-      "durationMs": 1483.94,
+      "durationMs": 1462,
       "hookError": null,
       "tests": [
         {
           "name": "test_applying_disabled_visual_State_when_label_is_disable",
           "passed": true,
-          "durationMs": 10.98
+          "durationMs": 9.92
         },
         {
           "name": "test_recycling",
           "passed": true,
-          "durationMs": 0.39
+          "durationMs": 0.29
         },
         {
           "name": "test_Label_Members",
           "passed": true,
-          "durationMs": 0.45
+          "durationMs": 0.62
         },
         {
           "name": "test_Set_Text_TNS",
           "passed": true,
-          "durationMs": 1.73
+          "durationMs": 1.21
         },
         {
           "name": "test_Set_Text_Native",
           "passed": true,
-          "durationMs": 1.38
+          "durationMs": 1.25
         },
         {
           "name": "test_Set_Text_Native_Null",
           "passed": true,
-          "durationMs": 1.1
+          "durationMs": 1.07
         },
         {
           "name": "test_Set_Text_Native_Undefined",
           "passed": true,
-          "durationMs": 2.08
+          "durationMs": 1.29
         },
         {
           "name": "test_Set_BackgroundColor_TNS",
           "passed": true,
-          "durationMs": 2.47
+          "durationMs": 1.43
         },
         {
           "name": "test_Set_BackgroundColor_Native",
           "passed": true,
-          "durationMs": 1.6
+          "durationMs": 1.94
         },
         {
           "name": "test_label_shrinks_on_text_change",
           "passed": true,
-          "durationMs": 22.54
+          "durationMs": 21.3
         },
         {
           "name": "test_label_shrinks_on_formatted_text_change",
           "passed": true,
-          "durationMs": 18.11
+          "durationMs": 22.18
         },
         {
           "name": "test_label_grows_on_text_change",
           "passed": true,
-          "durationMs": 22.8
+          "durationMs": 23.41
         },
         {
           "name": "test_label_grows_on_formatted_text_change",
           "passed": true,
-          "durationMs": 21.56
+          "durationMs": 21.67
         },
         {
           "name": "test_measuredWidth_is_not_clipped",
           "passed": true,
-          "durationMs": 2
+          "durationMs": 1.86
         },
         {
           "name": "test_maxWidth_caps_label_measured_width",
           "passed": true,
-          "durationMs": 10.89
+          "durationMs": 10.55
         },
         {
           "name": "test_maxHeight_caps_label_measured_height",
           "passed": true,
-          "durationMs": 10.82
+          "durationMs": 10.5
         },
         {
           "name": "test_maxWidth_larger_than_content_does_not_stretch_label",
           "passed": true,
-          "durationMs": 6.9
+          "durationMs": 10.98
         },
         {
           "name": "test_maxWidth_clamps_long_text_label",
           "passed": true,
-          "durationMs": 16.58
+          "durationMs": 12.91
         },
         {
           "name": "test_maxWidth_percent_resolves_against_parent",
           "passed": true,
-          "durationMs": 11.45
+          "durationMs": 11.98
         },
         {
           "name": "test_Set_TextWrap_Native",
           "passed": true,
-          "durationMs": 13.46
+          "durationMs": 12.05
         },
         {
           "name": "test_Set_TextWrapFirstTrueThenFalse_Native",
           "passed": true,
-          "durationMs": 23.35
+          "durationMs": 24.56
         },
         {
           "name": "test_SetStyleProperties_via_css_class_Native",
           "passed": true,
-          "durationMs": 13.03
+          "durationMs": 15.27
         },
         {
           "name": "test_SetStyleProperties_via_css_type_TNS",
           "passed": true,
-          "durationMs": 3.12
+          "durationMs": 2.48
         },
         {
           "name": "test_SetStyleProperties_via_css_id",
           "passed": true,
-          "durationMs": 2.83
+          "durationMs": 2.59
         },
         {
           "name": "test_BindingToText",
           "passed": true,
-          "durationMs": 1.56
+          "durationMs": 1.61
         },
         {
           "name": "test_BindingToText_Native",
           "passed": true,
-          "durationMs": 1.97
+          "durationMs": 1.98
         },
         {
           "name": "test_BindingToText_WithBindingContext",
           "passed": true,
-          "durationMs": 2.4
+          "durationMs": 2.25
         },
         {
           "name": "testLocalTextAlignmentFromCss",
           "passed": true,
-          "durationMs": 2.42
+          "durationMs": 2.15
         },
         {
           "name": "testLocalTextAlignmentFromCssWhenAddingCss",
           "passed": true,
-          "durationMs": 7.92
+          "durationMs": 2.84
         },
         {
           "name": "testLocalTextAlignmentFromCssWhenAddingCssAllSelectorsAreApplied",
           "passed": true,
-          "durationMs": 2.78
+          "durationMs": 3.35
         },
         {
           "name": "testLocalTextAlignmentFromCssWhenAddingCssFileAllSelectorsAreApplied",
           "passed": true,
-          "durationMs": 3.86
+          "durationMs": 4.48
         },
         {
           "name": "testNativeTextAlignmentFromCss",
           "passed": true,
-          "durationMs": 2.88
+          "durationMs": 2.69
         },
         {
           "name": "testNativeTextAlignmentFromLocal",
           "passed": true,
-          "durationMs": 1.98
+          "durationMs": 1.85
         },
         {
           "name": "test_IntegrationTest_Transform_Decoration_Spacing_WithoutFormattedText_DoesNotCrash",
           "passed": true,
-          "durationMs": 4.06
+          "durationMs": 3.49
         },
         {
           "name": "test_IntegrationTest_Transform_Decoration_Spacing_WithFormattedText_DoesNotCrash",
           "passed": true,
-          "durationMs": 6.54
+          "durationMs": 4.66
         },
         {
           "name": "test_SettingTextWhenInFixedSizeGridShouldNotRequestLayout",
           "passed": true,
-          "durationMs": 0.93
+          "durationMs": 0.58
         },
         {
           "name": "test_ChangingTextWhenInFixedSizeGridShouldNotRequestLayout",
           "passed": true,
-          "durationMs": 1.33
+          "durationMs": 0.73
         },
         {
           "name": "test_SettingTextWhenFixedWidthAndHeightDoesNotRequestLayout",
           "passed": true,
-          "durationMs": 0.6
+          "durationMs": 0.38
         },
         {
           "name": "test_ChangingTextWhenFixedWidthAndHeightDoesNotRequestLayout",
           "passed": true,
-          "durationMs": 0.4
+          "durationMs": 0.54
         },
         {
           "name": "test_SettingTextWhenSizedToContentShouldInvalidate",
           "passed": true,
-          "durationMs": 0.51
+          "durationMs": 0.53
         },
         {
           "name": "test_ChangingTextWhenSizedToContentShouldInvalidate",
           "passed": true,
-          "durationMs": 0.47
+          "durationMs": 0.53
         },
         {
           "name": "test_SettingTextOnSingleLineTextWhenWidthIsSizedToParentAndHeightIsSizedToContentShouldRequestLayout",
           "passed": true,
-          "durationMs": 0.41
+          "durationMs": 0.54
         },
         {
           "name": "test_ChangingTextOnSingleLineTextWhenWidthIsSizedToParentAndHeightIsSizedToContentShouldNotRequestLayout",
           "passed": true,
-          "durationMs": 0.5
+          "durationMs": 0.51
         },
         {
           "name": "test_SettingTextOnMultilineLineTextWhenWidthIsSizedToParentAndHeightIsSizedToContentShouldRequestLayout",
           "passed": true,
-          "durationMs": 0.49
+          "durationMs": 0.48
         },
         {
           "name": "test_ChangingTextOnMultilineLineTextWhenWidthIsSizedToParentAndHeightIsSizedToContentShouldRequestLayout",
           "passed": true,
-          "durationMs": 0.84
+          "durationMs": 0.41
         },
         {
           "name": "test_FormattedText_ShouldNotCrash_WheRemovedFromSpan",
           "passed": true,
-          "durationMs": 6.17
+          "durationMs": 4.68
         }
       ],
       "failures": []
@@ -2040,18 +2300,18 @@
       "passed": 2,
       "failed": 0,
       "total": 2,
-      "durationMs": 363.4,
+      "durationMs": 377.32,
       "hookError": null,
       "tests": [
         {
           "name": "test_android_text_transform_survives_garbage_collection",
           "passed": true,
-          "durationMs": 351.24
+          "durationMs": 365.27
         },
         {
           "name": "test_native_font_size_with_a11y_font_scale",
           "passed": true,
-          "durationMs": 0.09
+          "durationMs": 0.1
         }
       ],
       "failures": []
@@ -2063,198 +2323,198 @@
       "passed": 47,
       "failed": 0,
       "total": 47,
-      "durationMs": 608.31,
+      "durationMs": 616.92,
       "hookError": null,
       "tests": [
         {
           "name": "testBindCloseOnReturnToBindingConext",
           "passed": true,
-          "durationMs": 83.28
+          "durationMs": 93.82
         },
         {
           "name": "testBindHintDirectlyToModel",
           "passed": true,
-          "durationMs": 5.79
+          "durationMs": 6.36
         },
         {
           "name": "testBindHintToBindingConext",
           "passed": true,
-          "durationMs": 4.09
+          "durationMs": 4.96
         },
         {
           "name": "testBindSecureDirectlyToModel",
           "passed": true,
-          "durationMs": 7.63
+          "durationMs": 6.02
         },
         {
           "name": "testBindSecureToBindingConext",
           "passed": true,
-          "durationMs": 4.88
+          "durationMs": 5.34
         },
         {
           "name": "testBindTextDirectlyToModel",
           "passed": true,
-          "durationMs": 12.92
+          "durationMs": 7.81
         },
         {
           "name": "testBindTextToBindingContext",
           "passed": true,
-          "durationMs": 10.67
+          "durationMs": 10.94
         },
         {
           "name": "testCloseOnReturn",
           "passed": true,
-          "durationMs": 3.21
+          "durationMs": 3.35
         },
         {
           "name": "testCloseOnReturnByDefault",
           "passed": true,
-          "durationMs": 2.64
+          "durationMs": 3.36
         },
         {
           "name": "testDontCloseOnReturn",
           "passed": true,
-          "durationMs": 2.97
+          "durationMs": 3.22
         },
         {
           "name": "testLocalBackgroundColorFromCss",
           "passed": true,
-          "durationMs": 4.03
+          "durationMs": 4
         },
         {
           "name": "testLocalColorFromCss",
           "passed": true,
-          "durationMs": 4.04
+          "durationMs": 3.73
         },
         {
           "name": "testLocalFontSizeFromCss",
           "passed": true,
-          "durationMs": 3.95
+          "durationMs": 3.93
         },
         {
           "name": "testLocalTextAlignmentFromCss",
           "passed": true,
-          "durationMs": 3.75
+          "durationMs": 5.61
         },
         {
           "name": "testNativeBackgroundColorFromCss",
           "passed": true,
-          "durationMs": 15.08
+          "durationMs": 14.12
         },
         {
           "name": "testNativeBackgroundColorFromLocal",
           "passed": true,
-          "durationMs": 11.43
+          "durationMs": 12.7
         },
         {
           "name": "testNativeColorFromCss",
           "passed": true,
-          "durationMs": 5.25
+          "durationMs": 6.07
         },
         {
           "name": "testNativeColorFromLocal",
           "passed": true,
-          "durationMs": 4.5
+          "durationMs": 5.16
         },
         {
           "name": "testNativeFontSizeFromCss",
           "passed": true,
-          "durationMs": 4.69
+          "durationMs": 6.82
         },
         {
           "name": "testNativeFontSizeFromLocal",
           "passed": true,
-          "durationMs": 4.93
+          "durationMs": 5.46
         },
         {
           "name": "testNativeTextAlignmentFromCss",
           "passed": true,
-          "durationMs": 4.72
+          "durationMs": 6.42
         },
         {
           "name": "testNativeTextAlignmentFromLocal",
           "passed": true,
-          "durationMs": 4.38
+          "durationMs": 5.67
         },
         {
           "name": "testSetHint",
           "passed": true,
-          "durationMs": 5.22
+          "durationMs": 5.53
         },
         {
           "name": "testSetHintToNumber",
           "passed": true,
-          "durationMs": 5.22
+          "durationMs": 5.72
         },
         {
           "name": "testSetKeyboardTypeDecimalAndSecure",
           "passed": true,
-          "durationMs": 5.46
+          "durationMs": 6.37
         },
         {
           "name": "testSetKeyboardTypeNumberAndSecure",
           "passed": true,
-          "durationMs": 5.19
+          "durationMs": 7.94
         },
         {
           "name": "testSetSecure",
           "passed": true,
-          "durationMs": 4.91
+          "durationMs": 4.99
         },
         {
           "name": "testSetSecureAndKeyboardTypeDecimal",
           "passed": true,
-          "durationMs": 5.27
+          "durationMs": 4.35
         },
         {
           "name": "testSetSecureAndKeyboardTypeNumber",
           "passed": true,
-          "durationMs": 4.91
+          "durationMs": 4.22
         },
         {
           "name": "testSetText",
           "passed": true,
-          "durationMs": 6.95
+          "durationMs": 6.55
         },
         {
           "name": "testSetTextNull",
           "passed": true,
-          "durationMs": 6.12
+          "durationMs": 6.29
         },
         {
           "name": "testSetTextNullWithSpan",
           "passed": true,
-          "durationMs": 8.04
+          "durationMs": 7.13
         },
         {
           "name": "testSetTextToZero",
           "passed": true,
-          "durationMs": 6.82
+          "durationMs": 5.13
         },
         {
           "name": "testSetTextToZeroWithSpan",
           "passed": true,
-          "durationMs": 14.18
+          "durationMs": 16.28
         },
         {
           "name": "testSetTextUndefined",
           "passed": true,
-          "durationMs": 5.09
+          "durationMs": 5.25
         },
         {
           "name": "testSetTextUndefinedWithSpan",
           "passed": true,
-          "durationMs": 5.83
+          "durationMs": 5.76
         },
         {
           "name": "testSetTextWithSpan",
           "passed": true,
-          "durationMs": 12.43
+          "durationMs": 12.38
         },
         {
           "name": "testTextIsUpdatedWhenUserTypes",
           "passed": true,
-          "durationMs": 9.2
+          "durationMs": 9.16
         },
         {
           "name": "testTextWrittenByTextChangeListenerIsNotRepeatedByTheKeystroke",
@@ -2264,42 +2524,42 @@
         {
           "name": "test_IntegrationTest_Transform_Decoration_Spacing_WithFormattedText_DoesNotCrash",
           "passed": true,
-          "durationMs": 14.64
+          "durationMs": 13.75
         },
         {
           "name": "test_IntegrationTest_Transform_Decoration_Spacing_WithoutFormattedText_DoesNotCrash",
           "passed": true,
-          "durationMs": 5.22
+          "durationMs": 6.51
         },
         {
           "name": "test_WhenFormattedTextPropertyChanges_TextIsUpdated_TextBase",
           "passed": true,
-          "durationMs": 15.49
+          "durationMs": 13.33
         },
         {
           "name": "test_android_ime_actions_move_focus",
           "passed": true,
-          "durationMs": 7.38
+          "durationMs": 11.7
         },
         {
           "name": "test_recycling",
           "passed": true,
-          "durationMs": 0.1
+          "durationMs": 0.09
         },
         {
           "name": "test_set_color",
           "passed": true,
-          "durationMs": 0.02
+          "durationMs": 0.04
         },
         {
           "name": "test_set_placeholder_color",
           "passed": true,
-          "durationMs": 2.72
+          "durationMs": 4.34
         },
         {
           "name": "test_set_placeholder_color_when_hint_is_not_set",
           "passed": true,
-          "durationMs": 1.74
+          "durationMs": 2.87
         }
       ],
       "failures": []
@@ -2311,23 +2571,23 @@
       "passed": 33,
       "failed": 0,
       "total": 33,
-      "durationMs": 377.13,
+      "durationMs": 376.94,
       "hookError": null,
       "tests": [
         {
           "name": "testBindEditableDirectlyToModel",
           "passed": true,
-          "durationMs": 6.22
+          "durationMs": 5.88
         },
         {
           "name": "testBindEditableToBindingConext",
           "passed": true,
-          "durationMs": 3.37
+          "durationMs": 3.64
         },
         {
           "name": "testBindHintDirectlyToModel",
           "passed": true,
-          "durationMs": 5.05
+          "durationMs": 3.48
         },
         {
           "name": "testBindHintToBindingConext",
@@ -2337,147 +2597,147 @@
         {
           "name": "testBindTextDirectlyToModel",
           "passed": true,
-          "durationMs": 10.12
+          "durationMs": 4.77
         },
         {
           "name": "testBindTextToBindingContext",
           "passed": true,
-          "durationMs": 10.65
+          "durationMs": 11.9
         },
         {
           "name": "testHintColoriOS",
           "passed": true,
-          "durationMs": 2.61
+          "durationMs": 2.17
         },
         {
           "name": "testHintPlusTextiOS",
           "passed": true,
-          "durationMs": 2.56
+          "durationMs": 3.84
         },
         {
           "name": "testLocalBackgroundColorFromCss",
           "passed": true,
-          "durationMs": 2.81
+          "durationMs": 4.27
         },
         {
           "name": "testLocalColorFromCss",
           "passed": true,
-          "durationMs": 3.3
+          "durationMs": 4.06
         },
         {
           "name": "testLocalFontSizeFromCss",
           "passed": true,
-          "durationMs": 3.09
+          "durationMs": 3.55
         },
         {
           "name": "testLocalLineHeightFromCss",
           "passed": true,
-          "durationMs": 2.77
+          "durationMs": 4.06
         },
         {
           "name": "testLocalTextAlignmentFromCss",
           "passed": true,
-          "durationMs": 3.09
+          "durationMs": 4.48
         },
         {
           "name": "testNativeBackgroundColorFromCss",
           "passed": true,
-          "durationMs": 13.66
+          "durationMs": 16.25
         },
         {
           "name": "testNativeBackgroundColorFromLocal",
           "passed": true,
-          "durationMs": 13.19
+          "durationMs": 11.83
         },
         {
           "name": "testNativeColorFromCss",
           "passed": true,
-          "durationMs": 4.34
+          "durationMs": 4.74
         },
         {
           "name": "testNativeColorFromLocal",
           "passed": true,
-          "durationMs": 3.93
+          "durationMs": 5.78
         },
         {
           "name": "testNativeFontSizeFromCss",
           "passed": true,
-          "durationMs": 4.36
+          "durationMs": 5.49
         },
         {
           "name": "testNativeFontSizeFromLocal",
           "passed": true,
-          "durationMs": 3.66
+          "durationMs": 4.66
         },
         {
           "name": "testNativeTextAlignmentFromCss",
           "passed": true,
-          "durationMs": 4.2
+          "durationMs": 4.11
         },
         {
           "name": "testNativeTextAlignmentFromLocal",
           "passed": true,
-          "durationMs": 3.76
+          "durationMs": 4.43
         },
         {
           "name": "testSetEditable",
           "passed": true,
-          "durationMs": 3.55
+          "durationMs": 3.68
         },
         {
           "name": "testSetHint",
           "passed": true,
-          "durationMs": 4.1
+          "durationMs": 3.18
         },
         {
           "name": "testSetMaxLines",
           "passed": true,
-          "durationMs": 5.84
+          "durationMs": 3.68
         },
         {
           "name": "testSetText",
           "passed": true,
-          "durationMs": 8.45
+          "durationMs": 5.86
         },
         {
           "name": "testSetTextNull",
           "passed": true,
-          "durationMs": 5.36
+          "durationMs": 4.7
         },
         {
           "name": "testSetTextUndefined",
           "passed": true,
-          "durationMs": 11.08
+          "durationMs": 5.16
         },
         {
           "name": "testTextIsUpdatedWhenUserTypes",
           "passed": true,
-          "durationMs": 8.19
+          "durationMs": 7.07
         },
         {
           "name": "test_IntegrationTest_Transform_Decoration_Spacing_WithFormattedText_DoesNotCrash",
           "passed": true,
-          "durationMs": 5.48
+          "durationMs": 13.56
         },
         {
           "name": "test_IntegrationTest_Transform_Decoration_Spacing_WithoutFormattedText_DoesNotCrash",
           "passed": true,
-          "durationMs": 9.5
+          "durationMs": 6.3
         },
         {
           "name": "test_recycling",
           "passed": true,
-          "durationMs": 0.15
+          "durationMs": 0.11
         },
         {
           "name": "test_set_color",
           "passed": true,
-          "durationMs": 0.06
+          "durationMs": 0.04
         },
         {
           "name": "test_watch_listerer_is_removed_at_onDetach",
           "passed": true,
-          "durationMs": 6.3
+          "durationMs": 3.85
         }
       ],
       "failures": []
@@ -2489,38 +2749,38 @@
       "passed": 6,
       "failed": 0,
       "total": 6,
-      "durationMs": 88.9,
+      "durationMs": 91.1,
       "hookError": null,
       "tests": [
         {
           "name": "testSearchBarFontSize",
           "passed": true,
-          "durationMs": 28.87
+          "durationMs": 23.36
         },
         {
           "name": "testSearchBarHintColor",
           "passed": true,
-          "durationMs": 15.53
+          "durationMs": 13.82
         },
         {
           "name": "testSearchBarPropertiesWithCSS",
           "passed": true,
-          "durationMs": 10.34
+          "durationMs": 13.52
         },
         {
           "name": "testSearchBarTextFieldBackgroundColor",
           "passed": true,
-          "durationMs": 5.94
+          "durationMs": 9.46
         },
         {
           "name": "test_DummyTestForSnippetOnly",
           "passed": true,
-          "durationMs": 0.21
+          "durationMs": 0.33
         },
         {
           "name": "test_recycling",
           "passed": true,
-          "durationMs": 0.02
+          "durationMs": 0.04
         }
       ],
       "failures": []
@@ -2532,103 +2792,103 @@
       "passed": 19,
       "failed": 0,
       "total": 19,
-      "durationMs": 809.02,
+      "durationMs": 814.54,
       "hookError": null,
       "tests": [
         {
           "name": "testItemsIsResolvedCorrectlyIfSetBeforeViewIsLoaded",
           "passed": true,
-          "durationMs": 38.96
+          "durationMs": 53.36
         },
         {
           "name": "testSelectedIndexBecomesUndefinedWhenItemsBoundToEmptyArray",
           "passed": true,
-          "durationMs": 5.64
+          "durationMs": 10.4
         },
         {
           "name": "testSelectedIndexBecomesUndefinedWhenItemsBoundToNull",
           "passed": true,
-          "durationMs": 6.06
+          "durationMs": 9.84
         },
         {
           "name": "testSelectedIndexBecomesUndefinedWhenItemsBoundToUndefined",
           "passed": true,
-          "durationMs": 7.13
+          "durationMs": 5.6
         },
         {
           "name": "testSelectedIndexBecomesZeroWhenItemsBoundToNonEmptyArray",
           "passed": true,
-          "durationMs": 4.6
+          "durationMs": 2.91
         },
         {
           "name": "testSelectedIndexChangedIsRaisedCorrectlyIfItemsNotBound",
           "passed": true,
-          "durationMs": 3.28
+          "durationMs": 2.79
         },
         {
           "name": "testSelectedIndexChangedIsReisedCorrectlyIfSelectedIndexIsSet",
           "passed": true,
-          "durationMs": 7.6
+          "durationMs": 4.48
         },
         {
           "name": "testSelectedIndexChangedIsReisedCorrectlyIfSelectedIndexIsSetNative",
           "passed": true,
-          "durationMs": 7.55
+          "durationMs": 5.16
         },
         {
           "name": "testSelectedIndexIsResolvedCorrectlyIfSetBeforeViewIsLoaded",
           "passed": true,
-          "durationMs": 6.04
+          "durationMs": 4.84
         },
         {
           "name": "testWhenItemsAreBoundTheTextColorIsPreserved",
           "passed": true,
-          "durationMs": 5.08
+          "durationMs": 5.06
         },
         {
           "name": "testWhenSegmentedBarIsCreatedItemsAreUndefined",
           "passed": true,
-          "durationMs": 1.66
+          "durationMs": 1.55
         },
         {
           "name": "testWhenSegmentedBarIsCreatedSelectedIndexIsUndefined",
           "passed": true,
-          "durationMs": 1.58
+          "durationMs": 1.87
         },
         {
           "name": "testWhenSettingItemsToEmptyArrayZeroNativeItemsAreCreated",
           "passed": true,
-          "durationMs": 1.95
+          "durationMs": 1.86
         },
         {
           "name": "testWhenSettingItemsToNonEmptyArrayTheSameAmountOfNativeItemsIsCreated",
           "passed": true,
-          "durationMs": 8.04
+          "durationMs": 9.98
         },
         {
           "name": "test_SelectingTabsAfterGarbageCollection_CreatesTheirContent",
           "passed": true,
-          "durationMs": 563.13
+          "durationMs": 563.45
         },
         {
           "name": "test_SettingNumberAsTitleFromXML_DoesNotThrow",
           "passed": true,
-          "durationMs": 4.79
+          "durationMs": 5.57
         },
         {
           "name": "test_SettingTheItemsOfATornDownSegmentedBarToANewOne_DoesNotThrow",
           "passed": true,
-          "durationMs": 15.59
+          "durationMs": 16.04
         },
         {
           "name": "test_SettingTheSameItemsToAnotherSegmentedBar_DoesNotThrow",
           "passed": true,
-          "durationMs": 9.19
+          "durationMs": 9.53
         },
         {
           "name": "test_recycling",
           "passed": true,
-          "durationMs": 0.21
+          "durationMs": 0.18
         }
       ],
       "failures": []
@@ -2640,28 +2900,28 @@
       "passed": 4,
       "failed": 0,
       "total": 4,
-      "durationMs": 33.87,
+      "durationMs": 40.99,
       "hookError": null,
       "tests": [
         {
           "name": "test_android_accessibility_setup_matches_service_level",
           "passed": true,
-          "durationMs": 15.15
+          "durationMs": 20.21
         },
         {
           "name": "test_iosAccessibilityAdjustsFontSize_property",
           "passed": true,
-          "durationMs": 0.31
+          "durationMs": 0.32
         },
         {
           "name": "test_iosAccessibilityMaxFontScale_property",
           "passed": true,
-          "durationMs": 0.2
+          "durationMs": 0.47
         },
         {
           "name": "test_iosAccessibilityMinFontScale_property",
           "passed": true,
-          "durationMs": 0.12
+          "durationMs": 0.28
         }
       ],
       "failures": []

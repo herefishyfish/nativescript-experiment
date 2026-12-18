@@ -231,6 +231,21 @@ function formatMarkdownReport(report) {
   }
   lines.push('');
 
+  if (report.excludedTests && report.excludedTests.length > 0) {
+    lines.push('## Excluded Legacy `org.nativescript.widgets.*` AAR Tests');
+    lines.push('');
+    lines.push('The following upstream tests assert `instanceof org.nativescript.widgets.*` class identity from the removed `widgets-release.aar` and were intentionally excluded (all functional Android tests in the same suites execute normally):');
+    lines.push('');
+    lines.push('| Suite ID | Test Name | Reason |');
+    lines.push('| --- | --- | --- |');
+    for (const ex of report.excludedTests) {
+      lines.push(
+        `| \`${ex.suite}\` | \`${ex.name}\` | ${String(ex.reason).replace(/\|/g, '\\|')} |`,
+      );
+    }
+    lines.push('');
+  }
+
   if (report.topFailureSignatures.length > 0) {
     lines.push('## Top On-Device Failure Signatures');
     lines.push('');
@@ -336,6 +351,7 @@ async function main() {
   const suitesMap = new Map();
   const suitesOrder = [];
   const allTests = [];
+  const excludedTests = [];
 
   let timeoutTimer = null;
   let graceTimer = null;
@@ -439,6 +455,13 @@ async function main() {
       console.log(
         `[pixel-legacy-tests] START device=${data.device} sdk=${data.sdk} density=${data.density} masonInitialized=${data.masonInitialized} suites=${data.suiteCount}`,
       );
+    } else if (kind === 'EXCLUDED') {
+      excludedTests.push({
+        suite: data.suite,
+        name: data.name,
+        reason: String(data.reason || 'Excluded legacy org.nativescript.widgets.* AAR check'),
+      });
+      console.log(`[pixel-legacy-tests]    EXCLUDED ${data.suite}.${data.name}: ${data.reason}`);
     } else if (kind === 'SUITE_START') {
       ensureSuite(data.suite, data.file, data.category);
       console.log(`[pixel-legacy-tests] -> ${data.suite} (${data.file})`);
@@ -565,6 +588,7 @@ async function main() {
     device: deviceMeta,
     summary: computedSummary,
     combinedWithHeadless: computeCombinedWithHeadless(suitesOrder),
+    excludedTests,
     topFailureSignatures,
     suites: suitesOrder,
   };

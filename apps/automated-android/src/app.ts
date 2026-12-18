@@ -199,6 +199,20 @@ function resetTestHostFrame(runtime: Runtime): Frame {
   return frame;
 }
 
+/**
+ * Legacy `org.nativescript.widgets.*` (widgets-release.aar) class-identity tests
+ * intentionally excluded because `widgets-release.aar` was replaced by standard
+ * Android widgets + pure-Kotlin `NsLegacyLayouts`.
+ */
+const EXCLUDED_WIDGETS_AAR_TESTS: Record<string, Record<string, string>> = {
+  'SCROLL-VIEW': {
+    test_vertical_oriantation_creates_correct_native_view:
+      'Asserts instanceof org.nativescript.widgets.VerticalScrollView (legacy widgets-release.aar replaced by standard android.widget.ScrollView)',
+    test_horizontal_oriantation_creates_correct_native_view:
+      'Asserts instanceof org.nativescript.widgets.HorizontalScrollView (legacy widgets-release.aar replaced by standard android.widget.HorizontalScrollView)',
+  },
+};
+
 interface QueuedItem {
   kind: 'suiteStart' | 'hook' | 'test' | 'suiteEnd' | 'finish';
   suiteId: string;
@@ -385,8 +399,17 @@ async function runSuites(runtime: Runtime, statusLabel: Label): Promise<void> {
     }
 
     const props = getAllProperties(testObj);
+    const excludedMap = EXCLUDED_WIDGETS_AAR_TESTS[suite.id];
     for (const prop of props) {
       if (prop.startsWith('test') && typeof testObj[prop] === 'function') {
+        if (excludedMap && excludedMap[prop]) {
+          logTag('EXCLUDED', {
+            suite: suite.id,
+            name: prop,
+            reason: excludedMap[prop],
+          });
+          continue;
+        }
         if (typeof testObj.setUp === 'function') {
           queue.push({
             kind: 'hook',

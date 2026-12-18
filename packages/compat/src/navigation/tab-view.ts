@@ -229,6 +229,8 @@ export class TabView extends View {
   declare selectedTabTextColor: string | number | CssColorLike | undefined;
   declare androidSelectedTabHighlightColor: string | number | CssColorLike | undefined;
 
+  _viewPager: any = undefined;
+
   get _selectedView(): View | null {
     const idx = this.selectedIndex;
     const items = this.items;
@@ -244,19 +246,53 @@ export class TabView extends View {
 
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
-      const Ctor = getAndroidExperimentNamespace()?.NsContentView;
+      const ns = getAndroidExperimentNamespace() as any;
+      const Ctor = ns?.NsTabViewPager ?? ns?.NsContentView;
       if (typeof Ctor === 'function') {
-        return new Ctor(this._context);
+        const native = new Ctor(this._context);
+        this._viewPager = native;
+        return native;
       }
     }
     return super.createNativeView();
   }
 
+  override disposeNativeView(): void {
+    this._viewPager = undefined;
+    super.disposeNativeView();
+  }
+
+  private _getActiveTabIndices(): number[] {
+    const items = this.items;
+    const idx = this.selectedIndex;
+    if (!items || idx < 0 || idx >= items.length) {
+      return [];
+    }
+    if (this.android) {
+      const limit = Math.max(
+        0,
+        Number.isFinite(this.androidOffscreenTabLimit) ? Math.floor(this.androidOffscreenTabLimit) : 1,
+      );
+      const start = Math.max(0, idx - limit);
+      const end = Math.min(items.length - 1, idx + limit);
+      const result: number[] = [];
+      for (let i = start; i <= end; i++) {
+        result.push(i);
+      }
+      return result;
+    }
+    return [idx];
+  }
+
   private _syncNativeSelectedView(): void {
     const native = this.nativeViewProtected as
-      | { setContent?: (c: unknown) => void }
+      | { setTabContent?: (c: unknown) => void; setContent?: (c: unknown) => void }
       | undefined;
-    if (native && typeof native.setContent === 'function') {
+    if (native && typeof native.setTabContent === 'function') {
+      this._viewPager = native;
+      native.setTabContent(this._selectedView?.nativeViewProtected ?? null);
+    } else if (native && typeof native.setContent === 'function') {
+      this._viewPager = native;
       native.setContent(this._selectedView?.nativeViewProtected ?? null);
     }
   }
@@ -340,17 +376,20 @@ export class TabView extends View {
   onSelectedIndexChanged(oldIndex: number, newIndex: number): void {
     const items = this.items;
     if (this.isLoaded && items) {
-      const oldItem = oldIndex >= 0 ? items[oldIndex] : undefined;
-      const newItem = newIndex >= 0 ? items[newIndex] : undefined;
-      if (oldItem && oldItem !== newItem && oldItem.isLoaded) {
-        oldItem.onUnloaded();
-      }
-      if (newItem) {
-        if (this._isAddedToNativeVisualTree && !newItem._isAddedToNativeVisualTree) {
-          newItem._setupUI(this.kernelHost);
+      const activeSet = new Set(this._getActiveTabIndices());
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i]!;
+        if (!activeSet.has(i) && item.isLoaded) {
+          item.onUnloaded();
         }
-        if (!newItem.isLoaded) {
-          newItem.onLoaded();
+      }
+      for (const i of activeSet) {
+        const item = items[i]!;
+        if (this._isAddedToNativeVisualTree && !item._isAddedToNativeVisualTree) {
+          item._setupUI(this.kernelHost);
+        }
+        if (!item.isLoaded) {
+          item.onLoaded();
         }
       }
     }
@@ -376,10 +415,12 @@ export class TabView extends View {
   override _setupUI(context?: any, atIndex?: number): void {
     super._setupUI(context, atIndex);
     const items = this.items;
-    if (items && this.selectedIndex >= 0 && items[this.selectedIndex]) {
-      const active = items[this.selectedIndex]!;
-      if (!active._isAddedToNativeVisualTree) {
-        active._setupUI(this.kernelHost);
+    if (items) {
+      for (const i of this._getActiveTabIndices()) {
+        const active = items[i];
+        if (active && !active._isAddedToNativeVisualTree) {
+          active._setupUI(this.kernelHost);
+        }
       }
     }
     this._syncNativeSelectedView();
@@ -400,12 +441,15 @@ export class TabView extends View {
   override onLoaded(): void {
     super.onLoaded();
     const items = this.items;
-    if (items && this.selectedIndex >= 0 && items[this.selectedIndex]) {
-      const active = items[this.selectedIndex]!;
-      if (!active.isLoaded) {
-        active.onLoaded();
+    if (items) {
+      for (const i of this._getActiveTabIndices()) {
+        const active = items[i];
+        if (active && !active.isLoaded) {
+          active.onLoaded();
+        }
       }
     }
+    this._syncNativeSelectedView();
     this._syncSelectedTabFrame();
   }
 

@@ -214,7 +214,7 @@ export function dipToAndroidPx(dip: number, context: unknown): number {
  * `'100%'` maps to `MATCH_PARENT` (`px = -1, percent = -1`).
  */
 export function parseAndroidLengthParam(
-  raw: LengthValue | undefined,
+  raw: LengthValue | { unit?: string; value?: number } | undefined,
   density: number,
 ): { px: number; percent: number } {
   if (raw === undefined || raw === 'auto' || raw === '') {
@@ -225,7 +225,25 @@ export function parseAndroidLengthParam(
       ? { px: Math.max(0, Math.round(raw * density)), percent: -1 }
       : { px: ANDROID_WRAP_CONTENT, percent: -1 };
   }
-  const trimmed = raw.trim().toLowerCase();
+  if (typeof raw === 'object' && raw !== null && 'unit' in raw && 'value' in raw) {
+    const val = Number(raw.value);
+    if (!Number.isFinite(val)) {
+      return { px: ANDROID_WRAP_CONTENT, percent: -1 };
+    }
+    if (raw.unit === 'px') {
+      return { px: Math.max(0, Math.round(val)), percent: -1 };
+    }
+    if (raw.unit === '%') {
+      if (val === 1) {
+        return { px: ANDROID_MATCH_PARENT, percent: -1 };
+      }
+      return val >= 0
+        ? { px: ANDROID_WRAP_CONTENT, percent: val }
+        : { px: ANDROID_WRAP_CONTENT, percent: -1 };
+    }
+    return { px: Math.max(0, Math.round(val * density)), percent: -1 };
+  }
+  const trimmed = String(raw).trim().toLowerCase();
   if (trimmed === '' || trimmed === 'auto') {
     return { px: ANDROID_WRAP_CONTENT, percent: -1 };
   }

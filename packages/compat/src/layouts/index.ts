@@ -52,6 +52,7 @@ export {
   getAndroidExperimentNamespace,
   getAndroidNamespace,
   lengthToAndroidSizePx,
+  parseAndroidLengthParam,
   rgbaToAndroidArgb,
   type AndroidExperimentNamespace,
   type AndroidGlobalsNamespace,

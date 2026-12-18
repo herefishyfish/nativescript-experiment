@@ -52,7 +52,7 @@ import {
   applyAndroidBackgroundAndBorder,
   applyAndroidFontWeight,
 } from './layouts/android-legacy.js';
-import { Observable, type EventData, type PropertyChangeData } from './observable.js';
+import { Observable, WrappedValue, type EventData, type PropertyChangeData } from './observable.js';
 import {
   CoercibleProperty,
   CssProperty,
@@ -578,7 +578,7 @@ export class ViewBase extends Observable implements PropertyHost {
       const raw = self[colorProp];
       if (typeof raw === 'string' && raw.length > 0) {
         try {
-          self[colorProp] = parseCssColorValue(raw);
+          self[colorProp] = WrappedValue.wrap(parseCssColorValue(raw));
         } catch {
           // Leave raw value untouched if not a parseable color
         }
@@ -922,9 +922,9 @@ export class ViewBase extends Observable implements PropertyHost {
         const prop = pending[propName]!;
         if (syncedKeys === null || !syncedKeys.has(prop.key)) {
           if (this._style !== undefined && prop.isSet(this._style)) {
-            prop._syncToNative(this._style);
+            prop._syncToNative(this._style, true);
           } else {
-            prop._syncToNative(this);
+            prop._syncToNative(this, true);
           }
           syncedKeys?.add(prop.key);
         }
@@ -1512,6 +1512,94 @@ function colorToPrimitive(value: string | number | CssColorLike | undefined): st
   return value;
 }
 
+function colorsEqual(
+  x: string | number | CssColorLike | undefined,
+  y: string | number | CssColorLike | undefined,
+): boolean {
+  if (x === y) {
+    return true;
+  }
+  if (x === undefined || y === undefined || x === null || y === null) {
+    return false;
+  }
+  if (typeof x === 'object' && typeof y === 'object' && 'argb' in x && 'argb' in y) {
+    return x.argb === y.argb;
+  }
+  try {
+    const px = parseCssColorValue(x);
+    const py = parseCssColorValue(y);
+    return Boolean(px && py && px.argb === py.argb);
+  } catch {
+    return false;
+  }
+}
+
+interface BackgroundInternalSnapshot {
+  color: string | number | undefined;
+  image: unknown;
+  repeat: string;
+  position: string;
+  size: string;
+  borderTopWidth: number;
+  borderRightWidth: number;
+  borderBottomWidth: number;
+  borderLeftWidth: number;
+  borderTopColor: string | number | undefined;
+  borderRightColor: string | number | undefined;
+  borderBottomColor: string | number | undefined;
+  borderLeftColor: string | number | undefined;
+  borderTopLeftRadius: number;
+  borderTopRightRadius: number;
+  borderBottomRightRadius: number;
+  borderBottomLeftRadius: number;
+}
+
+function backgroundInternalEquals(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const x = a as BackgroundInternalSnapshot;
+  const y = b as BackgroundInternalSnapshot;
+  return (
+    colorsEqual(x.color, y.color) &&
+    x.image === y.image &&
+    x.repeat === y.repeat &&
+    x.position === y.position &&
+    x.size === y.size &&
+    x.borderTopWidth === y.borderTopWidth &&
+    x.borderRightWidth === y.borderRightWidth &&
+    x.borderBottomWidth === y.borderBottomWidth &&
+    x.borderLeftWidth === y.borderLeftWidth &&
+    colorsEqual(x.borderTopColor, y.borderTopColor) &&
+    colorsEqual(x.borderRightColor, y.borderRightColor) &&
+    colorsEqual(x.borderBottomColor, y.borderBottomColor) &&
+    colorsEqual(x.borderLeftColor, y.borderLeftColor) &&
+    x.borderTopLeftRadius === y.borderTopLeftRadius &&
+    x.borderTopRightRadius === y.borderTopRightRadius &&
+    x.borderBottomRightRadius === y.borderBottomRightRadius &&
+    x.borderBottomLeftRadius === y.borderBottomLeftRadius
+  );
+}
+
+interface FontInternalSnapshot {
+  fontFamily: string | undefined;
+  fontSize: number;
+  fontStyle: string;
+  fontWeight: string | number;
+}
+
+function fontInternalEquals(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const x = a as FontInternalSnapshot;
+  const y = b as FontInternalSnapshot;
+  return (
+    x.fontFamily === y.fontFamily &&
+    x.fontSize === y.fontSize &&
+    x.fontStyle === y.fontStyle &&
+    x.fontWeight === y.fontWeight
+  );
+}
+
 export function parseEdgeShorthand(raw: string | number | undefined): [number, number, number, number] {
   if (raw === undefined || raw === '') {
     return [0, 0, 0, 0];
@@ -1908,12 +1996,14 @@ export const backgroundInternalProperty = new CssProperty<View, unknown>({
   name: 'backgroundInternal',
   cssName: 'background-internal',
   defaultValue: undefined,
+  equalityComparer: backgroundInternalEquals,
 });
 
 export const fontInternalProperty = new InheritedCssProperty<View, unknown>({
   name: 'fontInternal',
   cssName: 'font-internal',
   defaultValue: undefined,
+  equalityComparer: fontInternalEquals,
 });
 
 export const backgroundColorProperty = new CssProperty<
@@ -1923,13 +2013,16 @@ export const backgroundColorProperty = new CssProperty<
   name: 'backgroundColor',
   cssName: 'background-color',
   defaultValue: undefined,
+  equalityComparer: colorsEqual,
   valueConverter: validateColorOrThrow,
+  valueChanged: (target) => target._syncBackgroundInternal?.(),
 });
 
 export const backgroundImageProperty = new CssProperty<View, any>({
   name: 'backgroundImage',
   cssName: 'background-image',
   defaultValue: undefined,
+  valueChanged: (target) => target._syncBackgroundInternal?.(),
 });
 
 export const backgroundRepeatProperty = new CssProperty<View, string>({
@@ -1937,18 +2030,21 @@ export const backgroundRepeatProperty = new CssProperty<View, string>({
   cssName: 'background-repeat',
   defaultValue: 'repeat',
   valueConverter: (v) => CoreTypes.BackgroundRepeat.parse(v),
+  valueChanged: (target) => target._syncBackgroundInternal?.(),
 });
 
 export const backgroundSizeProperty = new CssProperty<View, string>({
   name: 'backgroundSize',
   cssName: 'background-size',
   defaultValue: 'auto',
+  valueChanged: (target) => target._syncBackgroundInternal?.(),
 });
 
 export const backgroundPositionProperty = new CssProperty<View, string>({
   name: 'backgroundPosition',
   cssName: 'background-position',
   defaultValue: '',
+  valueChanged: (target) => target._syncBackgroundInternal?.(),
 });
 
 export const backgroundProperty = new ShorthandProperty<View, string>({
@@ -2001,6 +2097,7 @@ export const borderTopWidthProperty = new CssProperty<View, number>({
   cssName: 'border-top-width',
   defaultValue: 0,
   valueConverter: parseStrictEdgeNumber,
+  valueChanged: (target) => target._syncBackgroundInternal?.(),
 });
 
 export const borderRightWidthProperty = new CssProperty<View, number>({
@@ -2008,6 +2105,7 @@ export const borderRightWidthProperty = new CssProperty<View, number>({
   cssName: 'border-right-width',
   defaultValue: 0,
   valueConverter: parseStrictEdgeNumber,
+  valueChanged: (target) => target._syncBackgroundInternal?.(),
 });
 
 export const borderBottomWidthProperty = new CssProperty<View, number>({
@@ -2015,6 +2113,7 @@ export const borderBottomWidthProperty = new CssProperty<View, number>({
   cssName: 'border-bottom-width',
   defaultValue: 0,
   valueConverter: parseStrictEdgeNumber,
+  valueChanged: (target) => target._syncBackgroundInternal?.(),
 });
 
 export const borderLeftWidthProperty = new CssProperty<View, number>({
@@ -2022,6 +2121,7 @@ export const borderLeftWidthProperty = new CssProperty<View, number>({
   cssName: 'border-left-width',
   defaultValue: 0,
   valueConverter: parseStrictEdgeNumber,
+  valueChanged: (target) => target._syncBackgroundInternal?.(),
 });
 
 export const borderWidthProperty = new ShorthandProperty<View, string | number>({
@@ -2081,7 +2181,9 @@ export const borderTopColorProperty = new CssProperty<
   name: 'borderTopColor',
   cssName: 'border-top-color',
   defaultValue: undefined,
+  equalityComparer: colorsEqual,
   valueConverter: validateColorOrThrow,
+  valueChanged: (target) => target._syncBackgroundInternal?.(),
 });
 
 export const borderRightColorProperty = new CssProperty<
@@ -2091,7 +2193,9 @@ export const borderRightColorProperty = new CssProperty<
   name: 'borderRightColor',
   cssName: 'border-right-color',
   defaultValue: undefined,
+  equalityComparer: colorsEqual,
   valueConverter: validateColorOrThrow,
+  valueChanged: (target) => target._syncBackgroundInternal?.(),
 });
 
 export const borderBottomColorProperty = new CssProperty<
@@ -2101,7 +2205,9 @@ export const borderBottomColorProperty = new CssProperty<
   name: 'borderBottomColor',
   cssName: 'border-bottom-color',
   defaultValue: undefined,
+  equalityComparer: colorsEqual,
   valueConverter: validateColorOrThrow,
+  valueChanged: (target) => target._syncBackgroundInternal?.(),
 });
 
 export const borderLeftColorProperty = new CssProperty<
@@ -2111,7 +2217,9 @@ export const borderLeftColorProperty = new CssProperty<
   name: 'borderLeftColor',
   cssName: 'border-left-color',
   defaultValue: undefined,
+  equalityComparer: colorsEqual,
   valueConverter: validateColorOrThrow,
+  valueChanged: (target) => target._syncBackgroundInternal?.(),
 });
 
 export const borderColorProperty = new ShorthandProperty<
@@ -2175,6 +2283,7 @@ export const borderTopLeftRadiusProperty = new CssProperty<View, number>({
   cssName: 'border-top-left-radius',
   defaultValue: 0,
   valueConverter: parseStrictEdgeNumber,
+  valueChanged: (target) => target._syncBackgroundInternal?.(),
 });
 
 export const borderTopRightRadiusProperty = new CssProperty<View, number>({
@@ -2182,6 +2291,7 @@ export const borderTopRightRadiusProperty = new CssProperty<View, number>({
   cssName: 'border-top-right-radius',
   defaultValue: 0,
   valueConverter: parseStrictEdgeNumber,
+  valueChanged: (target) => target._syncBackgroundInternal?.(),
 });
 
 export const borderBottomRightRadiusProperty = new CssProperty<View, number>({
@@ -2189,6 +2299,7 @@ export const borderBottomRightRadiusProperty = new CssProperty<View, number>({
   cssName: 'border-bottom-right-radius',
   defaultValue: 0,
   valueConverter: parseStrictEdgeNumber,
+  valueChanged: (target) => target._syncBackgroundInternal?.(),
 });
 
 export const borderBottomLeftRadiusProperty = new CssProperty<View, number>({
@@ -2196,6 +2307,7 @@ export const borderBottomLeftRadiusProperty = new CssProperty<View, number>({
   cssName: 'border-bottom-left-radius',
   defaultValue: 0,
   valueConverter: parseStrictEdgeNumber,
+  valueChanged: (target) => target._syncBackgroundInternal?.(),
 });
 
 export const borderRadiusProperty = new ShorthandProperty<View, string | number>({
@@ -2398,6 +2510,7 @@ export const colorProperty = new InheritedCssProperty<
   name: 'color',
   cssName: 'color',
   defaultValue: undefined,
+  equalityComparer: colorsEqual,
   valueConverter: validateColorOrThrow,
 });
 
@@ -2413,12 +2526,14 @@ export const fontSizeProperty = new InheritedCssProperty<View, number>({
     }
     return parsed;
   },
+  valueChanged: (target) => target._syncFontInternal?.(),
 });
 
 export const fontFamilyProperty = new InheritedCssProperty<View, string | undefined>({
   name: 'fontFamily',
   cssName: 'font-family',
   defaultValue: undefined,
+  valueChanged: (target) => target._syncFontInternal?.(),
 });
 
 export const fontWeightProperty = new InheritedCssProperty<View, string | number>({
@@ -2426,6 +2541,7 @@ export const fontWeightProperty = new InheritedCssProperty<View, string | number
   cssName: 'font-weight',
   defaultValue: 'normal',
   valueConverter: (v) => FontWeight.parse(v),
+  valueChanged: (target) => target._syncFontInternal?.(),
 });
 
 export const fontStyleProperty = new InheritedCssProperty<View, string>({
@@ -2433,6 +2549,7 @@ export const fontStyleProperty = new InheritedCssProperty<View, string>({
   cssName: 'font-style',
   defaultValue: 'normal',
   valueConverter: (v) => FontStyle.parse(v),
+  valueChanged: (target) => target._syncFontInternal?.(),
 });
 
 export const fontProperty = new ShorthandProperty<View, string>({
@@ -3068,6 +3185,41 @@ export class View extends ViewBase {
 
   _redrawNativeBackground(_value?: unknown): void {
     this._syncAndroidBackground();
+  }
+
+  /** @internal Update composite `backgroundInternalProperty` from background/border sub-properties. */
+  _syncBackgroundInternal(): void {
+    const snap: BackgroundInternalSnapshot = {
+      color: colorToPrimitive(this.backgroundColor),
+      image: this.backgroundImage,
+      repeat: this.backgroundRepeat,
+      position: this.backgroundPosition,
+      size: this.backgroundSize,
+      borderTopWidth: this.borderTopWidth,
+      borderRightWidth: this.borderRightWidth,
+      borderBottomWidth: this.borderBottomWidth,
+      borderLeftWidth: this.borderLeftWidth,
+      borderTopColor: colorToPrimitive(this.borderTopColor),
+      borderRightColor: colorToPrimitive(this.borderRightColor),
+      borderBottomColor: colorToPrimitive(this.borderBottomColor),
+      borderLeftColor: colorToPrimitive(this.borderLeftColor),
+      borderTopLeftRadius: this.borderTopLeftRadius,
+      borderTopRightRadius: this.borderTopRightRadius,
+      borderBottomRightRadius: this.borderBottomRightRadius,
+      borderBottomLeftRadius: this.borderBottomLeftRadius,
+    };
+    backgroundInternalProperty._setFromShorthand(this, snap, 'script');
+  }
+
+  /** @internal Update composite `fontInternalProperty` from font sub-properties. */
+  _syncFontInternal(): void {
+    const snap: FontInternalSnapshot = {
+      fontFamily: this.fontFamily,
+      fontSize: this.fontSize,
+      fontStyle: this.fontStyle,
+      fontWeight: this.fontWeight,
+    };
+    fontInternalProperty._setFromShorthand(this, snap, 'script');
   }
 
   /**
@@ -3793,7 +3945,15 @@ export class View extends ViewBase {
     }
 
     const hasBatched = typeof parentNative.applyChildLayoutParams === 'function';
-    if (!hasBatched && typeof parentNative.setChildSize !== 'function') {
+    const hasLegacySetters = hasBatched || typeof parentNative.setChildSize === 'function';
+    const childView = childNative as {
+      getLayoutParams?: () => any;
+      setLayoutParams?: (lp: any) => void;
+      setMinimumWidth?: (w: number) => void;
+      setMinimumHeight?: (h: number) => void;
+      requestLayout?: () => void;
+    };
+    if (!hasLegacySetters && typeof childView.setLayoutParams !== 'function') {
       return;
     }
 
@@ -3996,6 +4156,31 @@ export class View extends ViewBase {
       );
       syncMaxSizeIfNeeded();
       this._hasSyncedNonDefaultAndroidLayoutParams = !isAllDefaults;
+      return;
+    }
+
+    if (!hasLegacySetters) {
+      // Standard Android ViewGroup parent (e.g. ScrollView, HorizontalScrollView, FrameLayout)
+      const g = globalThis as Record<string, any>;
+      let lp = childView.getLayoutParams?.();
+      if (!lp && g.android?.widget?.FrameLayout?.LayoutParams) {
+        lp = new g.android.widget.FrameLayout.LayoutParams(wPx, hPx);
+      }
+      if (lp) {
+        lp.width = wPx;
+        lp.height = hPx;
+        if (typeof lp.setMargins === 'function') {
+          lp.setMargins(mL, mT, mR, mB);
+        }
+        childView.setLayoutParams?.(lp);
+      }
+      if (minW > 0) {
+        childView.setMinimumWidth?.(minW);
+      }
+      if (minH > 0) {
+        childView.setMinimumHeight?.(minH);
+      }
+      childView.requestLayout?.();
       return;
     }
 
@@ -4294,69 +4479,7 @@ export class View extends ViewBase {
   [backgroundColorProperty.setNative](value: string | number | CssColorLike | undefined): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setHostBgColor(this.nodeId, parseColorToRgba(colorToPrimitive(value)));
-      return;
     }
-    this._syncAndroidBackground();
-  }
-
-  [borderTopWidthProperty.setNative](_value: number): void {
-    this._syncAndroidBackground();
-  }
-
-  [borderRightWidthProperty.setNative](_value: number): void {
-    this._syncAndroidBackground();
-  }
-
-  [borderBottomWidthProperty.setNative](_value: number): void {
-    this._syncAndroidBackground();
-  }
-
-  [borderLeftWidthProperty.setNative](_value: number): void {
-    this._syncAndroidBackground();
-  }
-
-  [borderWidthProperty.setNative](_value: string | number): void {
-    this._syncAndroidBackground();
-  }
-
-  [borderTopColorProperty.setNative](_value: string | number | CssColorLike | undefined): void {
-    this._syncAndroidBackground();
-  }
-
-  [borderRightColorProperty.setNative](_value: string | number | CssColorLike | undefined): void {
-    this._syncAndroidBackground();
-  }
-
-  [borderBottomColorProperty.setNative](_value: string | number | CssColorLike | undefined): void {
-    this._syncAndroidBackground();
-  }
-
-  [borderLeftColorProperty.setNative](_value: string | number | CssColorLike | undefined): void {
-    this._syncAndroidBackground();
-  }
-
-  [borderColorProperty.setNative](_value: string | number | CssColorLike | undefined): void {
-    this._syncAndroidBackground();
-  }
-
-  [borderTopLeftRadiusProperty.setNative](_value: number): void {
-    this._syncAndroidBackground();
-  }
-
-  [borderTopRightRadiusProperty.setNative](_value: number): void {
-    this._syncAndroidBackground();
-  }
-
-  [borderBottomRightRadiusProperty.setNative](_value: number): void {
-    this._syncAndroidBackground();
-  }
-
-  [borderBottomLeftRadiusProperty.setNative](_value: number): void {
-    this._syncAndroidBackground();
-  }
-
-  [borderRadiusProperty.setNative](_value: string | number): void {
-    this._syncAndroidBackground();
   }
 
   private _androidA11yDelegate: unknown = undefined;

@@ -29,7 +29,7 @@ export interface PropertyDescriptorLike {
   readonly name: string;
   readonly key: symbol;
   isSet(instance: any): boolean;
-  _syncToNative(target: any): void;
+  _syncToNative(target: any, forceResetIfUnset?: boolean): void;
 }
 
 export interface InheritedPropertyDescriptorLike {
@@ -259,8 +259,11 @@ export class Property<T extends PropertyHost, U> {
   }
 
   /** Called by `ViewBase` once native view creation completes to push set values to native. */
-  _syncToNative(target: T): void {
+  _syncToNative(target: T, forceResetIfUnset = false): void {
     if (!this.isSet(target)) {
+      if (forceResetIfUnset) {
+        this._applyToNative(target, this.defaultValue, true);
+      }
       return;
     }
     const value = this._getValue(target);
@@ -327,6 +330,28 @@ export class Property<T extends PropertyHost, U> {
         oldValue,
         origin,
       });
+    }
+    if (this.isStyleProperty) {
+      const styleObj = (
+        target as unknown as {
+          _style?: (Observable & { _isForwardingFromStyle?: boolean }) | undefined;
+        }
+      )._style;
+      if (
+        styleObj &&
+        styleObj !== target &&
+        !styleObj._isForwardingFromStyle &&
+        styleObj.hasListeners(eventName)
+      ) {
+        styleObj.notify<PropertyChangeData>({
+          object: styleObj,
+          eventName,
+          propertyName: this.name,
+          value,
+          oldValue,
+          origin,
+        });
+      }
     }
   }
 
@@ -762,8 +787,11 @@ export class ShorthandProperty<T extends PropertyHost, U> implements PropertyDes
     setNativeFn.call(target, value as U);
   }
 
-  _syncToNative(target: T): void {
+  _syncToNative(target: T, forceResetIfUnset = false): void {
     if (!this.isSet(target)) {
+      if (forceResetIfUnset) {
+        this._applyToNative(target, unsetValue, true);
+      }
       return;
     }
     const value = this._getter.call(target);
@@ -780,43 +808,59 @@ export class ShorthandProperty<T extends PropertyHost, U> implements PropertyDes
     rawValue: string | U | UnsetValue,
     origin: PropertyChangeOrigin,
   ): void {
-    const reset = isResetValue(rawValue);
-    if (reset) {
-      let anySubSet = false;
-      for (const subProp of this._subProperties) {
-        if (origin === 'css' && subProp instanceof CssProperty) {
-          subProp.setCssValue(target, unsetValue);
+    const batchHost = target as unknown as {
+      _suspendNativeUpdates?: () => void;
+      _resumeNativeUpdates?: (syncAll?: boolean) => void;
+    };
+    const canBatch =
+      typeof batchHost._suspendNativeUpdates === 'function' &&
+      typeof batchHost._resumeNativeUpdates === 'function';
+    if (canBatch) {
+      batchHost._suspendNativeUpdates!();
+    }
+    try {
+      const reset = isResetValue(rawValue);
+      if (reset) {
+        let anySubSet = false;
+        for (const subProp of this._subProperties) {
+          if (origin === 'css' && subProp instanceof CssProperty) {
+            subProp.setCssValue(target, unsetValue);
+          } else {
+            subProp._setFromShorthand(target, unsetValue, origin);
+          }
+          if (subProp.isSet(target)) {
+            anySubSet = true;
+          }
+        }
+        if (!anySubSet) {
+          deleteSymbolSlot(target, this.key);
+          this._applyToNative(target, unsetValue, true);
         } else {
-          subProp._setFromShorthand(target, unsetValue, origin);
+          const synthesized = this._getter.call(target);
+          setSymbolSlot(target, this.key, synthesized);
+          this._applyToNative(target, synthesized, false);
         }
-        if (subProp.isSet(target)) {
-          anySubSet = true;
+        return;
+      }
+
+      const pairs = this._converter.call(target, rawValue as string | U);
+      for (const [subProp, subVal] of pairs) {
+        this._subProperties.add(subProp);
+        if (origin === 'css' && subProp instanceof CssProperty) {
+          subProp.setCssValue(target, subVal);
+        } else {
+          subProp._setFromShorthand(target, subVal, origin);
         }
       }
-      if (!anySubSet) {
-        deleteSymbolSlot(target, this.key);
-        this._applyToNative(target, unsetValue, true);
-      } else {
-        const synthesized = this._getter.call(target);
-        setSymbolSlot(target, this.key, synthesized);
-        this._applyToNative(target, synthesized, false);
-      }
-      return;
-    }
 
-    const pairs = this._converter.call(target, rawValue as string | U);
-    for (const [subProp, subVal] of pairs) {
-      this._subProperties.add(subProp);
-      if (origin === 'css' && subProp instanceof CssProperty) {
-        subProp.setCssValue(target, subVal);
-      } else {
-        subProp._setFromShorthand(target, subVal, origin);
+      const synthesized = this._getter.call(target);
+      setSymbolSlot(target, this.key, synthesized);
+      this._applyToNative(target, synthesized, false);
+    } finally {
+      if (canBatch) {
+        batchHost._resumeNativeUpdates!(false);
       }
     }
-
-    const synthesized = this._getter.call(target);
-    setSymbolSlot(target, this.key, synthesized);
-    this._applyToNative(target, synthesized, false);
   }
 
   register(cls: { prototype: T }): void {
