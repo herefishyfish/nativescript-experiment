@@ -61,13 +61,18 @@ export function addHeader(headers: Headers, key: string, value: string): void {
 }
 
 export function getFilenameFromUrl(url: string): string {
-  const slashPos = url.lastIndexOf('/') + 1;
-  const questionMarkPos = url.indexOf('?', slashPos);
-
-  const actualFileName =
-    questionMarkPos !== -1
-      ? url.substring(slashPos, questionMarkPos)
-      : url.substring(slashPos);
+  const questionMarkPos = url.indexOf('?');
+  const hashPos = url.indexOf('#');
+  let endPos = url.length;
+  if (questionMarkPos !== -1 && questionMarkPos < endPos) {
+    endPos = questionMarkPos;
+  }
+  if (hashPos !== -1 && hashPos < endPos) {
+    endPos = hashPos;
+  }
+  const cleanUrl = url.substring(0, endPos);
+  const slashPos = cleanUrl.lastIndexOf('/') + 1;
+  const actualFileName = cleanUrl.substring(slashPos);
 
   const safeName = actualFileName || 'download';
   return fsPath.join(knownFolders.documents().path, safeName);
@@ -96,8 +101,33 @@ function decodeBytes(bytes: Uint8Array, encoding?: HttpResponseEncoding): string
   }
 }
 
+function findHeaderKeyCaseInsensitive(
+  headers: Record<string, string> | undefined,
+  name: string,
+): string | undefined {
+  if (!headers) {
+    return undefined;
+  }
+  const lower = name.toLowerCase();
+  for (const key of Object.keys(headers)) {
+    if (key.toLowerCase() === lower) {
+      return key;
+    }
+  }
+  return undefined;
+}
+
+function serializeFormDataAsUrlEncoded(formData: FormData): string {
+  const params = new URLSearchParams();
+  formData.forEach((value, key) => {
+    params.append(key, typeof value === 'string' ? value : value.name);
+  });
+  return params.toString();
+}
+
 function normalizeRequestBody(
   content: HttpRequestOptions['content'],
+  headers?: Record<string, string>,
 ): RequestInit['body'] | undefined {
   if (content === undefined || content === null) {
     return undefined;
@@ -106,6 +136,19 @@ function normalizeRequestBody(
     return content;
   }
   if (typeof FormData !== 'undefined' && content instanceof FormData) {
+    const contentTypeKey = findHeaderKeyCaseInsensitive(headers, 'content-type');
+    const contentTypeVal = contentTypeKey ? headers![contentTypeKey]!.toLowerCase() : '';
+    if (contentTypeVal.includes('application/x-www-form-urlencoded')) {
+      return serializeFormDataAsUrlEncoded(content);
+    }
+    if (
+      contentTypeKey &&
+      contentTypeVal.startsWith('multipart/form-data') &&
+      !contentTypeVal.includes('boundary=')
+    ) {
+      // Allow fetch to generate the multipart boundary automatically
+      delete headers![contentTypeKey];
+    }
     return content;
   }
   if (content instanceof ArrayBuffer) {
@@ -140,10 +183,60 @@ function buildFetchHeaders(
   return out;
 }
 
+function wrapCaseInsensitiveHeaders(target: Headers): Headers {
+  const findKey = (prop: string): string | undefined => {
+    if (Object.prototype.hasOwnProperty.call(target, prop)) {
+      return prop;
+    }
+    const lower = prop.toLowerCase();
+    for (const key of Object.keys(target)) {
+      if (key.toLowerCase() === lower) {
+        return key;
+      }
+    }
+    return undefined;
+  };
+
+  return new Proxy(target, {
+    get(obj, prop, receiver) {
+      if (typeof prop === 'string') {
+        const matched = findKey(prop);
+        if (matched !== undefined) {
+          return obj[matched];
+        }
+      }
+      return Reflect.get(obj, prop, receiver);
+    },
+    has(obj, prop) {
+      if (typeof prop === 'string') {
+        return findKey(prop) !== undefined || prop in obj;
+      }
+      return Reflect.has(obj, prop);
+    },
+    set(obj, prop, value, receiver) {
+      if (typeof prop === 'string') {
+        const matched = findKey(prop);
+        obj[matched ?? prop] = value as string | string[];
+        return true;
+      }
+      return Reflect.set(obj, prop, value, receiver);
+    },
+    deleteProperty(obj, prop) {
+      if (typeof prop === 'string') {
+        const matched = findKey(prop);
+        if (matched !== undefined) {
+          return delete obj[matched];
+        }
+      }
+      return Reflect.deleteProperty(obj, prop);
+    },
+  });
+}
+
 function collectResponseHeaders(rawHeaders: unknown): Headers {
   const result: Headers = {};
   if (!rawHeaders) {
-    return result;
+    return wrapCaseInsensitiveHeaders(result);
   }
 
   const headersLike = rawHeaders as {
@@ -163,7 +256,7 @@ function collectResponseHeaders(rawHeaders: unknown): Headers {
         addHeader(result, 'set-cookie', cookie);
       }
     }
-    return result;
+    return wrapCaseInsensitiveHeaders(result);
   }
 
   if (typeof rawHeaders === 'object') {
@@ -178,7 +271,7 @@ function collectResponseHeaders(rawHeaders: unknown): Headers {
     }
   }
 
-  return result;
+  return wrapCaseInsensitiveHeaders(result);
 }
 
 const defaultContentHandler: HttpContentHandler = {
@@ -236,15 +329,14 @@ export async function requestInternal<T extends object = Record<string, never>>(
   };
 
   const headers = buildFetchHeaders(options.headers);
-  if (headers) {
-    init.headers = headers;
-  }
-
   if (method !== 'GET' && method !== 'HEAD') {
-    const body = normalizeRequestBody(options.content);
+    const body = normalizeRequestBody(options.content, headers);
     if (body !== undefined) {
       init.body = body;
     }
+  }
+  if (headers && Object.keys(headers).length > 0) {
+    init.headers = headers;
   }
 
   let timeoutId: ReturnType<typeof globalThis.setTimeout> | undefined;
