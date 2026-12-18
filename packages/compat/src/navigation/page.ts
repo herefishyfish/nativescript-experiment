@@ -8,10 +8,15 @@
  */
 
 import { ensureViewBaseBindingSupport } from '../builder/binding-builder.js';
-import { loadRegisteredModule } from '../builder/module-name-resolver.js';
+import {
+  CssScope,
+  getApplicationCssVersion,
+  loadCssFile,
+} from '../css/css-tree.js';
+import type { KeyframeAnimationInfo } from '../css/keyframe-animation.js';
 import { ContentView } from '../layouts/content-view.js';
 import type { EventData } from '../observable.js';
-import { CssProperty, Property, booleanConverter, getRegisteredProperties } from '../properties.js';
+import { Property, booleanConverter } from '../properties.js';
 import { View, ViewBase } from '../view.js';
 import { ActionBar } from './action-bar.js';
 import type { Frame } from './frame.js';
@@ -41,83 +46,13 @@ export const enableSwipeBackNavigationProperty = new Property<Page, boolean>({
   valueConverter: booleanConverter,
 });
 
-interface ParsedCssRule {
-  selector: string;
-  declarations: Array<[string, string]>;
-}
-
-function parseSimpleCss(cssText: string): ParsedCssRule[] {
-  const cleaned = cssText.replace(/\/\*[\s\S]*?\*\//g, '');
-  const rules: ParsedCssRule[] = [];
-  const blockRe = /([^{}]+)\{([^{}]*)\}/g;
-  let match: RegExpExecArray | null;
-  while ((match = blockRe.exec(cleaned)) !== null) {
-    const rawSelectors = match[1]!.split(',');
-    const body = match[2]!;
-    const declarations: Array<[string, string]> = [];
-    for (const part of body.split(';')) {
-      const colonIdx = part.indexOf(':');
-      if (colonIdx === -1) {
-        continue;
-      }
-      const prop = part.slice(0, colonIdx).trim().toLowerCase();
-      const val = part.slice(colonIdx + 1).trim();
-      if (prop && val) {
-        declarations.push([prop, val]);
-      }
-    }
-    if (declarations.length === 0) {
-      continue;
-    }
-    for (const rawSel of rawSelectors) {
-      const selector = rawSel.trim();
-      if (selector) {
-        rules.push({ selector, declarations });
-      }
-    }
-  }
-  return rules;
-}
-
-function matchesSimpleSelector(view: ViewBase, selector: string): boolean {
-  if (selector.startsWith('.')) {
-    const cls = selector.slice(1);
-    const classes = (view.className ?? '').split(/\s+/).filter(Boolean);
-    return classes.includes(cls);
-  }
-  if (selector.startsWith('#')) {
-    return view.id === selector.slice(1);
-  }
-  return view.constructor?.name.toLowerCase() === selector.toLowerCase();
-}
-
-function applyCssRuleToView(view: ViewBase, declarations: readonly [string, string][]): void {
-  const registered = getRegisteredProperties(view);
-  for (const [cssName, rawValue] of declarations) {
-    let applied = false;
-    for (const prop of registered) {
-      if (prop instanceof CssProperty && (prop.cssName === cssName || prop.name === cssName)) {
-        prop.setCssValue(view, rawValue);
-        applied = true;
-        break;
-      }
-    }
-    if (!applied) {
-      const camel = cssName.replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
-      if (camel in view) {
-        (view as unknown as Record<string, unknown>)[camel] = rawValue;
-      }
-    }
-  }
-}
-
 export class Page extends ContentView {
   static readonly navigatingToEvent = 'navigatingTo';
   static readonly navigatedToEvent = 'navigatedTo';
   static readonly navigatingFromEvent = 'navigatingFrom';
   static readonly navigatedFromEvent = 'navigatedFrom';
-  static readonly showingModallyEvent = 'showingModally';
-  static readonly shownModallyEvent = 'shownModally';
+  static override readonly showingModallyEvent = 'showingModally';
+  static override readonly shownModallyEvent = 'shownModally';
 
   readonly _isPage = true;
 
@@ -130,8 +65,6 @@ export class Page extends ContentView {
 
   private _navigationContext: unknown = undefined;
   private _actionBar: ActionBar | undefined;
-  private _cssText = '';
-  private _cssRules: ParsedCssRule[] = [];
   private _cssFiles: string[] = [];
 
   get navigationContext(): unknown {
@@ -173,22 +106,26 @@ export class Page extends ContentView {
     return null;
   }
 
-  get css(): string {
-    return this._cssText;
+  override get styleScope(): CssScope {
+    return this._ensureStyleScope();
   }
 
-  set css(value: string) {
-    this._cssText = value ?? '';
-    this._cssRules = parseSimpleCss(this._cssText);
+  override get css(): string {
+    return this._styleScope?.css ?? '';
+  }
+
+  override set css(value: string | null | undefined) {
+    const scope = this._ensureStyleScope();
+    scope.css = value ?? '';
     this._applyCssToSubtree();
   }
 
-  addCss(cssString: string): void {
+  override addCss(cssString: string, cssFileName?: string): void {
     if (!cssString) {
       return;
     }
-    this._cssText = this._cssText ? `${this._cssText}\n${cssString}` : cssString;
-    this._cssRules.push(...parseSimpleCss(cssString));
+    const scope = this._ensureStyleScope();
+    scope.addCss(cssString, cssFileName);
     this._applyCssToSubtree();
   }
 
@@ -197,43 +134,55 @@ export class Page extends ContentView {
       return;
     }
     this._cssFiles.push(cssFileName);
-    const loaded = loadRegisteredModule(cssFileName);
-    if (typeof loaded === 'string') {
-      this.addCss(loaded);
-    } else if (
-      loaded &&
-      typeof loaded === 'object' &&
-      typeof (loaded as { default?: unknown }).default === 'string'
-    ) {
-      this.addCss((loaded as { default: string }).default);
+    const loaded = loadCssFile(cssFileName);
+    if (loaded !== null) {
+      const scope = this._ensureStyleScope();
+      scope.addCss(loaded.content, loaded.resolvedPath);
+      this._applyCssToSubtree();
     }
+  }
+
+  changeCssFile(cssFileName: string): void {
+    this._cssFiles.length = 0;
+    const scope = this._ensureStyleScope();
+    scope.clearCss();
+    if (cssFileName) {
+      this._cssFiles.push(cssFileName);
+      const loaded = loadCssFile(cssFileName);
+      if (loaded !== null) {
+        scope.addCss(loaded.content, loaded.resolvedPath);
+      }
+    }
+    this._applyCssToSubtree();
+  }
+
+  override getKeyframeAnimationWithName(animationName: string): KeyframeAnimationInfo | null {
+    return this._ensureStyleScope().getKeyframeAnimationWithName(animationName);
   }
 
   getCssFiles(): readonly string[] {
     return this._cssFiles.slice();
   }
 
-  _applyCssToSubtree(): void {
-    if (this._cssRules.length === 0) {
+  _applyCssToSubtree(playAnimations?: boolean): void {
+    if (this._styleScope === undefined && getApplicationCssVersion() === 0) {
       return;
     }
-    const applyToNode = (node: ViewBase): void => {
-      for (const rule of this._cssRules) {
-        if (matchesSimpleSelector(node, rule.selector)) {
-          applyCssRuleToView(node, rule.declarations);
-        }
-      }
-    };
-    applyToNode(this);
-    this.eachDescendant((desc) => {
-      applyToNode(desc);
-      return true;
-    });
+    const scope = this._ensureStyleScope();
+    const shouldPlay = playAnimations ?? this.isLoaded;
+    scope.apply(
+      this,
+      shouldPlay ? { playAnimations: true, animationHooks: { immediate: true } } : undefined,
+    );
+  }
+
+  override _onCssStateChange(): void {
+    this._applyCssToSubtree();
   }
 
   override addChild(child: ViewBase): void {
     super.addChild(child);
-    if (this._cssRules.length > 0) {
+    if (this._styleScope !== undefined || getApplicationCssVersion() > 0) {
       this._applyCssToSubtree();
     }
   }
@@ -318,7 +267,7 @@ export class Page extends ContentView {
   }
 
   override onLoaded(): void {
-    this._applyCssToSubtree();
+    this._applyCssToSubtree(true);
     super.onLoaded();
     if (this._actionBar && !this._actionBar.isLoaded) {
       this._actionBar.onLoaded();

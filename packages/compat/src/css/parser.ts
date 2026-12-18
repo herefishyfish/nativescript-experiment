@@ -1072,6 +1072,18 @@ export function isEvaluableMediaQuery(query: string): boolean {
   return true;
 }
 
+let defaultMediaContextProvider: (() => MediaQueryContext) | null = null;
+
+/**
+ * Register a dynamic default `MediaQueryContext` provider (e.g. reading `Screen` and `Application`).
+ * When not registered, defaults align with headless `@ns-experiment/core` metrics (`1920x1080`, `'portrait'`, `'light'`).
+ */
+export function setDefaultMediaQueryContextProvider(
+  provider: (() => MediaQueryContext) | null,
+): void {
+  defaultMediaContextProvider = provider;
+}
+
 function matchSingleMediaQuery(query: string, ctx: MediaQueryContext): boolean {
   let trimmed = query.trim().toLowerCase();
   if (!trimmed) {
@@ -1086,12 +1098,19 @@ function matchSingleMediaQuery(query: string, ctx: MediaQueryContext): boolean {
     trimmed = trimmed.slice(5).trim();
   }
 
-  const width = ctx.width ?? 400;
-  const height = ctx.height ?? 800;
+  const defaults = defaultMediaContextProvider ? defaultMediaContextProvider() : undefined;
+  const width = ctx.width ?? defaults?.width ?? 1920;
+  const height = ctx.height ?? defaults?.height ?? 1080;
   const orientation =
-    ctx.orientation ?? (width > height ? 'landscape' : 'portrait');
-  const colorScheme = ctx.prefersColorScheme ?? 'light';
-  const mediaType = (ctx.mediaType ?? 'screen').toLowerCase();
+    ctx.orientation ??
+    defaults?.orientation ??
+    (ctx.width !== undefined && ctx.height !== undefined
+      ? width > height
+        ? 'landscape'
+        : 'portrait'
+      : 'portrait');
+  const colorScheme = ctx.prefersColorScheme ?? defaults?.prefersColorScheme ?? 'light';
+  const mediaType = (ctx.mediaType ?? defaults?.mediaType ?? 'screen').toLowerCase();
 
   // Split by ` and `
   const clauses = trimmed.split(/\s+and\s+/i);

@@ -12,6 +12,8 @@
  * Zero MasonKit dependency and zero import side effects (100% tree-shakeable).
  */
 
+import { loadRegisteredModule } from '../builder/module-name-resolver.js';
+import { PercentLength } from '../core-types.js';
 import { WrappedValue } from '../observable.js';
 import {
   CssProperty,
@@ -81,6 +83,7 @@ interface AppliedCssRecord {
   cssName: string;
   descriptor: PropertyDescriptorLike | CssAnimationProperty<any, any> | null;
   targetKey: string;
+  onStyle?: boolean | undefined;
 }
 
 const viewPseudoClasses = new WeakMap<ViewBase, Set<string>>();
@@ -92,23 +95,49 @@ const viewInlineProps = new WeakMap<ViewBase, Set<string>>();
 const viewActiveScope = new WeakMap<ViewBase, CssScope>();
 const viewActiveAnimations = new WeakMap<ViewBase, KeyframeAnimation[]>();
 
+export function getActiveCssScope(view: ViewBase): CssScope | undefined {
+  return viewActiveScope.get(view);
+}
+
+export function setActiveCssScope(view: ViewBase, scope: CssScope | undefined): void {
+  if (scope === undefined) {
+    viewActiveScope.delete(view);
+  } else {
+    viewActiveScope.set(view, scope);
+  }
+}
+
 function getNodePseudoClassSet(node: CssNode): Set<string> | undefined {
-  if (node.cssPseudoClasses instanceof Set) {
-    return node.cssPseudoClasses;
+  const existing = node.cssPseudoClasses;
+  if (existing instanceof Set) {
+    return existing;
   }
   return viewPseudoClasses.get(node as unknown as ViewBase);
 }
 
+function getVisualStateSet(view: ViewBase): Set<string> {
+  let set = viewVisualStates.get(view);
+  if (!set) {
+    set = new Set<string>(['normal']);
+    viewVisualStates.set(view, set);
+  }
+  return set;
+}
+
 /** Return the mutable set of active CSS pseudo-classes for `view`. */
 export function getPseudoClasses(view: ViewBase): Set<string> {
-  const existingOnView = (view as unknown as { cssPseudoClasses?: Set<string> }).cssPseudoClasses;
-  if (existingOnView instanceof Set) {
-    return existingOnView;
-  }
   let set = viewPseudoClasses.get(view);
   if (!set) {
-    set = new Set<string>();
+    const existingOnView = (view as unknown as { _cssPseudoClasses?: Set<string> })._cssPseudoClasses;
+    if (existingOnView instanceof Set) {
+      set = existingOnView;
+    } else {
+      set = new Set<string>(['normal']);
+    }
     viewPseudoClasses.set(view, set);
+    if (!viewVisualStates.has(view)) {
+      viewVisualStates.set(view, new Set<string>(['normal']));
+    }
   }
   return set;
 }
@@ -150,15 +179,6 @@ export function deletePseudoClass(view: ViewBase, name: string, scope?: CssScope
   return true;
 }
 
-function getVisualStateSet(view: ViewBase): Set<string> {
-  let set = viewVisualStates.get(view);
-  if (!set) {
-    set = new Set<string>();
-    viewVisualStates.set(view, set);
-  }
-  return set;
-}
-
 /**
  * Transition `view` to a single visual state (clearing previous visual state pseudo-classes
  * and activating `state`), then re-apply the active `CssScope`.
@@ -173,10 +193,9 @@ export function goToVisualState(view: ViewBase, state: string | null | undefined
   states.clear();
 
   const normalized = typeof state === 'string' ? state.trim().toLowerCase() : '';
-  if (normalized) {
-    states.add(normalized);
-    pseudoSet.add(normalized);
-  }
+  const nextState = normalized || 'normal';
+  states.add(nextState);
+  pseudoSet.add(nextState);
 
   const activeScope = scope ?? viewActiveScope.get(view);
   activeScope?.apply(view);
@@ -211,6 +230,11 @@ export function removeVisualState(view: ViewBase, state: string, scope?: CssScop
   const states = getVisualStateSet(view);
   states.delete(normalized);
   pseudoSet.delete(normalized);
+
+  if (states.size === 0) {
+    states.add('normal');
+    pseudoSet.add('normal');
+  }
 
   const activeScope = scope ?? viewActiveScope.get(view);
   activeScope?.apply(view);
@@ -306,6 +330,123 @@ export function _evaluateCssExpressions(
 }
 
 /* ============================================================================
+ * CSS `@import` / File Loader Registry (zero Node builtins; works headlessly & on Android)
+ * ============================================================================ */
+
+export type CssFileLoader = (
+  url: string,
+  importSource?: string,
+) => string | { content: string; resolvedPath?: string } | null | undefined;
+
+let customCssFileLoader: CssFileLoader | null = null;
+
+/** Install a custom CSS file loader for `@import` and `Page.addCssFile()`. */
+export function setCssFileLoader(loader: CssFileLoader | null): void {
+  customCssFileLoader = loader;
+}
+
+export function getCssFileLoader(): CssFileLoader | null {
+  return customCssFileLoader;
+}
+
+function extractCssModuleString(loaded: unknown): string | null {
+  if (typeof loaded === 'string') {
+    return loaded;
+  }
+  if (
+    loaded &&
+    typeof loaded === 'object' &&
+    typeof (loaded as { default?: unknown }).default === 'string'
+  ) {
+    return (loaded as { default: string }).default;
+  }
+  return null;
+}
+
+/**
+ * Load a CSS file referenced by `@import` or `Page.addCssFile()` using:
+ * 1. Custom `setCssFileLoader` callback (if installed)
+ * 2. Registered modules (`loadRegisteredModule` from `module-name-resolver`)
+ * 3. `globalThis.loadModule` (legacy `@nativescript/core/globals` loader)
+ */
+export function loadCssFile(
+  url: string,
+  importSource?: string,
+): { content: string; resolvedPath: string } | null {
+  const raw = typeof url === 'string' ? url.trim() : '';
+  if (!raw) {
+    return null;
+  }
+
+  const stripped = stripAppSchemePrefix(raw);
+  const candidates: string[] = [];
+  const pushUnique = (p: string): void => {
+    if (p && !candidates.includes(p)) {
+      candidates.push(p);
+    }
+  };
+
+  if (importSource) {
+    const sourceParts = normalizePathSlashes(importSource).split('/');
+    sourceParts.pop();
+    const rel = joinPosixPaths(sourceParts.join('/'), stripped);
+    pushUnique(rel);
+  }
+  pushUnique(raw);
+  pushUnique(stripped);
+  if (stripped.startsWith('./')) {
+    pushUnique(stripped.slice(2));
+  }
+
+  if (customCssFileLoader) {
+    for (const candidate of candidates) {
+      const loaded = customCssFileLoader(candidate, importSource);
+      if (typeof loaded === 'string') {
+        return { content: loaded, resolvedPath: candidate };
+      }
+      if (loaded && typeof loaded === 'object' && typeof loaded.content === 'string') {
+        return { content: loaded.content, resolvedPath: loaded.resolvedPath ?? candidate };
+      }
+    }
+  }
+
+  for (const candidate of candidates) {
+    try {
+      const loaded = loadRegisteredModule(candidate);
+      const text = extractCssModuleString(loaded);
+      if (text !== null) {
+        return { content: text, resolvedPath: candidate };
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
+
+  const g = globalThis as {
+    loadModule?: (name: string, isExtension?: boolean) => unknown;
+    moduleExists?: (name: string) => boolean;
+  };
+  if (typeof g.loadModule === 'function') {
+    for (const candidate of candidates) {
+      try {
+        if (typeof g.moduleExists === 'function' && !g.moduleExists(candidate)) {
+          continue;
+        }
+        const loaded = g.loadModule(candidate);
+        const text = extractCssModuleString(loaded);
+        if (text !== null) {
+          return { content: text, resolvedPath: candidate };
+        }
+      } catch {
+        // Try next candidate
+      }
+    }
+  }
+
+  return null;
+}
+
+/* ============================================================================
  * Global / Application Tagged Additional CSS Registry
  * ============================================================================ */
 
@@ -318,9 +459,29 @@ function flattenParsedRules(
   rulesets: RuleSet[],
   keyframes: Keyframes[],
   mediaStack?: string[],
+  importSource?: string,
+  visitedImports?: Set<string>,
 ): void {
   for (const node of nodes) {
-    if (node.type === 'keyframes') {
+    if (node.type === 'import') {
+      if (!node.url) {
+        continue;
+      }
+      const visited = visitedImports ?? new Set<string>();
+      const loaded = loadCssFile(node.url, importSource);
+      if (loaded && !visited.has(loaded.resolvedPath)) {
+        visited.add(loaded.resolvedPath);
+        const importedAst = parseCss(loaded.content);
+        flattenParsedRules(
+          importedAst.stylesheet.rules,
+          rulesets,
+          keyframes,
+          mediaStack,
+          loaded.resolvedPath,
+          visited,
+        );
+      }
+    } else if (node.type === 'keyframes') {
       keyframes.push({
         name: node.name,
         keyframes: node.keyframes.map((k) => ({
@@ -336,7 +497,7 @@ function flattenParsedRules(
       });
     } else if (node.type === 'media') {
       const nextMedia = mediaStack ? [...mediaStack, node.media] : [node.media];
-      flattenParsedRules(node.rules, rulesets, keyframes, nextMedia);
+      flattenParsedRules(node.rules, rulesets, keyframes, nextMedia, importSource, visitedImports);
     } else if (node.type === 'rule') {
       const ruleset: RuleSet = {
         selectors: node.selectors.slice(),
@@ -359,14 +520,18 @@ function flattenParsedRules(
   }
 }
 
-function parseCssToRulesAndKeyframes(cssText: string): { rulesets: RuleSet[]; keyframes: Keyframes[] } {
+function parseCssToRulesAndKeyframes(
+  cssText: string,
+  importSource?: string,
+): { rulesets: RuleSet[]; keyframes: Keyframes[] } {
   const rulesets: RuleSet[] = [];
   const keyframes: Keyframes[] = [];
   if (!cssText || typeof cssText !== 'string') {
     return { rulesets, keyframes };
   }
   const ast = parseCss(cssText);
-  flattenParsedRules(ast.stylesheet.rules, rulesets, keyframes);
+  const visited = importSource ? new Set<string>([importSource]) : new Set<string>();
+  flattenParsedRules(ast.stylesheet.rules, rulesets, keyframes, undefined, importSource, visited);
   return { rulesets, keyframes };
 }
 
@@ -455,26 +620,103 @@ const CSS_WIDE_KEYWORDS = new Set(['initial', 'unset', 'revert', 'inherit']);
 function findPropertyDescriptor(
   view: ViewBase,
   cssName: string,
-): PropertyDescriptorLike | CssAnimationProperty<any, any> | null {
+): { descriptor: PropertyDescriptorLike | CssAnimationProperty<any, any>; onStyle: boolean } | null {
   const camel = kebabToCamel(cssName);
   const registered = getRegisteredProperties(view);
 
   for (const prop of registered) {
     if (prop instanceof CssProperty || prop instanceof ShorthandProperty) {
       if (prop.cssName === cssName || prop.name === cssName || prop.name === camel) {
-        return prop;
+        return { descriptor: prop, onStyle: false };
       }
     } else if (prop.name === cssName || prop.name === camel) {
-      return prop;
+      return { descriptor: prop, onStyle: false };
+    }
+  }
+
+  // Check custom properties registered directly on `Style` (e.g. `customCssProperty.register(Style)`)
+  const styleObj = (view as unknown as { style?: object }).style;
+  if (styleObj && typeof styleObj === 'object') {
+    const styleProps = getRegisteredProperties(styleObj);
+    for (const prop of styleProps) {
+      if (prop instanceof CssProperty || prop instanceof ShorthandProperty) {
+        if (prop.cssName === cssName || prop.name === cssName || prop.name === camel) {
+          return { descriptor: prop, onStyle: true };
+        }
+      } else if (prop.name === cssName || prop.name === camel) {
+        return { descriptor: prop, onStyle: true };
+      }
     }
   }
 
   const animProp = CssAnimationProperty._getByCssName(cssName) ?? CssAnimationProperty._getByCssName(camel);
   if (animProp) {
-    return animProp;
+    const onStyle = Boolean(styleObj && animProp.name in styleObj && !(animProp.name in view));
+    return { descriptor: animProp, onStyle };
   }
 
   return null;
+}
+
+function syncPercentMarginEdges(view: ViewBase, cssName: string, rawValue: unknown): void {
+  if (
+    cssName !== 'margin' &&
+    cssName !== 'margin-top' &&
+    cssName !== 'margin-right' &&
+    cssName !== 'margin-bottom' &&
+    cssName !== 'margin-left'
+  ) {
+    return;
+  }
+  const style = (view as unknown as {
+    style?: { _setPercentEdge?: (prop: string, val: any) => void };
+  }).style;
+  if (!style || typeof style._setPercentEdge !== 'function') {
+    return;
+  }
+
+  if (rawValue === unsetValue || rawValue === undefined) {
+    if (cssName === 'margin') {
+      style._setPercentEdge('marginTop', undefined);
+      style._setPercentEdge('marginRight', undefined);
+      style._setPercentEdge('marginBottom', undefined);
+      style._setPercentEdge('marginLeft', undefined);
+    } else {
+      style._setPercentEdge(kebabToCamel(cssName), undefined);
+    }
+    return;
+  }
+
+  if (typeof rawValue !== 'string') {
+    return;
+  }
+
+  if (cssName === 'margin') {
+    const parts = rawValue.trim().split(/[\s,]+/).filter(Boolean);
+    if (parts.length === 0) return;
+    const parsed = parts.map((p) => PercentLength.parse(p));
+    const [t, r, b, l] =
+      parsed.length === 1
+        ? [parsed[0]!, parsed[0]!, parsed[0]!, parsed[0]!]
+        : parsed.length === 2
+          ? [parsed[0]!, parsed[1]!, parsed[0]!, parsed[1]!]
+          : parsed.length === 3
+            ? [parsed[0]!, parsed[1]!, parsed[2]!, parsed[1]!]
+            : [parsed[0]!, parsed[1]!, parsed[2]!, parsed[3]!];
+    const applyEdge = (name: string, val: any) => {
+      style._setPercentEdge!(name, val && typeof val === 'object' ? val : undefined);
+    };
+    applyEdge('marginTop', t);
+    applyEdge('marginRight', r);
+    applyEdge('marginBottom', b);
+    applyEdge('marginLeft', l);
+  } else {
+    const parsed = PercentLength.parse(rawValue.trim());
+    style._setPercentEdge(
+      kebabToCamel(cssName),
+      parsed && typeof parsed === 'object' ? parsed : undefined,
+    );
+  }
 }
 
 function isPropertyKeyword(value: unknown): value is 'initial' | 'unset' | 'revert' | 'inherit' {
@@ -499,46 +741,52 @@ export function applyCssPropertyValue(
     return { cssName, descriptor: null, targetKey: 'className' };
   }
 
-  const descriptor = findPropertyDescriptor(view, cssName);
+  const found = findPropertyDescriptor(view, cssName);
+  const descriptor = found?.descriptor ?? null;
+  const onStyle = found?.onStyle ?? false;
+  const target: any = onStyle ? (view as unknown as { style: any }).style : view;
   const camel = kebabToCamel(cssName);
 
   // Handle CSS-wide keywords
   if (isPropertyKeyword(rawValue)) {
     const keyword = rawValue.trim().toLowerCase() as 'initial' | 'unset' | 'revert' | 'inherit';
-    applyCssKeyword(view, descriptor, camel, keyword, origin);
-    return { cssName, descriptor, targetKey: descriptor?.name ?? camel };
+    syncPercentMarginEdges(view, cssName, unsetValue);
+    applyCssKeyword(target, descriptor, camel, keyword, origin);
+    return { cssName, descriptor, targetKey: descriptor?.name ?? camel, onStyle };
   }
+
+  syncPercentMarginEdges(view, cssName, rawValue);
 
   if (descriptor instanceof ShorthandProperty) {
     if (origin === 'css') {
-      descriptor.setCssValue(view, rawValue as any);
+      descriptor.setCssValue(target, rawValue as any);
     } else {
-      (view as unknown as Record<string, unknown>)[descriptor.name] = rawValue;
+      target[descriptor.name] = rawValue;
     }
-    return { cssName, descriptor, targetKey: descriptor.name };
+    return { cssName, descriptor, targetKey: descriptor.name, onStyle };
   }
 
   if (descriptor instanceof CssProperty) {
     if (origin === 'css') {
-      descriptor.setCssValue(view, rawValue as any);
+      descriptor.setCssValue(target, rawValue as any);
     } else {
-      (view as unknown as Record<string, unknown>)[descriptor.name] = rawValue;
+      target[descriptor.name] = rawValue;
     }
-    return { cssName, descriptor, targetKey: descriptor.name };
+    return { cssName, descriptor, targetKey: descriptor.name, onStyle };
   }
 
   if (descriptor instanceof CssAnimationProperty) {
     if (origin === 'css') {
-      descriptor.setCssValue(view, rawValue as any);
+      descriptor.setCssValue(target, rawValue as any);
     } else {
-      descriptor.setLocalValue(view, rawValue as any);
+      descriptor.setLocalValue(target, rawValue as any);
     }
-    return { cssName, descriptor, targetKey: descriptor.name };
+    return { cssName, descriptor, targetKey: descriptor.name, onStyle };
   }
 
   if (descriptor instanceof Property) {
-    (view as unknown as Record<string, unknown>)[descriptor.name] = rawValue;
-    return { cssName, descriptor, targetKey: descriptor.name };
+    target[descriptor.name] = rawValue;
+    return { cssName, descriptor, targetKey: descriptor.name, onStyle };
   }
 
   // Fallback to plain property on view if present
@@ -679,18 +927,20 @@ function applyCssKeyword(
 }
 
 function unsetAppliedRecord(view: ViewBase, record: AppliedCssRecord): void {
-  const { descriptor, targetKey } = record;
+  const { descriptor, targetKey, onStyle, cssName } = record;
+  const target: any = onStyle ? (view as unknown as { style: any }).style : view;
+  syncPercentMarginEdges(view, cssName, unsetValue);
   try {
     if (descriptor instanceof ShorthandProperty) {
-      descriptor.setCssValue(view, unsetValue);
+      descriptor.setCssValue(target, unsetValue);
     } else if (descriptor instanceof CssProperty) {
-      descriptor.setCssValue(view, unsetValue);
+      descriptor.setCssValue(target, unsetValue);
     } else if (descriptor instanceof CssAnimationProperty) {
-      descriptor.setCssValue(view, unsetValue);
+      descriptor.setCssValue(target, unsetValue);
     } else if (descriptor instanceof Property) {
-      (view as unknown as Record<string, unknown>)[descriptor.name] = unsetValue;
-    } else if (targetKey in view) {
-      (view as unknown as Record<string, unknown>)[targetKey] = undefined;
+      target[descriptor.name] = unsetValue;
+    } else if (targetKey in target) {
+      target[targetKey] = undefined;
     }
   } catch {
     // Ignore reset errors on custom properties
@@ -722,8 +972,15 @@ export function resetCssValues(view: ViewBase, recursive = true): void {
   }
 
   if (recursive) {
-    for (const child of view._children) {
-      resetCssValues(child, true);
+    if (typeof view.eachChild === 'function') {
+      view.eachChild((child) => {
+        resetCssValues(child, true);
+        return true;
+      });
+    } else {
+      for (const child of view._children) {
+        resetCssValues(child, true);
+      }
     }
   }
 }
@@ -877,12 +1134,12 @@ export class CssScope {
     this.ensureSelectors();
   }
 
-  addCss(cssString: string, _cssFileName?: string): void {
+  addCss(cssString: string, cssFileName?: string): void {
     if (!cssString) {
       return;
     }
     this._css = this._css ? `${this._css}\n${cssString}` : cssString;
-    const { rulesets, keyframes } = parseCssToRulesAndKeyframes(cssString);
+    const { rulesets, keyframes } = parseCssToRulesAndKeyframes(cssString, cssFileName);
     this._localRuleSets.push(...rulesets);
     this._localKeyframes.push(...keyframes);
     this._localVersion++;
@@ -1136,8 +1393,15 @@ export class CssScope {
   apply(root: ViewBase, options?: ApplyCssOptions): void {
     this.ensureSelectors();
     this.applyToView(root, options);
-    for (const child of root._children) {
-      this.apply(child, options);
+    if (typeof root.eachChild === 'function') {
+      root.eachChild((child) => {
+        this.apply(child, options);
+        return true;
+      });
+    } else {
+      for (const child of root._children) {
+        this.apply(child, options);
+      }
     }
   }
 
