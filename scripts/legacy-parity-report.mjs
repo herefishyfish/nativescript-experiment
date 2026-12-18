@@ -903,9 +903,9 @@ const onApplicationCssChanged = (args: CssChangedEventData): void => {
   }
   if (typeof args.cssFile === 'string' && args.cssFile.length > 0) {
     const loaded = loadCssFile(args.cssFile);
-    if (typeof loaded === 'string' && loaded.length > 0) {
+    if (loaded && loaded.content.length > 0) {
       removeTaggedAdditionalCSS('__app_css_file__');
-      addTaggedAdditionalCSS(loaded, '__app_css_file__');
+      addTaggedAdditionalCSS(loaded.content, '__app_css_file__');
       refreshActiveCssTrees();
     }
   }
@@ -914,9 +914,9 @@ const onApplicationCssChanged = (args: CssChangedEventData): void => {
 const onApplicationLoadAppCss = (args: LoadAppCSSEventData): void => {
   if (typeof args.cssFile === 'string' && args.cssFile.length > 0) {
     const loaded = loadCssFile(args.cssFile);
-    if (typeof loaded === 'string' && loaded.length > 0) {
+    if (loaded && loaded.content.length > 0) {
       removeTaggedAdditionalCSS('__app_css_file__');
-      addTaggedAdditionalCSS(loaded, '__app_css_file__');
+      addTaggedAdditionalCSS(loaded.content, '__app_css_file__');
       refreshActiveCssTrees();
     }
   }

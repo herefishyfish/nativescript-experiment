@@ -1,6 +1,6 @@
 # Legacy `@nativescript/core` Automated Test Parity Report
 
-- **Generated at:** `2026-12-18T04:47:39.754Z`
+- **Generated at:** `2026-12-18T04:49:59.093Z`
 - **Legacy reference:** `next/.ai/research/NativeScript/apps/automated/src`
 - **Runner command:** `node scripts/legacy-parity-report.mjs`
 - **Methodology:** Unmodified legacy suites from `@nativescript/core` `apps/automated/src` are executed directly in headless Vitest with `@nativescript/core` strictly isolated and aliased to `@ns-experiment/core` + `@ns-experiment/compat` (unimplemented `@nativescript/core/*` subpaths fail immediately and can never fall back to upstream `node_modules/@nativescript/core`), and `tk-unit` shimmed via `@ns-experiment/test-harness/tk-unit`. Suites whose tests all no-op behind iOS/Android platform guards are classified as `skipped (platform-native-ui)` rather than vacuous passes.
