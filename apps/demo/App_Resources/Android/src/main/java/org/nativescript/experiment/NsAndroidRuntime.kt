@@ -578,6 +578,9 @@ class NsAndroidRuntime(private val appContext: Context) {
     private var rootNodeId: Int = 0
 
     @Volatile
+    private var legacyRootView: View? = null
+
+    @Volatile
     private var nativeLoaded: Boolean = false
 
     @Volatile
@@ -610,6 +613,9 @@ class NsAndroidRuntime(private val appContext: Context) {
             val d = getDensity()
             mason.setDeviceScale(d)
             mason.setViewport(getViewportWidthDp(), getViewportHeightDp(), false)
+            hostActivityRef?.get()?.let { activity ->
+                mason.watchViewport(activity)
+            }
             masonInitialized = true
             Log.i(VERIFY_TAG, "[MASON_NATIVE] Initialized Mason.shared (preflight=true, scale=$d)")
         }
@@ -658,9 +664,10 @@ class NsAndroidRuntime(private val appContext: Context) {
     /** Binds a newly created full-screen `FrameLayout` as the Activity content view. */
     fun attachRootContainer(activity: Activity): FrameLayout {
         hostActivityRef = WeakReference(activity)
-        ensureMasonInitialized()
         ensureA11yServiceObserver(activity)
-        Mason.shared.watchViewport(activity)
+        if (masonInitialized) {
+            Mason.shared.watchViewport(activity)
+        }
         val container = NsRootContainer(activity).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -681,11 +688,54 @@ class NsAndroidRuntime(private val appContext: Context) {
         rootContainer = container
         if (rootNodeId != 0) {
             attachRootNodeToContainer(rootNodeId)
+        } else {
+            val legacy = legacyRootView
+            if (legacy != null) {
+                attachLegacyRootToContainer(legacy)
+            }
+        }
+    }
+
+    /**
+     * Attaches a pure-Android root `View` (e.g. `NsStackLayout`, `NsGridLayout`, `NsContentView`)
+     * directly to the Activity's root container with ZERO MasonKit initialization or kernel nodes.
+     */
+    fun setLegacyRootView(view: View?) {
+        rootNodeId = 0
+        legacyRootView = view
+        if (view == null) {
+            val container = rootContainer ?: return
+            runOnUiThreadSync {
+                container.removeAllViews()
+            }
+            return
+        }
+        attachLegacyRootToContainer(view)
+    }
+
+    private fun attachLegacyRootToContainer(view: View) {
+        val container = rootContainer ?: return
+        runOnUiThreadSync {
+            val existingParent = view.parent
+            if (existingParent is ViewGroup && existingParent !== container) {
+                existingParent.removeView(view)
+            }
+            if (view.parent !== container) {
+                container.removeAllViews()
+                view.layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                )
+                container.addView(view)
+            }
+            view.requestLayout()
+            view.invalidate()
         }
     }
 
     /** Marks `nodeId` as the root node hosted inside the Android `FrameLayout`. */
     fun setRootNodeId(nodeId: Int) {
+        legacyRootView = null
         rootNodeId = nodeId
         layoutDirty = true
         attachRootNodeToContainer(nodeId)
@@ -1357,6 +1407,7 @@ class NsAndroidRuntime(private val appContext: Context) {
                     }
 
                     BATCH_SET_ROOT -> {
+                        legacyRootView = null
                         rootNodeId = a0
                         layoutDirty = true
                         attachRootNodeToContainer(a0)

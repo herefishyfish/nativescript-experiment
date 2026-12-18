@@ -1,0 +1,1884 @@
+package org.nativescript.experiment
+
+import android.content.Context
+import android.view.View
+import android.view.ViewGroup
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Shared `LayoutParams` for all zero-Mason pure-Android legacy layout containers in
+ * `NsLegacyLayouts.kt`. Extends `ViewGroup.MarginLayoutParams` so standard Android
+ * width/height (`MATCH_PARENT`, `WRAP_CONTENT`, or exact px), margins, padding,
+ * alignment, and container-specific properties (Grid cell, Dock side, Absolute
+ * coordinates, Flex item attributes) travel on the child `View` even when set before
+ * `addView()`.
+ */
+open class NsLegacyLayoutParams : ViewGroup.MarginLayoutParams {
+    companion object {
+        const val ALIGN_STRETCH = 0
+        const val ALIGN_START = 1
+        const val ALIGN_CENTER = 2
+        const val ALIGN_END = 3
+
+        const val ORIENTATION_VERTICAL = 0
+        const val ORIENTATION_HORIZONTAL = 1
+
+        const val DOCK_LEFT = 0
+        const val DOCK_TOP = 1
+        const val DOCK_RIGHT = 2
+        const val DOCK_BOTTOM = 3
+
+        const val FLEX_DIRECTION_ROW = 0
+        const val FLEX_DIRECTION_COLUMN = 1
+        const val FLEX_DIRECTION_ROW_REVERSE = 2
+        const val FLEX_DIRECTION_COLUMN_REVERSE = 3
+
+        const val FLEX_WRAP_NOWRAP = 0
+        const val FLEX_WRAP_WRAP = 1
+        const val FLEX_WRAP_WRAP_REVERSE = 2
+
+        const val JUSTIFY_FLEX_START = 0
+        const val JUSTIFY_FLEX_END = 1
+        const val JUSTIFY_CENTER = 2
+        const val JUSTIFY_SPACE_BETWEEN = 3
+        const val JUSTIFY_SPACE_AROUND = 4
+        const val JUSTIFY_SPACE_EVENLY = 5
+
+        const val ALIGN_ITEMS_STRETCH = 0
+        const val ALIGN_ITEMS_FLEX_START = 1
+        const val ALIGN_ITEMS_FLEX_END = 2
+        const val ALIGN_ITEMS_CENTER = 3
+        const val ALIGN_ITEMS_BASELINE = 4
+
+        const val ALIGN_SELF_AUTO = 0
+        const val ALIGN_SELF_STRETCH = 1
+        const val ALIGN_SELF_FLEX_START = 2
+        const val ALIGN_SELF_FLEX_END = 3
+        const val ALIGN_SELF_CENTER = 4
+        const val ALIGN_SELF_BASELINE = 5
+
+        const val ALIGN_CONTENT_STRETCH = 0
+        const val ALIGN_CONTENT_FLEX_START = 1
+        const val ALIGN_CONTENT_FLEX_END = 2
+        const val ALIGN_CONTENT_CENTER = 3
+        const val ALIGN_CONTENT_SPACE_BETWEEN = 4
+        const val ALIGN_CONTENT_SPACE_AROUND = 5
+    }
+
+    @JvmField var horizontalAlignment: Int = ALIGN_STRETCH
+    @JvmField var verticalAlignment: Int = ALIGN_STRETCH
+    @JvmField var minWidthPx: Int = 0
+    @JvmField var minHeightPx: Int = 0
+
+    // GridLayout
+    @JvmField var row: Int = 0
+    @JvmField var col: Int = 0
+    @JvmField var rowSpan: Int = 1
+    @JvmField var colSpan: Int = 1
+
+    // DockLayout
+    @JvmField var dock: Int = DOCK_LEFT
+
+    // AbsoluteLayout
+    @JvmField var leftPx: Int = 0
+    @JvmField var topPx: Int = 0
+
+    // FlexboxLayout
+    @JvmField var flexGrow: Float = 0f
+    @JvmField var flexShrink: Float = 1f
+    @JvmField var flexAlignSelf: Int = ALIGN_SELF_AUTO
+    @JvmField var flexOrder: Int = 1
+    @JvmField var flexBasisPx: Int = -1
+
+    constructor(width: Int, height: Int) : super(width, height)
+
+    constructor(source: ViewGroup.LayoutParams) : super(source) {
+        if (source is ViewGroup.MarginLayoutParams) {
+            leftMargin = source.leftMargin
+            topMargin = source.topMargin
+            rightMargin = source.rightMargin
+            bottomMargin = source.bottomMargin
+        }
+        if (source is NsLegacyLayoutParams) {
+            horizontalAlignment = source.horizontalAlignment
+            verticalAlignment = source.verticalAlignment
+            minWidthPx = source.minWidthPx
+            minHeightPx = source.minHeightPx
+            row = source.row
+            col = source.col
+            rowSpan = source.rowSpan
+            colSpan = source.colSpan
+            dock = source.dock
+            leftPx = source.leftPx
+            topPx = source.topPx
+            flexGrow = source.flexGrow
+            flexShrink = source.flexShrink
+            flexAlignSelf = source.flexAlignSelf
+            flexOrder = source.flexOrder
+            flexBasisPx = source.flexBasisPx
+        }
+    }
+}
+
+/**
+ * Base `ViewGroup` for all pure-Kotlin `@nativescript/core`-compatible Android layout containers.
+ * Uses standard Android `MeasureSpec` / `onMeasure` / `onLayout` with zero MasonKit dependency
+ * and zero JS callbacks during layout passes.
+ */
+abstract class NsLegacyLayoutGroup(context: Context) : ViewGroup(context) {
+
+    override fun generateDefaultLayoutParams(): NsLegacyLayoutParams =
+        NsLegacyLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+
+    override fun generateLayoutParams(p: LayoutParams?): NsLegacyLayoutParams =
+        when (p) {
+            is NsLegacyLayoutParams -> p
+            null -> generateDefaultLayoutParams()
+            else -> NsLegacyLayoutParams(p)
+        }
+
+    override fun checkLayoutParams(p: LayoutParams?): Boolean = p is NsLegacyLayoutParams
+
+    protected fun ensureParams(child: View): NsLegacyLayoutParams {
+        val existing = child.layoutParams
+        if (existing is NsLegacyLayoutParams) return existing
+        val lp = if (existing != null) NsLegacyLayoutParams(existing) else generateDefaultLayoutParams()
+        child.layoutParams = lp
+        return lp
+    }
+
+    protected fun requestLayoutIfAttached(child: View) {
+        if (child.parent === this) {
+            requestLayout()
+        }
+    }
+
+    /**
+     * Sets a child's layout width and height in pixels, or `ViewGroup.LayoutParams.MATCH_PARENT` (-1)
+     * / `ViewGroup.LayoutParams.WRAP_CONTENT` (-2). Safe to call before or after `addView(child)`.
+     */
+    fun setChildSize(child: View, widthPx: Int, heightPx: Int) {
+        val lp = ensureParams(child)
+        if (lp.width != widthPx || lp.height != heightPx) {
+            lp.width = widthPx
+            lp.height = heightPx
+            child.layoutParams = lp
+            requestLayoutIfAttached(child)
+        }
+    }
+
+    /** Sets a child's margins in pixels. Safe to call before or after `addView(child)`. */
+    fun setChildMargins(child: View, leftPx: Int, topPx: Int, rightPx: Int, bottomPx: Int) {
+        val lp = ensureParams(child)
+        if (lp.leftMargin != leftPx || lp.topMargin != topPx || lp.rightMargin != rightPx || lp.bottomMargin != bottomPx) {
+            lp.setMargins(leftPx, topPx, rightPx, bottomPx)
+            child.layoutParams = lp
+            requestLayoutIfAttached(child)
+        }
+    }
+
+    /**
+     * Sets a child's horizontal and vertical alignment (`0`=stretch, `1`=start/left/top,
+     * `2`=center, `3`=end/right/bottom). Safe to call before or after `addView(child)`.
+     */
+    fun setChildAlignment(child: View, horizontalAlignment: Int, verticalAlignment: Int) {
+        val lp = ensureParams(child)
+        if (lp.horizontalAlignment != horizontalAlignment || lp.verticalAlignment != verticalAlignment) {
+            lp.horizontalAlignment = horizontalAlignment
+            lp.verticalAlignment = verticalAlignment
+            requestLayoutIfAttached(child)
+        }
+    }
+
+    /** Sets a child's minimum width and height in pixels. Safe to call before or after `addView(child)`. */
+    fun setChildMinSize(child: View, minWidthPx: Int, minHeightPx: Int) {
+        val lp = ensureParams(child)
+        val mw = minWidthPx.coerceAtLeast(0)
+        val mh = minHeightPx.coerceAtLeast(0)
+        if (lp.minWidthPx != mw || lp.minHeightPx != mh) {
+            lp.minWidthPx = mw
+            lp.minHeightPx = mh
+            requestLayoutIfAttached(child)
+        }
+    }
+
+    protected fun childParams(child: View): NsLegacyLayoutParams = ensureParams(child)
+
+    protected fun makeChildSpec(
+        availablePx: Int,
+        parentMode: Int,
+        childDim: Int,
+        minPx: Int,
+        stretch: Boolean,
+    ): Int {
+        val avail = availablePx.coerceAtLeast(0)
+        if (childDim >= 0) {
+            return MeasureSpec.makeMeasureSpec(max(childDim, minPx), MeasureSpec.EXACTLY)
+        }
+        val shouldFill = childDim == LayoutParams.MATCH_PARENT || stretch
+        return when (parentMode) {
+            MeasureSpec.EXACTLY -> {
+                if (shouldFill) {
+                    MeasureSpec.makeMeasureSpec(max(avail, minPx), MeasureSpec.EXACTLY)
+                } else {
+                    MeasureSpec.makeMeasureSpec(avail, MeasureSpec.AT_MOST)
+                }
+            }
+            MeasureSpec.AT_MOST -> {
+                MeasureSpec.makeMeasureSpec(avail, MeasureSpec.AT_MOST)
+            }
+            else -> {
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            }
+        }
+    }
+
+    protected fun layoutChildInSlot(
+        child: View,
+        slotLeft: Int,
+        slotTop: Int,
+        slotWidth: Int,
+        slotHeight: Int,
+        lp: NsLegacyLayoutParams,
+        hAlign: Int = lp.horizontalAlignment,
+        vAlign: Int = lp.verticalAlignment,
+    ) {
+        val availW = (slotWidth - lp.leftMargin - lp.rightMargin).coerceAtLeast(0)
+        val availH = (slotHeight - lp.topMargin - lp.bottomMargin).coerceAtLeast(0)
+
+        val explicitW = lp.width >= 0
+        val explicitH = lp.height >= 0
+
+        val finalW = when {
+            explicitW -> max(lp.width, lp.minWidthPx)
+            hAlign == NsLegacyLayoutParams.ALIGN_STRETCH || lp.width == LayoutParams.MATCH_PARENT ->
+                max(availW, lp.minWidthPx)
+            else -> max(child.measuredWidth, lp.minWidthPx)
+        }
+        val finalH = when {
+            explicitH -> max(lp.height, lp.minHeightPx)
+            vAlign == NsLegacyLayoutParams.ALIGN_STRETCH || lp.height == LayoutParams.MATCH_PARENT ->
+                max(availH, lp.minHeightPx)
+            else -> max(child.measuredHeight, lp.minHeightPx)
+        }
+
+        if (child.measuredWidth != finalW || child.measuredHeight != finalH) {
+            child.measure(
+                MeasureSpec.makeMeasureSpec(finalW, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(finalH, MeasureSpec.EXACTLY),
+            )
+        }
+
+        val left = when (hAlign) {
+            NsLegacyLayoutParams.ALIGN_START -> slotLeft + lp.leftMargin
+            NsLegacyLayoutParams.ALIGN_END -> slotLeft + slotWidth - lp.rightMargin - finalW
+            NsLegacyLayoutParams.ALIGN_CENTER -> slotLeft + lp.leftMargin + (availW - finalW) / 2
+            else -> {
+                if (explicitW) slotLeft + lp.leftMargin + (availW - finalW) / 2
+                else slotLeft + lp.leftMargin
+            }
+        }
+
+        val top = when (vAlign) {
+            NsLegacyLayoutParams.ALIGN_START -> slotTop + lp.topMargin
+            NsLegacyLayoutParams.ALIGN_END -> slotTop + slotHeight - lp.bottomMargin - finalH
+            NsLegacyLayoutParams.ALIGN_CENTER -> slotTop + lp.topMargin + (availH - finalH) / 2
+            else -> {
+                if (explicitH) slotTop + lp.topMargin + (availH - finalH) / 2
+                else slotTop + lp.topMargin
+            }
+        }
+
+        child.layout(left, top, left + finalW, top + finalH)
+    }
+
+    protected fun resolveMeasuredDimension(desired: Int, measureSpec: Int, minSuggested: Int): Int {
+        val value = max(desired, minSuggested)
+        val mode = MeasureSpec.getMode(measureSpec)
+        val size = MeasureSpec.getSize(measureSpec)
+        return when (mode) {
+            MeasureSpec.EXACTLY -> size
+            MeasureSpec.AT_MOST -> min(value, size)
+            else -> value
+        }
+    }
+}
+
+/**
+ * Single-child (`FrameLayout`-style) container matching `@nativescript/core`'s `ContentView`.
+ */
+class NsContentView(context: Context) : NsLegacyLayoutGroup(context) {
+
+    fun setContent(child: View?) {
+        removeAllViews()
+        if (child != null) {
+            (child.parent as? ViewGroup)?.removeView(child)
+            addView(child)
+        }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val wMode = MeasureSpec.getMode(widthMeasureSpec)
+        val hMode = MeasureSpec.getMode(heightMeasureSpec)
+        val wSize = MeasureSpec.getSize(widthMeasureSpec)
+        val hSize = MeasureSpec.getSize(heightMeasureSpec)
+
+        val padH = paddingLeft + paddingRight
+        val padV = paddingTop + paddingBottom
+        val innerW = (wSize - padH).coerceAtLeast(0)
+        val innerH = (hSize - padV).coerceAtLeast(0)
+
+        var maxChildW = 0
+        var maxChildH = 0
+
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            val lp = childParams(child)
+            val mH = lp.leftMargin + lp.rightMargin
+            val mV = lp.topMargin + lp.bottomMargin
+            val cwSpec = makeChildSpec(
+                innerW - mH,
+                wMode,
+                lp.width,
+                lp.minWidthPx,
+                stretch = lp.horizontalAlignment == NsLegacyLayoutParams.ALIGN_STRETCH,
+            )
+            val chSpec = makeChildSpec(
+                innerH - mV,
+                hMode,
+                lp.height,
+                lp.minHeightPx,
+                stretch = lp.verticalAlignment == NsLegacyLayoutParams.ALIGN_STRETCH,
+            )
+            child.measure(cwSpec, chSpec)
+            maxChildW = max(maxChildW, max(child.measuredWidth, lp.minWidthPx) + mH)
+            maxChildH = max(maxChildH, max(child.measuredHeight, lp.minHeightPx) + mV)
+        }
+
+        setMeasuredDimension(
+            resolveMeasuredDimension(maxChildW + padH, widthMeasureSpec, suggestedMinimumWidth),
+            resolveMeasuredDimension(maxChildH + padV, heightMeasureSpec, suggestedMinimumHeight),
+        )
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val innerW = (r - l - paddingLeft - paddingRight).coerceAtLeast(0)
+        val innerH = (b - t - paddingTop - paddingBottom).coerceAtLeast(0)
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            layoutChildInSlot(child, paddingLeft, paddingTop, innerW, innerH, childParams(child))
+        }
+    }
+}
+
+/**
+ * Pure-Android vertical/horizontal stack container matching `@nativescript/core`'s `StackLayout`.
+ * Orientation: `0` = vertical (default), `1` = horizontal.
+ */
+class NsStackLayout(context: Context) : NsLegacyLayoutGroup(context) {
+    private var orientation: Int = NsLegacyLayoutParams.ORIENTATION_VERTICAL
+
+    fun getOrientation(): Int = orientation
+
+    fun setOrientation(orientation: Int) {
+        val normalized = if (orientation == NsLegacyLayoutParams.ORIENTATION_HORIZONTAL) {
+            NsLegacyLayoutParams.ORIENTATION_HORIZONTAL
+        } else {
+            NsLegacyLayoutParams.ORIENTATION_VERTICAL
+        }
+        if (this.orientation != normalized) {
+            this.orientation = normalized
+            requestLayout()
+        }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val wMode = MeasureSpec.getMode(widthMeasureSpec)
+        val hMode = MeasureSpec.getMode(heightMeasureSpec)
+        val wSize = MeasureSpec.getSize(widthMeasureSpec)
+        val hSize = MeasureSpec.getSize(heightMeasureSpec)
+
+        val padH = paddingLeft + paddingRight
+        val padV = paddingTop + paddingBottom
+        val innerW = (wSize - padH).coerceAtLeast(0)
+        val innerH = (hSize - padV).coerceAtLeast(0)
+
+        var totalW = 0
+        var totalH = 0
+        val isHorizontal = orientation == NsLegacyLayoutParams.ORIENTATION_HORIZONTAL
+
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            val lp = childParams(child)
+            val mH = lp.leftMargin + lp.rightMargin
+            val mV = lp.topMargin + lp.bottomMargin
+
+            val cwSpec: Int
+            val chSpec: Int
+            if (isHorizontal) {
+                cwSpec = if (lp.width >= 0) {
+                    MeasureSpec.makeMeasureSpec(max(lp.width, lp.minWidthPx), MeasureSpec.EXACTLY)
+                } else {
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                }
+                chSpec = makeChildSpec(
+                    innerH - mV,
+                    hMode,
+                    lp.height,
+                    lp.minHeightPx,
+                    stretch = lp.verticalAlignment == NsLegacyLayoutParams.ALIGN_STRETCH,
+                )
+            } else {
+                cwSpec = makeChildSpec(
+                    innerW - mH,
+                    wMode,
+                    lp.width,
+                    lp.minWidthPx,
+                    stretch = lp.horizontalAlignment == NsLegacyLayoutParams.ALIGN_STRETCH,
+                )
+                chSpec = if (lp.height >= 0) {
+                    MeasureSpec.makeMeasureSpec(max(lp.height, lp.minHeightPx), MeasureSpec.EXACTLY)
+                } else {
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                }
+            }
+
+            child.measure(cwSpec, chSpec)
+            val cw = max(child.measuredWidth, lp.minWidthPx) + mH
+            val ch = max(child.measuredHeight, lp.minHeightPx) + mV
+            if (isHorizontal) {
+                totalW += cw
+                totalH = max(totalH, ch)
+            } else {
+                totalW = max(totalW, cw)
+                totalH += ch
+            }
+        }
+
+        setMeasuredDimension(
+            resolveMeasuredDimension(totalW + padH, widthMeasureSpec, suggestedMinimumWidth),
+            resolveMeasuredDimension(totalH + padV, heightMeasureSpec, suggestedMinimumHeight),
+        )
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val innerW = (r - l - paddingLeft - paddingRight).coerceAtLeast(0)
+        val innerH = (b - t - paddingTop - paddingBottom).coerceAtLeast(0)
+        val isHorizontal = orientation == NsLegacyLayoutParams.ORIENTATION_HORIZONTAL
+
+        var cursor = if (isHorizontal) paddingLeft else paddingTop
+
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            val lp = childParams(child)
+            val cw = max(child.measuredWidth, lp.minWidthPx)
+            val ch = max(child.measuredHeight, lp.minHeightPx)
+            if (isHorizontal) {
+                val slotW = cw + lp.leftMargin + lp.rightMargin
+                layoutChildInSlot(
+                    child,
+                    slotLeft = cursor,
+                    slotTop = paddingTop,
+                    slotWidth = slotW,
+                    slotHeight = innerH,
+                    lp = lp,
+                    hAlign = NsLegacyLayoutParams.ALIGN_START,
+                    vAlign = lp.verticalAlignment,
+                )
+                cursor += slotW
+            } else {
+                val slotH = ch + lp.topMargin + lp.bottomMargin
+                layoutChildInSlot(
+                    child,
+                    slotLeft = paddingLeft,
+                    slotTop = cursor,
+                    slotWidth = innerW,
+                    slotHeight = slotH,
+                    lp = lp,
+                    hAlign = lp.horizontalAlignment,
+                    vAlign = NsLegacyLayoutParams.ALIGN_START,
+                )
+                cursor += slotH
+            }
+        }
+    }
+}
+
+/**
+ * Pure-Android 2D Grid container matching `@nativescript/core`'s `GridLayout`.
+ * Supports `auto`, `*`, `N*` (e.g. `2*`, `1.5*`), dp numbers (e.g. `50`), and raw `px` (`50px`).
+ */
+class NsGridLayout(context: Context) : NsLegacyLayoutGroup(context) {
+    private enum class TrackKind { PIXEL, AUTO, STAR }
+    private data class TrackSpec(val kind: TrackKind, val value: Float)
+
+    private var rowsSpecStr: String = "*"
+    private var colsSpecStr: String = "*"
+    private var rowTracks: List<TrackSpec> = listOf(TrackSpec(TrackKind.STAR, 1f))
+    private var colTracks: List<TrackSpec> = listOf(TrackSpec(TrackKind.STAR, 1f))
+
+    private var colSizes: IntArray = IntArray(1)
+    private var rowSizes: IntArray = IntArray(1)
+
+    fun getRows(): String = rowsSpecStr
+    fun getColumns(): String = colsSpecStr
+
+    fun setRows(spec: String) {
+        if (rowsSpecStr == spec) return
+        rowsSpecStr = spec
+        rowTracks = parseTracks(spec)
+        requestLayout()
+    }
+
+    fun setColumns(spec: String) {
+        if (colsSpecStr == spec) return
+        colsSpecStr = spec
+        colTracks = parseTracks(spec)
+        requestLayout()
+    }
+
+    /**
+     * Assigns a child's 0-based grid cell and span. Safe to call before or after `addView(child)`.
+     */
+    fun setChildCell(child: View, row: Int, col: Int, rowSpan: Int, colSpan: Int) {
+        val lp = ensureParams(child)
+        val r = row.coerceAtLeast(0)
+        val c = col.coerceAtLeast(0)
+        val rs = rowSpan.coerceAtLeast(1)
+        val cs = colSpan.coerceAtLeast(1)
+        if (lp.row != r || lp.col != c || lp.rowSpan != rs || lp.colSpan != cs) {
+            lp.row = r
+            lp.col = c
+            lp.rowSpan = rs
+            lp.colSpan = cs
+            requestLayoutIfAttached(child)
+        }
+    }
+
+    private fun parseTracks(raw: String): List<TrackSpec> {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return listOf(TrackSpec(TrackKind.STAR, 1f))
+        val tokens = if (trimmed.contains(',')) {
+            trimmed.split(',')
+        } else {
+            trimmed.split(Regex("\\s+"))
+        }
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val out = ArrayList<TrackSpec>(tokens.size)
+        for (tok in tokens) {
+            val s = tok.trim().lowercase()
+            if (s.isEmpty()) continue
+            when {
+                s == "auto" -> out.add(TrackSpec(TrackKind.AUTO, 0f))
+                s == "*" -> out.add(TrackSpec(TrackKind.STAR, 1f))
+                s.endsWith("*") -> {
+                    val w = s.dropLast(1).trim().toFloatOrNull()?.coerceAtLeast(0f) ?: 1f
+                    out.add(TrackSpec(TrackKind.STAR, if (w > 0f) w else 1f))
+                }
+                s.endsWith("px") -> {
+                    val px = s.dropLast(2).trim().toFloatOrNull()?.coerceAtLeast(0f) ?: 0f
+                    out.add(TrackSpec(TrackKind.PIXEL, px))
+                }
+                s.endsWith("dip") -> {
+                    val dp = s.dropLast(3).trim().toFloatOrNull()?.coerceAtLeast(0f) ?: 0f
+                    out.add(TrackSpec(TrackKind.PIXEL, dp * density))
+                }
+                s.endsWith("dp") -> {
+                    val dp = s.dropLast(2).trim().toFloatOrNull()?.coerceAtLeast(0f) ?: 0f
+                    out.add(TrackSpec(TrackKind.PIXEL, dp * density))
+                }
+                else -> {
+                    val dp = s.toFloatOrNull()?.coerceAtLeast(0f)
+                    if (dp != null) {
+                        out.add(TrackSpec(TrackKind.PIXEL, dp * density))
+                    } else {
+                        out.add(TrackSpec(TrackKind.AUTO, 0f))
+                    }
+                }
+            }
+        }
+        return if (out.isEmpty()) listOf(TrackSpec(TrackKind.STAR, 1f)) else out
+    }
+
+    private fun clampRange(start: Int, span: Int, count: Int): Pair<Int, Int> {
+        val s = start.coerceIn(0, (count - 1).coerceAtLeast(0))
+        val sp = span.coerceIn(1, (count - s).coerceAtLeast(1))
+        return s to sp
+    }
+
+    private fun spanSum(sizes: IntArray, start: Int, span: Int): Int {
+        var sum = 0
+        for (i in start until start + span) sum += sizes[i]
+        return sum
+    }
+
+    private fun spanHasKind(tracks: List<TrackSpec>, start: Int, span: Int, kind: TrackKind): Boolean {
+        for (i in start until start + span) {
+            if (tracks[i].kind == kind) return true
+        }
+        return false
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val wMode = MeasureSpec.getMode(widthMeasureSpec)
+        val hMode = MeasureSpec.getMode(heightMeasureSpec)
+        val wSize = MeasureSpec.getSize(widthMeasureSpec)
+        val hSize = MeasureSpec.getSize(heightMeasureSpec)
+
+        val padH = paddingLeft + paddingRight
+        val padV = paddingTop + paddingBottom
+        val availW = (wSize - padH).coerceAtLeast(0)
+        val availH = (hSize - padV).coerceAtLeast(0)
+
+        val cols = colTracks
+        val rows = rowTracks
+        val cCount = cols.size
+        val rCount = rows.size
+
+        if (colSizes.size != cCount) colSizes = IntArray(cCount)
+        if (rowSizes.size != rCount) rowSizes = IntArray(rCount)
+
+        for (c in 0 until cCount) {
+            colSizes[c] = if (cols[c].kind == TrackKind.PIXEL) cols[c].value.roundToInt() else 0
+        }
+        for (r in 0 until rCount) {
+            rowSizes[r] = if (rows[r].kind == TrackKind.PIXEL) rows[r].value.roundToInt() else 0
+        }
+
+        val unconstrained = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+
+        // Pass 1: Measure AUTO columns (single-span first, then multi-span without STAR)
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            val lp = childParams(child)
+            val (col, cSpan) = clampRange(lp.col, lp.colSpan, cCount)
+            if (cSpan == 1 && cols[col].kind == TrackKind.AUTO) {
+                val cwSpec = if (lp.width >= 0) {
+                    MeasureSpec.makeMeasureSpec(max(lp.width, lp.minWidthPx), MeasureSpec.EXACTLY)
+                } else {
+                    unconstrained
+                }
+                val chSpec = if (lp.height >= 0) {
+                    MeasureSpec.makeMeasureSpec(max(lp.height, lp.minHeightPx), MeasureSpec.EXACTLY)
+                } else {
+                    unconstrained
+                }
+                child.measure(cwSpec, chSpec)
+                val needed = max(child.measuredWidth, lp.minWidthPx) + lp.leftMargin + lp.rightMargin
+                if (needed > colSizes[col]) colSizes[col] = needed
+            }
+        }
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            val lp = childParams(child)
+            val (col, cSpan) = clampRange(lp.col, lp.colSpan, cCount)
+            if (cSpan > 1 && spanHasKind(cols, col, cSpan, TrackKind.AUTO) && !spanHasKind(cols, col, cSpan, TrackKind.STAR)) {
+                val cwSpec = if (lp.width >= 0) {
+                    MeasureSpec.makeMeasureSpec(max(lp.width, lp.minWidthPx), MeasureSpec.EXACTLY)
+                } else {
+                    unconstrained
+                }
+                val chSpec = if (lp.height >= 0) {
+                    MeasureSpec.makeMeasureSpec(max(lp.height, lp.minHeightPx), MeasureSpec.EXACTLY)
+                } else {
+                    unconstrained
+                }
+                child.measure(cwSpec, chSpec)
+                val needed = max(child.measuredWidth, lp.minWidthPx) + lp.leftMargin + lp.rightMargin
+                val current = spanSum(colSizes, col, cSpan)
+                val deficit = needed - current
+                if (deficit > 0) {
+                    var autoCount = 0
+                    for (c in col until col + cSpan) if (cols[c].kind == TrackKind.AUTO) autoCount++
+                    if (autoCount > 0) {
+                        val share = deficit / autoCount
+                        var rem = deficit % autoCount
+                        for (c in col until col + cSpan) {
+                            if (cols[c].kind == TrackKind.AUTO) {
+                                colSizes[c] += share + if (rem > 0) { rem--; 1 } else 0
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pass 2: Resolve STAR columns
+        var totalColStars = 0f
+        var nonStarW = 0
+        var lastStarCol = -1
+        for (c in 0 until cCount) {
+            if (cols[c].kind == TrackKind.STAR) {
+                totalColStars += cols[c].value
+                lastStarCol = c
+            } else {
+                nonStarW += colSizes[c]
+            }
+        }
+        if (totalColStars > 0f) {
+            if (wMode != MeasureSpec.UNSPECIFIED) {
+                val starSpace = (availW - nonStarW).coerceAtLeast(0)
+                var distributed = 0
+                for (c in 0 until cCount) {
+                    if (cols[c].kind == TrackKind.STAR) {
+                        val sz = if (c == lastStarCol) {
+                            (starSpace - distributed).coerceAtLeast(0)
+                        } else {
+                            ((starSpace * (cols[c].value / totalColStars))).roundToInt().coerceAtLeast(0)
+                        }
+                        colSizes[c] = sz
+                        distributed += sz
+                    }
+                }
+            } else {
+                var maxUnit = 0f
+                for (i in 0 until childCount) {
+                    val child = getChildAt(i)
+                    if (child.visibility == View.GONE) continue
+                    val lp = childParams(child)
+                    val (col, cSpan) = clampRange(lp.col, lp.colSpan, cCount)
+                    var spanStars = 0f
+                    var spanFixed = 0
+                    for (c in col until col + cSpan) {
+                        if (cols[c].kind == TrackKind.STAR) spanStars += cols[c].value else spanFixed += colSizes[c]
+                    }
+                    if (spanStars > 0f) {
+                        val cwSpec = if (lp.width >= 0) {
+                            MeasureSpec.makeMeasureSpec(max(lp.width, lp.minWidthPx), MeasureSpec.EXACTLY)
+                        } else {
+                            unconstrained
+                        }
+                        child.measure(cwSpec, unconstrained)
+                        val needed = (max(child.measuredWidth, lp.minWidthPx) + lp.leftMargin + lp.rightMargin - spanFixed).coerceAtLeast(0)
+                        maxUnit = max(maxUnit, needed / spanStars)
+                    }
+                }
+                for (c in 0 until cCount) {
+                    if (cols[c].kind == TrackKind.STAR) {
+                        colSizes[c] = ceil(maxUnit * cols[c].value).toInt()
+                    }
+                }
+            }
+        }
+
+        // Pass 3: Measure AUTO rows using resolved column widths
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            val lp = childParams(child)
+            val (row, rSpan) = clampRange(lp.row, lp.rowSpan, rCount)
+            val (col, cSpan) = clampRange(lp.col, lp.colSpan, cCount)
+            if (rSpan == 1 && rows[row].kind == TrackKind.AUTO) {
+                val cellW = (spanSum(colSizes, col, cSpan) - lp.leftMargin - lp.rightMargin).coerceAtLeast(0)
+                val cwSpec = makeChildSpec(
+                    cellW,
+                    MeasureSpec.EXACTLY,
+                    lp.width,
+                    lp.minWidthPx,
+                    stretch = lp.horizontalAlignment == NsLegacyLayoutParams.ALIGN_STRETCH,
+                )
+                val chSpec = if (lp.height >= 0) {
+                    MeasureSpec.makeMeasureSpec(max(lp.height, lp.minHeightPx), MeasureSpec.EXACTLY)
+                } else {
+                    unconstrained
+                }
+                child.measure(cwSpec, chSpec)
+                val needed = max(child.measuredHeight, lp.minHeightPx) + lp.topMargin + lp.bottomMargin
+                if (needed > rowSizes[row]) rowSizes[row] = needed
+            }
+        }
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            val lp = childParams(child)
+            val (row, rSpan) = clampRange(lp.row, lp.rowSpan, rCount)
+            val (col, cSpan) = clampRange(lp.col, lp.colSpan, cCount)
+            if (rSpan > 1 && spanHasKind(rows, row, rSpan, TrackKind.AUTO) && !spanHasKind(rows, row, rSpan, TrackKind.STAR)) {
+                val cellW = (spanSum(colSizes, col, cSpan) - lp.leftMargin - lp.rightMargin).coerceAtLeast(0)
+                val cwSpec = makeChildSpec(
+                    cellW,
+                    MeasureSpec.EXACTLY,
+                    lp.width,
+                    lp.minWidthPx,
+                    stretch = lp.horizontalAlignment == NsLegacyLayoutParams.ALIGN_STRETCH,
+                )
+                val chSpec = if (lp.height >= 0) {
+                    MeasureSpec.makeMeasureSpec(max(lp.height, lp.minHeightPx), MeasureSpec.EXACTLY)
+                } else {
+                    unconstrained
+                }
+                child.measure(cwSpec, chSpec)
+                val needed = max(child.measuredHeight, lp.minHeightPx) + lp.topMargin + lp.bottomMargin
+                val current = spanSum(rowSizes, row, rSpan)
+                val deficit = needed - current
+                if (deficit > 0) {
+                    var autoCount = 0
+                    for (r in row until row + rSpan) if (rows[r].kind == TrackKind.AUTO) autoCount++
+                    if (autoCount > 0) {
+                        val share = deficit / autoCount
+                        var rem = deficit % autoCount
+                        for (r in row until row + rSpan) {
+                            if (rows[r].kind == TrackKind.AUTO) {
+                                rowSizes[r] += share + if (rem > 0) { rem--; 1 } else 0
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pass 4: Resolve STAR rows
+        var totalRowStars = 0f
+        var nonStarH = 0
+        var lastStarRow = -1
+        for (r in 0 until rCount) {
+            if (rows[r].kind == TrackKind.STAR) {
+                totalRowStars += rows[r].value
+                lastStarRow = r
+            } else {
+                nonStarH += rowSizes[r]
+            }
+        }
+        if (totalRowStars > 0f) {
+            if (hMode != MeasureSpec.UNSPECIFIED) {
+                val starSpace = (availH - nonStarH).coerceAtLeast(0)
+                var distributed = 0
+                for (r in 0 until rCount) {
+                    if (rows[r].kind == TrackKind.STAR) {
+                        val sz = if (r == lastStarRow) {
+                            (starSpace - distributed).coerceAtLeast(0)
+                        } else {
+                            ((starSpace * (rows[r].value / totalRowStars))).roundToInt().coerceAtLeast(0)
+                        }
+                        rowSizes[r] = sz
+                        distributed += sz
+                    }
+                }
+            } else {
+                var maxUnit = 0f
+                for (i in 0 until childCount) {
+                    val child = getChildAt(i)
+                    if (child.visibility == View.GONE) continue
+                    val lp = childParams(child)
+                    val (row, rSpan) = clampRange(lp.row, lp.rowSpan, rCount)
+                    val (col, cSpan) = clampRange(lp.col, lp.colSpan, cCount)
+                    var spanStars = 0f
+                    var spanFixed = 0
+                    for (r in row until row + rSpan) {
+                        if (rows[r].kind == TrackKind.STAR) spanStars += rows[r].value else spanFixed += rowSizes[r]
+                    }
+                    if (spanStars > 0f) {
+                        val cellW = (spanSum(colSizes, col, cSpan) - lp.leftMargin - lp.rightMargin).coerceAtLeast(0)
+                        val cwSpec = makeChildSpec(
+                            cellW,
+                            MeasureSpec.EXACTLY,
+                            lp.width,
+                            lp.minWidthPx,
+                            stretch = lp.horizontalAlignment == NsLegacyLayoutParams.ALIGN_STRETCH,
+                        )
+                        val chSpec = if (lp.height >= 0) {
+                            MeasureSpec.makeMeasureSpec(max(lp.height, lp.minHeightPx), MeasureSpec.EXACTLY)
+                        } else {
+                            unconstrained
+                        }
+                        child.measure(cwSpec, chSpec)
+                        val needed = (max(child.measuredHeight, lp.minHeightPx) + lp.topMargin + lp.bottomMargin - spanFixed).coerceAtLeast(0)
+                        maxUnit = max(maxUnit, needed / spanStars)
+                    }
+                }
+                for (r in 0 until rCount) {
+                    if (rows[r].kind == TrackKind.STAR) {
+                        rowSizes[r] = ceil(maxUnit * rows[r].value).toInt()
+                    }
+                }
+            }
+        }
+
+        // Pass 5: Final child measurement within resolved cell bounds
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            val lp = childParams(child)
+            val (row, rSpan) = clampRange(lp.row, lp.rowSpan, rCount)
+            val (col, cSpan) = clampRange(lp.col, lp.colSpan, cCount)
+            val cellW = (spanSum(colSizes, col, cSpan) - lp.leftMargin - lp.rightMargin).coerceAtLeast(0)
+            val cellH = (spanSum(rowSizes, row, rSpan) - lp.topMargin - lp.bottomMargin).coerceAtLeast(0)
+            val cwSpec = makeChildSpec(
+                cellW,
+                MeasureSpec.EXACTLY,
+                lp.width,
+                lp.minWidthPx,
+                stretch = lp.horizontalAlignment == NsLegacyLayoutParams.ALIGN_STRETCH,
+            )
+            val chSpec = makeChildSpec(
+                cellH,
+                MeasureSpec.EXACTLY,
+                lp.height,
+                lp.minHeightPx,
+                stretch = lp.verticalAlignment == NsLegacyLayoutParams.ALIGN_STRETCH,
+            )
+            child.measure(cwSpec, chSpec)
+        }
+
+        val totalW = spanSum(colSizes, 0, cCount) + padH
+        val totalH = spanSum(rowSizes, 0, rCount) + padV
+        setMeasuredDimension(
+            resolveMeasuredDimension(totalW, widthMeasureSpec, suggestedMinimumWidth),
+            resolveMeasuredDimension(totalH, heightMeasureSpec, suggestedMinimumHeight),
+        )
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val cCount = colSizes.size
+        val rCount = rowSizes.size
+        if (cCount == 0 || rCount == 0) return
+
+        val colOffsets = IntArray(cCount)
+        var cx = paddingLeft
+        for (c in 0 until cCount) {
+            colOffsets[c] = cx
+            cx += colSizes[c]
+        }
+
+        val rowOffsets = IntArray(rCount)
+        var ry = paddingTop
+        for (row in 0 until rCount) {
+            rowOffsets[row] = ry
+            ry += rowSizes[row]
+        }
+
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            val lp = childParams(child)
+            val (row, rSpan) = clampRange(lp.row, lp.rowSpan, rCount)
+            val (col, cSpan) = clampRange(lp.col, lp.colSpan, cCount)
+            val cellW = spanSum(colSizes, col, cSpan)
+            val cellH = spanSum(rowSizes, row, rSpan)
+            layoutChildInSlot(child, colOffsets[col], rowOffsets[row], cellW, cellH, lp)
+        }
+    }
+}
+
+/**
+ * Pure-Android edge-docking container matching `@nativescript/core`'s `DockLayout`.
+ * Dock values: `0`=left (default), `1`=top, `2`=right, `3`=bottom.
+ */
+class NsDockLayout(context: Context) : NsLegacyLayoutGroup(context) {
+    private var stretchLastChild: Boolean = true
+
+    fun getStretchLastChild(): Boolean = stretchLastChild
+
+    fun setStretchLastChild(stretch: Boolean) {
+        if (stretchLastChild != stretch) {
+            stretchLastChild = stretch
+            requestLayout()
+        }
+    }
+
+    /** Sets a child's dock edge (`0`=left, `1`=top, `2`=right, `3`=bottom). Safe before or after `addView`. */
+    fun setChildDock(child: View, dock: Int) {
+        val lp = ensureParams(child)
+        val normalized = dock.coerceIn(NsLegacyLayoutParams.DOCK_LEFT, NsLegacyLayoutParams.DOCK_BOTTOM)
+        if (lp.dock != normalized) {
+            lp.dock = normalized
+            requestLayoutIfAttached(child)
+        }
+    }
+
+    private fun findLastVisibleIndex(): Int {
+        for (i in childCount - 1 downTo 0) {
+            if (getChildAt(i).visibility != View.GONE) return i
+        }
+        return -1
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val wMode = MeasureSpec.getMode(widthMeasureSpec)
+        val hMode = MeasureSpec.getMode(heightMeasureSpec)
+        val wSize = MeasureSpec.getSize(widthMeasureSpec)
+        val hSize = MeasureSpec.getSize(heightMeasureSpec)
+
+        val padH = paddingLeft + paddingRight
+        val padV = paddingTop + paddingBottom
+        var remW = (wSize - padH).coerceAtLeast(0)
+        var remH = (hSize - padV).coerceAtLeast(0)
+
+        var accumW = 0
+        var accumH = 0
+        var maxReqW = 0
+        var maxReqH = 0
+
+        val lastVisible = findLastVisibleIndex()
+
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            val lp = childParams(child)
+            val mH = lp.leftMargin + lp.rightMargin
+            val mV = lp.topMargin + lp.bottomMargin
+
+            val isLastStretched = i == lastVisible && stretchLastChild
+            val cwSpec: Int
+            val chSpec: Int
+            if (isLastStretched) {
+                cwSpec = makeChildSpec(
+                    remW - mH,
+                    wMode,
+                    lp.width,
+                    lp.minWidthPx,
+                    stretch = lp.horizontalAlignment == NsLegacyLayoutParams.ALIGN_STRETCH,
+                )
+                chSpec = makeChildSpec(
+                    remH - mV,
+                    hMode,
+                    lp.height,
+                    lp.minHeightPx,
+                    stretch = lp.verticalAlignment == NsLegacyLayoutParams.ALIGN_STRETCH,
+                )
+            } else if (lp.dock == NsLegacyLayoutParams.DOCK_LEFT || lp.dock == NsLegacyLayoutParams.DOCK_RIGHT) {
+                cwSpec = makeChildSpec(remW - mH, if (wMode == MeasureSpec.UNSPECIFIED) MeasureSpec.UNSPECIFIED else MeasureSpec.AT_MOST, lp.width, lp.minWidthPx, stretch = false)
+                chSpec = makeChildSpec(
+                    remH - mV,
+                    hMode,
+                    lp.height,
+                    lp.minHeightPx,
+                    stretch = lp.verticalAlignment == NsLegacyLayoutParams.ALIGN_STRETCH,
+                )
+            } else {
+                cwSpec = makeChildSpec(
+                    remW - mH,
+                    wMode,
+                    lp.width,
+                    lp.minWidthPx,
+                    stretch = lp.horizontalAlignment == NsLegacyLayoutParams.ALIGN_STRETCH,
+                )
+                chSpec = makeChildSpec(remH - mV, if (hMode == MeasureSpec.UNSPECIFIED) MeasureSpec.UNSPECIFIED else MeasureSpec.AT_MOST, lp.height, lp.minHeightPx, stretch = false)
+            }
+
+            child.measure(cwSpec, chSpec)
+            val cw = max(child.measuredWidth, lp.minWidthPx) + mH
+            val ch = max(child.measuredHeight, lp.minHeightPx) + mV
+
+            if (isLastStretched) {
+                maxReqW = max(maxReqW, accumW + cw)
+                maxReqH = max(maxReqH, accumH + ch)
+            } else if (lp.dock == NsLegacyLayoutParams.DOCK_LEFT || lp.dock == NsLegacyLayoutParams.DOCK_RIGHT) {
+                accumW += cw
+                maxReqW = max(maxReqW, accumW)
+                maxReqH = max(maxReqH, accumH + ch)
+                remW = (remW - cw).coerceAtLeast(0)
+            } else {
+                accumH += ch
+                maxReqW = max(maxReqW, accumW + cw)
+                maxReqH = max(maxReqH, accumH)
+                remH = (remH - ch).coerceAtLeast(0)
+            }
+        }
+
+        setMeasuredDimension(
+            resolveMeasuredDimension(maxReqW + padH, widthMeasureSpec, suggestedMinimumWidth),
+            resolveMeasuredDimension(maxReqH + padV, heightMeasureSpec, suggestedMinimumHeight),
+        )
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        var left = paddingLeft
+        var top = paddingTop
+        var right = (r - l - paddingRight).coerceAtLeast(left)
+        var bottom = (b - t - paddingBottom).coerceAtLeast(top)
+
+        val lastVisible = findLastVisibleIndex()
+
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            val lp = childParams(child)
+            val remW = (right - left).coerceAtLeast(0)
+            val remH = (bottom - top).coerceAtLeast(0)
+
+            if (i == lastVisible && stretchLastChild) {
+                layoutChildInSlot(child, left, top, remW, remH, lp)
+                break
+            }
+
+            val childTotalW = max(child.measuredWidth, lp.minWidthPx) + lp.leftMargin + lp.rightMargin
+            val childTotalH = max(child.measuredHeight, lp.minHeightPx) + lp.topMargin + lp.bottomMargin
+
+            when (lp.dock) {
+                NsLegacyLayoutParams.DOCK_LEFT -> {
+                    val slotW = min(childTotalW, remW)
+                    layoutChildInSlot(child, left, top, slotW, remH, lp, hAlign = NsLegacyLayoutParams.ALIGN_START, vAlign = lp.verticalAlignment)
+                    left += slotW
+                }
+                NsLegacyLayoutParams.DOCK_RIGHT -> {
+                    val slotW = min(childTotalW, remW)
+                    layoutChildInSlot(child, right - slotW, top, slotW, remH, lp, hAlign = NsLegacyLayoutParams.ALIGN_END, vAlign = lp.verticalAlignment)
+                    right -= slotW
+                }
+                NsLegacyLayoutParams.DOCK_TOP -> {
+                    val slotH = min(childTotalH, remH)
+                    layoutChildInSlot(child, left, top, remW, slotH, lp, hAlign = lp.horizontalAlignment, vAlign = NsLegacyLayoutParams.ALIGN_START)
+                    top += slotH
+                }
+                else -> { // DOCK_BOTTOM
+                    val slotH = min(childTotalH, remH)
+                    layoutChildInSlot(child, left, bottom - slotH, remW, slotH, lp, hAlign = lp.horizontalAlignment, vAlign = NsLegacyLayoutParams.ALIGN_END)
+                    bottom -= slotH
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Pure-Android wrapping flow container matching `@nativescript/core`'s `WrapLayout`.
+ * Orientation: `0` = vertical, `1` = horizontal (default).
+ */
+class NsWrapLayout(context: Context) : NsLegacyLayoutGroup(context) {
+    private var orientation: Int = NsLegacyLayoutParams.ORIENTATION_HORIZONTAL
+    private var itemWidthPx: Int = 0
+    private var itemHeightPx: Int = 0
+
+    fun getOrientation(): Int = orientation
+
+    fun setOrientation(orientation: Int) {
+        val normalized = if (orientation == NsLegacyLayoutParams.ORIENTATION_VERTICAL) {
+            NsLegacyLayoutParams.ORIENTATION_VERTICAL
+        } else {
+            NsLegacyLayoutParams.ORIENTATION_HORIZONTAL
+        }
+        if (this.orientation != normalized) {
+            this.orientation = normalized
+            requestLayout()
+        }
+    }
+
+    fun getItemWidth(): Int = itemWidthPx
+
+    fun setItemWidth(widthPx: Int) {
+        val v = widthPx.coerceAtLeast(0)
+        if (itemWidthPx != v) {
+            itemWidthPx = v
+            requestLayout()
+        }
+    }
+
+    fun getItemHeight(): Int = itemHeightPx
+
+    fun setItemHeight(heightPx: Int) {
+        val v = heightPx.coerceAtLeast(0)
+        if (itemHeightPx != v) {
+            itemHeightPx = v
+            requestLayout()
+        }
+    }
+
+    private fun childSlotSize(child: View, lp: NsLegacyLayoutParams): Pair<Int, Int> {
+        val w = if (itemWidthPx > 0) itemWidthPx else max(child.measuredWidth, lp.minWidthPx) + lp.leftMargin + lp.rightMargin
+        val h = if (itemHeightPx > 0) itemHeightPx else max(child.measuredHeight, lp.minHeightPx) + lp.topMargin + lp.bottomMargin
+        return w to h
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val wMode = MeasureSpec.getMode(widthMeasureSpec)
+        val hMode = MeasureSpec.getMode(heightMeasureSpec)
+        val wSize = MeasureSpec.getSize(widthMeasureSpec)
+        val hSize = MeasureSpec.getSize(heightMeasureSpec)
+
+        val padH = paddingLeft + paddingRight
+        val padV = paddingTop + paddingBottom
+        val availW = if (wMode == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE else (wSize - padH).coerceAtLeast(0)
+        val availH = if (hMode == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE else (hSize - padV).coerceAtLeast(0)
+
+        val isHorizontal = orientation == NsLegacyLayoutParams.ORIENTATION_HORIZONTAL
+        var lineMain = 0
+        var lineCross = 0
+        var totalMain = 0
+        var totalCross = 0
+
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            val lp = childParams(child)
+            val mH = lp.leftMargin + lp.rightMargin
+            val mV = lp.topMargin + lp.bottomMargin
+
+            val cwSpec = when {
+                itemWidthPx > 0 -> MeasureSpec.makeMeasureSpec((itemWidthPx - mH).coerceAtLeast(0), MeasureSpec.EXACTLY)
+                lp.width >= 0 -> MeasureSpec.makeMeasureSpec(max(lp.width, lp.minWidthPx), MeasureSpec.EXACTLY)
+                wMode == MeasureSpec.UNSPECIFIED -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                else -> MeasureSpec.makeMeasureSpec((availW - mH).coerceAtLeast(0), MeasureSpec.AT_MOST)
+            }
+            val chSpec = when {
+                itemHeightPx > 0 -> MeasureSpec.makeMeasureSpec((itemHeightPx - mV).coerceAtLeast(0), MeasureSpec.EXACTLY)
+                lp.height >= 0 -> MeasureSpec.makeMeasureSpec(max(lp.height, lp.minHeightPx), MeasureSpec.EXACTLY)
+                hMode == MeasureSpec.UNSPECIFIED -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                else -> MeasureSpec.makeMeasureSpec((availH - mV).coerceAtLeast(0), MeasureSpec.AT_MOST)
+            }
+            child.measure(cwSpec, chSpec)
+
+            val (slotW, slotH) = childSlotSize(child, lp)
+            if (isHorizontal) {
+                if (lineMain > 0 && lineMain + slotW > availW) {
+                    totalMain = max(totalMain, lineMain)
+                    totalCross += lineCross
+                    lineMain = slotW
+                    lineCross = slotH
+                } else {
+                    lineMain += slotW
+                    lineCross = max(lineCross, slotH)
+                }
+            } else {
+                if (lineMain > 0 && lineMain + slotH > availH) {
+                    totalMain = max(totalMain, lineMain)
+                    totalCross += lineCross
+                    lineMain = slotH
+                    lineCross = slotW
+                } else {
+                    lineMain += slotH
+                    lineCross = max(lineCross, slotW)
+                }
+            }
+        }
+
+        totalMain = max(totalMain, lineMain)
+        totalCross += lineCross
+
+        val desiredW = (if (isHorizontal) totalMain else totalCross) + padH
+        val desiredH = (if (isHorizontal) totalCross else totalMain) + padV
+        setMeasuredDimension(
+            resolveMeasuredDimension(desiredW, widthMeasureSpec, suggestedMinimumWidth),
+            resolveMeasuredDimension(desiredH, heightMeasureSpec, suggestedMinimumHeight),
+        )
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val innerW = (r - l - paddingLeft - paddingRight).coerceAtLeast(0)
+        val innerH = (b - t - paddingTop - paddingBottom).coerceAtLeast(0)
+        val isHorizontal = orientation == NsLegacyLayoutParams.ORIENTATION_HORIZONTAL
+
+        var x = paddingLeft
+        var y = paddingTop
+        var lineCross = 0
+
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            val lp = childParams(child)
+            val (slotW, slotH) = childSlotSize(child, lp)
+
+            if (isHorizontal) {
+                if (x > paddingLeft && (x - paddingLeft) + slotW > innerW) {
+                    x = paddingLeft
+                    y += lineCross
+                    lineCross = 0
+                }
+                layoutChildInSlot(
+                    child,
+                    x,
+                    y,
+                    slotW,
+                    slotH,
+                    lp,
+                    hAlign = if (itemWidthPx > 0) lp.horizontalAlignment else NsLegacyLayoutParams.ALIGN_START,
+                    vAlign = if (itemHeightPx > 0) lp.verticalAlignment else NsLegacyLayoutParams.ALIGN_START,
+                )
+                x += slotW
+                lineCross = max(lineCross, slotH)
+            } else {
+                if (y > paddingTop && (y - paddingTop) + slotH > innerH) {
+                    y = paddingTop
+                    x += lineCross
+                    lineCross = 0
+                }
+                layoutChildInSlot(
+                    child,
+                    x,
+                    y,
+                    slotW,
+                    slotH,
+                    lp,
+                    hAlign = if (itemWidthPx > 0) lp.horizontalAlignment else NsLegacyLayoutParams.ALIGN_START,
+                    vAlign = if (itemHeightPx > 0) lp.verticalAlignment else NsLegacyLayoutParams.ALIGN_START,
+                )
+                y += slotH
+                lineCross = max(lineCross, slotW)
+            }
+        }
+    }
+}
+
+/**
+ * Pure-Android absolute-coordinate container matching `@nativescript/core`'s `AbsoluteLayout`.
+ */
+class NsAbsoluteLayout(context: Context) : NsLegacyLayoutGroup(context) {
+
+    /** Sets a child's `(left, top)` offset in pixels. Safe before or after `addView(child)`. */
+    fun setChildPosition(child: View, leftPx: Int, topPx: Int) {
+        val lp = ensureParams(child)
+        if (lp.leftPx != leftPx || lp.topPx != topPx) {
+            lp.leftPx = leftPx
+            lp.topPx = topPx
+            requestLayoutIfAttached(child)
+        }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val padH = paddingLeft + paddingRight
+        val padV = paddingTop + paddingBottom
+        val unconstrained = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+
+        var maxRight = 0
+        var maxBottom = 0
+
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            val lp = childParams(child)
+            val cwSpec = if (lp.width >= 0) {
+                MeasureSpec.makeMeasureSpec(max(lp.width, lp.minWidthPx), MeasureSpec.EXACTLY)
+            } else {
+                unconstrained
+            }
+            val chSpec = if (lp.height >= 0) {
+                MeasureSpec.makeMeasureSpec(max(lp.height, lp.minHeightPx), MeasureSpec.EXACTLY)
+            } else {
+                unconstrained
+            }
+            child.measure(cwSpec, chSpec)
+            val cw = max(child.measuredWidth, lp.minWidthPx)
+            val ch = max(child.measuredHeight, lp.minHeightPx)
+            maxRight = max(maxRight, lp.leftPx + lp.leftMargin + cw + lp.rightMargin)
+            maxBottom = max(maxBottom, lp.topPx + lp.topMargin + ch + lp.bottomMargin)
+        }
+
+        setMeasuredDimension(
+            resolveMeasuredDimension(maxRight + padH, widthMeasureSpec, suggestedMinimumWidth),
+            resolveMeasuredDimension(maxBottom + padV, heightMeasureSpec, suggestedMinimumHeight),
+        )
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            val lp = childParams(child)
+            val cw = if (lp.width >= 0) max(lp.width, lp.minWidthPx) else max(child.measuredWidth, lp.minWidthPx)
+            val ch = if (lp.height >= 0) max(lp.height, lp.minHeightPx) else max(child.measuredHeight, lp.minHeightPx)
+            if (child.measuredWidth != cw || child.measuredHeight != ch) {
+                child.measure(
+                    MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(ch, MeasureSpec.EXACTLY),
+                )
+            }
+            val left = paddingLeft + lp.leftPx + lp.leftMargin
+            val top = paddingTop + lp.topPx + lp.topMargin
+            child.layout(left, top, left + cw, top + ch)
+        }
+    }
+}
+
+/**
+ * Pure-Android CSS Flexbox container matching `@nativescript/core`'s `FlexboxLayout`.
+ * Supports `flexDirection`, `flexWrap`, `justifyContent`, `alignItems`, `alignContent`,
+ * and per-child `flexGrow`, `flexShrink`, `alignSelf`, `order`, and `flexBasis`.
+ */
+class NsFlexboxLayout(context: Context) : NsLegacyLayoutGroup(context) {
+    private var flexDirection: Int = NsLegacyLayoutParams.FLEX_DIRECTION_ROW
+    private var flexWrap: Int = NsLegacyLayoutParams.FLEX_WRAP_NOWRAP
+    private var justifyContent: Int = NsLegacyLayoutParams.JUSTIFY_FLEX_START
+    private var alignItems: Int = NsLegacyLayoutParams.ALIGN_ITEMS_STRETCH
+    private var alignContent: Int = NsLegacyLayoutParams.ALIGN_CONTENT_STRETCH
+
+    fun getFlexDirection(): Int = flexDirection
+    fun setFlexDirection(direction: Int) {
+        if (flexDirection != direction) {
+            flexDirection = direction
+            requestLayout()
+        }
+    }
+
+    fun getFlexWrap(): Int = flexWrap
+    fun setFlexWrap(wrap: Int) {
+        if (flexWrap != wrap) {
+            flexWrap = wrap
+            requestLayout()
+        }
+    }
+
+    fun getJustifyContent(): Int = justifyContent
+    fun setJustifyContent(justify: Int) {
+        if (justifyContent != justify) {
+            justifyContent = justify
+            requestLayout()
+        }
+    }
+
+    fun getAlignItems(): Int = alignItems
+    fun setAlignItems(align: Int) {
+        if (alignItems != align) {
+            alignItems = align
+            requestLayout()
+        }
+    }
+
+    fun getAlignContent(): Int = alignContent
+    fun setAlignContent(align: Int) {
+        if (alignContent != align) {
+            alignContent = align
+            requestLayout()
+        }
+    }
+
+    /**
+     * Sets a child's flex grow, shrink, and alignSelf (`0`=auto, `1`=stretch, `2`=flex-start,
+     * `3`=flex-end, `4`=center, `5`=baseline). Safe before or after `addView(child)`.
+     */
+    fun setChildFlex(child: View, grow: Float, shrink: Float, alignSelf: Int) {
+        val lp = ensureParams(child)
+        val g = if (grow.isFinite() && grow >= 0f) grow else 0f
+        val s = if (shrink.isFinite() && shrink >= 0f) shrink else 1f
+        if (lp.flexGrow != g || lp.flexShrink != s || lp.flexAlignSelf != alignSelf) {
+            lp.flexGrow = g
+            lp.flexShrink = s
+            lp.flexAlignSelf = alignSelf
+            requestLayoutIfAttached(child)
+        }
+    }
+
+    /** Sets a child's CSS `order`. Safe before or after `addView(child)`. */
+    fun setChildOrder(child: View, order: Int) {
+        val lp = ensureParams(child)
+        if (lp.flexOrder != order) {
+            lp.flexOrder = order
+            requestLayoutIfAttached(child)
+        }
+    }
+
+    /** Sets a child's `flexBasis` in pixels (`< 0` = auto). Safe before or after `addView(child)`. */
+    fun setChildFlexBasis(child: View, basisPx: Int) {
+        val lp = ensureParams(child)
+        if (lp.flexBasisPx != basisPx) {
+            lp.flexBasisPx = basisPx
+            requestLayoutIfAttached(child)
+        }
+    }
+
+    private data class FlexItem(
+        val view: View,
+        val lp: NsLegacyLayoutParams,
+        val sourceIndex: Int,
+        var baseMain: Int,
+        var mainSize: Int,
+        var crossSize: Int,
+        val mainMarginStart: Int,
+        val mainMarginEnd: Int,
+        val crossMarginStart: Int,
+        val crossMarginEnd: Int,
+        val minMain: Int,
+        val minCross: Int,
+        val crossAuto: Boolean,
+    )
+
+    private data class FlexLine(
+        val items: MutableList<FlexItem>,
+        var mainSum: Int = 0,
+        var crossSize: Int = 0,
+        var maxBaseline: Int = 0,
+    )
+
+    private var cachedLines: List<FlexLine> = emptyList()
+
+    private fun isRowDirection(): Boolean =
+        flexDirection == NsLegacyLayoutParams.FLEX_DIRECTION_ROW ||
+            flexDirection == NsLegacyLayoutParams.FLEX_DIRECTION_ROW_REVERSE
+
+    private fun isMainReversed(): Boolean =
+        flexDirection == NsLegacyLayoutParams.FLEX_DIRECTION_ROW_REVERSE ||
+            flexDirection == NsLegacyLayoutParams.FLEX_DIRECTION_COLUMN_REVERSE
+
+    private fun effectiveCrossAlign(lp: NsLegacyLayoutParams): Int = when (lp.flexAlignSelf) {
+        NsLegacyLayoutParams.ALIGN_SELF_STRETCH -> NsLegacyLayoutParams.ALIGN_ITEMS_STRETCH
+        NsLegacyLayoutParams.ALIGN_SELF_FLEX_START -> NsLegacyLayoutParams.ALIGN_ITEMS_FLEX_START
+        NsLegacyLayoutParams.ALIGN_SELF_FLEX_END -> NsLegacyLayoutParams.ALIGN_ITEMS_FLEX_END
+        NsLegacyLayoutParams.ALIGN_SELF_CENTER -> NsLegacyLayoutParams.ALIGN_ITEMS_CENTER
+        NsLegacyLayoutParams.ALIGN_SELF_BASELINE -> NsLegacyLayoutParams.ALIGN_ITEMS_BASELINE
+        else -> alignItems
+    }
+
+    private fun collectAndSolve(availW: Int, wMode: Int, availH: Int, hMode: Int): Pair<Int, Int> {
+        val isRow = isRowDirection()
+        val mainLimit = if (isRow) {
+            if (wMode == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE else availW
+        } else {
+            if (hMode == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE else availH
+        }
+        val crossLimit = if (isRow) {
+            if (hMode == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE else availH
+        } else {
+            if (wMode == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE else availW
+        }
+        val crossDefinite = if (isRow) hMode == MeasureSpec.EXACTLY else wMode == MeasureSpec.EXACTLY
+        val mainDefinite = if (isRow) wMode != MeasureSpec.UNSPECIFIED else hMode != MeasureSpec.UNSPECIFIED
+
+        val items = ArrayList<FlexItem>(childCount)
+        var needsSort = false
+        var firstOrder = Int.MIN_VALUE
+        val unconstrained = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            val lp = childParams(child)
+            if (firstOrder == Int.MIN_VALUE) {
+                firstOrder = lp.flexOrder
+            } else if (lp.flexOrder != firstOrder) {
+                needsSort = true
+            }
+
+            val mMainStart = if (isRow) lp.leftMargin else lp.topMargin
+            val mMainEnd = if (isRow) lp.rightMargin else lp.bottomMargin
+            val mCrossStart = if (isRow) lp.topMargin else lp.leftMargin
+            val mCrossEnd = if (isRow) lp.bottomMargin else lp.rightMargin
+            val minMain = if (isRow) lp.minWidthPx else lp.minHeightPx
+            val minCross = if (isRow) lp.minHeightPx else lp.minWidthPx
+            val mainDim = if (isRow) lp.width else lp.height
+            val crossDim = if (isRow) lp.height else lp.width
+
+            val basisMain = when {
+                lp.flexBasisPx >= 0 -> max(lp.flexBasisPx, minMain)
+                mainDim >= 0 -> max(mainDim, minMain)
+                mainDim == LayoutParams.MATCH_PARENT && mainLimit < Int.MAX_VALUE ->
+                    max((mainLimit - mMainStart - mMainEnd).coerceAtLeast(0), minMain)
+                else -> -1
+            }
+
+            val crossExplicit = when {
+                crossDim >= 0 -> max(crossDim, minCross)
+                crossDim == LayoutParams.MATCH_PARENT && crossLimit < Int.MAX_VALUE ->
+                    max((crossLimit - mCrossStart - mCrossEnd).coerceAtLeast(0), minCross)
+                else -> -1
+            }
+
+            val mainSpec = when {
+                basisMain >= 0 -> MeasureSpec.makeMeasureSpec(basisMain, MeasureSpec.EXACTLY)
+                mainLimit < Int.MAX_VALUE && flexWrap != NsLegacyLayoutParams.FLEX_WRAP_NOWRAP ->
+                    MeasureSpec.makeMeasureSpec((mainLimit - mMainStart - mMainEnd).coerceAtLeast(0), MeasureSpec.AT_MOST)
+                else -> unconstrained
+            }
+            val crossSpec = when {
+                crossExplicit >= 0 -> MeasureSpec.makeMeasureSpec(crossExplicit, MeasureSpec.EXACTLY)
+                crossLimit < Int.MAX_VALUE ->
+                    MeasureSpec.makeMeasureSpec((crossLimit - mCrossStart - mCrossEnd).coerceAtLeast(0), MeasureSpec.AT_MOST)
+                else -> unconstrained
+            }
+
+            if (isRow) child.measure(mainSpec, crossSpec) else child.measure(crossSpec, mainSpec)
+
+            val measuredMain = if (basisMain >= 0) basisMain else max(if (isRow) child.measuredWidth else child.measuredHeight, minMain)
+            val measuredCross = if (crossExplicit >= 0) crossExplicit else max(if (isRow) child.measuredHeight else child.measuredWidth, minCross)
+
+            items.add(
+                FlexItem(
+                    view = child,
+                    lp = lp,
+                    sourceIndex = i,
+                    baseMain = measuredMain,
+                    mainSize = measuredMain,
+                    crossSize = measuredCross,
+                    mainMarginStart = mMainStart,
+                    mainMarginEnd = mMainEnd,
+                    crossMarginStart = mCrossStart,
+                    crossMarginEnd = mCrossEnd,
+                    minMain = minMain,
+                    minCross = minCross,
+                    crossAuto = crossExplicit < 0,
+                ),
+            )
+        }
+
+        if (needsSort) {
+            items.sortWith(compareBy<FlexItem>({ it.lp.flexOrder }, { it.sourceIndex }))
+        }
+
+        // Break into flex lines
+        val lines = ArrayList<FlexLine>()
+        val wrapEnabled = flexWrap != NsLegacyLayoutParams.FLEX_WRAP_NOWRAP && mainLimit < Int.MAX_VALUE
+        var currentLine = FlexLine(ArrayList())
+        for (item in items) {
+            val outerMain = item.baseMain + item.mainMarginStart + item.mainMarginEnd
+            if (wrapEnabled && currentLine.items.isNotEmpty() && currentLine.mainSum + outerMain > mainLimit) {
+                lines.add(currentLine)
+                currentLine = FlexLine(ArrayList())
+            }
+            currentLine.items.add(item)
+            currentLine.mainSum += outerMain
+        }
+        if (currentLine.items.isNotEmpty()) {
+            lines.add(currentLine)
+        }
+
+        // Resolve flex-grow / flex-shrink per line
+        for (line in lines) {
+            if (mainDefinite && mainLimit < Int.MAX_VALUE) {
+                val freeSpace = mainLimit - line.mainSum
+                if (freeSpace > 0) {
+                    var totalGrow = 0f
+                    for (it in line.items) totalGrow += it.lp.flexGrow
+                    if (totalGrow > 0f) {
+                        var usedExtra = 0
+                        var lastGrowIdx = -1
+                        for (idx in line.items.indices) if (line.items[idx].lp.flexGrow > 0f) lastGrowIdx = idx
+                        for (idx in line.items.indices) {
+                            val it = line.items[idx]
+                            if (it.lp.flexGrow <= 0f) continue
+                            val extra = if (idx == lastGrowIdx) {
+                                (freeSpace - usedExtra).coerceAtLeast(0)
+                            } else {
+                                (freeSpace * (it.lp.flexGrow / totalGrow)).roundToInt().coerceAtLeast(0)
+                            }
+                            it.mainSize = max(it.baseMain + extra, it.minMain)
+                            usedExtra += extra
+                        }
+                    }
+                } else if (freeSpace < 0) {
+                    val overflow = -freeSpace
+                    var totalWeightedShrink = 0f
+                    for (it in line.items) totalWeightedShrink += it.lp.flexShrink * max(it.baseMain, 1)
+                    if (totalWeightedShrink > 0f) {
+                        var shrunkTotal = 0
+                        var lastShrinkIdx = -1
+                        for (idx in line.items.indices) if (line.items[idx].lp.flexShrink > 0f) lastShrinkIdx = idx
+                        for (idx in line.items.indices) {
+                            val it = line.items[idx]
+                            if (it.lp.flexShrink <= 0f) continue
+                            val weight = it.lp.flexShrink * max(it.baseMain, 1)
+                            val delta = if (idx == lastShrinkIdx) {
+                                (overflow - shrunkTotal).coerceAtLeast(0)
+                            } else {
+                                (overflow * (weight / totalWeightedShrink)).roundToInt().coerceAtLeast(0)
+                            }
+                            val next = max(it.baseMain - delta, it.minMain)
+                            shrunkTotal += (it.baseMain - next).coerceAtLeast(0)
+                            it.mainSize = next
+                        }
+                    }
+                }
+            }
+
+            // Recompute line main sum and measure cross sizes after main resolution
+            var lineMain = 0
+            var lineCross = 0
+            var maxBaseline = 0
+            for (it in line.items) {
+                lineMain += it.mainSize + it.mainMarginStart + it.mainMarginEnd
+                if (it.mainSize != it.baseMain && it.crossAuto) {
+                    val mSpec = MeasureSpec.makeMeasureSpec(it.mainSize, MeasureSpec.EXACTLY)
+                    val cSpec = if (crossLimit < Int.MAX_VALUE) {
+                        MeasureSpec.makeMeasureSpec((crossLimit - it.crossMarginStart - it.crossMarginEnd).coerceAtLeast(0), MeasureSpec.AT_MOST)
+                    } else {
+                        unconstrained
+                    }
+                    if (isRow) it.view.measure(mSpec, cSpec) else it.view.measure(cSpec, mSpec)
+                    it.crossSize = max(if (isRow) it.view.measuredHeight else it.view.measuredWidth, it.minCross)
+                }
+                lineCross = max(lineCross, it.crossSize + it.crossMarginStart + it.crossMarginEnd)
+                if (isRow && effectiveCrossAlign(it.lp) == NsLegacyLayoutParams.ALIGN_ITEMS_BASELINE) {
+                    val bl = it.view.baseline
+                    if (bl >= 0) maxBaseline = max(maxBaseline, it.crossMarginStart + bl)
+                }
+            }
+            line.mainSum = lineMain
+            line.crossSize = lineCross
+            line.maxBaseline = maxBaseline
+        }
+
+        // Single-line stretch to definite container cross size
+        if (lines.size == 1 && crossDefinite && crossLimit < Int.MAX_VALUE) {
+            lines[0].crossSize = crossLimit
+        }
+
+        // Apply cross-axis stretch and ensure every child is measured at its final size
+        for (line in lines) {
+            for (it in line.items) {
+                if (it.crossAuto && effectiveCrossAlign(it.lp) == NsLegacyLayoutParams.ALIGN_ITEMS_STRETCH) {
+                    it.crossSize = max((line.crossSize - it.crossMarginStart - it.crossMarginEnd).coerceAtLeast(0), it.minCross)
+                }
+                val finalW = if (isRow) it.mainSize else it.crossSize
+                val finalH = if (isRow) it.crossSize else it.mainSize
+                if (it.view.measuredWidth != finalW || it.view.measuredHeight != finalH) {
+                    it.view.measure(
+                        MeasureSpec.makeMeasureSpec(finalW, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(finalH, MeasureSpec.EXACTLY),
+                    )
+                }
+            }
+        }
+
+        cachedLines = lines
+
+        var maxLineMain = 0
+        var sumLineCross = 0
+        for (line in lines) {
+            maxLineMain = max(maxLineMain, line.mainSum)
+            sumLineCross += line.crossSize
+        }
+        return if (isRow) (maxLineMain to sumLineCross) else (sumLineCross to maxLineMain)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val wMode = MeasureSpec.getMode(widthMeasureSpec)
+        val hMode = MeasureSpec.getMode(heightMeasureSpec)
+        val wSize = MeasureSpec.getSize(widthMeasureSpec)
+        val hSize = MeasureSpec.getSize(heightMeasureSpec)
+
+        val padH = paddingLeft + paddingRight
+        val padV = paddingTop + paddingBottom
+        val availW = (wSize - padH).coerceAtLeast(0)
+        val availH = (hSize - padV).coerceAtLeast(0)
+
+        val (contentW, contentH) = collectAndSolve(availW, wMode, availH, hMode)
+        setMeasuredDimension(
+            resolveMeasuredDimension(contentW + padH, widthMeasureSpec, suggestedMinimumWidth),
+            resolveMeasuredDimension(contentH + padV, heightMeasureSpec, suggestedMinimumHeight),
+        )
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val innerW = (r - l - paddingLeft - paddingRight).coerceAtLeast(0)
+        val innerH = (b - t - paddingTop - paddingBottom).coerceAtLeast(0)
+        if (childCount == 0) return
+
+        // Re-solve against the exact laid-out box so percentages/stretch/justify are exact even
+        // if the parent resized us during layout.
+        collectAndSolve(innerW, MeasureSpec.EXACTLY, innerH, MeasureSpec.EXACTLY)
+        val lines = cachedLines
+        if (lines.isEmpty()) return
+
+        val isRow = isRowDirection()
+        val mainReversed = isMainReversed()
+        val wrapReversed = flexWrap == NsLegacyLayoutParams.FLEX_WRAP_WRAP_REVERSE
+        val mainTotal = if (isRow) innerW else innerH
+        val crossTotal = if (isRow) innerH else innerW
+
+        var sumCross = 0
+        for (line in lines) sumCross += line.crossSize
+        val freeCross = (crossTotal - sumCross).coerceAtLeast(0)
+
+        // Distribute multi-line cross free space per alignContent
+        var crossCursor = 0f
+        var crossGap = 0f
+        if (lines.size > 1 && freeCross > 0) {
+            when (alignContent) {
+                NsLegacyLayoutParams.ALIGN_CONTENT_STRETCH -> {
+                    val addPerLine = freeCross / lines.size
+                    var rem = freeCross % lines.size
+                    for (line in lines) {
+                        line.crossSize += addPerLine + if (rem > 0) { rem--; 1 } else 0
+                    }
+                }
+                NsLegacyLayoutParams.ALIGN_CONTENT_FLEX_END -> crossCursor = freeCross.toFloat()
+                NsLegacyLayoutParams.ALIGN_CONTENT_CENTER -> crossCursor = freeCross / 2f
+                NsLegacyLayoutParams.ALIGN_CONTENT_SPACE_BETWEEN -> {
+                    crossGap = freeCross.toFloat() / (lines.size - 1)
+                }
+                NsLegacyLayoutParams.ALIGN_CONTENT_SPACE_AROUND -> {
+                    crossGap = freeCross.toFloat() / lines.size
+                    crossCursor = crossGap / 2f
+                }
+            }
+        }
+
+        val orderedLines = if (wrapReversed) lines.asReversed() else lines
+        for (line in orderedLines) {
+            val lineCrossStart = crossCursor.roundToInt()
+            val lineCross = line.crossSize
+
+            val count = line.items.size
+            val freeMain = (mainTotal - line.mainSum).coerceAtLeast(0)
+            var mainStartOffset = 0f
+            var mainGap = 0f
+            when (justifyContent) {
+                NsLegacyLayoutParams.JUSTIFY_FLEX_END -> mainStartOffset = freeMain.toFloat()
+                NsLegacyLayoutParams.JUSTIFY_CENTER -> mainStartOffset = freeMain / 2f
+                NsLegacyLayoutParams.JUSTIFY_SPACE_BETWEEN -> {
+                    if (count > 1) mainGap = freeMain.toFloat() / (count - 1)
+                }
+                NsLegacyLayoutParams.JUSTIFY_SPACE_AROUND -> {
+                    if (count > 0) {
+                        mainGap = freeMain.toFloat() / count
+                        mainStartOffset = mainGap / 2f
+                    }
+                }
+                NsLegacyLayoutParams.JUSTIFY_SPACE_EVENLY -> {
+                    if (count > 0) {
+                        mainGap = freeMain.toFloat() / (count + 1)
+                        mainStartOffset = mainGap
+                    }
+                }
+            }
+
+            var mainCursor = if (mainReversed) mainTotal.toFloat() - mainStartOffset else mainStartOffset
+
+            for (it in line.items) {
+                val itemCrossSize = if (it.crossAuto && effectiveCrossAlign(it.lp) == NsLegacyLayoutParams.ALIGN_ITEMS_STRETCH) {
+                    max((lineCross - it.crossMarginStart - it.crossMarginEnd).coerceAtLeast(0), it.minCross)
+                } else {
+                    it.crossSize
+                }
+
+                val finalW = if (isRow) it.mainSize else itemCrossSize
+                val finalH = if (isRow) itemCrossSize else it.mainSize
+                if (it.view.measuredWidth != finalW || it.view.measuredHeight != finalH) {
+                    it.view.measure(
+                        MeasureSpec.makeMeasureSpec(finalW, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(finalH, MeasureSpec.EXACTLY),
+                    )
+                }
+
+                val availCross = (lineCross - it.crossMarginStart - it.crossMarginEnd).coerceAtLeast(0)
+                val crossPos = when (effectiveCrossAlign(it.lp)) {
+                    NsLegacyLayoutParams.ALIGN_ITEMS_FLEX_END ->
+                        lineCrossStart + lineCross - it.crossMarginEnd - itemCrossSize
+                    NsLegacyLayoutParams.ALIGN_ITEMS_CENTER ->
+                        lineCrossStart + it.crossMarginStart + (availCross - itemCrossSize) / 2
+                    NsLegacyLayoutParams.ALIGN_ITEMS_BASELINE -> {
+                        val bl = if (isRow) it.view.baseline else -1
+                        if (bl >= 0 && line.maxBaseline > 0) {
+                            lineCrossStart + (line.maxBaseline - bl)
+                        } else {
+                            lineCrossStart + it.crossMarginStart
+                        }
+                    }
+                    else -> lineCrossStart + it.crossMarginStart
+                }
+
+                val mainPos: Int
+                if (mainReversed) {
+                    mainCursor -= (it.mainMarginEnd + it.mainSize)
+                    mainPos = mainCursor.roundToInt()
+                    mainCursor -= (it.mainMarginStart + mainGap)
+                } else {
+                    mainPos = (mainCursor + it.mainMarginStart).roundToInt()
+                    mainCursor += (it.mainMarginStart + it.mainSize + it.mainMarginEnd + mainGap)
+                }
+
+                val left = paddingLeft + if (isRow) mainPos else crossPos
+                val top = paddingTop + if (isRow) crossPos else mainPos
+                it.view.layout(left, top, left + finalW, top + finalH)
+            }
+
+            crossCursor += lineCross + crossGap
+        }
+    }
+}
