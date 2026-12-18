@@ -430,6 +430,17 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@ns-experiment/automated-android@workspace:apps/automated-android":
+  version: 0.0.0-use.local
+  resolution: "@ns-experiment/automated-android@workspace:apps/automated-android"
+  dependencies:
+    "@nativescript/android": "npm:~9.1.3"
+    "@ns-experiment/compat": "workspace:*"
+    "@ns-experiment/core": "workspace:*"
+    vite: "npm:^8.4.2"
+  languageName: unknown
+  linkType: soft
+
 "@ns-experiment/automated-tests@workspace:apps/automated":
   version: 0.0.0-use.local
   resolution: "@ns-experiment/automated-tests@workspace:apps/automated"

@@ -259,6 +259,22 @@ export class Page extends ContentView {
     return (this.content ? 1 : 0) + (this._actionBar ? 1 : 0);
   }
 
+  override initNativeView(): void {
+    super.initNativeView();
+    const native = this.nativeViewProtected as
+      | { setBackgroundColor?: (argb: number) => void }
+      | undefined;
+    if (
+      this.kernelHost === null &&
+      native &&
+      typeof native.setBackgroundColor === 'function' &&
+      this.backgroundColor === undefined
+    ) {
+      // Match @nativescript/core Android Page default white background (Color.WHITE = -1)
+      native.setBackgroundColor(-1);
+    }
+  }
+
   override _setupUI(context?: any, atIndex?: number): void {
     super._setupUI(context, atIndex);
     if (this._actionBar && !this._actionBar._isAddedToNativeVisualTree) {

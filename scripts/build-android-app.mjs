@@ -252,15 +252,24 @@ if (!existsSync(templateAppResDir)) {
 console.log(`[build-android-app] Target: ${path.relative(repoRoot, appDir)} (id=${appId}, name="${appName}", abis=${abis})`);
 
 console.log('[build-android-app] 1. Building Vite bundle (dist/bundle.js)...');
+const viteBin = path.join(repoRoot, 'node_modules', 'vite', 'bin', 'vite.js');
+const appPkgPath = path.join(appDir, 'package.json');
+const appPkgBuild = existsSync(appPkgPath)
+  ? JSON.parse(readFileSync(appPkgPath, 'utf8'))?.scripts?.build
+  : null;
 const isWorkspaceApp = path.relative(repoRoot, appDir).startsWith(`apps${path.sep}`);
-if (isWorkspaceApp) {
+if (existsSync(viteBin) && appPkgBuild === 'vite build') {
+  execFileSync(process.execPath, [viteBin, 'build'], {
+    cwd: appDir,
+    stdio: 'inherit',
+  });
+} else if (isWorkspaceApp) {
   execFileSync(process.platform === 'win32' ? 'yarn.cmd' : 'yarn', ['build'], {
     cwd: appDir,
     stdio: 'inherit',
     shell: process.platform === 'win32',
   });
 } else {
-  const viteBin = path.join(repoRoot, 'node_modules', 'vite', 'bin', 'vite.js');
   execFileSync(process.execPath, [viteBin, 'build'], {
     cwd: appDir,
     stdio: 'inherit',

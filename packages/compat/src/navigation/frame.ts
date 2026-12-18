@@ -330,6 +330,41 @@ export class Frame extends View {
     return this._resolvedPage ? 1 : 0;
   }
 
+  private _androidFrameHelper:
+    | {
+        readonly rootViewGroup: unknown;
+        readonly activity: unknown;
+        readonly currentActivity: unknown;
+        fragmentForPage(entry: BackstackEntry | null | undefined): unknown;
+      }
+    | undefined;
+
+  override get android(): any {
+    const native = super.android;
+    if (!native) {
+      return undefined;
+    }
+    if (!this._androidFrameHelper) {
+      const owner = this;
+      this._androidFrameHelper = {
+        get rootViewGroup() {
+          return owner.nativeViewProtected;
+        },
+        get activity() {
+          return owner._context;
+        },
+        get currentActivity() {
+          return owner._context;
+        },
+        fragmentForPage(entry: BackstackEntry | null | undefined): unknown {
+          const target = entry ?? owner._currentEntry;
+          return target?.resolvedPage?.nativeViewProtected ?? target?.resolvedPage ?? null;
+        },
+      };
+    }
+    return this._androidFrameHelper;
+  }
+
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
       const Ctor = getAndroidExperimentNamespace()?.NsContentView;

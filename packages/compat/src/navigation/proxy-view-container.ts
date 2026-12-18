@@ -53,6 +53,29 @@ function computeNativeIndexBefore(parent: ViewBase, logicalIndex: number): numbe
   return nativeIndex;
 }
 
+function isAndroidAdapterView(nativeView: unknown): boolean {
+  const g = globalThis as Record<string, any>;
+  const AdapterView = g.android?.widget?.AdapterView;
+  if (typeof AdapterView === 'function' && nativeView instanceof AdapterView) {
+    return true;
+  }
+  return false;
+}
+
+function safeAndroidAddView(parentNative: any, childNative: unknown, atIndex?: number): void {
+  if (!parentNative || typeof parentNative.addView !== 'function' || isAndroidAdapterView(parentNative)) {
+    return;
+  }
+  if (atIndex !== undefined && atIndex >= 0) {
+    const count =
+      typeof parentNative.getChildCount === 'function' ? Number(parentNative.getChildCount()) : atIndex;
+    const clamped = Math.max(0, Math.min(atIndex, count));
+    parentNative.addView(childNative, clamped);
+  } else {
+    parentNative.addView(childNative);
+  }
+}
+
 function ensureAncestorNativeIndexTranslation(ancestor: ViewBase): void {
   const host = ancestor as unknown as Record<symbol | string, unknown>;
   if (host[PROXY_INDEX_PATCHED]) {
@@ -75,7 +98,7 @@ function ensureAncestorNativeIndexTranslation(ancestor: ViewBase): void {
       return;
     }
     const parentNative = this.nativeViewProtected as
-      | { addView?: (v: unknown, idx?: number) => void }
+      | { addView?: (v: unknown, idx?: number) => void; getChildCount?: () => number }
       | undefined;
     const childNative = child.nativeViewProtected;
     if (
@@ -84,11 +107,14 @@ function ensureAncestorNativeIndexTranslation(ancestor: ViewBase): void {
       childNative !== undefined &&
       !(typeof childNative === 'object' && childNative !== null && 'widgetOpcode' in childNative)
     ) {
+      if (isAndroidAdapterView(parentNative)) {
+        return;
+      }
       if (atIndex !== undefined && atIndex >= 0) {
         const nativeIndex = computeNativeIndexBefore(this, atIndex);
-        parentNative.addView(childNative, nativeIndex);
+        safeAndroidAddView(parentNative, childNative, nativeIndex);
       } else {
-        parentNative.addView(childNative);
+        safeAndroidAddView(parentNative, childNative);
       }
       return;
     }
@@ -213,7 +239,7 @@ export class ProxyViewContainer extends LayoutBase {
     }
 
     const parentNative = ancestor.nativeViewProtected as
-      | { addView?: (v: unknown, idx?: number) => void }
+      | { addView?: (v: unknown, idx?: number) => void; getChildCount?: () => number }
       | undefined;
     const childNative = child.nativeViewProtected;
     if (
@@ -222,7 +248,7 @@ export class ProxyViewContainer extends LayoutBase {
       childNative !== undefined &&
       !(typeof childNative === 'object' && childNative !== null && 'widgetOpcode' in childNative)
     ) {
-      parentNative.addView(childNative, atNativeIndex);
+      safeAndroidAddView(parentNative, childNative, atNativeIndex);
     }
   }
 
@@ -243,6 +269,7 @@ export class ProxyViewContainer extends LayoutBase {
     const childNative = child.nativeViewProtected;
     if (
       parentNative &&
+      !isAndroidAdapterView(parentNative) &&
       typeof parentNative.removeView === 'function' &&
       childNative !== undefined
     ) {
@@ -282,10 +309,12 @@ export class ProxyViewContainer extends LayoutBase {
 
     child.kernelHost = host;
     child._suspendNativeUpdates();
+    const prevAdded = child._isAddedToNativeVisualTree;
     try {
       if (host !== null && child.nodeId === 0) {
         child.nodeId = host.createNode(child._widgetOpcode);
       }
+      child._isAddedToNativeVisualTree = true;
       if (child.nativeViewProtected === undefined) {
         const created = child.createNativeView();
         if (created !== undefined || child.nativeViewProtected === undefined) {
@@ -294,7 +323,9 @@ export class ProxyViewContainer extends LayoutBase {
         child.initNativeView();
       }
       this._attachChildNativeToAncestor(child, nativeIndex);
-      child._isAddedToNativeVisualTree = true;
+    } catch (err) {
+      child._isAddedToNativeVisualTree = prevAdded;
+      throw err;
     } finally {
       child._resumeNativeUpdates(true);
     }

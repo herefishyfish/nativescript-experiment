@@ -72,10 +72,16 @@ open class NsLegacyLayoutParams : ViewGroup.MarginLayoutParams {
     @JvmField var verticalAlignment: Int = ALIGN_STRETCH
     @JvmField var minWidthPx: Int = 0
     @JvmField var minHeightPx: Int = 0
+    @JvmField var maxWidthPx: Int = -1
+    @JvmField var maxHeightPx: Int = -1
     /** Fractional percentage width (`0.8f` for `80%`), or `< 0f` when unset. */
     @JvmField var widthPercent: Float = -1f
     /** Fractional percentage height (`0.5f` for `50%`), or `< 0f` when unset. */
     @JvmField var heightPercent: Float = -1f
+    /** Fractional percentage maxWidth (`0.5f` for `50%`), or `< 0f` when unset. */
+    @JvmField var maxWidthPercent: Float = -1f
+    /** Fractional percentage maxHeight (`0.5f` for `50%`), or `< 0f` when unset. */
+    @JvmField var maxHeightPercent: Float = -1f
 
     // GridLayout
     @JvmField var row: Int = 0
@@ -111,8 +117,12 @@ open class NsLegacyLayoutParams : ViewGroup.MarginLayoutParams {
             verticalAlignment = source.verticalAlignment
             minWidthPx = source.minWidthPx
             minHeightPx = source.minHeightPx
+            maxWidthPx = source.maxWidthPx
+            maxHeightPx = source.maxHeightPx
             widthPercent = source.widthPercent
             heightPercent = source.heightPercent
+            maxWidthPercent = source.maxWidthPercent
+            maxHeightPercent = source.maxHeightPercent
             row = source.row
             col = source.col
             rowSpan = source.rowSpan
@@ -287,6 +297,40 @@ abstract class NsLegacyLayoutGroup(context: Context) : ViewGroup(context) {
         }
     }
 
+    /** Sets a child's maximum width/height (px or fractional percent, `< 0` when unset). */
+    fun setChildMaxSize(
+        child: View,
+        maxWidthPx: Int,
+        maxHeightPx: Int,
+        maxWidthPercent: Float,
+        maxHeightPercent: Float,
+    ) {
+        val lp = ensureParams(child)
+        val mxW = if (maxWidthPx >= 0) maxWidthPx else -1
+        val mxH = if (maxHeightPx >= 0) maxHeightPx else -1
+        val mxWP = if (maxWidthPercent.isFinite() && maxWidthPercent >= 0f) maxWidthPercent else -1f
+        val mxHP = if (maxHeightPercent.isFinite() && maxHeightPercent >= 0f) maxHeightPercent else -1f
+        if (
+            lp.maxWidthPx != mxW ||
+            lp.maxHeightPx != mxH ||
+            lp.maxWidthPercent != mxWP ||
+            lp.maxHeightPercent != mxHP
+        ) {
+            lp.maxWidthPx = mxW
+            lp.maxHeightPx = mxH
+            lp.maxWidthPercent = mxWP
+            lp.maxHeightPercent = mxHP
+            requestLayoutIfAttached(child)
+        }
+    }
+
+    protected fun resolveMaxDim(maxPx: Int, maxPercent: Float, basisPx: Int, basisDefinite: Boolean): Int {
+        if (maxPercent >= 0f && basisDefinite && basisPx >= 0) {
+            return (basisPx * maxPercent).roundToInt().coerceAtLeast(0)
+        }
+        return maxPx
+    }
+
     protected fun childParams(child: View): NsLegacyLayoutParams = ensureParams(child)
 
     protected fun makeChildSpec(
@@ -295,10 +339,13 @@ abstract class NsLegacyLayoutGroup(context: Context) : ViewGroup(context) {
         childDim: Int,
         minPx: Int,
         stretch: Boolean,
+        maxPx: Int = -1,
     ): Int {
-        val avail = availablePx.coerceAtLeast(0)
+        val rawAvail = availablePx.coerceAtLeast(0)
+        val avail = if (maxPx >= 0) min(rawAvail, maxPx) else rawAvail
         if (childDim >= 0) {
-            return MeasureSpec.makeMeasureSpec(max(childDim, minPx), MeasureSpec.EXACTLY)
+            val clamped = if (maxPx >= 0) min(max(childDim, minPx), maxPx) else max(childDim, minPx)
+            return MeasureSpec.makeMeasureSpec(clamped, MeasureSpec.EXACTLY)
         }
         val shouldFill = childDim == LayoutParams.MATCH_PARENT || stretch
         return when (parentMode) {
@@ -313,7 +360,11 @@ abstract class NsLegacyLayoutGroup(context: Context) : ViewGroup(context) {
                 MeasureSpec.makeMeasureSpec(avail, MeasureSpec.AT_MOST)
             }
             else -> {
-                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                if (maxPx >= 0) {
+                    MeasureSpec.makeMeasureSpec(maxPx, MeasureSpec.AT_MOST)
+                } else {
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                }
             }
         }
     }
@@ -351,21 +402,25 @@ abstract class NsLegacyLayoutGroup(context: Context) : ViewGroup(context) {
 
         val resolvedW = resolvePercentDim(lp.width, lp.widthPercent, percentBasisW, basisDefinite = true)
         val resolvedH = resolvePercentDim(lp.height, lp.heightPercent, percentBasisH, basisDefinite = true)
+        val maxW = resolveMaxDim(lp.maxWidthPx, lp.maxWidthPercent, percentBasisW, basisDefinite = true)
+        val maxH = resolveMaxDim(lp.maxHeightPx, lp.maxHeightPercent, percentBasisH, basisDefinite = true)
         val explicitW = resolvedW >= 0
         val explicitH = resolvedH >= 0
 
-        val finalW = when {
+        val rawFinalW = when {
             explicitW -> max(resolvedW, lp.minWidthPx)
             hAlign == NsLegacyLayoutParams.ALIGN_STRETCH || resolvedW == LayoutParams.MATCH_PARENT ->
                 max(availW, lp.minWidthPx)
             else -> max(child.measuredWidth, lp.minWidthPx)
         }
-        val finalH = when {
+        val rawFinalH = when {
             explicitH -> max(resolvedH, lp.minHeightPx)
             vAlign == NsLegacyLayoutParams.ALIGN_STRETCH || resolvedH == LayoutParams.MATCH_PARENT ->
                 max(availH, lp.minHeightPx)
             else -> max(child.measuredHeight, lp.minHeightPx)
         }
+        val finalW = if (maxW >= 0) min(rawFinalW, maxW) else rawFinalW
+        val finalH = if (maxH >= 0) min(rawFinalH, maxH) else rawFinalH
 
         if (child.measuredWidth != finalW || child.measuredHeight != finalH) {
             child.measure(
@@ -444,12 +499,15 @@ class NsContentView(context: Context) : NsLegacyLayoutGroup(context) {
             val mV = lp.topMargin + lp.bottomMargin
             val resolvedW = resolvePercentDim(lp.width, lp.widthPercent, innerW, wMode != MeasureSpec.UNSPECIFIED)
             val resolvedH = resolvePercentDim(lp.height, lp.heightPercent, innerH, hMode != MeasureSpec.UNSPECIFIED)
+            val maxW = resolveMaxDim(lp.maxWidthPx, lp.maxWidthPercent, innerW, wMode != MeasureSpec.UNSPECIFIED)
+            val maxH = resolveMaxDim(lp.maxHeightPx, lp.maxHeightPercent, innerH, hMode != MeasureSpec.UNSPECIFIED)
             val cwSpec = makeChildSpec(
                 innerW - mH,
                 wMode,
                 resolvedW,
                 lp.minWidthPx,
                 stretch = lp.horizontalAlignment == NsLegacyLayoutParams.ALIGN_STRETCH,
+                maxPx = maxW,
             )
             val chSpec = makeChildSpec(
                 innerH - mV,
@@ -457,6 +515,7 @@ class NsContentView(context: Context) : NsLegacyLayoutGroup(context) {
                 resolvedH,
                 lp.minHeightPx,
                 stretch = lp.verticalAlignment == NsLegacyLayoutParams.ALIGN_STRETCH,
+                maxPx = maxH,
             )
             child.measure(cwSpec, chSpec)
             maxChildW = max(maxChildW, max(child.measuredWidth, lp.minWidthPx) + mH)
@@ -527,9 +586,14 @@ class NsStackLayout(context: Context) : NsLegacyLayoutGroup(context) {
             val chSpec: Int
             val resolvedW = resolvePercentDim(lp.width, lp.widthPercent, innerW, wMode != MeasureSpec.UNSPECIFIED)
             val resolvedH = resolvePercentDim(lp.height, lp.heightPercent, innerH, hMode != MeasureSpec.UNSPECIFIED)
+            val maxW = resolveMaxDim(lp.maxWidthPx, lp.maxWidthPercent, innerW, wMode != MeasureSpec.UNSPECIFIED)
+            val maxH = resolveMaxDim(lp.maxHeightPx, lp.maxHeightPercent, innerH, hMode != MeasureSpec.UNSPECIFIED)
             if (isHorizontal) {
                 cwSpec = if (resolvedW >= 0) {
-                    MeasureSpec.makeMeasureSpec(max(resolvedW, lp.minWidthPx), MeasureSpec.EXACTLY)
+                    val clamped = if (maxW >= 0) min(max(resolvedW, lp.minWidthPx), maxW) else max(resolvedW, lp.minWidthPx)
+                    MeasureSpec.makeMeasureSpec(clamped, MeasureSpec.EXACTLY)
+                } else if (maxW >= 0) {
+                    MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.AT_MOST)
                 } else {
                     MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
                 }
@@ -539,6 +603,7 @@ class NsStackLayout(context: Context) : NsLegacyLayoutGroup(context) {
                     resolvedH,
                     lp.minHeightPx,
                     stretch = lp.verticalAlignment == NsLegacyLayoutParams.ALIGN_STRETCH,
+                    maxPx = maxH,
                 )
             } else {
                 cwSpec = makeChildSpec(
@@ -547,9 +612,13 @@ class NsStackLayout(context: Context) : NsLegacyLayoutGroup(context) {
                     resolvedW,
                     lp.minWidthPx,
                     stretch = lp.horizontalAlignment == NsLegacyLayoutParams.ALIGN_STRETCH,
+                    maxPx = maxW,
                 )
                 chSpec = if (resolvedH >= 0) {
-                    MeasureSpec.makeMeasureSpec(max(resolvedH, lp.minHeightPx), MeasureSpec.EXACTLY)
+                    val clamped = if (maxH >= 0) min(max(resolvedH, lp.minHeightPx), maxH) else max(resolvedH, lp.minHeightPx)
+                    MeasureSpec.makeMeasureSpec(clamped, MeasureSpec.EXACTLY)
+                } else if (maxH >= 0) {
+                    MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST)
                 } else {
                     MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
                 }

@@ -61,12 +61,14 @@ import {
 import { CoercibleProperty, CssProperty, Property, booleanConverter } from './properties.js';
 import { registerElement } from './registry.js';
 import {
+  AndroidHelper,
   View,
   ViewBase,
   colorProperty,
   fontSizeProperty,
   resolveDimensionPx,
   textAlignmentProperty,
+  textTransformProperty,
   type LengthValue,
   type TextAlignmentValue,
 } from './view.js';
@@ -586,6 +588,22 @@ export class TextBase extends View {
   declare formattedText: FormattedString | undefined;
   declare textWrap: boolean;
   declare maxLines: number;
+  private _androidTransformationMethod: unknown = undefined;
+
+  get nativeTextViewProtected(): unknown {
+    return this.nativeViewProtected;
+  }
+
+  _addChildFromBuilder(name: string, value: unknown): void {
+    if (name === 'FormattedString' || value instanceof FormattedString) {
+      this.formattedText = value as FormattedString;
+    } else if (name === 'Span' || value instanceof Span) {
+      if (!this.formattedText) {
+        this.formattedText = new FormattedString();
+      }
+      this.formattedText.spans.push(value as Span);
+    }
+  }
 
   _onFormattedTextChanged(
     oldValue: FormattedString | undefined,
@@ -602,28 +620,33 @@ export class TextBase extends View {
         this.addChild(newValue);
       }
       newValue.on(Observable.propertyChangeEvent, this._onFormattedStringPropertyChange, this);
+      this.text = newValue.toString();
+    } else if (oldValue) {
+      this.text = '';
     }
   }
 
   private _onFormattedStringPropertyChange(): void {
     const current = this.formattedText;
     if (current) {
+      this.text = current.toString();
       this[formattedTextProperty.setNative](current);
     }
   }
 
   [textProperty.setNative](value: string): void {
+    const str = value === null || value === undefined ? '' : String(value);
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setWidgetStringProp(
         this.nodeId,
         this._widgetOpcode,
         TextWidgetProp.TEXT,
-        value ?? '',
+        str,
       );
       return;
     }
     const native = this.nativeViewProtected as { setText?: (t: string) => void } | undefined;
-    native?.setText?.(value ?? '');
+    native?.setText?.(str);
   }
 
   [formattedTextProperty.setNative](value: FormattedString | undefined): void {
@@ -637,8 +660,30 @@ export class TextBase extends View {
       );
       return;
     }
-    const native = this.nativeViewProtected as { setText?: (t: string) => void } | undefined;
-    native?.setText?.(rendered);
+    const native = this.nativeViewProtected as
+      | { setText?: (t: string) => void; setTransformationMethod?: (m: unknown) => void }
+      | undefined;
+    native?.setText?.(String(rendered));
+    if (
+      value &&
+      this.kernelHost === null &&
+      native &&
+      typeof native.setTransformationMethod === 'function' &&
+      !this._androidTransformationMethod
+    ) {
+      const g = globalThis as Record<string, any>;
+      if (g.android?.text?.method?.TransformationMethod) {
+        this._androidTransformationMethod = new g.android.text.method.TransformationMethod({
+          getTransformation(source: unknown) {
+            return source;
+          },
+          onFocusChanged() {
+            // no-op
+          },
+        });
+        native.setTransformationMethod(this._androidTransformationMethod);
+      }
+    }
   }
 
   [fontSizeProperty.setNative](value: number): void {
@@ -651,8 +696,17 @@ export class TextBase extends View {
       );
       return;
     }
-    const native = this.nativeViewProtected as { setTextSize?: (s: number) => void } | undefined;
-    native?.setTextSize?.(value);
+    const native = this.nativeViewProtected as
+      | { setTextSize?: (...args: number[]) => void }
+      | undefined;
+    if (native && typeof native.setTextSize === 'function' && Number.isFinite(value)) {
+      const g = globalThis as Record<string, any>;
+      if (g.android?.util?.TypedValue?.COMPLEX_UNIT_DIP !== undefined) {
+        native.setTextSize(g.android.util.TypedValue.COMPLEX_UNIT_DIP, value);
+      } else {
+        native.setTextSize(value);
+      }
+    }
   }
 
   [colorProperty.setNative](value: string | number | undefined): void {
@@ -681,14 +735,94 @@ export class TextBase extends View {
       );
       return;
     }
-    const native = this.nativeViewProtected as { setGravity?: (g: number) => void } | undefined;
-    native?.setGravity?.(mapAndroidGravity(value));
+    const native = this.nativeViewProtected as
+      | {
+          setGravity?: (g: number) => void;
+          getGravity?: () => number;
+          setTextAlignment?: (a: number) => void;
+        }
+      | undefined;
+    if (!native) return;
+    const g = globalThis as Record<string, any>;
+    const Gravity = g.android?.view?.Gravity;
+    const AndroidView = g.android?.view?.View;
+    const normalized = (value ?? 'initial').trim().toLowerCase();
+    const verticalGravity =
+      typeof native.getGravity === 'function' && Gravity?.VERTICAL_GRAVITY_MASK
+        ? Number(native.getGravity()) & Gravity.VERTICAL_GRAVITY_MASK
+        : 0;
+
+    if (normalized === 'initial') {
+      native.setGravity?.(verticalGravity | (Gravity?.START ?? 0x00800003));
+      if (typeof native.setTextAlignment === 'function' && AndroidView?.TEXT_ALIGNMENT_VIEW_START !== undefined) {
+        native.setTextAlignment(AndroidView.TEXT_ALIGNMENT_VIEW_START);
+      }
+    } else if (normalized === 'center') {
+      native.setGravity?.(verticalGravity | (Gravity?.CENTER_HORIZONTAL ?? 1));
+      if (typeof native.setTextAlignment === 'function' && AndroidView?.TEXT_ALIGNMENT_CENTER !== undefined) {
+        native.setTextAlignment(AndroidView.TEXT_ALIGNMENT_CENTER);
+      }
+    } else if (normalized === 'right') {
+      native.setGravity?.(verticalGravity | (Gravity?.RIGHT ?? 5));
+      if (typeof native.setTextAlignment === 'function' && AndroidView?.TEXT_ALIGNMENT_GRAVITY !== undefined) {
+        native.setTextAlignment(AndroidView.TEXT_ALIGNMENT_GRAVITY);
+      }
+    } else {
+      native.setGravity?.(verticalGravity | (Gravity?.LEFT ?? 3));
+      if (typeof native.setTextAlignment === 'function' && AndroidView?.TEXT_ALIGNMENT_GRAVITY !== undefined) {
+        native.setTextAlignment(AndroidView.TEXT_ALIGNMENT_GRAVITY);
+      }
+    }
   }
 
   [textWrapProperty.setNative](value: boolean): void {
     if (this.kernelHost !== null) return;
-    const native = this.nativeViewProtected as { setSingleLine?: (single: boolean) => void } | undefined;
-    native?.setSingleLine?.(!value);
+    const native = this.nativeViewProtected as
+      | { setSingleLine?: (single: boolean) => void; setEllipsize?: (where: unknown) => void }
+      | undefined;
+    if (!native) return;
+    native.setSingleLine?.(!value);
+    if (typeof native.setEllipsize === 'function') {
+      const g = globalThis as Record<string, any>;
+      native.setEllipsize(value ? null : (g.android?.text?.TextUtils?.TruncateAt?.END ?? null));
+    }
+  }
+
+  [textTransformProperty.setNative](value: string): void {
+    if (this.kernelHost !== null) return;
+    const native = this.nativeViewProtected as
+      | { setTransformationMethod?: (m: unknown) => void }
+      | undefined;
+    if (!native || typeof native.setTransformationMethod !== 'function') {
+      return;
+    }
+    const g = globalThis as Record<string, any>;
+    const norm = (value ?? 'none').trim().toLowerCase();
+    if (norm === 'none' || norm === 'initial') {
+      this._androidTransformationMethod = undefined;
+      native.setTransformationMethod(null);
+      return;
+    }
+    if (g.android?.text?.method?.TransformationMethod) {
+      const transformStr = (src: unknown): string => {
+        const s = src != null ? String(src) : '';
+        if (norm === 'uppercase') return s.toUpperCase();
+        if (norm === 'lowercase') return s.toLowerCase();
+        if (norm === 'capitalize') {
+          return s.replace(/(^|\s)\S/g, (ch) => ch.toUpperCase());
+        }
+        return s;
+      };
+      this._androidTransformationMethod = new g.android.text.method.TransformationMethod({
+        getTransformation(source: unknown) {
+          return transformStr(source);
+        },
+        onFocusChanged() {
+          // no-op
+        },
+      });
+      native.setTransformationMethod(this._androidTransformationMethod);
+    }
   }
 
   [maxLinesProperty.setNative](value: number): void {
@@ -705,6 +839,11 @@ export class TextBase extends View {
     if (native && typeof native.setMaxLines === 'function') {
       native.setMaxLines(value > 0 ? value : 0x7fffffff);
     }
+  }
+
+  override disposeNativeView(): void {
+    this._androidTransformationMethod = undefined;
+    super.disposeNativeView();
   }
 }
 
@@ -731,6 +870,7 @@ export class Button extends TextBase {
   static readonly tapEvent = 'tap';
 
   override _widgetOpcode: number = CompatWidgetOpcode.BUTTON;
+  private _androidClickListener: unknown = undefined;
 
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
@@ -740,6 +880,39 @@ export class Button extends TextBase {
       }
     }
     return super.createNativeView();
+  }
+
+  override initNativeView(): void {
+    super.initNativeView();
+    const native = this.nativeViewProtected as
+      | { setOnClickListener?: (l: unknown) => void }
+      | undefined;
+    const g = globalThis as Record<string, any>;
+    if (
+      this.kernelHost === null &&
+      native &&
+      typeof native.setOnClickListener === 'function' &&
+      typeof g.android?.view?.View?.OnClickListener === 'function'
+    ) {
+      const owner = this;
+      this._androidClickListener = new g.android.view.View.OnClickListener({
+        onClick() {
+          owner._emitTap();
+        },
+      });
+      native.setOnClickListener(this._androidClickListener);
+    }
+  }
+
+  override disposeNativeView(): void {
+    const native = this.nativeViewProtected as
+      | { setOnClickListener?: (l: unknown) => void }
+      | undefined;
+    if (native && typeof native.setOnClickListener === 'function') {
+      native.setOnClickListener(null);
+    }
+    this._androidClickListener = undefined;
+    super.disposeNativeView();
   }
 
   /** Dispatch a legacy `'tap'` event on this button. */
@@ -825,6 +998,9 @@ export class EditableTextBase extends TextBase {
   private _selectionStart = 0;
   private _selectionStop = 0;
   private _inputType = 1;
+  private _savedKeyListener: unknown = undefined;
+  private _androidTextWatcher: unknown = undefined;
+  private _isSyncingNativeText = false;
 
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
@@ -834,6 +1010,57 @@ export class EditableTextBase extends TextBase {
       }
     }
     return super.createNativeView();
+  }
+
+  override initNativeView(): void {
+    super.initNativeView();
+    const native = this.nativeViewProtected as any;
+    const g = globalThis as Record<string, any>;
+    if (this.kernelHost === null && native) {
+      if (typeof native.getKeyListener === 'function') {
+        this._savedKeyListener = native.getKeyListener();
+      }
+      if (
+        typeof native.addTextChangedListener === 'function' &&
+        typeof g.android?.text?.TextWatcher === 'function'
+      ) {
+        const owner = this;
+        this._androidTextWatcher = new g.android.text.TextWatcher({
+          beforeTextChanged() {
+            // no-op
+          },
+          onTextChanged() {
+            // no-op
+          },
+          afterTextChanged(editable: any) {
+            if (owner._isSyncingNativeText) return;
+            const nextText = editable != null ? String(editable.toString()) : '';
+            if (owner.text !== nextText) {
+              owner._onNativeTextChange(nextText);
+            }
+          },
+        });
+        native.addTextChangedListener(this._androidTextWatcher);
+      }
+    }
+  }
+
+  override disposeNativeView(): void {
+    const native = this.nativeViewProtected as any;
+    if (native && this._androidTextWatcher && typeof native.removeTextChangedListener === 'function') {
+      native.removeTextChangedListener(this._androidTextWatcher);
+    }
+    this._androidTextWatcher = undefined;
+    this._savedKeyListener = undefined;
+    super.disposeNativeView();
+  }
+
+  focus(): boolean {
+    const native = this.nativeViewProtected as { requestFocus?: () => boolean } | undefined;
+    if (native && typeof native.requestFocus === 'function') {
+      return Boolean(native.requestFocus());
+    }
+    return false;
   }
 
   dismissSoftInput(): void {
@@ -878,18 +1105,44 @@ export class EditableTextBase extends TextBase {
     textProperty.nativeValueChange(this, text);
   }
 
+  [textProperty.setNative](value: string): void {
+    this._isSyncingNativeText = true;
+    try {
+      super[textProperty.setNative](value);
+    } finally {
+      this._isSyncingNativeText = false;
+    }
+  }
+
   [hintProperty.setNative](value: string): void {
     const native = this.nativeViewProtected as { setHint?: (h: string) => void } | undefined;
-    native?.setHint?.(value ?? '');
+    native?.setHint?.(value === null || value === undefined ? '' : String(value));
   }
 
   [editableProperty.setNative](value: boolean): void {
     const native = this.nativeViewProtected as
-      | { setFocusable?: (v: boolean) => void; setFocusableInTouchMode?: (v: boolean) => void; setEnabled?: (v: boolean) => void }
+      | {
+          setKeyListener?: (kl: unknown) => void;
+          getKeyListener?: () => unknown;
+          setFocusable?: (v: boolean) => void;
+          setFocusableInTouchMode?: (v: boolean) => void;
+        }
       | undefined;
-    native?.setFocusable?.(value);
-    native?.setFocusableInTouchMode?.(value);
-    native?.setEnabled?.(value);
+    if (!native) return;
+    if (typeof native.setKeyListener === 'function') {
+      if (value) {
+        if (this._savedKeyListener) {
+          native.setKeyListener(this._savedKeyListener);
+        }
+      } else {
+        if (!this._savedKeyListener && typeof native.getKeyListener === 'function') {
+          this._savedKeyListener = native.getKeyListener();
+        }
+        native.setKeyListener(null);
+      }
+    }
+    native.setFocusable?.(value);
+    native.setFocusableInTouchMode?.(value);
   }
 
   [placeholderColorProperty.setNative](value: string | number | undefined): void {
@@ -928,11 +1181,50 @@ export class TextField extends EditableTextBase {
   declare secure: boolean;
   declare closeOnReturn: boolean;
   secureWithoutAutofill = false;
+  private _androidEditorActionListener: unknown = undefined;
 
   override initNativeView(): void {
     super.initNativeView();
-    const native = this.nativeViewProtected as { setSingleLine?: (v: boolean) => void } | undefined;
+    const native = this.nativeViewProtected as any;
+    const g = globalThis as Record<string, any>;
     native?.setSingleLine?.(true);
+    if (
+      this.kernelHost === null &&
+      native &&
+      typeof native.setOnEditorActionListener === 'function' &&
+      typeof g.android?.widget?.TextView?.OnEditorActionListener === 'function'
+    ) {
+      const owner = this;
+      this._androidEditorActionListener = new g.android.widget.TextView.OnEditorActionListener({
+        onEditorAction(_textView: any, actionId: number): boolean {
+          const EditorInfo = g.android?.view?.inputmethod?.EditorInfo;
+          const id = Number(actionId);
+          const isImeAction =
+            id === (EditorInfo?.IME_ACTION_DONE ?? 6) ||
+            id === (EditorInfo?.IME_ACTION_NEXT ?? 5) ||
+            id === (EditorInfo?.IME_ACTION_PREVIOUS ?? 7) ||
+            id === (EditorInfo?.IME_ACTION_GO ?? 2) ||
+            id === (EditorInfo?.IME_ACTION_SEARCH ?? 3) ||
+            id === (EditorInfo?.IME_ACTION_SEND ?? 4) ||
+            id === (EditorInfo?.IME_NULL ?? 0);
+          if (isImeAction) {
+            owner._emitReturnPress();
+          }
+          // Return false so Android EditText still performs default IME focus movement (NEXT/PREVIOUS)
+          return false;
+        },
+      });
+      native.setOnEditorActionListener(this._androidEditorActionListener);
+    }
+  }
+
+  override disposeNativeView(): void {
+    const native = this.nativeViewProtected as any;
+    if (native && typeof native.setOnEditorActionListener === 'function') {
+      native.setOnEditorActionListener(null);
+    }
+    this._androidEditorActionListener = undefined;
+    super.disposeNativeView();
   }
 
   [secureProperty.setNative](value: boolean): void {
@@ -1423,6 +1715,14 @@ export class ListView extends View {
   private _itemTemplateSelectorBindable: ViewBase | undefined = undefined;
   private _realizedViews: View[] = [];
   private _realizedTemplateKeys: string[] = [];
+
+  protected override _attachChildNativeView(_child: ViewBase, _atIndex?: number): void {
+    // Android android.widget.ListView extends AdapterView and forbids direct addView() calls.
+  }
+
+  protected override _detachChildNativeView(_child: ViewBase): void {
+    // Android android.widget.ListView extends AdapterView and forbids direct removeView() calls.
+  }
   private readonly _recycledPools = new Map<string, View[]>();
   private _scrollIndex = 0;
   private _dataDirty = false;
@@ -2268,12 +2568,40 @@ export class SearchBar extends View {
   declare textFieldHintColor: string | number | undefined;
   declare clearButtonColor: string | number | undefined;
 
+  private _getAndroidSearchTextView(): any {
+    const native = this.nativeViewProtected as any;
+    if (!native || typeof native.findViewById !== 'function') {
+      return undefined;
+    }
+    try {
+      const ctx = native.getContext?.();
+      const pkg = ctx?.getPackageName?.();
+      const res = ctx?.getResources?.();
+      if (res && pkg) {
+        const id = Number(res.getIdentifier('search_src_text', 'id', pkg));
+        if (id) {
+          return native.findViewById(id) ?? undefined;
+        }
+      }
+      const sysId = Number(res?.getIdentifier?.('search_src_text', 'id', 'android') ?? 0);
+      if (sysId) {
+        return native.findViewById(sysId) ?? undefined;
+      }
+    } catch {
+      // ignore
+    }
+    return undefined;
+  }
+
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
+      const appcompat = getAndroidXWidget();
       const widget = getAndroidGlobals()?.widget;
-      const Ctor = widget?.SearchView ?? widget?.EditText;
+      const Ctor = appcompat?.SearchView ?? widget?.SearchView ?? widget?.EditText;
       if (typeof Ctor === 'function') {
-        return new Ctor(this._context);
+        const sv = new Ctor(this._context);
+        sv.setIconified?.(false);
+        return sv;
       }
     }
     return super.createNativeView();
@@ -2300,24 +2628,59 @@ export class SearchBar extends View {
   }
 
   [searchBarTextProperty.setNative](value: string): void {
+    const str = value === null || value === undefined ? '' : String(value);
     const native = this.nativeViewProtected as
       | { setQuery?: (q: string, submit: boolean) => void; setText?: (t: string) => void }
       | undefined;
     if (typeof native?.setQuery === 'function') {
-      native.setQuery(value ?? '', false);
+      native.setQuery(str, false);
     } else {
-      native?.setText?.(value ?? '');
+      native?.setText?.(str);
     }
   }
 
   [searchBarHintProperty.setNative](value: string): void {
+    const str = value === null || value === undefined ? '' : String(value);
     const native = this.nativeViewProtected as
       | { setQueryHint?: (h: string) => void; setHint?: (h: string) => void }
       | undefined;
     if (typeof native?.setQueryHint === 'function') {
-      native.setQueryHint(value ?? '');
+      native.setQueryHint(str);
     } else {
-      native?.setHint?.(value ?? '');
+      native?.setHint?.(str);
+    }
+  }
+
+  [fontSizeProperty.setNative](value: number): void {
+    const tv = this._getAndroidSearchTextView();
+    if (tv && typeof tv.setTextSize === 'function' && Number.isFinite(value)) {
+      const g = globalThis as Record<string, any>;
+      if (g.android?.util?.TypedValue?.COMPLEX_UNIT_DIP !== undefined) {
+        tv.setTextSize(g.android.util.TypedValue.COMPLEX_UNIT_DIP, value);
+      } else {
+        tv.setTextSize(value);
+      }
+    }
+  }
+
+  [colorProperty.setNative](value: string | number | undefined): void {
+    const tv = this._getAndroidSearchTextView();
+    if (tv && typeof tv.setTextColor === 'function' && value !== undefined) {
+      tv.setTextColor(colorToAndroidArgb(value));
+    }
+  }
+
+  [textFieldHintColorProperty.setNative](value: string | number | undefined): void {
+    const tv = this._getAndroidSearchTextView();
+    if (tv && typeof tv.setHintTextColor === 'function' && value !== undefined) {
+      tv.setHintTextColor(colorToAndroidArgb(value));
+    }
+  }
+
+  [textFieldBackgroundColorProperty.setNative](value: string | number | undefined): void {
+    const tv = this._getAndroidSearchTextView();
+    if (tv && typeof tv.setBackgroundColor === 'function' && value !== undefined) {
+      tv.setBackgroundColor(colorToAndroidArgb(value));
     }
   }
 }
@@ -2417,15 +2780,169 @@ export class SegmentedBar extends View {
   declare selectedBackgroundColor: string | number | undefined;
   declare selectedTextColor: string | number | undefined;
 
+  private _androidTabChangeListener: unknown = undefined;
+  private _androidTabContentFactory: unknown = undefined;
+  private _suppressTabChange = false;
+
+  protected override _attachChildNativeView(_child: ViewBase, _atIndex?: number): void {
+    // SegmentedBar manages tab indicator TextViews via TabHost.addTab(), never direct addView().
+  }
+
+  protected override _detachChildNativeView(_child: ViewBase): void {
+    // SegmentedBar clears tabs via TabHost.clearAllTabs(), never direct removeView().
+  }
+
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
-      const widget = getAndroidGlobals()?.widget;
+      const g = globalThis as Record<string, any>;
+      const widget = g.android?.widget;
+      const R = g.android?.R;
+      if (typeof widget?.TabHost === 'function' && typeof widget?.TabWidget === 'function') {
+        const tabHost = new widget.TabHost(this._context, null);
+        const linearLayout = new widget.LinearLayout(this._context);
+        linearLayout.setOrientation(widget.LinearLayout.VERTICAL);
+
+        const tabWidget = new widget.TabWidget(this._context);
+        tabWidget.setId(R.id.tabs);
+        linearLayout.addView(tabWidget);
+
+        const frameLayout = new widget.FrameLayout(this._context);
+        frameLayout.setId(R.id.tabcontent);
+        frameLayout.setVisibility(8); // View.GONE
+        linearLayout.addView(frameLayout);
+
+        tabHost.addView(linearLayout);
+        tabHost.setup();
+        return tabHost;
+      }
       const Ctor = widget?.TabHost ?? widget?.RadioGroup ?? widget?.LinearLayout;
       if (typeof Ctor === 'function') {
         return new Ctor(this._context);
       }
     }
     return super.createNativeView();
+  }
+
+  override initNativeView(): void {
+    super.initNativeView();
+    const native = this.nativeViewProtected as any;
+    const g = globalThis as Record<string, any>;
+    if (this.kernelHost === null && native && typeof native.setOnTabChangedListener === 'function') {
+      const TabHost = g.android?.widget?.TabHost;
+      if (typeof TabHost?.OnTabChangeListener === 'function') {
+        const owner = this;
+        this._androidTabChangeListener = new TabHost.OnTabChangeListener({
+          onTabChanged(tabId: string) {
+            if (owner._suppressTabChange) return;
+            const idx = Number.parseInt(String(tabId), 10);
+            if (Number.isFinite(idx) && idx >= 0) {
+              segmentedBarSelectedIndexProperty.nativeValueChange(owner, idx);
+              owner._syncAndroidTabColors();
+            }
+          },
+        });
+        native.setOnTabChangedListener(this._androidTabChangeListener);
+      }
+      if (typeof TabHost?.TabContentFactory === 'function') {
+        const ctx = this._context;
+        this._androidTabContentFactory = new TabHost.TabContentFactory({
+          createTabContent() {
+            const v = new g.android.view.View(ctx);
+            v.setVisibility(8);
+            return v;
+          },
+        });
+      }
+    }
+  }
+
+  override disposeNativeView(): void {
+    const native = this.nativeViewProtected as any;
+    if (native && typeof native.setOnTabChangedListener === 'function') {
+      native.setOnTabChangedListener(null);
+    }
+    this._androidTabChangeListener = undefined;
+    this._androidTabContentFactory = undefined;
+    super.disposeNativeView();
+  }
+
+  private _syncAndroidTabs(items: SegmentedBarItem[] | undefined): void {
+    const native = this.nativeViewProtected as any;
+    if (this.kernelHost !== null || !native || typeof native.clearAllTabs !== 'function') {
+      return;
+    }
+    const g = globalThis as Record<string, any>;
+    this._suppressTabChange = true;
+    try {
+      native.clearAllTabs();
+      const tabWidget = typeof native.getTabWidget === 'function' ? native.getTabWidget() : null;
+      if (tabWidget && typeof tabWidget.removeAllViews === 'function') {
+        tabWidget.removeAllViews();
+      }
+      const tabContent = typeof native.getTabContentView === 'function' ? native.getTabContentView() : null;
+      if (tabContent && typeof tabContent.removeAllViews === 'function') {
+        tabContent.removeAllViews();
+      }
+      if (items && items.length > 0 && this._context) {
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i]!;
+          const tv = new g.android.widget.TextView(this._context);
+          tv.setText(item.title ?? '');
+          tv.setGravity(g.android?.view?.Gravity?.CENTER ?? 17);
+          item.nativeViewProtected = tv;
+
+          const spec = native.newTabSpec(String(i));
+          spec.setIndicator(tv);
+          if (this._androidTabContentFactory) {
+            spec.setContent(this._androidTabContentFactory);
+          }
+          native.addTab(spec);
+        }
+        const targetIdx =
+          this.selectedIndex >= 0 && this.selectedIndex < items.length ? this.selectedIndex : 0;
+        native.setCurrentTab(targetIdx);
+        this._syncAndroidTabColors();
+      }
+    } finally {
+      this._suppressTabChange = false;
+    }
+  }
+
+  private _syncAndroidTabColors(): void {
+    const native = this.nativeViewProtected as any;
+    const items = this.items;
+    if (this.kernelHost !== null || !native || !items || typeof native.getTabWidget !== 'function') {
+      return;
+    }
+    const g = globalThis as Record<string, any>;
+    const tabWidget = native.getTabWidget();
+    const baseColor = this.color;
+    const selTextColor = this.selectedTextColor;
+    const selBgColor = this.selectedBackgroundColor;
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]!;
+      const tv = item.nativeViewProtected as any;
+      const isSelected = i === this.selectedIndex;
+      if (tv && typeof tv.setTextColor === 'function') {
+        if (isSelected && selTextColor !== undefined) {
+          tv.setTextColor(colorToAndroidArgb(selTextColor));
+        } else if (baseColor !== undefined) {
+          tv.setTextColor(colorToAndroidArgb(baseColor));
+        }
+      }
+      if (tabWidget && typeof tabWidget.getChildTabViewAt === 'function') {
+        const tabView = tabWidget.getChildTabViewAt(i);
+        if (tabView && isSelected && selBgColor !== undefined) {
+          const bg = tabView.getBackground?.();
+          if (bg && g.android?.graphics?.Paint) {
+            const copy = AndroidHelper.getCopyOrDrawable(bg, tabView.getResources?.());
+            copy.setColorFilter(new g.android.graphics.Paint(colorToAndroidArgb(selBgColor)).getColorFilter());
+            tabView.setBackground(copy);
+          }
+        }
+      }
+    }
   }
 
   _addArrayFromBuilder(name: string, value: SegmentedBarItem[]): void {
@@ -2461,10 +2978,12 @@ export class SegmentedBar extends View {
         }
       }
     }
+    this._syncAndroidTabs(newItems);
   }
 
-  _onItemUpdated(_item: SegmentedBarItem): void {
-    // Hook for native segment title refresh.
+  _onItemUpdated(item: SegmentedBarItem): void {
+    const tv = item.nativeViewProtected as { setText?: (t: string) => void } | undefined;
+    tv?.setText?.(item.title ?? '');
   }
 
   override eachChild(callback: (child: ViewBase) => boolean): void {
@@ -2477,12 +2996,34 @@ export class SegmentedBar extends View {
     }
   }
 
+  [segmentedBarItemsProperty.setNative](value: SegmentedBarItem[] | undefined): void {
+    this._syncAndroidTabs(value);
+  }
+
+  [colorProperty.setNative](_value: string | number | undefined): void {
+    this._syncAndroidTabColors();
+  }
+
+  [selectedTextColorProperty.setNative](_value: string | number | undefined): void {
+    this._syncAndroidTabColors();
+  }
+
+  [selectedBackgroundColorProperty.setNative](_value: string | number | undefined): void {
+    this._syncAndroidTabColors();
+  }
+
   [segmentedBarSelectedIndexProperty.setNative](value: number): void {
     const native = this.nativeViewProtected as
       | { setCurrentTab?: (index: number) => void }
       | undefined;
     if (value >= 0) {
-      native?.setCurrentTab?.(value);
+      this._suppressTabChange = true;
+      try {
+        native?.setCurrentTab?.(value);
+      } finally {
+        this._suppressTabChange = false;
+      }
+      this._syncAndroidTabColors();
     }
   }
 }

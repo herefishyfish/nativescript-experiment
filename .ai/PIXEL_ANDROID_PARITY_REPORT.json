@@ -1,0 +1,2670 @@
+{
+  "generatedAt": "2026-12-18T07:05:48.634Z",
+  "serial": "<redacted>",
+  "abi": "arm64-v8a",
+  "appId": "org.nativescript.experiment.automated",
+  "completed": true,
+  "fatalError": null,
+  "device": {
+    "device": "Pixel 7",
+    "manufacturer": "Google",
+    "sdk": 37,
+    "release": "17",
+    "density": 2.625,
+    "widthPx": 1080,
+    "heightPx": 2400,
+    "masonInitialized": false,
+    "suiteCount": 25
+  },
+  "summary": {
+    "totalSuites": 25,
+    "passingSuites": 19,
+    "partialSuites": 2,
+    "failingSuites": 4,
+    "totalTests": 438,
+    "passedTests": 426,
+    "failedTests": 12,
+    "masonInitialized": false
+  },
+  "combinedWithHeadless": {
+    "headlessGreenSuites": 53,
+    "headlessRunnableSuites": 70,
+    "pixelPartialGreenSuites": 11,
+    "pixelNativeUiGreenSuites": 8,
+    "pixelAdditionalGreenSuites": 19,
+    "combinedGreenSuites": 72,
+    "combinedApplicableSuites": 78,
+    "combinedPassedTests": 1523,
+    "combinedTotalTests": 1535
+  },
+  "topFailureSignatures": [
+    {
+      "signature": "typeerror:Cannot read properties of undefined (reading 'getChildCount')",
+      "count": 3,
+      "sample": "TAB-VIEW-NAVIGATION.testBackNavigationToTabViewWithNestedFramesShouldWork: TypeError: Cannot read properties of undefined (reading 'getChildCount')"
+    },
+    {
+      "signature": "typeerror:Cannot read properties of undefined (reading 'StackLayout')",
+      "count": 2,
+      "sample": "SCROLL-VIEW.<moduleLoad>: TypeError: Cannot read properties of undefined (reading 'StackLayout')"
+    },
+    {
+      "signature": "Error: Callback should be called skipped when it takes too long to process Actual: <3>(number). Expe",
+      "count": 1,
+      "sample": "TIMER.test_setInterval_callbackSkippedByBusyWork: Error: Callback should be called skipped when it takes too long to process Actual: <3>(number). Expected: <2>(number)"
+    },
+    {
+      "signature": "Error: Global fetch is not available to download image URL.",
+      "count": 1,
+      "sample": "IMAGE-SOURCE.testFromUrl: Error: Global fetch is not available to download image URL."
+    },
+    {
+      "signature": "Error: Expected btn1's backgroundInternal.setNative to be exactly once when inflating from xml. Actu",
+      "count": 1,
+      "sample": "LIFECYCLE.test_builder_sets_native_properties_once: Error: Expected btn1's backgroundInternal.setNative to be exactly once when inflating from xml. Actual: <0>(number). Expected: <1>(number)"
+    },
+    {
+      "signature": "Error: Expected btn1's native color to propagated exactly once when inflating from xml. Actual: <2>(",
+      "count": 1,
+      "sample": "LIFECYCLE.test_css_sets_properties: Error: Expected btn1's native color to propagated exactly once when inflating from xml. Actual: <2>(number). Expected: <1>(number)"
+    },
+    {
+      "signature": "Error: Expecting btn1's backgroundInternal.setNative call count Actual: <0>(number). Expected: <1>(n",
+      "count": 1,
+      "sample": "LIFECYCLE.test_navigating_away_does_not_excessively_reset: Error: Expecting btn1's backgroundInternal.setNative call count Actual: <0>(number). Expected: <1>(number)"
+    },
+    {
+      "signature": "Error: backgroundInternal.setNative at step1 Actual: <0>(number). Expected: <1>(number)",
+      "count": 1,
+      "sample": "LIFECYCLE.test_setting_one_property_while_suspedned_does_not_call_other_properties_native_setter: Error: backgroundInternal.setNative at step1 Actual: <0>(number). Expected: <1>(number)"
+    },
+    {
+      "signature": "Error: backgroundInternal.setNative Actual: <0>(number). Expected: <1>(number)",
+      "count": 1,
+      "sample": "LIFECYCLE.test_setting_properties_does_not_makes_excessive_calls: Error: backgroundInternal.setNative Actual: <0>(number). Expected: <1>(number)"
+    }
+  ],
+  "suites": [
+    {
+      "suite": "FILE-SYSTEM",
+      "file": "file-system/file-system-tests.ts",
+      "category": "headless-partial",
+      "passed": 37,
+      "failed": 0,
+      "total": 37,
+      "durationMs": 230.75,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "testAndroidCreate",
+          "passed": true,
+          "durationMs": 4.82
+        },
+        {
+          "name": "testContainsFile",
+          "passed": true,
+          "durationMs": 1.13
+        },
+        {
+          "name": "testEnumEntities",
+          "passed": true,
+          "durationMs": 3.92
+        },
+        {
+          "name": "testFileExists",
+          "passed": true,
+          "durationMs": 0.86
+        },
+        {
+          "name": "testFileFromPath",
+          "passed": true,
+          "durationMs": 1.02
+        },
+        {
+          "name": "testFileNameExtension",
+          "passed": true,
+          "durationMs": 0.72
+        },
+        {
+          "name": "testFileRead",
+          "passed": true,
+          "durationMs": 0.85
+        },
+        {
+          "name": "testFileReadWriteBinary",
+          "passed": true,
+          "durationMs": 10.76
+        },
+        {
+          "name": "testFileReadWriteBinaryAsync",
+          "passed": true,
+          "durationMs": 3.75
+        },
+        {
+          "name": "testFileRemove",
+          "passed": true,
+          "durationMs": 0.42
+        },
+        {
+          "name": "testFileRename",
+          "passed": true,
+          "durationMs": 0.52
+        },
+        {
+          "name": "testFileWrite",
+          "passed": true,
+          "durationMs": 0.41
+        },
+        {
+          "name": "testFolderClear",
+          "passed": true,
+          "durationMs": 1.33
+        },
+        {
+          "name": "testFolderExists",
+          "passed": true,
+          "durationMs": 0.2
+        },
+        {
+          "name": "testFolderFromPath",
+          "passed": true,
+          "durationMs": 0.36
+        },
+        {
+          "name": "testFolderRemove",
+          "passed": true,
+          "durationMs": 0.31
+        },
+        {
+          "name": "testFolderRename",
+          "passed": true,
+          "durationMs": 0.31
+        },
+        {
+          "name": "testGetEntities",
+          "passed": true,
+          "durationMs": 0.8
+        },
+        {
+          "name": "testGetFile",
+          "passed": true,
+          "durationMs": 0.31
+        },
+        {
+          "name": "testGetFolder",
+          "passed": true,
+          "durationMs": 0.34
+        },
+        {
+          "name": "testGetKnownFolders",
+          "passed": true,
+          "durationMs": 0.13
+        },
+        {
+          "name": "testGetParent",
+          "passed": true,
+          "durationMs": 0.32
+        },
+        {
+          "name": "testIOSSpecificKnownFolders",
+          "passed": true,
+          "durationMs": 0.02
+        },
+        {
+          "name": "testKnownFolderRemove",
+          "passed": true,
+          "durationMs": 0.4
+        },
+        {
+          "name": "testKnownFolderRename",
+          "passed": true,
+          "durationMs": 0.05
+        },
+        {
+          "name": "testPathJoin",
+          "passed": true,
+          "durationMs": 0.05
+        },
+        {
+          "name": "testPathNormalize",
+          "passed": true,
+          "durationMs": 0.04
+        },
+        {
+          "name": "testPathSeparator",
+          "passed": true,
+          "durationMs": 0.02
+        },
+        {
+          "name": "test_CreateParentOnNewFile",
+          "passed": true,
+          "durationMs": 1.26
+        },
+        {
+          "name": "test_FSEntity_Properties",
+          "passed": true,
+          "durationMs": 0.6
+        },
+        {
+          "name": "test_FileAppend",
+          "passed": true,
+          "durationMs": 1.83
+        },
+        {
+          "name": "test_FileAppendText",
+          "passed": true,
+          "durationMs": 0.97
+        },
+        {
+          "name": "test_FileCopy",
+          "passed": true,
+          "durationMs": 1.83
+        },
+        {
+          "name": "test_FileReadTextKeepsLineBreaks",
+          "passed": true,
+          "durationMs": 163.53
+        },
+        {
+          "name": "test_FileSize",
+          "passed": true,
+          "durationMs": 1.04
+        },
+        {
+          "name": "test_FolderClear_RemovesEmptySubfolders",
+          "passed": true,
+          "durationMs": 0.95
+        },
+        {
+          "name": "test_UnlockAfterWrite",
+          "passed": true,
+          "durationMs": 0.91
+        }
+      ],
+      "failures": []
+    },
+    {
+      "suite": "UTILS",
+      "file": "utils/utils-tests.ts",
+      "category": "headless-partial",
+      "passed": 6,
+      "failed": 0,
+      "total": 6,
+      "durationMs": 10.78,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "test_GC_isDefined",
+          "passed": true,
+          "durationMs": 0.34
+        },
+        {
+          "name": "test_dispatchToMainThread_Works",
+          "passed": true,
+          "durationMs": 0.14
+        },
+        {
+          "name": "test_executeOnMainThread_Works",
+          "passed": true,
+          "durationMs": 0.08
+        },
+        {
+          "name": "test_mainThreadify_PassesArgs",
+          "passed": true,
+          "durationMs": 0.19
+        },
+        {
+          "name": "test_releaseNativeObject_canBeCalledWithNativeObject",
+          "passed": true,
+          "durationMs": 0.62
+        },
+        {
+          "name": "test_releaseNativeObject_isDefined",
+          "passed": true,
+          "durationMs": 0.03
+        }
+      ],
+      "failures": []
+    },
+    {
+      "suite": "PLATFORM",
+      "file": "platform/platform-tests.ts",
+      "category": "headless-partial",
+      "passed": 3,
+      "failed": 0,
+      "total": 3,
+      "durationMs": 11.07,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "test_IsAndroid_IsIOS",
+          "passed": true,
+          "durationMs": 0.22
+        },
+        {
+          "name": "test_device_screen",
+          "passed": true,
+          "durationMs": 0.21
+        },
+        {
+          "name": "test_platform",
+          "passed": true,
+          "durationMs": 0.1
+        }
+      ],
+      "failures": []
+    },
+    {
+      "suite": "TIMER",
+      "file": "timer/timer-tests.ts",
+      "category": "headless-partial",
+      "passed": 20,
+      "failed": 1,
+      "total": 21,
+      "durationMs": 2436.49,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "test_clearInterval_immediatelyAfterCreate",
+          "passed": true,
+          "durationMs": 53.57
+        },
+        {
+          "name": "test_clearTimeout_immediatelyAfterCreate",
+          "passed": true,
+          "durationMs": 22.15
+        },
+        {
+          "name": "test_clearTimeout_insideCallback",
+          "passed": true,
+          "durationMs": 1.06
+        },
+        {
+          "name": "test_clearTimeout_isDefined",
+          "passed": true,
+          "durationMs": 0.06
+        },
+        {
+          "name": "test_clearTimeout_multipleTimes_afterTick",
+          "passed": true,
+          "durationMs": 0.26
+        },
+        {
+          "name": "test_clear_isDefined",
+          "passed": true,
+          "durationMs": 0.04
+        },
+        {
+          "name": "test_setInsDefined",
+          "passed": true,
+          "durationMs": 0.03
+        },
+        {
+          "name": "test_setInterval_callbackCalledDuringPeriod",
+          "passed": true,
+          "durationMs": 202.04
+        },
+        {
+          "name": "test_setInterval_callbackCalledWithExtraArgs",
+          "passed": true,
+          "durationMs": 1003.08
+        },
+        {
+          "name": "test_setInterval_callbackNotDelayedByBusyWork",
+          "passed": true,
+          "durationMs": 554.17
+        },
+        {
+          "name": "test_setInterval_callbackShouldBeCleared",
+          "passed": true,
+          "durationMs": 54.6
+        },
+        {
+          "name": "test_setInterval_callbackSkippedByBusyWork",
+          "passed": false,
+          "durationMs": 168.14,
+          "error": "Error: Callback should be called skipped when it takes too long to process Actual: <3>(number). Expected: <2>(number)"
+        },
+        {
+          "name": "test_setInterval_keepsFiringAcrossGarbageCollection",
+          "passed": true,
+          "durationMs": 242.31
+        },
+        {
+          "name": "test_setTimeout",
+          "passed": true,
+          "durationMs": 0.75
+        },
+        {
+          "name": "test_setTimeout_callbackCalledAfterSpecifiedTime",
+          "passed": true,
+          "durationMs": 11.8
+        },
+        {
+          "name": "test_setTimeout_callbackCalledWithBooleanPeriod",
+          "passed": true,
+          "durationMs": 0.77
+        },
+        {
+          "name": "test_setTimeout_callbackNotCalled",
+          "passed": true,
+          "durationMs": 31.33
+        },
+        {
+          "name": "test_setTimeout_callbackShouldBeCleared",
+          "passed": true,
+          "durationMs": 61.98
+        },
+        {
+          "name": "test_setTimeout_extraArgs",
+          "passed": true,
+          "durationMs": 1.1
+        },
+        {
+          "name": "test_setTimeout_isDefined",
+          "passed": true,
+          "durationMs": 0.15
+        },
+        {
+          "name": "test_setTimeout_shouldReturnNumber",
+          "passed": true,
+          "durationMs": 0.27
+        }
+      ],
+      "failures": [
+        {
+          "name": "test_setInterval_callbackSkippedByBusyWork",
+          "error": "Error: Callback should be called skipped when it takes too long to process Actual: <3>(number). Expected: <2>(number)"
+        }
+      ]
+    },
+    {
+      "suite": "IMAGE-SOURCE",
+      "file": "image-source/image-source-tests.ts",
+      "category": "headless-partial",
+      "passed": 19,
+      "failed": 1,
+      "total": 20,
+      "durationMs": 121.93,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "testBase64Encode_JPEG",
+          "passed": true,
+          "durationMs": 18.21
+        },
+        {
+          "name": "testBase64Encode_JPEG_With_Quality",
+          "passed": true,
+          "durationMs": 3.28
+        },
+        {
+          "name": "testBase64Encode_PNG",
+          "passed": true,
+          "durationMs": 2.98
+        },
+        {
+          "name": "testBase64Encode_PNG_WithQuality",
+          "passed": true,
+          "durationMs": 2.67
+        },
+        {
+          "name": "testDrawableSetNativeSource",
+          "passed": true,
+          "durationMs": 8.99
+        },
+        {
+          "name": "testFromAssetFileNotFound",
+          "passed": true,
+          "durationMs": 1.93
+        },
+        {
+          "name": "testFromAssetSimple",
+          "passed": true,
+          "durationMs": 4.66
+        },
+        {
+          "name": "testFromAssetWithBiggerScaling",
+          "passed": true,
+          "durationMs": 25.57
+        },
+        {
+          "name": "testFromAssetWithExactScaling",
+          "passed": true,
+          "durationMs": 8.38
+        },
+        {
+          "name": "testFromAssetWithScalingAndAspectRatio",
+          "passed": true,
+          "durationMs": 3.68
+        },
+        {
+          "name": "testFromAssetWithScalingAndDefaultAspectRatio",
+          "passed": true,
+          "durationMs": 3.66
+        },
+        {
+          "name": "testFromResource",
+          "passed": true,
+          "durationMs": 0.7
+        },
+        {
+          "name": "testFromUrl",
+          "passed": false,
+          "durationMs": 0.43,
+          "error": "Error: Global fetch is not available to download image URL."
+        },
+        {
+          "name": "testLoadFromBase64Encode_JPEG",
+          "passed": true,
+          "durationMs": 0.44
+        },
+        {
+          "name": "testLoadFromBase64Encode_PNG",
+          "passed": true,
+          "durationMs": 0.2
+        },
+        {
+          "name": "testLoadFromFontIconCode",
+          "passed": true,
+          "durationMs": 2.47
+        },
+        {
+          "name": "testNativeFields",
+          "passed": true,
+          "durationMs": 1.99
+        },
+        {
+          "name": "testResize",
+          "passed": true,
+          "durationMs": 1.93
+        },
+        {
+          "name": "testSaveToFile",
+          "passed": true,
+          "durationMs": 2.7
+        },
+        {
+          "name": "testSaveToFile_WithQuality",
+          "passed": true,
+          "durationMs": 2.51
+        }
+      ],
+      "failures": [
+        {
+          "name": "testFromUrl",
+          "error": "Error: Global fetch is not available to download image URL."
+        }
+      ]
+    },
+    {
+      "suite": "ACTION-BAR",
+      "file": "ui/action-bar/action-bar-tests.android.ts",
+      "category": "headless-partial",
+      "passed": 30,
+      "failed": 0,
+      "total": 30,
+      "durationMs": 554.56,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "test_ActionBarItemBindingToEvent",
+          "passed": true,
+          "durationMs": 52.06
+        },
+        {
+          "name": "test_ActionBarVisibility_Always_ShouldShownHiddenActionBar",
+          "passed": true,
+          "durationMs": 8.45
+        },
+        {
+          "name": "test_ActionBarVisibility_Auto_ShouldRespectPageActionBarHiddenProperty",
+          "passed": true,
+          "durationMs": 3.7
+        },
+        {
+          "name": "test_ActionBarVisibility_Never_ShouldNotShowDeclaredActionBar",
+          "passed": true,
+          "durationMs": 3.53
+        },
+        {
+          "name": "test_ActionBar_is_not_empty_when_actionItem_actionView_is_set",
+          "passed": true,
+          "durationMs": 0.81
+        },
+        {
+          "name": "test_ActionBar_is_not_empty_when_titleView_is_set",
+          "passed": true,
+          "durationMs": 0.47
+        },
+        {
+          "name": "test_ActionBar_set_title_as_number_doesnt_thrown",
+          "passed": true,
+          "durationMs": 6.88
+        },
+        {
+          "name": "test_CanDefineEverythingAsContentBetweenTheTwoTags",
+          "passed": true,
+          "durationMs": 12.42
+        },
+        {
+          "name": "test_LoadedEventsOrder",
+          "passed": true,
+          "durationMs": 2.8
+        },
+        {
+          "name": "test_LoadedEventsOrder_WithoutPageContent",
+          "passed": true,
+          "durationMs": 2.16
+        },
+        {
+          "name": "test_Setting_ActionItemsWithNumberAsText_doesnt_thrown",
+          "passed": true,
+          "durationMs": 5.04
+        },
+        {
+          "name": "test_Setting_ActionItems_doesnt_thrown",
+          "passed": true,
+          "durationMs": 4.13
+        },
+        {
+          "name": "test_actionBar_inherit_bindingContext_inXML",
+          "passed": true,
+          "durationMs": 0.88
+        },
+        {
+          "name": "test_actionItem_actionView_inXML",
+          "passed": true,
+          "durationMs": 0.41
+        },
+        {
+          "name": "test_actionItem_actionView_inherit_bindingContext_inXML",
+          "passed": true,
+          "durationMs": 0.54
+        },
+        {
+          "name": "test_actionItem_inherit_bindingContext",
+          "passed": true,
+          "durationMs": 4.33
+        },
+        {
+          "name": "test_actionItem_inherit_bindingContext_inXML",
+          "passed": true,
+          "durationMs": 0.67
+        },
+        {
+          "name": "test_actionItem_page_property_inXML",
+          "passed": true,
+          "durationMs": 0.38
+        },
+        {
+          "name": "test_actionItem_tap_after_garbage_collection",
+          "passed": true,
+          "durationMs": 246.39
+        },
+        {
+          "name": "test_actionItem_visibility",
+          "passed": true,
+          "durationMs": 13.43
+        },
+        {
+          "name": "test_add_actionItem_with_actionView_propagates_context",
+          "passed": true,
+          "durationMs": 15.11
+        },
+        {
+          "name": "test_navigationButton_contentDecription",
+          "passed": true,
+          "durationMs": 9.15
+        },
+        {
+          "name": "test_navigationButton_inherit_bindingContext_inXML",
+          "passed": true,
+          "durationMs": 1.74
+        },
+        {
+          "name": "test_navigationButton_visibility",
+          "passed": true,
+          "durationMs": 7.17
+        },
+        {
+          "name": "test_recycling",
+          "passed": true,
+          "durationMs": 0.15
+        },
+        {
+          "name": "test_setId",
+          "passed": true,
+          "durationMs": 4.36
+        },
+        {
+          "name": "test_set_actionView_to_attached_actionItem_propagates_context",
+          "passed": true,
+          "durationMs": 9.76
+        },
+        {
+          "name": "test_titleView_inXML",
+          "passed": true,
+          "durationMs": 0.64
+        },
+        {
+          "name": "test_titleView_inXML_short_definition",
+          "passed": true,
+          "durationMs": 0.43
+        },
+        {
+          "name": "test_titleView_inherit_bindingContext_inXML",
+          "passed": true,
+          "durationMs": 0.93
+        }
+      ],
+      "failures": []
+    },
+    {
+      "suite": "PAGE",
+      "file": "ui/page/page-tests.android.ts",
+      "category": "headless-partial",
+      "passed": 38,
+      "failed": 0,
+      "total": 38,
+      "durationMs": 424.69,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "test_AfterPageLoaded_is_called_NativeInstance_is_created",
+          "passed": true,
+          "durationMs": 3.54
+        },
+        {
+          "name": "test_FrameBackStack_WhenNavigatingForwardAndBack",
+          "passed": true,
+          "durationMs": 6.5
+        },
+        {
+          "name": "test_LoadPageFromDeclarativeWithCSS",
+          "passed": true,
+          "durationMs": 19.28
+        },
+        {
+          "name": "test_LoadPageFromModule",
+          "passed": true,
+          "durationMs": 3.73
+        },
+        {
+          "name": "test_LoadPageFromModuleWithCSS",
+          "passed": true,
+          "durationMs": 4.7
+        },
+        {
+          "name": "test_NavigateToNewPage",
+          "passed": true,
+          "durationMs": 12.75
+        },
+        {
+          "name": "test_NavigateToNewPage_InnerControl",
+          "passed": true,
+          "durationMs": 5.04
+        },
+        {
+          "name": "test_NavigateToNewPage_WithAndroidCache",
+          "passed": true,
+          "durationMs": 5.03
+        },
+        {
+          "name": "test_NavigateToPageCreatedWithNavigationEntry",
+          "passed": true,
+          "durationMs": 3.08
+        },
+        {
+          "name": "test_NavigateTo_WithBindingContext",
+          "passed": true,
+          "durationMs": 3.89
+        },
+        {
+          "name": "test_NavigateTo_WithContext",
+          "passed": true,
+          "durationMs": 2.96
+        },
+        {
+          "name": "test_PageLoaded_is_called_once",
+          "passed": true,
+          "durationMs": 5.64
+        },
+        {
+          "name": "test_PageNavigation_EventSequence_WithTransition",
+          "passed": true,
+          "durationMs": 5.09
+        },
+        {
+          "name": "test_PageNavigation_EventSequence_WithoutTransition",
+          "passed": true,
+          "durationMs": 3.59
+        },
+        {
+          "name": "test_Resolve_Fragment_ForPage",
+          "passed": true,
+          "durationMs": 2.25
+        },
+        {
+          "name": "test_SetPageCaching_ToTheSameValue_AfterNavigated_DoesNotThrow",
+          "passed": true,
+          "durationMs": 2.07
+        },
+        {
+          "name": "test_WhenInnerViewCallsCloseCallback_WithArguments_ShouldPassResult",
+          "passed": true,
+          "durationMs": 10.99
+        },
+        {
+          "name": "test_WhenInnerViewCallsCloseCallback_WithoutArguments_ShouldWork",
+          "passed": true,
+          "durationMs": 6.93
+        },
+        {
+          "name": "test_WhenInnerViewCallsCloseModal_WithArguments_ShouldPassResult",
+          "passed": true,
+          "durationMs": 6.5
+        },
+        {
+          "name": "test_WhenInnerViewCallsCloseModal_WithoutArguments_ShouldWork",
+          "passed": true,
+          "durationMs": 6.14
+        },
+        {
+          "name": "test_WhenModalFrameShownModalEventsRaisedOnRootModalFrame",
+          "passed": true,
+          "durationMs": 8.38
+        },
+        {
+          "name": "test_WhenModalPageShownHostPageNavigationEventsShouldNotBeRaised",
+          "passed": true,
+          "durationMs": 5.28
+        },
+        {
+          "name": "test_WhenModalPageShownModalNavigationToEventsShouldBeRaised",
+          "passed": true,
+          "durationMs": 5.74
+        },
+        {
+          "name": "test_WhenModalPageShownShowModalEventsRaisedOnRootModalPage",
+          "passed": true,
+          "durationMs": 5.41
+        },
+        {
+          "name": "test_WhenModalPageShownShowModalEventsRaisedOnRootModalTabView",
+          "passed": true,
+          "durationMs": 0.07
+        },
+        {
+          "name": "test_WhenNavigatingForwardAndBack_IsBackNavigationIsCorrect",
+          "passed": true,
+          "durationMs": 3.24
+        },
+        {
+          "name": "test_WhenPageIsLoadedFrameCurrentPageIsNotYetTheSameAsThePage",
+          "passed": true,
+          "durationMs": 2.65
+        },
+        {
+          "name": "test_WhenPageIsNavigatedToFrameCurrentPageIsNowTheSameAsThePage",
+          "passed": true,
+          "durationMs": 2.94
+        },
+        {
+          "name": "test_WhenPageIsNavigatedToItCanShowAnotherPageAsModal",
+          "passed": true,
+          "durationMs": 6.74
+        },
+        {
+          "name": "test_WhenRootTabViewShownModallyItCanCloseModal",
+          "passed": true,
+          "durationMs": 8.12
+        },
+        {
+          "name": "test_WhenViewBaseCallsShowModal_WithArguments_ShouldOpenModal",
+          "passed": true,
+          "durationMs": 3.67
+        },
+        {
+          "name": "test_WhenViewBaseCallsShowModal_WithShowModalOptionsArguments_ShouldOpenModal",
+          "passed": true,
+          "durationMs": 5.07
+        },
+        {
+          "name": "test_WhenViewBaseCallsShowModal_WithoutArguments_ShouldThrow",
+          "passed": true,
+          "durationMs": 4.84
+        },
+        {
+          "name": "test_cssShouldBeAppliedAfterChangeToAllNestedElements",
+          "passed": true,
+          "durationMs": 6.72
+        },
+        {
+          "name": "test_cssShouldBeAppliedToAllNestedElements",
+          "passed": true,
+          "durationMs": 4.89
+        },
+        {
+          "name": "test_page_backgroundColor",
+          "passed": true,
+          "durationMs": 2.32
+        },
+        {
+          "name": "test_percent_width_and_height_support",
+          "passed": true,
+          "durationMs": 3.54
+        },
+        {
+          "name": "test_recycling",
+          "passed": true,
+          "durationMs": 0.06
+        }
+      ],
+      "failures": []
+    },
+    {
+      "suite": "PROXY-VIEW-CONTAINER",
+      "file": "ui/proxy-view-container/proxy-view-container-tests.ts",
+      "category": "headless-partial",
+      "passed": 14,
+      "failed": 0,
+      "total": 14,
+      "durationMs": 227.72,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "test_add_children_to_attached_proxy",
+          "passed": true,
+          "durationMs": 18.86
+        },
+        {
+          "name": "test_add_children_to_detached_proxy",
+          "passed": true,
+          "durationMs": 8.8
+        },
+        {
+          "name": "test_children_immediately_registered_in_parent_grid_layout",
+          "passed": true,
+          "durationMs": 8.78
+        },
+        {
+          "name": "test_children_registered_in_parent_grid_layout_on_attach",
+          "passed": true,
+          "durationMs": 3.58
+        },
+        {
+          "name": "test_insert_after_proxy",
+          "passed": true,
+          "durationMs": 8.91
+        },
+        {
+          "name": "test_insert_inside_proxy",
+          "passed": true,
+          "durationMs": 8.99
+        },
+        {
+          "name": "test_proxy_does_not_stop_request_layout_bubble",
+          "passed": true,
+          "durationMs": 13.45
+        },
+        {
+          "name": "test_proxy_iniside_page",
+          "passed": true,
+          "durationMs": 12.48
+        },
+        {
+          "name": "test_proxy_inside_border",
+          "passed": true,
+          "durationMs": 15.7
+        },
+        {
+          "name": "test_proxy_inside_listview_itemTemplate_crash",
+          "passed": true,
+          "durationMs": 20.14
+        },
+        {
+          "name": "test_proxy_inside_scroll_view",
+          "passed": true,
+          "durationMs": 12.47
+        },
+        {
+          "name": "test_proxy_layout_properties",
+          "passed": true,
+          "durationMs": 6.09
+        },
+        {
+          "name": "test_remove_child_of_attached_proxy",
+          "passed": true,
+          "durationMs": 7.07
+        },
+        {
+          "name": "test_remove_proxy",
+          "passed": true,
+          "durationMs": 8.12
+        }
+      ],
+      "failures": []
+    },
+    {
+      "suite": "SCROLL-VIEW",
+      "file": "ui/scroll-view/scroll-view-tests.ts",
+      "category": "headless-partial",
+      "passed": 0,
+      "failed": 1,
+      "total": 1,
+      "durationMs": 12.93,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "<moduleLoad>",
+          "passed": false,
+          "durationMs": 0.41,
+          "error": "TypeError: Cannot read properties of undefined (reading 'StackLayout')"
+        }
+      ],
+      "failures": [
+        {
+          "name": "<moduleLoad>",
+          "error": "TypeError: Cannot read properties of undefined (reading 'StackLayout')"
+        }
+      ]
+    },
+    {
+      "suite": "LISTVIEW",
+      "file": "ui/list-view/list-view-tests.ts",
+      "category": "headless-partial",
+      "passed": 0,
+      "failed": 1,
+      "total": 1,
+      "durationMs": 14.2,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "<moduleLoad>",
+          "passed": false,
+          "durationMs": 0.17,
+          "error": "TypeError: Cannot read properties of undefined (reading 'StackLayout')"
+        }
+      ],
+      "failures": [
+        {
+          "name": "<moduleLoad>",
+          "error": "TypeError: Cannot read properties of undefined (reading 'StackLayout')"
+        }
+      ]
+    },
+    {
+      "suite": "SLIDER",
+      "file": "ui/slider/slider-tests.ts",
+      "category": "headless-partial",
+      "passed": 29,
+      "failed": 0,
+      "total": 29,
+      "durationMs": 329.38,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "test_binding_value_to_bindingContext",
+          "passed": true,
+          "durationMs": 51.05
+        },
+        {
+          "name": "test_binding_value_to_model",
+          "passed": true,
+          "durationMs": 3.93
+        },
+        {
+          "name": "test_default_TNS_values",
+          "passed": true,
+          "durationMs": 0.2
+        },
+        {
+          "name": "test_default_native_values",
+          "passed": true,
+          "durationMs": 2.11
+        },
+        {
+          "name": "test_property_changed_event_when_setting_maxValue_no_adjust",
+          "passed": true,
+          "durationMs": 3.56
+        },
+        {
+          "name": "test_property_changed_event_when_setting_maxValue_with_adjust",
+          "passed": true,
+          "durationMs": 3.38
+        },
+        {
+          "name": "test_property_changed_event_when_setting_minValue_no_adjust",
+          "passed": true,
+          "durationMs": 2.78
+        },
+        {
+          "name": "test_property_changed_event_when_setting_minValue_with_adjust",
+          "passed": true,
+          "durationMs": 3.21
+        },
+        {
+          "name": "test_recycling",
+          "passed": true,
+          "durationMs": 0.1
+        },
+        {
+          "name": "test_set_TNS_value_updates_native_value",
+          "passed": true,
+          "durationMs": 3.46
+        },
+        {
+          "name": "test_set_backgroundColor",
+          "passed": true,
+          "durationMs": 0.09
+        },
+        {
+          "name": "test_set_color",
+          "passed": true,
+          "durationMs": 0.05
+        },
+        {
+          "name": "test_set_linear_gradient_background",
+          "passed": true,
+          "durationMs": 4.37
+        },
+        {
+          "name": "test_set_linear_gradient_with_stops",
+          "passed": true,
+          "durationMs": 2.92
+        },
+        {
+          "name": "test_set_maxValue_should_adjust_value",
+          "passed": true,
+          "durationMs": 2.99
+        },
+        {
+          "name": "test_set_maxValue_should_adjust_value_but_respect_minValue",
+          "passed": true,
+          "durationMs": 3.53
+        },
+        {
+          "name": "test_set_max_min_value",
+          "passed": true,
+          "durationMs": 3.2
+        },
+        {
+          "name": "test_set_max_value_min",
+          "passed": true,
+          "durationMs": 2.57
+        },
+        {
+          "name": "test_set_minValue_should_adjust_value",
+          "passed": true,
+          "durationMs": 3.92
+        },
+        {
+          "name": "test_set_minValue_should_adjust_value_and_maxValue",
+          "passed": true,
+          "durationMs": 3.02
+        },
+        {
+          "name": "test_set_min_max_value",
+          "passed": true,
+          "durationMs": 3.08
+        },
+        {
+          "name": "test_set_min_value_max",
+          "passed": true,
+          "durationMs": 4.78
+        },
+        {
+          "name": "test_set_native_value_triggers_propertyChanged",
+          "passed": true,
+          "durationMs": 3.59
+        },
+        {
+          "name": "test_set_native_value_updates_TNS_value",
+          "passed": true,
+          "durationMs": 4.09
+        },
+        {
+          "name": "test_set_value_greater_than_max_should_set_value_to_max",
+          "passed": true,
+          "durationMs": 5.89
+        },
+        {
+          "name": "test_set_value_less_than_min_should_set_value_to_min",
+          "passed": true,
+          "durationMs": 5.02
+        },
+        {
+          "name": "test_set_value_max_min",
+          "passed": true,
+          "durationMs": 6.56
+        },
+        {
+          "name": "test_set_value_min_max",
+          "passed": true,
+          "durationMs": 5.4
+        },
+        {
+          "name": "test_values_change_native_values",
+          "passed": true,
+          "durationMs": 6.99
+        }
+      ],
+      "failures": []
+    },
+    {
+      "suite": "SWITCH",
+      "file": "ui/switch/switch-tests.ts",
+      "category": "headless-partial",
+      "passed": 9,
+      "failed": 0,
+      "total": 9,
+      "durationMs": 121.46,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "test_binding_value_to_model",
+          "passed": true,
+          "durationMs": 58.5
+        },
+        {
+          "name": "test_default_TNS_values",
+          "passed": true,
+          "durationMs": 0.19
+        },
+        {
+          "name": "test_default_native_values",
+          "passed": true,
+          "durationMs": 5.49
+        },
+        {
+          "name": "test_recycling",
+          "passed": true,
+          "durationMs": 0.05
+        },
+        {
+          "name": "test_set_TNS_checked_updates_native_checked",
+          "passed": true,
+          "durationMs": 2.74
+        },
+        {
+          "name": "test_set_backgroundColor",
+          "passed": true,
+          "durationMs": 0.15
+        },
+        {
+          "name": "test_set_color",
+          "passed": true,
+          "durationMs": 0.05
+        },
+        {
+          "name": "test_set_native_checked_triggers_propertyChanged",
+          "passed": true,
+          "durationMs": 4.26
+        },
+        {
+          "name": "test_set_native_checked_updates_TNS_checked",
+          "passed": true,
+          "durationMs": 4.08
+        }
+      ],
+      "failures": []
+    },
+    {
+      "suite": "PROGRESS",
+      "file": "ui/progress/progress-tests.ts",
+      "category": "headless-partial",
+      "passed": 9,
+      "failed": 0,
+      "total": 9,
+      "durationMs": 80.43,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "test_default_TNS_values",
+          "passed": true,
+          "durationMs": 0.73
+        },
+        {
+          "name": "test_default_native_values",
+          "passed": true,
+          "durationMs": 13.3
+        },
+        {
+          "name": "test_property_changed_event_when_setting_maxValue_with_adjust",
+          "passed": true,
+          "durationMs": 3.67
+        },
+        {
+          "name": "test_recycling",
+          "passed": true,
+          "durationMs": 0.09
+        },
+        {
+          "name": "test_set_TNS_value_updates_native_value",
+          "passed": true,
+          "durationMs": 2.23
+        },
+        {
+          "name": "test_set_backgroundColor",
+          "passed": true,
+          "durationMs": 0.09
+        },
+        {
+          "name": "test_set_color",
+          "passed": true,
+          "durationMs": 0.06
+        },
+        {
+          "name": "test_set_maxValue_should_adjust_value",
+          "passed": true,
+          "durationMs": 2.61
+        },
+        {
+          "name": "test_set_value_greater_than_max_should_set_value_to_max",
+          "passed": true,
+          "durationMs": 2.75
+        }
+      ],
+      "failures": []
+    },
+    {
+      "suite": "ACTIVITY-INDICATOR",
+      "file": "ui/activity-indicator/activity-indicator-tests.ts",
+      "category": "headless-partial",
+      "passed": 5,
+      "failed": 0,
+      "total": 5,
+      "durationMs": 31.49,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "test_default_TNS_values",
+          "passed": true,
+          "durationMs": 1
+        },
+        {
+          "name": "test_default_native_values",
+          "passed": true,
+          "durationMs": 9.61
+        },
+        {
+          "name": "test_recycling",
+          "passed": true,
+          "durationMs": 0.15
+        },
+        {
+          "name": "test_set_TNS_value_updates_native_value",
+          "passed": true,
+          "durationMs": 3.42
+        },
+        {
+          "name": "test_set_color",
+          "passed": true,
+          "durationMs": 0.1
+        }
+      ],
+      "failures": []
+    },
+    {
+      "suite": "ROOT-VIEWS-CSS-CLASSES",
+      "file": "ui/styling/root-views-css-classes-tests.ts",
+      "category": "headless-partial",
+      "passed": 24,
+      "failed": 0,
+      "total": 24,
+      "durationMs": 140.6,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "test_modal_root_view_class_name_preserve_device_type_css_class",
+          "passed": true,
+          "durationMs": 8.64
+        },
+        {
+          "name": "test_modal_root_view_class_name_preserve_modal_css_class",
+          "passed": true,
+          "durationMs": 6.3
+        },
+        {
+          "name": "test_modal_root_view_class_name_preserve_orientation_css_class",
+          "passed": true,
+          "durationMs": 6.44
+        },
+        {
+          "name": "test_modal_root_view_class_name_preserve_platform_css_class",
+          "passed": true,
+          "durationMs": 5.83
+        },
+        {
+          "name": "test_modal_root_view_class_name_preserve_system_appearance_css_class",
+          "passed": true,
+          "durationMs": 5.31
+        },
+        {
+          "name": "test_modal_root_view_device_type_css_class",
+          "passed": true,
+          "durationMs": 4.86
+        },
+        {
+          "name": "test_modal_root_view_modal_css_class",
+          "passed": true,
+          "durationMs": 4.67
+        },
+        {
+          "name": "test_modal_root_view_orientation_css_class",
+          "passed": true,
+          "durationMs": 4.51
+        },
+        {
+          "name": "test_modal_root_view_platform_css_class",
+          "passed": true,
+          "durationMs": 4.91
+        },
+        {
+          "name": "test_modal_root_view_system_appearance_css_class",
+          "passed": true,
+          "durationMs": 5
+        },
+        {
+          "name": "test_root_view_class_name_preserve_device_type_css_class",
+          "passed": true,
+          "durationMs": 0.63
+        },
+        {
+          "name": "test_root_view_class_name_preserve_layout_direction_css_class",
+          "passed": true,
+          "durationMs": 0.66
+        },
+        {
+          "name": "test_root_view_class_name_preserve_orientation_css_class",
+          "passed": true,
+          "durationMs": 0.14
+        },
+        {
+          "name": "test_root_view_class_name_preserve_platform_css_class",
+          "passed": true,
+          "durationMs": 0.13
+        },
+        {
+          "name": "test_root_view_class_name_preserve_platform_sdk_css_class",
+          "passed": true,
+          "durationMs": 0.69
+        },
+        {
+          "name": "test_root_view_class_name_preserve_root_css_class",
+          "passed": true,
+          "durationMs": 0.13
+        },
+        {
+          "name": "test_root_view_class_name_preserve_system_appearance_css_class",
+          "passed": true,
+          "durationMs": 0.13
+        },
+        {
+          "name": "test_root_view_device_type_css_class",
+          "passed": true,
+          "durationMs": 0.12
+        },
+        {
+          "name": "test_root_view_layout_direction_css_class",
+          "passed": true,
+          "durationMs": 0.11
+        },
+        {
+          "name": "test_root_view_orientation_css_class",
+          "passed": true,
+          "durationMs": 0.11
+        },
+        {
+          "name": "test_root_view_platform_css_class",
+          "passed": true,
+          "durationMs": 0.11
+        },
+        {
+          "name": "test_root_view_platform_sdk_css_class",
+          "passed": true,
+          "durationMs": 0.14
+        },
+        {
+          "name": "test_root_view_root_css_class",
+          "passed": true,
+          "durationMs": 0.12
+        },
+        {
+          "name": "test_root_view_system_appearance_css_class",
+          "passed": true,
+          "durationMs": 0.11
+        }
+      ],
+      "failures": []
+    },
+    {
+      "suite": "LIFECYCLE",
+      "file": "ui/lifecycle/lifecycle-tests.ts",
+      "category": "headless-partial",
+      "passed": 0,
+      "failed": 5,
+      "total": 5,
+      "durationMs": 174.44,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "test_builder_sets_native_properties_once",
+          "passed": false,
+          "durationMs": 63.97,
+          "error": "Error: Expected btn1's backgroundInternal.setNative to be exactly once when inflating from xml. Actual: <0>(number). Expected: <1>(number)"
+        },
+        {
+          "name": "test_css_sets_properties",
+          "passed": false,
+          "durationMs": 26.84,
+          "error": "Error: Expected btn1's native color to propagated exactly once when inflating from xml. Actual: <2>(number). Expected: <1>(number)"
+        },
+        {
+          "name": "test_navigating_away_does_not_excessively_reset",
+          "passed": false,
+          "durationMs": 28.51,
+          "error": "Error: Expecting btn1's backgroundInternal.setNative call count Actual: <0>(number). Expected: <1>(number)"
+        },
+        {
+          "name": "test_setting_one_property_while_suspedned_does_not_call_other_properties_native_setter",
+          "passed": false,
+          "durationMs": 17.29,
+          "error": "Error: backgroundInternal.setNative at step1 Actual: <0>(number). Expected: <1>(number)"
+        },
+        {
+          "name": "test_setting_properties_does_not_makes_excessive_calls",
+          "passed": false,
+          "durationMs": 14.94,
+          "error": "Error: backgroundInternal.setNative Actual: <0>(number). Expected: <1>(number)"
+        }
+      ],
+      "failures": [
+        {
+          "name": "test_builder_sets_native_properties_once",
+          "error": "Error: Expected btn1's backgroundInternal.setNative to be exactly once when inflating from xml. Actual: <0>(number). Expected: <1>(number)"
+        },
+        {
+          "name": "test_css_sets_properties",
+          "error": "Error: Expected btn1's native color to propagated exactly once when inflating from xml. Actual: <2>(number). Expected: <1>(number)"
+        },
+        {
+          "name": "test_navigating_away_does_not_excessively_reset",
+          "error": "Error: Expecting btn1's backgroundInternal.setNative call count Actual: <0>(number). Expected: <1>(number)"
+        },
+        {
+          "name": "test_setting_one_property_while_suspedned_does_not_call_other_properties_native_setter",
+          "error": "Error: backgroundInternal.setNative at step1 Actual: <0>(number). Expected: <1>(number)"
+        },
+        {
+          "name": "test_setting_properties_does_not_makes_excessive_calls",
+          "error": "Error: backgroundInternal.setNative Actual: <0>(number). Expected: <1>(number)"
+        }
+      ]
+    },
+    {
+      "suite": "TAB-VIEW-NAVIGATION",
+      "file": "ui/tab-view/tab-view-navigation-tests.ts",
+      "category": "headless-partial",
+      "passed": 0,
+      "failed": 3,
+      "total": 3,
+      "durationMs": 39.34,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "testBackNavigationToTabViewWithNestedFramesShouldWork",
+          "passed": false,
+          "durationMs": 1.89,
+          "error": "TypeError: Cannot read properties of undefined (reading 'getChildCount')"
+        },
+        {
+          "name": "testLoadedAndUnloadedAreFired_WhenNavigatingAwayAndBack",
+          "passed": false,
+          "durationMs": 1.6,
+          "error": "TypeError: Cannot read properties of undefined (reading 'getChildCount')"
+        },
+        {
+          "name": "testWhenNavigatingBackToANonCachedPageContainingATabViewWithAListViewTheListViewIsThere",
+          "passed": false,
+          "durationMs": 8.16,
+          "error": "TypeError: Cannot read properties of undefined (reading 'getChildCount')"
+        }
+      ],
+      "failures": [
+        {
+          "name": "testBackNavigationToTabViewWithNestedFramesShouldWork",
+          "error": "TypeError: Cannot read properties of undefined (reading 'getChildCount')"
+        },
+        {
+          "name": "testLoadedAndUnloadedAreFired_WhenNavigatingAwayAndBack",
+          "error": "TypeError: Cannot read properties of undefined (reading 'getChildCount')"
+        },
+        {
+          "name": "testWhenNavigatingBackToANonCachedPageContainingATabViewWithAListViewTheListViewIsThere",
+          "error": "TypeError: Cannot read properties of undefined (reading 'getChildCount')"
+        }
+      ]
+    },
+    {
+      "suite": "BUTTON",
+      "file": "ui/button/button-tests.ts",
+      "category": "platform-native-ui",
+      "passed": 26,
+      "failed": 0,
+      "total": 26,
+      "durationMs": 698.35,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "testBindTextDirectlyToModel",
+          "passed": true,
+          "durationMs": 2.07
+        },
+        {
+          "name": "testBindTextToBindingContext",
+          "passed": true,
+          "durationMs": 1.64
+        },
+        {
+          "name": "testLocalBackgroundColorFromCss",
+          "passed": true,
+          "durationMs": 3.26
+        },
+        {
+          "name": "testLocalColorFromCss",
+          "passed": true,
+          "durationMs": 3.22
+        },
+        {
+          "name": "testLocalFontSizeFromCss",
+          "passed": true,
+          "durationMs": 3.3
+        },
+        {
+          "name": "testLocalTextAlignmentFromCss",
+          "passed": true,
+          "durationMs": 5.52
+        },
+        {
+          "name": "testNativeBackgroundColorFromCss",
+          "passed": true,
+          "durationMs": 12.09
+        },
+        {
+          "name": "testNativeBackgroundColorFromLocal",
+          "passed": true,
+          "durationMs": 12.33
+        },
+        {
+          "name": "testNativeColorFromCss",
+          "passed": true,
+          "durationMs": 4.41
+        },
+        {
+          "name": "testNativeColorFromLocal",
+          "passed": true,
+          "durationMs": 3.93
+        },
+        {
+          "name": "testNativeFontSizeFromCss",
+          "passed": true,
+          "durationMs": 4.24
+        },
+        {
+          "name": "testNativeFontSizeFromLocal",
+          "passed": true,
+          "durationMs": 4.09
+        },
+        {
+          "name": "testNativeTextAlignmentFromCss",
+          "passed": true,
+          "durationMs": 5.2
+        },
+        {
+          "name": "testNativeTextAlignmentFromLocal",
+          "passed": true,
+          "durationMs": 4.39
+        },
+        {
+          "name": "testOnClick",
+          "passed": true,
+          "durationMs": 8.26
+        },
+        {
+          "name": "testOnClickAfterGarbageCollection",
+          "passed": true,
+          "durationMs": 295.85
+        },
+        {
+          "name": "testSetText",
+          "passed": true,
+          "durationMs": 3.41
+        },
+        {
+          "name": "test_IntegrationTest_Transform_Decoration_Spacing_WithFormattedText_DoesNotCrash",
+          "passed": true,
+          "durationMs": 35.87
+        },
+        {
+          "name": "test_IntegrationTest_Transform_Decoration_Spacing_WithoutFormattedText_DoesNotCrash",
+          "passed": true,
+          "durationMs": 2.76
+        },
+        {
+          "name": "test_Native_Background_Color_BorderRadius_Change",
+          "passed": true,
+          "durationMs": 24.64
+        },
+        {
+          "name": "test_StateHighlighted_also_fires_activeState",
+          "passed": true,
+          "durationMs": 16.17
+        },
+        {
+          "name": "test_StateHighlighted_also_fires_pressedState",
+          "passed": true,
+          "durationMs": 13.32
+        },
+        {
+          "name": "test_WhenFormattedTextPropertyChanges_TextIsUpdated_Button",
+          "passed": true,
+          "durationMs": 7.47
+        },
+        {
+          "name": "test_applying_disabled_visual_State_when_button_is_disable",
+          "passed": true,
+          "durationMs": 17.44
+        },
+        {
+          "name": "test_recycling",
+          "passed": true,
+          "durationMs": 0.26
+        },
+        {
+          "name": "test_setting_formattedText_With_UnknownFont_DoesNotCrash",
+          "passed": true,
+          "durationMs": 22.12
+        }
+      ],
+      "failures": []
+    },
+    {
+      "suite": "LABEL",
+      "file": "ui/label/label-tests.ts",
+      "category": "platform-native-ui",
+      "passed": 46,
+      "failed": 0,
+      "total": 46,
+      "durationMs": 1483.94,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "test_applying_disabled_visual_State_when_label_is_disable",
+          "passed": true,
+          "durationMs": 10.98
+        },
+        {
+          "name": "test_recycling",
+          "passed": true,
+          "durationMs": 0.39
+        },
+        {
+          "name": "test_Label_Members",
+          "passed": true,
+          "durationMs": 0.45
+        },
+        {
+          "name": "test_Set_Text_TNS",
+          "passed": true,
+          "durationMs": 1.73
+        },
+        {
+          "name": "test_Set_Text_Native",
+          "passed": true,
+          "durationMs": 1.38
+        },
+        {
+          "name": "test_Set_Text_Native_Null",
+          "passed": true,
+          "durationMs": 1.1
+        },
+        {
+          "name": "test_Set_Text_Native_Undefined",
+          "passed": true,
+          "durationMs": 2.08
+        },
+        {
+          "name": "test_Set_BackgroundColor_TNS",
+          "passed": true,
+          "durationMs": 2.47
+        },
+        {
+          "name": "test_Set_BackgroundColor_Native",
+          "passed": true,
+          "durationMs": 1.6
+        },
+        {
+          "name": "test_label_shrinks_on_text_change",
+          "passed": true,
+          "durationMs": 22.54
+        },
+        {
+          "name": "test_label_shrinks_on_formatted_text_change",
+          "passed": true,
+          "durationMs": 18.11
+        },
+        {
+          "name": "test_label_grows_on_text_change",
+          "passed": true,
+          "durationMs": 22.8
+        },
+        {
+          "name": "test_label_grows_on_formatted_text_change",
+          "passed": true,
+          "durationMs": 21.56
+        },
+        {
+          "name": "test_measuredWidth_is_not_clipped",
+          "passed": true,
+          "durationMs": 2
+        },
+        {
+          "name": "test_maxWidth_caps_label_measured_width",
+          "passed": true,
+          "durationMs": 10.89
+        },
+        {
+          "name": "test_maxHeight_caps_label_measured_height",
+          "passed": true,
+          "durationMs": 10.82
+        },
+        {
+          "name": "test_maxWidth_larger_than_content_does_not_stretch_label",
+          "passed": true,
+          "durationMs": 6.9
+        },
+        {
+          "name": "test_maxWidth_clamps_long_text_label",
+          "passed": true,
+          "durationMs": 16.58
+        },
+        {
+          "name": "test_maxWidth_percent_resolves_against_parent",
+          "passed": true,
+          "durationMs": 11.45
+        },
+        {
+          "name": "test_Set_TextWrap_Native",
+          "passed": true,
+          "durationMs": 13.46
+        },
+        {
+          "name": "test_Set_TextWrapFirstTrueThenFalse_Native",
+          "passed": true,
+          "durationMs": 23.35
+        },
+        {
+          "name": "test_SetStyleProperties_via_css_class_Native",
+          "passed": true,
+          "durationMs": 13.03
+        },
+        {
+          "name": "test_SetStyleProperties_via_css_type_TNS",
+          "passed": true,
+          "durationMs": 3.12
+        },
+        {
+          "name": "test_SetStyleProperties_via_css_id",
+          "passed": true,
+          "durationMs": 2.83
+        },
+        {
+          "name": "test_BindingToText",
+          "passed": true,
+          "durationMs": 1.56
+        },
+        {
+          "name": "test_BindingToText_Native",
+          "passed": true,
+          "durationMs": 1.97
+        },
+        {
+          "name": "test_BindingToText_WithBindingContext",
+          "passed": true,
+          "durationMs": 2.4
+        },
+        {
+          "name": "testLocalTextAlignmentFromCss",
+          "passed": true,
+          "durationMs": 2.42
+        },
+        {
+          "name": "testLocalTextAlignmentFromCssWhenAddingCss",
+          "passed": true,
+          "durationMs": 7.92
+        },
+        {
+          "name": "testLocalTextAlignmentFromCssWhenAddingCssAllSelectorsAreApplied",
+          "passed": true,
+          "durationMs": 2.78
+        },
+        {
+          "name": "testLocalTextAlignmentFromCssWhenAddingCssFileAllSelectorsAreApplied",
+          "passed": true,
+          "durationMs": 3.86
+        },
+        {
+          "name": "testNativeTextAlignmentFromCss",
+          "passed": true,
+          "durationMs": 2.88
+        },
+        {
+          "name": "testNativeTextAlignmentFromLocal",
+          "passed": true,
+          "durationMs": 1.98
+        },
+        {
+          "name": "test_IntegrationTest_Transform_Decoration_Spacing_WithoutFormattedText_DoesNotCrash",
+          "passed": true,
+          "durationMs": 4.06
+        },
+        {
+          "name": "test_IntegrationTest_Transform_Decoration_Spacing_WithFormattedText_DoesNotCrash",
+          "passed": true,
+          "durationMs": 6.54
+        },
+        {
+          "name": "test_SettingTextWhenInFixedSizeGridShouldNotRequestLayout",
+          "passed": true,
+          "durationMs": 0.93
+        },
+        {
+          "name": "test_ChangingTextWhenInFixedSizeGridShouldNotRequestLayout",
+          "passed": true,
+          "durationMs": 1.33
+        },
+        {
+          "name": "test_SettingTextWhenFixedWidthAndHeightDoesNotRequestLayout",
+          "passed": true,
+          "durationMs": 0.6
+        },
+        {
+          "name": "test_ChangingTextWhenFixedWidthAndHeightDoesNotRequestLayout",
+          "passed": true,
+          "durationMs": 0.4
+        },
+        {
+          "name": "test_SettingTextWhenSizedToContentShouldInvalidate",
+          "passed": true,
+          "durationMs": 0.51
+        },
+        {
+          "name": "test_ChangingTextWhenSizedToContentShouldInvalidate",
+          "passed": true,
+          "durationMs": 0.47
+        },
+        {
+          "name": "test_SettingTextOnSingleLineTextWhenWidthIsSizedToParentAndHeightIsSizedToContentShouldRequestLayout",
+          "passed": true,
+          "durationMs": 0.41
+        },
+        {
+          "name": "test_ChangingTextOnSingleLineTextWhenWidthIsSizedToParentAndHeightIsSizedToContentShouldNotRequestLayout",
+          "passed": true,
+          "durationMs": 0.5
+        },
+        {
+          "name": "test_SettingTextOnMultilineLineTextWhenWidthIsSizedToParentAndHeightIsSizedToContentShouldRequestLayout",
+          "passed": true,
+          "durationMs": 0.49
+        },
+        {
+          "name": "test_ChangingTextOnMultilineLineTextWhenWidthIsSizedToParentAndHeightIsSizedToContentShouldRequestLayout",
+          "passed": true,
+          "durationMs": 0.84
+        },
+        {
+          "name": "test_FormattedText_ShouldNotCrash_WheRemovedFromSpan",
+          "passed": true,
+          "durationMs": 6.17
+        }
+      ],
+      "failures": []
+    },
+    {
+      "suite": "TEXT-BASE",
+      "file": "ui/text-base/text-base-tests.ts",
+      "category": "platform-native-ui",
+      "passed": 2,
+      "failed": 0,
+      "total": 2,
+      "durationMs": 363.4,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "test_android_text_transform_survives_garbage_collection",
+          "passed": true,
+          "durationMs": 351.24
+        },
+        {
+          "name": "test_native_font_size_with_a11y_font_scale",
+          "passed": true,
+          "durationMs": 0.09
+        }
+      ],
+      "failures": []
+    },
+    {
+      "suite": "TEXT-FIELD",
+      "file": "ui/text-field/text-field-tests.ts",
+      "category": "platform-native-ui",
+      "passed": 47,
+      "failed": 0,
+      "total": 47,
+      "durationMs": 608.31,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "testBindCloseOnReturnToBindingConext",
+          "passed": true,
+          "durationMs": 83.28
+        },
+        {
+          "name": "testBindHintDirectlyToModel",
+          "passed": true,
+          "durationMs": 5.79
+        },
+        {
+          "name": "testBindHintToBindingConext",
+          "passed": true,
+          "durationMs": 4.09
+        },
+        {
+          "name": "testBindSecureDirectlyToModel",
+          "passed": true,
+          "durationMs": 7.63
+        },
+        {
+          "name": "testBindSecureToBindingConext",
+          "passed": true,
+          "durationMs": 4.88
+        },
+        {
+          "name": "testBindTextDirectlyToModel",
+          "passed": true,
+          "durationMs": 12.92
+        },
+        {
+          "name": "testBindTextToBindingContext",
+          "passed": true,
+          "durationMs": 10.67
+        },
+        {
+          "name": "testCloseOnReturn",
+          "passed": true,
+          "durationMs": 3.21
+        },
+        {
+          "name": "testCloseOnReturnByDefault",
+          "passed": true,
+          "durationMs": 2.64
+        },
+        {
+          "name": "testDontCloseOnReturn",
+          "passed": true,
+          "durationMs": 2.97
+        },
+        {
+          "name": "testLocalBackgroundColorFromCss",
+          "passed": true,
+          "durationMs": 4.03
+        },
+        {
+          "name": "testLocalColorFromCss",
+          "passed": true,
+          "durationMs": 4.04
+        },
+        {
+          "name": "testLocalFontSizeFromCss",
+          "passed": true,
+          "durationMs": 3.95
+        },
+        {
+          "name": "testLocalTextAlignmentFromCss",
+          "passed": true,
+          "durationMs": 3.75
+        },
+        {
+          "name": "testNativeBackgroundColorFromCss",
+          "passed": true,
+          "durationMs": 15.08
+        },
+        {
+          "name": "testNativeBackgroundColorFromLocal",
+          "passed": true,
+          "durationMs": 11.43
+        },
+        {
+          "name": "testNativeColorFromCss",
+          "passed": true,
+          "durationMs": 5.25
+        },
+        {
+          "name": "testNativeColorFromLocal",
+          "passed": true,
+          "durationMs": 4.5
+        },
+        {
+          "name": "testNativeFontSizeFromCss",
+          "passed": true,
+          "durationMs": 4.69
+        },
+        {
+          "name": "testNativeFontSizeFromLocal",
+          "passed": true,
+          "durationMs": 4.93
+        },
+        {
+          "name": "testNativeTextAlignmentFromCss",
+          "passed": true,
+          "durationMs": 4.72
+        },
+        {
+          "name": "testNativeTextAlignmentFromLocal",
+          "passed": true,
+          "durationMs": 4.38
+        },
+        {
+          "name": "testSetHint",
+          "passed": true,
+          "durationMs": 5.22
+        },
+        {
+          "name": "testSetHintToNumber",
+          "passed": true,
+          "durationMs": 5.22
+        },
+        {
+          "name": "testSetKeyboardTypeDecimalAndSecure",
+          "passed": true,
+          "durationMs": 5.46
+        },
+        {
+          "name": "testSetKeyboardTypeNumberAndSecure",
+          "passed": true,
+          "durationMs": 5.19
+        },
+        {
+          "name": "testSetSecure",
+          "passed": true,
+          "durationMs": 4.91
+        },
+        {
+          "name": "testSetSecureAndKeyboardTypeDecimal",
+          "passed": true,
+          "durationMs": 5.27
+        },
+        {
+          "name": "testSetSecureAndKeyboardTypeNumber",
+          "passed": true,
+          "durationMs": 4.91
+        },
+        {
+          "name": "testSetText",
+          "passed": true,
+          "durationMs": 6.95
+        },
+        {
+          "name": "testSetTextNull",
+          "passed": true,
+          "durationMs": 6.12
+        },
+        {
+          "name": "testSetTextNullWithSpan",
+          "passed": true,
+          "durationMs": 8.04
+        },
+        {
+          "name": "testSetTextToZero",
+          "passed": true,
+          "durationMs": 6.82
+        },
+        {
+          "name": "testSetTextToZeroWithSpan",
+          "passed": true,
+          "durationMs": 14.18
+        },
+        {
+          "name": "testSetTextUndefined",
+          "passed": true,
+          "durationMs": 5.09
+        },
+        {
+          "name": "testSetTextUndefinedWithSpan",
+          "passed": true,
+          "durationMs": 5.83
+        },
+        {
+          "name": "testSetTextWithSpan",
+          "passed": true,
+          "durationMs": 12.43
+        },
+        {
+          "name": "testTextIsUpdatedWhenUserTypes",
+          "passed": true,
+          "durationMs": 9.2
+        },
+        {
+          "name": "testTextWrittenByTextChangeListenerIsNotRepeatedByTheKeystroke",
+          "passed": true,
+          "durationMs": 0.23
+        },
+        {
+          "name": "test_IntegrationTest_Transform_Decoration_Spacing_WithFormattedText_DoesNotCrash",
+          "passed": true,
+          "durationMs": 14.64
+        },
+        {
+          "name": "test_IntegrationTest_Transform_Decoration_Spacing_WithoutFormattedText_DoesNotCrash",
+          "passed": true,
+          "durationMs": 5.22
+        },
+        {
+          "name": "test_WhenFormattedTextPropertyChanges_TextIsUpdated_TextBase",
+          "passed": true,
+          "durationMs": 15.49
+        },
+        {
+          "name": "test_android_ime_actions_move_focus",
+          "passed": true,
+          "durationMs": 7.38
+        },
+        {
+          "name": "test_recycling",
+          "passed": true,
+          "durationMs": 0.1
+        },
+        {
+          "name": "test_set_color",
+          "passed": true,
+          "durationMs": 0.02
+        },
+        {
+          "name": "test_set_placeholder_color",
+          "passed": true,
+          "durationMs": 2.72
+        },
+        {
+          "name": "test_set_placeholder_color_when_hint_is_not_set",
+          "passed": true,
+          "durationMs": 1.74
+        }
+      ],
+      "failures": []
+    },
+    {
+      "suite": "TEXT-VIEW",
+      "file": "ui/text-view/text-view-tests.ts",
+      "category": "platform-native-ui",
+      "passed": 33,
+      "failed": 0,
+      "total": 33,
+      "durationMs": 377.13,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "testBindEditableDirectlyToModel",
+          "passed": true,
+          "durationMs": 6.22
+        },
+        {
+          "name": "testBindEditableToBindingConext",
+          "passed": true,
+          "durationMs": 3.37
+        },
+        {
+          "name": "testBindHintDirectlyToModel",
+          "passed": true,
+          "durationMs": 5.05
+        },
+        {
+          "name": "testBindHintToBindingConext",
+          "passed": true,
+          "durationMs": 4.1
+        },
+        {
+          "name": "testBindTextDirectlyToModel",
+          "passed": true,
+          "durationMs": 10.12
+        },
+        {
+          "name": "testBindTextToBindingContext",
+          "passed": true,
+          "durationMs": 10.65
+        },
+        {
+          "name": "testHintColoriOS",
+          "passed": true,
+          "durationMs": 2.61
+        },
+        {
+          "name": "testHintPlusTextiOS",
+          "passed": true,
+          "durationMs": 2.56
+        },
+        {
+          "name": "testLocalBackgroundColorFromCss",
+          "passed": true,
+          "durationMs": 2.81
+        },
+        {
+          "name": "testLocalColorFromCss",
+          "passed": true,
+          "durationMs": 3.3
+        },
+        {
+          "name": "testLocalFontSizeFromCss",
+          "passed": true,
+          "durationMs": 3.09
+        },
+        {
+          "name": "testLocalLineHeightFromCss",
+          "passed": true,
+          "durationMs": 2.77
+        },
+        {
+          "name": "testLocalTextAlignmentFromCss",
+          "passed": true,
+          "durationMs": 3.09
+        },
+        {
+          "name": "testNativeBackgroundColorFromCss",
+          "passed": true,
+          "durationMs": 13.66
+        },
+        {
+          "name": "testNativeBackgroundColorFromLocal",
+          "passed": true,
+          "durationMs": 13.19
+        },
+        {
+          "name": "testNativeColorFromCss",
+          "passed": true,
+          "durationMs": 4.34
+        },
+        {
+          "name": "testNativeColorFromLocal",
+          "passed": true,
+          "durationMs": 3.93
+        },
+        {
+          "name": "testNativeFontSizeFromCss",
+          "passed": true,
+          "durationMs": 4.36
+        },
+        {
+          "name": "testNativeFontSizeFromLocal",
+          "passed": true,
+          "durationMs": 3.66
+        },
+        {
+          "name": "testNativeTextAlignmentFromCss",
+          "passed": true,
+          "durationMs": 4.2
+        },
+        {
+          "name": "testNativeTextAlignmentFromLocal",
+          "passed": true,
+          "durationMs": 3.76
+        },
+        {
+          "name": "testSetEditable",
+          "passed": true,
+          "durationMs": 3.55
+        },
+        {
+          "name": "testSetHint",
+          "passed": true,
+          "durationMs": 4.1
+        },
+        {
+          "name": "testSetMaxLines",
+          "passed": true,
+          "durationMs": 5.84
+        },
+        {
+          "name": "testSetText",
+          "passed": true,
+          "durationMs": 8.45
+        },
+        {
+          "name": "testSetTextNull",
+          "passed": true,
+          "durationMs": 5.36
+        },
+        {
+          "name": "testSetTextUndefined",
+          "passed": true,
+          "durationMs": 11.08
+        },
+        {
+          "name": "testTextIsUpdatedWhenUserTypes",
+          "passed": true,
+          "durationMs": 8.19
+        },
+        {
+          "name": "test_IntegrationTest_Transform_Decoration_Spacing_WithFormattedText_DoesNotCrash",
+          "passed": true,
+          "durationMs": 5.48
+        },
+        {
+          "name": "test_IntegrationTest_Transform_Decoration_Spacing_WithoutFormattedText_DoesNotCrash",
+          "passed": true,
+          "durationMs": 9.5
+        },
+        {
+          "name": "test_recycling",
+          "passed": true,
+          "durationMs": 0.15
+        },
+        {
+          "name": "test_set_color",
+          "passed": true,
+          "durationMs": 0.06
+        },
+        {
+          "name": "test_watch_listerer_is_removed_at_onDetach",
+          "passed": true,
+          "durationMs": 6.3
+        }
+      ],
+      "failures": []
+    },
+    {
+      "suite": "SEARCH-BAR",
+      "file": "ui/search-bar/search-bar-tests.ts",
+      "category": "platform-native-ui",
+      "passed": 6,
+      "failed": 0,
+      "total": 6,
+      "durationMs": 88.9,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "testSearchBarFontSize",
+          "passed": true,
+          "durationMs": 28.87
+        },
+        {
+          "name": "testSearchBarHintColor",
+          "passed": true,
+          "durationMs": 15.53
+        },
+        {
+          "name": "testSearchBarPropertiesWithCSS",
+          "passed": true,
+          "durationMs": 10.34
+        },
+        {
+          "name": "testSearchBarTextFieldBackgroundColor",
+          "passed": true,
+          "durationMs": 5.94
+        },
+        {
+          "name": "test_DummyTestForSnippetOnly",
+          "passed": true,
+          "durationMs": 0.21
+        },
+        {
+          "name": "test_recycling",
+          "passed": true,
+          "durationMs": 0.02
+        }
+      ],
+      "failures": []
+    },
+    {
+      "suite": "SEGMENTED-BAR",
+      "file": "ui/segmented-bar/segmented-bar-tests.ts",
+      "category": "platform-native-ui",
+      "passed": 19,
+      "failed": 0,
+      "total": 19,
+      "durationMs": 809.02,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "testItemsIsResolvedCorrectlyIfSetBeforeViewIsLoaded",
+          "passed": true,
+          "durationMs": 38.96
+        },
+        {
+          "name": "testSelectedIndexBecomesUndefinedWhenItemsBoundToEmptyArray",
+          "passed": true,
+          "durationMs": 5.64
+        },
+        {
+          "name": "testSelectedIndexBecomesUndefinedWhenItemsBoundToNull",
+          "passed": true,
+          "durationMs": 6.06
+        },
+        {
+          "name": "testSelectedIndexBecomesUndefinedWhenItemsBoundToUndefined",
+          "passed": true,
+          "durationMs": 7.13
+        },
+        {
+          "name": "testSelectedIndexBecomesZeroWhenItemsBoundToNonEmptyArray",
+          "passed": true,
+          "durationMs": 4.6
+        },
+        {
+          "name": "testSelectedIndexChangedIsRaisedCorrectlyIfItemsNotBound",
+          "passed": true,
+          "durationMs": 3.28
+        },
+        {
+          "name": "testSelectedIndexChangedIsReisedCorrectlyIfSelectedIndexIsSet",
+          "passed": true,
+          "durationMs": 7.6
+        },
+        {
+          "name": "testSelectedIndexChangedIsReisedCorrectlyIfSelectedIndexIsSetNative",
+          "passed": true,
+          "durationMs": 7.55
+        },
+        {
+          "name": "testSelectedIndexIsResolvedCorrectlyIfSetBeforeViewIsLoaded",
+          "passed": true,
+          "durationMs": 6.04
+        },
+        {
+          "name": "testWhenItemsAreBoundTheTextColorIsPreserved",
+          "passed": true,
+          "durationMs": 5.08
+        },
+        {
+          "name": "testWhenSegmentedBarIsCreatedItemsAreUndefined",
+          "passed": true,
+          "durationMs": 1.66
+        },
+        {
+          "name": "testWhenSegmentedBarIsCreatedSelectedIndexIsUndefined",
+          "passed": true,
+          "durationMs": 1.58
+        },
+        {
+          "name": "testWhenSettingItemsToEmptyArrayZeroNativeItemsAreCreated",
+          "passed": true,
+          "durationMs": 1.95
+        },
+        {
+          "name": "testWhenSettingItemsToNonEmptyArrayTheSameAmountOfNativeItemsIsCreated",
+          "passed": true,
+          "durationMs": 8.04
+        },
+        {
+          "name": "test_SelectingTabsAfterGarbageCollection_CreatesTheirContent",
+          "passed": true,
+          "durationMs": 563.13
+        },
+        {
+          "name": "test_SettingNumberAsTitleFromXML_DoesNotThrow",
+          "passed": true,
+          "durationMs": 4.79
+        },
+        {
+          "name": "test_SettingTheItemsOfATornDownSegmentedBarToANewOne_DoesNotThrow",
+          "passed": true,
+          "durationMs": 15.59
+        },
+        {
+          "name": "test_SettingTheSameItemsToAnotherSegmentedBar_DoesNotThrow",
+          "passed": true,
+          "durationMs": 9.19
+        },
+        {
+          "name": "test_recycling",
+          "passed": true,
+          "durationMs": 0.21
+        }
+      ],
+      "failures": []
+    },
+    {
+      "suite": "A11Y-PROPERTIES",
+      "file": "accessibility/accessibility-properties-tests.ts",
+      "category": "platform-native-ui",
+      "passed": 4,
+      "failed": 0,
+      "total": 4,
+      "durationMs": 33.87,
+      "hookError": null,
+      "tests": [
+        {
+          "name": "test_android_accessibility_setup_matches_service_level",
+          "passed": true,
+          "durationMs": 15.15
+        },
+        {
+          "name": "test_iosAccessibilityAdjustsFontSize_property",
+          "passed": true,
+          "durationMs": 0.31
+        },
+        {
+          "name": "test_iosAccessibilityMaxFontScale_property",
+          "passed": true,
+          "durationMs": 0.2
+        },
+        {
+          "name": "test_iosAccessibilityMinFontScale_property",
+          "passed": true,
+          "durationMs": 0.12
+        }
+      ],
+      "failures": []
+    }
+  ]
+}

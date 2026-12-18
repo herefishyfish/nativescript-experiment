@@ -40,6 +40,7 @@ interface GlobalRuntimeHost {
   System?: { import(modulePath: string): Promise<unknown> };
   Deprecated?: typeof Deprecated;
   Experimental?: typeof Experimental;
+  NativeClass?: typeof NativeClass;
   require?: (id: string) => unknown;
   btoa?: (data: string) => string;
   atob?: (data: string) => string;
@@ -217,6 +218,10 @@ export const System = {
   },
 };
 
+export function NativeClass<T>(target: T): T {
+  return target;
+}
+
 export function Deprecated(
   target: object | ((...args: never[]) => unknown),
   key?: string | symbol,
@@ -308,6 +313,9 @@ export function installGlobals(): void {
   }
   if (typeof g.Experimental !== 'function') {
     g.Experimental = Experimental;
+  }
+  if (typeof g.NativeClass !== 'function') {
+    g.NativeClass = NativeClass;
   }
 
   // NativeScript WeakRef.prototype.get alias for ES2021 WeakRef.prototype.deref

@@ -768,3 +768,24 @@ export namespace Length {
     }
   }
 }
+
+export enum AccessibilityRole {
+  Adjustable = 'adjustable',
+  Button = 'button',
+  Checkbox = 'checkbox',
+  Header = 'header',
+  Image = 'image',
+  ImageButton = 'imagebutton',
+  KeyboardKey = 'keyboardkey',
+  Link = 'link',
+  None = 'none',
+  PlaysSound = 'plays',
+  ProgressBar = 'progressbar',
+  RadioButton = 'radiobutton',
+  Search = 'search',
+  SpinButton = 'spinbutton',
+  StaticText = 'text',
+  Summary = 'summary',
+  Switch = 'switch',
+  Tab = 'tab',
+}

@@ -8,6 +8,7 @@ export interface IColor {
   readonly g: number;
   readonly b: number;
   readonly argb: number;
+  readonly android: number;
   readonly hex: string;
   readonly name: string | undefined;
   equals(value: IColor | null | undefined): boolean;
@@ -603,6 +604,10 @@ export class Color implements IColor {
 
   get argb(): number {
     return this._argb;
+  }
+
+  get android(): number {
+    return this._argb | 0;
   }
 
   get hex(): string {

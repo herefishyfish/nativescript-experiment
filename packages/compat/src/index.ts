@@ -69,6 +69,7 @@ export {
 } from './properties.js';
 
 export {
+  AndroidHelper,
   MEASURED_HEIGHT_STATE_SHIFT,
   MEASURED_SIZE_MASK,
   MEASURED_STATE_MASK,
@@ -87,6 +88,7 @@ export {
   automationTextProperty,
   backgroundColorProperty,
   backgroundImageProperty,
+  backgroundInternalProperty,
   backgroundPositionProperty,
   backgroundProperty,
   backgroundRepeatProperty,
@@ -122,6 +124,7 @@ export {
   flexShrinkProperty,
   flexWrapProperty,
   fontFamilyProperty,
+  fontInternalProperty,
   fontProperty,
   fontSizeProperty,
   fontStyleProperty,
@@ -324,6 +327,7 @@ export {
 } from './widgets.js';
 
 export {
+  AccessibilityRole,
   AnimationCurve,
   CoreTypes,
   CubicBezierAnimationCurve,

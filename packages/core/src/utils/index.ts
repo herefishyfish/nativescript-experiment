@@ -47,6 +47,10 @@ export function isFunction(value: unknown): value is (...args: never[]) => unkno
   return typeof value === 'function';
 }
 
+export function getClass(object: unknown): string {
+  return Object.prototype.toString.call(object).replace(/^\[object\s(.*)\]$/, '$1');
+}
+
 export function isFileOrResourcePath(path: unknown): boolean {
   if (!isString(path)) {
     return false;
@@ -452,6 +456,7 @@ export const Utils = {
   isNumber,
   isBoolean,
   isFunction,
+  getClass,
   isFileOrResourcePath,
   isDataURI,
   escapeRegexSymbols,

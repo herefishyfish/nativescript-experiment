@@ -132,7 +132,7 @@ function decodeUtf8(bytes: Uint8Array): string {
   return new TextDecoder('utf-8', { ignoreBOM: false }).decode(bytes);
 }
 
-function toBytes(content: Uint8Array | ArrayBuffer | ArrayBufferView | string): Uint8Array {
+function toBytes(content: Uint8Array | ArrayBuffer | ArrayBufferView | string | unknown): Uint8Array {
   if (content instanceof Uint8Array) {
     return content.slice();
   }
@@ -143,6 +143,19 @@ function toBytes(content: Uint8Array | ArrayBuffer | ArrayBufferView | string): 
     return new Uint8Array(
       content.buffer.slice(content.byteOffset, content.byteOffset + content.byteLength),
     );
+  }
+  if (
+    content !== null &&
+    typeof content === 'object' &&
+    typeof (content as { length?: unknown }).length === 'number' &&
+    typeof (content as Record<number, unknown>)[0] !== 'undefined'
+  ) {
+    const arrLike = content as ArrayLike<number>;
+    const out = new Uint8Array(arrLike.length);
+    for (let i = 0; i < arrLike.length; i++) {
+      out[i] = arrLike[i]! & 0xff;
+    }
+    return out;
   }
   return encodeUtf8(String(content));
 }
@@ -475,12 +488,238 @@ export function createMemoryFileSystemBackend(
   };
 }
 
-let activeBackend: FileSystemBackend = createMemoryFileSystemBackend();
+function createAndroidFileSystemBackend(): FileSystemBackend | null {
+  const g = globalThis as Record<string, any>;
+  if (!g.java?.io?.File || !g.android) {
+    return null;
+  }
+  try {
+    const app = g.com?.tns?.NativeScriptApplication?.getInstance?.();
+    const ctx = app?.getApplicationContext?.() ?? app;
+    if (!ctx || typeof ctx.getFilesDir !== 'function') {
+      return null;
+    }
+
+    const JavaFile = g.java.io.File;
+    const FileInputStream = g.java.io.FileInputStream;
+    const FileOutputStream = g.java.io.FileOutputStream;
+
+    const filesDir = ctx.getFilesDir();
+    const cacheDir = ctx.getCacheDir?.() ?? new JavaFile(filesDir, 'cache');
+    const extDir = ctx.getExternalFilesDir?.(null) ?? filesDir;
+    const appDir = new JavaFile(filesDir, 'app');
+
+    const documentsPath = path.normalize(String(filesDir.getAbsolutePath()));
+    const externalDocumentsPath = path.normalize(String(extDir.getAbsolutePath()));
+    const tempPath = path.normalize(String(cacheDir.getAbsolutePath()));
+    const currentAppPath = path.normalize(String(appDir.getAbsolutePath()));
+
+    const ensureDir = (dirPath: string): void => {
+      const f = new JavaFile(path.normalize(dirPath));
+      if (!f.exists()) {
+        f.mkdirs();
+      }
+    };
+    ensureDir(documentsPath);
+    ensureDir(externalDocumentsPath);
+    ensureDir(tempPath);
+    ensureDir(currentAppPath);
+
+    const uint8ToJavaBytes = (data: Uint8Array): any => {
+      const jBytes = (Array as unknown as { create(type: string, len: number): any }).create(
+        'byte',
+        data.byteLength,
+      );
+      for (let i = 0; i < data.byteLength; i++) {
+        const b = data[i]!;
+        jBytes[i] = b > 127 ? b - 256 : b;
+      }
+      return jBytes;
+    };
+
+    const deleteRecursive = (f: any): void => {
+      if (!f || !f.exists()) return;
+      if (f.isDirectory()) {
+        const children = f.listFiles();
+        if (children) {
+          for (let i = 0; i < children.length; i++) {
+            deleteRecursive(children[i]);
+          }
+        }
+      }
+      f.delete();
+    };
+
+    const readJavaFileBytes = (targetPath: string): Uint8Array => {
+      const f = new JavaFile(path.normalize(targetPath));
+      if (!f.exists() || !f.isFile()) {
+        return new Uint8Array(0);
+      }
+      const len = Number(f.length());
+      if (len <= 0) {
+        return new Uint8Array(0);
+      }
+      const jBytes = (Array as unknown as { create(type: string, len: number): any }).create(
+        'byte',
+        len,
+      );
+      const fis = new FileInputStream(f);
+      try {
+        let offset = 0;
+        while (offset < len) {
+          const read = Number(fis.read(jBytes, offset, len - offset));
+          if (read <= 0) break;
+          offset += read;
+        }
+        const out = new Uint8Array(offset);
+        for (let i = 0; i < offset; i++) {
+          out[i] = jBytes[i] & 0xff;
+        }
+        return out;
+      } finally {
+        fis.close();
+      }
+    };
+
+    const writeJavaFileBytes = (targetPath: string, data: Uint8Array, append: boolean): void => {
+      const norm = path.normalize(targetPath);
+      const f = new JavaFile(norm);
+      const parent = f.getParentFile();
+      if (parent && !parent.exists()) {
+        parent.mkdirs();
+      }
+      const fos = new FileOutputStream(f, append);
+      try {
+        if (data.byteLength > 0) {
+          fos.write(uint8ToJavaBytes(data));
+        }
+      } finally {
+        fos.close();
+      }
+    };
+
+    return {
+      documentsPath,
+      externalDocumentsPath,
+      tempPath,
+      currentAppPath,
+
+      exists(targetPath: string): boolean {
+        return Boolean(new JavaFile(path.normalize(targetPath)).exists());
+      },
+
+      isFolder(targetPath: string): boolean {
+        const f = new JavaFile(path.normalize(targetPath));
+        return Boolean(f.exists() && f.isDirectory());
+      },
+
+      isFile(targetPath: string): boolean {
+        const f = new JavaFile(path.normalize(targetPath));
+        return Boolean(f.exists() && f.isFile());
+      },
+
+      ensureFolder(folderPath: string): void {
+        ensureDir(folderPath);
+      },
+
+      ensureFile(filePath: string): void {
+        const f = new JavaFile(path.normalize(filePath));
+        if (!f.exists()) {
+          const parent = f.getParentFile();
+          if (parent && !parent.exists()) {
+            parent.mkdirs();
+          }
+          f.createNewFile();
+        }
+      },
+
+      readBytes(filePath: string): Uint8Array {
+        return readJavaFileBytes(filePath);
+      },
+
+      writeBytes(filePath: string, data: Uint8Array): void {
+        writeJavaFileBytes(filePath, data, false);
+      },
+
+      appendBytes(filePath: string, data: Uint8Array): void {
+        writeJavaFileBytes(filePath, data, true);
+      },
+
+      copyFile(srcPath: string, destPath: string): void {
+        const bytes = readJavaFileBytes(srcPath);
+        writeJavaFileBytes(destPath, bytes, false);
+      },
+
+      rename(oldPath: string, newPath: string): void {
+        const src = new JavaFile(path.normalize(oldPath));
+        const dst = new JavaFile(path.normalize(newPath));
+        const parent = dst.getParentFile();
+        if (parent && !parent.exists()) {
+          parent.mkdirs();
+        }
+        if (!src.renameTo(dst)) {
+          throw new Error(`Failed to rename "${oldPath}" to "${newPath}"`);
+        }
+      },
+
+      remove(targetPath: string): void {
+        deleteRecursive(new JavaFile(path.normalize(targetPath)));
+      },
+
+      clearFolder(folderPath: string): void {
+        const dir = new JavaFile(path.normalize(folderPath));
+        if (!dir.exists() || !dir.isDirectory()) return;
+        const children = dir.listFiles();
+        if (children) {
+          for (let i = 0; i < children.length; i++) {
+            deleteRecursive(children[i]);
+          }
+        }
+      },
+
+      listEntries(folderPath: string): Array<{ name: string; path: string; isFolder: boolean }> {
+        const dir = new JavaFile(path.normalize(folderPath));
+        if (!dir.exists() || !dir.isDirectory()) return [];
+        const children = dir.listFiles();
+        if (!children) return [];
+        const entries: Array<{ name: string; path: string; isFolder: boolean }> = [];
+        for (let i = 0; i < children.length; i++) {
+          const c = children[i];
+          entries.push({
+            name: String(c.getName()),
+            path: path.normalize(String(c.getAbsolutePath())),
+            isFolder: Boolean(c.isDirectory()),
+          });
+        }
+        return entries;
+      },
+
+      getSize(filePath: string): number {
+        const f = new JavaFile(path.normalize(filePath));
+        return f.exists() && f.isFile() ? Number(f.length()) : 0;
+      },
+
+      getLastModified(targetPath: string): Date {
+        const f = new JavaFile(path.normalize(targetPath));
+        const ms = f.exists() ? Number(f.lastModified()) : 0;
+        return new Date(ms);
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+function createDefaultBackend(): FileSystemBackend {
+  return createAndroidFileSystemBackend() ?? createMemoryFileSystemBackend();
+}
+
+let activeBackend: FileSystemBackend = createDefaultBackend();
 const folderCache = new Map<string, Folder>();
 
 export function setFileSystemBackend(backend: FileSystemBackend | undefined): void {
   folderCache.clear();
-  activeBackend = backend ?? createMemoryFileSystemBackend();
+  activeBackend = backend ?? createDefaultBackend();
 }
 
 export function getFileSystemBackend(): FileSystemBackend {
@@ -489,7 +728,7 @@ export function getFileSystemBackend(): FileSystemBackend {
 
 export function resetFileSystem(): void {
   folderCache.clear();
-  activeBackend = createMemoryFileSystemBackend();
+  activeBackend = createDefaultBackend();
 }
 
 function getOrCreateCachedFolder(folderPath: string, isKnown = false): Folder {

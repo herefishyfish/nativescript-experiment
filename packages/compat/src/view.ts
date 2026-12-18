@@ -191,7 +191,10 @@ function detectCompatPlatformCssInfo(): {
     else if (proc?.platform === 'android') osName = 'android';
   }
 
-  const rawSdk = g['__nsSdkVersion'];
+  const rawSdk =
+    g['__nsSdkVersion'] ??
+    (g['android'] as { os?: { Build?: { VERSION?: { SDK_INT?: number } } } } | undefined)?.os?.Build
+      ?.VERSION?.SDK_INT;
   const sdkNum =
     typeof rawSdk === 'number'
       ? Math.floor(rawSdk)
@@ -523,11 +526,12 @@ export class ViewBase extends Observable implements PropertyHost {
   }
 
   get cssType(): string {
-    return this.constructor?.name ? this.constructor.name.toLowerCase() : 'viewbase';
+    return this.typeName.toLowerCase();
   }
 
   get typeName(): string {
-    return this.constructor?.name || 'ViewBase';
+    const raw = this.constructor?.name || 'ViewBase';
+    return raw.replace(/\$\d+$/, '');
   }
 
   /** @internal Apply standard `@nativescript/core` root/modal system CSS classes (preserved across `className` writes). */
@@ -671,11 +675,21 @@ export class ViewBase extends Observable implements PropertyHost {
   }
 
   _addVisualState(state: string): void {
-    cssAddVisualState(this, state, this._getActiveCssScope());
+    const scope = this._getActiveCssScope();
+    cssAddVisualState(this, state, scope);
+    if (state === 'highlighted') {
+      cssAddVisualState(this, 'active', scope);
+      cssAddVisualState(this, 'pressed', scope);
+    }
   }
 
   _removeVisualState(state: string): void {
-    cssRemoveVisualState(this, state, this._getActiveCssScope());
+    const scope = this._getActiveCssScope();
+    cssRemoveVisualState(this, state, scope);
+    if (state === 'highlighted') {
+      cssRemoveVisualState(this, 'active', scope);
+      cssRemoveVisualState(this, 'pressed', scope);
+    }
   }
 
   eachDescendant(callback: (child: ViewBase) => boolean): void {
@@ -721,7 +735,10 @@ export class ViewBase extends Observable implements PropertyHost {
 
   /** Android `Context` for plugins that build views in `createNativeView()`. */
   get _context(): any {
-    return activeSetupContext !== undefined ? activeSetupContext : nativeViewBridge?.context;
+    if (activeSetupContext !== undefined) {
+      return activeSetupContext;
+    }
+    return this._isAddedToNativeVisualTree ? nativeViewBridge?.context : undefined;
   }
 
   get android(): any {
@@ -937,7 +954,7 @@ export class ViewBase extends Observable implements PropertyHost {
 
     const isTopLevelSetup = activeSetupDepth === 0;
     activeSetupDepth++;
-    if (isTopLevelSetup && host === null) {
+    if (isTopLevelSetup) {
       activeSetupContext = nativeViewBridge?.context ?? undefined;
     }
 
@@ -1887,6 +1904,18 @@ export const paddingProperty = new ShorthandProperty<View, string | number>({
   },
 });
 
+export const backgroundInternalProperty = new CssProperty<View, unknown>({
+  name: 'backgroundInternal',
+  cssName: 'background-internal',
+  defaultValue: undefined,
+});
+
+export const fontInternalProperty = new InheritedCssProperty<View, unknown>({
+  name: 'fontInternal',
+  cssName: 'font-internal',
+  defaultValue: undefined,
+});
+
 export const backgroundColorProperty = new CssProperty<
   View,
   string | number | CssColorLike | undefined
@@ -2459,7 +2488,7 @@ export const textDecorationProperty = new CssProperty<View, string>({
 export const textTransformProperty = new CssProperty<View, string>({
   name: 'textTransform',
   cssName: 'text-transform',
-  defaultValue: 'none',
+  defaultValue: 'initial',
 });
 
 export const whiteSpaceProperty = new CssProperty<View, string>({
@@ -2584,6 +2613,28 @@ export const isEnabledProperty = new Property<View, boolean>({
   name: 'isEnabled',
   defaultValue: true,
   valueConverter: booleanConverter,
+  valueChanged(target, _oldValue, newValue) {
+    if (!newValue) {
+      target.addPseudoClass('disabled');
+    } else {
+      target.deletePseudoClass('disabled');
+    }
+  },
+});
+
+export const accessibilityLabelProperty = new Property<View, string | undefined>({
+  name: 'accessibilityLabel',
+  defaultValue: undefined,
+});
+
+export const accessibilityRoleProperty = new Property<View, string | undefined>({
+  name: 'accessibilityRole',
+  defaultValue: undefined,
+});
+
+export const testIDProperty = new Property<View, string | undefined>({
+  name: 'testID',
+  defaultValue: undefined,
 });
 
 export const isUserInteractionEnabledProperty = new Property<View, boolean>({
@@ -2836,6 +2887,13 @@ export class View extends ViewBase {
     | undefined;
 
   get isLayoutValid(): boolean {
+    const native = this.nativeViewProtected as
+      | { isLayoutRequested?: () => boolean; isLaidOut?: () => boolean }
+      | undefined;
+    if (this.kernelHost === null && native && typeof native.isLayoutRequested === 'function') {
+      const laidOut = typeof native.isLaidOut === 'function' ? Boolean(native.isLaidOut()) : true;
+      return laidOut && !native.isLayoutRequested();
+    }
     if (
       !this._isLayoutValid &&
       !this._isRaisingLayoutChanged &&
@@ -2968,6 +3026,10 @@ export class View extends ViewBase {
   override requestLayout(): void {
     this._isLayoutValid = false;
     this._isMeasuredInCurrentPass = false;
+    const native = this.nativeViewProtected as { requestLayout?: () => void } | undefined;
+    if (this.kernelHost === null && native && typeof native.requestLayout === 'function') {
+      native.requestLayout();
+    }
     let cursor = this.parent;
     while (cursor instanceof View) {
       cursor._isLayoutValid = false;
@@ -3839,6 +3901,66 @@ export class View extends ViewBase {
     const minW = minWDip !== null ? Math.max(0, Math.round(minWDip * density)) : 0;
     const minH = minHDip !== null ? Math.max(0, Math.round(minHDip * density)) : 0;
 
+    const maxWRaw = this.maxWidth;
+    const maxHRaw = this.maxHeight;
+    const hasMaxSize =
+      (maxWRaw !== undefined && maxWRaw !== 'auto' && maxWRaw !== 'none' && maxWRaw !== '') ||
+      (maxHRaw !== undefined && maxHRaw !== 'auto' && maxHRaw !== 'none' && maxHRaw !== '');
+
+    const syncMaxSizeIfNeeded = (): void => {
+      if (!hasMaxSize && !this._hasSyncedNonDefaultAndroidLayoutParams) {
+        return;
+      }
+      const parentMax = parentNative as {
+        setChildMaxSize?: (
+          c: unknown,
+          maxW: number,
+          maxH: number,
+          maxWPct: number,
+          maxHPct: number,
+        ) => void;
+      };
+      if (typeof parentMax.setChildMaxSize !== 'function') {
+        return;
+      }
+      const parseMax = (raw: LengthValue | { value?: number; unit?: string } | undefined): { px: number; pct: number } => {
+        if (raw === undefined || raw === 'auto' || raw === 'none' || raw === '') {
+          return { px: -1, pct: -1 };
+        }
+        if (typeof raw === 'object' && raw !== null && 'unit' in raw && 'value' in raw) {
+          const v = Number(raw.value);
+          if (!Number.isFinite(v) || v < 0) return { px: -1, pct: -1 };
+          if (raw.unit === '%') return { px: -1, pct: v };
+          if (raw.unit === 'px') return { px: Math.round(v), pct: -1 };
+          return { px: Math.round(v * density), pct: -1 };
+        }
+        if (typeof raw === 'number') {
+          return Number.isFinite(raw)
+            ? { px: Math.max(0, Math.round(raw * density)), pct: -1 }
+            : { px: -1, pct: -1 };
+        }
+        const s = String(raw).trim().toLowerCase();
+        if (s === '' || s === 'auto' || s === 'none') {
+          return { px: -1, pct: -1 };
+        }
+        if (s.endsWith('%')) {
+          const pct = Number.parseFloat(s.slice(0, -1));
+          return Number.isFinite(pct) && pct >= 0 ? { px: -1, pct: pct / 100 } : { px: -1, pct: -1 };
+        }
+        if (s.endsWith('px')) {
+          const px = Number.parseFloat(s.slice(0, -2));
+          return Number.isFinite(px) && px >= 0 ? { px: Math.round(px), pct: -1 } : { px: -1, pct: -1 };
+        }
+        const dip = resolveDimensionPx(s, Number.NaN);
+        return dip !== null && dip >= 0
+          ? { px: Math.round(dip * density), pct: -1 }
+          : { px: -1, pct: -1 };
+      };
+      const mxW = parseMax(maxWRaw);
+      const mxH = parseMax(maxHRaw);
+      parentMax.setChildMaxSize(childNative, mxW.px, mxH.px, mxW.pct, mxH.pct);
+    };
+
     if (hasBatched) {
       const isAllDefaults =
         wPx === -2 &&
@@ -3852,7 +3974,8 @@ export class View extends ViewBase {
         hAlign === 0 &&
         vAlign === 0 &&
         minW === 0 &&
-        minH === 0;
+        minH === 0 &&
+        !hasMaxSize;
       if (isAllDefaults && !this._hasSyncedNonDefaultAndroidLayoutParams) {
         return;
       }
@@ -3871,6 +3994,7 @@ export class View extends ViewBase {
         minW,
         minH,
       );
+      syncMaxSizeIfNeeded();
       this._hasSyncedNonDefaultAndroidLayoutParams = !isAllDefaults;
       return;
     }
@@ -3884,6 +4008,7 @@ export class View extends ViewBase {
     if (minWDip !== null || minHDip !== null) {
       parentNative.setChildMinSize?.(childNative, minW, minH);
     }
+    syncMaxSizeIfNeeded();
   }
 
   protected _getAndroidDensity(): number {
@@ -3951,11 +4076,19 @@ export class View extends ViewBase {
 
   getMeasuredWidth(): number {
     this._syncRectFromKernel();
+    const native = this.nativeViewProtected as { getMeasuredWidth?: () => number } | undefined;
+    if (this.kernelHost === null && native && typeof native.getMeasuredWidth === 'function') {
+      return Number(native.getMeasuredWidth()) || 0;
+    }
     return (this._measuredWidth & MEASURED_SIZE_MASK) || 0;
   }
 
   getMeasuredHeight(): number {
     this._syncRectFromKernel();
+    const native = this.nativeViewProtected as { getMeasuredHeight?: () => number } | undefined;
+    if (this.kernelHost === null && native && typeof native.getMeasuredHeight === 'function') {
+      return Number(native.getMeasuredHeight()) || 0;
+    }
     return (this._measuredHeight & MEASURED_SIZE_MASK) || 0;
   }
 
@@ -3963,6 +4096,16 @@ export class View extends ViewBase {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this._syncRectFromKernel();
       return { width: this._measuredWidth, height: this._measuredHeight };
+    }
+    const native = this.nativeViewProtected as
+      | { getWidth?: () => number; getHeight?: () => number }
+      | undefined;
+    if (this.kernelHost === null && native && typeof native.getWidth === 'function') {
+      const density = this._getAndroidDensity() || 1;
+      return {
+        width: Number(native.getWidth()) / density,
+        height: Number(native.getHeight?.() ?? 0) / density,
+      };
     }
     return {
       width: Math.max(0, this._oldRight - this._oldLeft),
@@ -4050,14 +4193,18 @@ export class View extends ViewBase {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       const dim = parseDimension(value);
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.MAX_WIDTH, dim.value, dim.unit);
+      return;
     }
+    this._syncSelfToAndroidParent();
   }
 
   [maxHeightProperty.setNative](value: LengthValue): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       const dim = parseDimension(value);
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.MAX_HEIGHT, dim.value, dim.unit);
+      return;
     }
+    this._syncSelfToAndroidParent();
   }
 
   [marginTopProperty.setNative](value: any): void {
@@ -4136,6 +4283,14 @@ export class View extends ViewBase {
     this._syncSelfToAndroidParent();
   }
 
+  [backgroundInternalProperty.setNative](value: unknown): void {
+    this._redrawNativeBackground(value);
+  }
+
+  [fontInternalProperty.setNative](_value: unknown): void {
+    // Hook for subclasses and lifecycle font synchronization
+  }
+
   [backgroundColorProperty.setNative](value: string | number | CssColorLike | undefined): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setHostBgColor(this.nodeId, parseColorToRgba(colorToPrimitive(value)));
@@ -4202,6 +4357,87 @@ export class View extends ViewBase {
 
   [borderRadiusProperty.setNative](_value: string | number): void {
     this._syncAndroidBackground();
+  }
+
+  private _androidA11yDelegate: unknown = undefined;
+
+  private _syncAndroidAccessibilityDelegate(): void {
+    const native = this.nativeViewProtected as
+      | { setAccessibilityDelegate?: (d: unknown) => void; getContext?: () => any }
+      | undefined;
+    if (this.kernelHost !== null || !native || typeof native.setAccessibilityDelegate !== 'function') {
+      return;
+    }
+    const g = globalThis as Record<string, any>;
+    if (!g.android?.view?.View?.AccessibilityDelegate) {
+      return;
+    }
+    try {
+      const ctx = native.getContext?.() ?? this._context;
+      const mgr = ctx?.getSystemService?.(g.android.content.Context.ACCESSIBILITY_SERVICE);
+      const enabled = Boolean(mgr?.isEnabled?.());
+      const touchExploration = enabled && Boolean(mgr?.isTouchExplorationEnabled?.());
+      const hasExplicitA11y = Boolean(
+        (this as any).accessibilityRole || (this as any).testID,
+      );
+      if (!enabled || (!touchExploration && !hasExplicitA11y)) {
+        return;
+      }
+      const roleClassMap: Record<string, string> = {
+        button: 'android.widget.Button',
+        link: 'android.widget.Button',
+        image: 'android.widget.ImageView',
+        imagebutton: 'android.widget.ImageButton',
+        checkbox: 'android.widget.CheckBox',
+        switch: 'android.widget.Switch',
+        radiobutton: 'android.widget.RadioButton',
+        progressbar: 'android.widget.ProgressBar',
+        search: 'android.widget.EditText',
+        text: 'android.widget.TextView',
+      };
+      const owner = this;
+      const Delegate = g.android.view.View.AccessibilityDelegate.extend({
+        onInitializeAccessibilityNodeInfo(host: any, info: any) {
+          this.super.onInitializeAccessibilityNodeInfo(host, info);
+          const tid = (owner as any).testID;
+          if (tid && typeof info.setViewIdResourceName === 'function') {
+            info.setViewIdResourceName(String(tid));
+          }
+          const role = (owner as any).accessibilityRole;
+          if (role && roleClassMap[String(role).toLowerCase()]) {
+            info.setClassName(roleClassMap[String(role).toLowerCase()]);
+          }
+        },
+      });
+      this._androidA11yDelegate = new Delegate();
+      native.setAccessibilityDelegate(this._androidA11yDelegate);
+    } catch {
+      // ignore if accessibility delegate cannot be created
+    }
+  }
+
+  [isEnabledProperty.setNative](value: boolean): void {
+    const native = this.nativeViewProtected as { setEnabled?: (v: boolean) => void } | undefined;
+    if (this.kernelHost === null && native && typeof native.setEnabled === 'function') {
+      native.setEnabled(Boolean(value));
+    }
+  }
+
+  [accessibilityLabelProperty.setNative](value: string | undefined): void {
+    const native = this.nativeViewProtected as
+      | { setContentDescription?: (v: string | null) => void }
+      | undefined;
+    if (this.kernelHost === null && native && typeof native.setContentDescription === 'function') {
+      native.setContentDescription(value && value.length > 0 ? String(value) : null);
+    }
+  }
+
+  [accessibilityRoleProperty.setNative](_value: string | undefined): void {
+    this._syncAndroidAccessibilityDelegate();
+  }
+
+  [testIDProperty.setNative](_value: string | undefined): void {
+    this._syncAndroidAccessibilityDelegate();
   }
 
   [fontWeightProperty.setNative](value: string | number): void {
@@ -4350,6 +4586,8 @@ paddingRightProperty.register(View);
 paddingBottomProperty.register(View);
 paddingLeftProperty.register(View);
 paddingProperty.register(View);
+backgroundInternalProperty.register(View);
+fontInternalProperty.register(View);
 backgroundColorProperty.register(View);
 backgroundImageProperty.register(View);
 backgroundRepeatProperty.register(View);
@@ -4414,6 +4652,9 @@ rotateProperty.register(View);
 rotateXProperty.register(View);
 rotateYProperty.register(View);
 isEnabledProperty.register(View);
+accessibilityLabelProperty.register(View);
+accessibilityRoleProperty.register(View);
+testIDProperty.register(View);
 isUserInteractionEnabledProperty.register(View);
 automationTextProperty.register(View);
 rowProperty.register(View);
@@ -4514,3 +4755,73 @@ export function getViewById<T extends ViewBase = ViewBase>(
   }
   return view.getViewById<T>(id);
 }
+
+/**
+ * Android native View/Drawable helper matching `@nativescript/core/ui/core/view`'s `AndroidHelper`.
+ */
+export const AndroidHelper = {
+  getCopyOrDrawable(drawable: any, resources: any): any {
+    if (drawable) {
+      const constantState = drawable.getConstantState?.();
+      if (constantState) {
+        try {
+          return constantState.newDrawable(resources);
+        } catch {
+          return constantState.newDrawable();
+        }
+      }
+    }
+    return drawable;
+  },
+
+  getDrawableColor(drawable: any): CssColorLike | undefined {
+    if (!drawable) {
+      return undefined;
+    }
+    try {
+      const g = globalThis as Record<string, any>;
+      const ColorDrawable = g.android?.graphics?.drawable?.ColorDrawable;
+      const GradientDrawable = g.android?.graphics?.drawable?.GradientDrawable;
+      const StateListDrawable = g.android?.graphics?.drawable?.StateListDrawable;
+      const LayerDrawable = g.android?.graphics?.drawable?.LayerDrawable;
+
+      if (ColorDrawable && drawable instanceof ColorDrawable) {
+        const argb = Number(drawable.getColor());
+        return parseCssColorValue(argb);
+      }
+      if (GradientDrawable && drawable instanceof GradientDrawable) {
+        const csl = drawable.getColor?.();
+        if (csl && typeof csl.getDefaultColor === 'function') {
+          return parseCssColorValue(Number(csl.getDefaultColor()));
+        }
+      }
+      if (StateListDrawable && drawable instanceof StateListDrawable) {
+        const current = drawable.getCurrent?.();
+        if (current && current !== drawable) {
+          return AndroidHelper.getDrawableColor(current);
+        }
+      }
+      if (LayerDrawable && drawable instanceof LayerDrawable) {
+        const count = Number(drawable.getNumberOfLayers?.() ?? 0);
+        for (let i = count - 1; i >= 0; i--) {
+          const found = AndroidHelper.getDrawableColor(drawable.getDrawable(i));
+          if (found !== undefined) {
+            return found;
+          }
+        }
+      }
+      if (typeof drawable.getColor === 'function') {
+        const c = drawable.getColor();
+        if (typeof c === 'number') {
+          return parseCssColorValue(c);
+        }
+        if (c && typeof c.getDefaultColor === 'function') {
+          return parseCssColorValue(Number(c.getDefaultColor()));
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return undefined;
+  },
+};

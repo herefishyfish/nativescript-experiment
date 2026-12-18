@@ -210,15 +210,48 @@ const NAMED_COLORS: Record<string, number> = {
  * Parse a CSS color string (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`,
  * named colors) or numeric RGBA uint32 into canonical `0xRRGGBBAA` uint32.
  */
-export function parseColorToRgba(input: string | number | undefined | null): number {
+export function parseColorToRgba(
+  input:
+    | string
+    | number
+    | { r?: number; g?: number; b?: number; a?: number; argb?: number; hex?: string }
+    | undefined
+    | null,
+): number {
   if (input === undefined || input === null) {
     return 0x00000000;
   }
   if (typeof input === 'number') {
     return input >>> 0;
   }
+  if (typeof input === 'object') {
+    if (
+      typeof input.r === 'number' &&
+      typeof input.g === 'number' &&
+      typeof input.b === 'number'
+    ) {
+      const a = typeof input.a === 'number' ? input.a : 255;
+      return (
+        (((input.r & 0xff) << 24) |
+          ((input.g & 0xff) << 16) |
+          ((input.b & 0xff) << 8) |
+          (a & 0xff)) >>>
+        0
+      );
+    }
+    if (typeof input.argb === 'number') {
+      const u = input.argb >>> 0;
+      const a = (u >>> 24) & 0xff;
+      const rgb = u & 0xffffff;
+      return (((rgb << 8) | a) >>> 0);
+    }
+    if (typeof input.hex === 'string') {
+      return parseColorToRgba(input.hex);
+    }
+    return parseColorToRgba(String(input));
+  }
 
-  const trimmed = input.trim().toLowerCase();
+  const trimmed = String(input).trim().toLowerCase();
   if (trimmed === '') {
     return 0x00000000;
   }

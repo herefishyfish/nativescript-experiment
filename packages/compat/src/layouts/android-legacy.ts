@@ -395,7 +395,7 @@ export function rgbaToAndroidArgb(rgba: number): number {
   return ((a << 24) | rgb) | 0;
 }
 
-export function colorToAndroidArgb(input: string | number | undefined | null): number {
+export function colorToAndroidArgb(input: Parameters<typeof parseColorToRgba>[0]): number {
   return rgbaToAndroidArgb(parseColorToRgba(input));
 }
 

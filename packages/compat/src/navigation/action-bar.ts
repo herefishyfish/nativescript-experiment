@@ -51,6 +51,8 @@ export const actionItemVisibilityProperty = new Property<ActionItem, string>({
   },
 });
 
+let nextActionItemId = 1;
+
 export class ActionItem extends ViewBase {
   static readonly tapEvent = 'tap';
 
@@ -58,10 +60,15 @@ export class ActionItem extends ViewBase {
   declare icon: string;
   declare visibility: string;
 
+  private readonly _itemId = nextActionItemId++;
   private _actionBar: ActionBar | undefined;
   private _actionView: View | undefined;
   private _iosSettings: IOSActionItemSettings = { position: 'left' };
   private _androidSettings: AndroidActionItemSettings = { position: 'actionBar' };
+
+  _getItemId(): number {
+    return this._itemId;
+  }
 
   override get ios(): IOSActionItemSettings {
     return this._iosSettings;
@@ -269,6 +276,8 @@ export class ActionBar extends View {
   private _navigationButton: NavigationButton | undefined;
   private _titleView: View | undefined;
   private _androidSettings: AndroidActionBarSettings = { iconVisibility: 'auto' };
+  private _androidMenuClickListener: unknown = undefined;
+  private _androidNavClickListener: unknown = undefined;
 
   constructor() {
     super();
@@ -337,6 +346,11 @@ export class ActionBar extends View {
 
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
+      const g = globalThis as Record<string, any>;
+      const ToolbarCtor = g.androidx?.appcompat?.widget?.Toolbar ?? g.android?.widget?.Toolbar;
+      if (typeof ToolbarCtor === 'function') {
+        return new ToolbarCtor(this._context);
+      }
       const Ctor = getAndroidExperimentNamespace()?.NsStackLayout;
       if (typeof Ctor === 'function') {
         const bar = new Ctor(this._context);
@@ -345,6 +359,49 @@ export class ActionBar extends View {
       }
     }
     return super.createNativeView();
+  }
+
+  override initNativeView(): void {
+    super.initNativeView();
+    const native = this.nativeViewProtected as any;
+    const g = globalThis as Record<string, any>;
+    if (native && typeof native.setOnMenuItemClickListener === 'function') {
+      const ListenerCtor = g.androidx?.appcompat?.widget?.Toolbar?.OnMenuItemClickListener;
+      if (typeof ListenerCtor === 'function') {
+        const owner = this;
+        this._androidMenuClickListener = new ListenerCtor({
+          onMenuItemClick(menuItem: any): boolean {
+            const id = Number(menuItem?.getItemId?.() ?? -1);
+            for (const item of owner._actionItems.getItems()) {
+              if (item._getItemId() === id) {
+                item._raiseTap();
+                return true;
+              }
+            }
+            return false;
+          },
+        });
+        native.setOnMenuItemClickListener(this._androidMenuClickListener);
+      }
+    }
+    if (native && typeof native.setNavigationOnClickListener === 'function') {
+      const ClickCtor = g.android?.view?.View?.OnClickListener;
+      if (typeof ClickCtor === 'function') {
+        const owner = this;
+        this._androidNavClickListener = new ClickCtor({
+          onClick() {
+            owner._navigationButton?._raiseTap();
+          },
+        });
+        native.setNavigationOnClickListener(this._androidNavClickListener);
+      }
+    }
+  }
+
+  override disposeNativeView(): void {
+    this._androidMenuClickListener = undefined;
+    this._androidNavClickListener = undefined;
+    super.disposeNativeView();
   }
 
   /** Compute whether this ActionBar is visible per `@nativescript/core` `frame.actionBarVisibility` & `page.actionBarHidden` rules. */
@@ -367,16 +424,72 @@ export class ActionBar extends View {
     return !parentPage.actionBarHidden;
   }
 
+  private _resolveAndroidDrawable(iconPath: string | undefined): unknown {
+    if (!iconPath || !this._context) {
+      return null;
+    }
+    const g = globalThis as Record<string, any>;
+    try {
+      let resolvedPath = iconPath;
+      if (iconPath.startsWith('~/')) {
+        const filesDir = this._context.getFilesDir?.()?.getAbsolutePath?.();
+        if (filesDir) {
+          resolvedPath = `${String(filesDir)}/app/${iconPath.slice(2)}`;
+        }
+      }
+      if (g.android?.graphics?.BitmapFactory?.decodeFile) {
+        const bmp = g.android.graphics.BitmapFactory.decodeFile(resolvedPath);
+        if (bmp && g.android?.graphics?.drawable?.BitmapDrawable) {
+          return new g.android.graphics.drawable.BitmapDrawable(this._context.getResources(), bmp);
+        }
+      }
+    } catch {
+      // ignore icon load failure
+    }
+    return null;
+  }
+
   update(): void {
-    const native = this.nativeViewProtected as
-      | { setTitle?: (t: string) => void; setVisibility?: (v: number) => void }
-      | undefined;
-    if (native && typeof native.setTitle === 'function') {
+    const native = this.nativeViewProtected as any;
+    if (!native) {
+      return;
+    }
+    if (typeof native.setTitle === 'function') {
       native.setTitle(this.title != null ? String(this.title) : '');
     }
-    if (native && typeof native.setVisibility === 'function') {
+    if (typeof native.setVisibility === 'function') {
       // Android View.VISIBLE = 0, View.GONE = 8
       native.setVisibility(this.isActionBarShown() ? 0 : 8);
+    }
+    if (typeof native.getMenu === 'function') {
+      const menu = native.getMenu();
+      if (menu && typeof menu.clear === 'function') {
+        menu.clear();
+        for (const item of this._actionItems.getItems()) {
+          if (!isVisible(item)) {
+            continue;
+          }
+          const menuItem = menu.add(0, item._getItemId(), 0, item.text != null ? String(item.text) : '');
+          if (menuItem && typeof menuItem.setShowAsAction === 'function') {
+            menuItem.setShowAsAction(2); // SHOW_AS_ACTION_ALWAYS
+          }
+        }
+      }
+    }
+    if (typeof native.setNavigationIcon === 'function') {
+      const nav = this._navigationButton;
+      if (nav && isVisible(nav)) {
+        const drawable = this._resolveAndroidDrawable(nav.icon);
+        native.setNavigationIcon(drawable);
+        if (typeof native.setNavigationContentDescription === 'function') {
+          native.setNavigationContentDescription(nav.text ? String(nav.text) : null);
+        }
+      } else {
+        native.setNavigationIcon(null);
+        if (typeof native.setNavigationContentDescription === 'function') {
+          native.setNavigationContentDescription(null);
+        }
+      }
     }
   }
 
@@ -439,6 +552,7 @@ export class ActionBar extends View {
       }
       return true;
     });
+    this.update();
   }
 
   override _tearDownUI(force?: boolean): void {
