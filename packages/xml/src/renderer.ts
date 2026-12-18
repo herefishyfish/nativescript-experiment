@@ -1237,21 +1237,24 @@ export class NsXmlRenderer {
   private createReactiveTracker(
     onChanged: () => void,
   ): {
-    track: (obs: Observable) => void;
-    syncSubscriptions: (nextSet: Set<Observable>) => void;
+    syncSubscriptions: (nextMap: Map<Observable, Set<string> | null>) => void;
     dispose: () => void;
   } {
-    const subscribed = new Set<Observable>();
-    const listener = (_data: PropertyChangeData): void => {
-      onChanged();
+    const subscribed = new Map<Observable, Set<string> | null>();
+    const listener = (data: PropertyChangeData): void => {
+      const props = subscribed.get(data.object);
+      if (props === undefined) return;
+      if (props === null || props.has(data.propertyName)) {
+        onChanged();
+      }
     };
     const arrayListener = (): void => {
       onChanged();
     };
 
-    const syncSubscriptions = (nextSet: Set<Observable>): void => {
-      for (const oldObs of subscribed) {
-        if (!nextSet.has(oldObs)) {
+    const syncSubscriptions = (nextMap: Map<Observable, Set<string> | null>): void => {
+      for (const oldObs of [...subscribed.keys()]) {
+        if (!nextMap.has(oldObs)) {
           oldObs.off(Observable.propertyChangeEvent, listener);
           if (isObservableArray(oldObs)) {
             oldObs.off(ObservableArray.changeEvent, arrayListener);
@@ -1259,19 +1262,19 @@ export class NsXmlRenderer {
           subscribed.delete(oldObs);
         }
       }
-      for (const obs of nextSet) {
+      for (const [obs, props] of nextMap) {
         if (!subscribed.has(obs)) {
           obs.on(Observable.propertyChangeEvent, listener);
           if (isObservableArray(obs)) {
             obs.on(ObservableArray.changeEvent, arrayListener);
           }
-          subscribed.add(obs);
         }
+        subscribed.set(obs, props === null ? null : new Set(props));
       }
     };
 
     const dispose = (): void => {
-      for (const obs of subscribed) {
+      for (const obs of subscribed.keys()) {
         obs.off(Observable.propertyChangeEvent, listener);
         if (isObservableArray(obs)) {
           obs.off(ObservableArray.changeEvent, arrayListener);
@@ -1281,18 +1284,38 @@ export class NsXmlRenderer {
     };
 
     return {
-      track: (obs) => {
-        if (!subscribed.has(obs)) {
-          obs.on(Observable.propertyChangeEvent, listener);
-          if (isObservableArray(obs)) {
-            obs.on(ObservableArray.changeEvent, arrayListener);
-          }
-          subscribed.add(obs);
-        }
-      },
       syncSubscriptions,
       dispose,
     };
+  }
+
+  private evaluateTrackedBinding(
+    spec: BindingSpec,
+    scope: MountFrameScope,
+    targetEl: NsXmlElement | null,
+    tracker: { syncSubscriptions: (nextMap: Map<Observable, Set<string> | null>) => void },
+  ): unknown {
+    const observed = new Map<Observable, Set<string> | null>();
+    const onRead = (obs: Observable, propName?: string): void => {
+      if (propName === undefined) {
+        observed.set(obs, null);
+        return;
+      }
+      const existing = observed.get(obs);
+      if (existing === null) return;
+      if (existing) {
+        existing.add(propName);
+      } else {
+        observed.set(obs, new Set([propName]));
+      }
+    };
+    const evalScope = this.resolveEvalScope(scope, targetEl, onRead);
+    const result = evaluateBindingSpec(spec, evalScope);
+    if (isObservable(evalScope.bindingContext) && !observed.has(evalScope.bindingContext)) {
+      observed.set(evalScope.bindingContext, null);
+    }
+    tracker.syncSubscriptions(observed);
+    return result;
   }
 
   private createChildRegion(
@@ -1389,13 +1412,7 @@ export class NsXmlRenderer {
 
     const evaluate = (): void => {
       if (disposed) return;
-      const observed = new Set<Observable>();
-      const evalScope = this.resolveEvalScope(scope, parentEl, (obs) => observed.add(obs));
-      if (isObservable(evalScope.bindingContext)) {
-        observed.add(evalScope.bindingContext);
-      }
-      const cond = Boolean(evaluateBindingSpec(spec, evalScope));
-      tracker.syncSubscriptions(observed);
+      const cond = Boolean(this.evaluateTrackedBinding(spec, scope, parentEl, tracker));
 
       if (cond && !inner) {
         const strippedAttrs: Record<string, string> = {};
@@ -1455,11 +1472,7 @@ export class NsXmlRenderer {
 
     const apply = (): void => {
       if (disposed || el.destroyed) return;
-      const observed = new Set<Observable>();
-      const evalScope = this.resolveEvalScope(scope, el, (obs) => observed.add(obs));
-      if (isObservable(evalScope.bindingContext)) observed.add(evalScope.bindingContext);
-      const val = evaluateBindingSpec(spec, evalScope);
-      tracker.syncSubscriptions(observed);
+      const val = this.evaluateTrackedBinding(spec, scope, el, tracker);
       const str = val === null || val === undefined ? '' : String(val);
       if (el.text !== str) {
         this.applyResolvedAttribute(el, 'text', str);
@@ -1850,12 +1863,7 @@ export class NsXmlRenderer {
 
     const syncItems = (): void => {
       if (disposed || repeaterEl.destroyed || !itemsSpec) return;
-      const observed = new Set<Observable>();
-      const evalScope = this.resolveEvalScope(scope, repeaterEl, (obs) => observed.add(obs));
-      if (isObservable(evalScope.bindingContext)) observed.add(evalScope.bindingContext);
-
-      const nextItems = evaluateBindingSpec(itemsSpec, evalScope);
-      tracker.syncSubscriptions(observed);
+      const nextItems = this.evaluateTrackedBinding(itemsSpec, scope, repeaterEl, tracker);
 
       if (isObservableArray(currentItemsSource) && currentItemsSource !== nextItems) {
         currentItemsSource.off(ObservableArray.changeEvent, arrayChangeHandler);
@@ -2203,13 +2211,7 @@ export class NsXmlRenderer {
 
     const evaluate = (): void => {
       if (disposed || (targetEl && targetEl.destroyed)) return;
-      const observed = new Set<Observable>();
-      const evalScope = this.resolveEvalScope(scope, targetEl, (obs) => observed.add(obs));
-      if (isObservable(evalScope.bindingContext)) {
-        observed.add(evalScope.bindingContext);
-      }
-      const nextValue = evaluateBindingSpec(spec, evalScope);
-      tracker.syncSubscriptions(observed);
+      const nextValue = this.evaluateTrackedBinding(spec, scope, targetEl, tracker);
       onValue(nextValue);
     };
 

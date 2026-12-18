@@ -26,6 +26,7 @@ export interface XmlHostController {
   readonly flushCount?: number | undefined;
   setBackHandler(handler: (() => void) | null): void;
   flush(): number;
+  getActiveNodeCount?(): number;
   getRect?(nodeId: NodeId): Rect;
   registerAfterFlush?(hook: (drained: number) => void): () => void;
   registerViewportListener?(hook: (width: number, height: number) => void): () => void;

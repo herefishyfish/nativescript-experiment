@@ -857,6 +857,9 @@ function resolveIdentWithOwner(
   }
 
   const ctx = scope.bindingContext;
+  if (isObservable(ctx)) {
+    scope.onReadObservable?.(ctx, name);
+  }
   if (hasOwnOrObservableProp(ctx, name)) {
     return { value: readMember(ctx, name, scope), owner: ctx };
   }

@@ -489,4 +489,46 @@ describe('@ns-experiment/xml renderer, styles, reactivity & directives', () => {
     tree.destroy();
     kernel.destroy();
   });
+
+  it('tracks Observable properties per-property so unrelated vm.set() calls do not rebuild Repeater items', () => {
+    const { kernel, texts } = createInstrumentedKernel();
+    const renderer = new NsXmlRenderer(kernel);
+
+    const vm = fromObject({
+      selected: 'a',
+      options: [
+        { id: 'a', label: 'Alpha' },
+        { id: 'b', label: 'Beta' },
+      ],
+    });
+
+    const tree = renderer.mountXml(
+      `
+        <Page>
+          <Repeater id="chips" items="{{ options }}">
+            <Repeater.itemTemplate>
+              <Button class="chip {{ id === $parent.selected ? 'active' : '' }}" text="{{ label }}" />
+            </Repeater.itemTemplate>
+          </Repeater>
+        </Page>
+      `,
+      { bindingContext: vm },
+    );
+
+    renderer.mount(tree.root, { width: 320, height: 480 });
+    const chips = tree.root.getViewById('chips')!;
+    const initialChildIds = chips.children.map((c) => c.id);
+    expect(initialChildIds).toHaveLength(2);
+    expect(texts.get(initialChildIds[0]!)).toBe('Alpha');
+
+    // Changing `selected` must update classes in-place without destroying/rebuilding Repeater children
+    vm.set('selected', 'b');
+    renderer.flush();
+    expect(chips.children.map((c) => c.id)).toEqual(initialChildIds);
+    expect(chips.children[0]!.classes.has('active')).toBe(false);
+    expect(chips.children[1]!.classes.has('active')).toBe(true);
+
+    tree.destroy();
+    kernel.destroy();
+  });
 });
