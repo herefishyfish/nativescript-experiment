@@ -156,3 +156,77 @@ export {
   type AndroidSharedPreferences,
   type AndroidSharedPreferencesEditor,
 } from './application-settings.js';
+
+export {
+  ImageSource,
+  decodeBase64,
+  encodeBase64,
+  fromAsset,
+  fromBase64,
+  fromData,
+  fromFile,
+  fromFileOrResource,
+  fromFontIconCode,
+  fromNativeSource,
+  fromResource,
+  fromUrl,
+  getScaledDimensions,
+  parseImageDimensions,
+  resolveImageFilePath,
+  type AndroidBitmapLike,
+  type DetectedImageFormat,
+  type ImageAssetLike,
+  type ImageDimensions,
+  type ImageFormat,
+  type ResizeOptions,
+  type iosSymbolScaleType,
+} from './image-source.js';
+
+export {
+  ImageAsset,
+  ImageAssetBase,
+  getAspectSafeDimensions,
+  getRequestedImageSize,
+  type ImageAssetOptions,
+} from './image-asset.js';
+
+export {
+  Cache,
+  Cache as ImageCache,
+  type CacheEventData,
+  type DownloadError,
+  type DownloadRequest,
+  type DownloadedData,
+} from './image-cache.js';
+
+export {
+  Http,
+  HttpResponseEncoding,
+  addHeader,
+  getBinary,
+  getFile,
+  getFilenameFromUrl,
+  getImage,
+  getJSON,
+  parseJSON,
+  request,
+  requestInternal,
+  type BaseHttpContent,
+  type Headers as HttpHeaders,
+  type HttpContent,
+  type HttpContentHandler,
+  type HttpRequestOptions,
+  type HttpResponse,
+} from './http.js';
+
+export * as FpsMeter from './fps-meter.js';
+export type { FpsCallback } from './fps-meter.js';
+
+export * as Profiling from './profiling.js';
+export {
+  Level as ProfilingLevel,
+  type InstrumentationMode,
+  type TimerInfo,
+} from './profiling.js';
+
+export { lazy } from './lazy.js';

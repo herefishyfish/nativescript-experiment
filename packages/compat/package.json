@@ -69,6 +69,10 @@
     "./builder/module-name-resolver": {
       "types": "./dist/builder/module-name-resolver.d.ts",
       "default": "./dist/builder/module-name-resolver.js"
+    },
+    "./css": {
+      "types": "./dist/css/index.d.ts",
+      "default": "./dist/css/index.js"
     }
   },
   "scripts": {

@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -118,6 +119,8 @@ function collectBarrelExports(filePath) {
             names.add(el.name.text);
           }
         }
+      } else if (node.exportClause && ts.isNamespaceExport(node.exportClause)) {
+        names.add(node.exportClause.name.text);
       }
     } else if (
       (ts.isFunctionDeclaration(node) ||
@@ -160,20 +163,31 @@ function inspectImplementedApi() {
     ['@nativescript/core/color', path.resolve(REPO_ROOT, 'packages/core/src/color/index.ts')],
     ['@nativescript/core/connectivity', path.resolve(REPO_ROOT, 'packages/core/src/connectivity/index.ts')],
     ['@nativescript/core/file-system', path.resolve(REPO_ROOT, 'packages/core/src/file-system/index.ts')],
+    ['@nativescript/core/fps-meter', path.resolve(REPO_ROOT, 'packages/core/src/fps-meter.ts')],
+    ['@nativescript/core/http', path.resolve(REPO_ROOT, 'packages/core/src/http.ts')],
+    ['@nativescript/core/http/http-request-internal', path.resolve(REPO_ROOT, 'packages/core/src/http.ts')],
+    ['@nativescript/core/image-asset', path.resolve(REPO_ROOT, 'packages/core/src/image-asset.ts')],
+    ['@nativescript/core/image-source', path.resolve(REPO_ROOT, 'packages/core/src/image-source.ts')],
     ['@nativescript/core/platform', path.resolve(REPO_ROOT, 'packages/core/src/platform/index.ts')],
+    ['@nativescript/core/profiling', path.resolve(REPO_ROOT, 'packages/core/src/profiling.ts')],
     ['@nativescript/core/trace', path.resolve(REPO_ROOT, 'packages/core/src/trace/index.ts')],
     ['@nativescript/core/utils', path.resolve(REPO_ROOT, 'packages/core/src/utils/index.ts')],
+    ['@nativescript/core/utils/lazy', path.resolve(REPO_ROOT, 'packages/core/src/lazy.ts')],
     ['@nativescript/core/utils/types', path.resolve(REPO_ROOT, 'packages/core/src/utils/index.ts')],
     ['@nativescript/core/timer', path.resolve(REPO_ROOT, 'packages/core/src/utils/index.ts')],
     ['@nativescript/core/ui/dialogs', path.resolve(REPO_ROOT, 'packages/core/src/dialogs.ts')],
+    ['@nativescript/core/ui/image-cache', path.resolve(REPO_ROOT, 'packages/core/src/image-cache.ts')],
     ['@nativescript/core/core-types', path.resolve(REPO_ROOT, 'packages/compat/src/core-types.ts')],
     ['@nativescript/core/data/observable', path.resolve(REPO_ROOT, 'packages/compat/src/observable.ts')],
     ['@nativescript/core/data/observable-array', path.resolve(REPO_ROOT, 'packages/compat/src/observable.ts')],
     ['@nativescript/core/data/virtual-array', path.resolve(REPO_ROOT, 'packages/compat/src/virtual-array.ts')],
+    ['@nativescript/core/ui/animation/keyframe-animation', path.resolve(REPO_ROOT, 'packages/compat/src/css/keyframe-animation.ts')],
     ['@nativescript/core/ui/core/view', path.resolve(REPO_ROOT, 'packages/compat/src/view.ts')],
     ['@nativescript/core/ui/core/view-base', path.resolve(REPO_ROOT, 'packages/compat/src/view.ts')],
-    ['@nativescript/core/ui/core/properties', path.resolve(REPO_ROOT, 'packages/compat/src/properties.ts')],
+    ['@nativescript/core/ui/core/properties', compatIndex],
     ['@nativescript/core/ui/core/weak-event-listener', path.resolve(REPO_ROOT, 'packages/compat/src/weak-event-listener.ts')],
+    ['@nativescript/core/ui/styling/css-selector', path.resolve(REPO_ROOT, 'packages/compat/src/css/selector.ts')],
+    ['@nativescript/core/ui/styling/style-scope', path.resolve(REPO_ROOT, 'packages/compat/src/css/css-tree.ts')],
     ['@nativescript/core/ui/frame', path.resolve(REPO_ROOT, 'packages/compat/src/navigation/frame.ts')],
     ['@nativescript/core/ui/page', path.resolve(REPO_ROOT, 'packages/compat/src/navigation/page.ts')],
     ['@nativescript/core/ui/action-bar', path.resolve(REPO_ROOT, 'packages/compat/src/navigation/action-bar.ts')],
@@ -555,8 +569,9 @@ function computeMissingApis(analysis, api) {
  * non-skipped unmodified legacy suite with strict isolation from upstream `@nativescript/core`.
  */
 function runSuitesInVitest(suitesToRun, legacyRoot, api, timeoutMs, keepTemp) {
-  const cacheBase = path.resolve(REPO_ROOT, 'node_modules/.cache');
-  mkdirSync(cacheBase, { recursive: true });
+  const rawCacheBase = path.resolve(REPO_ROOT, 'node_modules/.cache');
+  mkdirSync(rawCacheBase, { recursive: true });
+  const cacheBase = realpathSync(rawCacheBase);
   const tmpDir = mkdtempSync(path.join(cacheBase, 'ns-legacy-parity-'));
   const specsDir = path.join(tmpDir, 'specs');
   const jsonOut = path.join(tmpDir, 'vitest-results.json');

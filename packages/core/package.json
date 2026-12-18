@@ -76,6 +76,69 @@
       "windows": "./dist/connectivity/index.js",
       "linux": "./dist/connectivity/index.js",
       "default": "./dist/connectivity/index.js"
+    },
+    "./image-source": {
+      "types": "./dist/image-source.d.ts",
+      "android": "./dist/image-source.js",
+      "ios": "./dist/image-source.js",
+      "macos": "./dist/image-source.js",
+      "windows": "./dist/image-source.js",
+      "linux": "./dist/image-source.js",
+      "default": "./dist/image-source.js"
+    },
+    "./image-asset": {
+      "types": "./dist/image-asset.d.ts",
+      "android": "./dist/image-asset.js",
+      "ios": "./dist/image-asset.js",
+      "macos": "./dist/image-asset.js",
+      "windows": "./dist/image-asset.js",
+      "linux": "./dist/image-asset.js",
+      "default": "./dist/image-asset.js"
+    },
+    "./image-cache": {
+      "types": "./dist/image-cache.d.ts",
+      "android": "./dist/image-cache.js",
+      "ios": "./dist/image-cache.js",
+      "macos": "./dist/image-cache.js",
+      "windows": "./dist/image-cache.js",
+      "linux": "./dist/image-cache.js",
+      "default": "./dist/image-cache.js"
+    },
+    "./http": {
+      "types": "./dist/http.d.ts",
+      "android": "./dist/http.js",
+      "ios": "./dist/http.js",
+      "macos": "./dist/http.js",
+      "windows": "./dist/http.js",
+      "linux": "./dist/http.js",
+      "default": "./dist/http.js"
+    },
+    "./fps-meter": {
+      "types": "./dist/fps-meter.d.ts",
+      "android": "./dist/fps-meter.js",
+      "ios": "./dist/fps-meter.js",
+      "macos": "./dist/fps-meter.js",
+      "windows": "./dist/fps-meter.js",
+      "linux": "./dist/fps-meter.js",
+      "default": "./dist/fps-meter.js"
+    },
+    "./profiling": {
+      "types": "./dist/profiling.d.ts",
+      "android": "./dist/profiling.js",
+      "ios": "./dist/profiling.js",
+      "macos": "./dist/profiling.js",
+      "windows": "./dist/profiling.js",
+      "linux": "./dist/profiling.js",
+      "default": "./dist/profiling.js"
+    },
+    "./lazy": {
+      "types": "./dist/lazy.d.ts",
+      "android": "./dist/lazy.js",
+      "ios": "./dist/lazy.js",
+      "macos": "./dist/lazy.js",
+      "windows": "./dist/lazy.js",
+      "linux": "./dist/lazy.js",
+      "default": "./dist/lazy.js"
     }
   },
   "scripts": {

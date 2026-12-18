@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-18T02:44:53.461Z",
+  "generatedAt": "2026-12-18T03:49:06.058Z",
   "legacySourceLabel": "next/.ai/research/NativeScript/apps/automated/src",
   "summary": {
     "totalSuites": 94,
@@ -9,13 +9,13 @@
     "upstreamDisabled": 6,
     "standaloneSuites": 5,
     "runnableSuites": 70,
-    "passingSuites": 14,
-    "failingSuites": 56,
+    "passingSuites": 17,
+    "failingSuites": 53,
     "skippedSuites": 24,
-    "loadFailureSuites": 23,
-    "runtimeFailureSuites": 33,
-    "passedTests": 318,
-    "executedTests": 768,
+    "loadFailureSuites": 16,
+    "runtimeFailureSuites": 37,
+    "passedTests": 428,
+    "executedTests": 893,
     "skipCategories": {
       "live-network-only": 1,
       "platform-native-ui": 12,
@@ -24,8 +24,8 @@
     }
   },
   "implementedApi": {
-    "coreExportsCount": 95,
-    "compatExportsCount": 289,
+    "coreExportsCount": 131,
+    "compatExportsCount": 352,
     "subpaths": [
       "@nativescript/core/application",
       "@nativescript/core/application-settings",
@@ -36,9 +36,15 @@
       "@nativescript/core/data/observable-array",
       "@nativescript/core/data/virtual-array",
       "@nativescript/core/file-system",
+      "@nativescript/core/fps-meter",
+      "@nativescript/core/http",
+      "@nativescript/core/http/http-request-internal",
+      "@nativescript/core/image-asset",
+      "@nativescript/core/image-source",
       "@nativescript/core/module-name-resolver",
       "@nativescript/core/module-name-resolver/qualifier-matcher",
       "@nativescript/core/platform",
+      "@nativescript/core/profiling",
       "@nativescript/core/text/formatted-string",
       "@nativescript/core/text/span",
       "@nativescript/core/timer",
@@ -46,6 +52,7 @@
       "@nativescript/core/ui",
       "@nativescript/core/ui/action-bar",
       "@nativescript/core/ui/activity-indicator",
+      "@nativescript/core/ui/animation/keyframe-animation",
       "@nativescript/core/ui/builder",
       "@nativescript/core/ui/builder/binding-builder",
       "@nativescript/core/ui/button",
@@ -58,6 +65,7 @@
       "@nativescript/core/ui/frame",
       "@nativescript/core/ui/html-view",
       "@nativescript/core/ui/image",
+      "@nativescript/core/ui/image-cache",
       "@nativescript/core/ui/label",
       "@nativescript/core/ui/layouts/absolute-layout",
       "@nativescript/core/ui/layouts/dock-layout",
@@ -75,6 +83,8 @@
       "@nativescript/core/ui/search-bar",
       "@nativescript/core/ui/segmented-bar",
       "@nativescript/core/ui/slider",
+      "@nativescript/core/ui/styling/css-selector",
+      "@nativescript/core/ui/styling/style-scope",
       "@nativescript/core/ui/switch",
       "@nativescript/core/ui/tab-view",
       "@nativescript/core/ui/text-base",
@@ -82,6 +92,7 @@
       "@nativescript/core/ui/text-view",
       "@nativescript/core/ui/web-view",
       "@nativescript/core/utils",
+      "@nativescript/core/utils/lazy",
       "@nativescript/core/utils/types",
       "@nativescript/core/xml"
     ]
@@ -115,41 +126,10 @@
   "backlog": {
     "topMissingExports": [
       {
-        "name": "ImageSource",
-        "suiteCount": 4,
-        "suites": [
-          "http/http-tests.ts",
-          "image-source/image-source-tests.ts",
-          "ui/image/image-tests.ts",
-          "ui/image-cache/image-cache-tests.ts"
-        ]
-      },
-      {
         "name": "_rootModalViews",
         "suiteCount": 1,
         "suites": [
           "ui/styling/root-views-css-classes-tests.ts"
-        ]
-      },
-      {
-        "name": "@nativescript/core/ui/core/properties::_evaluateCssCalcExpression",
-        "suiteCount": 1,
-        "suites": [
-          "ui/styling/style-tests.ts"
-        ]
-      },
-      {
-        "name": "addHeader",
-        "suiteCount": 1,
-        "suites": [
-          "http/http-tests.ts"
-        ]
-      },
-      {
-        "name": "addTaggedAdditionalCSS",
-        "suiteCount": 1,
-        "suites": [
-          "ui/styling/style-tests.ts"
         ]
       },
       {
@@ -174,27 +154,6 @@
         ]
       },
       {
-        "name": "CssAnimationProperty",
-        "suiteCount": 1,
-        "suites": [
-          "ui/view/view-tests-common.ts"
-        ]
-      },
-      {
-        "name": "disable",
-        "suiteCount": 1,
-        "suites": [
-          "profiling/profiling-tests.ts"
-        ]
-      },
-      {
-        "name": "enable",
-        "suiteCount": 1,
-        "suites": [
-          "profiling/profiling-tests.ts"
-        ]
-      },
-      {
         "name": "Font",
         "suiteCount": 1,
         "suites": [
@@ -216,31 +175,10 @@
         ]
       },
       {
-        "name": "isRunning",
-        "suiteCount": 1,
-        "suites": [
-          "profiling/profiling-tests.ts"
-        ]
-      },
-      {
         "name": "LinearGradient",
         "suiteCount": 1,
         "suites": [
           "ui/slider/slider-tests.ts"
-        ]
-      },
-      {
-        "name": "profile",
-        "suiteCount": 1,
-        "suites": [
-          "profiling/profiling-tests.ts"
-        ]
-      },
-      {
-        "name": "removeTaggedAdditionalCSS",
-        "suiteCount": 1,
-        "suites": [
-          "ui/styling/style-tests.ts"
         ]
       },
       {
@@ -251,45 +189,10 @@
         ]
       },
       {
-        "name": "requestInternal",
-        "suiteCount": 1,
-        "suites": [
-          "http/http-tests.ts"
-        ]
-      },
-      {
-        "name": "resetProfiles",
-        "suiteCount": 1,
-        "suites": [
-          "profiling/profiling-tests.ts"
-        ]
-      },
-      {
-        "name": "resolveFileNameFromUrl",
-        "suiteCount": 1,
-        "suites": [
-          "ui/styling/style-tests.ts"
-        ]
-      },
-      {
         "name": "SharedTransition",
         "suiteCount": 1,
         "suites": [
           "navigation/transition-tests.ts"
-        ]
-      },
-      {
-        "name": "start",
-        "suiteCount": 1,
-        "suites": [
-          "profiling/profiling-tests.ts"
-        ]
-      },
-      {
-        "name": "stop",
-        "suiteCount": 1,
-        "suites": [
-          "profiling/profiling-tests.ts"
         ]
       },
       {
@@ -298,47 +201,9 @@
         "suites": [
           "ui/view/view-tests-common.ts"
         ]
-      },
-      {
-        "name": "StyleScope",
-        "suiteCount": 1,
-        "suites": [
-          "ui/animation/css-animation-tests.ts"
-        ]
-      },
-      {
-        "name": "time",
-        "suiteCount": 1,
-        "suites": [
-          "profiling/profiling-tests.ts"
-        ]
-      },
-      {
-        "name": "timer",
-        "suiteCount": 1,
-        "suites": [
-          "profiling/profiling-tests.ts"
-        ]
       }
     ],
     "topMissingModules": [
-      {
-        "name": "@nativescript/core/image-source",
-        "suiteCount": 3,
-        "suites": [
-          "image-source/image-source-tests.ts",
-          "ui/image/image-tests.ts",
-          "ui/image-cache/image-cache-tests.ts"
-        ]
-      },
-      {
-        "name": "@nativescript/core/utils/lazy",
-        "suiteCount": 2,
-        "suites": [
-          "xml-parser-tests/xml-parser-tests.ts",
-          "ui/image-cache/image-cache-tests.ts"
-        ]
-      },
       {
         "name": "@nativescript/core/application/helpers-common",
         "suiteCount": 1,
@@ -354,13 +219,6 @@
         ]
       },
       {
-        "name": "@nativescript/core/fps-meter",
-        "suiteCount": 1,
-        "suites": [
-          "fps-meter/fps-meter-tests.ts"
-        ]
-      },
-      {
         "name": "@nativescript/core/globals",
         "suiteCount": 1,
         "suites": [
@@ -368,52 +226,10 @@
         ]
       },
       {
-        "name": "@nativescript/core/http",
-        "suiteCount": 1,
-        "suites": [
-          "http/http-tests.ts"
-        ]
-      },
-      {
-        "name": "@nativescript/core/http/http-request-internal",
-        "suiteCount": 1,
-        "suites": [
-          "http/http-tests.ts"
-        ]
-      },
-      {
-        "name": "@nativescript/core/image-asset",
-        "suiteCount": 1,
-        "suites": [
-          "image-source/image-source-tests.ts"
-        ]
-      },
-      {
-        "name": "@nativescript/core/profiling",
-        "suiteCount": 1,
-        "suites": [
-          "profiling/profiling-tests.ts"
-        ]
-      },
-      {
-        "name": "@nativescript/core/ui/animation/keyframe-animation",
-        "suiteCount": 1,
-        "suites": [
-          "ui/animation/css-animation-tests.ts"
-        ]
-      },
-      {
         "name": "@nativescript/core/ui/core/view/view-common",
         "suiteCount": 1,
         "suites": [
           "ui/styling/root-views-css-classes-tests.ts"
-        ]
-      },
-      {
-        "name": "@nativescript/core/ui/image-cache",
-        "suiteCount": 1,
-        "suites": [
-          "ui/image-cache/image-cache-tests.ts"
         ]
       },
       {
@@ -429,19 +245,12 @@
         "suites": [
           "ui/slider/slider-tests.ts"
         ]
-      },
-      {
-        "name": "@nativescript/core/ui/styling/style-scope",
-        "suiteCount": 1,
-        "suites": [
-          "ui/animation/css-animation-tests.ts"
-        ]
       }
     ],
     "topRuntimeErrors": [
       {
         "name": "typeerror:Cannot read properties of undefined (reading 'currentPage')",
-        "suiteCount": 17,
+        "suiteCount": 18,
         "suites": [
           "ui/core/bindable/bindable-tests.ts",
           "ui/proxy-view-container/proxy-view-container-tests.ts",
@@ -459,6 +268,7 @@
           "ui/page/page-tests-common.ts",
           "ui/activity-indicator/activity-indicator-tests.ts",
           "ui/html-view/html-view-tests.ts",
+          "ui/animation/css-animation-tests.ts",
           "navigation/navigation-tests.ts"
         ],
         "sample": "test_bind_NoSource_WillUse_BindingContext: TypeError: Cannot read properties of undefined (reading 'currentPage')"
@@ -494,15 +304,6 @@
         "sample": "__suite_load__: Error: Cannot find module '../layouts/layout-helper' imported from D:/Code/NativeScript/next/.ai/research/NativeScript/apps/automated/src/ui/scroll-view/scroll-view-tests.ts"
       },
       {
-        "name": "module:@nativescript/core/image-source",
-        "suiteCount": 2,
-        "suites": [
-          "image-source/image-source-tests.ts",
-          "ui/image/image-tests.ts"
-        ],
-        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/image-source"
-      },
-      {
         "name": "typeerror:Cannot read properties of undefined (reading 'navigate')",
         "suiteCount": 2,
         "suites": [
@@ -510,6 +311,14 @@
           "ui/page/page-tests-common.ts"
         ],
         "sample": "test_can_go_back: TypeError: Cannot read properties of undefined (reading 'navigate')"
+      },
+      {
+        "name": "global:Worker",
+        "suiteCount": 1,
+        "suites": [
+          "http/http-tests.ts"
+        ],
+        "sample": "test_getString_WorksProperlyInWorker: ReferenceError: Worker is not defined"
       },
       {
         "name": "global:XMLHttpRequest",
@@ -528,20 +337,20 @@
         "sample": "__suite_load__: Error: Cannot find module './custom-transition' imported from D:/Code/NativeScript/next/.ai/research/NativeScript/apps/automated/src/navigation/transition-tests.ts"
       },
       {
+        "name": "module:@nativescript/core/application/helpers-common",
+        "suiteCount": 1,
+        "suites": [
+          "ui/image/image-tests.ts"
+        ],
+        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/application/helpers-common"
+      },
+      {
         "name": "module:@nativescript/core/debugger/devtools-elements",
         "suiteCount": 1,
         "suites": [
           "debugger/dom-node-tests.ts"
         ],
         "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/debugger/devtools-elements"
-      },
-      {
-        "name": "module:@nativescript/core/fps-meter",
-        "suiteCount": 1,
-        "suites": [
-          "fps-meter/fps-meter-tests.ts"
-        ],
-        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/fps-meter"
       },
       {
         "name": "module:@nativescript/core/globals",
@@ -552,36 +361,12 @@
         "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/globals"
       },
       {
-        "name": "module:@nativescript/core/http",
-        "suiteCount": 1,
-        "suites": [
-          "http/http-tests.ts"
-        ],
-        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/http"
-      },
-      {
-        "name": "module:@nativescript/core/profiling",
-        "suiteCount": 1,
-        "suites": [
-          "profiling/profiling-tests.ts"
-        ],
-        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/profiling"
-      },
-      {
         "name": "module:@nativescript/core/ui/core/view/view-common",
         "suiteCount": 1,
         "suites": [
           "ui/styling/root-views-css-classes-tests.ts"
         ],
         "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/core/view/view-common"
-      },
-      {
-        "name": "module:@nativescript/core/ui/image-cache",
-        "suiteCount": 1,
-        "suites": [
-          "ui/image-cache/image-cache-tests.ts"
-        ],
-        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/image-cache"
       },
       {
         "name": "module:@nativescript/core/ui/styling/font",
@@ -600,28 +385,36 @@
         "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/styling/linear-gradient"
       },
       {
-        "name": "module:@nativescript/core/ui/styling/style-scope",
-        "suiteCount": 1,
-        "suites": [
-          "ui/animation/css-animation-tests.ts"
-        ],
-        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/styling/style-scope"
-      },
-      {
-        "name": "module:@nativescript/core/utils/lazy",
-        "suiteCount": 1,
-        "suites": [
-          "xml-parser-tests/xml-parser-tests.ts"
-        ],
-        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/utils/lazy"
-      },
-      {
         "name": "typeerror:Application.addCss is not a function",
         "suiteCount": 1,
         "suites": [
           "ui/styling/style-tests.ts"
         ],
         "sample": "test_applies_css_changes_to_application_rules_before_page_load: TypeError: __vite_ssr_import_1__.Application.addCss is not a function"
+      },
+      {
+        "name": "typeerror:Cannot read properties of null (reading 'height')",
+        "suiteCount": 1,
+        "suites": [
+          "image-source/image-source-tests.ts"
+        ],
+        "sample": "testFromResource: TypeError: Cannot read properties of null (reading 'height')"
+      },
+      {
+        "name": "typeerror:Cannot read properties of null (reading 'length')",
+        "suiteCount": 1,
+        "suites": [
+          "ui/animation/css-animation-tests.ts"
+        ],
+        "sample": "test_ReadAnimationsWithCSSImport: TypeError: Cannot read properties of null (reading 'length')"
+      },
+      {
+        "name": "typeerror:Cannot read properties of null (reading 'saveToFile')",
+        "suiteCount": 1,
+        "suites": [
+          "image-source/image-source-tests.ts"
+        ],
+        "sample": "testSaveToFile: TypeError: Cannot read properties of null (reading 'saveToFile')"
       },
       {
         "name": "typeerror:Cannot read properties of undefined (reading 'getViewById')",
@@ -640,6 +433,14 @@
         "sample": "test_device_screen: TypeError: Cannot read properties of undefined (reading 'MajorVersion')"
       },
       {
+        "name": "typeerror:Cannot read properties of undefined (reading 'prototype')",
+        "suiteCount": 1,
+        "suites": [
+          "ui/view/view-tests-common.ts"
+        ],
+        "sample": "__suite_load__: TypeError: Cannot read properties of undefined (reading 'prototype')"
+      },
+      {
         "name": "typeerror:Cannot read properties of undefined (reading 'text')",
         "suiteCount": 1,
         "suites": [
@@ -648,20 +449,20 @@
         "sample": "test_DummyTestForSnippetOnly4: TypeError: Cannot read properties of undefined (reading 'text')"
       },
       {
-        "name": "typeerror:CssAnimationProperty is not a constructor",
-        "suiteCount": 1,
-        "suites": [
-          "ui/view/view-tests-common.ts"
-        ],
-        "sample": "__suite_load__: TypeError: __vite_ssr_import_1__.CssAnimationProperty is not a constructor"
-      },
-      {
         "name": "typeerror:Dialogs.login is not a function",
         "suiteCount": 1,
         "suites": [
           "ui/dialogs/dialog-tests.ts"
         ],
         "sample": "test_DummyTestForSnippetOnly3: TypeError: __vite_ssr_import_0__.Dialogs.login is not a function"
+      },
+      {
+        "name": "typeerror:global.loadModule is not a function",
+        "suiteCount": 1,
+        "suites": [
+          "xml-parser-tests/xml-parser-tests.ts"
+        ],
+        "sample": "test_MultiParserTemplate: TypeError: global.loadModule is not a function"
       },
       {
         "name": "typeerror:global.registerModule is not a function",
@@ -723,7 +524,7 @@
       "passedTests": 0,
       "failedTests": 0,
       "totalTests": 0,
-      "durationMs": 3,
+      "durationMs": 4,
       "missingModules": [
         "@nativescript/core/debugger/devtools-elements"
       ],
@@ -752,7 +553,7 @@
       "passedTests": 1,
       "failedTests": 2,
       "totalTests": 3,
-      "durationMs": 6,
+      "durationMs": 5,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -776,7 +577,7 @@
       "passedTests": 34,
       "failedTests": 3,
       "totalTests": 37,
-      "durationMs": 17,
+      "durationMs": 18,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -797,22 +598,17 @@
       "status": "failed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
-      "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 2,
-      "missingModules": [
-        "@nativescript/core/http",
-        "@nativescript/core/http/http-request-internal"
-      ],
-      "missingExports": [
-        "ImageSource",
-        "addHeader",
-        "requestInternal"
-      ],
+      "loadFailed": false,
+      "passedTests": 41,
+      "failedTests": 3,
+      "totalTests": 44,
+      "durationMs": 1335,
+      "missingModules": [],
+      "missingExports": [],
       "errors": [
-        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/http"
+        "test_request_headersSentAndReceivedProperly: Error: Headers not sent/received properly!",
+        "test_request_FormDataContentSentAndReceivedProperly: Error: Content not sent/received properly!",
+        "test_getString_WorksProperlyInWorker: ReferenceError: Worker is not defined"
       ]
     },
     {
@@ -831,7 +627,7 @@
       "passedTests": 0,
       "failedTests": 0,
       "totalTests": 0,
-      "durationMs": 3,
+      "durationMs": 4,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -874,7 +670,7 @@
       "passedTests": 12,
       "failedTests": 9,
       "totalTests": 21,
-      "durationMs": 1475,
+      "durationMs": 1470,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -894,31 +690,17 @@
       "usesUiHelper": false,
       "usesNativeGlobals": false,
       "staticTestCount": 13,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
+      "loadFailed": false,
+      "passedTests": 11,
       "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 3,
-      "missingModules": [
-        "@nativescript/core/profiling"
-      ],
-      "missingExports": [
-        "disable",
-        "enable",
-        "isRunning",
-        "profile",
-        "resetProfiles",
-        "start",
-        "stop",
-        "time",
-        "timer"
-      ],
-      "errors": [
-        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/profiling"
-      ]
+      "totalTests": 11,
+      "durationMs": 14,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": []
     },
     {
       "id": "A11Y-PROPERTIES",
@@ -960,7 +742,7 @@
       "passedTests": 11,
       "failedTests": 1,
       "totalTests": 12,
-      "durationMs": 9,
+      "durationMs": 6,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -983,7 +765,7 @@
       "passedTests": 2,
       "failedTests": 1,
       "totalTests": 3,
-      "durationMs": 5,
+      "durationMs": 6,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1002,21 +784,21 @@
       "status": "failed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
-      "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 3,
-      "missingModules": [
-        "@nativescript/core/image-asset",
-        "@nativescript/core/image-source"
-      ],
+      "loadFailed": false,
+      "passedTests": 5,
+      "failedTests": 15,
+      "totalTests": 20,
+      "durationMs": 443,
+      "missingModules": [],
       "missingExports": [
-        "Font",
-        "ImageSource"
+        "Font"
       ],
       "errors": [
-        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/image-source"
+        "testFromResource: TypeError: Cannot read properties of null (reading 'height')",
+        "testSaveToFile: TypeError: Cannot read properties of null (reading 'saveToFile')",
+        "testSaveToFile_WithQuality: TypeError: Cannot read properties of null (reading 'saveToFile')",
+        "testFromAssetSimple: Error: Image asset could not be loaded: /app-sandbox/app/assets/splashscreen.png",
+        "testFromAssetWithExactScaling: Error: Image asset could not be loaded: /app-sandbox/app/assets/splashscreen.png"
       ]
     },
     {
@@ -1056,7 +838,7 @@
       "passedTests": 9,
       "failedTests": 0,
       "totalTests": 9,
-      "durationMs": 2,
+      "durationMs": 4,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1121,7 +903,7 @@
       "passedTests": 10,
       "failedTests": 0,
       "totalTests": 10,
-      "durationMs": 5,
+      "durationMs": 4,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1142,7 +924,7 @@
       "passedTests": 26,
       "failedTests": 29,
       "totalTests": 55,
-      "durationMs": 35,
+      "durationMs": 43,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1185,17 +967,15 @@
       "status": "failed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
-      "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 3,
-      "missingModules": [
-        "@nativescript/core/utils/lazy"
-      ],
+      "loadFailed": false,
+      "passedTests": 11,
+      "failedTests": 1,
+      "totalTests": 12,
+      "durationMs": 6,
+      "missingModules": [],
       "missingExports": [],
       "errors": [
-        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/utils/lazy"
+        "test_MultiParserTemplate: TypeError: global.loadModule is not a function"
       ]
     },
     {
@@ -1214,7 +994,7 @@
       "passedTests": 4,
       "failedTests": 0,
       "totalTests": 4,
-      "durationMs": 3,
+      "durationMs": 4,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1235,7 +1015,7 @@
       "passedTests": 2,
       "failedTests": 1,
       "totalTests": 3,
-      "durationMs": 6,
+      "durationMs": 7,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1279,7 +1059,7 @@
       "passedTests": 5,
       "failedTests": 0,
       "totalTests": 5,
-      "durationMs": 3,
+      "durationMs": 4,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1300,7 +1080,7 @@
       "passedTests": 10,
       "failedTests": 0,
       "totalTests": 10,
-      "durationMs": 3,
+      "durationMs": 5,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1363,7 +1143,7 @@
       "passedTests": 0,
       "failedTests": 14,
       "totalTests": 14,
-      "durationMs": 12,
+      "durationMs": 19,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1413,7 +1193,7 @@
       "passedTests": 12,
       "failedTests": 12,
       "totalTests": 24,
-      "durationMs": 19,
+      "durationMs": 25,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1486,7 +1266,7 @@
       "passedTests": 0,
       "failedTests": 0,
       "totalTests": 0,
-      "durationMs": 5,
+      "durationMs": 6,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1555,7 +1335,7 @@
       "passedTests": 0,
       "failedTests": 0,
       "totalTests": 0,
-      "durationMs": 5,
+      "durationMs": 4,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1578,7 +1358,7 @@
       "passedTests": 2,
       "failedTests": 93,
       "totalTests": 95,
-      "durationMs": 56,
+      "durationMs": 62,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1757,7 +1537,7 @@
       "passedTests": 1,
       "failedTests": 5,
       "totalTests": 6,
-      "durationMs": 6,
+      "durationMs": 10,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1784,14 +1564,13 @@
       "passedTests": 0,
       "failedTests": 0,
       "totalTests": 0,
-      "durationMs": 5,
+      "durationMs": 6,
       "missingModules": [],
       "missingExports": [
-        "CssAnimationProperty",
         "Style"
       ],
       "errors": [
-        "__suite_load__: TypeError: __vite_ssr_import_1__.CssAnimationProperty is not a constructor"
+        "__suite_load__: TypeError: Cannot read properties of undefined (reading 'prototype')"
       ]
     },
     {
@@ -1810,7 +1589,7 @@
       "passedTests": 0,
       "failedTests": 8,
       "totalTests": 8,
-      "durationMs": 7,
+      "durationMs": 10,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1834,17 +1613,12 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 1,
-      "failedTests": 120,
+      "passedTests": 10,
+      "failedTests": 111,
       "totalTests": 121,
-      "durationMs": 47,
+      "durationMs": 56,
       "missingModules": [],
-      "missingExports": [
-        "@nativescript/core/ui/core/properties::_evaluateCssCalcExpression",
-        "addTaggedAdditionalCSS",
-        "removeTaggedAdditionalCSS",
-        "resolveFileNameFromUrl"
-      ],
+      "missingExports": [],
       "errors": [
         "test_css_dataURI_is_applied_to_backgroundImageSource: TypeError: Cannot read properties of undefined (reading 'currentPage')",
         "test_css_is_applied_to_normal_properties: TypeError: Cannot read properties of undefined (reading 'currentPage')",
@@ -1869,7 +1643,7 @@
       "passedTests": 0,
       "failedTests": 5,
       "totalTests": 5,
-      "durationMs": 7,
+      "durationMs": 9,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1896,7 +1670,7 @@
       "passedTests": 0,
       "failedTests": 8,
       "totalTests": 8,
-      "durationMs": 9,
+      "durationMs": 6,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1923,7 +1697,7 @@
       "passedTests": 0,
       "failedTests": 4,
       "totalTests": 4,
-      "durationMs": 5,
+      "durationMs": 6,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1975,7 +1749,7 @@
       "passedTests": 0,
       "failedTests": 22,
       "totalTests": 22,
-      "durationMs": 16,
+      "durationMs": 19,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -2062,7 +1836,7 @@
       "passedTests": 1,
       "failedTests": 0,
       "totalTests": 1,
-      "durationMs": 4,
+      "durationMs": 3,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2083,7 +1857,7 @@
       "passedTests": 0,
       "failedTests": 3,
       "totalTests": 3,
-      "durationMs": 6,
+      "durationMs": 7,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -2110,14 +1884,11 @@
       "totalTests": 0,
       "durationMs": 3,
       "missingModules": [
-        "@nativescript/core/application/helpers-common",
-        "@nativescript/core/image-source"
+        "@nativescript/core/application/helpers-common"
       ],
-      "missingExports": [
-        "ImageSource"
-      ],
+      "missingExports": [],
       "errors": [
-        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/image-source"
+        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/application/helpers-common"
       ]
     },
     {
@@ -2129,25 +1900,17 @@
       "usesUiHelper": false,
       "usesNativeGlobals": false,
       "staticTestCount": 2,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
+      "loadFailed": false,
+      "passedTests": 2,
       "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 3,
-      "missingModules": [
-        "@nativescript/core/image-source",
-        "@nativescript/core/ui/image-cache",
-        "@nativescript/core/utils/lazy"
-      ],
-      "missingExports": [
-        "ImageSource"
-      ],
-      "errors": [
-        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/image-cache"
-      ]
+      "totalTests": 2,
+      "durationMs": 736,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": []
     },
     {
       "id": "SLIDER",
@@ -2219,7 +1982,7 @@
       "passedTests": 4,
       "failedTests": 5,
       "totalTests": 9,
-      "durationMs": 7,
+      "durationMs": 8,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -2270,7 +2033,7 @@
       "passedTests": 1,
       "failedTests": 33,
       "totalTests": 34,
-      "durationMs": 26,
+      "durationMs": 31,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -2297,7 +2060,7 @@
       "passedTests": 0,
       "failedTests": 0,
       "totalTests": 0,
-      "durationMs": 7,
+      "durationMs": 6,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -2320,7 +2083,7 @@
       "passedTests": 3,
       "failedTests": 2,
       "totalTests": 5,
-      "durationMs": 7,
+      "durationMs": 10,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -2490,7 +2253,7 @@
       "passedTests": 1,
       "failedTests": 1,
       "totalTests": 2,
-      "durationMs": 6,
+      "durationMs": 4,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -2513,7 +2276,7 @@
       "passedTests": 1,
       "failedTests": 24,
       "totalTests": 25,
-      "durationMs": 14,
+      "durationMs": 16,
       "missingModules": [],
       "missingExports": [
         "GestureTypes",
@@ -2587,7 +2350,7 @@
       "passedTests": 0,
       "failedTests": 5,
       "totalTests": 5,
-      "durationMs": 10,
+      "durationMs": 8,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -2610,20 +2373,19 @@
       "status": "failed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
-      "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 4,
-      "missingModules": [
-        "@nativescript/core/ui/animation/keyframe-animation",
-        "@nativescript/core/ui/styling/style-scope"
-      ],
-      "missingExports": [
-        "StyleScope"
-      ],
+      "loadFailed": false,
+      "passedTests": 30,
+      "failedTests": 5,
+      "totalTests": 35,
+      "durationMs": 24,
+      "missingModules": [],
+      "missingExports": [],
       "errors": [
-        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/ui/styling/style-scope"
+        "test_ReadAnimationsWithCSSImport: TypeError: Cannot read properties of null (reading 'length')",
+        "test_LoadAnimationProgrammatically: TypeError: Cannot read properties of undefined (reading 'currentPage')",
+        "test_IgnoreNonMatchingMediaQueryKeyframe: Error: Expected [object Object],[object Object] to equal null",
+        "test_IgnoreNonMatchingNestedMediaQueryKeyframe: Error: Expected [object Object],[object Object] to equal null",
+        "test_ExecuteCSSAnimation: TypeError: Cannot read properties of undefined (reading 'currentPage')"
       ]
     },
     {
@@ -2642,7 +2404,7 @@
       "passedTests": 0,
       "failedTests": 0,
       "totalTests": 0,
-      "durationMs": 4,
+      "durationMs": 3,
       "missingModules": [],
       "missingExports": [
         "SharedTransition"
@@ -2687,7 +2449,7 @@
       "passedTests": 0,
       "failedTests": 15,
       "totalTests": 15,
-      "durationMs": 11,
+      "durationMs": 12,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -2734,7 +2496,7 @@
       "passedTests": 2,
       "failedTests": 1,
       "totalTests": 3,
-      "durationMs": 10,
+      "durationMs": 11,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -2757,7 +2519,7 @@
       "passedTests": 2,
       "failedTests": 4,
       "totalTests": 6,
-      "durationMs": 10,
+      "durationMs": 11,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -2783,7 +2545,7 @@
       "passedTests": 0,
       "failedTests": 6,
       "totalTests": 6,
-      "durationMs": 8,
+      "durationMs": 5,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -2833,7 +2595,7 @@
       "passedTests": 5,
       "failedTests": 0,
       "totalTests": 5,
-      "durationMs": 8,
+      "durationMs": 4,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2847,21 +2609,17 @@
       "usesUiHelper": false,
       "usesNativeGlobals": false,
       "staticTestCount": 1,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
+      "loadFailed": false,
+      "passedTests": 1,
       "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 3,
-      "missingModules": [
-        "@nativescript/core/fps-meter"
-      ],
+      "totalTests": 1,
+      "durationMs": 1,
+      "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/fps-meter"
-      ]
+      "errors": []
     },
     {
       "id": "TRACE (standalone)",
@@ -2879,7 +2637,7 @@
       "passedTests": 3,
       "failedTests": 0,
       "totalTests": 3,
-      "durationMs": 1,
+      "durationMs": 3,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2900,7 +2658,7 @@
       "passedTests": 3,
       "failedTests": 2,
       "totalTests": 5,
-      "durationMs": 5,
+      "durationMs": 6,
       "missingModules": [],
       "missingExports": [
         "inputType"
