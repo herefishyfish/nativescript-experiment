@@ -35,6 +35,7 @@ import {
 } from '../navigation/index.js';
 import { CssProperty, getRegisteredProperties } from '../properties.js';
 import { getElementRegistration } from '../registry.js';
+import { Repeater } from '../repeater.js';
 import { View, ViewBase } from '../view.js';
 import {
   ActivityIndicator,
@@ -65,6 +66,7 @@ import {
   isEventOrGesture,
 } from './binding-builder.js';
 import {
+  clearResolverCache,
   loadRegisteredModule,
   resolveModuleName,
   sanitizeModuleName,
@@ -148,45 +150,114 @@ const LEGACY_SHORT_BARRELS = new Set<string>([
 
 type ViewCtor = new () => ViewBase;
 
-const CORE_ELEMENTS: Readonly<Record<string, ViewCtor>> = {
-  View,
-  LayoutBase,
-  ContentView,
-  StackLayout,
-  GridLayout,
-  FlexboxLayout,
-  DockLayout,
-  WrapLayout,
-  AbsoluteLayout,
-  TextBase,
-  Label,
-  Button,
-  Image,
-  ScrollView,
-  TextField,
-  TextView,
-  Switch,
-  Slider,
-  Progress,
-  ActivityIndicator,
-  ListView,
-  FormattedString,
-  Span,
-  HtmlView,
-  WebView,
-  SearchBar,
-  SegmentedBar,
-  SegmentedBarItem,
-  Page,
-  Frame,
-  ActionBar,
-  ActionItem,
-  NavigationButton,
-  TabView,
-  TabViewItem,
-  ProxyViewContainer,
-  Placeholder,
-};
+let cachedCoreElements: Readonly<Record<string, ViewCtor>> | null = null;
+
+function getCoreElements(): Readonly<Record<string, ViewCtor>> {
+  if (cachedCoreElements === null) {
+    cachedCoreElements = {
+      View,
+      LayoutBase,
+      ContentView,
+      StackLayout,
+      GridLayout,
+      FlexboxLayout,
+      DockLayout,
+      WrapLayout,
+      AbsoluteLayout,
+      TextBase,
+      Label,
+      Button,
+      Image,
+      ScrollView,
+      TextField,
+      TextView,
+      Switch,
+      Slider,
+      Progress,
+      ActivityIndicator,
+      ListView,
+      Repeater,
+      FormattedString,
+      Span,
+      HtmlView,
+      WebView,
+      SearchBar,
+      SegmentedBar,
+      SegmentedBarItem,
+      Page,
+      Frame,
+      ActionBar,
+      ActionItem,
+      NavigationButton,
+      TabView,
+      TabViewItem,
+      ProxyViewContainer,
+      Placeholder,
+    };
+  }
+  return cachedCoreElements;
+}
+
+interface GlobalModuleLoaderHost {
+  loadModule?: (name: string, isExtension?: boolean) => unknown;
+  registerModule?: (name: string, loader: (name: string) => unknown) => void;
+  _unregisterModule?: (name: string) => void;
+  moduleExists?: (name: string) => boolean;
+  getRegisteredModules?: () => string[];
+}
+
+function getGlobalModuleHost(): GlobalModuleLoaderHost {
+  return globalThis as unknown as GlobalModuleLoaderHost;
+}
+
+function resolveModuleWithFallback(modulePath: string, ext: string): string | null {
+  let resolved = resolveModuleName(modulePath, ext);
+  if (resolved) {
+    return resolved;
+  }
+
+  const g = getGlobalModuleHost();
+  const dottedExt = ext ? (ext.startsWith('.') ? ext : `.${ext}`) : '';
+
+  // If new modules were registered globally after an earlier cached miss, retry once.
+  if (typeof g.getRegisteredModules === 'function') {
+    const names = g.getRegisteredModules();
+    const hasPotentialMatch = names.some(
+      (n) => n.startsWith(modulePath) && (!dottedExt || n.endsWith(dottedExt)),
+    );
+    if (hasPotentialMatch) {
+      clearResolverCache();
+      resolved = resolveModuleName(modulePath, ext);
+      if (resolved) {
+        return resolved;
+      }
+    }
+  }
+
+  if (typeof g.moduleExists === 'function') {
+    const candidate = dottedExt ? `${modulePath}${dottedExt}` : modulePath;
+    if (g.moduleExists(candidate)) {
+      return candidate;
+    }
+    if (!candidate.startsWith('./') && g.moduleExists(`./${candidate}`)) {
+      return `./${candidate}`;
+    }
+  }
+
+  return null;
+}
+
+function loadModuleWithFallback(name: string, isExtension = false): unknown {
+  const fromRegistry = loadRegisteredModule(name);
+  if (fromRegistry !== undefined) {
+    return fromRegistry;
+  }
+  const g = getGlobalModuleHost();
+  if (typeof g.loadModule === 'function') {
+    return g.loadModule(name, isExtension);
+  }
+  return undefined;
+}
 
 function toPascalCase(name: string): string {
   return name
@@ -345,10 +416,10 @@ function createComponentInstance(
   const pascalName = toPascalCase(elementName);
 
   if (typeof namespace === 'string' && !LEGACY_SHORT_BARRELS.has(namespace)) {
-    const resolved = resolveModuleName(namespace, '');
-    const mod = (resolved ? loadRegisteredModule(resolved) : loadRegisteredModule(namespace)) as
-      | Record<string, unknown>
-      | undefined;
+    const resolved = resolveModuleWithFallback(namespace, '');
+    const mod = (
+      resolved ? loadModuleWithFallback(resolved, false) : loadModuleWithFallback(namespace, false)
+    ) as Record<string, unknown> | undefined;
     const ctor = mod?.[pascalName] ?? mod?.[elementName];
     if (typeof ctor === 'function') {
       return {
@@ -374,16 +445,17 @@ function createComponentInstance(
     };
   }
 
-  const BuiltinCtor = CORE_ELEMENTS[pascalName];
+  const coreElements = getCoreElements();
+  const BuiltinCtor = coreElements[pascalName];
   if (BuiltinCtor) {
     return {
       instance: new BuiltinCtor(),
-      instanceModule: CORE_ELEMENTS as unknown as Record<string, unknown>,
+      instanceModule: coreElements as unknown as Record<string, unknown>,
     };
   }
 
   // Fallback: check global `loadModule('@nativescript/core/ui')` if installed by a host
-  const uiBarrel = loadRegisteredModule('@nativescript/core/ui') as
+  const uiBarrel = loadModuleWithFallback('@nativescript/core/ui', false) as
     | Record<string, unknown>
     | undefined;
   const barrelCtor = uiBarrel?.[pascalName];
@@ -440,6 +512,8 @@ function applyComponentAttributes(
       }
       if (subObj !== undefined && subObj !== null) {
         setPropertyValue(subObj, instanceModule, moduleExports, leaf, attrValue, attrKey);
+      } else if (parts.length === 2 && parts[0] === 'style') {
+        setPropertyValue(instance, instanceModule, moduleExports, leaf, attrValue, attrKey);
       }
     } else {
       setPropertyValue(instance, instanceModule, moduleExports, attr, attrValue, attrKey);
@@ -462,9 +536,9 @@ export function getComponentModule(
   if (attributes) {
     const codeFileAttr = attributes[CODE_FILE] || attributes[IMPORT];
     if (codeFileAttr) {
-      const resolvedCode = resolveModuleName(sanitizeModuleName(codeFileAttr), '');
+      const resolvedCode = resolveModuleWithFallback(sanitizeModuleName(codeFileAttr), '');
       if (resolvedCode) {
-        effectiveExports = loadRegisteredModule(resolvedCode) as Record<string, unknown>;
+        effectiveExports = loadModuleWithFallback(resolvedCode, false) as Record<string, unknown>;
         instance.exports = effectiveExports;
       } else {
         throw new Error(`Code file with path "${codeFileAttr}" cannot be found!`);
@@ -472,19 +546,24 @@ export function getComponentModule(
     }
   }
 
-  if (isRootComponent && instance instanceof Page) {
+  if (isRootComponent) {
     let cssApplied = false;
     if (attributes && attributes[CSS_FILE]) {
-      const resolvedCss = resolveModuleName(sanitizeModuleName(attributes[CSS_FILE]), 'css');
+      const resolvedCss = resolveModuleWithFallback(sanitizeModuleName(attributes[CSS_FILE]), 'css');
       if (resolvedCss) {
-        instance.addCssFile(resolvedCss);
+        (instance as unknown as { _explicitCssFile?: string })._explicitCssFile = resolvedCss;
+        if (instance instanceof Page) {
+          instance.addCssFile(resolvedCss);
+        } else if (typeof (instance as unknown as { addCssFile?: (f: string) => void }).addCssFile === 'function') {
+          (instance as unknown as { addCssFile: (f: string) => void }).addCssFile(resolvedCss);
+        }
         cssApplied = true;
       } else {
         throw new Error(`Css file with path "${attributes[CSS_FILE]}" cannot be found!`);
       }
     }
-    if (moduleNamePath && !cssApplied) {
-      const resolvedCss = resolveModuleName(moduleNamePath, 'css');
+    if (moduleNamePath && !cssApplied && instance instanceof Page) {
+      const resolvedCss = resolveModuleWithFallback(moduleNamePath, 'css');
       if (resolvedCss) {
         instance.addCssFile(resolvedCss);
       }
@@ -553,7 +632,9 @@ function loadCodeModule(resolvedCodeModuleName: string): Record<string, unknown>
   if (ownedCodeModules.has(cleanName)) {
     return ownedCodeModules.get(cleanName) as Record<string, unknown> | undefined;
   }
-  return loadRegisteredModule(resolvedCodeModuleName) as Record<string, unknown> | undefined;
+  return loadModuleWithFallback(resolvedCodeModuleName, false) as
+    | Record<string, unknown>
+    | undefined;
 }
 
 function loadInternal(
@@ -561,7 +642,7 @@ function loadInternal(
   moduleExports: Record<string, unknown> | undefined,
 ): ComponentModule {
   let componentModule: ComponentModule | null = null;
-  const resolvedXmlModule = resolveModuleName(moduleName, 'xml');
+  const resolvedXmlModule = resolveModuleWithFallback(moduleName, 'xml');
 
   if (resolvedXmlModule) {
     const cleanKey = resolvedXmlModule.startsWith('./')
@@ -574,7 +655,7 @@ function loadInternal(
         exports: moduleExports,
       };
     } else {
-      const loaded = loadRegisteredModule(resolvedXmlModule);
+      const loaded = loadModuleWithFallback(resolvedXmlModule, true);
       const xmlText =
         typeof loaded === 'string'
           ? loaded
@@ -595,7 +676,9 @@ function loadInternal(
 
   const componentView = componentModule.component;
   if (componentView) {
-    componentView.exports = moduleExports;
+    if (moduleExports !== undefined && componentView.exports === undefined) {
+      componentView.exports = moduleExports;
+    }
     componentView._moduleName = moduleName;
   }
 
@@ -620,9 +703,9 @@ export function loadCustomComponent(
 
   const sanitizedNs = sanitizeModuleName(componentNamespace);
   const moduleName = componentName ? `${sanitizedNs}/${componentName}` : sanitizedNs;
-  const resolvedCode = resolveModuleName(moduleName, '');
-  const resolvedXml = resolveModuleName(moduleName, 'xml');
-  let resolvedCss = resolveModuleName(moduleName, 'css');
+  const resolvedCode = resolveModuleWithFallback(moduleName, '');
+  const resolvedXml = resolveModuleWithFallback(moduleName, 'xml');
+  let resolvedCss = resolveModuleWithFallback(moduleName, 'css');
 
   let result: ComponentModule;
   if (resolvedXml) {
@@ -630,6 +713,11 @@ export function loadCustomComponent(
       (resolvedCode ? loadCodeModule(resolvedCode) : context) ?? {};
     subExports['_parentPage'] = resolvedParentPage;
     result = loadInternal(moduleName, subExports);
+    const explicitCss = (result.component as unknown as { _explicitCssFile?: string })
+      ._explicitCssFile;
+    if (explicitCss) {
+      resolvedCss = explicitCss;
+    }
     if (result.component && attributes) {
       for (const attr of Object.keys(attributes)) {
         setPropertyValue(
@@ -653,7 +741,7 @@ export function loadCustomComponent(
       bindingKey,
     );
     if (!resolvedCss) {
-      resolvedCss = resolveModuleName(sanitizedNs, 'css');
+      resolvedCss = resolveModuleWithFallback(sanitizedNs, 'css');
     }
   }
 
@@ -709,28 +797,40 @@ class TemplateParser implements XmlStateConsumer {
         );
       }
       this._nestingLevel++;
-    } else if (args.eventType === ParserEventType.EndElement) {
+      this._recorded.push(args);
+      return this;
+    }
+
+    if (args.eventType === ParserEventType.EndElement) {
+      if (this._nestingLevel > 0) {
+        this._nestingLevel--;
+        this._recorded.push(args);
+        if (this._nestingLevel === 0) {
+          this._state = 'finished';
+        }
+        return this;
+      }
+
+      // Closing delimiter of the enclosing `<X.itemTemplate>` or `<template>`
       if (this._state === 'expecting') {
         throw new Error('Template must have exactly one root element but none was found.');
       }
-      if (this._state === 'finished') {
-        throw new Error('No more closing elements expected for this template.');
+
+      if (this._setTemplateProperty) {
+        const tpl = this.buildTemplate();
+        (this._config.parent.component as unknown as Record<string, unknown>)[
+          this._config.name
+        ] = tpl;
+        return this._parent.parse(args);
       }
-      this._nestingLevel--;
-      if (this._nestingLevel === 0) {
-        this._state = 'finished';
-        this._recorded.push(args);
-        if (this._setTemplateProperty) {
-          const tpl = this.buildTemplate();
-          (this._config.parent.component as unknown as Record<string, unknown>)[
-            this._config.name
-          ] = tpl;
-        }
-        return this._parent;
-      }
+
+      // Inside MultiTemplateParser (`</template>`)
+      return this._parent;
     }
 
-    this._recorded.push(args);
+    if (this._state === 'parsing') {
+      this._recorded.push(args);
+    }
     return this;
   }
 
@@ -1048,14 +1148,14 @@ export class Builder {
 
     if (entry.moduleName) {
       const moduleName = sanitizeModuleName(entry.moduleName);
-      const resolvedCodeModuleName = resolveModuleName(moduleName, '');
+      const resolvedCodeModuleName = resolveModuleWithFallback(moduleName, '');
       const moduleExports = resolvedCodeModuleName
         ? loadCodeModule(resolvedCodeModuleName)
         : undefined;
 
       if (moduleExports && typeof moduleExports['createPage'] === 'function') {
         const view = (moduleExports['createPage'] as () => View)();
-        const resolvedCss = resolveModuleName(moduleName, 'css');
+        const resolvedCss = resolveModuleWithFallback(moduleName, 'css');
         if (resolvedCss && view instanceof Page) {
           view.addCssFile(resolvedCss);
         }
