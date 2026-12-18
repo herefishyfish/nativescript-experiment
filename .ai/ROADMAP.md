@@ -69,17 +69,17 @@ Done:
 - [x] Benchmark protocol v2: `benchmarks/SPEC.md`, release builds, frame-complete timing, geometry parity, per-launch statistics (`benchmarks/run-bench-v2.mjs`).
 - [x] Run v2 on Pixel 7 (10 launches, release builds) and replace the withdrawn v1 numbers in `README.md` (`benchmarks/results/v2-2026-12-12.json`).
 - [x] Legacy `createNativeView()` hosting: the returned native view (wherever the plugin stores it: `#native`, `_android`, `nativeViewProtected`) is hosted in its node through an ordered `HOST_ADOPT_VIEW` (`0x66`) ring command; `_context`, `android`/`ios`, `setNativeView()` supported (`packages/compat/tests/native-view-hosting.test.ts`; on-device size/tap check in `apps/demo-compat`, PASS on Pixel 7).
+- [x] Zero-Mason pure-Kotlin Android legacy layouts (`NsLegacyLayouts.kt`: `NsContentView`, `NsStackLayout`, `NsGridLayout`, `NsDockLayout`, `NsWrapLayout`, `NsAbsoluteLayout`, `NsFlexboxLayout`) + `NsAndroidRuntime.setLegacyRootView()` with deferred `Mason.shared` init.
+- [x] Zero-Mason compat layouts (`LayoutBase`, `ContentView`, `StackLayout`, `GridLayout`, `FlexboxLayout`, `DockLayout`, `WrapLayout`, `AbsoluteLayout`), primitive facades (`Label`, `Button`, `Image`, `ScrollView`), `InheritedCssProperty`, and `ShorthandProperty` in `packages/compat/` (36/36 tests passing; pure-TS headless + Android Kotlin defaults).
+- [x] Legacy NativeScript element tags & attributes (`StackLayout`, `GridLayout`, `FlexboxLayout`, `WrapLayout`, `DockLayout`, `AbsoluteLayout`, `Label`, `Button`, `Image`, `ScrollView`, `TextField`, `Switch`, `Slider`, `tap`, etc.) in `@ns-experiment/angular`, `@ns-experiment/vue`, and `@ns-experiment/react`.
+- [x] Automated legacy parity harness (`scripts/legacy-parity-report.mjs`, `.ai/LEGACY_PARITY_REPORT.md`, `apps/automated/tests/legacy-unmodified.spec.ts`): measures real unmodified pass rate across all 94 legacy `@nativescript/core` suites (6/94 unmodified passing, 168/625 executed tests passing, top gaps ranked).
 
 Open (in priority order):
 
-- [ ] Stop MasonKit paint/text updates from forcing Android `measure`/`layout` (v2 `batch100`/`single1` `frameMs`).
-- [ ] Intrinsic size for hosted plugin views (MasonKit measure hook); today they take their node's size.
-- [ ] Hosted views on iOS (`UIView` handle registry in the iOS host).
-- [ ] CPU-profile (`simpleperf`/Perfetto) the MasonKit per-node style flush that v1 misattributed to JNI.
-- [ ] Single-widget spike: C11 calls Rust MasonKit directly for `View` only; measure with v2 before choosing a direction.
-- [ ] Layout containers in compat and adapters (`StackLayout`, `GridLayout rows="auto,*"`, `DockLayout`, `WrapLayout`, `AbsoluteLayout`, `FlexboxLayout`) with golden-geometry tests against real `@nativescript/core` on device.
+- [ ] Upstream MasonKit fixes (tracked for MasonKit repo, not worked around here): fixed-size `TextEngine` updates shouldn't invalidate layout/clear `PreparedRun`; `Style.setBackgroundColor(int)` should allocate `mBackground` and invalidate `Scroll`/`Img` without `updateNativeStyle()`.
+- [ ] On-device golden-geometry demo/test exercising `NsLegacyLayouts.kt` (`mountAndroidLegacyRoot`) on Pixel 7 against real `@nativescript/core`.
+- [ ] Next top missing legacy parity exports (`Page`, `Frame`, `Builder`, `TabView`, `CoreTypes`, `ImageSource`, `ListView`, `PercentLength`) driven by `.ai/LEGACY_PARITY_REPORT.md`.
+- [ ] Intrinsic size for hosted plugin views inside Mason trees (MasonKit measure hook); pure-compat views already get native Android `MeasureSpec` sizing via `NsLegacyLayouts.kt`.
+- [ ] Hosted views & native default layouts on iOS (`UIView` handle registry in the iOS host).
 - [ ] Optional runtime CSS package (selectors, cascade, inheritance, pseudo-classes) emitting numeric style commands.
-- [ ] Port `CssProperty`, `InheritedCssProperty`, `ShorthandProperty` into compat.
-- [ ] Legacy element names in the Angular, Vue, and React adapters so existing templates run unchanged.
-- [ ] Run the full legacy `apps/automated` suite unmodified and report its pass rate as the parity metric.
 - [ ] v2 benchmark variants: auto-sized text; Jetpack Compose baseline; Macrobenchmark startup with baseline profiles.
