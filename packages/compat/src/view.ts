@@ -7,6 +7,29 @@
  * inside `@ns-experiment/kernel` + `@ns-experiment/layout-mason`.
  */
 
+import { CoreTypes, Length, PercentLength } from './core-types.js';
+import {
+  CssScope,
+  addPseudoClass as cssAddPseudoClass,
+  addVisualState as cssAddVisualState,
+  applyCssPropertyValue,
+  applyInlineStyle,
+  deletePseudoClass as cssDeletePseudoClass,
+  getActiveCssScope,
+  getApplicationCssVersion,
+  getPseudoClasses,
+  goToVisualState as cssGoToVisualState,
+  removeVisualState as cssRemoveVisualState,
+} from './css/css-tree.js';
+import { FontStyle, FontWeight, parseFont } from './css/font.js';
+import type { KeyframeAnimationInfo } from './css/keyframe-animation.js';
+import {
+  Style,
+  isCssColorValid,
+  splitColorShorthand,
+  splitCssTokens,
+  type CssColorLike,
+} from './css/style.js';
 import {
   CompatAlignItems,
   CompatAlignSelf,
@@ -28,17 +51,20 @@ import {
   applyAndroidBackgroundAndBorder,
   applyAndroidFontWeight,
 } from './layouts/android-legacy.js';
-import { Observable } from './observable.js';
+import { Observable, type PropertyChangeData } from './observable.js';
 import {
   CoercibleProperty,
   CssProperty,
   InheritedCssProperty,
   Property,
   ShorthandProperty,
+  booleanConverter,
   getInheritedProperties,
   getRegisteredProperties,
+  unsetValue,
   type PropertyDescriptorLike,
   type PropertyHost,
+  type UnsetValue,
 } from './properties.js';
 
 export type LengthValue = number | 'auto' | `${number}%` | string;
@@ -116,14 +142,28 @@ function isHostableNativeView(value: unknown): boolean {
   return typeof value !== 'object' || !placeholders.has(value);
 }
 
+/** Active root modal views stack (`@nativescript/core/ui/core/view/view-common` parity). */
+export const _rootModalViews: ViewBase[] = [];
+
+let nextDomId = 0;
+
 export class ViewBase extends Observable implements PropertyHost {
   static readonly loadedEvent = 'loaded';
   static readonly unloadedEvent = 'unloaded';
+  static readonly layoutChangedEvent = 'layoutChanged';
+  static readonly showingModallyEvent = 'showingModally';
+  static readonly shownModallyEvent = 'shownModally';
 
   override _isViewBase = true;
+  readonly _domId: number = ++nextDomId;
+  readonly defaultVisualState = 'normal';
 
-  id = '';
-  className = '';
+  private _id = '';
+  private _className = '';
+  private _cssClasses: Set<string> | undefined = undefined;
+  private _systemCssClasses: Set<string> | undefined = undefined;
+  private _style: Style | undefined = undefined;
+  protected _styleScope: CssScope | undefined = undefined;
 
   /** Flat kernel `NodeId` allocated during `_setupUI()`. `0` when unmounted. */
   nodeId = 0;
@@ -140,12 +180,290 @@ export class ViewBase extends Observable implements PropertyHost {
   _isAddedToNativeVisualTree = false;
   _suspendNativeUpdatesCount = 0;
   _suspendedUpdates: Record<string, PropertyDescriptorLike> | null = null;
+  recycleNativeView: 'always' | 'never' | 'auto' = 'auto';
 
   readonly _children: ViewBase[] = [];
   [key: symbol]: any;
 
   /** Native view currently hosted in this node by the platform runtime. */
   private _hostedNativeView: unknown = undefined;
+
+  get id(): string {
+    return this._id;
+  }
+
+  set id(value: string | number | UnsetValue | undefined | null) {
+    const next =
+      value === undefined || value === null || value === unsetValue ? '' : String(value);
+    if (this._id === next) {
+      return;
+    }
+    const old = this._id;
+    this._id = next;
+    if (this.hasListeners('idChange')) {
+      this.notify<PropertyChangeData>({
+        eventName: 'idChange',
+        object: this,
+        propertyName: 'id',
+        value: next,
+        oldValue: old,
+        origin: 'script',
+      });
+    }
+    this._onCssStateChange();
+  }
+
+  get className(): string {
+    return this._className;
+  }
+
+  set className(value: string | UnsetValue | undefined | null) {
+    const next =
+      value === undefined || value === null || value === unsetValue ? '' : String(value);
+    if (this._className === next) {
+      return;
+    }
+    const old = this._className;
+    this._className = next;
+    if (this._cssClasses !== undefined) {
+      this._syncCssClassesSet();
+    }
+    if (this.hasListeners('classNameChange')) {
+      this.notify<PropertyChangeData>({
+        eventName: 'classNameChange',
+        object: this,
+        propertyName: 'className',
+        value: next,
+        oldValue: old,
+        origin: 'script',
+      });
+    }
+    if (this.hasListeners('cssClassChange')) {
+      this.notify<PropertyChangeData>({
+        eventName: 'cssClassChange',
+        object: this,
+        propertyName: 'cssClass',
+        value: next,
+        oldValue: old,
+        origin: 'script',
+      });
+    }
+    this._onCssStateChange();
+  }
+
+  get cssClass(): string {
+    return this.className;
+  }
+
+  set cssClass(value: string | UnsetValue | undefined | null) {
+    this.className = value;
+  }
+
+  get cssClasses(): Set<string> {
+    if (this._cssClasses === undefined) {
+      this._cssClasses = new Set<string>();
+      this._syncCssClassesSet();
+    }
+    return this._cssClasses;
+  }
+
+  private _syncCssClassesSet(): void {
+    const set = this._cssClasses;
+    if (!set) {
+      return;
+    }
+    set.clear();
+    if (this._systemCssClasses) {
+      for (const sysCls of this._systemCssClasses) {
+        set.add(sysCls);
+      }
+    }
+    if (this._className) {
+      const tokens = this._className.trim().split(/\s+/);
+      for (let i = 0; i < tokens.length; i++) {
+        const tok = tokens[i];
+        if (tok) {
+          set.add(tok);
+        }
+      }
+    }
+  }
+
+  /** @internal Add a system CSS class (e.g. `'ns-root'`, `'ns-modal'`, `'ns-android'`) preserved across `className` writes. */
+  _addSystemCssClass(name: string): void {
+    if (!name) return;
+    if (!this._systemCssClasses) {
+      this._systemCssClasses = new Set<string>();
+    }
+    this._systemCssClasses.add(name);
+    if (this._cssClasses !== undefined) {
+      this._cssClasses.add(name);
+    }
+  }
+
+  /** @internal Remove a system CSS class. */
+  _removeSystemCssClass(name: string): void {
+    this._systemCssClasses?.delete(name);
+    if (this._cssClasses !== undefined) {
+      this._syncCssClassesSet();
+    }
+  }
+
+  get cssType(): string {
+    return this.constructor?.name ? this.constructor.name.toLowerCase() : 'viewbase';
+  }
+
+  get typeName(): string {
+    return this.constructor?.name || 'ViewBase';
+  }
+
+  get style(): Style {
+    if (this._style === undefined) {
+      this._style = new Style(this);
+    }
+    return this._style;
+  }
+
+  set style(value: Style | string) {
+    if (typeof value === 'string') {
+      this.style.cssText = value;
+      return;
+    }
+    throw new Error('View.style property is read-only.');
+  }
+
+  setInlineStyle(style: string): void {
+    this.style.cssText = style;
+  }
+
+  get styleScope(): CssScope | undefined {
+    return this._styleScope;
+  }
+
+  set styleScope(scope: CssScope | undefined) {
+    this._styleScope = scope;
+  }
+
+  protected _ensureStyleScope(): CssScope {
+    if (!this._styleScope) {
+      this._styleScope = new CssScope();
+    }
+    return this._styleScope;
+  }
+
+  protected _getActiveCssScope(): CssScope | undefined {
+    let cursor: ViewBase | null = this;
+    while (cursor) {
+      if (cursor._styleScope) {
+        return cursor._styleScope;
+      }
+      const mapped = getActiveCssScope(cursor);
+      if (mapped) {
+        return mapped;
+      }
+      cursor = cursor.parent;
+    }
+    if (getApplicationCssVersion() > 0) {
+      return this._ensureStyleScope();
+    }
+    return undefined;
+  }
+
+  get css(): string {
+    return this._styleScope?.css ?? '';
+  }
+
+  set css(value: string | null | undefined) {
+    const scope = this._ensureStyleScope();
+    scope.css = value ?? '';
+    this._onCssStateChange();
+  }
+
+  addCss(cssString: string, cssFileName?: string): void {
+    if (!cssString) {
+      return;
+    }
+    const scope = this._ensureStyleScope();
+    scope.addCss(cssString, cssFileName);
+    this._onCssStateChange();
+  }
+
+  getKeyframeAnimationWithName(animationName: string): KeyframeAnimationInfo | null {
+    const scope = this._getActiveCssScope();
+    return scope ? scope.getKeyframeAnimationWithName(animationName) : null;
+  }
+
+  _onCssStateChange(): void {
+    const scope = this._getActiveCssScope();
+    if (!scope) {
+      return;
+    }
+    scope.apply(
+      this,
+      this.isLoaded ? { playAnimations: true, animationHooks: { immediate: true } } : undefined,
+    );
+  }
+
+  get cssPseudoClasses(): Set<string> {
+    return getPseudoClasses(this);
+  }
+
+  addPseudoClass(name: string): void {
+    cssAddPseudoClass(this, name, this._getActiveCssScope());
+  }
+
+  deletePseudoClass(name: string): void {
+    cssDeletePseudoClass(this, name, this._getActiveCssScope());
+  }
+
+  goToVisualState(state: string | null | undefined): void {
+    cssGoToVisualState(this, state, this._getActiveCssScope());
+  }
+
+  _goToVisualState(state: string | null | undefined): void {
+    this.goToVisualState(state);
+  }
+
+  _addVisualState(state: string): void {
+    cssAddVisualState(this, state, this._getActiveCssScope());
+  }
+
+  _removeVisualState(state: string): void {
+    cssRemoveVisualState(this, state, this._getActiveCssScope());
+  }
+
+  eachDescendant(callback: (child: ViewBase) => boolean): void {
+    let stopped = false;
+    const visit = (node: ViewBase): void => {
+      node.eachChild((child) => {
+        if (stopped) {
+          return false;
+        }
+        if (callback(child) === false) {
+          stopped = true;
+          return false;
+        }
+        visit(child);
+        return !stopped;
+      });
+    };
+    visit(this);
+  }
+
+  getViewById<T extends ViewBase = ViewBase>(id: string): T | undefined {
+    if (this.id === id) {
+      return this as unknown as T;
+    }
+    let found: ViewBase | undefined;
+    this.eachDescendant((child) => {
+      if (child.id === id) {
+        found = child;
+        return false;
+      }
+      return true;
+    });
+    return found as T | undefined;
+  }
 
   get nativeView(): unknown {
     return this.nativeViewProtected;
@@ -278,6 +596,29 @@ export class ViewBase extends Observable implements PropertyHost {
           prop._syncToNative(this);
           if (syncedKeys !== null) {
             syncedKeys.add(prop.key);
+          }
+        }
+      }
+      if (this._style !== undefined) {
+        const styleProps = getRegisteredProperties(this._style);
+        for (let i = 0; i < styleProps.length; i++) {
+          const prop = styleProps[i]!;
+          if (prop.isSet(this._style)) {
+            const setNativeSym = (prop as { setNative?: symbol }).setNative;
+            const getDefaultSym = (prop as { getDefault?: symbol }).getDefault;
+            const defaultKey = (prop as { defaultValueKey?: symbol }).defaultValueKey;
+            if (setNativeSym && typeof this[setNativeSym] === 'function') {
+              if (defaultKey && !(defaultKey in this._style)) {
+                const defVal =
+                  getDefaultSym && typeof this[getDefaultSym] === 'function'
+                    ? this[getDefaultSym]()
+                    : (prop as { defaultValue?: unknown }).defaultValue;
+                this._style[defaultKey] = defVal;
+              }
+              this[setNativeSym]((this._style as unknown as Record<string, unknown>)[prop.name]);
+            } else {
+              prop._syncToNative(this._style);
+            }
           }
         }
       }
@@ -530,6 +871,15 @@ export class ViewBase extends Observable implements PropertyHost {
       }
     }
 
+    // Apply any active ancestor CSS scope (or application CSS) to the newly attached child subtree
+    const activeScope = this._getActiveCssScope();
+    if (activeScope !== undefined) {
+      activeScope.apply(
+        child,
+        this.isLoaded ? { playAnimations: true, animationHooks: { immediate: true } } : undefined,
+      );
+    }
+
     if (this._isAddedToNativeVisualTree) {
       child._setupUI(this.kernelHost, clampedIndex);
       if (this.isLoaded) {
@@ -589,8 +939,18 @@ export function parseDimension(raw: LengthValue | undefined): { value: number; u
       ? { value: raw, unit: CompatStyleUnit.POINTS }
       : { value: 0, unit: CompatStyleUnit.AUTO };
   }
+  if (typeof raw === 'object' && raw !== null && 'unit' in raw && 'value' in raw) {
+    const u = raw as { unit: string; value: number };
+    if (!Number.isFinite(u.value)) {
+      return { value: 0, unit: CompatStyleUnit.AUTO };
+    }
+    if (u.unit === '%') {
+      return { value: u.value * 100, unit: CompatStyleUnit.PERCENT };
+    }
+    return { value: u.value, unit: CompatStyleUnit.POINTS };
+  }
 
-  const trimmed = raw.trim().toLowerCase();
+  const trimmed = String(raw).trim().toLowerCase();
   if (trimmed === 'auto' || trimmed === '') {
     return { value: 0, unit: CompatStyleUnit.AUTO };
   }
@@ -623,8 +983,57 @@ export function parseSingleEdgeNumber(token: string | number): number {
   if (typeof token === 'number') {
     return Number.isFinite(token) ? token : 0;
   }
-  const parsed = Number.parseFloat(token.trim().replace(/(dip|px|dp)$/, ''));
+  if (token && typeof token === 'object' && 'value' in (token as object)) {
+    const v = (token as { value: number }).value;
+    return Number.isFinite(v) ? v : 0;
+  }
+  const parsed = Number.parseFloat(String(token).trim().replace(/(dip|px|dp)$/, ''));
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function parseStrictEdgeNumber(token: string | number): number {
+  if (typeof token === 'number') {
+    if (!Number.isFinite(token)) {
+      throw new Error(`Invalid length value: ${String(token)}`);
+    }
+    return token;
+  }
+  const parsed = Length.parse(token);
+  if (typeof parsed === 'number') {
+    return parsed;
+  }
+  if (parsed && typeof parsed === 'object' && 'value' in parsed) {
+    return parsed.value;
+  }
+  throw new Error(`Invalid length value: ${String(token)}`);
+}
+
+function parseStrictLengthString(raw: string): LengthValue {
+  // Validate via PercentLength.parse while preserving raw string for compat `view.width` parity
+  PercentLength.parse(raw);
+  return raw;
+}
+
+function parseStrictFixedLengthString(raw: string): LengthValue {
+  Length.parse(raw);
+  return raw;
+}
+
+function validateColorOrThrow(raw: string): string {
+  if (!isCssColorValid(raw)) {
+    throw new Error(`Invalid color: ${raw}`);
+  }
+  return raw;
+}
+
+function colorToPrimitive(value: string | number | CssColorLike | undefined): string | number | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value === 'object' && 'hex' in value) {
+    return value.hex;
+  }
+  return value;
 }
 
 export function parseEdgeShorthand(raw: string | number | undefined): [number, number, number, number] {
@@ -760,6 +1169,7 @@ export const widthProperty = new CssProperty<View, LengthValue>({
   cssName: 'width',
   defaultValue: 'auto',
   affectsLayout: true,
+  valueConverter: parseStrictLengthString,
 });
 
 export const heightProperty = new CssProperty<View, LengthValue>({
@@ -767,6 +1177,7 @@ export const heightProperty = new CssProperty<View, LengthValue>({
   cssName: 'height',
   defaultValue: 'auto',
   affectsLayout: true,
+  valueConverter: parseStrictLengthString,
 });
 
 export const minWidthProperty = new CssProperty<View, LengthValue>({
@@ -774,6 +1185,7 @@ export const minWidthProperty = new CssProperty<View, LengthValue>({
   cssName: 'min-width',
   defaultValue: 'auto',
   affectsLayout: true,
+  valueConverter: parseStrictFixedLengthString,
 });
 
 export const minHeightProperty = new CssProperty<View, LengthValue>({
@@ -781,6 +1193,7 @@ export const minHeightProperty = new CssProperty<View, LengthValue>({
   cssName: 'min-height',
   defaultValue: 'auto',
   affectsLayout: true,
+  valueConverter: parseStrictFixedLengthString,
 });
 
 export const maxWidthProperty = new CssProperty<View, LengthValue>({
@@ -788,6 +1201,7 @@ export const maxWidthProperty = new CssProperty<View, LengthValue>({
   cssName: 'max-width',
   defaultValue: 'auto',
   affectsLayout: true,
+  valueConverter: parseStrictLengthString,
 });
 
 export const maxHeightProperty = new CssProperty<View, LengthValue>({
@@ -795,6 +1209,7 @@ export const maxHeightProperty = new CssProperty<View, LengthValue>({
   cssName: 'max-height',
   defaultValue: 'auto',
   affectsLayout: true,
+  valueConverter: parseStrictLengthString,
 });
 
 export const marginTopProperty = new CssProperty<View, number>({
@@ -916,36 +1331,348 @@ export const paddingProperty = new ShorthandProperty<View, string | number>({
   },
 });
 
-export const backgroundColorProperty = new CssProperty<View, string | number | undefined>({
+export const backgroundColorProperty = new CssProperty<
+  View,
+  string | number | CssColorLike | undefined
+>({
   name: 'backgroundColor',
   cssName: 'background-color',
   defaultValue: undefined,
+  valueConverter: validateColorOrThrow,
 });
 
-export const borderWidthProperty = new CssProperty<View, number>({
-  name: 'borderWidth',
-  cssName: 'border-width',
-  defaultValue: 0,
-  valueConverter: parseSingleEdgeNumber,
-});
-
-export const borderColorProperty = new CssProperty<View, string | number | undefined>({
-  name: 'borderColor',
-  cssName: 'border-color',
+export const backgroundImageProperty = new CssProperty<View, any>({
+  name: 'backgroundImage',
+  cssName: 'background-image',
   defaultValue: undefined,
 });
 
-export const borderRadiusProperty = new CssProperty<View, number>({
+export const backgroundRepeatProperty = new CssProperty<View, string>({
+  name: 'backgroundRepeat',
+  cssName: 'background-repeat',
+  defaultValue: 'repeat',
+  valueConverter: (v) => CoreTypes.BackgroundRepeat.parse(v),
+});
+
+export const backgroundSizeProperty = new CssProperty<View, string>({
+  name: 'backgroundSize',
+  cssName: 'background-size',
+  defaultValue: 'auto',
+});
+
+export const backgroundPositionProperty = new CssProperty<View, string>({
+  name: 'backgroundPosition',
+  cssName: 'background-position',
+  defaultValue: '',
+});
+
+export const backgroundProperty = new ShorthandProperty<View, string>({
+  name: 'background',
+  cssName: 'background',
+  subProperties: [
+    backgroundColorProperty,
+    backgroundImageProperty,
+    backgroundRepeatProperty,
+    backgroundPositionProperty,
+    backgroundSizeProperty,
+  ],
+  getter(this: View): string {
+    return `${this.backgroundColor ?? ''} ${this.backgroundImage ?? ''}`.trim();
+  },
+  converter(value: string) {
+    const trimmed = String(value).trim();
+    if (!trimmed || trimmed.toLowerCase() === 'none') {
+      return [
+        [backgroundColorProperty, 'transparent'],
+        [backgroundImageProperty, unsetValue],
+      ];
+    }
+    const tokens = splitCssTokens(trimmed);
+    const out: Array<[Property<any, any>, any]> = [];
+    for (const tok of tokens) {
+      const lower = tok.toLowerCase();
+      if (lower.startsWith('url(') || lower.startsWith('linear-gradient(')) {
+        out.push([backgroundImageProperty, tok]);
+      } else if (
+        lower === 'repeat' ||
+        lower === 'repeat-x' ||
+        lower === 'repeat-y' ||
+        lower === 'no-repeat'
+      ) {
+        out.push([backgroundRepeatProperty, lower]);
+      } else if (isCssColorValid(tok)) {
+        out.push([backgroundColorProperty, tok]);
+      }
+    }
+    if (out.length === 0) {
+      throw new Error(`Invalid background value: ${value}`);
+    }
+    return out;
+  },
+});
+
+export const borderTopWidthProperty = new CssProperty<View, number>({
+  name: 'borderTopWidth',
+  cssName: 'border-top-width',
+  defaultValue: 0,
+  valueConverter: parseStrictEdgeNumber,
+});
+
+export const borderRightWidthProperty = new CssProperty<View, number>({
+  name: 'borderRightWidth',
+  cssName: 'border-right-width',
+  defaultValue: 0,
+  valueConverter: parseStrictEdgeNumber,
+});
+
+export const borderBottomWidthProperty = new CssProperty<View, number>({
+  name: 'borderBottomWidth',
+  cssName: 'border-bottom-width',
+  defaultValue: 0,
+  valueConverter: parseStrictEdgeNumber,
+});
+
+export const borderLeftWidthProperty = new CssProperty<View, number>({
+  name: 'borderLeftWidth',
+  cssName: 'border-left-width',
+  defaultValue: 0,
+  valueConverter: parseStrictEdgeNumber,
+});
+
+export const borderWidthProperty = new ShorthandProperty<View, string | number>({
+  name: 'borderWidth',
+  cssName: 'border-width',
+  subProperties: [
+    borderTopWidthProperty,
+    borderRightWidthProperty,
+    borderBottomWidthProperty,
+    borderLeftWidthProperty,
+  ],
+  getter(this: View): string | number {
+    if (
+      this.borderTopWidth === this.borderRightWidth &&
+      this.borderTopWidth === this.borderBottomWidth &&
+      this.borderTopWidth === this.borderLeftWidth
+    ) {
+      return this.borderTopWidth;
+    }
+    return `${this.borderTopWidth} ${this.borderRightWidth} ${this.borderBottomWidth} ${this.borderLeftWidth}`;
+  },
+  converter(value: string | number) {
+    if (typeof value === 'number') {
+      const n = parseStrictEdgeNumber(value);
+      return [
+        [borderTopWidthProperty, n],
+        [borderRightWidthProperty, n],
+        [borderBottomWidthProperty, n],
+        [borderLeftWidthProperty, n],
+      ];
+    }
+    const parts = String(value).trim().split(/[\s,]+/).filter(Boolean).map(parseStrictEdgeNumber);
+    if (parts.length === 0) {
+      throw new Error(`Invalid border-width value: ${value}`);
+    }
+    const [t, r, b, l] =
+      parts.length === 1
+        ? [parts[0]!, parts[0]!, parts[0]!, parts[0]!]
+        : parts.length === 2
+          ? [parts[0]!, parts[1]!, parts[0]!, parts[1]!]
+          : parts.length === 3
+            ? [parts[0]!, parts[1]!, parts[2]!, parts[1]!]
+            : [parts[0]!, parts[1]!, parts[2]!, parts[3]!];
+    return [
+      [borderTopWidthProperty, t],
+      [borderRightWidthProperty, r],
+      [borderBottomWidthProperty, b],
+      [borderLeftWidthProperty, l],
+    ];
+  },
+});
+
+export const borderTopColorProperty = new CssProperty<
+  View,
+  string | number | CssColorLike | undefined
+>({
+  name: 'borderTopColor',
+  cssName: 'border-top-color',
+  defaultValue: undefined,
+  valueConverter: validateColorOrThrow,
+});
+
+export const borderRightColorProperty = new CssProperty<
+  View,
+  string | number | CssColorLike | undefined
+>({
+  name: 'borderRightColor',
+  cssName: 'border-right-color',
+  defaultValue: undefined,
+  valueConverter: validateColorOrThrow,
+});
+
+export const borderBottomColorProperty = new CssProperty<
+  View,
+  string | number | CssColorLike | undefined
+>({
+  name: 'borderBottomColor',
+  cssName: 'border-bottom-color',
+  defaultValue: undefined,
+  valueConverter: validateColorOrThrow,
+});
+
+export const borderLeftColorProperty = new CssProperty<
+  View,
+  string | number | CssColorLike | undefined
+>({
+  name: 'borderLeftColor',
+  cssName: 'border-left-color',
+  defaultValue: undefined,
+  valueConverter: validateColorOrThrow,
+});
+
+export const borderColorProperty = new ShorthandProperty<
+  View,
+  string | number | CssColorLike | undefined
+>({
+  name: 'borderColor',
+  cssName: 'border-color',
+  subProperties: [
+    borderTopColorProperty,
+    borderRightColorProperty,
+    borderBottomColorProperty,
+    borderLeftColorProperty,
+  ],
+  getter(this: View): string | number | CssColorLike | undefined {
+    if (
+      this.borderTopColor === this.borderRightColor &&
+      this.borderTopColor === this.borderBottomColor &&
+      this.borderTopColor === this.borderLeftColor
+    ) {
+      return this.borderTopColor;
+    }
+    return `${this.borderTopColor ?? ''} ${this.borderRightColor ?? ''} ${this.borderBottomColor ?? ''} ${this.borderLeftColor ?? ''}`.trim();
+  },
+  converter(value: string | number | CssColorLike | undefined) {
+    if (typeof value === 'string') {
+      const tokens = splitCssTokens(value.trim());
+      if (tokens.length === 0) {
+        throw new Error(`Invalid border-color value: ${value}`);
+      }
+      for (const tok of tokens) {
+        validateColorOrThrow(tok);
+      }
+      const [t, r, b, l] =
+        tokens.length === 1
+          ? [tokens[0]!, tokens[0]!, tokens[0]!, tokens[0]!]
+          : tokens.length === 2
+            ? [tokens[0]!, tokens[1]!, tokens[0]!, tokens[1]!]
+            : tokens.length === 3
+              ? [tokens[0]!, tokens[1]!, tokens[2]!, tokens[1]!]
+              : [tokens[0]!, tokens[1]!, tokens[2]!, tokens[3]!];
+      return [
+        [borderTopColorProperty, t],
+        [borderRightColorProperty, r],
+        [borderBottomColorProperty, b],
+        [borderLeftColorProperty, l],
+      ];
+    }
+    const [t, r, b, l] = splitColorShorthand(value);
+    return [
+      [borderTopColorProperty, t],
+      [borderRightColorProperty, r],
+      [borderBottomColorProperty, b],
+      [borderLeftColorProperty, l],
+    ];
+  },
+});
+
+export const borderTopLeftRadiusProperty = new CssProperty<View, number>({
+  name: 'borderTopLeftRadius',
+  cssName: 'border-top-left-radius',
+  defaultValue: 0,
+  valueConverter: parseStrictEdgeNumber,
+});
+
+export const borderTopRightRadiusProperty = new CssProperty<View, number>({
+  name: 'borderTopRightRadius',
+  cssName: 'border-top-right-radius',
+  defaultValue: 0,
+  valueConverter: parseStrictEdgeNumber,
+});
+
+export const borderBottomRightRadiusProperty = new CssProperty<View, number>({
+  name: 'borderBottomRightRadius',
+  cssName: 'border-bottom-right-radius',
+  defaultValue: 0,
+  valueConverter: parseStrictEdgeNumber,
+});
+
+export const borderBottomLeftRadiusProperty = new CssProperty<View, number>({
+  name: 'borderBottomLeftRadius',
+  cssName: 'border-bottom-left-radius',
+  defaultValue: 0,
+  valueConverter: parseStrictEdgeNumber,
+});
+
+export const borderRadiusProperty = new ShorthandProperty<View, string | number>({
   name: 'borderRadius',
   cssName: 'border-radius',
-  defaultValue: 0,
-  valueConverter: parseSingleEdgeNumber,
+  subProperties: [
+    borderTopLeftRadiusProperty,
+    borderTopRightRadiusProperty,
+    borderBottomRightRadiusProperty,
+    borderBottomLeftRadiusProperty,
+  ],
+  getter(this: View): string | number {
+    if (
+      this.borderTopLeftRadius === this.borderTopRightRadius &&
+      this.borderTopLeftRadius === this.borderBottomRightRadius &&
+      this.borderTopLeftRadius === this.borderBottomLeftRadius
+    ) {
+      return this.borderTopLeftRadius;
+    }
+    return `${this.borderTopLeftRadius} ${this.borderTopRightRadius} ${this.borderBottomRightRadius} ${this.borderBottomLeftRadius}`;
+  },
+  converter(value: string | number) {
+    if (typeof value === 'number') {
+      const n = parseStrictEdgeNumber(value);
+      return [
+        [borderTopLeftRadiusProperty, n],
+        [borderTopRightRadiusProperty, n],
+        [borderBottomRightRadiusProperty, n],
+        [borderBottomLeftRadiusProperty, n],
+      ];
+    }
+    const parts = String(value).trim().split(/[\s,]+/).filter(Boolean).map(parseStrictEdgeNumber);
+    if (parts.length === 0) {
+      throw new Error(`Invalid border-radius value: ${value}`);
+    }
+    const [tl, tr, br, bl] =
+      parts.length === 1
+        ? [parts[0]!, parts[0]!, parts[0]!, parts[0]!]
+        : parts.length === 2
+          ? [parts[0]!, parts[1]!, parts[0]!, parts[1]!]
+          : parts.length === 3
+            ? [parts[0]!, parts[1]!, parts[2]!, parts[1]!]
+            : [parts[0]!, parts[1]!, parts[2]!, parts[3]!];
+    return [
+      [borderTopLeftRadiusProperty, tl],
+      [borderTopRightRadiusProperty, tr],
+      [borderBottomRightRadiusProperty, br],
+      [borderBottomLeftRadiusProperty, bl],
+    ];
+  },
 });
 
 export const opacityProperty = new CoercibleProperty<View, number>({
   name: 'opacity',
   defaultValue: 1,
-  valueConverter: (v) => Number.parseFloat(v),
+  valueConverter: (v) => {
+    const parsed = Number.parseFloat(v);
+    if (!Number.isFinite(parsed)) {
+      throw new Error(`Invalid opacity value: ${v}`);
+    }
+    return parsed;
+  },
   coerceValue: (_target, value) => {
     if (!Number.isFinite(value)) {
       return 1;
@@ -959,6 +1686,7 @@ export const visibilityProperty = new CssProperty<View, VisibilityValue>({
   cssName: 'visibility',
   defaultValue: 'visible',
   affectsLayout: true,
+  valueConverter: (v) => CoreTypes.Visibility.parse(v) as VisibilityValue,
 });
 
 export const flexDirectionProperty = new CssProperty<View, FlexDirectionValue>({
@@ -1078,10 +1806,14 @@ export const verticalAlignmentProperty = new CssProperty<View, VerticalAlignment
   affectsLayout: true,
 });
 
-export const colorProperty = new InheritedCssProperty<View, string | number | undefined>({
+export const colorProperty = new InheritedCssProperty<
+  View,
+  string | number | CssColorLike | undefined
+>({
   name: 'color',
   cssName: 'color',
   defaultValue: undefined,
+  valueConverter: validateColorOrThrow,
 });
 
 export const fontSizeProperty = new InheritedCssProperty<View, number>({
@@ -1089,7 +1821,13 @@ export const fontSizeProperty = new InheritedCssProperty<View, number>({
   cssName: 'font-size',
   defaultValue: 14,
   affectsLayout: true,
-  valueConverter: parseSingleEdgeNumber,
+  valueConverter: (v) => {
+    const parsed = Number.parseFloat(v.trim().replace(/(dip|px|dp|pt)$/, ''));
+    if (!Number.isFinite(parsed)) {
+      throw new Error(`Invalid font-size value: ${v}`);
+    }
+    return parsed;
+  },
 });
 
 export const fontFamilyProperty = new InheritedCssProperty<View, string | undefined>({
@@ -1102,12 +1840,205 @@ export const fontWeightProperty = new InheritedCssProperty<View, string | number
   name: 'fontWeight',
   cssName: 'font-weight',
   defaultValue: 'normal',
+  valueConverter: (v) => FontWeight.parse(v),
+});
+
+export const fontStyleProperty = new InheritedCssProperty<View, string>({
+  name: 'fontStyle',
+  cssName: 'font-style',
+  defaultValue: 'normal',
+  valueConverter: (v) => FontStyle.parse(v),
+});
+
+export const fontProperty = new ShorthandProperty<View, string>({
+  name: 'font',
+  cssName: 'font',
+  subProperties: [fontFamilyProperty, fontSizeProperty, fontStyleProperty, fontWeightProperty],
+  getter(this: View): string {
+    return `${this.fontStyle} ${this.fontWeight} ${this.fontSize} ${this.fontFamily ?? ''}`.trim();
+  },
+  converter(value: string) {
+    const parsed = parseFont(String(value));
+    const entries: Array<[Property<any, any>, any]> = [];
+    if (parsed.fontSize !== undefined) {
+      const size = Number.parseFloat(parsed.fontSize.replace(/(dip|px|dp|pt)$/, ''));
+      if (!Number.isFinite(size)) {
+        throw new Error(`Invalid font value: ${value}`);
+      }
+      entries.push([fontSizeProperty, size]);
+    }
+    if (parsed.fontFamily !== undefined) {
+      entries.push([fontFamilyProperty, parsed.fontFamily]);
+    }
+    if (parsed.fontStyle !== undefined) {
+      entries.push([fontStyleProperty, parsed.fontStyle]);
+    }
+    if (parsed.fontWeight !== undefined) {
+      entries.push([fontWeightProperty, parsed.fontWeight]);
+    }
+    if (entries.length === 0) {
+      throw new Error(`Invalid font value: ${value}`);
+    }
+    return entries;
+  },
 });
 
 export const textAlignmentProperty = new InheritedCssProperty<View, TextAlignmentValue>({
   name: 'textAlignment',
   cssName: 'text-align',
   defaultValue: 'initial',
+  valueConverter: (v) => {
+    const lower = v.trim().toLowerCase();
+    if (lower === 'initial') return 'initial';
+    return CoreTypes.TextAlignment.parse(v) as TextAlignmentValue;
+  },
+});
+
+export const textDecorationProperty = new CssProperty<View, string>({
+  name: 'textDecoration',
+  cssName: 'text-decoration',
+  defaultValue: 'none',
+});
+
+export const textTransformProperty = new CssProperty<View, string>({
+  name: 'textTransform',
+  cssName: 'text-transform',
+  defaultValue: 'none',
+});
+
+export const whiteSpaceProperty = new CssProperty<View, string>({
+  name: 'whiteSpace',
+  cssName: 'white-space',
+  defaultValue: 'normal',
+});
+
+export const textOverflowProperty = new CssProperty<View, string>({
+  name: 'textOverflow',
+  cssName: 'text-overflow',
+  defaultValue: 'clip',
+});
+
+export const letterSpacingProperty = new CssProperty<View, number>({
+  name: 'letterSpacing',
+  cssName: 'letter-spacing',
+  defaultValue: 0,
+  valueConverter: (v) => {
+    const parsed = Number.parseFloat(v);
+    return Number.isFinite(parsed) ? parsed : 0;
+  },
+});
+
+export const lineHeightProperty = new CssProperty<View, number>({
+  name: 'lineHeight',
+  cssName: 'line-height',
+  defaultValue: 0,
+  valueConverter: (v) => {
+    const parsed = Number.parseFloat(v);
+    return Number.isFinite(parsed) ? parsed : 0;
+  },
+});
+
+export const clipPathProperty = new CssProperty<View, string | undefined>({
+  name: 'clipPath',
+  cssName: 'clip-path',
+  defaultValue: undefined,
+});
+
+export const zIndexProperty = new CssProperty<View, number>({
+  name: 'zIndex',
+  cssName: 'z-index',
+  defaultValue: 0,
+  valueConverter: (v) => Number.parseFloat(v) || 0,
+});
+
+export const boxShadowProperty = new CssProperty<View, string | undefined>({
+  name: 'boxShadow',
+  cssName: 'box-shadow',
+  defaultValue: undefined,
+});
+
+export const directionProperty = new CssProperty<View, string | undefined>({
+  name: 'direction',
+  cssName: 'direction',
+  defaultValue: undefined,
+});
+
+export const cornerShapeProperty = new CssProperty<View, string | undefined>({
+  name: 'cornerShape',
+  cssName: 'corner-shape',
+  defaultValue: undefined,
+});
+
+export const translateXProperty = new CssProperty<View, number>({
+  name: 'translateX',
+  cssName: 'translate-x',
+  defaultValue: 0,
+  valueConverter: (v) => Number.parseFloat(v) || 0,
+});
+
+export const translateYProperty = new CssProperty<View, number>({
+  name: 'translateY',
+  cssName: 'translate-y',
+  defaultValue: 0,
+  valueConverter: (v) => Number.parseFloat(v) || 0,
+});
+
+export const scaleXProperty = new CssProperty<View, number>({
+  name: 'scaleX',
+  cssName: 'scale-x',
+  defaultValue: 1,
+  valueConverter: (v) => {
+    const n = Number.parseFloat(v);
+    return Number.isFinite(n) ? n : 1;
+  },
+});
+
+export const scaleYProperty = new CssProperty<View, number>({
+  name: 'scaleY',
+  cssName: 'scale-y',
+  defaultValue: 1,
+  valueConverter: (v) => {
+    const n = Number.parseFloat(v);
+    return Number.isFinite(n) ? n : 1;
+  },
+});
+
+export const rotateProperty = new CssProperty<View, number>({
+  name: 'rotate',
+  cssName: 'rotate',
+  defaultValue: 0,
+  valueConverter: (v) => Number.parseFloat(v) || 0,
+});
+
+export const rotateXProperty = new CssProperty<View, number>({
+  name: 'rotateX',
+  cssName: 'rotate-x',
+  defaultValue: 0,
+  valueConverter: (v) => Number.parseFloat(v) || 0,
+});
+
+export const rotateYProperty = new CssProperty<View, number>({
+  name: 'rotateY',
+  cssName: 'rotate-y',
+  defaultValue: 0,
+  valueConverter: (v) => Number.parseFloat(v) || 0,
+});
+
+export const isEnabledProperty = new Property<View, boolean>({
+  name: 'isEnabled',
+  defaultValue: true,
+  valueConverter: booleanConverter,
+});
+
+export const isUserInteractionEnabledProperty = new Property<View, boolean>({
+  name: 'isUserInteractionEnabled',
+  defaultValue: true,
+  valueConverter: booleanConverter,
+});
+
+export const automationTextProperty = new Property<View, string | undefined>({
+  name: 'automationText',
+  defaultValue: undefined,
 });
 
 function parseNonNegativeInt(v: string | number): number {
@@ -1201,10 +2132,27 @@ export class View extends ViewBase {
   declare paddingRight: number;
   declare paddingBottom: number;
   declare paddingLeft: number;
-  declare backgroundColor: string | number | undefined;
-  declare borderWidth: number;
-  declare borderColor: string | number | undefined;
-  declare borderRadius: number;
+  declare backgroundColor: string | number | CssColorLike | undefined;
+  declare backgroundImage: any;
+  declare backgroundRepeat: string;
+  declare backgroundSize: string;
+  declare backgroundPosition: string;
+  declare background: string;
+  declare borderTopWidth: number;
+  declare borderRightWidth: number;
+  declare borderBottomWidth: number;
+  declare borderLeftWidth: number;
+  declare borderWidth: string | number;
+  declare borderTopColor: string | number | CssColorLike | undefined;
+  declare borderRightColor: string | number | CssColorLike | undefined;
+  declare borderBottomColor: string | number | CssColorLike | undefined;
+  declare borderLeftColor: string | number | CssColorLike | undefined;
+  declare borderColor: string | number | CssColorLike | undefined;
+  declare borderTopLeftRadius: number;
+  declare borderTopRightRadius: number;
+  declare borderBottomRightRadius: number;
+  declare borderBottomLeftRadius: number;
+  declare borderRadius: string | number;
   declare opacity: number;
   declare visibility: VisibilityValue;
   declare flexDirection: FlexDirectionValue;
@@ -1222,11 +2170,34 @@ export class View extends ViewBase {
   declare order: number;
   declare horizontalAlignment: HorizontalAlignmentValue;
   declare verticalAlignment: VerticalAlignmentValue;
-  declare color: string | number | undefined;
+  declare color: string | number | CssColorLike | undefined;
   declare fontSize: number;
   declare fontFamily: string | undefined;
   declare fontWeight: string | number;
+  declare fontStyle: string;
+  declare font: string;
   declare textAlignment: TextAlignmentValue;
+  declare textDecoration: string;
+  declare textTransform: string;
+  declare whiteSpace: string;
+  declare textOverflow: string;
+  declare letterSpacing: number;
+  declare lineHeight: number;
+  declare clipPath: string | undefined;
+  declare zIndex: number;
+  declare boxShadow: string | undefined;
+  declare direction: string | undefined;
+  declare cornerShape: string | undefined;
+  declare translateX: number;
+  declare translateY: number;
+  declare scaleX: number;
+  declare scaleY: number;
+  declare rotate: number;
+  declare rotateX: number;
+  declare rotateY: number;
+  declare isEnabled: boolean;
+  declare isUserInteractionEnabled: boolean;
+  declare automationText: string | undefined;
   declare row: number;
   declare col: number;
   declare rowSpan: number;
@@ -1234,6 +2205,11 @@ export class View extends ViewBase {
   declare dock: DockValue;
   declare left: number;
   declare top: number;
+
+  get isCollapsed(): boolean {
+    const vis = (this.visibility ?? 'visible').trim().toLowerCase();
+    return vis === 'collapse' || vis === 'collapsed';
+  }
 
   get column(): number {
     return this.col;
@@ -1251,10 +2227,13 @@ export class View extends ViewBase {
     this.colSpan = value;
   }
 
+  isLayoutValid = false;
+
   private _measuredWidth = 0;
   private _measuredHeight = 0;
   private _layoutX = 0;
   private _layoutY = 0;
+  private _hasBeenLaidOut = false;
   private _isBatchSyncingAndroidMount = false;
   private _androidPaddingDirty = false;
   private _androidBgDirty = false;
@@ -1263,6 +2242,16 @@ export class View extends ViewBase {
   private _intrinsicMeasure?:
     | ((availW: number, availH: number) => { width: number; height: number })
     | undefined;
+
+  override requestLayout(): void {
+    this.isLayoutValid = false;
+    let cursor = this.parent;
+    while (cursor instanceof View && cursor.isLayoutValid) {
+      cursor.isLayoutValid = false;
+      cursor = cursor.parent;
+    }
+    super.requestLayout();
+  }
 
   override disposeNativeView(): void {
     this._isBatchSyncingAndroidMount = false;
@@ -1324,10 +2313,27 @@ export class View extends ViewBase {
       host.flush?.();
     }
     const rect = host.getBoundingClientRect(this.nodeId);
+    const boundsChanged =
+      !this._hasBeenLaidOut ||
+      this._layoutX !== rect.x ||
+      this._layoutY !== rect.y ||
+      this._measuredWidth !== rect.width ||
+      this._measuredHeight !== rect.height;
     this._layoutX = rect.x;
     this._layoutY = rect.y;
     this._measuredWidth = rect.width;
     this._measuredHeight = rect.height;
+    this._hasBeenLaidOut = true;
+    if (boundsChanged) {
+      this.isLayoutValid = false;
+      if (this.hasListeners(ViewBase.layoutChangedEvent)) {
+        this.notify({
+          eventName: ViewBase.layoutChangedEvent,
+          object: this,
+        });
+      }
+    }
+    this.isLayoutValid = true;
     return rect;
   }
 
@@ -1440,14 +2446,50 @@ export class View extends ViewBase {
   _arrange(x: number, y: number, width: number, height: number): void {
     const vis = (this.visibility ?? 'visible').trim().toLowerCase();
     if (vis === 'collapse' || vis === 'collapsed') {
+      const boundsChanged =
+        !this._hasBeenLaidOut ||
+        this._layoutX !== 0 ||
+        this._layoutY !== 0 ||
+        this._measuredWidth !== 0 ||
+        this._measuredHeight !== 0;
       this._zeroSubtreeRects();
+      this._hasBeenLaidOut = true;
+      if (boundsChanged) {
+        this.isLayoutValid = false;
+        if (this.hasListeners(ViewBase.layoutChangedEvent)) {
+          this.notify({
+            eventName: ViewBase.layoutChangedEvent,
+            object: this,
+          });
+        }
+      }
+      this.isLayoutValid = true;
       return;
     }
+    const nextW = Math.max(0, width);
+    const nextH = Math.max(0, height);
+    const boundsChanged =
+      !this._hasBeenLaidOut ||
+      this._layoutX !== x ||
+      this._layoutY !== y ||
+      this._measuredWidth !== nextW ||
+      this._measuredHeight !== nextH;
     this._layoutX = x;
     this._layoutY = y;
-    this._measuredWidth = Math.max(0, width);
-    this._measuredHeight = Math.max(0, height);
+    this._measuredWidth = nextW;
+    this._measuredHeight = nextH;
+    this._hasBeenLaidOut = true;
     this._layoutChildren(this._measuredWidth, this._measuredHeight);
+    if (boundsChanged) {
+      this.isLayoutValid = false;
+      if (this.hasListeners(ViewBase.layoutChangedEvent)) {
+        this.notify({
+          eventName: ViewBase.layoutChangedEvent,
+          object: this,
+        });
+      }
+    }
+    this.isLayoutValid = true;
   }
 
   /** Lay out child views inside `(width, height)` in pure-TS headless mode. */
@@ -1550,7 +2592,17 @@ export class View extends ViewBase {
     let wPct = -1;
     if (typeof rawW === 'number') {
       if (Number.isFinite(rawW)) wPx = Math.max(0, Math.round(rawW * density));
-    } else if (rawW !== undefined && rawW !== 'auto' && rawW !== '') {
+    } else if (typeof rawW === 'object' && rawW !== null && 'unit' in rawW) {
+      const u = rawW as { unit: string; value: number };
+      if (u.unit === '%') {
+        if (u.value === 1) wPx = -1;
+        else if (u.value >= 0) wPct = u.value;
+      } else if (u.unit === 'px') {
+        wPx = Math.max(0, Math.round(u.value));
+      } else if (Number.isFinite(u.value)) {
+        wPx = Math.max(0, Math.round(u.value * density));
+      }
+    } else if (typeof rawW === 'string' && rawW !== 'auto' && rawW !== '') {
       const t = rawW.trim().toLowerCase();
       if (t === '100%') {
         wPx = -1;
@@ -1570,7 +2622,17 @@ export class View extends ViewBase {
     let hPct = -1;
     if (typeof rawH === 'number') {
       if (Number.isFinite(rawH)) hPx = Math.max(0, Math.round(rawH * density));
-    } else if (rawH !== undefined && rawH !== 'auto' && rawH !== '') {
+    } else if (typeof rawH === 'object' && rawH !== null && 'unit' in rawH) {
+      const u = rawH as { unit: string; value: number };
+      if (u.unit === '%') {
+        if (u.value === 1) hPx = -1;
+        else if (u.value >= 0) hPct = u.value;
+      } else if (u.unit === 'px') {
+        hPx = Math.max(0, Math.round(u.value));
+      } else if (Number.isFinite(u.value)) {
+        hPx = Math.max(0, Math.round(u.value * density));
+      }
+    } else if (typeof rawH === 'string' && rawH !== 'auto' && rawH !== '') {
       const t = rawH.trim().toLowerCase();
       if (t === '100%') {
         hPx = -1;
@@ -1709,10 +2771,10 @@ export class View extends ViewBase {
     this._androidBgDrawable = applyAndroidBackgroundAndBorder(
       this.nativeViewProtected,
       this._androidBgDrawable,
-      this.backgroundColor,
-      this.borderWidth,
-      this.borderColor,
-      this.borderRadius,
+      colorToPrimitive(this.backgroundColor),
+      this.borderTopWidth,
+      colorToPrimitive(this.borderTopColor),
+      this.borderTopLeftRadius,
       this._getAndroidDensity(),
     );
   }
@@ -1741,6 +2803,32 @@ export class View extends ViewBase {
   getLocationInWindow(): { x: number; y: number } {
     this._syncRectFromKernel();
     return { x: this._layoutX, y: this._layoutY };
+  }
+
+  getLocationOnScreen(): { x: number; y: number } | undefined {
+    if (!this._isAddedToNativeVisualTree && !this._hasBeenLaidOut) {
+      return undefined;
+    }
+    this._syncRectFromKernel();
+    return { x: this._layoutX, y: this._layoutY };
+  }
+
+  getLocationRelativeTo(otherView: View): { x: number; y: number } {
+    const absPos = (v: View): { x: number; y: number } => {
+      let x = 0;
+      let y = 0;
+      let cur: ViewBase | null = v;
+      while (cur instanceof View) {
+        cur._syncRectFromKernel();
+        x += cur._layoutX;
+        y += cur._layoutY;
+        cur = cur.parent;
+      }
+      return { x, y };
+    };
+    const mine = absPos(this);
+    const theirs = absPos(otherView);
+    return { x: mine.x - theirs.x, y: mine.y - theirs.y };
   }
 
   [widthProperty.setNative](value: LengthValue): void {
@@ -1865,23 +2953,71 @@ export class View extends ViewBase {
     this._syncSelfToAndroidParent();
   }
 
-  [backgroundColorProperty.setNative](value: string | number | undefined): void {
+  [backgroundColorProperty.setNative](value: string | number | CssColorLike | undefined): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
-      this.kernelHost.setHostBgColor(this.nodeId, parseColorToRgba(value));
+      this.kernelHost.setHostBgColor(this.nodeId, parseColorToRgba(colorToPrimitive(value)));
       return;
     }
     this._syncAndroidBackground();
   }
 
-  [borderWidthProperty.setNative](_value: number): void {
+  [borderTopWidthProperty.setNative](_value: number): void {
     this._syncAndroidBackground();
   }
 
-  [borderColorProperty.setNative](_value: string | number | undefined): void {
+  [borderRightWidthProperty.setNative](_value: number): void {
     this._syncAndroidBackground();
   }
 
-  [borderRadiusProperty.setNative](_value: number): void {
+  [borderBottomWidthProperty.setNative](_value: number): void {
+    this._syncAndroidBackground();
+  }
+
+  [borderLeftWidthProperty.setNative](_value: number): void {
+    this._syncAndroidBackground();
+  }
+
+  [borderWidthProperty.setNative](_value: string | number): void {
+    this._syncAndroidBackground();
+  }
+
+  [borderTopColorProperty.setNative](_value: string | number | CssColorLike | undefined): void {
+    this._syncAndroidBackground();
+  }
+
+  [borderRightColorProperty.setNative](_value: string | number | CssColorLike | undefined): void {
+    this._syncAndroidBackground();
+  }
+
+  [borderBottomColorProperty.setNative](_value: string | number | CssColorLike | undefined): void {
+    this._syncAndroidBackground();
+  }
+
+  [borderLeftColorProperty.setNative](_value: string | number | CssColorLike | undefined): void {
+    this._syncAndroidBackground();
+  }
+
+  [borderColorProperty.setNative](_value: string | number | CssColorLike | undefined): void {
+    this._syncAndroidBackground();
+  }
+
+  [borderTopLeftRadiusProperty.setNative](_value: number): void {
+    this._syncAndroidBackground();
+  }
+
+  [borderTopRightRadiusProperty.setNative](_value: number): void {
+    this._syncAndroidBackground();
+  }
+
+  [borderBottomRightRadiusProperty.setNative](_value: number): void {
+    this._syncAndroidBackground();
+  }
+
+  [borderBottomLeftRadiusProperty.setNative](_value: number): void {
+    this._syncAndroidBackground();
+  }
+
+  [borderRadiusProperty.setNative](_value: string | number): void {
     this._syncAndroidBackground();
   }
 
@@ -2032,8 +3168,25 @@ paddingBottomProperty.register(View);
 paddingLeftProperty.register(View);
 paddingProperty.register(View);
 backgroundColorProperty.register(View);
+backgroundImageProperty.register(View);
+backgroundRepeatProperty.register(View);
+backgroundSizeProperty.register(View);
+backgroundPositionProperty.register(View);
+backgroundProperty.register(View);
+borderTopWidthProperty.register(View);
+borderRightWidthProperty.register(View);
+borderBottomWidthProperty.register(View);
+borderLeftWidthProperty.register(View);
 borderWidthProperty.register(View);
+borderTopColorProperty.register(View);
+borderRightColorProperty.register(View);
+borderBottomColorProperty.register(View);
+borderLeftColorProperty.register(View);
 borderColorProperty.register(View);
+borderTopLeftRadiusProperty.register(View);
+borderTopRightRadiusProperty.register(View);
+borderBottomRightRadiusProperty.register(View);
+borderBottomLeftRadiusProperty.register(View);
 borderRadiusProperty.register(View);
 opacityProperty.register(View);
 visibilityProperty.register(View);
@@ -2056,7 +3209,30 @@ colorProperty.register(View);
 fontSizeProperty.register(View);
 fontFamilyProperty.register(View);
 fontWeightProperty.register(View);
+fontStyleProperty.register(View);
+fontProperty.register(View);
 textAlignmentProperty.register(View);
+textDecorationProperty.register(View);
+textTransformProperty.register(View);
+whiteSpaceProperty.register(View);
+textOverflowProperty.register(View);
+letterSpacingProperty.register(View);
+lineHeightProperty.register(View);
+clipPathProperty.register(View);
+zIndexProperty.register(View);
+boxShadowProperty.register(View);
+directionProperty.register(View);
+cornerShapeProperty.register(View);
+translateXProperty.register(View);
+translateYProperty.register(View);
+scaleXProperty.register(View);
+scaleYProperty.register(View);
+rotateProperty.register(View);
+rotateXProperty.register(View);
+rotateYProperty.register(View);
+isEnabledProperty.register(View);
+isUserInteractionEnabledProperty.register(View);
+automationTextProperty.register(View);
 rowProperty.register(View);
 columnProperty.register(View);
 rowSpanProperty.register(View);
@@ -2064,3 +3240,94 @@ columnSpanProperty.register(View);
 dockProperty.register(View);
 leftProperty.register(View);
 topProperty.register(View);
+
+// Intercept CSS-wide keywords (`initial`, `unset`, `revert`, `inherit`) on direct `View` CSS property writes
+const VIEW_CSS_WIDE_KEYWORDS = new Set(['initial', 'unset', 'revert', 'inherit']);
+function installCssKeywordInterception(
+  prop: CssProperty<View, any> | ShorthandProperty<View, any>,
+): void {
+  const desc = Object.getOwnPropertyDescriptor(View.prototype, prop.name);
+  if (!desc || !desc.set) {
+    return;
+  }
+  const origSet = desc.set;
+  const cssName = prop.cssName;
+  const isInherited = prop instanceof InheritedCssProperty;
+  const wrappedSet = function (this: View, value: unknown): void {
+    if (typeof value === 'string') {
+      const lowered = value.trim().toLowerCase();
+      if (VIEW_CSS_WIDE_KEYWORDS.has(lowered)) {
+        // Match `@nativescript/core` css-keywords-tests: `inherit` on non-inherited properties resets to default
+        const effectiveKeyword = !isInherited && lowered === 'inherit' ? 'unset' : lowered;
+        applyCssPropertyValue(this, cssName, effectiveKeyword, 'local');
+        return;
+      }
+    }
+    origSet.call(this, value);
+  };
+  const nextDesc: PropertyDescriptor = {
+    configurable: true,
+    enumerable: true,
+    set: wrappedSet,
+  };
+  if (desc.get) {
+    nextDesc.get = desc.get;
+  }
+  Object.defineProperty(View.prototype, prop.name, nextDesc);
+  if (cssName && cssName !== prop.name) {
+    Object.defineProperty(View.prototype, cssName, nextDesc);
+  }
+}
+
+for (const cssProp of [
+  colorProperty,
+  backgroundColorProperty,
+  borderColorProperty,
+  borderTopColorProperty,
+  borderRightColorProperty,
+  borderBottomColorProperty,
+  borderLeftColorProperty,
+  fontSizeProperty,
+  fontFamilyProperty,
+  fontWeightProperty,
+  fontStyleProperty,
+  fontProperty,
+  textAlignmentProperty,
+  textDecorationProperty,
+  textTransformProperty,
+  whiteSpaceProperty,
+  visibilityProperty,
+  widthProperty,
+  heightProperty,
+  minWidthProperty,
+  minHeightProperty,
+  maxWidthProperty,
+  maxHeightProperty,
+]) {
+  installCssKeywordInterception(cssProp);
+}
+
+/**
+ * Traverse every descendant of `view` in depth-first order.
+ * Mirrors `@nativescript/core`'s standalone `eachDescendant(view, callback)` export.
+ */
+export function eachDescendant(view: ViewBase, callback: (child: ViewBase) => boolean): void {
+  if (!view || typeof view.eachDescendant !== 'function') {
+    return;
+  }
+  view.eachDescendant(callback);
+}
+
+/**
+ * Find the first view matching `id` starting at `view` and traversing its descendants.
+ * Mirrors `@nativescript/core`'s standalone `getViewById(view, id)` export.
+ */
+export function getViewById<T extends ViewBase = ViewBase>(
+  view: ViewBase,
+  id: string,
+): T | undefined {
+  if (!view || typeof view.getViewById !== 'function') {
+    return undefined;
+  }
+  return view.getViewById<T>(id);
+}
