@@ -224,9 +224,9 @@ export class ActionItems {
   }
 }
 
-export const titleProperty = new Property<ActionBar, string>({
+export const titleProperty = new Property<ActionBar, string | undefined>({
   name: 'title',
-  defaultValue: '',
+  defaultValue: undefined,
   valueChanged(target) {
     target._onTitlePropertyChanged();
   },
@@ -259,7 +259,7 @@ export const iosShadowProperty = new Property<ActionBar, boolean>({
 });
 
 export class ActionBar extends View {
-  declare title: string;
+  declare title: string | undefined;
   declare flat: boolean;
   declare iosIconRenderingMode: 'automatic' | 'alwaysOriginal' | 'alwaysTemplate';
   declare iosLargeTitle: boolean;
@@ -347,10 +347,36 @@ export class ActionBar extends View {
     return super.createNativeView();
   }
 
+  /** Compute whether this ActionBar is visible per `@nativescript/core` `frame.actionBarVisibility` & `page.actionBarHidden` rules. */
+  isActionBarShown(): boolean {
+    const parentPage = this.parent as unknown as {
+      _isPage?: boolean;
+      actionBarHidden?: boolean;
+      frame?: { actionBarVisibility?: 'auto' | 'never' | 'always' } | null;
+    } | null;
+    if (!parentPage || !parentPage._isPage) {
+      return true;
+    }
+    const frameVisibility = parentPage.frame?.actionBarVisibility ?? 'auto';
+    if (frameVisibility === 'always') {
+      return true;
+    }
+    if (frameVisibility === 'never') {
+      return false;
+    }
+    return !parentPage.actionBarHidden;
+  }
+
   update(): void {
-    const native = this.nativeViewProtected as { setTitle?: (t: string) => void } | undefined;
+    const native = this.nativeViewProtected as
+      | { setTitle?: (t: string) => void; setVisibility?: (v: number) => void }
+      | undefined;
     if (native && typeof native.setTitle === 'function') {
       native.setTitle(this.title != null ? String(this.title) : '');
+    }
+    if (native && typeof native.setVisibility === 'function') {
+      // Android View.VISIBLE = 0, View.GONE = 8
+      native.setVisibility(this.isActionBarShown() ? 0 : 8);
     }
   }
 

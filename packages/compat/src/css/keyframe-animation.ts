@@ -18,6 +18,7 @@ import {
 } from '../properties.js';
 import type { ViewBase } from '../view.js';
 import { cleanupImportantFlags } from './parser.js';
+import { hasExternalColorConstructor, parseCssColorValue } from './style.js';
 
 /* ============================================================================
  * CssAnimationProperty (default < css < local < keyframe)
@@ -861,7 +862,15 @@ function applyKeyframePropertiesToView(view: ViewBase, keyframe: Keyframe): void
   };
 
   if ('backgroundColor' in keyframe) {
-    writeProp('backgroundColor', keyframe.backgroundColor);
+    let bgVal = keyframe.backgroundColor;
+    if (typeof bgVal === 'string' && hasExternalColorConstructor()) {
+      try {
+        bgVal = parseCssColorValue(bgVal);
+      } catch {
+        // Keep raw value if not parseable
+      }
+    }
+    writeProp('backgroundColor', bgVal);
   }
   if ('opacity' in keyframe) {
     writeProp('opacity', keyframe.opacity);
