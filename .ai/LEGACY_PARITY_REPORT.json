@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-18T05:57:16.344Z",
+  "generatedAt": "2026-12-18T07:41:24.819Z",
   "legacySourceLabel": "next/.ai/research/NativeScript/apps/automated/src",
   "summary": {
     "totalSuites": 94,
@@ -9,12 +9,12 @@
     "upstreamDisabled": 6,
     "standaloneSuites": 5,
     "runnableSuites": 70,
-    "passingSuites": 53,
-    "failingSuites": 17,
+    "passingSuites": 54,
+    "failingSuites": 16,
     "skippedSuites": 24,
     "loadFailureSuites": 0,
-    "runtimeFailureSuites": 17,
-    "passedTests": 1335,
+    "runtimeFailureSuites": 16,
+    "passedTests": 1340,
     "executedTests": 1416,
     "skipCategories": {
       "live-network-only": 1,
@@ -24,8 +24,8 @@
     }
   },
   "implementedApi": {
-    "coreExportsCount": 215,
-    "compatExportsCount": 490,
+    "coreExportsCount": 218,
+    "compatExportsCount": 494,
     "subpaths": [
       "@nativescript/core/application",
       "@nativescript/core/application-settings",
@@ -268,7 +268,7 @@
       "passedTests": 16,
       "failedTests": 0,
       "totalTests": 16,
-      "durationMs": 10,
+      "durationMs": 12,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -312,7 +312,7 @@
       "passedTests": 35,
       "failedTests": 2,
       "totalTests": 37,
-      "durationMs": 15,
+      "durationMs": 22,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -336,7 +336,7 @@
       "passedTests": 44,
       "failedTests": 0,
       "totalTests": 44,
-      "durationMs": 1774,
+      "durationMs": 1729,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -357,7 +357,7 @@
       "passedTests": 33,
       "failedTests": 0,
       "totalTests": 33,
-      "durationMs": 258,
+      "durationMs": 438,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -398,7 +398,7 @@
       "passedTests": 13,
       "failedTests": 8,
       "totalTests": 21,
-      "durationMs": 1471,
+      "durationMs": 1393,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -425,7 +425,7 @@
       "passedTests": 11,
       "failedTests": 0,
       "totalTests": 11,
-      "durationMs": 12,
+      "durationMs": 14,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -447,11 +447,7 @@
       "failedTests": 0,
       "totalTests": 0,
       "missingModules": [],
-      "missingExports": [
-        "@nativescript/core/application::getAndroidAccessibilityManager",
-        "@nativescript/core/application::isAccessibilityServiceEnabled",
-        "AccessibilityRole"
-      ],
+      "missingExports": [],
       "errors": []
     },
     {
@@ -470,7 +466,7 @@
       "passedTests": 12,
       "failedTests": 0,
       "totalTests": 12,
-      "durationMs": 3,
+      "durationMs": 4,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -512,7 +508,7 @@
       "passedTests": 19,
       "failedTests": 1,
       "totalTests": 20,
-      "durationMs": 346,
+      "durationMs": 363,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -535,7 +531,7 @@
       "passedTests": 77,
       "failedTests": 0,
       "totalTests": 77,
-      "durationMs": 11,
+      "durationMs": 17,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -556,7 +552,7 @@
       "passedTests": 9,
       "failedTests": 0,
       "totalTests": 9,
-      "durationMs": 3,
+      "durationMs": 4,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -577,7 +573,7 @@
       "passedTests": 29,
       "failedTests": 0,
       "totalTests": 29,
-      "durationMs": 7,
+      "durationMs": 9,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -621,7 +617,7 @@
       "passedTests": 10,
       "failedTests": 0,
       "totalTests": 10,
-      "durationMs": 4,
+      "durationMs": 7,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -642,7 +638,7 @@
       "passedTests": 55,
       "failedTests": 0,
       "totalTests": 55,
-      "durationMs": 29,
+      "durationMs": 44,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -683,7 +679,7 @@
       "passedTests": 12,
       "failedTests": 0,
       "totalTests": 12,
-      "durationMs": 11,
+      "durationMs": 12,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -746,7 +742,7 @@
       "passedTests": 17,
       "failedTests": 0,
       "totalTests": 17,
-      "durationMs": 6,
+      "durationMs": 7,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -767,7 +763,7 @@
       "passedTests": 5,
       "failedTests": 0,
       "totalTests": 5,
-      "durationMs": 2,
+      "durationMs": 3,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -788,7 +784,7 @@
       "passedTests": 10,
       "failedTests": 0,
       "totalTests": 10,
-      "durationMs": 3,
+      "durationMs": 4,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -809,7 +805,7 @@
       "passedTests": 4,
       "failedTests": 0,
       "totalTests": 4,
-      "durationMs": 2,
+      "durationMs": 4,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -851,7 +847,7 @@
       "passedTests": 5,
       "failedTests": 9,
       "totalTests": 14,
-      "durationMs": 26,
+      "durationMs": 34,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -878,7 +874,7 @@
       "passedTests": 20,
       "failedTests": 5,
       "totalTests": 25,
-      "durationMs": 22,
+      "durationMs": 29,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -905,7 +901,7 @@
       "passedTests": 21,
       "failedTests": 3,
       "totalTests": 24,
-      "durationMs": 24,
+      "durationMs": 30,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -952,7 +948,7 @@
       "passedTests": 15,
       "failedTests": 0,
       "totalTests": 15,
-      "durationMs": 16,
+      "durationMs": 20,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -973,7 +969,7 @@
       "passedTests": 17,
       "failedTests": 0,
       "totalTests": 17,
-      "durationMs": 22,
+      "durationMs": 28,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -994,7 +990,7 @@
       "passedTests": 6,
       "failedTests": 0,
       "totalTests": 6,
-      "durationMs": 10,
+      "durationMs": 15,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1015,7 +1011,7 @@
       "passedTests": 63,
       "failedTests": 0,
       "totalTests": 63,
-      "durationMs": 49,
+      "durationMs": 70,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1036,7 +1032,7 @@
       "passedTests": 19,
       "failedTests": 0,
       "totalTests": 19,
-      "durationMs": 25,
+      "durationMs": 23,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1057,7 +1053,7 @@
       "passedTests": 95,
       "failedTests": 0,
       "totalTests": 95,
-      "durationMs": 200,
+      "durationMs": 211,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1205,7 +1201,7 @@
       "passedTests": 116,
       "failedTests": 0,
       "totalTests": 116,
-      "durationMs": 49,
+      "durationMs": 70,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1226,7 +1222,7 @@
       "passedTests": 6,
       "failedTests": 0,
       "totalTests": 6,
-      "durationMs": 4,
+      "durationMs": 10,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1247,7 +1243,7 @@
       "passedTests": 79,
       "failedTests": 0,
       "totalTests": 79,
-      "durationMs": 37,
+      "durationMs": 48,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1268,7 +1264,7 @@
       "passedTests": 8,
       "failedTests": 0,
       "totalTests": 8,
-      "durationMs": 13,
+      "durationMs": 16,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1289,7 +1285,7 @@
       "passedTests": 121,
       "failedTests": 0,
       "totalTests": 121,
-      "durationMs": 78,
+      "durationMs": 124,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1310,7 +1306,7 @@
       "passedTests": 5,
       "failedTests": 0,
       "totalTests": 5,
-      "durationMs": 12,
+      "durationMs": 15,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1331,7 +1327,7 @@
       "passedTests": 8,
       "failedTests": 0,
       "totalTests": 8,
-      "durationMs": 12,
+      "durationMs": 17,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1373,7 +1369,7 @@
       "passedTests": 7,
       "failedTests": 0,
       "totalTests": 7,
-      "durationMs": 5,
+      "durationMs": 8,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1394,7 +1390,7 @@
       "passedTests": 22,
       "failedTests": 0,
       "totalTests": 22,
-      "durationMs": 30,
+      "durationMs": 39,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1475,7 +1471,7 @@
       "passedTests": 1,
       "failedTests": 0,
       "totalTests": 1,
-      "durationMs": 3,
+      "durationMs": 6,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1496,7 +1492,7 @@
       "passedTests": 2,
       "failedTests": 1,
       "totalTests": 3,
-      "durationMs": 14,
+      "durationMs": 16,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1519,7 +1515,7 @@
       "passedTests": 17,
       "failedTests": 0,
       "totalTests": 17,
-      "durationMs": 356,
+      "durationMs": 337,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1540,7 +1536,7 @@
       "passedTests": 2,
       "failedTests": 0,
       "totalTests": 2,
-      "durationMs": 1059,
+      "durationMs": 1028,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1561,7 +1557,7 @@
       "passedTests": 24,
       "failedTests": 5,
       "totalTests": 29,
-      "durationMs": 21,
+      "durationMs": 29,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1588,7 +1584,7 @@
       "passedTests": 5,
       "failedTests": 4,
       "totalTests": 9,
-      "durationMs": 12,
+      "durationMs": 14,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1614,7 +1610,7 @@
       "passedTests": 7,
       "failedTests": 2,
       "totalTests": 9,
-      "durationMs": 11,
+      "durationMs": 15,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1638,7 +1634,7 @@
       "passedTests": 2,
       "failedTests": 0,
       "totalTests": 2,
-      "durationMs": 3,
+      "durationMs": 6,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1659,7 +1655,7 @@
       "passedTests": 32,
       "failedTests": 2,
       "totalTests": 34,
-      "durationMs": 41,
+      "durationMs": 58,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1683,7 +1679,7 @@
       "passedTests": 31,
       "failedTests": 20,
       "totalTests": 51,
-      "durationMs": 158,
+      "durationMs": 176,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1710,7 +1706,7 @@
       "passedTests": 3,
       "failedTests": 2,
       "totalTests": 5,
-      "durationMs": 13,
+      "durationMs": 10,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1901,7 +1897,7 @@
       "passedTests": 25,
       "failedTests": 0,
       "totalTests": 25,
-      "durationMs": 44,
+      "durationMs": 60,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1959,23 +1955,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 6,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 0,
-      "failedTests": 5,
+      "passedTests": 5,
+      "failedTests": 0,
       "totalTests": 5,
-      "durationMs": 21,
+      "durationMs": 55,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_builder_sets_native_properties_once: Error: Parsing XML at 4:9: Module 'ui/lifecycle/pages/button-counter' not found for element 'ui/lifecycle/pages/button-counter:Button'.",
-        "test_css_sets_properties: Error: Parsing XML at 3:9: Module 'ui/lifecycle/pages/button-counter' not found for element 'ui/lifecycle/pages/button-counter:Button'.",
-        "test_navigating_away_does_not_excessively_reset: Error: Parsing XML at 4:9: Module 'ui/lifecycle/pages/button-counter' not found for element 'ui/lifecycle/pages/button-counter:Button'.",
-        "test_setting_one_property_while_suspedned_does_not_call_other_properties_native_setter: Error: Parsing XML at 4:9: Module 'ui/lifecycle/pages/button-counter' not found for element 'ui/lifecycle/pages/button-counter:Button'.",
-        "test_setting_properties_does_not_makes_excessive_calls: Error: Parsing XML at 4:9: Module 'ui/lifecycle/pages/button-counter' not found for element 'ui/lifecycle/pages/button-counter:Button'."
-      ]
+      "errors": []
     },
     {
       "id": "CSS-ANIMATION",
@@ -1993,7 +1983,7 @@
       "passedTests": 35,
       "failedTests": 0,
       "totalTests": 35,
-      "durationMs": 17,
+      "durationMs": 19,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2014,7 +2004,7 @@
       "passedTests": 3,
       "failedTests": 0,
       "totalTests": 3,
-      "durationMs": 6,
+      "durationMs": 10,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2055,7 +2045,7 @@
       "passedTests": 15,
       "failedTests": 0,
       "totalTests": 15,
-      "durationMs": 12,
+      "durationMs": 17,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2096,7 +2086,7 @@
       "passedTests": 3,
       "failedTests": 0,
       "totalTests": 3,
-      "durationMs": 7,
+      "durationMs": 9,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2117,7 +2107,7 @@
       "passedTests": 6,
       "failedTests": 0,
       "totalTests": 6,
-      "durationMs": 8,
+      "durationMs": 14,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2138,7 +2128,7 @@
       "passedTests": 6,
       "failedTests": 0,
       "totalTests": 6,
-      "durationMs": 21,
+      "durationMs": 26,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2159,7 +2149,7 @@
       "passedTests": 5,
       "failedTests": 1,
       "totalTests": 6,
-      "durationMs": 4,
+      "durationMs": 6,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -2182,7 +2172,7 @@
       "passedTests": 5,
       "failedTests": 0,
       "totalTests": 5,
-      "durationMs": 6,
+      "durationMs": 12,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2224,7 +2214,7 @@
       "passedTests": 3,
       "failedTests": 0,
       "totalTests": 3,
-      "durationMs": 1,
+      "durationMs": 2,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2266,7 +2256,7 @@
       "passedTests": 9,
       "failedTests": 0,
       "totalTests": 9,
-      "durationMs": 3,
+      "durationMs": 4,
       "missingModules": [],
       "missingExports": [],
       "errors": []

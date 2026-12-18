@@ -1,6 +1,6 @@
 # Legacy `@nativescript/core` Automated Test Parity Report
 
-- **Generated at:** `2026-12-18T05:57:16.344Z`
+- **Generated at:** `2026-12-18T07:41:24.819Z`
 - **Legacy reference:** `next/.ai/research/NativeScript/apps/automated/src`
 - **Runner command:** `node scripts/legacy-parity-report.mjs`
 - **Methodology:** Unmodified legacy suites from `@nativescript/core` `apps/automated/src` are executed directly in headless Vitest with `@nativescript/core` strictly isolated and aliased to `@ns-experiment/core` + `@ns-experiment/compat` (unimplemented `@nativescript/core/*` subpaths fail immediately and can never fall back to upstream `node_modules/@nativescript/core`), and `tk-unit` shimmed via `@ns-experiment/test-harness/tk-unit`. Suites whose tests all no-op behind iOS/Android platform guards are classified as `skipped (platform-native-ui)` rather than vacuous passes.
@@ -12,16 +12,16 @@
 | **Total legacy suites discovered** | **94** | 100.0% |
 | Registered in `test-runner.ts` (upstream enabled / commented) | 89 (83 / 6) | 94.7% |
 | Standalone legacy suites (not in `test-runner.ts`) | 5 | 5.3% |
-| **Passing (unmodified, 100% green)** | **53** | **56.4%** (75.7% of runnable) |
-| **Failing (compat / runtime gaps)** | **17** | **18.1%** (24.3% of runnable) |
+| **Passing (unmodified, 100% green)** | **54** | **57.4%** (77.1% of runnable) |
+| **Failing (compat / runtime gaps)** | **16** | **17.0%** (22.9% of runnable) |
 | **Skipped (platform / UI-native / upstream-disabled / live-network)** | **24** | **25.5%** |
-| Passing tests / executed tests (in loaded suites) | 1335 / 1416 | 94.3% |
+| Passing tests / executed tests (in loaded suites) | 1340 / 1416 | 94.6% |
 | Ported suites active in workspace `apps/automated/tests/` | 24 | — |
 
 ### Failure Breakdown
 
 - **Module / export load failures (blocked before running tests):** 0
-- **Loaded suites with runtime/assertion failures:** 17
+- **Loaded suites with runtime/assertion failures:** 16
 
 ### Skipped Breakdown
 
@@ -104,6 +104,7 @@ _Counts reflect direct runtime (non-type-only) imports across failing legacy sui
 | `PLACEHOLDER` | `ui/placeholder/placeholder-tests.ts` | 2/2 | test-runner.ts |
 | `HTML-VIEW` | `ui/html-view/html-view-tests.ts` | 2/2 | test-runner.ts |
 | `REPEATER` | `ui/repeater/repeater-tests.ts` | 25/25 | test-runner.ts |
+| `LIFECYCLE` | `ui/lifecycle/lifecycle-tests.ts` | 5/5 | test-runner.ts |
 | `CSS-ANIMATION` | `ui/animation/css-animation-tests.ts` | 35/35 | test-runner.ts |
 | `TRANSITIONS` | `navigation/transition-tests.ts` | 3/3 | test-runner.ts |
 | `NAVIGATION` | `navigation/navigation-tests.ts` | 15/15 | test-runner.ts |
@@ -135,7 +136,6 @@ _Counts reflect direct runtime (non-type-only) imports across failing legacy sui
 | `PAGE` | `ui/page/page-tests-common.ts` | 32/34 | test_WhenModalPageShownShowModalEventsRaisedOnRootModalTabView: Error: Single host frame should be instantiated at this point! |
 | `LISTVIEW` | `ui/list-view/list-view-tests.ts` | 31/51 | test_layout_is_done_on_items_when_requested: Error: templateViews[0].measureCount |
 | `ACTIVITY-INDICATOR` | `ui/activity-indicator/activity-indicator-tests.ts` | 3/5 | test_default_native_values: Error: Default native indicator.busy |
-| `LIFECYCLE` | `ui/lifecycle/lifecycle-tests.ts` | 0/5 | test_builder_sets_native_properties_once: Error: Parsing XML at 4:9: Module 'ui/lifecycle/pages/button-counter' not found for element 'ui/lifecycle/pages/button-counter:Button'. |
 | `UTILS` | `utils/utils-tests.ts` | 5/6 | test_releaseNativeObject_canBeCalledWithNativeObject: ReferenceError: java is not defined |
 
 ## All Suites Classification
@@ -221,7 +221,7 @@ _Counts reflect direct runtime (non-type-only) imports across failing legacy sui
 | `REPEATER` | `ui/repeater/repeater-tests.ts` | **passed** | 25/25 | All tests passed unmodified |
 | `SEGMENTED-BAR` | `ui/segmented-bar/segmented-bar-tests.ts` | **skipped** | — (~20) | platform-native-ui: Imports platform-specific *-tests-native.{android,ios}.ts native widget assertions |
 | `ANIMATION` | `ui/animation/animation-tests.ts` | **skipped** | — (~31) | upstream-disabled: Commented out / disabled in upstream @nativescript/core test-runner.ts |
-| `LIFECYCLE` | `ui/lifecycle/lifecycle-tests.ts` | **failed** | 0/5 | test_builder_sets_native_properties_once: Error: Parsing XML at 4:9: Module 'ui/lifecycle/pages/button-counter' not found for element 'ui/li |
+| `LIFECYCLE` | `ui/lifecycle/lifecycle-tests.ts` | **passed** | 5/5 | All tests passed unmodified |
 | `CSS-ANIMATION` | `ui/animation/css-animation-tests.ts` | **passed** | 35/35 | All tests passed unmodified |
 | `TRANSITIONS` | `navigation/transition-tests.ts` | **passed** | 3/3 | All tests passed unmodified |
 | `SEARCH-BAR` | `ui/search-bar/search-bar-tests.ts` | **skipped** | — (~6) | platform-native-ui: Imports platform-specific *-tests-native.{android,ios}.ts native widget assertions |
