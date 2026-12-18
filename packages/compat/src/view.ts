@@ -4162,13 +4162,25 @@ export class View extends ViewBase {
     if (!hasLegacySetters) {
       // Standard Android ViewGroup parent (e.g. ScrollView, HorizontalScrollView, FrameLayout)
       const g = globalThis as Record<string, any>;
+      const isHorizScroll =
+        typeof g.android?.widget?.HorizontalScrollView === 'function' &&
+        parentNative instanceof g.android.widget.HorizontalScrollView;
+      const isVertScroll =
+        typeof g.android?.widget?.ScrollView === 'function' &&
+        parentNative instanceof g.android.widget.ScrollView;
+      // Preserve cross-axis MATCH_PARENT stretch on standard Android parents (e.g. vertical
+      // ScrollView defaults to MATCH_PARENT width x WRAP_CONTENT height; HorizontalScrollView
+      // defaults to WRAP_CONTENT width x MATCH_PARENT height) so auto-sized stretched children
+      // fill their viewport and percentage descendants resolve against an EXACTLY MeasureSpec.
+      const effectiveW = wPx === -2 && wPct < 0 && !isHorizScroll && hAlign === 0 ? -1 : wPx;
+      const effectiveH = hPx === -2 && hPct < 0 && !isVertScroll && vAlign === 0 ? -1 : hPx;
       let lp = childView.getLayoutParams?.();
       if (!lp && g.android?.widget?.FrameLayout?.LayoutParams) {
-        lp = new g.android.widget.FrameLayout.LayoutParams(wPx, hPx);
+        lp = new g.android.widget.FrameLayout.LayoutParams(effectiveW, effectiveH);
       }
       if (lp) {
-        lp.width = wPx;
-        lp.height = hPx;
+        lp.width = effectiveW;
+        lp.height = effectiveH;
         if (typeof lp.setMargins === 'function') {
           lp.setMargins(mL, mT, mR, mB);
         }
