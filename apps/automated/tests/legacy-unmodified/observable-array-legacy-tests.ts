@@ -169,7 +169,7 @@ export const test_ObservableArray_spliceShouldRaiseChangeEventWithCorrectArgs = 
 
   const removed = array.splice(1, 2, 99);
   TKUnit.assertEqual(removed.length, 2);
-  TKUnit.assertEqual(removed[0], 2);
+  TKUnit.assertEqual(removed.getItem(0), 2);
   TKUnit.assertEqual(array.length, 3);
   TKUnit.assertEqual(array.getItem(1), 99);
   TKUnit.assertNotUndefined(result);
@@ -187,10 +187,10 @@ export const test_ObservableArray_unshift_indexOf_filter_map_forEach = function 
   TKUnit.assertEqual(array.lastIndexOf(1), 1);
 
   const evens = array.filter((n) => n % 2 === 0);
-  TKUnit.arrayAssert(evens, [0, 2, 4]);
+  TKUnit.arrayAssert(evens.toArray(), [0, 2, 4]);
 
   const doubled = array.map((n) => n * 2);
-  TKUnit.arrayAssert(doubled, [0, 2, 4, 6, 8]);
+  TKUnit.arrayAssert(doubled.toArray(), [0, 2, 4, 6, 8]);
 
   const visited: number[] = [];
   array.forEach((n) => visited.push(n));

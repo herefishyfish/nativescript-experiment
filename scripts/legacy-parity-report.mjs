@@ -67,6 +67,7 @@ export function locateLegacyAutomatedRoot(explicitRoot = '') {
     path.resolve(REPO_ROOT, 'ai-research/NativeScript/apps/automated/src'),
     path.resolve(REPO_ROOT, '.ai/research/NativeScript/apps/automated/src'),
     path.resolve(REPO_ROOT, '../NativeScript/apps/automated/src'),
+    path.resolve(mainRepoRoot, '.ai/research/NativeScript/apps/automated/src'),
     path.resolve(mainRepoRoot, 'research/NativeScript/apps/automated/src'),
     path.resolve(mainRepoRoot, '../NativeScript/apps/automated/src'),
   ].filter(Boolean);
@@ -121,7 +122,8 @@ function collectBarrelExports(filePath) {
     } else if (
       (ts.isFunctionDeclaration(node) ||
         ts.isClassDeclaration(node) ||
-        ts.isEnumDeclaration(node)) &&
+        ts.isEnumDeclaration(node) ||
+        ts.isModuleDeclaration(node)) &&
       node.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) &&
       node.name
     ) {
@@ -154,6 +156,7 @@ function inspectImplementedApi() {
 
   const subpathMap = new Map([
     ['@nativescript/core/application', path.resolve(REPO_ROOT, 'packages/core/src/application/index.ts')],
+    ['@nativescript/core/application-settings', path.resolve(REPO_ROOT, 'packages/core/src/application-settings.ts')],
     ['@nativescript/core/color', path.resolve(REPO_ROOT, 'packages/core/src/color/index.ts')],
     ['@nativescript/core/connectivity', path.resolve(REPO_ROOT, 'packages/core/src/connectivity/index.ts')],
     ['@nativescript/core/file-system', path.resolve(REPO_ROOT, 'packages/core/src/file-system/index.ts')],
@@ -163,11 +166,26 @@ function inspectImplementedApi() {
     ['@nativescript/core/utils/types', path.resolve(REPO_ROOT, 'packages/core/src/utils/index.ts')],
     ['@nativescript/core/timer', path.resolve(REPO_ROOT, 'packages/core/src/utils/index.ts')],
     ['@nativescript/core/ui/dialogs', path.resolve(REPO_ROOT, 'packages/core/src/dialogs.ts')],
+    ['@nativescript/core/core-types', path.resolve(REPO_ROOT, 'packages/compat/src/core-types.ts')],
     ['@nativescript/core/data/observable', path.resolve(REPO_ROOT, 'packages/compat/src/observable.ts')],
     ['@nativescript/core/data/observable-array', path.resolve(REPO_ROOT, 'packages/compat/src/observable.ts')],
+    ['@nativescript/core/data/virtual-array', path.resolve(REPO_ROOT, 'packages/compat/src/virtual-array.ts')],
     ['@nativescript/core/ui/core/view', path.resolve(REPO_ROOT, 'packages/compat/src/view.ts')],
     ['@nativescript/core/ui/core/view-base', path.resolve(REPO_ROOT, 'packages/compat/src/view.ts')],
     ['@nativescript/core/ui/core/properties', path.resolve(REPO_ROOT, 'packages/compat/src/properties.ts')],
+    ['@nativescript/core/ui/core/weak-event-listener', path.resolve(REPO_ROOT, 'packages/compat/src/weak-event-listener.ts')],
+    ['@nativescript/core/ui/frame', path.resolve(REPO_ROOT, 'packages/compat/src/navigation/frame.ts')],
+    ['@nativescript/core/ui/page', path.resolve(REPO_ROOT, 'packages/compat/src/navigation/page.ts')],
+    ['@nativescript/core/ui/action-bar', path.resolve(REPO_ROOT, 'packages/compat/src/navigation/action-bar.ts')],
+    ['@nativescript/core/ui/tab-view', path.resolve(REPO_ROOT, 'packages/compat/src/navigation/tab-view.ts')],
+    ['@nativescript/core/ui/proxy-view-container', path.resolve(REPO_ROOT, 'packages/compat/src/navigation/proxy-view-container.ts')],
+    ['@nativescript/core/ui/placeholder', path.resolve(REPO_ROOT, 'packages/compat/src/navigation/placeholder.ts')],
+    ['@nativescript/core/ui/builder', path.resolve(REPO_ROOT, 'packages/compat/src/builder/index.ts')],
+    ['@nativescript/core/ui/builder/binding-builder', path.resolve(REPO_ROOT, 'packages/compat/src/builder/binding-builder.ts')],
+    ['@nativescript/core/module-name-resolver', path.resolve(REPO_ROOT, 'packages/compat/src/builder/module-name-resolver.ts')],
+    ['@nativescript/core/module-name-resolver/qualifier-matcher', path.resolve(REPO_ROOT, 'packages/compat/src/builder/module-name-resolver.ts')],
+    ['@nativescript/core/xml', path.resolve(REPO_ROOT, 'packages/compat/src/builder/xml-parser.ts')],
+    ['@nativescript/core/ui', compatIndex],
   ]);
 
   // Automatically expose compat layout/widget subpaths if compat exports them
@@ -180,10 +198,24 @@ function inspectImplementedApi() {
     ['@nativescript/core/ui/layouts/wrap-layout', 'WrapLayout'],
     ['@nativescript/core/ui/layouts/absolute-layout', 'AbsoluteLayout'],
     ['@nativescript/core/ui/content-view', 'ContentView'],
+    ['@nativescript/core/ui/text-base', 'TextBase'],
     ['@nativescript/core/ui/label', 'Label'],
     ['@nativescript/core/ui/button', 'Button'],
     ['@nativescript/core/ui/image', 'Image'],
     ['@nativescript/core/ui/scroll-view', 'ScrollView'],
+    ['@nativescript/core/ui/list-view', 'ListView'],
+    ['@nativescript/core/ui/switch', 'Switch'],
+    ['@nativescript/core/ui/slider', 'Slider'],
+    ['@nativescript/core/ui/text-field', 'TextField'],
+    ['@nativescript/core/ui/text-view', 'TextView'],
+    ['@nativescript/core/ui/activity-indicator', 'ActivityIndicator'],
+    ['@nativescript/core/ui/progress', 'Progress'],
+    ['@nativescript/core/ui/html-view', 'HtmlView'],
+    ['@nativescript/core/ui/web-view', 'WebView'],
+    ['@nativescript/core/ui/search-bar', 'SearchBar'],
+    ['@nativescript/core/ui/segmented-bar', 'SegmentedBar'],
+    ['@nativescript/core/text/formatted-string', 'FormattedString'],
+    ['@nativescript/core/text/span', 'Span'],
   ];
   for (const [spec, symbol] of optionalCompatSubpaths) {
     if (compatExports.has(symbol)) {

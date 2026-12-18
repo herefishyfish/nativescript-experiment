@@ -37,6 +37,38 @@
     "./widgets": {
       "types": "./dist/widgets.d.ts",
       "default": "./dist/widgets.js"
+    },
+    "./core-types": {
+      "types": "./dist/core-types.d.ts",
+      "default": "./dist/core-types.js"
+    },
+    "./virtual-array": {
+      "types": "./dist/virtual-array.d.ts",
+      "default": "./dist/virtual-array.js"
+    },
+    "./weak-event-listener": {
+      "types": "./dist/weak-event-listener.d.ts",
+      "default": "./dist/weak-event-listener.js"
+    },
+    "./navigation": {
+      "types": "./dist/navigation/index.d.ts",
+      "default": "./dist/navigation/index.js"
+    },
+    "./builder": {
+      "types": "./dist/builder/index.d.ts",
+      "default": "./dist/builder/index.js"
+    },
+    "./builder/binding-builder": {
+      "types": "./dist/builder/binding-builder.d.ts",
+      "default": "./dist/builder/binding-builder.js"
+    },
+    "./builder/xml-parser": {
+      "types": "./dist/builder/xml-parser.d.ts",
+      "default": "./dist/builder/xml-parser.js"
+    },
+    "./builder/module-name-resolver": {
+      "types": "./dist/builder/module-name-resolver.d.ts",
+      "default": "./dist/builder/module-name-resolver.js"
     }
   },
   "scripts": {

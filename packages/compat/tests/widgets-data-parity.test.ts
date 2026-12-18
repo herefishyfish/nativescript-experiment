@@ -16,16 +16,19 @@ import { VirtualArray, type ItemsLoading } from '../src/virtual-array.js';
 import { addWeakEventListener, removeWeakEventListener } from '../src/weak-event-listener.js';
 import {
   ActivityIndicator,
+  Builder,
   FormattedString,
   HtmlView,
   Label,
   ListView,
+  Page,
   Progress,
   SearchBar,
   SegmentedBar,
   SegmentedBarItem,
   Slider,
   Span,
+  StackLayout,
   Switch,
   TextField,
   TextView,
@@ -34,7 +37,7 @@ import {
   type ItemEventData,
   type LoadEventData,
   type SelectedIndexChangedEventData,
-} from '../src/widgets.js';
+} from '../src/index.js';
 
 describe('Observable legacy parity', () => {
   it('exposes _createPropertyChangeData and _emit', () => {
@@ -857,5 +860,82 @@ describe('Zero-Mason compat widgets (headless & mock Android)', () => {
     ]) {
       expect(hasElement(name)).toBe(true);
     }
+  });
+
+  it('inherits bindingContext on all widgets via ViewBase and parses new widgets via Builder', () => {
+    const page = Builder.parse(`
+      <Page>
+        <StackLayout>
+          <Label id="lbl" text="{{ title }}" />
+          <TextField id="tf" text="{{ input }}" />
+          <TextView id="tv" text="{{ notes }}" />
+          <Switch id="sw" checked="{{ enabled }}" />
+          <Slider id="sl" value="{{ amount }}" />
+          <Progress id="pr" value="{{ pct }}" />
+          <ActivityIndicator id="ai" busy="{{ loading }}" />
+          <ListView id="lv" />
+          <HtmlView id="hv" html="<p>ok</p>" />
+          <WebView id="wv" />
+          <SearchBar id="sb" hint="Find" />
+          <SegmentedBar id="seg">
+            <SegmentedBar.items>
+              <SegmentedBarItem title="One" />
+              <SegmentedBarItem title="Two" />
+            </SegmentedBar.items>
+          </SegmentedBar>
+        </StackLayout>
+      </Page>
+    `) as Page;
+
+    expect(page).toBeInstanceOf(Page);
+    expect(page.content).toBeInstanceOf(StackLayout);
+
+    const vm = fromObject({
+      title: 'Hello',
+      input: 'abc',
+      notes: 'multiline',
+      enabled: true,
+      amount: 42,
+      pct: 75,
+      loading: true,
+    });
+    page.bindingContext = vm;
+
+    const lbl = page.getViewById<Label>('lbl')!;
+    const tf = page.getViewById<TextField>('tf')!;
+    const tv = page.getViewById<TextView>('tv')!;
+    const sw = page.getViewById<Switch>('sw')!;
+    const sl = page.getViewById<Slider>('sl')!;
+    const pr = page.getViewById<Progress>('pr')!;
+    const ai = page.getViewById<ActivityIndicator>('ai')!;
+    const lv = page.getViewById<ListView>('lv')!;
+    const hv = page.getViewById<HtmlView>('hv')!;
+    const wv = page.getViewById<WebView>('wv')!;
+    const sb = page.getViewById<SearchBar>('sb')!;
+    const seg = page.getViewById<SegmentedBar>('seg')!;
+
+    expect(lbl.bindingContext).toBe(vm);
+    expect(lbl.text).toBe('Hello');
+    expect(tf.bindingContext).toBe(vm);
+    expect(tf.text).toBe('abc');
+    expect(tv.text).toBe('multiline');
+    expect(sw.bindingContext).toBe(vm);
+    expect(sw.checked).toBe(true);
+    expect(sl.bindingContext).toBe(vm);
+    expect(sl.value).toBe(42);
+    expect(pr.bindingContext).toBe(vm);
+    expect(pr.value).toBe(75);
+    expect(ai.bindingContext).toBe(vm);
+    expect(ai.busy).toBe(true);
+    expect(lv.bindingContext).toBe(vm);
+    expect(hv.html).toBe('<p>ok</p>');
+    expect(wv).toBeInstanceOf(WebView);
+    expect(sb.hint).toBe('Find');
+    expect(seg.items?.length).toBe(2);
+
+    vm.set('title', 'Updated');
+    vm.set('enabled', false);
+    expect(lbl.text).toBe('Updated');
+    expect(sw.checked).toBe(false);
   });
 });

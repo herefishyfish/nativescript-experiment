@@ -16,6 +16,11 @@
  */
 
 import {
+  ensureViewBaseBindingSupport,
+  type BindingOptions,
+} from './builder/binding-builder.js';
+import type { KeyedTemplate } from './builder/builder.js';
+import {
   CompatFlexDirection,
   CompatStyleProp,
   CompatWidgetOpcode,
@@ -37,6 +42,7 @@ import {
   getAndroidNamespace,
   type OrientationValue,
 } from './layouts/index.js';
+import type { SelectedIndexChangedEventData } from './navigation/tab-view.js';
 import {
   Observable,
   ObservableArray,
@@ -56,6 +62,10 @@ import {
   type TextAlignmentValue,
 } from './view.js';
 import { addWeakEventListener, removeWeakEventListener } from './weak-event-listener.js';
+
+ensureViewBaseBindingSupport();
+
+export type { BindingOptions, KeyedTemplate, SelectedIndexChangedEventData };
 
 /** Canonical prop IDs aligned with `@ns-experiment/widget-text`. */
 const TextWidgetProp = {
@@ -84,13 +94,6 @@ const ScrollWidgetProp = {
 
 export type ImageStretchValue = 'none' | 'aspectFit' | 'aspectFill' | 'fill';
 export type ImageLoadModeValue = 'sync' | 'async';
-
-export interface BindingOptions {
-  sourceProperty: string;
-  targetProperty: string;
-  twoWay?: boolean | undefined;
-  expression?: string | undefined;
-}
 
 export interface CompatColorValue {
   readonly name: string | undefined;
@@ -144,117 +147,6 @@ function getAndroidGlobals(): Record<string, any> | null {
 function getAndroidXWidget(): Record<string, any> | null {
   const g = globalThis as Record<string, any>;
   return g.androidx?.appcompat?.widget ?? null;
-}
-
-/**
- * Minimal `@nativescript/core` `bind()` / `unbind()` support for compat widgets
- * (used by legacy `observable-array-tests`, `switch-tests`, `slider-tests`, etc.).
- */
-const widgetBindings = new WeakMap<ViewBase, Map<string, () => void>>();
-
-function applyBoundValue(target: ViewBase, prop: string, value: unknown): void {
-  const proto = Object.getPrototypeOf(target);
-  const desc = findPropertyDescriptor(proto, prop);
-  if (desc && typeof desc.set === 'function') {
-    (target as unknown as Record<string, unknown>)[prop] = value;
-  } else {
-    target.set(prop, value);
-  }
-}
-
-function findPropertyDescriptor(obj: object | null, key: string): PropertyDescriptor | undefined {
-  let cur = obj;
-  while (cur && cur !== Object.prototype) {
-    const d = Object.getOwnPropertyDescriptor(cur, key);
-    if (d) {
-      return d;
-    }
-    cur = Object.getPrototypeOf(cur);
-  }
-  return undefined;
-}
-
-function bindWidgetProperty(target: ViewBase, options: BindingOptions, source?: unknown): void {
-  unbindWidgetProperty(target, options.targetProperty);
-
-  const resolvedSource =
-    source !== undefined ? source : (target as unknown as { bindingContext?: unknown }).bindingContext;
-  if (resolvedSource === undefined || resolvedSource === null) {
-    return;
-  }
-
-  const readSource = (): unknown => {
-    if (!options.sourceProperty || options.sourceProperty === '$value') {
-      return resolvedSource;
-    }
-    if (resolvedSource instanceof Observable) {
-      const fromGet = resolvedSource.get(options.sourceProperty);
-      if (fromGet !== undefined) {
-        return fromGet;
-      }
-      return (resolvedSource as unknown as Record<string, unknown>)[options.sourceProperty];
-    }
-    return (resolvedSource as Record<string, unknown>)[options.sourceProperty];
-  };
-
-  let updating = false;
-  const syncFromSource = (): void => {
-    if (updating) return;
-    updating = true;
-    try {
-      applyBoundValue(target, options.targetProperty, readSource());
-    } finally {
-      updating = false;
-    }
-  };
-
-  syncFromSource();
-
-  const cleanups: Array<() => void> = [];
-  if (resolvedSource instanceof Observable && options.sourceProperty && options.sourceProperty !== '$value') {
-    const onSourceChange = (data: PropertyChangeData): void => {
-      if (data.propertyName === options.sourceProperty) {
-        syncFromSource();
-      }
-    };
-    resolvedSource.on<PropertyChangeData>(Observable.propertyChangeEvent, onSourceChange);
-    cleanups.push(() => resolvedSource.off(Observable.propertyChangeEvent, onSourceChange));
-  }
-
-  if (options.twoWay && resolvedSource instanceof Observable && options.sourceProperty) {
-    const specificEvent = `${options.targetProperty}Change`;
-    const onTargetChange = (data: PropertyChangeData): void => {
-      if (updating) return;
-      updating = true;
-      try {
-        resolvedSource.set(options.sourceProperty, data.value);
-      } finally {
-        updating = false;
-      }
-    };
-    target.on<PropertyChangeData>(specificEvent, onTargetChange);
-    cleanups.push(() => target.off(specificEvent, onTargetChange));
-  }
-
-  let map = widgetBindings.get(target);
-  if (!map) {
-    map = new Map();
-    widgetBindings.set(target, map);
-  }
-  map.set(options.targetProperty, () => {
-    for (const fn of cleanups) {
-      fn();
-    }
-  });
-}
-
-function unbindWidgetProperty(target: ViewBase, property: string): void {
-  const map = widgetBindings.get(target);
-  const cleanup = map?.get(property);
-  if (cleanup) {
-    cleanup();
-    map?.delete(property);
-  }
 }
 
 function mapTextAlignment(value: TextAlignmentValue | string | undefined): number {
@@ -684,16 +576,6 @@ export class TextBase extends View {
   declare textWrap: boolean;
   declare maxLines: number;
 
-  bindingContext: unknown = undefined;
-
-  bind(options: BindingOptions, source?: unknown): void {
-    bindWidgetProperty(this, options, source);
-  }
-
-  unbind(property: string): void {
-    unbindWidgetProperty(this, property);
-  }
-
   _onFormattedTextChanged(
     oldValue: FormattedString | undefined,
     newValue: FormattedString | undefined,
@@ -1087,15 +969,6 @@ export class Switch extends View {
 
   declare checked: boolean;
   declare offBackgroundColor: string | number | undefined;
-  bindingContext: unknown = undefined;
-
-  bind(options: BindingOptions, source?: unknown): void {
-    bindWidgetProperty(this, options, source);
-  }
-
-  unbind(property: string): void {
-    unbindWidgetProperty(this, property);
-  }
 
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
@@ -1192,15 +1065,6 @@ export class Slider extends View {
   declare value: number;
   declare minValue: number;
   declare maxValue: number;
-  bindingContext: unknown = undefined;
-
-  bind(options: BindingOptions, source?: unknown): void {
-    bindWidgetProperty(this, options, source);
-  }
-
-  unbind(property: string): void {
-    unbindWidgetProperty(this, property);
-  }
 
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
@@ -1291,15 +1155,6 @@ export const progressMaxValueProperty = new Property<Progress, number>({
 export class Progress extends View {
   declare value: number;
   declare maxValue: number;
-  bindingContext: unknown = undefined;
-
-  bind(options: BindingOptions, source?: unknown): void {
-    bindWidgetProperty(this, options, source);
-  }
-
-  unbind(property: string): void {
-    unbindWidgetProperty(this, property);
-  }
 
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
@@ -1347,15 +1202,6 @@ export const busyProperty = new Property<ActivityIndicator, boolean>({
 
 export class ActivityIndicator extends View {
   declare busy: boolean;
-  bindingContext: unknown = undefined;
-
-  bind(options: BindingOptions, source?: unknown): void {
-    bindWidgetProperty(this, options, source);
-  }
-
-  unbind(property: string): void {
-    unbindWidgetProperty(this, property);
-  }
 
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
@@ -1391,11 +1237,6 @@ busyProperty.register(ActivityIndicator);
 export interface ItemsSource {
   readonly length: number;
   getItem(index: number): any;
-}
-
-export interface KeyedTemplate {
-  key: string;
-  createView: () => View;
 }
 
 export interface ItemEventData extends EventData {
@@ -1454,7 +1295,6 @@ export class ListView extends View {
   declare separatorColor: string | number | undefined;
 
   iosScrollEdgeEffect = 'automatic';
-  bindingContext: unknown = undefined;
 
   private _itemIdGenerator: (item: any, index: number, items: any) => number = (_item, index) =>
     index;
@@ -1475,14 +1315,6 @@ export class ListView extends View {
   };
 
   _itemTemplatesInternal: KeyedTemplate[] = [this._defaultTemplate];
-
-  bind(options: BindingOptions, source?: unknown): void {
-    bindWidgetProperty(this, options, source);
-  }
-
-  unbind(property: string): void {
-    unbindWidgetProperty(this, property);
-  }
 
   get itemIdGenerator(): (item: any, index: number, items: any) => number {
     return this._itemIdGenerator;
@@ -1605,7 +1437,7 @@ export class ListView extends View {
       }
 
       if (view) {
-        (view as unknown as { bindingContext?: unknown }).bindingContext = dataItem;
+        view.bindingContext = dataItem;
       }
 
       const args: ItemEventData = {
@@ -1625,7 +1457,7 @@ export class ListView extends View {
         finalView = fallback;
       }
 
-      (finalView as unknown as { bindingContext?: unknown }).bindingContext = dataItem;
+      finalView.bindingContext = dataItem;
       if (finalView.parent !== this) {
         this.addChild(finalView);
       }
@@ -2034,11 +1866,6 @@ clearButtonColorProperty.register(SearchBar);
 /* ============================================================================
  * SegmentedBar & SegmentedBarItem
  * ============================================================================ */
-
-export interface SelectedIndexChangedEventData extends EventData {
-  oldIndex: number;
-  newIndex: number;
-}
 
 export class SegmentedBarItem extends ViewBase {
   private _title = '';
