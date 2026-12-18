@@ -1,14 +1,18 @@
-import { Application, Color, Screen } from '@ns-experiment/core';
+import { Application, Color, Screen, installGlobals } from '@ns-experiment/core';
 import {
   addTaggedAdditionalCSS,
   ensureViewGestureSupport,
   setColorConstructor,
   setDefaultMediaQueryContextProvider,
+  setDevToolsRootViewProvider,
   type ExternalColorConstructor,
+  type ViewBase,
 } from '@ns-experiment/compat';
 
+installGlobals();
 setColorConstructor(Color as unknown as ExternalColorConstructor);
 ensureViewGestureSupport();
+setDevToolsRootViewProvider(() => Application.getRootView() as ViewBase | undefined);
 setDefaultMediaQueryContextProvider(() => ({
   width: Screen.mainScreen.widthDIPs,
   height: Screen.mainScreen.heightDIPs,
@@ -24,3 +28,4 @@ Application.on(Application.cssChangedEvent, (args) => {
 
 export * from '@ns-experiment/core';
 export * from '@ns-experiment/compat';
+export { getRegisteredModules, registerModule } from '@ns-experiment/compat';

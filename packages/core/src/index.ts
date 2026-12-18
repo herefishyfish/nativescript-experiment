@@ -120,6 +120,7 @@ export {
   RESOURCE_PREFIX,
   SYSTEM_PREFIX,
   Utils,
+  android,
   clearInterval,
   clearTimeout,
   convertString,
@@ -129,6 +130,8 @@ export {
   escapeRegexSymbols,
   executeOnMainThread,
   executeOnUIThread,
+  getSdkVersion,
+  ios,
   isBoolean,
   isDataURI,
   isDefined,
@@ -157,6 +160,7 @@ export {
 } from './utils/index.js';
 
 export {
+  AndroidDirectory,
   File,
   FileSystemEntity,
   Folder,
@@ -166,7 +170,9 @@ export {
   path,
   resetFileSystem,
   setFileSystemBackend,
+  type AndroidCreateFileOptions,
   type FileSystemBackend,
+  type MemoryFileSystemOptions,
 } from './file-system/index.js';
 
 export {
@@ -303,3 +309,40 @@ export {
 } from './profiling.js';
 
 export { lazy } from './lazy.js';
+
+export {
+  Deprecated,
+  Experimental,
+  System,
+  _unregisterModule,
+  atob,
+  btoa,
+  getRegisteredModules,
+  installGlobals,
+  loadModule,
+  moduleExists,
+  moduleMerge,
+  registerBundlerModules,
+  registerModule,
+  zonedCallback,
+  type BundlerContext,
+  type ExtensionMap,
+  type ModuleLoader,
+} from './globals.js';
+
+export {
+  NSBlob,
+  NSFile,
+  NSFileReader,
+  NSFormData,
+  XMLHttpRequest,
+  type XhrLikeResponse,
+} from './xhr.js';
+
+export {
+  NSWorker,
+  NSWorker as Worker,
+  type WorkerErrorEvent,
+  type WorkerListener,
+  type WorkerMessageEvent,
+} from './worker.js';

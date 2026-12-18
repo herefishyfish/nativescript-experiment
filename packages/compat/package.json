@@ -54,6 +54,10 @@
       "types": "./dist/navigation/index.d.ts",
       "default": "./dist/navigation/index.js"
     },
+    "./navigation/transition": {
+      "types": "./dist/navigation/transition.d.ts",
+      "default": "./dist/navigation/transition.js"
+    },
     "./builder": {
       "types": "./dist/builder/index.d.ts",
       "default": "./dist/builder/index.js"
@@ -93,6 +97,10 @@
     "./gestures": {
       "types": "./dist/gestures.d.ts",
       "default": "./dist/gestures.js"
+    },
+    "./debugger/devtools-elements": {
+      "types": "./dist/debugger/devtools-elements.d.ts",
+      "default": "./dist/debugger/devtools-elements.js"
     }
   },
   "scripts": {

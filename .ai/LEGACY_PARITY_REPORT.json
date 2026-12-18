@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-18T04:49:59.093Z",
+  "generatedAt": "2026-12-18T05:57:16.344Z",
   "legacySourceLabel": "next/.ai/research/NativeScript/apps/automated/src",
   "summary": {
     "totalSuites": 94,
@@ -9,13 +9,13 @@
     "upstreamDisabled": 6,
     "standaloneSuites": 5,
     "runnableSuites": 70,
-    "passingSuites": 31,
-    "failingSuites": 39,
+    "passingSuites": 53,
+    "failingSuites": 17,
     "skippedSuites": 24,
-    "loadFailureSuites": 3,
-    "runtimeFailureSuites": 36,
-    "passedTests": 1023,
-    "executedTests": 1364,
+    "loadFailureSuites": 0,
+    "runtimeFailureSuites": 17,
+    "passedTests": 1335,
+    "executedTests": 1416,
     "skipCategories": {
       "live-network-only": 1,
       "platform-native-ui": 12,
@@ -24,8 +24,8 @@
     }
   },
   "implementedApi": {
-    "coreExportsCount": 190,
-    "compatExportsCount": 440,
+    "coreExportsCount": 215,
+    "compatExportsCount": 490,
     "subpaths": [
       "@nativescript/core/application",
       "@nativescript/core/application-settings",
@@ -36,6 +36,8 @@
       "@nativescript/core/data/observable",
       "@nativescript/core/data/observable-array",
       "@nativescript/core/data/virtual-array",
+      "@nativescript/core/debugger/devtools-elements",
+      "@nativescript/core/debugger/dom-types",
       "@nativescript/core/file-system",
       "@nativescript/core/fps-meter",
       "@nativescript/core/globals",
@@ -98,10 +100,12 @@
       "@nativescript/core/ui/text-base",
       "@nativescript/core/ui/text-field",
       "@nativescript/core/ui/text-view",
+      "@nativescript/core/ui/transition",
       "@nativescript/core/ui/web-view",
       "@nativescript/core/utils",
       "@nativescript/core/utils/lazy",
       "@nativescript/core/utils/types",
+      "@nativescript/core/xhr",
       "@nativescript/core/xml"
     ]
   },
@@ -132,45 +136,8 @@
     "view-lifecycle-tests.ts"
   ],
   "backlog": {
-    "topMissingExports": [
-      {
-        "name": "attachCSSInspectorCommandCallbacks",
-        "suiteCount": 1,
-        "suites": [
-          "debugger/dom-node-tests.ts"
-        ]
-      },
-      {
-        "name": "attachDOMInspectorCommandCallbacks",
-        "suiteCount": 1,
-        "suites": [
-          "debugger/dom-node-tests.ts"
-        ]
-      },
-      {
-        "name": "attachDOMInspectorEventCallbacks",
-        "suiteCount": 1,
-        "suites": [
-          "debugger/dom-node-tests.ts"
-        ]
-      },
-      {
-        "name": "SharedTransition",
-        "suiteCount": 1,
-        "suites": [
-          "navigation/transition-tests.ts"
-        ]
-      }
-    ],
-    "topMissingModules": [
-      {
-        "name": "@nativescript/core/debugger/devtools-elements",
-        "suiteCount": 1,
-        "suites": [
-          "debugger/dom-node-tests.ts"
-        ]
-      }
-    ],
+    "topMissingExports": [],
+    "topMissingModules": [],
     "topRuntimeErrors": [
       {
         "name": "global:java",
@@ -190,76 +157,36 @@
         "sample": "test_vertical_oriantation_creates_correct_native_view: ReferenceError: org is not defined"
       },
       {
-        "name": "global:System",
+        "name": "typeerror:Cannot read properties of undefined (reading 'isHorizontalScrollBarEnabled')",
         "suiteCount": 1,
         "suites": [
-          "globals/globals-tests.ts"
+          "ui/scroll-view/scroll-view-tests.ts"
         ],
-        "sample": "test_global_system_import: ReferenceError: System is not defined"
+        "sample": "test_scrollView_horizontal_can_set_indicator_state: TypeError: Cannot read properties of undefined (reading 'isHorizontalScrollBarEnabled')"
       },
       {
-        "name": "global:Worker",
+        "name": "typeerror:Cannot read properties of undefined (reading 'isVerticalScrollBarEnabled')",
         "suiteCount": 1,
         "suites": [
-          "http/http-tests.ts"
+          "ui/scroll-view/scroll-view-tests.ts"
         ],
-        "sample": "test_getString_WorksProperlyInWorker: ReferenceError: Worker is not defined"
+        "sample": "test_scrollView_vertical_can_set_indicator_state: TypeError: Cannot read properties of undefined (reading 'isVerticalScrollBarEnabled')"
       },
       {
-        "name": "global:XMLHttpRequest",
-        "suiteCount": 1,
-        "suites": [
-          "xhr/xhr-tests.ts"
-        ],
-        "sample": "__suite_load__: ReferenceError: XMLHttpRequest is not defined"
-      },
-      {
-        "name": "module:@nativescript/core/debugger/devtools-elements",
-        "suiteCount": 1,
-        "suites": [
-          "debugger/dom-node-tests.ts"
-        ],
-        "sample": "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/debugger/devtools-elements"
-      },
-      {
-        "name": "typeerror:button.showModal is not a function",
+        "name": "typeerror:Cannot read properties of undefined (reading 'layoutDirection')",
         "suiteCount": 1,
         "suites": [
           "ui/styling/root-views-css-classes-tests.ts"
         ],
-        "sample": "test_modal_root_view_class_name_preserve_device_type_css_class: TypeError: button.showModal is not a function"
+        "sample": "test_root_view_class_name_preserve_layout_direction_css_class: TypeError: Cannot read properties of undefined (reading 'layoutDirection')"
       },
       {
-        "name": "typeerror:Cannot read properties of null (reading 'toBase64String')",
+        "name": "typeerror:Cannot read properties of undefined (reading 'orientation')",
         "suiteCount": 1,
         "suites": [
-          "image-source/image-source-tests.ts"
+          "ui/styling/root-views-css-classes-tests.ts"
         ],
-        "sample": "testBase64Encode_JPEG: TypeError: Cannot read properties of null (reading 'toBase64String')"
-      },
-      {
-        "name": "typeerror:Cannot read properties of undefined (reading 'items')",
-        "suiteCount": 1,
-        "suites": [
-          "ui/repeater/repeater-tests.ts"
-        ],
-        "sample": "test_RepeaterItemsBindingsShouldWork: TypeError: Cannot read properties of undefined (reading 'items')"
-      },
-      {
-        "name": "typeerror:Cannot read properties of undefined (reading 'MajorVersion')",
-        "suiteCount": 1,
-        "suites": [
-          "platform/platform-tests.ts"
-        ],
-        "sample": "test_device_screen: TypeError: Cannot read properties of undefined (reading 'MajorVersion')"
-      },
-      {
-        "name": "typeerror:Cannot read properties of undefined (reading 'measureCount')",
-        "suiteCount": 1,
-        "suites": [
-          "ui/list-view/list-view-tests.ts"
-        ],
-        "sample": "test_layout_is_done_on_items_when_requested: TypeError: Cannot read properties of undefined (reading 'measureCount')"
+        "sample": "test_modal_root_view_class_name_preserve_orientation_css_class: TypeError: Cannot read properties of undefined (reading 'orientation')"
       },
       {
         "name": "typeerror:Cannot read properties of undefined (reading 'selectedViewController')",
@@ -270,20 +197,20 @@
         "sample": "testWhenNavigatingBackToANonCachedPageContainingATabViewWithAListViewTheListViewIsThere: TypeError: Cannot read properties of undefined (reading 'selectedViewController')"
       },
       {
-        "name": "typeerror:Class extends value undefined is not a constructor or null",
+        "name": "typeerror:Cannot read properties of undefined (reading 'systemAppearance')",
         "suiteCount": 1,
         "suites": [
-          "navigation/transition-tests.ts"
+          "ui/styling/root-views-css-classes-tests.ts"
         ],
-        "sample": "__suite_load__: TypeError: Class extends value undefined is not a constructor or null"
+        "sample": "test_modal_root_view_class_name_preserve_system_appearance_css_class: TypeError: Cannot read properties of undefined (reading 'systemAppearance')"
       },
       {
-        "name": "typeerror:label._getCurrentLayoutBounds is not a function",
+        "name": "typeerror:Cannot read properties of undefined (reading 'width')",
         "suiteCount": 1,
         "suites": [
-          "ui/layouts/absolute-layout-tests.ts"
+          "image-source/image-source-tests.ts"
         ],
-        "sample": "testAll: TypeError: label._getCurrentLayoutBounds is not a function"
+        "sample": "testLoadFromBase64Encode_PNG: TypeError: Cannot read properties of undefined (reading 'width')"
       },
       {
         "name": "typeerror:page.actionBar.nativeView.isShown is not a function",
@@ -294,44 +221,12 @@
         "sample": "test_ActionBarVisibility_Always_ShouldShownHiddenActionBar: TypeError: page.actionBar.nativeView.isShown is not a function"
       },
       {
-        "name": "typeerror:page.content.showModal is not a function",
+        "name": "typeerror:page.nativeViewProtected.getBackground is not a function",
         "suiteCount": 1,
         "suites": [
           "ui/page/page-tests-common.ts"
         ],
-        "sample": "test_WhenInnerViewCallsCloseCallback_WithArguments_ShouldPassResult: TypeError: page.content.showModal is not a function"
-      },
-      {
-        "name": "typeerror:scroll.addScrollEdgeContainer is not a function",
-        "suiteCount": 1,
-        "suites": [
-          "ui/scroll-view/scroll-view-tests.ts"
-        ],
-        "sample": "test_addScrollEdgeContainer_accepts_unloaded_views: TypeError: scroll.addScrollEdgeContainer is not a function"
-      },
-      {
-        "name": "typeerror:this._getCurrentLayoutBounds is not a function",
-        "suiteCount": 1,
-        "suites": [
-          "ui/layouts/dock-layout-tests.ts"
-        ],
-        "sample": "test_dock_left: TypeError: this._getCurrentLayoutBounds is not a function"
-      },
-      {
-        "name": "typeerror:this.testView.addChildAtCell is not a function",
-        "suiteCount": 1,
-        "suites": [
-          "ui/layouts/grid-layout-tests.ts"
-        ],
-        "sample": "test_addChildAtCell_with_all_params: TypeError: this.testView.addChildAtCell is not a function"
-      },
-      {
-        "name": "typeerror:this.testView.getChildAt(...)._getCurrentLayoutBounds is not a function",
-        "suiteCount": 1,
-        "suites": [
-          "ui/layouts/wrap-layout-tests.ts"
-        ],
-        "sample": "testHorizontalOrientation: TypeError: this.testView.getChildAt(...)._getCurrentLayoutBounds is not a function"
+        "sample": "test_page_backgroundColor: TypeError: page.nativeViewProtected.getBackground is not a function"
       }
     ]
   },
@@ -345,23 +240,17 @@
       "usesUiHelper": false,
       "usesNativeGlobals": false,
       "staticTestCount": 10,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 4,
-      "failedTests": 6,
+      "passedTests": 10,
+      "failedTests": 0,
       "totalTests": 10,
-      "durationMs": 6,
+      "durationMs": 3,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_global_Deprecated: Error: global.Deprecated not a function",
-        "test_global_Experimental: Error: global.Experimental not a function",
-        "test_global_moduleMerge: Error: global.moduleMerge not a function",
-        "test_global_registerBundlerModules: Error: global.registerBundlerModules not a function",
-        "test_global_system_import: ReferenceError: System is not defined"
-      ]
+      "errors": []
     },
     {
       "id": "DOM-NODE",
@@ -372,25 +261,17 @@
       "usesUiHelper": false,
       "usesNativeGlobals": false,
       "staticTestCount": 16,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
+      "loadFailed": false,
+      "passedTests": 16,
       "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 3,
-      "missingModules": [
-        "@nativescript/core/debugger/devtools-elements"
-      ],
-      "missingExports": [
-        "attachCSSInspectorCommandCallbacks",
-        "attachDOMInspectorCommandCallbacks",
-        "attachDOMInspectorEventCallbacks"
-      ],
-      "errors": [
-        "__suite_load__: Error: Missing @ns-experiment implementation for module: @nativescript/core/debugger/devtools-elements"
-      ]
+      "totalTests": 16,
+      "durationMs": 10,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": []
     },
     {
       "id": "PLATFORM",
@@ -405,14 +286,13 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 1,
-      "failedTests": 2,
+      "passedTests": 2,
+      "failedTests": 1,
       "totalTests": 3,
       "durationMs": 6,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_device_screen: TypeError: Cannot read properties of undefined (reading 'MajorVersion')",
         "test_platform: Error: Expected Windows to equal iOS"
       ]
     },
@@ -429,14 +309,13 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 34,
-      "failedTests": 3,
+      "passedTests": 35,
+      "failedTests": 2,
       "totalTests": 37,
       "durationMs": 15,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "testAndroidCreate: Error: Trying to retrieve createFile on a platform different from Android should throw!",
         "testFileReadWriteBinary: ReferenceError: java is not defined",
         "test_FileAppend: ReferenceError: java is not defined"
       ]
@@ -450,19 +329,17 @@
       "usesUiHelper": false,
       "usesNativeGlobals": false,
       "staticTestCount": 45,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 43,
-      "failedTests": 1,
+      "passedTests": 44,
+      "failedTests": 0,
       "totalTests": 44,
-      "durationMs": 1545,
+      "durationMs": 1774,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_getString_WorksProperlyInWorker: ReferenceError: Worker is not defined"
-      ]
+      "errors": []
     },
     {
       "id": "XHR",
@@ -473,19 +350,17 @@
       "usesUiHelper": false,
       "usesNativeGlobals": false,
       "staticTestCount": 33,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
+      "loadFailed": false,
+      "passedTests": 33,
       "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 3,
+      "totalTests": 33,
+      "durationMs": 258,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "__suite_load__: ReferenceError: XMLHttpRequest is not defined"
-      ]
+      "errors": []
     },
     {
       "id": "FETCH",
@@ -520,10 +395,10 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 12,
-      "failedTests": 9,
+      "passedTests": 13,
+      "failedTests": 8,
       "totalTests": 21,
-      "durationMs": 1488,
+      "durationMs": 1471,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -595,7 +470,7 @@
       "passedTests": 12,
       "failedTests": 0,
       "totalTests": 12,
-      "durationMs": 4,
+      "durationMs": 3,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -616,7 +491,7 @@
       "passedTests": 3,
       "failedTests": 0,
       "totalTests": 3,
-      "durationMs": 1,
+      "durationMs": 2,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -634,18 +509,14 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 6,
-      "failedTests": 14,
+      "passedTests": 19,
+      "failedTests": 1,
       "totalTests": 20,
-      "durationMs": 382,
+      "durationMs": 346,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "testBase64Encode_JPEG: TypeError: Cannot read properties of null (reading 'toBase64String')",
-        "testBase64Encode_JPEG_With_Quality: TypeError: Cannot read properties of null (reading 'toBase64String')",
-        "testBase64Encode_PNG: TypeError: Cannot read properties of null (reading 'toBase64String')",
-        "testBase64Encode_PNG_WithQuality: TypeError: Cannot read properties of null (reading 'toBase64String')",
-        "testFromAssetSimple: Error: Image asset could not be loaded: /app-sandbox/app/assets/splashscreen.png"
+        "testLoadFromBase64Encode_PNG: TypeError: Cannot read properties of undefined (reading 'width')"
       ]
     },
     {
@@ -664,7 +535,7 @@
       "passedTests": 77,
       "failedTests": 0,
       "totalTests": 77,
-      "durationMs": 12,
+      "durationMs": 11,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -706,7 +577,7 @@
       "passedTests": 29,
       "failedTests": 0,
       "totalTests": 29,
-      "durationMs": 6,
+      "durationMs": 7,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -764,19 +635,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 56,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 54,
-      "failedTests": 1,
+      "passedTests": 55,
+      "failedTests": 0,
       "totalTests": 55,
-      "durationMs": 36,
+      "durationMs": 29,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_BindingContext_NavigatingForwardAndBack: Error: Expected  to equal Tralala"
-      ]
+      "errors": []
     },
     {
       "id": "BINDING-EXPRESSIONS",
@@ -814,7 +683,7 @@
       "passedTests": 12,
       "failedTests": 0,
       "totalTests": 12,
-      "durationMs": 7,
+      "durationMs": 11,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -835,7 +704,7 @@
       "passedTests": 4,
       "failedTests": 0,
       "totalTests": 4,
-      "durationMs": 3,
+      "durationMs": 5,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -877,7 +746,7 @@
       "passedTests": 17,
       "failedTests": 0,
       "totalTests": 17,
-      "durationMs": 5,
+      "durationMs": 6,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -919,7 +788,7 @@
       "passedTests": 10,
       "failedTests": 0,
       "totalTests": 10,
-      "durationMs": 4,
+      "durationMs": 3,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -940,7 +809,7 @@
       "passedTests": 4,
       "failedTests": 0,
       "totalTests": 4,
-      "durationMs": 3,
+      "durationMs": 2,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -961,7 +830,7 @@
       "passedTests": 2,
       "failedTests": 0,
       "totalTests": 2,
-      "durationMs": 1,
+      "durationMs": 2,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -982,7 +851,7 @@
       "passedTests": 5,
       "failedTests": 9,
       "totalTests": 14,
-      "durationMs": 17,
+      "durationMs": 26,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1006,18 +875,18 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 14,
-      "failedTests": 11,
+      "passedTests": 20,
+      "failedTests": 5,
       "totalTests": 25,
-      "durationMs": 21,
+      "durationMs": 22,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_default_iosScrollEdgeEffect: Error: Default iosScrollEdgeEffect",
-        "test_addScrollEdgeContainer_accepts_unloaded_views: TypeError: scroll.addScrollEdgeContainer is not a function",
         "test_vertical_oriantation_creates_correct_native_view: ReferenceError: org is not defined",
         "test_horizontal_oriantation_creates_correct_native_view: ReferenceError: org is not defined",
-        "test_scrollableHeight_vertical_orientation_when_content_is_small: Error: this.testView.scrollableHeight"
+        "test_scrollToHorizontalOffset_with_animation: Error: this.testView.horizontalOffset",
+        "test_scrollView_horizontal_can_set_indicator_state: TypeError: Cannot read properties of undefined (reading 'isHorizontalScrollBarEnabled')",
+        "test_scrollView_vertical_can_set_indicator_state: TypeError: Cannot read properties of undefined (reading 'isVerticalScrollBarEnabled')"
       ]
     },
     {
@@ -1033,18 +902,16 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 18,
-      "failedTests": 6,
+      "passedTests": 21,
+      "failedTests": 3,
       "totalTests": 24,
-      "durationMs": 23,
+      "durationMs": 24,
       "missingModules": [],
       "missingExports": [],
       "errors": [
         "test_ActionBarVisibility_Always_ShouldShownHiddenActionBar: TypeError: page.actionBar.nativeView.isShown is not a function",
         "test_ActionBarVisibility_Auto_ShouldRespectPageActionBarHiddenProperty: TypeError: page.actionBar.nativeView.isShown is not a function",
-        "test_ActionBarVisibility_Never_ShouldNotShowDeclaredActionBar: TypeError: page.actionBar.nativeView.isShown is not a function",
-        "test_CanDefineEverythingAsContentBetweenTheTwoTags: Error: Expected null/undefined, received",
-        "test_LoadedEventsOrder: Error: Array element mismatch at index 0: actual=page, expected=content"
+        "test_ActionBarVisibility_Never_ShouldNotShowDeclaredActionBar: TypeError: page.actionBar.nativeView.isShown is not a function"
       ]
     },
     {
@@ -1078,23 +945,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 15,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 6,
-      "failedTests": 9,
+      "passedTests": 15,
+      "failedTests": 0,
       "totalTests": 15,
-      "durationMs": 17,
+      "durationMs": 16,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_setInvalidDock_Throws: Error: Expected function to throw an error, but it did not",
-        "test_dock_left: TypeError: this._getCurrentLayoutBounds is not a function",
-        "test_dock_right: TypeError: this._getCurrentLayoutBounds is not a function",
-        "test_dock_top: TypeError: this._getCurrentLayoutBounds is not a function",
-        "test_dock_button: TypeError: this._getCurrentLayoutBounds is not a function"
-      ]
+      "errors": []
     },
     {
       "id": "WRAPLAYOUT",
@@ -1105,23 +966,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 17,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 2,
-      "failedTests": 15,
+      "passedTests": 17,
+      "failedTests": 0,
       "totalTests": 17,
-      "durationMs": 23,
+      "durationMs": 22,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "testItemWidhtItemHeight: Error: lbl1.measureWidth",
-        "testPaddingReduceAvailableSize: Error: lbl1.measureWidth",
-        "testHorizontalOrientation: TypeError: this.testView.getChildAt(...)._getCurrentLayoutBounds is not a function",
-        "testVerticalOrientation: TypeError: this.testView.getChildAt(...)._getCurrentLayoutBounds is not a function",
-        "testChangeOrientation: TypeError: this.testView.getChildAt(...)._getCurrentLayoutBounds is not a function"
-      ]
+      "errors": []
     },
     {
       "id": "ABSOLUTELAYOUT",
@@ -1132,21 +987,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 6,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 3,
-      "failedTests": 3,
+      "passedTests": 6,
+      "failedTests": 0,
       "totalTests": 6,
       "durationMs": 10,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "testAll: TypeError: label._getCurrentLayoutBounds is not a function",
-        "test_padding: Error: width: actual=0, expected=100, delta=0.1",
-        "test_percent_children_support: Error: width: actual=0, expected=100, delta=0.1"
-      ]
+      "errors": []
     },
     {
       "id": "GRIDLAYOUT",
@@ -1157,23 +1008,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 62,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 38,
-      "failedTests": 25,
+      "passedTests": 63,
+      "failedTests": 0,
       "totalTests": 63,
-      "durationMs": 46,
+      "durationMs": 49,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_addChildAtCell_with_all_params: TypeError: this.testView.addChildAtCell is not a function",
-        "test_addChildAtCell_without_optional_params: TypeError: this.testView.addChildAtCell is not a function",
-        "test_addChildAtCell_without_rowSpan: TypeError: this.testView.addChildAtCell is not a function",
-        "test_addChildAtCell_without_columnSpan: TypeError: this.testView.addChildAtCell is not a function",
-        "test_addRow_shouldThrow_onNullValues: Error: addRow called with null should throw exception"
-      ]
+      "errors": []
     },
     {
       "id": "STACKLAYOUT",
@@ -1184,23 +1029,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 19,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 8,
-      "failedTests": 11,
+      "passedTests": 19,
+      "failedTests": 0,
       "totalTests": 19,
-      "durationMs": 21,
+      "durationMs": 25,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_SetWrongOrientation_ShouldThrowError: Error: Setting invalid value for orientation should throw exception.",
-        "test_Orientation_Change: Error: Orientation change should trigger a new measure. Before: 0, After: 0",
-        "test_ShouldMeasureWith_AtMost_OnVertical: Error: Layout should be measured.",
-        "test_ShouldMeasureWith_AtMost_OnHorizontal: Error: Layout should be measured.",
-        "test_maxWidth_caps_child_measured_width: Error: maxWidth should cap the child measured width to 100.: actual=0, expected=100, delta=1"
-      ]
+      "errors": []
     },
     {
       "id": "FLEXBOXLAYOUT",
@@ -1211,23 +1050,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 100,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 57,
-      "failedTests": 38,
+      "passedTests": 95,
+      "failedTests": 0,
       "totalTests": 95,
-      "durationMs": 115,
+      "durationMs": 200,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "testAlignContent_flexEnd_parentPadding: Error: Expected 0 to equal -32",
-        "testAlignContent_flexEnd_parentPadding_column: Error: Expected 0 to equal -32",
-        "testAlignItems_center: Error: Expected 0 not to equal 0",
-        "testAlignItems_center_flexDirection_column: Error: Expected 0 not to equal 0",
-        "testAlignItems_center_wrapReverse: Error: Expected 0 not to equal 0"
-      ]
+      "errors": []
     },
     {
       "id": "SAFEAREALAYOUT",
@@ -1342,18 +1175,18 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 0,
-      "failedTests": 24,
+      "passedTests": 14,
+      "failedTests": 10,
       "totalTests": 24,
-      "durationMs": 18,
+      "durationMs": 21,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_modal_root_view_class_name_preserve_device_type_css_class: TypeError: button.showModal is not a function",
-        "test_modal_root_view_class_name_preserve_modal_css_class: TypeError: button.showModal is not a function",
-        "test_modal_root_view_class_name_preserve_orientation_css_class: TypeError: button.showModal is not a function",
-        "test_modal_root_view_class_name_preserve_platform_css_class: TypeError: button.showModal is not a function",
-        "test_modal_root_view_class_name_preserve_system_appearance_css_class: TypeError: button.showModal is not a function"
+        "test_modal_root_view_class_name_preserve_orientation_css_class: TypeError: Cannot read properties of undefined (reading 'orientation')",
+        "test_modal_root_view_class_name_preserve_system_appearance_css_class: TypeError: Cannot read properties of undefined (reading 'systemAppearance')",
+        "test_modal_root_view_orientation_css_class: TypeError: Cannot read properties of undefined (reading 'orientation')",
+        "test_modal_root_view_system_appearance_css_class: TypeError: Cannot read properties of undefined (reading 'systemAppearance')",
+        "test_root_view_class_name_preserve_layout_direction_css_class: TypeError: Cannot read properties of undefined (reading 'layoutDirection')"
       ]
     },
     {
@@ -1372,7 +1205,7 @@
       "passedTests": 116,
       "failedTests": 0,
       "totalTests": 116,
-      "durationMs": 44,
+      "durationMs": 49,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1393,7 +1226,7 @@
       "passedTests": 6,
       "failedTests": 0,
       "totalTests": 6,
-      "durationMs": 5,
+      "durationMs": 4,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1407,23 +1240,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 79,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 42,
-      "failedTests": 37,
+      "passedTests": 79,
+      "failedTests": 0,
       "totalTests": 79,
-      "durationMs": 57,
+      "durationMs": 37,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "testSetInlineStyle: Error: Expected undefined to equal #FF0000",
-        "test_InheritableProperties_resetValuesOnRemoveFromVisualTree: Error: Expected: 42 Actual: 35",
-        "test_NativeSetter_called_only_once_with_cssValue: Error: CssAnimationNativeSetter count called once",
-        "test_NativeSetter_called_only_once_with_cssValue_and_localValue: Error: CssAnimNativeSetter count called once",
-        "test_NativeSetter_called_only_once_with_localValue: Error: Native value"
-      ]
+      "errors": []
     },
     {
       "id": "VIEW-LAYOUT-EVENT",
@@ -1434,23 +1261,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 8,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 2,
-      "failedTests": 6,
+      "passedTests": 8,
+      "failedTests": 0,
       "totalTests": 8,
-      "durationMs": 12,
+      "durationMs": 13,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_event_LayoutChanged_GetActualSize: Error: Expected truthy value, received false",
-        "test_event_LayoutChanged_IsLayoutValid: Error: Expected false, received undefined",
-        "test_event_LayoutChanged_IsRaised: Error: Expected truthy value, received false",
-        "test_event_LayoutChanged_IsRaised_ChildMarginChanged: Error: Expected truthy value, received false",
-        "test_event_LayoutChanged_IsRaised_ParentMarginChanged: Error: Expected truthy value, received false"
-      ]
+      "errors": []
     },
     {
       "id": "STYLE",
@@ -1461,23 +1282,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 123,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 104,
-      "failedTests": 17,
+      "passedTests": 121,
+      "failedTests": 0,
       "totalTests": 121,
-      "durationMs": 87,
+      "durationMs": 78,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_class_and_state_selector: Error: Color property not applied correctly. Style value is not defined.",
-        "test_class_and_state_selector_with_multiple_classes: Error: Color property not applied correctly. Style value is not defined.",
-        "test_composite_selector_type_class_state: Error: Color property not applied correctly. Style value is not defined.",
-        "test_css_calc: Error: Stack - width === 10",
-        "test_css_calc_and_variables: Error: Stack - width === 100%: expected 'auto' to deeply equal { unit: '%', value: 1 }"
-      ]
+      "errors": []
     },
     {
       "id": "VISUAL-STATE",
@@ -1495,7 +1310,7 @@
       "passedTests": 5,
       "failedTests": 0,
       "totalTests": 5,
-      "durationMs": 10,
+      "durationMs": 12,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1509,21 +1324,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 8,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 5,
-      "failedTests": 3,
+      "passedTests": 8,
+      "failedTests": 0,
       "totalTests": 8,
-      "durationMs": 16,
+      "durationMs": 12,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_value_Inherited_after_inherit: Error: color property",
-        "test_value_Inherited_after_revert: Error: color property",
-        "test_value_Inherited_after_unset: Error: color property"
-      ]
+      "errors": []
     },
     {
       "id": "VALUE-SOURCE",
@@ -1541,7 +1352,7 @@
       "passedTests": 4,
       "failedTests": 0,
       "totalTests": 4,
-      "durationMs": 8,
+      "durationMs": 13,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1562,7 +1373,7 @@
       "passedTests": 7,
       "failedTests": 0,
       "totalTests": 7,
-      "durationMs": 7,
+      "durationMs": 5,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1583,7 +1394,7 @@
       "passedTests": 22,
       "failedTests": 0,
       "totalTests": 22,
-      "durationMs": 27,
+      "durationMs": 30,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1664,7 +1475,7 @@
       "passedTests": 1,
       "failedTests": 0,
       "totalTests": 1,
-      "durationMs": 4,
+      "durationMs": 3,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1685,7 +1496,7 @@
       "passedTests": 2,
       "failedTests": 1,
       "totalTests": 3,
-      "durationMs": 11,
+      "durationMs": 14,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1701,23 +1512,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": true,
       "staticTestCount": 20,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 7,
-      "failedTests": 10,
+      "passedTests": 17,
+      "failedTests": 0,
       "totalTests": 17,
-      "durationMs": 16,
+      "durationMs": 356,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_DimensionsAreRoundedAfterScale: Error: Actual width is different from expected width.",
-        "test_Image_Members: Error: Image.src is defined",
-        "test_SettingImageSrcToDataURI_async: Error: Image.isLoading should be true.",
-        "test_SettingImageSrcToDataURI_sync: Error: Image.isLoading should be false.",
-        "test_SettingImageSrcToFileWithinApp_async: Error: Image.isLoading should be true."
-      ]
+      "errors": []
     },
     {
       "id": "IMAGE-CACHE",
@@ -1735,7 +1540,7 @@
       "passedTests": 2,
       "failedTests": 0,
       "totalTests": 2,
-      "durationMs": 637,
+      "durationMs": 1059,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1756,7 +1561,7 @@
       "passedTests": 24,
       "failedTests": 5,
       "totalTests": 29,
-      "durationMs": 20,
+      "durationMs": 21,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1809,7 +1614,7 @@
       "passedTests": 7,
       "failedTests": 2,
       "totalTests": 9,
-      "durationMs": 10,
+      "durationMs": 11,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1833,7 +1638,7 @@
       "passedTests": 2,
       "failedTests": 0,
       "totalTests": 2,
-      "durationMs": 4,
+      "durationMs": 3,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1851,18 +1656,15 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 18,
-      "failedTests": 16,
+      "passedTests": 32,
+      "failedTests": 2,
       "totalTests": 34,
-      "durationMs": 45,
+      "durationMs": 41,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_LoadPageFromModule: Error: Failed to load component from module: ui/page/test-page-module",
-        "test_LoadPageFromModuleWithCSS: Error: Failed to load component from module: ui/page/test-module-css-page",
-        "test_WhenInnerViewCallsCloseCallback_WithArguments_ShouldPassResult: TypeError: page.content.showModal is not a function",
-        "test_WhenInnerViewCallsCloseCallback_WithoutArguments_ShouldWork: TypeError: page.content.showModal is not a function",
-        "test_WhenInnerViewCallsCloseModal_WithArguments_ShouldPassResult: TypeError: page.content.showModal is not a function"
+        "test_WhenModalPageShownShowModalEventsRaisedOnRootModalTabView: Error: Single host frame should be instantiated at this point!",
+        "test_page_backgroundColor: TypeError: page.nativeViewProtected.getBackground is not a function"
       ]
     },
     {
@@ -1878,18 +1680,18 @@
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 15,
-      "failedTests": 36,
+      "passedTests": 31,
+      "failedTests": 20,
       "totalTests": 51,
-      "durationMs": 2536,
+      "durationMs": 158,
       "missingModules": [],
       "missingExports": [],
       "errors": [
-        "test_set_items_to_array_loads_all_items: TestTimeoutError: Test timed out in 2500ms.",
-        "test_layout_is_done_on_items_when_requested: TypeError: Cannot read properties of undefined (reading 'measureCount')",
+        "test_layout_is_done_on_items_when_requested: Error: templateViews[0].measureCount",
         "test_set_items_to_array_creates_native_views: Error: Cannot get native view count",
         "test_refresh_after_adding_items_to_array_loads_new_items: Error: Cannot get native view count",
-        "test_refresh_reloads_all_items: Error: itemLoading called more than once"
+        "test_set_itmes_to_null_clears_native_items: Error: Cannot get native view count",
+        "test_set_itmes_to_undefiend_clears_native_items: Error: Cannot get native view count"
       ]
     },
     {
@@ -1908,7 +1710,7 @@
       "passedTests": 3,
       "failedTests": 2,
       "totalTests": 5,
-      "durationMs": 9,
+      "durationMs": 13,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -2092,20 +1894,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 27,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 23,
-      "failedTests": 2,
+      "passedTests": 25,
+      "failedTests": 0,
       "totalTests": 25,
-      "durationMs": 43,
+      "durationMs": 44,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_RepeaterItemsBindingsShouldWork: TypeError: Cannot read properties of undefined (reading 'items')",
-        "test_RepeaterItemsGestureBindings: Error: Every item should have tap observer!"
-      ]
+      "errors": []
     },
     {
       "id": "SEGMENTED-BAR",
@@ -2167,7 +1966,7 @@
       "passedTests": 0,
       "failedTests": 5,
       "totalTests": 5,
-      "durationMs": 17,
+      "durationMs": 21,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -2187,19 +1986,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 36,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 34,
-      "failedTests": 1,
+      "passedTests": 35,
+      "failedTests": 0,
       "totalTests": 35,
-      "durationMs": 20,
+      "durationMs": 17,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_ExecuteCSSAnimation: Error: Expected green to equal #008000"
-      ]
+      "errors": []
     },
     {
       "id": "TRANSITIONS",
@@ -2210,21 +2007,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": true,
       "staticTestCount": 3,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
-      "loadFailed": true,
-      "passedTests": 0,
+      "loadFailed": false,
+      "passedTests": 3,
       "failedTests": 0,
-      "totalTests": 0,
-      "durationMs": 5,
+      "totalTests": 3,
+      "durationMs": 6,
       "missingModules": [],
-      "missingExports": [
-        "SharedTransition"
-      ],
-      "errors": [
-        "__suite_load__: TypeError: Class extends value undefined is not a constructor or null"
-      ]
+      "missingExports": [],
+      "errors": []
     },
     {
       "id": "SEARCH-BAR",
@@ -2255,19 +2048,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 19,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 14,
-      "failedTests": 1,
+      "passedTests": 15,
+      "failedTests": 0,
       "totalTests": 15,
-      "durationMs": 16,
+      "durationMs": 12,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_backAndForwardParentPage_nestedFrames: Error: There should be only one frame left in the stack"
-      ]
+      "errors": []
     },
     {
       "id": "LIVESYNC",
@@ -2298,19 +2089,17 @@
       "usesUiHelper": false,
       "usesNativeGlobals": false,
       "staticTestCount": 3,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 2,
-      "failedTests": 1,
+      "passedTests": 3,
+      "failedTests": 0,
       "totalTests": 3,
-      "durationMs": 11,
+      "durationMs": 7,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_offset_zero_should_raise_same_events: AssertionError: expected [ Array(3) ] to deeply equal [ Array(3) ]"
-      ]
+      "errors": []
     },
     {
       "id": "RESET-ROOT-VIEW",
@@ -2328,7 +2117,7 @@
       "passedTests": 6,
       "failedTests": 0,
       "totalTests": 6,
-      "durationMs": 9,
+      "durationMs": 8,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2342,22 +2131,17 @@
       "usesUiHelper": true,
       "usesNativeGlobals": false,
       "staticTestCount": 6,
-      "status": "failed",
+      "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 2,
-      "failedTests": 4,
+      "passedTests": 6,
+      "failedTests": 0,
       "totalTests": 6,
-      "durationMs": 19,
+      "durationMs": 21,
       "missingModules": [],
       "missingExports": [],
-      "errors": [
-        "test_custom_component_rootview_css_applied: Error: Parsing XML at 1:1: Module 'ui/root-view/mymodule' not found for element 'ui/root-view/mymodule:MyControl'.",
-        "test_custom_component_rootview_layout_updates: Error: Parsing XML at 1:1: Module 'ui/root-view/mymodule' not found for element 'ui/root-view/mymodule:MyControl'.",
-        "test_gridlayout_rootview_css_applied: Error: Background color property not applied correctly. Style value is not defined.",
-        "test_tabview_rootview_css_applied: Error: selectedTabTextColor property not applied correctly. Style value is not defined."
-      ]
+      "errors": []
     },
     {
       "id": "UTILS",
@@ -2375,7 +2159,7 @@
       "passedTests": 5,
       "failedTests": 1,
       "totalTests": 6,
-      "durationMs": 5,
+      "durationMs": 4,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -2461,7 +2245,7 @@
       "passedTests": 5,
       "failedTests": 0,
       "totalTests": 5,
-      "durationMs": 3,
+      "durationMs": 4,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2482,7 +2266,7 @@
       "passedTests": 9,
       "failedTests": 0,
       "totalTests": 9,
-      "durationMs": 9,
+      "durationMs": 3,
       "missingModules": [],
       "missingExports": [],
       "errors": []

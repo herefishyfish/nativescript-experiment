@@ -166,6 +166,42 @@
       "windows": "./dist/lazy.js",
       "linux": "./dist/lazy.js",
       "default": "./dist/lazy.js"
+    },
+    "./globals": {
+      "types": "./dist/globals.d.ts",
+      "android": "./dist/globals.js",
+      "ios": "./dist/globals.js",
+      "macos": "./dist/globals.js",
+      "windows": "./dist/globals.js",
+      "linux": "./dist/globals.js",
+      "default": "./dist/globals.js"
+    },
+    "./xhr": {
+      "types": "./dist/xhr.d.ts",
+      "android": "./dist/xhr.js",
+      "ios": "./dist/xhr.js",
+      "macos": "./dist/xhr.js",
+      "windows": "./dist/xhr.js",
+      "linux": "./dist/xhr.js",
+      "default": "./dist/xhr.js"
+    },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "android": "./dist/worker.js",
+      "ios": "./dist/worker.js",
+      "macos": "./dist/worker.js",
+      "windows": "./dist/worker.js",
+      "linux": "./dist/worker.js",
+      "default": "./dist/worker.js"
+    },
+    "./timer": {
+      "types": "./dist/timer.d.ts",
+      "android": "./dist/timer.js",
+      "ios": "./dist/timer.js",
+      "macos": "./dist/timer.js",
+      "windows": "./dist/timer.js",
+      "linux": "./dist/timer.js",
+      "default": "./dist/timer.js"
     }
   },
   "scripts": {

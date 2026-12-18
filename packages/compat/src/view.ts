@@ -854,7 +854,7 @@ export class ViewBase extends Observable implements PropertyHost {
           }
         }
       }
-      const syncedStyleKeys = new Set<symbol>();
+      let syncedStyleKeys: Set<symbol> | null = null;
       if (this._style !== undefined) {
         mirrorCustomStyleNativeHooks(this, this._style);
         const styleProps = getRegisteredProperties(this._style);
@@ -862,6 +862,9 @@ export class ViewBase extends Observable implements PropertyHost {
           const prop = styleProps[i]!;
           if (prop.isSet(this._style)) {
             prop._syncToNative(this._style);
+            if (syncedStyleKeys === null) {
+              syncedStyleKeys = new Set<symbol>();
+            }
             syncedStyleKeys.add(prop.key);
             if (syncedKeys !== null) {
               syncedKeys.add(prop.key);
@@ -873,15 +876,21 @@ export class ViewBase extends Observable implements PropertyHost {
       if (animNames.length > 0) {
         for (let i = 0; i < animNames.length; i++) {
           const animProp = CssAnimationProperty._getByCssName(animNames[i]!);
-          if (!animProp || syncedStyleKeys.has(animProp.key)) continue;
+          if (!animProp || (syncedStyleKeys !== null && syncedStyleKeys.has(animProp.key))) continue;
           if (this._style !== undefined && animProp.isSet(this._style)) {
             animProp._syncToNative(this._style);
+            if (syncedStyleKeys === null) {
+              syncedStyleKeys = new Set<symbol>();
+            }
             syncedStyleKeys.add(animProp.key);
             if (syncedKeys !== null) {
               syncedKeys.add(animProp.key);
             }
           } else if (animProp.isSet(this)) {
             animProp._syncToNative(this);
+            if (syncedStyleKeys === null) {
+              syncedStyleKeys = new Set<symbol>();
+            }
             syncedStyleKeys.add(animProp.key);
             if (syncedKeys !== null) {
               syncedKeys.add(animProp.key);
@@ -3466,6 +3475,14 @@ export class View extends ViewBase {
         }
         desiredW += padX;
         desiredH += padY;
+      } else if (this._measureContent !== View.prototype._measureContent) {
+        const innerAvailW =
+          widthMode === MEASURE_UNSPECIFIED ? Number.NaN : Math.max(0, width - padX);
+        const innerAvailH =
+          heightMode === MEASURE_UNSPECIFIED ? Number.NaN : Math.max(0, height - padY);
+        const res = this._measureContent(innerAvailW, innerAvailH);
+        desiredW = res.width + padX;
+        desiredH = res.height + padY;
       } else if ('text' in this) {
         const textStr = typeof (this as unknown as { text?: unknown }).text === 'string'
           ? (this as unknown as { text: string }).text
@@ -3542,7 +3559,10 @@ export class View extends ViewBase {
       getMeasureSpecMode(hSpec),
     );
     this.measure(wSpec, hSpec);
-    return { width: this.getMeasuredWidth(), height: this.getMeasuredHeight() };
+    return {
+      width: (this._measuredWidth & MEASURED_SIZE_MASK) || 0,
+      height: (this._measuredHeight & MEASURED_SIZE_MASK) || 0,
+    };
   }
 
   /** Measure intrinsic inner content box (excluding padding). Overridden by layout containers. */

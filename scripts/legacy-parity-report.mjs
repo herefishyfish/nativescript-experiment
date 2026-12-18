@@ -164,6 +164,7 @@ function inspectImplementedApi() {
     ['@nativescript/core/connectivity', path.resolve(REPO_ROOT, 'packages/core/src/connectivity/index.ts')],
     ['@nativescript/core/file-system', path.resolve(REPO_ROOT, 'packages/core/src/file-system/index.ts')],
     ['@nativescript/core/fps-meter', path.resolve(REPO_ROOT, 'packages/core/src/fps-meter.ts')],
+    ['@nativescript/core/globals', path.resolve(REPO_ROOT, 'packages/core/src/globals.ts')],
     ['@nativescript/core/http', path.resolve(REPO_ROOT, 'packages/core/src/http.ts')],
     ['@nativescript/core/http/http-request-internal', path.resolve(REPO_ROOT, 'packages/core/src/http.ts')],
     ['@nativescript/core/image-asset', path.resolve(REPO_ROOT, 'packages/core/src/image-asset.ts')],
@@ -174,13 +175,16 @@ function inspectImplementedApi() {
     ['@nativescript/core/utils', path.resolve(REPO_ROOT, 'packages/core/src/utils/index.ts')],
     ['@nativescript/core/utils/lazy', path.resolve(REPO_ROOT, 'packages/core/src/lazy.ts')],
     ['@nativescript/core/utils/types', path.resolve(REPO_ROOT, 'packages/core/src/utils/index.ts')],
-    ['@nativescript/core/timer', path.resolve(REPO_ROOT, 'packages/core/src/utils/index.ts')],
+    ['@nativescript/core/timer', path.resolve(REPO_ROOT, 'packages/core/src/timer.ts')],
+    ['@nativescript/core/xhr', path.resolve(REPO_ROOT, 'packages/core/src/xhr.ts')],
     ['@nativescript/core/ui/dialogs', path.resolve(REPO_ROOT, 'packages/core/src/dialogs.ts')],
     ['@nativescript/core/ui/image-cache', path.resolve(REPO_ROOT, 'packages/core/src/image-cache.ts')],
     ['@nativescript/core/core-types', path.resolve(REPO_ROOT, 'packages/compat/src/core-types.ts')],
     ['@nativescript/core/data/observable', path.resolve(REPO_ROOT, 'packages/compat/src/observable.ts')],
     ['@nativescript/core/data/observable-array', path.resolve(REPO_ROOT, 'packages/compat/src/observable.ts')],
     ['@nativescript/core/data/virtual-array', path.resolve(REPO_ROOT, 'packages/compat/src/virtual-array.ts')],
+    ['@nativescript/core/debugger/devtools-elements', path.resolve(REPO_ROOT, 'packages/compat/src/debugger/devtools-elements.ts')],
+    ['@nativescript/core/debugger/dom-types', path.resolve(REPO_ROOT, 'packages/compat/src/debugger/devtools-elements.ts')],
     ['@nativescript/core/ui/animation/keyframe-animation', path.resolve(REPO_ROOT, 'packages/compat/src/css/keyframe-animation.ts')],
     ['@nativescript/core/ui/core/view', path.resolve(REPO_ROOT, 'packages/compat/src/view.ts')],
     ['@nativescript/core/ui/core/view-base', path.resolve(REPO_ROOT, 'packages/compat/src/view.ts')],
@@ -192,6 +196,7 @@ function inspectImplementedApi() {
     ['@nativescript/core/ui/page', path.resolve(REPO_ROOT, 'packages/compat/src/navigation/page.ts')],
     ['@nativescript/core/ui/action-bar', path.resolve(REPO_ROOT, 'packages/compat/src/navigation/action-bar.ts')],
     ['@nativescript/core/ui/tab-view', path.resolve(REPO_ROOT, 'packages/compat/src/navigation/tab-view.ts')],
+    ['@nativescript/core/ui/transition', path.resolve(REPO_ROOT, 'packages/compat/src/navigation/transition.ts')],
     ['@nativescript/core/ui/proxy-view-container', path.resolve(REPO_ROOT, 'packages/compat/src/navigation/proxy-view-container.ts')],
     ['@nativescript/core/ui/placeholder', path.resolve(REPO_ROOT, 'packages/compat/src/navigation/placeholder.ts')],
     ['@nativescript/core/ui/builder', path.resolve(REPO_ROOT, 'packages/compat/src/builder/index.ts')],
@@ -659,12 +664,15 @@ function runSuitesInVitest(suitesToRun, legacyRoot, api, timeoutMs, keepTemp) {
     writeFileSync(
       coreShimPath,
       [
-        `import { Color } from ${JSON.stringify(coreEntry)};`,
-        `import { setColorConstructor, ensureViewGestureSupport, type ExternalColorConstructor } from ${JSON.stringify(compatEntry)};`,
+        `import { Application, Color, installGlobals } from ${JSON.stringify(coreEntry)};`,
+        `import { setColorConstructor, ensureViewGestureSupport, setDevToolsRootViewProvider, type ExternalColorConstructor, type ViewBase } from ${JSON.stringify(compatEntry)};`,
+        `installGlobals();`,
         `setColorConstructor(Color as unknown as ExternalColorConstructor);`,
         `ensureViewGestureSupport();`,
+        `setDevToolsRootViewProvider(() => Application.getRootView() as ViewBase | undefined);`,
         `export * from ${JSON.stringify(coreEntry)};`,
         `export * from ${JSON.stringify(compatEntry)};`,
+        `export { getRegisteredModules, registerModule } from ${JSON.stringify(compatEntry)};`,
         '',
       ].join('\n'),
       'utf8',
@@ -738,11 +746,74 @@ export function assertDeepSuperset(actual: any, expected: any, pathSegs: string[
       'utf8',
     );
 
-    // 3. Collect static legacy XML/CSS modules strictly inside legacyRoot for global module loader
-    const legacyStaticAssets = walkFiles(legacyRoot)
+    // 3. Collect static legacy XML/CSS/JSON & binary assets, resource search dirs, and
+    //    code-behind .ts/.js modules strictly inside legacyRoot (+ App_Resources drawables)
+    const allLegacyRelFiles = walkFiles(legacyRoot)
       .map((f) => toPosix(path.relative(legacyRoot, f)))
-      .filter((rel) => /\.(?:xml|css)$/i.test(rel))
       .sort();
+
+    const legacyStaticAssets = allLegacyRelFiles.filter((rel) => /\.(?:xml|css|json)$/i.test(rel));
+    const legacyBinaryAssets = allLegacyRelFiles.filter((rel) =>
+      /\.(?:png|jpe?g|gif|webp)$/i.test(rel),
+    );
+    const legacyCodeModules = allLegacyRelFiles.filter(
+      (rel) =>
+        /\.(?:ts|js)$/i.test(rel) &&
+        !rel.endsWith('.d.ts') &&
+        !/\.(?:android|ios)\.(?:ts|js)$/i.test(rel) &&
+        !/-tests(?:\.|-|$)/i.test(rel) &&
+        !/(?:^|\/)(?:test-runner|tk-unit|ui-helper|ui-test|main|app-root|main-page)\.(?:ts|js)$/i.test(
+          rel,
+        ) &&
+        !/(?:tests-native|tests-helper|common-layout-tests|-worker\.|-snippet\.|-helper-types\.)/i.test(
+          rel,
+        ),
+    );
+
+    const legacyResourceDirs = [];
+    const legacyResourceNames = new Set();
+    const assetsDir = path.join(legacyRoot, 'assets');
+    if (existsSync(assetsDir)) {
+      legacyResourceDirs.push(toPosix(assetsDir));
+    }
+    const candidateResRoots = [
+      path.resolve(legacyRoot, '../App_Resources/Android/src/main/res'),
+      path.resolve(legacyRoot, '../../../tools/assets/App_Resources/Android/src/main/res'),
+    ];
+    const drawableOrder = [
+      'drawable-nodpi',
+      'drawable-xxhdpi',
+      'drawable-xhdpi',
+      'drawable-hdpi',
+      'drawable-mdpi',
+      'drawable',
+      'drawable-xxxhdpi',
+      'drawable-ldpi',
+    ];
+    for (const resRoot of candidateResRoots) {
+      if (!existsSync(resRoot)) continue;
+      const seenSub = new Set();
+      for (const sub of drawableOrder) {
+        const dir = path.join(resRoot, sub);
+        if (existsSync(dir)) {
+          legacyResourceDirs.push(toPosix(dir));
+          seenSub.add(sub);
+        }
+      }
+      for (const entry of readdirSync(resRoot, { withFileTypes: true })) {
+        if (entry.isDirectory() && entry.name.startsWith('drawable') && !seenSub.has(entry.name)) {
+          legacyResourceDirs.push(toPosix(path.join(resRoot, entry.name)));
+        }
+      }
+    }
+    for (const dir of legacyResourceDirs) {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isFile() && /\.(?:png|jpe?g|gif|webp)$/i.test(entry.name)) {
+          const stem = entry.name.replace(/\.[^.]+$/, '');
+          if (stem) legacyResourceNames.add(stem);
+        }
+      }
+    }
 
     // 4. Suite runner helper (with upstream-aligned Frame/Page boot + global module loader)
     const specToSuite = new Map();
@@ -752,8 +823,19 @@ export function assertDeepSuperset(actual: any, expected: any, pathSegs: string[
       `import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from 'vitest';
-import { Application, Color, Screen, type CssChangedEventData, type LoadAppCSSEventData } from '@ns-experiment/core';
 import {
+  Application,
+  Color,
+  ImageSource,
+  Screen,
+  createMemoryFileSystemBackend,
+  installGlobals,
+  setFileSystemBackend,
+  type CssChangedEventData,
+  type LoadAppCSSEventData,
+} from '@ns-experiment/core';
+import {
+  Builder,
   Frame,
   Page,
   addTaggedAdditionalCSS,
@@ -765,7 +847,10 @@ import {
   removeTaggedAdditionalCSS,
   setColorConstructor,
   setDefaultMediaQueryContextProvider,
+  setDevToolsRootViewProvider,
+  setListViewTemplateParsers,
   type ExternalColorConstructor,
+  type ViewBase,
 } from '@ns-experiment/compat';
 
 setColorConstructor(Color as unknown as ExternalColorConstructor);
@@ -779,6 +864,9 @@ setDefaultMediaQueryContextProvider(() => ({
 
 const LEGACY_ROOT = ${JSON.stringify(toPosix(legacyRoot))};
 const LEGACY_STATIC_ASSETS = new Set<string>(${JSON.stringify(legacyStaticAssets)});
+const LEGACY_BINARY_ASSETS = new Set<string>(${JSON.stringify(legacyBinaryAssets)});
+const LEGACY_RESOURCE_DIRS: string[] = ${JSON.stringify(legacyResourceDirs)};
+const LEGACY_RESOURCE_NAMES = new Set<string>(${JSON.stringify([...legacyResourceNames].sort())});
 
 type GlobalModuleLoader = (name?: string) => unknown;
 
@@ -792,6 +880,7 @@ interface GlobalModuleHost {
 }
 
 const dynamicModuleRegistry = new Map<string, GlobalModuleLoader>();
+const preloadedCodeModules = new Map<string, Record<string, unknown>>();
 
 function normalizeLegacyModuleName(name: string): string {
   return String(name || '')
@@ -802,6 +891,14 @@ function normalizeLegacyModuleName(name: string): string {
 function isInsideLegacyRoot(candidateAbs: string): boolean {
   const rel = path.relative(LEGACY_ROOT, candidateAbs);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function mountLegacyFileSystemAndResources(): void {
+  setFileSystemBackend(createMemoryFileSystemBackend({ currentAppDir: LEGACY_ROOT }));
+  ImageSource.clearResourceSearchDirs();
+  for (const dir of LEGACY_RESOURCE_DIRS) {
+    ImageSource.addResourceSearchDir(dir);
+  }
 }
 
 function installLegacyModuleGlobals(): void {
@@ -818,22 +915,31 @@ function installLegacyModuleGlobals(): void {
   };
 
   g.moduleExists = (name: string): boolean => {
-    if (dynamicModuleRegistry.has(name)) {
+    if (dynamicModuleRegistry.has(name) || preloadedCodeModules.has(name)) {
       return true;
     }
     const clean = normalizeLegacyModuleName(name);
-    return dynamicModuleRegistry.has(clean) || LEGACY_STATIC_ASSETS.has(clean);
+    return (
+      dynamicModuleRegistry.has(clean) ||
+      preloadedCodeModules.has(clean) ||
+      LEGACY_STATIC_ASSETS.has(clean) ||
+      LEGACY_BINARY_ASSETS.has(clean) ||
+      LEGACY_RESOURCE_NAMES.has(clean)
+    );
   };
 
   g.getRegisteredModules = (): string[] => {
     const merged = new Set<string>(LEGACY_STATIC_ASSETS);
+    for (const key of preloadedCodeModules.keys()) {
+      merged.add(key);
+    }
     for (const key of dynamicModuleRegistry.keys()) {
       merged.add(key);
     }
     return Array.from(merged);
   };
 
-  g.loadModule = (name: string): unknown => {
+  g.loadModule = (name: string, isExtension?: boolean): unknown => {
     const directLoader = dynamicModuleRegistry.get(name);
     if (directLoader) {
       return directLoader(name);
@@ -843,14 +949,29 @@ function installLegacyModuleGlobals(): void {
     if (cleanLoader) {
       return cleanLoader(name);
     }
+    const preloadedDirect = preloadedCodeModules.get(name) ?? preloadedCodeModules.get(clean);
+    if (preloadedDirect) {
+      return preloadedDirect;
+    }
     if (LEGACY_STATIC_ASSETS.has(clean)) {
       const absPath = path.resolve(LEGACY_ROOT, clean);
       if (isInsideLegacyRoot(absPath)) {
         return readFileSync(absPath, 'utf8');
       }
     }
+    if (LEGACY_BINARY_ASSETS.has(clean)) {
+      const absPath = path.resolve(LEGACY_ROOT, clean);
+      if (isInsideLegacyRoot(absPath)) {
+        return new Uint8Array(readFileSync(absPath));
+      }
+    }
+    if (isExtension && LEGACY_RESOURCE_NAMES.has(clean)) {
+      return ImageSource.fromResourceSync(clean);
+    }
     return null;
   };
+
+  installGlobals();
 }
 
 function resetDynamicModuleGlobals(): void {
@@ -925,6 +1046,11 @@ const onApplicationLoadAppCss = (args: LoadAppCSSEventData): void => {
 function ensureApplicationBridges(): void {
   setColorConstructor(Color as unknown as ExternalColorConstructor);
   ensureViewGestureSupport();
+  setDevToolsRootViewProvider(() => Application.getRootView() as ViewBase | undefined);
+  setListViewTemplateParsers(
+    (value, context) => Builder.parse(value, context),
+    (value, context) => Builder.parseMultipleTemplates(value, context),
+  );
   Application.setRootViewFactory((entry) => createViewFromEntry(entry));
   Application.off(Application.displayedEvent, onApplicationDisplayed);
   Application.on(Application.displayedEvent, onApplicationDisplayed);
@@ -962,8 +1088,9 @@ function ensureDefaultRootFrame(): void {
   }
 }
 
-// Install module loader globals immediately so top-level legacy suite imports can use them.
+// Install module loader globals & read-through FS/resources immediately so top-level legacy suite imports can use them.
 installLegacyModuleGlobals();
+mountLegacyFileSystemAndResources();
 
 function getAllPropertyNames(obj: Record<string, unknown>): string[] {
   const names = new Set<string>();
@@ -1000,9 +1127,43 @@ function invokeFn(fn: Function, thisArg: unknown): Promise<void> {
   return Promise.resolve(fn.call(thisArg)).then(() => undefined);
 }
 
-export async function registerUnmodifiedLegacySuite(suiteId: string, loader: () => Promise<Record<string, unknown>>) {
+async function preloadLegacyCodeModules(
+  codeModules?: Record<string, () => Promise<Record<string, unknown>>>,
+): Promise<void> {
+  preloadedCodeModules.clear();
+  if (!codeModules) {
+    clearResolverCache();
+    return;
+  }
+  const entries = Object.entries(codeModules);
+  await Promise.all(
+    entries.map(async ([relPath, importer]) => {
+      try {
+        const mod = await importer();
+        if (!mod || typeof mod !== 'object') return;
+        const clean = normalizeLegacyModuleName(relPath);
+        const noExt = clean.replace(/\\.(?:ts|js)$/i, '');
+        const jsExt = clean.replace(/\\.ts$/i, '.js');
+        preloadedCodeModules.set(clean, mod);
+        preloadedCodeModules.set(jsExt, mod);
+        preloadedCodeModules.set(noExt, mod);
+      } catch {
+        // Leave unavailable code-behind modules unregistered so tests observe genuine load misses.
+      }
+    }),
+  );
+  clearResolverCache();
+}
+
+export async function registerUnmodifiedLegacySuite(
+  suiteId: string,
+  loader: () => Promise<Record<string, unknown>>,
+  codeModules?: Record<string, () => Promise<Record<string, unknown>>>,
+) {
   installLegacyModuleGlobals();
+  mountLegacyFileSystemAndResources();
   resetDynamicModuleGlobals();
+  await preloadLegacyCodeModules(codeModules);
   bootDefaultRootFrame();
 
   let mod: Record<string, unknown> | null = null;
@@ -1035,7 +1196,9 @@ export async function registerUnmodifiedLegacySuite(suiteId: string, loader: () 
 
     beforeAll(async () => {
       installLegacyModuleGlobals();
+      mountLegacyFileSystemAndResources();
       resetDynamicModuleGlobals();
+      await preloadLegacyCodeModules(codeModules);
       clearTaggedAdditionalCSS();
       bootDefaultRootFrame();
       if (typeof instance.setUpModule === 'function') {
@@ -1052,6 +1215,7 @@ export async function registerUnmodifiedLegacySuite(suiteId: string, loader: () 
         tearDownFrameStack();
         clearTaggedAdditionalCSS();
         resetDynamicModuleGlobals();
+        preloadedCodeModules.clear();
       }
     });
 
@@ -1301,10 +1465,34 @@ export default defineConfig({
       const specFile = path.join(specsDir, `${String(idx).padStart(3, '0')}_${safeName}.spec.ts`);
       specToSuite.set(toPosix(specFile).toLowerCase(), suite.relPath);
       const targetPosix = toPosix(suite.absPath);
+      const suiteDir = toPosix(path.dirname(suite.relPath));
+      const suiteSource = readFileSync(suite.absPath, 'utf8');
+      const matchedCodeModules = legacyCodeModules.filter((rel) => {
+        if (suiteDir !== '.' && rel.startsWith(`${suiteDir}/`)) {
+          return true;
+        }
+        const noExt = rel.replace(/\.(?:ts|js)$/i, '');
+        if (suiteSource.includes(noExt)) {
+          return true;
+        }
+        const modDir = toPosix(path.dirname(rel));
+        if (modDir !== '.' && suiteSource.includes(`${modDir}/`)) {
+          return true;
+        }
+        return false;
+      });
+      const codeModuleEntries = matchedCodeModules
+        .map(
+          (rel) =>
+            `  ${JSON.stringify(rel)}: () => import(${JSON.stringify(toPosix(path.join(legacyRoot, rel)))}),`,
+        )
+        .join('\n');
+      const codeModulesArg =
+        matchedCodeModules.length > 0 ? `{\n${codeModuleEntries}\n}` : 'undefined';
       writeFileSync(
         specFile,
         `import { registerUnmodifiedLegacySuite } from ${JSON.stringify(toPosix(runnerHelperPath))};
-await registerUnmodifiedLegacySuite(${JSON.stringify(suite.relPath)}, () => import(${JSON.stringify(targetPosix)}));
+await registerUnmodifiedLegacySuite(${JSON.stringify(suite.relPath)}, () => import(${JSON.stringify(targetPosix)}), ${codeModulesArg});
 `,
         'utf8',
       );
