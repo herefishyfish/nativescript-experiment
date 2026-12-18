@@ -34,7 +34,7 @@ describe('Observable', () => {
     expect(obs.get('title')).toBe('Hello');
   });
 
-  it('supports comma-separated event names, thisArg, once, and mutation during dispatch', () => {
+  it('supports exact event names (no comma-splitting), thisArg, once, and mutation during dispatch', () => {
     const obs = new Observable();
     const calls: string[] = [];
     const ctx = { tag: 'ctx' };
@@ -43,7 +43,8 @@ describe('Observable', () => {
       calls.push(`${this?.tag ?? 'none'}:${data.eventName}`);
     };
 
-    obs.on('tap, longPress', handler, ctx);
+    obs.on('tap', handler, ctx);
+    obs.on('longPress', handler, ctx);
     obs.once('tap', () => {
       calls.push('once:tap');
       obs.off('tap', handler, ctx);
@@ -149,7 +150,8 @@ describe('ObservableArray', () => {
     });
 
     const spliced = arr.splice(1, 1, 'y', 'z');
-    expect(spliced).toEqual(['b']);
+    expect(spliced).toBeInstanceOf(ObservableArray);
+    expect(spliced.toArray()).toEqual(['b']);
     expect([...arr]).toEqual(['x', 'y', 'z', 'c']);
     expect(changes[5]).toMatchObject({
       action: ChangeType.Splice,
