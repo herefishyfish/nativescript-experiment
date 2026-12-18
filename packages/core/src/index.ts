@@ -137,3 +137,22 @@ export {
   type PromptOptions,
   type PromptResult,
 } from './dialogs.js';
+
+export {
+  ApplicationSettings,
+  clear,
+  flush,
+  getAllKeys,
+  getBoolean,
+  getNumber,
+  getString,
+  hasKey,
+  remove,
+  resetApplicationSettings,
+  setBoolean,
+  setNumber,
+  setSharedPreferences,
+  setString,
+  type AndroidSharedPreferences,
+  type AndroidSharedPreferencesEditor,
+} from './application-settings.js';
