@@ -1,0 +1,31 @@
+<Page xmlns="http://schemas.nativescript.org/tns.xsd" navigatingTo="onNavigatingTo" loaded="onLoaded" class="page">
+  <ActionBar title="NS Pure AOT" class="action-bar" />
+  <GridLayout rows="auto, *" class="root-grid">
+    <StackLayout row="0" class="panel">
+      <Label text="Pure Kotlin AOT — Zero JS Runtime" class="hero-title" />
+      <Label text="{{ counterText }}" class="counter-label" />
+      <GridLayout columns="*, *" class="btn-row">
+        <Button col="0" text="Tap Counter" tap="{{ onTap }}" class="btn-primary" />
+        <Button col="1" text="Open Pickers" tap="{{ onOpenDetail }}" class="btn-secondary" />
+      </GridLayout>
+      <TextField text="{{ noteText }}" hint="Type a note..." class="input-field" />
+      <GridLayout columns="*, auto" class="card-row">
+        <Label col="0" text="{{ switchText }}" class="row-label" />
+        <Switch col="1" checked="{{ isEnabled }}" checkedChange="{{ onSwitchChange }}" />
+      </GridLayout>
+      <StackLayout class="card-block">
+        <Label text="{{ sliderText }}" class="row-label" />
+        <Slider minValue="0" maxValue="100" value="{{ sliderValue }}" valueChange="{{ onSliderChange }}" />
+      </StackLayout>
+      <Label text="{{ selectedItemText }}" class="status-caption" />
+    </StackLayout>
+    <ListView row="1" items="{{ items }}" itemTap="{{ onItemTap }}" class="list-view">
+      <ListView.itemTemplate>
+        <StackLayout class="list-item">
+          <Label text="{{ title }}" class="item-title" />
+          <Label text="{{ subtitle }}" class="item-subtitle" />
+        </StackLayout>
+      </ListView.itemTemplate>
+    </ListView>
+  </GridLayout>
+</Page>

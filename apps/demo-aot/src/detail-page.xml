@@ -1,0 +1,23 @@
+<Page xmlns="http://schemas.nativescript.org/tns.xsd" navigatingTo="onNavigatingTo" loaded="onLoaded" class="page">
+  <ActionBar title="Pickers &amp; Detail" class="action-bar">
+    <NavigationButton text="Back" android.systemIcon="ic_menu_back" tap="onBackTap" />
+  </ActionBar>
+  <ScrollView>
+    <StackLayout class="panel">
+      <Label text="{{ summaryText }}" class="hero-title" />
+      <Button text="Back to Home" tap="{{ onBack }}" class="btn-secondary" />
+      <StackLayout class="card-block">
+        <Label text="{{ pickerText }}" class="row-label" />
+        <ListPicker items="{{ pickerItems }}" selectedIndex="{{ selectedPickerIndex }}" selectedIndexChange="{{ onPickerChange }}" class="picker" />
+      </StackLayout>
+      <StackLayout class="card-block">
+        <Label text="Release Date Picker" class="row-label" />
+        <DatePicker year="{{ year }}" month="{{ month }}" day="{{ day }}" class="picker" />
+      </StackLayout>
+      <StackLayout class="card-block">
+        <Label text="Build Time Picker" class="row-label" />
+        <TimePicker hour="{{ hour }}" minute="{{ minute }}" class="picker" />
+      </StackLayout>
+    </StackLayout>
+  </ScrollView>
+</Page>

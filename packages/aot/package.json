@@ -24,6 +24,10 @@
     "./compiler-rules": {
       "types": "./dist/compiler-rules.d.ts",
       "default": "./dist/compiler-rules.js"
+    },
+    "./nstudio-compiler": {
+      "types": "./dist/nstudio-compiler.d.ts",
+      "default": "./dist/nstudio-compiler.js"
     }
   },
   "scripts": {

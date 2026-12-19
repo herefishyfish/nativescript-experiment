@@ -1,0 +1,23 @@
+{
+  "name": "@ns-experiment/demo-aot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/app.ts",
+  "scripts": {
+    "aot:android": "node ../../scripts/build-android-aot.mjs . --build",
+    "aot:doctor": "node ../../scripts/build-android-aot.mjs . --doctor",
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@nativescript/core": "9.2.0-next.20"
+  },
+  "devDependencies": {
+    "@nativescript/types-android": "9.2.0",
+    "@nativescript/vite": "^8.0.24",
+    "@nstudio/nativescript-compiler": "9.2.0-alpha.57",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.2"
+  }
+}

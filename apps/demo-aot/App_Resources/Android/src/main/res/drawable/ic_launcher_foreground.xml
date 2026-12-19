@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Gold lightning-bolt centered within the 66dp adaptive safe zone (21..87) -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M59,25 L36,57 H52 L48,83 L72,50 H56 Z" />
+    <!-- Subtle warm highlight facet -->
+    <path
+        android:fillColor="#FDE68A"
+        android:pathData="M58,28 L42,54 H53 L56,50 H66 L58,28 Z"
+        android:fillAlpha="0.35" />
+</vector>
