@@ -350,6 +350,10 @@ export class Font {
     if (!Typeface) {
       return null;
     }
+    if (Typeface !== cachedTypefaceRoot) {
+      cachedTypefaceRoot = Typeface;
+      androidTypefaceCache.clear();
+    }
     const style =
       this.isBold && this.isItalic
         ? (Typeface.BOLD_ITALIC ?? 3)
@@ -359,7 +363,11 @@ export class Font {
             ? (Typeface.ITALIC ?? 2)
             : (Typeface.NORMAL ?? 0);
     const families = parseFontFamily(this.fontFamily);
-    const primary = families[0]?.toLowerCase();
+    const primary = families[0]?.toLowerCase() ?? '';
+    const cacheKey = `${primary}|${style}`;
+    if (androidTypefaceCache.has(cacheKey)) {
+      return androidTypefaceCache.get(cacheKey);
+    }
     let base = Typeface.DEFAULT ?? null;
     if (primary === 'serif') {
       base = Typeface.SERIF ?? base;
@@ -368,10 +376,9 @@ export class Font {
     } else if (primary === 'sans-serif') {
       base = Typeface.SANS_SERIF ?? base;
     }
-    if (typeof Typeface.create === 'function') {
-      return Typeface.create(base, style);
-    }
-    return base;
+    const resolved = typeof Typeface.create === 'function' ? Typeface.create(base, style) : base;
+    androidTypefaceCache.set(cacheKey, resolved);
+    return resolved;
   }
 
   public getUIFont(defaultFont?: unknown): unknown {
@@ -410,6 +417,8 @@ Font.default = new Font(
 );
 
 const registeredFonts = new Set<string>();
+const androidTypefaceCache = new Map<string, unknown>();
+let cachedTypefaceRoot: unknown = undefined;
 
 /** Platform-compatible font registration helper namespaces (no-op headlessly). */
 export const ios = {

@@ -64,7 +64,7 @@ export const flexWrapBeforeProperty = new Property<View, boolean>({
   defaultValue: false,
   affectsLayout: true,
   valueConverter: booleanConverter,
-  valueChanged: (target) => target.parent?._onChildLayoutPropChanged(target),
+  valueChanged: (target) => target.parent?._onChildLayoutPropChanged(target, 'flexWrapBefore'),
 });
 flexWrapBeforeProperty.register(View);
 
@@ -196,6 +196,13 @@ export class FlexboxLayout extends LayoutBase {
     if (this.kernelHost !== null || (this._sabNodeId !== 0 && !this._sabHosted)) return;
     const native = this._nativeView as
       | {
+          applyContainerProps?: (
+            dir: number,
+            wrap: number,
+            justify: number,
+            alignItems: number,
+            alignContent: number,
+          ) => void;
           setFlexDirection?: (d: number) => void;
           setFlexWrap?: (w: number) => void;
           setJustifyContent?: (j: number) => void;
@@ -204,18 +211,59 @@ export class FlexboxLayout extends LayoutBase {
         }
       | undefined;
     if (!native) return;
-    native.setFlexDirection?.(mapAndroidFlexDirection(this.flexDirection));
-    native.setFlexWrap?.(mapAndroidFlexWrap(this.flexWrap));
-    native.setJustifyContent?.(mapJustifyContent(this.justifyContent));
-    native.setAlignItems?.(mapAndroidAlignItems(this.alignItems));
-    native.setAlignContent?.(mapAndroidAlignContent(this.alignContent));
+    const dir = mapAndroidFlexDirection(this.flexDirection);
+    const wrap = mapAndroidFlexWrap(this.flexWrap);
+    const justify = mapJustifyContent(this.justifyContent);
+    const alignItems = mapAndroidAlignItems(this.alignItems);
+    const alignContent = mapAndroidAlignContent(this.alignContent);
+    if (typeof native.applyContainerProps === 'function') {
+      native.applyContainerProps(dir, wrap, justify, alignItems, alignContent);
+      return;
+    }
+    native.setFlexDirection?.(dir);
+    native.setFlexWrap?.(wrap);
+    native.setJustifyContent?.(justify);
+    native.setAlignItems?.(alignItems);
+    native.setAlignContent?.(alignContent);
   }
 
-  private _syncChildAndroidFlex(child: ViewBase, onlyIfNonDefault = false): void {
+  private _syncChildAndroidFlex(
+    child: ViewBase,
+    onlyIfNonDefault = false,
+    changedProp?: string,
+  ): void {
     if (this.kernelHost !== null || !(child instanceof View)) return;
     if (child._sabNodeId !== 0 && child._sabSession !== null) {
       const session = child._sabSession;
       const cid = child._sabNodeId;
+      if (changedProp !== undefined) {
+        switch (changedProp) {
+          case 'flexGrow':
+            session.setLayoutF32(cid, StandardLayoutF32Prop.FLEX_GROW, child.flexGrow);
+            return;
+          case 'flexShrink':
+            session.setLayoutF32(cid, StandardLayoutF32Prop.FLEX_SHRINK, child.flexShrink);
+            return;
+          case 'flexBasis':
+            session.setLengthF32(cid, StandardLayoutF32Prop.FLEX_BASIS, child.flexBasis);
+            return;
+          case 'alignSelf':
+            session.setLayoutI32(cid, StandardLayoutI32Prop.ALIGN_SELF, mapStandardSabAlignSelf(child.alignSelf));
+            return;
+          case 'order':
+            session.setLayoutI32(cid, StandardLayoutI32Prop.FLEX_ORDER, child.order);
+            return;
+          case 'flexWrapBefore':
+            session.setLayoutI32(
+              cid,
+              StandardLayoutI32Prop.FLEX_WRAP_BEFORE,
+              FlexboxLayout.getFlexWrapBefore(child) ? 1 : 0,
+            );
+            return;
+          default:
+            break;
+        }
+      }
       if (!onlyIfNonDefault) {
         session.setLayoutF32(cid, StandardLayoutF32Prop.FLEX_GROW, child.flexGrow);
         session.setLayoutF32(cid, StandardLayoutF32Prop.FLEX_SHRINK, child.flexShrink);
@@ -233,12 +281,45 @@ export class FlexboxLayout extends LayoutBase {
     }
     const native = this._nativeView as
       | {
+          applyChildFlexAll?: (
+            c: unknown,
+            grow: number,
+            shrink: number,
+            alignSelf: number,
+            order: number,
+            basisPx: number,
+            basisPercent: number,
+            wrapBefore: boolean,
+          ) => void;
           setChildFlex?: (c: unknown, grow: number, shrink: number, alignSelf: number) => void;
           setChildOrder?: (c: unknown, order: number) => void;
           setChildFlexBasis?: (c: unknown, basisPx: number) => void;
         }
       | undefined;
     if (!native || child._nativeView === undefined) return;
+    const basisDip = resolveDimensionPx(child.flexBasis, Number.NaN);
+    const basisPx = basisDip !== null ? dipToAndroidPx(basisDip, this._context) : -1;
+    if (typeof native.applyChildFlexAll === 'function') {
+      let basisPercent = -1;
+      const rawBasis = child.flexBasis;
+      if (typeof rawBasis === 'string' && rawBasis.trim().endsWith('%')) {
+        const pct = Number.parseFloat(rawBasis.trim().slice(0, -1));
+        if (Number.isFinite(pct) && pct >= 0) {
+          basisPercent = pct / 100;
+        }
+      }
+      native.applyChildFlexAll(
+        child._nativeView,
+        child.flexGrow,
+        child.flexShrink,
+        mapAndroidAlignSelf(child.alignSelf),
+        child.order,
+        basisPercent >= 0 ? -1 : basisPx,
+        basisPercent,
+        FlexboxLayout.getFlexWrapBefore(child),
+      );
+      return;
+    }
     native.setChildFlex?.(
       child._nativeView,
       child.flexGrow,
@@ -246,11 +327,7 @@ export class FlexboxLayout extends LayoutBase {
       mapAndroidAlignSelf(child.alignSelf),
     );
     native.setChildOrder?.(child._nativeView, child.order);
-    const basisDip = resolveDimensionPx(child.flexBasis, Number.NaN);
-    native.setChildFlexBasis?.(
-      child._nativeView,
-      basisDip !== null ? dipToAndroidPx(basisDip, this._context) : -1,
-    );
+    native.setChildFlexBasis?.(child._nativeView, basisPx);
   }
 
   override initNativeView(): void {
@@ -347,8 +424,8 @@ export class FlexboxLayout extends LayoutBase {
     this._syncChildAndroidFlex(child, true);
   }
 
-  override _onChildLayoutPropChanged(child: ViewBase): void {
-    this._syncChildAndroidFlex(child, false);
+  override _onChildLayoutPropChanged(child: ViewBase, propName?: string): void {
+    this._syncChildAndroidFlex(child, false, propName);
     this.requestLayout();
   }
 

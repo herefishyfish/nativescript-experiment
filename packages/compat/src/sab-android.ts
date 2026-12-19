@@ -89,7 +89,7 @@ const backendDescriptors = new Map<number, CompatBackendDescriptor>([
       id: BACKEND_STANDARD,
       name: 'standard',
       opcodeMin: 0xb0,
-      opcodeMax: 0xbb,
+      opcodeMax: 0xc2,
       supportsLazyNativeView: true,
     },
   ],
@@ -136,7 +136,7 @@ export const StandardKernelOpcode = {
   HOST_ADOPT_VIEW: 0x66,
 } as const;
 
-/** Standard built-in widget opcodes (`0xB0..0xBB`) dispatched to `NsStandardBackend`. */
+/** Standard built-in widget opcodes (`0xB0..0xC2`) dispatched to `NsStandardBackend`. */
 export const STANDARD_WIDGET_OPCODE = {
   STANDARD_CONTENT_VIEW: 0xb0,
   STANDARD_STACK_LAYOUT: 0xb1,
@@ -150,6 +150,13 @@ export const STANDARD_WIDGET_OPCODE = {
   STANDARD_BUTTON: 0xb9,
   STANDARD_IMAGE: 0xba,
   STANDARD_VIEW_HOST: 0xbb,
+  STANDARD_TEXT_FIELD: 0xbc,
+  STANDARD_TEXT_VIEW: 0xbd,
+  STANDARD_SWITCH: 0xbe,
+  STANDARD_SLIDER: 0xbf,
+  STANDARD_PROGRESS: 0xc0,
+  STANDARD_ACTIVITY_INDICATOR: 0xc1,
+  STANDARD_SEARCH_BAR: 0xc2,
 } as const;
 
 /** Short-key alias of `STANDARD_WIDGET_OPCODE`. */
@@ -166,6 +173,13 @@ export const StandardSabOpcode = {
   BUTTON: STANDARD_WIDGET_OPCODE.STANDARD_BUTTON,
   IMAGE: STANDARD_WIDGET_OPCODE.STANDARD_IMAGE,
   VIEW_HOST: STANDARD_WIDGET_OPCODE.STANDARD_VIEW_HOST,
+  TEXT_FIELD: STANDARD_WIDGET_OPCODE.STANDARD_TEXT_FIELD,
+  TEXT_VIEW: STANDARD_WIDGET_OPCODE.STANDARD_TEXT_VIEW,
+  SWITCH: STANDARD_WIDGET_OPCODE.STANDARD_SWITCH,
+  SLIDER: STANDARD_WIDGET_OPCODE.STANDARD_SLIDER,
+  PROGRESS: STANDARD_WIDGET_OPCODE.STANDARD_PROGRESS,
+  ACTIVITY_INDICATOR: STANDARD_WIDGET_OPCODE.STANDARD_ACTIVITY_INDICATOR,
+  SEARCH_BAR: STANDARD_WIDGET_OPCODE.STANDARD_SEARCH_BAR,
 } as const;
 
 /** Dimension units for `LAYOUT_SET_F32` (`arg1`). */
@@ -255,7 +269,7 @@ export const StandardLayoutI32Prop = {
   BORDER_COLOR_BOTTOM: 54,
 } as const;
 
-/** Widget property IDs for `0xB0..0xBB` (`WIDGET_PROP` / `WIDGET_STR`). */
+/** Widget property IDs for `0xB0..0xC2` (`WIDGET_PROP` / `WIDGET_STR`). */
 export const StandardWidgetProp = {
   TEXT: 1,
   TEXT_COLOR: 2,
@@ -282,6 +296,24 @@ export const StandardWidgetProp = {
   LINE_SPACING_EXTRA: 24,
   ELLIPSIZE: 25,
   FORMATTED_TEXT: 26,
+  HINT: 28,
+  HINT_COLOR: 29,
+  SECURE: 30,
+  KEYBOARD_TYPE: 31,
+  EDITABLE: 32,
+  MAX_LENGTH: 33,
+  RETURN_KEY_TYPE: 34,
+  CHECKED: 35,
+  OFF_BACKGROUND_COLOR: 36,
+  SLIDER_VALUE: 37,
+  SLIDER_MIN: 38,
+  SLIDER_MAX: 39,
+  BUSY: 40,
+  SCROLL_LISTENER_ENABLED: 41,
+  SCROLL_TO: 42,
+  TEXT_FIELD_BG_COLOR: 43,
+  FORMATTED_SPANS_JSON: 44,
+  COLOR_TINT: 45,
   BORDER_COLOR_MASKED: 47,
   GRID_ROW_COL_PACKED: 50,
 } as const;
@@ -357,6 +389,7 @@ export interface StandardSabNativeViewProvider {
   hasBackend?(backendId: number): boolean;
   getRegisteredBackendNames?(): readonly string[];
   installNapiBindings?(): boolean;
+  isLayoutValid?(nodeId: number): boolean;
 }
 
 /** Target view receiving dispatched UI events (e.g. Button `'tap'`) from `NsAndroidRuntime`. */
@@ -994,6 +1027,44 @@ export function mapStandardSabTextTransform(value: string | undefined): number {
   }
 }
 
+export function mapStandardSabKeyboardType(value: string | undefined): number {
+  switch ((value ?? 'text').trim().toLowerCase()) {
+    case 'datetime':
+      return 1;
+    case 'phone':
+      return 2;
+    case 'number':
+      return 3;
+    case 'url':
+      return 4;
+    case 'email':
+      return 5;
+    case 'integer':
+      return 6;
+    case 'decimal':
+      return 7;
+    case 'text':
+    default:
+      return 0;
+  }
+}
+
+export function mapStandardSabReturnKeyType(value: string | undefined): number {
+  switch ((value ?? 'done').trim().toLowerCase()) {
+    case 'next':
+      return 1;
+    case 'go':
+      return 2;
+    case 'search':
+      return 3;
+    case 'send':
+      return 4;
+    case 'done':
+    default:
+      return 0;
+  }
+}
+
 export function mapStandardSabA11yRole(value: string | undefined): number {
   switch ((value ?? '').trim().toLowerCase()) {
     case 'button':
@@ -1201,6 +1272,20 @@ export class StandardSabSession {
     }
     this.flushIfPending();
     return this.transport.getRect(nodeId);
+  }
+
+  /** Query layout validity on the native runtime without allocating a V8 Java proxy. */
+  isLayoutValid(nodeId: number): boolean | null {
+    if (
+      nodeId === 0 ||
+      this._destroyed ||
+      !this.provider ||
+      typeof this.provider.isLayoutValid !== 'function'
+    ) {
+      return null;
+    }
+    this.flushIfPending();
+    return Boolean(this.provider.isLayoutValid(nodeId));
   }
 
   /** Register a JS target to receive `NsUiEventListener` events (`"tap"`, etc.) for `nodeId`. */

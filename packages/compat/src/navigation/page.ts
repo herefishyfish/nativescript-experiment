@@ -17,6 +17,7 @@ import type { KeyframeAnimationInfo } from '../css/keyframe-animation.js';
 import { ContentView } from '../layouts/content-view.js';
 import type { EventData } from '../observable.js';
 import { Property, booleanConverter } from '../properties.js';
+import { markSabBuiltin, type StandardSabSession } from '../sab-android.js';
 import { View, ViewBase } from '../view.js';
 import { ActionBar } from './action-bar.js';
 import type { Frame } from './frame.js';
@@ -259,8 +260,22 @@ export class Page extends ContentView {
     return (this.content ? 1 : 0) + (this._actionBar ? 1 : 0);
   }
 
+  protected override _syncSabOwnProps(session: StandardSabSession, nodeId: number): void {
+    super._syncSabOwnProps(session, nodeId);
+    if (!this._sabHosted && this.backgroundColor === undefined) {
+      // Match @nativescript/core Android Page default white background (Color.WHITE = -1) via SAB (0 proxies)
+      session.setBgColor(nodeId, -1);
+    }
+  }
+
   override initNativeView(): void {
     super.initNativeView();
+    if (this._sabNodeId !== 0 && !this._sabHosted) {
+      if (this.backgroundColor === undefined) {
+        this._sabSession?.setBgColor(this._sabNodeId, -1);
+      }
+      return;
+    }
     const native = this.nativeViewProtected as
       | { setBackgroundColor?: (argb: number) => void }
       | undefined;
@@ -327,3 +342,4 @@ export class Page extends ContentView {
 actionBarHiddenProperty.register(Page);
 backgroundSpanUnderStatusBarProperty.register(Page);
 enableSwipeBackNavigationProperty.register(Page);
+markSabBuiltin(Page.prototype.initNativeView);
