@@ -309,6 +309,7 @@ function mirrorCustomStyleNativeHooks(view: ViewBase, style: Style): void {
 let nativeViewBridge: CompatNativeViewBridge | null = null;
 let cachedAndroidDensity: number | null = null;
 let activeSetupDepth = 0;
+let activeStructuralMutationDepth = 0;
 let activeSetupContext: unknown = undefined;
 let everAddedLayoutChangedListener = false;
 
@@ -1679,7 +1680,7 @@ export class ViewBase extends Observable implements PropertyHost {
     if (this.isLoaded && !view.isLoaded) {
       view.onLoaded();
     }
-    this.requestLayout();
+    this._requestLayoutFromStructuralMutation();
   }
 
   _removeView(view: ViewBase): void {
@@ -1696,7 +1697,16 @@ export class ViewBase extends Observable implements PropertyHost {
       view._setPropagatedCssScope(undefined);
     }
     this._resetInheritedPropertiesOnDetach(view);
-    this.requestLayout();
+    this._requestLayoutFromStructuralMutation();
+  }
+
+  private _requestLayoutFromStructuralMutation(): void {
+    activeStructuralMutationDepth++;
+    try {
+      this.requestLayout();
+    } finally {
+      activeStructuralMutationDepth--;
+    }
   }
 
   _addViewToNativeVisualTree(child: ViewBase, atIndex?: number): boolean {
@@ -1771,7 +1781,7 @@ export class ViewBase extends Observable implements PropertyHost {
     if (this.isLoaded && !child.isLoaded) {
       child.onLoaded();
     }
-    this.requestLayout();
+    this._requestLayoutFromStructuralMutation();
   }
 
   removeChild(child: ViewBase): void {
@@ -1796,7 +1806,7 @@ export class ViewBase extends Observable implements PropertyHost {
       child._setPropagatedCssScope(undefined);
     }
     this._resetInheritedPropertiesOnDetach(child);
-    this.requestLayout();
+    this._requestLayoutFromStructuralMutation();
   }
 
   eachChild(callback: (child: ViewBase) => boolean): void {
@@ -3752,14 +3762,16 @@ export class View extends ViewBase {
     let nativeLayoutRequested = false;
     if (this.kernelHost === null) {
       if (isPureSab) {
-        // Pure-SAB view: during `affectsLayout` property writes or setup,
-        // `NsStandardBackend.onBatchEnd()` already triggers native `requestLayout()` once per
-        // batch. Only forward explicit standalone `view.requestLayout()` calls so Android
-        // invalidates layout validity without per-write JNI churn.
+        // Pure-SAB view: during `affectsLayout` property writes, setup, or child structural
+        // add/remove mutations, the queued SAB commands (`LAYOUT_SET_*`, `APPEND_CHILD`,
+        // `INSERT_BEFORE`, `REMOVE_CHILD`) already trigger native `requestLayout()` once per
+        // coalesced batch. Only forward explicit standalone `view.requestLayout()` calls so
+        // Android invalidates layout validity without per-mutation JNI/flush churn.
         if (
           !isInsidePropertyLayoutWrite() &&
           this._suspendNativeUpdatesCount === 0 &&
           activeSetupDepth === 0 &&
+          activeStructuralMutationDepth === 0 &&
           this._sabSession !== null
         ) {
           if (!this._sabSession.requestNodeLayout(this._sabNodeId) && this._nativeView !== undefined) {

@@ -1134,6 +1134,7 @@ export class StandardSabSession {
   private _destroyed = false;
   private _uiListenerInstalled = false;
   private _eventTargets: Map<number, StandardSabEventTarget> | null = null;
+  private _pendingLayoutRequests: Set<number> | null = null;
   private _flushCount = 0;
   private _totalFlushedOps = 0;
 
@@ -1186,6 +1187,8 @@ export class StandardSabSession {
       }
       if (this.ring.available > 0) {
         this.scheduleFlush();
+      } else if (this._pendingLayoutRequests !== null && this._pendingLayoutRequests.size > 0) {
+        this._flushPendingLayoutRequests();
       }
     }
     return 0;
@@ -1196,16 +1199,42 @@ export class StandardSabSession {
     if (this._destroyed || this._batchDepth > 0 || this._flushScheduled) {
       return;
     }
-    if (this.ring.available === 0) {
+    const hasPendingLayout =
+      this._pendingLayoutRequests !== null && this._pendingLayoutRequests.size > 0;
+    if (this.ring.available === 0 && !hasPendingLayout) {
       return;
     }
     this._flushScheduled = true;
     Promise.resolve().then(() => {
       this._flushScheduled = false;
-      if (!this._destroyed && this.ring.available > 0) {
+      if (
+        !this._destroyed &&
+        (this.ring.available > 0 ||
+          (this._pendingLayoutRequests !== null && this._pendingLayoutRequests.size > 0))
+      ) {
         this.flush();
       }
     });
+  }
+
+  private _flushPendingLayoutRequests(): void {
+    const pending = this._pendingLayoutRequests;
+    if (pending === null || pending.size === 0) {
+      return;
+    }
+    if (
+      this._destroyed ||
+      !this.provider ||
+      typeof this.provider.requestNodeLayout !== 'function'
+    ) {
+      pending.clear();
+      return;
+    }
+    const ids = Array.from(pending);
+    pending.clear();
+    for (let i = 0; i < ids.length; i++) {
+      this.provider.requestNodeLayout(ids[i]!);
+    }
   }
 
   /** Drain all queued SAB commands via 1 N-API + 1 JNI `executeBatch` call. */
@@ -1214,24 +1243,31 @@ export class StandardSabSession {
       return 0;
     }
     if (this.ring.available === 0) {
+      this._flushPendingLayoutRequests();
       return 0;
     }
     this._flushing = true;
+    let drained = 0;
     try {
-      const drained = this.transport.flush(this.ring.bytes);
+      drained = this.transport.flush(this.ring.bytes);
       if (drained > 0) {
         this._flushCount++;
         this._totalFlushedOps += drained;
       }
-      return drained;
     } finally {
       this._flushing = false;
     }
+    this._flushPendingLayoutRequests();
+    return drained;
   }
 
-  /** O(1) read barrier: flushes only when at least one command is queued. */
+  /** O(1) read barrier: flushes only when at least one command or layout request is pending. */
   flushIfPending(): number {
-    return this.ring.available > 0 ? this.flush() : 0;
+    if (this.ring.available > 0) {
+      return this.flush();
+    }
+    this._flushPendingLayoutRequests();
+    return 0;
   }
 
   /**
@@ -1289,7 +1325,13 @@ export class StandardSabSession {
     return Boolean(this.provider.isLayoutValid(nodeId));
   }
 
-  /** Request native Android layout invalidation for `nodeId` without allocating a V8 Java proxy. */
+  /**
+   * Request native Android layout invalidation for `nodeId` without allocating a V8 Java proxy.
+   *
+   * When commands are already queued in the SAB ring (or an explicit batch is open), defer and
+   * deduplicate the request until the next coalesced flush instead of forcing an eager
+   * synchronous flush mid-batch.
+   */
   requestNodeLayout(nodeId: number): boolean {
     if (
       nodeId === 0 ||
@@ -1299,7 +1341,16 @@ export class StandardSabSession {
     ) {
       return false;
     }
-    this.flushIfPending();
+    if (this._batchDepth > 0 || this.ring.available > 0) {
+      if (this._pendingLayoutRequests === null) {
+        this._pendingLayoutRequests = new Set<number>();
+      }
+      this._pendingLayoutRequests.add(nodeId);
+      if (this._batchDepth === 0 && !this._flushScheduled) {
+        this.scheduleFlush();
+      }
+      return true;
+    }
     this.provider.requestNodeLayout(nodeId);
     return true;
   }
@@ -1397,6 +1448,7 @@ export class StandardSabSession {
 
   destroyNode(nodeId: number): void {
     this._eventTargets?.delete(nodeId);
+    this._pendingLayoutRequests?.delete(nodeId);
     this._push(StandardKernelOpcode.DESTROY_NODE, nodeId, 0, 0, 0);
   }
 
@@ -1616,6 +1668,7 @@ export class StandardSabSession {
     }
     this._destroyed = true;
     this._eventTargets?.clear();
+    this._pendingLayoutRequests?.clear();
     this.transport.destroy?.();
   }
 }

@@ -434,7 +434,12 @@ export function ensureViewGestureSupport(): void {
 
   proto['_syncSabGestures'] = function viewGestureSyncSab(this: View): void {
     const host = this as unknown as Record<symbol, unknown>;
-    host[SAB_TAP_ENABLED_SYMBOL] = false;
+    if (host[SAB_TAP_ENABLED_SYMBOL] === true) {
+      host[SAB_TAP_ENABLED_SYMBOL] = false;
+    }
+    if (host[GESTURE_OBSERVERS_SYMBOL] === undefined) {
+      return;
+    }
     syncAndroidTapListener(this);
   };
 
@@ -471,7 +476,9 @@ export function ensureViewGestureSupport(): void {
       host[ANDROID_TAP_LISTENER_SYMBOL] = undefined;
       host[ANDROID_TAP_ACTIVE_SYMBOL] = false;
     }
-    host[SAB_TAP_ENABLED_SYMBOL] = false;
+    if (host[SAB_TAP_ENABLED_SYMBOL] === true) {
+      host[SAB_TAP_ENABLED_SYMBOL] = false;
+    }
     if (typeof baseDisposeNativeView === 'function') {
       baseDisposeNativeView.call(this);
     }
