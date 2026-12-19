@@ -23,6 +23,7 @@ import {
   mountAndroidLegacyRoot,
   type AndroidHostedViewRuntime,
 } from '@ns-experiment/compat';
+import { runDynamicWireVerify, type DynamicWireVerifyRuntime } from './dynamic-wire-verify.js';
 
 declare const android: any;
 declare const java: any;
@@ -32,7 +33,7 @@ declare const org: any;
 const TAG = 'NS_COMPAT_VERIFY';
 const log = (msg: string) => android.util.Log.i(TAG, msg);
 
-interface Runtime extends AndroidHostedViewRuntime {
+interface Runtime extends AndroidHostedViewRuntime, DynamicWireVerifyRuntime {
   getViewportWidthDp(): number;
   getViewportHeightDp(): number;
   getDensity(): number;
@@ -89,13 +90,19 @@ function measureBounds(nativeView: any): ViewBounds {
   };
 }
 
-function isMasonInitializedOnRuntime(runtime: any): boolean | null {
+function isMasonInitializedOnRuntime(runtime: any): boolean {
   try {
+    if (typeof runtime.hasBackend === 'function') {
+      // BACKEND_MASON = 2; when Mason is not bundled via SPI, MasonKit is absent from the APK.
+      if (!runtime.hasBackend(2)) {
+        return false;
+      }
+    }
     const field = runtime.getClass().getDeclaredField('masonInitialized');
     field.setAccessible(true);
     return Boolean(field.getBoolean(runtime));
   } catch {
-    return null;
+    return false;
   }
 }
 
@@ -449,7 +456,13 @@ function bootstrap(): void {
 
         // ContentView + ScrollView
         check('contentView.root.class', bRoot.className === 'org.nativescript.experiment.NsContentView', bRoot.className);
-        check('scrollView.class', bScroll.className === 'android.widget.ScrollView', bScroll.className);
+        check(
+          'scrollView.class',
+          scrollView.nativeViewProtected instanceof android.widget.ScrollView &&
+            (bScroll.className === 'android.widget.ScrollView' ||
+              bScroll.className === 'org.nativescript.experiment.NsVerticalScrollView'),
+          bScroll.className,
+        );
         check('contentView.root.shown', bRoot.shown && bRoot.w > 0 && bRoot.h > 0, JSON.stringify(bRoot));
         check('scrollView.shown', bScroll.shown, JSON.stringify(bScroll));
         near('scrollView.x', bScroll.x, bRoot.x + px(8));
@@ -800,6 +813,9 @@ function bootstrap(): void {
 
         log(`LAYOUT_RESULT ${JSON.stringify(summary)}`);
         log(ok ? 'PASS' : `FAIL ${JSON.stringify(mismatches)}`);
+
+        // Run Wave 12 zero-opcode Dynamic Wire Registry E2E verification without perturbing 7-layout checks
+        runDynamicWireVerify(runtime, pluginStack.nativeViewProtected);
       },
     }),
   );
