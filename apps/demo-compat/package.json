@@ -8,7 +8,8 @@
   },
   "dependencies": {
     "@ns-experiment/compat": "workspace:*",
-    "@ns-experiment/kernel": "workspace:*"
+    "@ns-experiment/kernel": "workspace:*",
+    "@ns-experiment/widget-collection-view": "workspace:*"
   },
   "devDependencies": {
     "@nativescript/android": "~9.1.3",

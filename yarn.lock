@@ -502,6 +502,7 @@ __metadata:
     "@nativescript/android": "npm:~9.1.3"
     "@ns-experiment/compat": "workspace:*"
     "@ns-experiment/kernel": "workspace:*"
+    "@ns-experiment/widget-collection-view": "workspace:*"
     vite: "npm:^8.4.2"
   languageName: unknown
   linkType: soft
@@ -818,6 +819,22 @@ __metadata:
 "@ns-experiment/widget-canvas@workspace:packages/widget-canvas":
   version: 0.0.0-use.local
   resolution: "@ns-experiment/widget-canvas@workspace:packages/widget-canvas"
+  languageName: unknown
+  linkType: soft
+
+"@ns-experiment/widget-collection-view@workspace:*, @ns-experiment/widget-collection-view@workspace:packages/widget-collection-view":
+  version: 0.0.0-use.local
+  resolution: "@ns-experiment/widget-collection-view@workspace:packages/widget-collection-view"
+  dependencies:
+    "@ns-experiment/compat": "workspace:*"
+    "@ns-experiment/kernel": "workspace:*"
+    typescript: "npm:^5.9.3"
+    vitest: "npm:^5.1.2"
+  peerDependencies:
+    "@ns-experiment/compat": "workspace:*"
+  peerDependenciesMeta:
+    "@ns-experiment/compat":
+      optional: true
   languageName: unknown
   linkType: soft
 
