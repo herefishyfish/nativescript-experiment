@@ -278,6 +278,11 @@ export class ActionBar extends View {
   private _androidSettings: AndroidActionBarSettings = { iconVisibility: 'auto' };
   private _androidMenuClickListener: unknown = undefined;
   private _androidNavClickListener: unknown = undefined;
+  private _lastNativeTitle: string | undefined = undefined;
+  private _lastNativeShown: boolean | undefined = undefined;
+  private _lastMenuSignature: string | undefined = undefined;
+  private _lastNavIconKey: string | null | undefined = undefined;
+  private _lastNavContentDesc: string | null | undefined = undefined;
 
   constructor() {
     super();
@@ -401,6 +406,11 @@ export class ActionBar extends View {
   override disposeNativeView(): void {
     this._androidMenuClickListener = undefined;
     this._androidNavClickListener = undefined;
+    this._lastNativeTitle = undefined;
+    this._lastNativeShown = undefined;
+    this._lastMenuSignature = undefined;
+    this._lastNavIconKey = undefined;
+    this._lastNavContentDesc = undefined;
     super.disposeNativeView();
   }
 
@@ -455,23 +465,43 @@ export class ActionBar extends View {
       return;
     }
     if (typeof native.setTitle === 'function') {
-      native.setTitle(this.title != null ? String(this.title) : '');
+      const nextTitle = this.title != null ? String(this.title) : '';
+      if (nextTitle !== this._lastNativeTitle) {
+        this._lastNativeTitle = nextTitle;
+        native.setTitle(nextTitle);
+      }
     }
     if (typeof native.setVisibility === 'function') {
       // Android View.VISIBLE = 0, View.GONE = 8
-      native.setVisibility(this.isActionBarShown() ? 0 : 8);
+      const shown = this.isActionBarShown();
+      if (shown !== this._lastNativeShown) {
+        this._lastNativeShown = shown;
+        native.setVisibility(shown ? 0 : 8);
+      }
     }
     if (typeof native.getMenu === 'function') {
-      const menu = native.getMenu();
-      if (menu && typeof menu.clear === 'function') {
-        menu.clear();
-        for (const item of this._actionItems.getItems()) {
-          if (!isVisible(item)) {
-            continue;
-          }
-          const menuItem = menu.add(0, item._getItemId(), 0, item.text != null ? String(item.text) : '');
-          if (menuItem && typeof menuItem.setShowAsAction === 'function') {
-            menuItem.setShowAsAction(2); // SHOW_AS_ACTION_ALWAYS
+      const items = this._actionItems.getItems();
+      let menuSig = '';
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i]!;
+        if (!isVisible(item)) {
+          continue;
+        }
+        menuSig += `${item._getItemId()}:${item.text != null ? String(item.text) : ''}\u0000`;
+      }
+      if (menuSig !== this._lastMenuSignature) {
+        this._lastMenuSignature = menuSig;
+        const menu = native.getMenu();
+        if (menu && typeof menu.clear === 'function') {
+          menu.clear();
+          for (const item of items) {
+            if (!isVisible(item)) {
+              continue;
+            }
+            const menuItem = menu.add(0, item._getItemId(), 0, item.text != null ? String(item.text) : '');
+            if (menuItem && typeof menuItem.setShowAsAction === 'function') {
+              menuItem.setShowAsAction(2); // SHOW_AS_ACTION_ALWAYS
+            }
           }
         }
       }
@@ -479,14 +509,24 @@ export class ActionBar extends View {
     if (typeof native.setNavigationIcon === 'function') {
       const nav = this._navigationButton;
       if (nav && isVisible(nav)) {
-        const drawable = this._resolveAndroidDrawable(nav.icon);
-        native.setNavigationIcon(drawable);
-        if (typeof native.setNavigationContentDescription === 'function') {
-          native.setNavigationContentDescription(nav.text ? String(nav.text) : null);
+        const iconKey = nav.icon ? String(nav.icon) : '';
+        if (iconKey !== this._lastNavIconKey) {
+          this._lastNavIconKey = iconKey;
+          const drawable = this._resolveAndroidDrawable(nav.icon);
+          native.setNavigationIcon(drawable);
+        }
+        const desc = nav.text ? String(nav.text) : null;
+        if (desc !== this._lastNavContentDesc && typeof native.setNavigationContentDescription === 'function') {
+          this._lastNavContentDesc = desc;
+          native.setNavigationContentDescription(desc);
         }
       } else {
-        native.setNavigationIcon(null);
-        if (typeof native.setNavigationContentDescription === 'function') {
+        if (this._lastNavIconKey !== null) {
+          this._lastNavIconKey = null;
+          native.setNavigationIcon(null);
+        }
+        if (this._lastNavContentDesc !== null && typeof native.setNavigationContentDescription === 'function') {
+          this._lastNavContentDesc = null;
           native.setNavigationContentDescription(null);
         }
       }
