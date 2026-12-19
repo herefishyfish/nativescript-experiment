@@ -1,0 +1,412 @@
+#!/usr/bin/env node
+/**
+ * Builds a single self-contained drop-in `@nativescript/core` replacement tarball (`.tgz`)
+ * containing:
+ *  - Bundled `@ns-experiment/core` + `@ns-experiment/compat` JS + TypeScript `.d.ts` declarations
+ *  - `@nativescript/webpack` required subpath entries (`globals/index`, `bundle-entry-points`,
+ *    `ui/frame/activity.android.js`, `inspector_modules`, and deep subpath forwarders)
+ *  - Prebuilt `platforms/android/ns-experiment-android-release.aar` (Kotlin host + legacy layouts +
+ *    C11 kernel/N-API `libns_experiment_android.so`) + `masonkit-release.aar` + `include.gradle`
+ *
+ * Usage:
+ *   node scripts/pack-core-dropin.mjs [--abis=arm64-v8a,x86_64] [--version=9.1.4-experiment.0] [--skip-aar]
+ */
+
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, '..');
+
+function parseArgs(argv) {
+  let abis = 'arm64-v8a,x86_64';
+  let version = '9.1.4-experiment.0';
+  let skipAar = false;
+  let outDir = path.join(repoRoot, 'dist', 'core-dropin');
+
+  for (const arg of argv) {
+    if (arg.startsWith('--abis=')) {
+      abis = arg.slice('--abis='.length);
+    } else if (arg.startsWith('--version=')) {
+      version = arg.slice('--version='.length);
+    } else if (arg.startsWith('--out-dir=')) {
+      outDir = path.resolve(process.cwd(), arg.slice('--out-dir='.length));
+    } else if (arg === '--skip-aar') {
+      skipAar = true;
+    } else {
+      throw new Error(`Unknown argument: ${arg}`);
+    }
+  }
+  return { abis, version, skipAar, outDir };
+}
+
+function findJavaHome() {
+  if (process.env.JAVA_HOME && existsSync(process.env.JAVA_HOME)) {
+    return process.env.JAVA_HOME;
+  }
+  const cmd = process.platform === 'win32' ? 'where' : 'which';
+  const res = spawnSync(cmd, ['java'], { encoding: 'utf8' });
+  if (res.status === 0 && res.stdout.trim()) {
+    const javaBin = res.stdout.trim().split(/\r?\n/)[0].trim();
+    return path.dirname(path.dirname(javaBin));
+  }
+  return undefined;
+}
+
+function copyDtsTree(srcDir, dstDir, rewrites) {
+  mkdirSync(dstDir, { recursive: true });
+  for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+    const srcPath = path.join(srcDir, entry.name);
+    const dstPath = path.join(dstDir, entry.name);
+    if (entry.isDirectory()) {
+      copyDtsTree(srcPath, dstPath, rewrites);
+    } else if (entry.name.endsWith('.d.ts')) {
+      let text = readFileSync(srcPath, 'utf8');
+      for (const [pattern, replacement] of rewrites) {
+        text = text.replace(pattern, replacement);
+      }
+      writeFileSync(dstPath, text, 'utf8');
+    }
+  }
+}
+
+function buildAndroidAar(abis) {
+  const aarProjectDir = path.join(repoRoot, 'tools', 'android-dropin-aar');
+  const frameworkDir = path.join(repoRoot, 'node_modules', '@nativescript', 'android', 'framework');
+  const masonAarSrc = path.join(repoRoot, 'packages', 'layout-mason', 'platforms', 'android', 'masonkit-release.aar');
+  const runtimeAarSrc = path.join(frameworkDir, 'app', 'libs', 'runtime-libs', 'nativescript-optimized.aar');
+
+  if (!existsSync(frameworkDir)) {
+    throw new Error(`@nativescript/android framework missing at ${frameworkDir}`);
+  }
+  if (!existsSync(masonAarSrc)) {
+    throw new Error(`masonkit-release.aar missing at ${masonAarSrc}`);
+  }
+  if (!existsSync(runtimeAarSrc)) {
+    throw new Error(`nativescript-optimized.aar missing at ${runtimeAarSrc}`);
+  }
+
+  // Copy Gradle wrapper from @nativescript/android/framework if needed.
+  for (const name of ['gradlew', 'gradlew.bat', 'gradle']) {
+    const src = path.join(frameworkDir, name);
+    const dst = path.join(aarProjectDir, name);
+    if (!existsSync(dst)) {
+      cpSync(src, dst, { recursive: true });
+    }
+  }
+
+  // Stage compileOnly AARs.
+  const libsDir = path.join(aarProjectDir, 'library', 'libs');
+  mkdirSync(libsDir, { recursive: true });
+  cpSync(runtimeAarSrc, path.join(libsDir, 'nativescript-optimized.aar'));
+  cpSync(masonAarSrc, path.join(libsDir, 'masonkit-release.aar'));
+
+  const gradlew = path.join(aarProjectDir, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew');
+  const env = { ...process.env };
+  const javaHome = findJavaHome();
+  if (javaHome) {
+    env.JAVA_HOME = javaHome;
+  }
+
+  console.log(`[pack-core-dropin] 1. Building Android AAR (abis=${abis})...`);
+  const res = spawnSync(
+    gradlew,
+    [':library:assembleRelease', `-PnsAbis=${abis}`, '--no-daemon'],
+    {
+      cwd: aarProjectDir,
+      env,
+      stdio: 'inherit',
+      shell: process.platform === 'win32',
+    },
+  );
+  if (res.status !== 0) {
+    throw new Error(`Gradle AAR build failed with exit code ${res.status}`);
+  }
+
+  const builtAar = path.join(aarProjectDir, 'library', 'build', 'outputs', 'aar', 'library-release.aar');
+  if (!existsSync(builtAar)) {
+    throw new Error(`Expected built AAR not found at ${builtAar}`);
+  }
+  return builtAar;
+}
+
+function buildDtsDeclarations(pkgDir) {
+  console.log('[pack-core-dropin] 2. Emitting TypeScript declarations (.d.ts)...');
+  const tscBin = path.join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
+  for (const pkgName of ['kernel', 'core', 'compat']) {
+    const pkgRoot = path.join(repoRoot, 'packages', pkgName);
+    execFileSync(process.execPath, [tscBin, '-p', path.join(pkgRoot, 'tsconfig.json')], {
+      cwd: pkgRoot,
+      stdio: 'inherit',
+    });
+  }
+
+  const typesDir = path.join(pkgDir, 'types');
+  copyDtsTree(path.join(repoRoot, 'packages', 'kernel', 'dist'), path.join(typesDir, 'kernel'), []);
+  copyDtsTree(path.join(repoRoot, 'packages', 'core', 'dist'), path.join(typesDir, 'core'), [
+    [
+      /export interface PlatformHostSlot \{[\s\S]*?\n\}/,
+      [
+        'export interface PlatformHostSlot {',
+        '    readonly platform: PlatformHostKey;',
+        '    nativeApp?: any;',
+        '    context?: any;',
+        '    startActivity?: any;',
+        '    foregroundActivity?: any;',
+        '    foregroundWindow?: any;',
+        '    paused?: boolean;',
+        '    init?: (nativeApp: any) => void;',
+        '    getNativeApplication?: () => any;',
+        '    orientation?: () => DeviceOrientation;',
+        '    systemAppearance?: () => SystemAppearance;',
+        '    layoutDirection?: () => LayoutDirection;',
+        '    [key: string]: any;',
+        '}',
+      ].join('\n'),
+    ],
+  ]);
+  copyDtsTree(path.join(repoRoot, 'packages', 'compat', 'dist'), path.join(typesDir, 'compat'), [
+    [/from ['"]@ns-experiment\/kernel['"]/g, "from '../kernel/index.js'"],
+    [/from ['"]@ns-experiment\/core['"]/g, "from '../core/index.js'"],
+    // `[prop.setNative]` / `[prop.getDefault]` symbol-keyed hooks collapse into conflicting
+    // `[x: symbol]` index signatures under TypeScript 6; widen to `any` (matching `PropertyHost`).
+    [/^(\s*\[[^\]]+\.(?:setNative|getDefault)\]):[\s\S]*?;/gm, '$1: any;'],
+  ]);
+
+  writeFileSync(
+    path.join(pkgDir, 'index.d.ts'),
+    [
+      "export * from './types/core/index.js';",
+      "export * from './types/compat/index.js';",
+      "export { getRegisteredModules, registerModule } from './types/compat/index.js';",
+      'export declare function setActivityCallbacks(activity: any): void;',
+      'export declare function isEmbedded(): boolean;',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+}
+
+function buildJsBundle() {
+  console.log('[pack-core-dropin] 3. Bundling drop-in JS with Vite...');
+  const viteBin = path.join(repoRoot, 'node_modules', 'vite', 'bin', 'vite.js');
+  const viteConfig = path.join(repoRoot, 'tools', 'core-dropin', 'vite.config.ts');
+  execFileSync(process.execPath, [viteBin, 'build', '--config', viteConfig], {
+    cwd: repoRoot,
+    stdio: 'inherit',
+  });
+}
+
+function writeForwarder(pkgDir, relFile, targetRelToRoot = 'index.js') {
+  const fullPath = path.join(pkgDir, relFile);
+  mkdirSync(path.dirname(fullPath), { recursive: true });
+  const relImport = path.relative(path.dirname(fullPath), path.join(pkgDir, targetRelToRoot)).replace(/\\/g, '/');
+  const spec = relImport.startsWith('.') ? relImport : `./${relImport}`;
+  writeFileSync(fullPath, `export * from '${spec}';\n`, 'utf8');
+}
+
+function stagePackageFiles(pkgDir, { version, builtAar }) {
+  console.log('[pack-core-dropin] 4. Staging subpath shims, Android AARs, and package.json...');
+  const srcDir = path.join(repoRoot, 'tools', 'core-dropin', 'src');
+
+  // Required `@nativescript/webpack` entries
+  writeForwarder(pkgDir, 'globals/index.js');
+  writeForwarder(pkgDir, 'globals.js');
+  cpSync(path.join(srcDir, 'bundle-entry-points.js'), path.join(pkgDir, 'bundle-entry-points.js'));
+  cpSync(path.join(srcDir, 'inspector_modules.js'), path.join(pkgDir, 'inspector_modules.js'));
+
+  // Activity entry (both `.android.js` and `.js` so webpack resolves cleanly on Android)
+  mkdirSync(path.join(pkgDir, 'ui', 'frame'), { recursive: true });
+  cpSync(path.join(srcDir, 'activity.android.js'), path.join(pkgDir, 'ui', 'frame', 'activity.android.js'));
+  cpSync(path.join(srcDir, 'activity.android.js'), path.join(pkgDir, 'ui', 'frame', 'activity.js'));
+  writeForwarder(pkgDir, 'ui/frame/index.js');
+
+  // Common deep subpath imports used by real NativeScript apps & third-party plugins
+  const deepSubpaths = [
+    'accessibility/index.js',
+    'accessibility/accessibility-properties/index.js',
+    'accessibility/accessibility-properties.js',
+    'application/index.js',
+    'application-settings/index.js',
+    'color/index.js',
+    'connectivity/index.js',
+    'core-types/index.js',
+    'data/observable/index.js',
+    'data/observable-array/index.js',
+    'data/virtual-array/index.js',
+    'file-system/index.js',
+    'http/index.js',
+    'image-asset/index.js',
+    'image-source/index.js',
+    'platform/index.js',
+    'profiling/index.js',
+    'timer/index.js',
+    'trace/index.js',
+    'ui/index.js',
+    'ui/action-bar/index.js',
+    'ui/activity-indicator/index.js',
+    'ui/builder/index.js',
+    'ui/button/index.js',
+    'ui/content-view/index.js',
+    'ui/core/properties/index.js',
+    'ui/core/view/index.js',
+    'ui/core/view/view-common/index.js',
+    'ui/core/view/view-common.js',
+    'ui/core/view-base/index.js',
+    'ui/dialogs/index.js',
+    'ui/editable-text-base/index.js',
+    'ui/editable-text-base.js',
+    'ui/gestures/index.js',
+    'ui/image/index.js',
+    'ui/label/index.js',
+    'ui/layouts/absolute-layout/index.js',
+    'ui/layouts/dock-layout/index.js',
+    'ui/layouts/flexbox-layout/index.js',
+    'ui/layouts/grid-layout/index.js',
+    'ui/layouts/layout-base/index.js',
+    'ui/layouts/stack-layout/index.js',
+    'ui/layouts/wrap-layout/index.js',
+    'ui/list-view/index.js',
+    'ui/page/index.js',
+    'ui/progress/index.js',
+    'ui/repeater/index.js',
+    'ui/scroll-view/index.js',
+    'ui/search-bar/index.js',
+    'ui/segmented-bar/index.js',
+    'ui/slider/index.js',
+    'ui/styling/background/index.js',
+    'ui/styling/font/index.js',
+    'ui/styling/style/index.js',
+    'ui/styling/style-scope/index.js',
+    'ui/styling/style-scope.js',
+    'ui/switch/index.js',
+    'ui/tab-view/index.js',
+    'ui/text-base/index.js',
+    'ui/text-base/formatted-string/index.js',
+    'ui/text-base/span/index.js',
+    'ui/text-field/index.js',
+    'ui/text-view/index.js',
+    'ui/web-view/index.js',
+    'text/formatted-string/index.js',
+    'text/span/index.js',
+    'module-name-resolver/index.js',
+    'utils/index.js',
+    'utils/constants/index.js',
+    'utils/constants.js',
+    'utils/types/index.js',
+    'utils/types.js',
+  ];
+  for (const rel of deepSubpaths) {
+    writeForwarder(pkgDir, rel);
+  }
+
+  // Android native plugin payload discovered automatically by NativeScript CLI + Gradle
+  const androidPlatformDir = path.join(pkgDir, 'platforms', 'android');
+  mkdirSync(androidPlatformDir, { recursive: true });
+  cpSync(builtAar, path.join(androidPlatformDir, 'ns-experiment-android-release.aar'));
+  cpSync(
+    path.join(repoRoot, 'packages', 'layout-mason', 'platforms', 'android', 'masonkit-release.aar'),
+    path.join(androidPlatformDir, 'masonkit-release.aar'),
+  );
+
+  const includeGradle = `dependencies {
+    implementation 'com.google.code.gson:gson:2.10'
+    implementation 'com.github.bumptech.glide:glide:4.14.2'
+    implementation 'org.nativescript:fontmanager:1.0.8'
+    implementation 'androidx.recyclerview:recyclerview:1.3.2'
+}
+
+android {
+    defaultConfig {
+        multiDexEnabled true
+        minSdkVersion Math.max(24, defaultConfig.minSdkVersion ? defaultConfig.minSdkVersion.apiLevel : 24)
+    }
+    packagingOptions {
+        pickFirst 'lib/armeabi-v7a/libc++_shared.so'
+        pickFirst 'lib/arm64-v8a/libc++_shared.so'
+        pickFirst 'lib/x86_64/libc++_shared.so'
+        pickFirst 'lib/x86/libc++_shared.so'
+
+        pickFirst 'lib/armeabi-v7a/libNativeScript.so'
+        pickFirst 'lib/arm64-v8a/libNativeScript.so'
+        pickFirst 'lib/x86_64/libNativeScript.so'
+        pickFirst 'lib/x86/libNativeScript.so'
+    }
+}
+`;
+  writeFileSync(path.join(androidPlatformDir, 'include.gradle'), includeGradle, 'utf8');
+
+  const pkgJson = {
+    name: '@nativescript/core',
+    version,
+    description: 'Experimental drop-in @nativescript/core replacement powered by @ns-experiment (Android).',
+    type: 'module',
+    main: './index.js',
+    module: './index.js',
+    types: './index.d.ts',
+    sideEffects: [
+      './index.js',
+      './globals/index.js',
+      './globals.js',
+      './bundle-entry-points.js',
+      './inspector_modules.js',
+      './ui/frame/activity.android.js',
+      './ui/frame/activity.js',
+    ],
+    nativescript: {
+      platforms: {
+        android: '9.0.0',
+      },
+    },
+    license: 'Apache-2.0',
+  };
+  writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify(pkgJson, null, 2) + '\n', 'utf8');
+}
+
+function packTarball(pkgDir, outDir) {
+  console.log('[pack-core-dropin] 5. Packing tarball via npm pack...');
+  const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  const res = spawnSync(npmCmd, ['pack', '--pack-destination', outDir], {
+    cwd: pkgDir,
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+  });
+  if (res.status !== 0) {
+    console.error(res.stdout);
+    console.error(res.stderr);
+    throw new Error(`npm pack failed with exit code ${res.status}`);
+  }
+  const tgzName = res.stdout.trim().split(/\r?\n/).pop().trim();
+  const tgzPath = path.join(outDir, tgzName);
+  const sizeMb = (statSync(tgzPath).size / (1024 * 1024)).toFixed(2);
+  console.log(`[pack-core-dropin] Done! Tarball: ${tgzPath} (${sizeMb} MB)`);
+  return tgzPath;
+}
+
+const { abis, version, skipAar, outDir } = parseArgs(process.argv.slice(2));
+const pkgDir = path.join(outDir, 'pkg');
+rmSync(pkgDir, { recursive: true, force: true });
+mkdirSync(pkgDir, { recursive: true });
+
+let builtAar = path.join(repoRoot, 'tools', 'android-dropin-aar', 'library', 'build', 'outputs', 'aar', 'library-release.aar');
+if (!skipAar || !existsSync(builtAar)) {
+  builtAar = buildAndroidAar(abis);
+} else {
+  console.log(`[pack-core-dropin] 1. Reusing existing Android AAR: ${builtAar}`);
+}
+
+buildDtsDeclarations(pkgDir);
+buildJsBundle();
+stagePackageFiles(pkgDir, { version, builtAar });
+packTarball(pkgDir, outDir);

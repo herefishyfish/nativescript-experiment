@@ -24,6 +24,7 @@ import {
   InheritedCssProperty,
   ShorthandProperty,
   getRegisteredProperties,
+  getRegisteredPropertyDescriptor,
   unsetValue,
   type PropertyDescriptorLike,
   type PropertyHost,
@@ -61,6 +62,7 @@ export interface CssColorLike {
   readonly g: number;
   readonly b: number;
   readonly argb: number;
+  readonly android?: number;
   readonly hex: string;
   readonly name: string | undefined;
   equals(other: CssColorLike | null | undefined): boolean;
@@ -781,6 +783,10 @@ export class CompatColor implements CssColorLike {
     return this._argb;
   }
 
+  get android(): number {
+    return this._argb | 0;
+  }
+
   get hex(): string {
     const rgbHex = (this._argb & 0xffffff).toString(16).padStart(6, '0').toUpperCase();
     if (this.a !== 0xff) {
@@ -1334,6 +1340,10 @@ export class Style extends Observable implements PropertyHost {
   private _getViewProp(propName: string): any {
     const v = this.view as unknown as Record<string, any> | undefined;
     if (!v) return undefined;
+    const regDesc = getRegisteredPropertyDescriptor(v, propName);
+    if (regDesc && typeof regDesc.get === 'function') {
+      return regDesc.get.call(v);
+    }
     if (propName in v) {
       return v[propName];
     }
@@ -1357,12 +1367,17 @@ export class Style extends Observable implements PropertyHost {
     const prevForwarding = this._isForwardingFromStyle;
     this._isForwardingFromStyle = true;
     try {
+      const regDesc = getRegisteredPropertyDescriptor(v, propName);
       if (value === unsetValue || value === undefined) {
-        const rec = v as unknown as Record<string, any>;
-        if (propName in rec) {
-          rec[propName] = unsetValue;
+        if (regDesc && typeof regDesc.set === 'function') {
+          regDesc.set.call(v, unsetValue);
         } else {
-          this._extraProps?.delete(propName);
+          const rec = v as unknown as Record<string, any>;
+          if (propName in rec) {
+            rec[propName] = unsetValue;
+          } else {
+            this._extraProps?.delete(propName);
+          }
         }
         return;
       }
@@ -1370,12 +1385,16 @@ export class Style extends Observable implements PropertyHost {
         applyCssPropertyValue(v, cssName, value, 'local');
         return;
       }
-      const rec = v as unknown as Record<string, any>;
-      if (propName in rec) {
-        rec[propName] = value;
+      if (regDesc && typeof regDesc.set === 'function') {
+        regDesc.set.call(v, value);
       } else {
-        if (!this._extraProps) this._extraProps = new Map();
-        this._extraProps.set(propName, value);
+        const rec = v as unknown as Record<string, any>;
+        if (propName in rec) {
+          rec[propName] = value;
+        } else {
+          if (!this._extraProps) this._extraProps = new Map();
+          this._extraProps.set(propName, value);
+        }
       }
     } finally {
       this._isForwardingFromStyle = prevForwarding;

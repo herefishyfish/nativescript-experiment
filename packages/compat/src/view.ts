@@ -23,10 +23,11 @@ import {
   hasAnyCssScopesOrAppCss,
   removeVisualState as cssRemoveVisualState,
 } from './css/css-tree.js';
-import { FontStyle, FontWeight, parseFont } from './css/font.js';
+import { Font, FontStyle, FontWeight, parseFont } from './css/font.js';
 import { CssAnimationProperty, type KeyframeAnimationInfo } from './css/keyframe-animation.js';
 import {
   Style,
+  hasExternalColorConstructor,
   isCssColorValid,
   parseCssColorValue,
   splitColorShorthand,
@@ -1894,7 +1895,7 @@ function colorsEqual(
 }
 
 interface BackgroundInternalSnapshot {
-  color: string | number | undefined;
+  color: string | number | CssColorLike | undefined;
   image: unknown;
   repeat: string;
   position: string;
@@ -1903,14 +1904,15 @@ interface BackgroundInternalSnapshot {
   borderRightWidth: number;
   borderBottomWidth: number;
   borderLeftWidth: number;
-  borderTopColor: string | number | undefined;
-  borderRightColor: string | number | undefined;
-  borderBottomColor: string | number | undefined;
-  borderLeftColor: string | number | undefined;
+  borderTopColor: string | number | CssColorLike | undefined;
+  borderRightColor: string | number | CssColorLike | undefined;
+  borderBottomColor: string | number | CssColorLike | undefined;
+  borderLeftColor: string | number | CssColorLike | undefined;
   borderTopLeftRadius: number;
   borderTopRightRadius: number;
   borderBottomRightRadius: number;
   borderBottomLeftRadius: number;
+  withColor?: (color: unknown) => BackgroundInternalSnapshot;
 }
 
 function backgroundInternalEquals(a: unknown, b: unknown): boolean {
@@ -3802,35 +3804,82 @@ export class View extends ViewBase {
     }
   }
 
-  _redrawNativeBackground(_value?: unknown): void {
+  _redrawNativeBackground(value?: unknown): void {
+    if (value && typeof value === 'object' && 'color' in value) {
+      const snap = value as BackgroundInternalSnapshot;
+      this._syncAndroidBackground(colorToPrimitive(snap.color));
+      return;
+    }
     this._syncAndroidBackground();
   }
 
   /** @internal Lazily materialize a `BackgroundInternalSnapshot` only when observed or read. */
   _buildBackgroundInternalSnapshot(): BackgroundInternalSnapshot {
-    return {
-      color: colorToPrimitive(this.backgroundColor),
+    const useColorObj = hasExternalColorConstructor();
+    const toSnapColor = (
+      raw: string | number | CssColorLike | undefined,
+    ): string | number | CssColorLike | undefined => {
+      if (raw === undefined || raw === null || raw === '') return undefined;
+      if (!useColorObj) return colorToPrimitive(raw);
+      try {
+        return parseCssColorValue(raw);
+      } catch {
+        return colorToPrimitive(raw);
+      }
+    };
+    const withColor = function (
+      this: BackgroundInternalSnapshot,
+      nextColor: unknown,
+    ): BackgroundInternalSnapshot {
+      const clone: BackgroundInternalSnapshot = {
+        ...this,
+        color: nextColor as string | number | CssColorLike | undefined,
+      };
+      Object.defineProperty(clone, 'withColor', {
+        value: withColor,
+        enumerable: false,
+        configurable: true,
+      });
+      return clone;
+    };
+    const density = useColorObj ? this._getAndroidDensity() : 1;
+    const snap: BackgroundInternalSnapshot = {
+      color: toSnapColor(this.backgroundColor),
       image: this.backgroundImage,
       repeat: this.backgroundRepeat,
       position: this.backgroundPosition,
       size: this.backgroundSize,
-      borderTopWidth: this.borderTopWidth,
-      borderRightWidth: this.borderRightWidth,
-      borderBottomWidth: this.borderBottomWidth,
-      borderLeftWidth: this.borderLeftWidth,
-      borderTopColor: colorToPrimitive(this.borderTopColor),
-      borderRightColor: colorToPrimitive(this.borderRightColor),
-      borderBottomColor: colorToPrimitive(this.borderBottomColor),
-      borderLeftColor: colorToPrimitive(this.borderLeftColor),
-      borderTopLeftRadius: this.borderTopLeftRadius,
-      borderTopRightRadius: this.borderTopRightRadius,
-      borderBottomRightRadius: this.borderBottomRightRadius,
-      borderBottomLeftRadius: this.borderBottomLeftRadius,
+      borderTopWidth: this.borderTopWidth * density,
+      borderRightWidth: this.borderRightWidth * density,
+      borderBottomWidth: this.borderBottomWidth * density,
+      borderLeftWidth: this.borderLeftWidth * density,
+      borderTopColor: toSnapColor(this.borderTopColor),
+      borderRightColor: toSnapColor(this.borderRightColor),
+      borderBottomColor: toSnapColor(this.borderBottomColor),
+      borderLeftColor: toSnapColor(this.borderLeftColor),
+      borderTopLeftRadius: this.borderTopLeftRadius * density,
+      borderTopRightRadius: this.borderTopRightRadius * density,
+      borderBottomRightRadius: this.borderBottomRightRadius * density,
+      borderBottomLeftRadius: this.borderBottomLeftRadius * density,
     };
+    Object.defineProperty(snap, 'withColor', {
+      value: withColor,
+      enumerable: false,
+      configurable: true,
+    });
+    return snap;
   }
 
-  /** @internal Lazily materialize a `FontInternalSnapshot` only when observed or read. */
+  /** @internal Lazily materialize a `FontInternalSnapshot` (or `Font` on native hosts) only when observed or read. */
   _buildFontInternalSnapshot(): FontInternalSnapshot {
+    if (hasExternalColorConstructor()) {
+      return new Font(
+        this.fontFamily as string,
+        this.fontSize as number,
+        this.fontStyle as any,
+        this.fontWeight as any,
+      );
+    }
     return {
       fontFamily: this.fontFamily,
       fontSize: this.fontSize,
@@ -5146,20 +5195,22 @@ export class View extends ViewBase {
     }
   }
 
-  protected _syncAndroidBackground(): void {
+  protected _syncAndroidBackground(overrideBgColor?: string | number | undefined): void {
     if (this.kernelHost !== null) return;
     if (this._isBatchSyncingAndroidMount) {
       this._androidBatchFlags |= ANDROID_BATCH_BG_DIRTY;
       return;
     }
-    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted && arguments.length === 0) {
       this._syncSabBackground();
       return;
     }
+    const bgColor =
+      arguments.length > 0 ? overrideBgColor : colorToPrimitive(this.backgroundColor);
     this._androidBgDrawable = applyAndroidBackgroundAndBorder(
-      this._nativeView,
+      this.nativeViewProtected,
       this._androidBgDrawable,
-      colorToPrimitive(this.backgroundColor),
+      bgColor,
       this.borderTopWidth,
       colorToPrimitive(this.borderTopColor),
       this.borderTopLeftRadius,

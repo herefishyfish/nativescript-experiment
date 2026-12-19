@@ -358,6 +358,73 @@ export const android = {
       return set ? Array.from(set) : [];
     },
   },
+
+  resources: {
+    getId(name: string): number {
+      const ctx = android.getApplicationContext() as
+        | { getResources?(): { getIdentifier?(n: string, t: string | null, p: string | null): number }; getPackageName?(): string }
+        | undefined;
+      const res = ctx?.getResources?.();
+      if (!res || typeof res.getIdentifier !== 'function') {
+        return 0;
+      }
+      const pkg = ctx?.getPackageName?.() ?? '';
+      if (name.startsWith(':')) {
+        return Number(res.getIdentifier(`${pkg}${name}`, null, null)) || 0;
+      }
+      if (name.includes(':')) {
+        return Number(res.getIdentifier(name, null, null)) || 0;
+      }
+      return Number(res.getIdentifier(name, 'id', pkg)) || 0;
+    },
+
+    getDrawableId(name: string): number {
+      return android.resources.getId(`:drawable/${name}`);
+    },
+
+    getStringId(name: string): number {
+      return android.resources.getId(`:string/${name}`);
+    },
+
+    getPalleteColor(name: string, context?: unknown): number | undefined {
+      const ctx = (context ?? android.getCurrentActivity() ?? android.getApplicationContext()) as
+        | { getTheme?(): { resolveAttribute?(id: number, tv: unknown, resolve: boolean): boolean } }
+        | undefined;
+      const g = globalThis as Record<string, any>;
+      if (!ctx?.getTheme || !g.android?.util?.TypedValue) {
+        return undefined;
+      }
+      const attrId = android.resources.getId(`:attr/${name}`);
+      if (!attrId) return undefined;
+      const tv = new g.android.util.TypedValue();
+      return ctx.getTheme().resolveAttribute?.(attrId, tv, true) ? Number(tv.data) : undefined;
+    },
+  },
+
+  showSoftInput(nativeView: unknown): void {
+    const g = globalThis as Record<string, any>;
+    const v = nativeView as { getContext?(): any } | undefined;
+    const ctx = v?.getContext?.() ?? android.getApplicationContext();
+    const imm = ctx?.getSystemService?.(g.android?.content?.Context?.INPUT_METHOD_SERVICE);
+    if (imm && typeof imm.showSoftInput === 'function') {
+      imm.showSoftInput(nativeView, g.android?.view?.inputmethod?.InputMethodManager?.SHOW_IMPLICIT ?? 1);
+    }
+  },
+
+  dismissSoftInput(nativeView?: unknown): void {
+    const g = globalThis as Record<string, any>;
+    const v = nativeView as { getContext?(): any; getWindowToken?(): unknown } | undefined;
+    const activity = android.getCurrentActivity() as
+      | { getCurrentFocus?(): { getWindowToken?(): unknown } | null }
+      | undefined;
+    const target = v ?? activity?.getCurrentFocus?.();
+    const ctx = v?.getContext?.() ?? android.getApplicationContext();
+    const imm = ctx?.getSystemService?.(g.android?.content?.Context?.INPUT_METHOD_SERVICE);
+    const token = target?.getWindowToken?.();
+    if (imm && token && typeof imm.hideSoftInputFromWindow === 'function') {
+      imm.hideSoftInputFromWindow(token, 0);
+    }
+  },
 };
 
 export function getSdkVersion(): number {

@@ -182,6 +182,50 @@ export function fromString(type: string): GestureTypes | undefined {
 }
 
 const GESTURE_OBSERVERS_SYMBOL = Symbol('ns:gestureObservers');
+const ANDROID_TAP_LISTENER_SYMBOL = Symbol('ns:androidTapListener');
+
+function syncAndroidTapListener(target: View): void {
+  if (target.kernelHost !== null || target.typeName === 'Button') {
+    return;
+  }
+  const native = target.nativeViewProtected as
+    | { setOnClickListener?: (l: unknown) => void; setClickable?: (v: boolean) => void }
+    | undefined;
+  if (!native || typeof native.setOnClickListener !== 'function') {
+    return;
+  }
+  const g = globalThis as Record<string, any>;
+  const OnClickListener = g.android?.view?.View?.OnClickListener;
+  if (typeof OnClickListener !== 'function') {
+    return;
+  }
+  const host = target as unknown as Record<symbol, unknown>;
+  const map = getGestureObserverMap(target, false);
+  const hasTap = Boolean(map && map[GestureTypes.tap] && map[GestureTypes.tap]!.length > 0);
+  if (hasTap) {
+    if (!host[ANDROID_TAP_LISTENER_SYMBOL]) {
+      const listener = new OnClickListener({
+        onClick() {
+          target.notify({
+            eventName: 'tap',
+            object: target,
+            view: target,
+            type: GestureTypes.tap,
+            android: native,
+            ios: undefined,
+          } as GestureEventData);
+        },
+      });
+      host[ANDROID_TAP_LISTENER_SYMBOL] = listener;
+      native.setClickable?.(true);
+      native.setOnClickListener(listener);
+    }
+  } else if (host[ANDROID_TAP_LISTENER_SYMBOL]) {
+    native.setOnClickListener(null);
+    native.setClickable?.(false);
+    host[ANDROID_TAP_LISTENER_SYMBOL] = undefined;
+  }
+}
 
 function getGestureObserverMap(
   target: View,
@@ -247,6 +291,9 @@ export class GesturesObserver implements GesturesObserverDefinition {
         }
       }
     }
+    if ((type & GestureTypes.tap) !== 0) {
+      syncAndroidTapListener(this._target);
+    }
   }
 
   public androidOnTouchEvent(_motionEvent: any): void {
@@ -273,6 +320,7 @@ export class GesturesObserver implements GesturesObserverDefinition {
           }
         }
       }
+      syncAndroidTapListener(target);
     }
     this._target = null;
     this._callback = null;
@@ -345,6 +393,27 @@ export function ensureViewGestureSupport(): void {
       }
     };
   }
+
+  const baseInitNativeView = proto['initNativeView'] as ((this: View) => void) | undefined;
+  proto['initNativeView'] = function viewGestureInitNativeView(this: View): void {
+    if (typeof baseInitNativeView === 'function') {
+      baseInitNativeView.call(this);
+    }
+    syncAndroidTapListener(this);
+  };
+
+  const baseDisposeNativeView = proto['disposeNativeView'] as ((this: View) => void) | undefined;
+  proto['disposeNativeView'] = function viewGestureDisposeNativeView(this: View): void {
+    const host = this as unknown as Record<symbol, unknown>;
+    if (host[ANDROID_TAP_LISTENER_SYMBOL]) {
+      const native = this.nativeViewProtected as { setOnClickListener?: (l: unknown) => void } | undefined;
+      native?.setOnClickListener?.(null);
+      host[ANDROID_TAP_LISTENER_SYMBOL] = undefined;
+    }
+    if (typeof baseDisposeNativeView === 'function') {
+      baseDisposeNativeView.call(this);
+    }
+  };
 
   const baseAddEventListener = Observable.prototype.addEventListener;
   const baseRemoveEventListener = Observable.prototype.removeEventListener;

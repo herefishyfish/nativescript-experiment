@@ -681,6 +681,9 @@ export class TextBase extends View {
   }
 
   [textProperty.setNative](value: string): void {
+    if (this.formattedText !== undefined) {
+      return;
+    }
     const str = value === null || value === undefined ? '' : String(value);
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setWidgetStringProp(
@@ -700,7 +703,7 @@ export class TextBase extends View {
       );
       return;
     }
-    const native = this._nativeView as { setText?: (t: string) => void } | undefined;
+    const native = this.nativeTextViewProtected as { setText?: (t: string) => void } | undefined;
     native?.setText?.(str);
   }
 
@@ -724,10 +727,77 @@ export class TextBase extends View {
       );
       return;
     }
-    const native = this._nativeView as
-      | { setText?: (t: string) => void; setTransformationMethod?: (m: unknown) => void }
+    const native = this.nativeTextViewProtected as
+      | { setText?: (t: unknown) => void; setTransformationMethod?: (m: unknown) => void }
       | undefined;
-    native?.setText?.(String(rendered));
+    const g = globalThis as Record<string, any>;
+    if (
+      value &&
+      this.kernelHost === null &&
+      native &&
+      typeof native.setText === 'function' &&
+      typeof g.android?.text?.SpannableStringBuilder === 'function'
+    ) {
+      const ssb = new g.android.text.SpannableStringBuilder();
+      const SPAN_EXCLUSIVE_EXCLUSIVE = g.android.text.Spanned?.SPAN_EXCLUSIVE_EXCLUSIVE ?? 33;
+      const ForegroundColorSpan = g.android.text.style?.ForegroundColorSpan;
+      const BackgroundColorSpan = g.android.text.style?.BackgroundColorSpan;
+      const StyleSpan = g.android.text.style?.StyleSpan;
+      const AbsoluteSizeSpan = g.android.text.style?.AbsoluteSizeSpan;
+      const UnderlineSpan = g.android.text.style?.UnderlineSpan;
+      const StrikethroughSpan = g.android.text.style?.StrikethroughSpan;
+      const Typeface = g.android.graphics?.Typeface;
+
+      const spans = value.spans;
+      const len = spans.length;
+      for (let i = 0; i < len; i++) {
+        const span = spans.getItem(i);
+        const spanText = span?.text ? String(span.text) : '';
+        if (!spanText) continue;
+        const start = Number(ssb.length());
+        ssb.append(spanText);
+        const end = start + spanText.length;
+
+        const spanColor = (span as any).color;
+        if (spanColor !== undefined && ForegroundColorSpan) {
+          const argb =
+            typeof spanColor === 'object' && spanColor !== null && typeof spanColor.argb === 'number'
+              ? spanColor.argb | 0
+              : colorToAndroidArgb(spanColor);
+          ssb.setSpan(new ForegroundColorSpan(argb), start, end, SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        const spanBg = (span as any).backgroundColor;
+        if (spanBg !== undefined && BackgroundColorSpan) {
+          const bgArgb =
+            typeof spanBg === 'object' && spanBg !== null && typeof spanBg.argb === 'number'
+              ? spanBg.argb | 0
+              : colorToAndroidArgb(spanBg);
+          ssb.setSpan(new BackgroundColorSpan(bgArgb), start, end, SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        const spanSize = (span as any).fontSize;
+        if (typeof spanSize === 'number' && Number.isFinite(spanSize) && spanSize > 0 && AbsoluteSizeSpan) {
+          ssb.setSpan(new AbsoluteSizeSpan(Math.round(spanSize), true), start, end, SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        const fw = (span as any).fontWeight;
+        const fs = (span as any).fontStyle;
+        const isBold = fw === 'bold' || fw === '700' || fw === '800' || fw === '900' || Number(fw) >= 600;
+        const isItalic = fs === 'italic';
+        if ((isBold || isItalic) && StyleSpan && Typeface) {
+          const style = isBold && isItalic ? Typeface.BOLD_ITALIC : isBold ? Typeface.BOLD : Typeface.ITALIC;
+          ssb.setSpan(new StyleSpan(style), start, end, SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        const td = String((span as any).textDecoration ?? '');
+        if (td.includes('underline') && UnderlineSpan) {
+          ssb.setSpan(new UnderlineSpan(), start, end, SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        if (td.includes('line-through') && StrikethroughSpan) {
+          ssb.setSpan(new StrikethroughSpan(), start, end, SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+      }
+      native.setText(ssb);
+    } else {
+      native?.setText?.(String(rendered));
+    }
     if (
       value &&
       this.kernelHost === null &&
@@ -735,7 +805,6 @@ export class TextBase extends View {
       typeof native.setTransformationMethod === 'function' &&
       !this._androidTransformationMethod
     ) {
-      const g = globalThis as Record<string, any>;
       if (g.android?.text?.method?.TransformationMethod) {
         this._androidTransformationMethod = new g.android.text.method.TransformationMethod({
           getTransformation(source: unknown) {
@@ -771,7 +840,7 @@ export class TextBase extends View {
       }
       return;
     }
-    const native = this._nativeView as
+    const native = this.nativeTextViewProtected as
       | { setTextSize?: (...args: number[]) => void }
       | undefined;
     if (native && typeof native.setTextSize === 'function' && Number.isFinite(value)) {
@@ -805,7 +874,7 @@ export class TextBase extends View {
       }
       return;
     }
-    const native = this._nativeView as { setTextColor?: (c: number) => void } | undefined;
+    const native = this.nativeTextViewProtected as { setTextColor?: (c: number) => void } | undefined;
     if (native && typeof native.setTextColor === 'function' && value !== undefined) {
       native.setTextColor(colorToAndroidArgb(value));
     }
@@ -913,7 +982,7 @@ export class TextBase extends View {
       );
       return;
     }
-    const native = this._nativeView as
+    const native = this.nativeTextViewProtected as
       | {
           setGravity?: (g: number) => void;
           getGravity?: () => number;
@@ -964,7 +1033,7 @@ export class TextBase extends View {
       );
       return;
     }
-    const native = this._nativeView as
+    const native = this.nativeTextViewProtected as
       | { setSingleLine?: (single: boolean) => void; setEllipsize?: (where: unknown) => void }
       | undefined;
     if (!native) return;
@@ -986,7 +1055,7 @@ export class TextBase extends View {
       );
       return;
     }
-    const native = this._nativeView as
+    const native = this.nativeTextViewProtected as
       | { setTransformationMethod?: (m: unknown) => void }
       | undefined;
     if (!native || typeof native.setTransformationMethod !== 'function') {
@@ -1040,7 +1109,7 @@ export class TextBase extends View {
       );
       return;
     }
-    const native = this._nativeView as { setMaxLines?: (n: number) => void } | undefined;
+    const native = this.nativeTextViewProtected as { setMaxLines?: (n: number) => void } | undefined;
     if (native && typeof native.setMaxLines === 'function') {
       native.setMaxLines(value > 0 ? value : 0x7fffffff);
     }
@@ -1153,7 +1222,9 @@ export class Button extends TextBase {
     if (this.kernelHost === null && this._context != null) {
       const Ctor = getAndroidNamespace()?.widget?.Button;
       if (typeof Ctor === 'function') {
-        return new Ctor(this._context);
+        const btn = new Ctor(this._context) as { setAllCaps?: (v: boolean) => void };
+        btn.setAllCaps?.(false);
+        return btn;
       }
     }
     return super.createNativeView();
@@ -1350,7 +1421,7 @@ export class EditableTextBase extends TextBase {
 
   override initNativeView(): void {
     super.initNativeView();
-    const native = this.nativeViewProtected as any;
+    const native = this.nativeTextViewProtected as any;
     const g = globalThis as Record<string, any>;
     if (this.kernelHost === null && native) {
       if (typeof native.getKeyListener === 'function') {
@@ -1369,7 +1440,7 @@ export class EditableTextBase extends TextBase {
             // no-op
           },
           afterTextChanged(editable: any) {
-            if (owner._isSyncingNativeText) return;
+            if (owner._isSyncingNativeText || owner._suspendNativeUpdatesCount > 0) return;
             const nextText = editable != null ? String(editable.toString()) : '';
             if (owner.text !== nextText) {
               owner._onNativeTextChange(nextText);
@@ -1382,7 +1453,7 @@ export class EditableTextBase extends TextBase {
   }
 
   override disposeNativeView(): void {
-    const native = this.nativeViewProtected as any;
+    const native = this.nativeTextViewProtected as any;
     if (native && this._androidTextWatcher && typeof native.removeTextChangedListener === 'function') {
       native.removeTextChangedListener(this._androidTextWatcher);
     }
@@ -1392,7 +1463,7 @@ export class EditableTextBase extends TextBase {
   }
 
   focus(): boolean {
-    const native = this.nativeViewProtected as { requestFocus?: () => boolean } | undefined;
+    const native = this.nativeTextViewProtected as { requestFocus?: () => boolean } | undefined;
     if (native && typeof native.requestFocus === 'function') {
       return Boolean(native.requestFocus());
     }
@@ -1400,14 +1471,14 @@ export class EditableTextBase extends TextBase {
   }
 
   dismissSoftInput(): void {
-    const native = this.nativeViewProtected as { clearFocus?: () => void } | undefined;
+    const native = this.nativeTextViewProtected as { clearFocus?: () => void } | undefined;
     native?.clearFocus?.();
   }
 
   setSelection(start: number, stop?: number): void {
     this._selectionStart = start;
     this._selectionStop = stop ?? start;
-    const native = this.nativeViewProtected as
+    const native = this.nativeTextViewProtected as
       | { setSelection?: (s: number, e?: number) => void }
       | undefined;
     if (native && typeof native.setSelection === 'function') {
@@ -1429,7 +1500,7 @@ export class EditableTextBase extends TextBase {
 
   _setInputType(inputType: number): void {
     this._inputType = inputType;
-    const native = this.nativeViewProtected as { setInputType?: (t: number) => void } | undefined;
+    const native = this.nativeTextViewProtected as { setInputType?: (t: number) => void } | undefined;
     native?.setInputType?.(inputType);
   }
 
@@ -1451,12 +1522,12 @@ export class EditableTextBase extends TextBase {
   }
 
   [hintProperty.setNative](value: string): void {
-    const native = this.nativeViewProtected as { setHint?: (h: string) => void } | undefined;
+    const native = this.nativeTextViewProtected as { setHint?: (h: string) => void } | undefined;
     native?.setHint?.(value === null || value === undefined ? '' : String(value));
   }
 
   [editableProperty.setNative](value: boolean): void {
-    const native = this.nativeViewProtected as
+    const native = this.nativeTextViewProtected as
       | {
           setKeyListener?: (kl: unknown) => void;
           getKeyListener?: () => unknown;
@@ -1482,7 +1553,7 @@ export class EditableTextBase extends TextBase {
   }
 
   [placeholderColorProperty.setNative](value: string | number | undefined): void {
-    const native = this.nativeViewProtected as { setHintTextColor?: (c: number) => void } | undefined;
+    const native = this.nativeTextViewProtected as { setHintTextColor?: (c: number) => void } | undefined;
     if (native && typeof native.setHintTextColor === 'function' && value !== undefined) {
       native.setHintTextColor(colorToAndroidArgb(value));
     }
@@ -1521,7 +1592,7 @@ export class TextField extends EditableTextBase {
 
   override initNativeView(): void {
     super.initNativeView();
-    const native = this.nativeViewProtected as any;
+    const native = this.nativeTextViewProtected as any;
     const g = globalThis as Record<string, any>;
     native?.setSingleLine?.(true);
     if (
@@ -1555,7 +1626,7 @@ export class TextField extends EditableTextBase {
   }
 
   override disposeNativeView(): void {
-    const native = this.nativeViewProtected as any;
+    const native = this.nativeTextViewProtected as any;
     if (native && typeof native.setOnEditorActionListener === 'function') {
       native.setOnEditorActionListener(null);
     }
@@ -1582,7 +1653,7 @@ closeOnReturnProperty.register(TextField);
 export class TextView extends EditableTextBase {
   override initNativeView(): void {
     super.initNativeView();
-    const native = this.nativeViewProtected as { setSingleLine?: (v: boolean) => void } | undefined;
+    const native = this.nativeTextViewProtected as { setSingleLine?: (v: boolean) => void } | undefined;
     native?.setSingleLine?.(false);
   }
 }
@@ -4527,9 +4598,20 @@ export class Image extends View {
       );
       return;
     }
-    const native = this._nativeView as { setImageURI?: (uri: unknown) => void } | undefined;
-    if (native && typeof native.setImageURI === 'function' && strVal) {
-      native.setImageURI(strVal);
+    const native = this.nativeViewProtected as { setImageURI?: (uri: unknown) => void } | undefined;
+    if (native && strVal) {
+      const g = globalThis as Record<string, any>;
+      if (/^https?:\/\//i.test(strVal) && typeof g.org?.nativescript?.experiment?.NsHttpHelper?.loadImageInto === 'function') {
+        g.org.nativescript.experiment.NsHttpHelper.loadImageInto(native, strVal);
+        return;
+      }
+      if (typeof native.setImageURI === 'function') {
+        if (typeof g.android?.net?.Uri?.parse === 'function') {
+          native.setImageURI(g.android.net.Uri.parse(strVal));
+        } else {
+          native.setImageURI(strVal);
+        }
+      }
     }
   }
 

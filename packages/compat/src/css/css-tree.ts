@@ -565,8 +565,73 @@ function parseCssToRulesAndKeyframes(
  * Add global/application CSS rules & `@keyframes` tagged with an optional `tag`
  * so they can be selectively removed later via `removeTaggedAdditionalCSS(tag)`.
  */
-export function addTaggedAdditionalCSS(cssText: string, tag?: string | number): boolean {
-  const { rulesets, keyframes } = parseCssToRulesAndKeyframes(cssText);
+function serializeCss2JsonAst(input: unknown): string {
+  if (typeof input === 'string') {
+    return input;
+  }
+  if (!input || typeof input !== 'object') {
+    return '';
+  }
+  const sheet = (input as { stylesheet?: { rules?: unknown[] }; rules?: unknown[] }).stylesheet ?? (input as { rules?: unknown[] });
+  const rules = Array.isArray(sheet?.rules) ? sheet.rules : [];
+  if (rules.length === 0) {
+    return '';
+  }
+  const chunks: string[] = [];
+  const emitRules = (list: unknown[]): void => {
+    for (const raw of list) {
+      if (!raw || typeof raw !== 'object') continue;
+      const rule = raw as {
+        type?: string;
+        selectors?: string[];
+        declarations?: Array<{ type?: string; property?: string; value?: string }>;
+        media?: string;
+        rules?: unknown[];
+        name?: string;
+        keyframes?: Array<{ values?: string[]; declarations?: Array<{ property?: string; value?: string }> }>;
+      };
+      if (rule.type === 'rule' && Array.isArray(rule.selectors) && Array.isArray(rule.declarations)) {
+        const decls = rule.declarations
+          .filter((d) => d && d.property && d.value !== undefined)
+          .map((d) => `${d.property}: ${d.value};`)
+          .join(' ');
+        if (decls) {
+          chunks.push(`${rule.selectors.join(', ')} { ${decls} }`);
+        }
+      } else if (rule.type === 'media' && rule.media && Array.isArray(rule.rules)) {
+        const nestedStart = chunks.length;
+        emitRules(rule.rules);
+        const body = chunks.splice(nestedStart).join('\n');
+        if (body) {
+          chunks.push(`@media ${rule.media} {\n${body}\n}`);
+        }
+      } else if (rule.type === 'keyframes' && rule.name && Array.isArray(rule.keyframes)) {
+        const stops = rule.keyframes
+          .map((kf) => {
+            const vals = (kf.values ?? []).join(', ');
+            const decls = (kf.declarations ?? [])
+              .filter((d) => d && d.property && d.value !== undefined)
+              .map((d) => `${d.property}: ${d.value};`)
+              .join(' ');
+            return `${vals} { ${decls} }`;
+          })
+          .join(' ');
+        if (stops) {
+          chunks.push(`@keyframes ${rule.name} { ${stops} }`);
+        }
+      }
+    }
+  };
+  emitRules(rules);
+  return chunks.join('\n');
+}
+
+export function addTaggedAdditionalCSS(cssText: string | Record<string, unknown>, tag?: string | number): boolean {
+  const normalizedCss = serializeCss2JsonAst(cssText);
+  if (!normalizedCss) {
+    return false;
+  }
+  const { rulesets, keyframes } = parseCssToRulesAndKeyframes(normalizedCss);
   let updated = false;
 
   if (rulesets.length > 0) {

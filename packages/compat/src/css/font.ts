@@ -345,7 +345,33 @@ export class Font {
   }
 
   public getAndroidTypeface(): unknown {
-    return null;
+    const g = globalThis as Record<string, any>;
+    const Typeface = g.android?.graphics?.Typeface;
+    if (!Typeface) {
+      return null;
+    }
+    const style =
+      this.isBold && this.isItalic
+        ? (Typeface.BOLD_ITALIC ?? 3)
+        : this.isBold
+          ? (Typeface.BOLD ?? 1)
+          : this.isItalic
+            ? (Typeface.ITALIC ?? 2)
+            : (Typeface.NORMAL ?? 0);
+    const families = parseFontFamily(this.fontFamily);
+    const primary = families[0]?.toLowerCase();
+    let base = Typeface.DEFAULT ?? null;
+    if (primary === 'serif') {
+      base = Typeface.SERIF ?? base;
+    } else if (primary === 'monospace') {
+      base = Typeface.MONOSPACE ?? base;
+    } else if (primary === 'sans-serif') {
+      base = Typeface.SANS_SERIF ?? base;
+    }
+    if (typeof Typeface.create === 'function') {
+      return Typeface.create(base, style);
+    }
+    return base;
   }
 
   public getUIFont(defaultFont?: unknown): unknown {

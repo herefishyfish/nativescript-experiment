@@ -356,6 +356,7 @@ export function applyAndroidBackgroundAndBorder(
     | {
         setBackgroundColor?: (argb: number) => void;
         setBackground?: (drawable: unknown) => void;
+        setClipToOutline?: (clip: boolean) => void;
       }
     | undefined;
   if (!native) {
@@ -402,6 +403,7 @@ export function applyAndroidBackgroundAndBorder(
   if (existingDrawable === undefined) {
     native.setBackground(gd);
   }
+  native.setClipToOutline?.(br > 0);
   return gd;
 }
 

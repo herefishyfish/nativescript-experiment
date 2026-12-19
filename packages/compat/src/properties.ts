@@ -98,6 +98,7 @@ export function booleanConverter(value: string | boolean): boolean {
 }
 
 const REGISTERED_PROPERTIES = Symbol('ns:registeredProperties');
+const REGISTERED_DESCRIPTORS = Symbol('ns:registeredDescriptors');
 const INHERITED_PROPERTIES = Symbol('ns:inheritedProperties');
 
 let registeredPropsVersion = 0;
@@ -106,18 +107,73 @@ const registeredPropsCache = new WeakMap<
   object,
   { version: number; props: PropertyDescriptorLike[] }
 >();
+const registeredDescCache = new WeakMap<
+  object,
+  { version: number; map: Map<string, PropertyDescriptor> }
+>();
 const inheritedPropsCache = new WeakMap<
   object,
   { version: number; props: InheritedPropertyDescriptorLike[] }
 >();
 
-function recordRegisteredProperty(proto: object, prop: PropertyDescriptorLike): void {
+function recordRegisteredProperty(
+  proto: object,
+  prop: PropertyDescriptorLike,
+  descriptor?: PropertyDescriptor,
+  extraName?: string,
+): void {
   const host = proto as Record<symbol, PropertyDescriptorLike[] | undefined>;
   const existing = Object.prototype.hasOwnProperty.call(proto, REGISTERED_PROPERTIES)
     ? host[REGISTERED_PROPERTIES]!
     : (host[REGISTERED_PROPERTIES] = []);
   existing.push(prop);
+  if (descriptor) {
+    const descHost = proto as Record<symbol, Map<string, PropertyDescriptor> | undefined>;
+    const descMap = Object.prototype.hasOwnProperty.call(proto, REGISTERED_DESCRIPTORS)
+      ? descHost[REGISTERED_DESCRIPTORS]!
+      : (descHost[REGISTERED_DESCRIPTORS] = new Map());
+    descMap.set(prop.name, descriptor);
+    if (extraName && extraName !== prop.name) {
+      descMap.set(extraName, descriptor);
+    }
+  }
   registeredPropsVersion++;
+}
+
+/**
+ * Look up the `PropertyDescriptor` originally installed by `Property.register` or
+ * `ShorthandProperty.register` along an instance's prototype chain, bypassing any
+ * subclass `@cssProperty` wrapper that forwards back to `this.style`.
+ */
+export function getRegisteredPropertyDescriptor(
+  instance: object,
+  propName: string,
+): PropertyDescriptor | undefined {
+  const startProto = Object.getPrototypeOf(instance) as object | null;
+  if (startProto === null || startProto === Object.prototype) {
+    return undefined;
+  }
+  let cached = registeredDescCache.get(startProto);
+  if (cached === undefined || cached.version !== registeredPropsVersion) {
+    const map = new Map<string, PropertyDescriptor>();
+    let proto: object | null = startProto;
+    while (proto && proto !== Object.prototype) {
+      if (Object.prototype.hasOwnProperty.call(proto, REGISTERED_DESCRIPTORS)) {
+        const descMap = (proto as Record<symbol, Map<string, PropertyDescriptor>>)[
+          REGISTERED_DESCRIPTORS
+        ]!;
+        for (const [k, v] of descMap) {
+          if (!map.has(k)) {
+            map.set(k, v);
+          }
+        }
+      }
+      proto = Object.getPrototypeOf(proto);
+    }
+    cached = { version: registeredPropsVersion, map };
+    registeredDescCache.set(startProto, cached);
+  }
+  return cached.map.get(propName);
 }
 
 function recordInheritedProperty(proto: object, prop: InheritedPropertyDescriptorLike): void {
@@ -506,7 +562,7 @@ export class Property<T extends PropertyHost, U> {
     this.registered = true;
     const property = this;
 
-    Object.defineProperty(cls.prototype, this.name, {
+    const descriptor: PropertyDescriptor = {
       configurable: true,
       enumerable: true,
       get(this: T): U {
@@ -515,9 +571,11 @@ export class Property<T extends PropertyHost, U> {
       set(this: T, value: U | UnsetValue): void {
         property._setValue(this, value, 'script');
       },
-    });
+    };
 
-    recordRegisteredProperty(cls.prototype, this);
+    Object.defineProperty(cls.prototype, this.name, descriptor);
+
+    recordRegisteredProperty(cls.prototype, this, descriptor);
   }
 }
 
@@ -653,6 +711,12 @@ export class CssProperty<T extends PropertyHost, U> extends Property<T, U> {
       const descriptor = Object.getOwnPropertyDescriptor(cls.prototype, this.name);
       if (descriptor) {
         Object.defineProperty(cls.prototype, this.cssName, descriptor);
+        const descHost = cls.prototype as unknown as Record<
+          symbol,
+          Map<string, PropertyDescriptor> | undefined
+        >;
+        descHost[REGISTERED_DESCRIPTORS]?.set(this.cssName, descriptor);
+        registeredPropsVersion++;
       }
     }
   }
@@ -1079,6 +1143,6 @@ export class ShorthandProperty<T extends PropertyHost, U> implements PropertyDes
       Object.defineProperty(cls.prototype, this.cssName, descriptor);
     }
 
-    recordRegisteredProperty(cls.prototype, this);
+    recordRegisteredProperty(cls.prototype, this, descriptor, this.cssName);
   }
 }

@@ -1,0 +1,21 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.PREFER_PROJECT)
+    repositories {
+        google()
+        mavenCentral()
+        flatDir {
+            dirs "${rootDir}/library/libs"
+        }
+    }
+}
+
+rootProject.name = "ns_experiment_android_dropin"
+include(":library")

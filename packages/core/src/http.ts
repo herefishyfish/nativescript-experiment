@@ -305,6 +305,114 @@ const defaultContentHandler: HttpContentHandler = {
   },
 };
 
+async function requestViaAndroidHelper<T extends object>(
+  options: HttpRequestOptions,
+  method: string,
+  headers: Record<string, string> | undefined,
+  contentHandler?: T,
+): Promise<HttpResponse<BaseHttpContent & T>> {
+  const g = globalThis as Record<string, any>;
+  const helper = g.org?.nativescript?.experiment?.NsHttpHelper;
+  const CallbackCtor = g.org?.nativescript?.experiment?.NsHttpResponseCallback;
+  if (!helper || typeof helper.request !== 'function' || typeof CallbackCtor !== 'function') {
+    throw new Error('Global fetch is not available.');
+  }
+
+  let headerKeys: unknown = null;
+  let headerValues: unknown = null;
+  if (headers) {
+    const keys = Object.keys(headers);
+    if (keys.length > 0 && typeof (Array as any).create === 'function') {
+      const kArr = (Array as any).create('java.lang.String', keys.length);
+      const vArr = (Array as any).create('java.lang.String', keys.length);
+      for (let i = 0; i < keys.length; i++) {
+        kArr[i] = keys[i];
+        vArr[i] = headers[keys[i]!] ?? '';
+      }
+      headerKeys = kArr;
+      headerValues = vArr;
+    }
+  }
+
+  let bodyBytes: unknown = null;
+  if (method !== 'GET' && method !== 'HEAD' && options.content !== undefined && options.content !== null) {
+    const normalized = normalizeRequestBody(options.content, headers);
+    let u8: Uint8Array | undefined;
+    if (typeof normalized === 'string') {
+      u8 = new TextEncoder().encode(normalized);
+    } else if (normalized instanceof Uint8Array) {
+      u8 = normalized;
+    } else if (normalized instanceof ArrayBuffer) {
+      u8 = new Uint8Array(normalized);
+    }
+    if (u8 && typeof (Array as any).create === 'function') {
+      const jBytes = (Array as any).create('byte', u8.length);
+      for (let i = 0; i < u8.length; i++) {
+        jBytes[i] = u8[i]! > 127 ? u8[i]! - 256 : u8[i]!;
+      }
+      bodyBytes = jBytes;
+    }
+  }
+
+  const timeoutMs = typeof options.timeout === 'number' && options.timeout > 0 ? Math.round(options.timeout) : 15000;
+  const followRedirects = !options.dontFollowRedirects;
+
+  const result = await new Promise<{ statusCode: number; headersJson: string | null; rawBytes: Uint8Array }>(
+    (resolve, reject) => {
+      const cb = new CallbackCtor({
+        onResponse(statusCode: number, headersJson: string | null, jBody: any, error: string | null) {
+          if (error) {
+            reject(new Error(String(error)));
+            return;
+          }
+          const len = jBody ? Number(jBody.length) : 0;
+          const bytes = new Uint8Array(len);
+          for (let i = 0; i < len; i++) {
+            bytes[i] = Number(jBody[i]) & 0xff;
+          }
+          resolve({ statusCode: Number(statusCode), headersJson: headersJson ? String(headersJson) : null, rawBytes: bytes });
+        },
+      });
+      helper.request(options.url, method, headerKeys, headerValues, bodyBytes, timeoutMs, followRedirects, cb);
+    },
+  );
+
+  let parsedHeaders: Record<string, unknown> | undefined;
+  if (result.headersJson) {
+    try {
+      parsedHeaders = JSON.parse(result.headersJson) as Record<string, unknown>;
+    } catch {
+      parsedHeaders = undefined;
+    }
+  }
+
+  const rawBytes = result.rawBytes;
+  const baseContent: BaseHttpContent = {
+    raw: rawBytes,
+    requestURL: options.url,
+    toNativeString(encoding?: HttpResponseEncoding): string {
+      return decodeBytes(rawBytes, encoding);
+    },
+    toNativeImage(): Promise<ImageSource> {
+      const image = ImageSource.fromDataSync(rawBytes);
+      if (!image) {
+        return Promise.reject(new Error('Response content may not be converted to an Image'));
+      }
+      return Promise.resolve(image);
+    },
+  };
+
+  const content = contentHandler
+    ? (Object.assign(baseContent, contentHandler) as BaseHttpContent & T)
+    : (baseContent as BaseHttpContent & T);
+
+  return {
+    statusCode: result.statusCode,
+    headers: collectResponseHeaders(parsedHeaders),
+    content,
+  };
+}
+
 export async function requestInternal<T extends object = Record<string, never>>(
   options: HttpRequestOptions,
   contentHandler?: T,
@@ -313,22 +421,22 @@ export async function requestInternal<T extends object = Record<string, never>>(
     throw new Error('Request URL is required.');
   }
 
-  const fetchFn = globalThis.fetch;
-  if (typeof fetchFn !== 'function') {
-    throw new Error('Global fetch is not available.');
-  }
-
   const method = (typeof options.method === 'string' && options.method.trim()
     ? options.method.trim()
     : 'GET'
   ).toUpperCase();
+  const headers = buildFetchHeaders(options.headers);
+
+  const fetchFn = globalThis.fetch;
+  if (typeof fetchFn !== 'function') {
+    return requestViaAndroidHelper(options, method, headers, contentHandler);
+  }
 
   const init: RequestInit = {
     method,
     redirect: options.dontFollowRedirects ? 'manual' : 'follow',
   };
 
-  const headers = buildFetchHeaders(options.headers);
   if (method !== 'GET' && method !== 'HEAD') {
     const body = normalizeRequestBody(options.content, headers);
     if (body !== undefined) {
