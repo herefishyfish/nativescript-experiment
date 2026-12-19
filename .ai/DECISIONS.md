@@ -161,3 +161,18 @@ Decision:
 - ADR-012's direct C11 -> Rust plan is deprioritized: the measured cost sits in MasonKit's Kotlin text preparation and view construction, which a C11 path would still have to replace, not in JNI crossings.
 
 Consequence: the v1 README numbers were already withdrawn by ADR-013; the v2 Pixel 7 numbers predate this layout-pass change and are re-measured with it. Optimization work should target MasonKit text preparation (`TextEngine.prepare`/`warmMeasures`) and `TextView` construction.
+
+## ADR-015: Keep Node-API + SAB Ring over V8 Fast API Calls for the UI Kernel
+
+Status: Accepted (measured on Pixel 7, `arm64-v8a`, Android 17, `fixedPerformanceMode: enabled`, `thermalMax: 0`, release APKs, V8 14.9.207.39; reference experiment preserved on branch `exp/v8-fast-calls`).
+
+Context: To test whether replacing Node-API (N-API v8) with direct V8 C++ bindings and V8 Fast API Calls (`v8::CFunction`, `v8::FastOneByteString`) improves UI performance, branch `exp/v8-fast-calls` implemented three paths over the exact same C11 kernel, 24-byte batch accumulator, and single-call JNI `executeBatch`: `napi-sab` (`main`), `v8-fast-sab` (V8 Fast Call `flush`/`getRect` over SAB), and `v8-fast-direct` (direct per-intrinsic V8 Fast Calls with no SAB ring), instrumented with C++ fast-call versus slow-fallback counters. Raw data: `benchmarks/results/v8-fast-exp-2026-12-18.{json,md}`.
+
+Findings:
+1. **Pure JS-to-C11 bridge microbenchmark (zero JNI or MasonKit, 5 launches x 25 interleaved rounds):** V8 Fast Calls are 2.86x to 5.56x faster on raw crossings and synchronous reads (`noop10k`: `23.89` ns N-API vs `16.02` ns V8 slow vs `8.35` ns V8 fast at 100% fast-call hits; `getRect1k`: `117.19` ns N-API vs `21.08` ns V8 fast at 100% fast-call hits). Direct V8 calls without a SAB ring are 1.51x to 3.35x faster than `napi-sab` on batched mutations (`mount500_bridge`: `338.75` us vs `224.53` us; `batch100_bridge`: `33.33` us vs `17.70` us, `10.70` us once TurboFan compiled; `batch100_flat_ascii`: `29.21` us vs `8.71` us). `v8-fast-sab` saved under 2% on `flush()` because it replaces only one crossing per frame.
+2. **End-to-end Android UI v2 benchmark (10 randomized interleaved cold launches per side, `GEOM` parity `ok`, `0` verification errors):** No statistically significant difference on any workload (`mount100` `frameMs` `10.33` vs `9.91` ms, `p = 0.151`; `mount500` `41.79` vs `40.88` ms, `p = 0.070`; `batch100` `13.39` vs `13.00` ms, `p = 0.059`; `single1` `2.16` vs `2.21` ms, `p = 0.880`; time to content `139.5` vs `138.0` ms).
+3. **Limiter and TurboFan behavior:** On `mount500`, the entire JS/SAB/N-API/C11 bridge takes `0.34` ms out of `41.8` ms (`0.8%`), while native view creation, MasonKit text preparation, and Android layout take the remaining `99%`. In V8 14.9, `v8::CFunction` fast calls run only after TurboFan compiles the call site; across all 10 end-to-end UI launches, `V8_FAST_STATS` recorded `0` fast calls and `36,871` slow calls.
+
+Decision: Keep Node-API + SharedArrayBuffer on `main` as the UI kernel bridge. Preserve `exp/v8-fast-calls` as a reference branch. Reserve V8 Fast API Calls for high-frequency synchronous native paths inside the runtime (`@nativescript/android`) or Canvas/WebGL loops that cannot batch into a ring buffer.
+
+Consequence: `@ns-experiment` keeps ABI stability across V8 upgrades, cross-engine portability (V8, JSC, Hermes, Node), and Worker-thread SAB support without sacrificing end-to-end UI speed.
