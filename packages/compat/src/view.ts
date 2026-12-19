@@ -14,11 +14,13 @@ import {
   addVisualState as cssAddVisualState,
   applyCssPropertyValue,
   applyInlineStyle,
+  clearViewActiveCssScopeEntry,
   deletePseudoClass as cssDeletePseudoClass,
   getActiveCssScope,
   getApplicationCssVersion,
   getPseudoClasses,
   goToVisualState as cssGoToVisualState,
+  hasAnyCssScopesOrAppCss,
   removeVisualState as cssRemoveVisualState,
 } from './css/css-tree.js';
 import { FontStyle, FontWeight, parseFont } from './css/font.js';
@@ -29,6 +31,7 @@ import {
   parseCssColorValue,
   splitColorShorthand,
   splitCssTokens,
+  tryParseCssColorArgb,
   type CssColorLike,
 } from './css/style.js';
 import {
@@ -261,24 +264,26 @@ function mirrorCustomStyleNativeHooks(view: ViewBase, style: Style): void {
     }
   }
 
-  const animNames = CssAnimationProperty._getPropertyNames();
-  if (animNames.length > 0) {
-    const seenAnim = new Set<CssAnimationProperty<any, any>>();
-    for (let i = 0; i < animNames.length; i++) {
-      const animProp = CssAnimationProperty._getByCssName(animNames[i]!);
-      if (!animProp || seenAnim.has(animProp)) continue;
-      seenAnim.add(animProp);
-      if (typeof view[animProp.setNative] === 'function' && !(animProp.setNative in style)) {
-        const sym = animProp.setNative;
-        style[sym] = function (val: unknown) {
-          return view[sym](val);
-        };
-      }
-      if (typeof view[animProp.getDefault] === 'function' && !(animProp.getDefault in style)) {
-        const sym = animProp.getDefault;
-        style[sym] = function () {
-          return view[sym]();
-        };
+  if (CssAnimationProperty._hasAnyPropertySet()) {
+    const animNames = CssAnimationProperty._getPropertyNames();
+    if (animNames.length > 0) {
+      const seenAnim = new Set<CssAnimationProperty<any, any>>();
+      for (let i = 0; i < animNames.length; i++) {
+        const animProp = CssAnimationProperty._getByCssName(animNames[i]!);
+        if (!animProp || seenAnim.has(animProp)) continue;
+        seenAnim.add(animProp);
+        if (typeof view[animProp.setNative] === 'function' && !(animProp.setNative in style)) {
+          const sym = animProp.setNative;
+          style[sym] = function (val: unknown) {
+            return view[sym](val);
+          };
+        }
+        if (typeof view[animProp.getDefault] === 'function' && !(animProp.getDefault in style)) {
+          const sym = animProp.getDefault;
+          style[sym] = function () {
+            return view[sym]();
+          };
+        }
       }
     }
   }
@@ -288,22 +293,19 @@ let nativeViewBridge: CompatNativeViewBridge | null = null;
 let cachedAndroidDensity: number | null = null;
 let activeSetupDepth = 0;
 let activeSetupContext: unknown = undefined;
-const activeSetupRegisteredProps = new Map<object, PropertyDescriptorLike[]>();
+let everAddedLayoutChangedListener = false;
 
-function getRegisteredPropertiesFast(instance: object): PropertyDescriptorLike[] {
-  if (activeSetupDepth > 0) {
-    const proto = Object.getPrototypeOf(instance) as object | null;
-    if (proto !== null) {
-      let cached = activeSetupRegisteredProps.get(proto);
-      if (cached === undefined) {
-        cached = getRegisteredProperties(instance);
-        activeSetupRegisteredProps.set(proto, cached);
-      }
-      return cached;
-    }
-  }
-  return getRegisteredProperties(instance);
-}
+const INTERNAL_BG_SET = 1 << 0;
+const INTERNAL_BG_DIRTY = 1 << 1;
+const INTERNAL_FONT_SET = 1 << 2;
+const INTERNAL_FONT_DIRTY = 1 << 3;
+
+const ANDROID_BATCH_PADDING_DIRTY = 1 << 0;
+const ANDROID_BATCH_BG_DIRTY = 1 << 1;
+const ANDROID_BATCH_LP_DIRTY = 1 << 2;
+const ANDROID_BATCH_DEFER_LP = 1 << 3;
+const ANDROID_SYNCED_NON_DEFAULT_LP = 1 << 4;
+const ANDROID_BATCH_REQUEST_LAYOUT = 1 << 5;
 
 /**
  * Install the platform bridge that lets legacy `createNativeView()` results render inside the
@@ -337,14 +339,6 @@ export class ViewBase extends Observable implements PropertyHost {
 
   override _isViewBase = true;
   readonly _domId: number = ++nextDomId;
-  readonly defaultVisualState = 'normal';
-
-  private _id = '';
-  private _className = '';
-  private _cssClasses: Set<string> | undefined = undefined;
-  private _systemCssClasses: Set<string> | undefined = undefined;
-  protected _style: Style | undefined = undefined;
-  protected _styleScope: CssScope | undefined = undefined;
 
   /** Flat kernel `NodeId` allocated during `_setupUI()`. `0` when unmounted. */
   nodeId = 0;
@@ -361,17 +355,30 @@ export class ViewBase extends Observable implements PropertyHost {
   _isAddedToNativeVisualTree = false;
   _suspendNativeUpdatesCount = 0;
   _suspendedUpdates: Record<string, PropertyDescriptorLike> | null = null;
-  recycleNativeView: 'always' | 'never' | 'auto' = 'auto';
-  _modalParent: ViewBase | undefined = undefined;
-  _modal: ViewBase | undefined = undefined;
-  _isModalRootView = false;
-  _closeModalCallback: ((...args: any[]) => void) | undefined = undefined;
+  _setNativeProps: PropertyDescriptorLike[] | undefined = undefined;
 
   readonly _children: ViewBase[] = [];
   [key: symbol]: any;
 
+  // Rarely-written optional fields defaulted on `ViewBase.prototype` to keep every view instance lean.
+  declare readonly defaultVisualState: string;
+  declare private _id: string;
+  declare private _className: string;
+  declare private _cssClasses: Set<string> | undefined;
+  declare private _systemCssClasses: Set<string> | undefined;
+  declare protected _style: Style | undefined;
+  declare protected _styleScope: CssScope | undefined;
+  declare _activeCssScope: CssScope | undefined;
+  declare _hasInheritedProps: boolean;
+  declare _hasInheritedFromParent: boolean;
+  declare recycleNativeView: 'always' | 'never' | 'auto';
+  declare _modalParent: ViewBase | undefined;
+  declare _modal: ViewBase | undefined;
+  declare _isModalRootView: boolean;
+  declare _closeModalCallback: ((...args: any[]) => void) | undefined;
+
   /** Native view currently hosted in this node by the platform runtime. */
-  private _hostedNativeView: unknown = undefined;
+  declare private _hostedNativeView: unknown;
 
   get parent(): ViewBase | null {
     return this._parent as unknown as ViewBase | null;
@@ -592,26 +599,59 @@ export class ViewBase extends Observable implements PropertyHost {
 
   set styleScope(scope: CssScope | undefined) {
     this._styleScope = scope;
+    this._propagateActiveCssScope(scope ?? this._parent?._getActiveCssScope());
   }
 
   protected _ensureStyleScope(): CssScope {
     if (!this._styleScope) {
       this._styleScope = new CssScope();
+      this._propagateActiveCssScope(this._styleScope);
     }
     return this._styleScope;
   }
 
+  /** @internal Propagate cached ancestor `CssScope` down to children that do not own their own scope. */
+  _propagateActiveCssScope(scope: CssScope | undefined): void {
+    const children = this._children;
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]!;
+      if (child._styleScope !== undefined) {
+        continue;
+      }
+      if (child._activeCssScope === scope) {
+        continue;
+      }
+      child._activeCssScope = scope;
+      if (scope === undefined) {
+        clearViewActiveCssScopeEntry(child);
+      }
+      child._propagateActiveCssScope(scope);
+    }
+  }
+
+  /** @internal Called by `setActiveCssScope()` and detach paths to keep `_activeCssScope` cached in O(1). */
+  _setPropagatedCssScope(scope: CssScope | undefined): void {
+    this._activeCssScope = scope;
+    if (scope === undefined) {
+      clearViewActiveCssScopeEntry(this);
+    }
+    this._propagateActiveCssScope(scope);
+  }
+
   protected _getActiveCssScope(): CssScope | undefined {
-    let cursor: ViewBase | null | undefined = this;
-    while (cursor) {
-      if (cursor._styleScope) {
-        return cursor._styleScope;
-      }
-      const mapped = getActiveCssScope(cursor);
-      if (mapped) {
-        return mapped;
-      }
-      cursor = cursor.parent;
+    if (!hasAnyCssScopesOrAppCss()) {
+      return undefined;
+    }
+    if (this._styleScope !== undefined) {
+      return this._styleScope;
+    }
+    if (this._activeCssScope !== undefined) {
+      return this._activeCssScope;
+    }
+    const mapped = getActiveCssScope(this);
+    if (mapped !== undefined) {
+      this._activeCssScope = mapped;
+      return mapped;
     }
     if (getApplicationCssVersion() > 0) {
       return this._ensureStyleScope();
@@ -826,9 +866,15 @@ export class ViewBase extends Observable implements PropertyHost {
 
   _suspendNativeUpdates(): void {
     this._suspendNativeUpdatesCount++;
-    if (this._suspendNativeUpdatesCount === 1) {
-      this._suspendedUpdates = Object.create(null) as Record<string, PropertyDescriptorLike>;
+  }
+
+  _recordSuspendedUpdate(prop: PropertyDescriptorLike): void {
+    let pending = this._suspendedUpdates;
+    if (pending === null) {
+      pending = Object.create(null) as Record<string, PropertyDescriptorLike>;
+      this._suspendedUpdates = pending;
     }
+    pending[prop.name] = prop;
   }
 
   _batchUpdate<T>(callback: () => T): T {
@@ -838,6 +884,21 @@ export class ViewBase extends Observable implements PropertyHost {
     } finally {
       this._resumeNativeUpdates(false);
     }
+  }
+
+  /** Hook overridden by `View` to flush coalesced `backgroundInternal` / `fontInternal` updates. */
+  protected _flushDeferredInternals(_syncAll: boolean): void {
+    // Overridden by `View`.
+  }
+
+  /** Hook overridden by `View` to coalesce Android native syncs across a non-mount batch flush. */
+  protected _beginAndroidResumeBatch(): boolean {
+    return false;
+  }
+
+  /** Flush coalesced Android native updates after a non-mount batch flush. */
+  protected _endAndroidResumeBatch(): void {
+    // Overridden by `View`.
   }
 
   _resumeNativeUpdates(syncAllSetProperties = false): void {
@@ -851,19 +912,33 @@ export class ViewBase extends Observable implements PropertyHost {
     const pending = this._suspendedUpdates;
     this._suspendedUpdates = null;
 
-    let hasPending = false;
-    if (pending) {
-      for (const _ in pending) {
-        hasPending = true;
-        break;
+    if (!syncAllSetProperties) {
+      if (pending !== null) {
+        const batched = this._beginAndroidResumeBatch();
+        try {
+          for (const propName in pending) {
+            const prop = pending[propName]!;
+            if (this._style !== undefined && prop.isSet(this._style)) {
+              prop._syncToNative(this._style, true);
+            } else {
+              prop._syncToNative(this, true);
+            }
+          }
+        } finally {
+          if (batched) {
+            this._endAndroidResumeBatch();
+          }
+        }
       }
+      this._flushDeferredInternals(false);
+      return;
     }
 
-    const syncedKeys = hasPending ? new Set<symbol>() : null;
-    if (syncAllSetProperties) {
-      const props = getRegisteredPropertiesFast(this);
-      for (let i = 0; i < props.length; i++) {
-        const prop = props[i]!;
+    const syncedKeys = pending !== null ? new Set<symbol>() : null;
+    const setProps = this._setNativeProps;
+    if (setProps !== undefined) {
+      for (let i = 0; i < setProps.length; i++) {
+        const prop = setProps[i]!;
         if (prop.isSet(this)) {
           prop._syncToNative(this);
           if (syncedKeys !== null) {
@@ -871,54 +946,58 @@ export class ViewBase extends Observable implements PropertyHost {
           }
         }
       }
-      let syncedStyleKeys: Set<symbol> | null = null;
-      if (this._style !== undefined) {
-        mirrorCustomStyleNativeHooks(this, this._style);
-        const styleProps = getRegisteredProperties(this._style);
-        for (let i = 0; i < styleProps.length; i++) {
-          const prop = styleProps[i]!;
-          if (prop.isSet(this._style)) {
-            prop._syncToNative(this._style);
-            if (syncedStyleKeys === null) {
-              syncedStyleKeys = new Set<symbol>();
-            }
-            syncedStyleKeys.add(prop.key);
-            if (syncedKeys !== null) {
-              syncedKeys.add(prop.key);
-            }
+    }
+
+    let syncedStyleKeys: Set<symbol> | null = null;
+    if (this._style !== undefined) {
+      mirrorCustomStyleNativeHooks(this, this._style);
+      const styleProps = getRegisteredProperties(this._style);
+      for (let i = 0; i < styleProps.length; i++) {
+        const prop = styleProps[i]!;
+        if (prop.isSet(this._style)) {
+          prop._syncToNative(this._style);
+          if (syncedStyleKeys === null) {
+            syncedStyleKeys = new Set<symbol>();
           }
-        }
-      }
-      const animNames = CssAnimationProperty._getPropertyNames();
-      if (animNames.length > 0) {
-        for (let i = 0; i < animNames.length; i++) {
-          const animProp = CssAnimationProperty._getByCssName(animNames[i]!);
-          if (!animProp || (syncedStyleKeys !== null && syncedStyleKeys.has(animProp.key))) continue;
-          if (this._style !== undefined && animProp.isSet(this._style)) {
-            animProp._syncToNative(this._style);
-            if (syncedStyleKeys === null) {
-              syncedStyleKeys = new Set<symbol>();
-            }
-            syncedStyleKeys.add(animProp.key);
-            if (syncedKeys !== null) {
-              syncedKeys.add(animProp.key);
-            }
-          } else if (animProp.isSet(this)) {
-            animProp._syncToNative(this);
-            if (syncedStyleKeys === null) {
-              syncedStyleKeys = new Set<symbol>();
-            }
-            syncedStyleKeys.add(animProp.key);
-            if (syncedKeys !== null) {
-              syncedKeys.add(animProp.key);
-            }
+          syncedStyleKeys.add(prop.key);
+          if (syncedKeys !== null) {
+            syncedKeys.add(prop.key);
           }
         }
       }
     }
 
-    if (hasPending && pending) {
-      for (const propName of Object.keys(pending)) {
+    if (CssAnimationProperty._hasAnyPropertySet()) {
+      const animNames = CssAnimationProperty._getPropertyNames();
+      for (let i = 0; i < animNames.length; i++) {
+        const animProp = CssAnimationProperty._getByCssName(animNames[i]!);
+        if (!animProp || (syncedStyleKeys !== null && syncedStyleKeys.has(animProp.key))) continue;
+        if (this._style !== undefined && animProp.isSet(this._style)) {
+          animProp._syncToNative(this._style);
+          if (syncedStyleKeys === null) {
+            syncedStyleKeys = new Set<symbol>();
+          }
+          syncedStyleKeys.add(animProp.key);
+          if (syncedKeys !== null) {
+            syncedKeys.add(animProp.key);
+          }
+        } else if (animProp.isSet(this)) {
+          animProp._syncToNative(this);
+          if (syncedStyleKeys === null) {
+            syncedStyleKeys = new Set<symbol>();
+          }
+          syncedStyleKeys.add(animProp.key);
+          if (syncedKeys !== null) {
+            syncedKeys.add(animProp.key);
+          }
+        }
+      }
+    }
+
+    this._flushDeferredInternals(true);
+
+    if (pending !== null) {
+      for (const propName in pending) {
         const prop = pending[propName]!;
         if (syncedKeys === null || !syncedKeys.has(prop.key)) {
           if (this._style !== undefined && prop.isSet(this._style)) {
@@ -1015,7 +1094,6 @@ export class ViewBase extends Observable implements PropertyHost {
       activeSetupDepth--;
       if (activeSetupDepth === 0) {
         activeSetupContext = undefined;
-        activeSetupRegisteredProps.clear();
       }
     }
   }
@@ -1261,20 +1339,24 @@ export class ViewBase extends Observable implements PropertyHost {
     }
     view.parent = this;
 
-    const inheritedProps = getInheritedProperties(this);
-    for (let i = 0; i < inheritedProps.length; i++) {
-      const inheritedProp = inheritedProps[i]!;
-      if (inheritedProp.key in this || inheritedProp.key in view) {
-        inheritedProp.propagateToChild(this, view);
+    if (this._hasInheritedProps || view._hasInheritedFromParent) {
+      const inheritedProps = getInheritedProperties(this);
+      for (let i = 0; i < inheritedProps.length; i++) {
+        const inheritedProp = inheritedProps[i]!;
+        if (inheritedProp.key in this || view._hasInheritedFromParent) {
+          inheritedProp.propagateToChild(this, view);
+        }
       }
     }
 
-    const activeScope = this._getActiveCssScope();
-    if (activeScope !== undefined) {
-      activeScope.apply(
-        view,
-        this.isLoaded ? { playAnimations: true, animationHooks: { immediate: true } } : undefined,
-      );
+    if (hasAnyCssScopesOrAppCss()) {
+      const activeScope = this._getActiveCssScope();
+      if (activeScope !== undefined) {
+        activeScope.apply(
+          view,
+          this.isLoaded ? { playAnimations: true, animationHooks: { immediate: true } } : undefined,
+        );
+      }
     }
 
     if (this._isAddedToNativeVisualTree) {
@@ -1296,6 +1378,9 @@ export class ViewBase extends Observable implements PropertyHost {
       view.onUnloaded();
     }
     view.parent = undefined;
+    if (hasAnyCssScopesOrAppCss() && view._activeCssScope !== undefined && view._styleScope === undefined) {
+      view._setPropagatedCssScope(undefined);
+    }
     this._resetInheritedPropertiesOnDetach(view);
     this.requestLayout();
   }
@@ -1309,6 +1394,9 @@ export class ViewBase extends Observable implements PropertyHost {
   }
 
   private _resetInheritedPropertiesOnDetach(child: ViewBase): void {
+    if (!child._hasInheritedFromParent) {
+      return;
+    }
     const inheritedProps = getInheritedProperties(child);
     for (let i = 0; i < inheritedProps.length; i++) {
       const inheritedProp = inheritedProps[i]!;
@@ -1316,6 +1404,7 @@ export class ViewBase extends Observable implements PropertyHost {
         inheritedProp.propagateToChild(EMPTY_INHERIT_SOURCE, child);
       }
     }
+    child._hasInheritedFromParent = false;
   }
 
   addChild(child: ViewBase): void {
@@ -1326,31 +1415,40 @@ export class ViewBase extends Observable implements PropertyHost {
     if (child === this) {
       throw new Error('Cannot add a view as a child of itself.');
     }
-    if (child.parent != null) {
-      child.parent.removeChild(child);
+    if (child._parent !== undefined) {
+      child._parent.removeChild(child);
     }
 
-    const clampedIndex = Math.max(0, Math.min(atIndex, this._children.length));
-    this._children.splice(clampedIndex, 0, child);
-    child.parent = this;
+    const len = this._children.length;
+    const clampedIndex = atIndex >= len ? len : atIndex <= 0 ? 0 : atIndex;
+    if (clampedIndex === len) {
+      this._children.push(child);
+    } else {
+      this._children.splice(clampedIndex, 0, child);
+    }
+    child._parent = this;
 
-    // Propagate inherited properties from parent to newly attached child (skipping O(subtree)
-    // walks whenever neither parent nor child has the inherited property set).
-    const inheritedProps = getInheritedProperties(this);
-    for (let i = 0; i < inheritedProps.length; i++) {
-      const inheritedProp = inheritedProps[i]!;
-      if (inheritedProp.key in this || inheritedProp.key in child) {
-        inheritedProp.propagateToChild(this, child);
+    // Propagate inherited properties from parent to newly attached child (zero work when
+    // neither parent has inherited properties nor child carries a prior inherited value).
+    if (this._hasInheritedProps || child._hasInheritedFromParent) {
+      const inheritedProps = getInheritedProperties(this);
+      for (let i = 0; i < inheritedProps.length; i++) {
+        const inheritedProp = inheritedProps[i]!;
+        if (inheritedProp.key in this || child._hasInheritedFromParent) {
+          inheritedProp.propagateToChild(this, child);
+        }
       }
     }
 
     // Apply any active ancestor CSS scope (or application CSS) to the newly attached child subtree
-    const activeScope = this._getActiveCssScope();
-    if (activeScope !== undefined) {
-      activeScope.apply(
-        child,
-        this.isLoaded ? { playAnimations: true, animationHooks: { immediate: true } } : undefined,
-      );
+    if (hasAnyCssScopesOrAppCss()) {
+      const activeScope = this._getActiveCssScope();
+      if (activeScope !== undefined) {
+        activeScope.apply(
+          child,
+          this.isLoaded ? { playAnimations: true, animationHooks: { immediate: true } } : undefined,
+        );
+      }
     }
 
     if (this._isAddedToNativeVisualTree) {
@@ -1375,7 +1473,14 @@ export class ViewBase extends Observable implements PropertyHost {
     }
 
     this._children.splice(idx, 1);
-    child.parent = undefined;
+    child._parent = undefined;
+    if (
+      hasAnyCssScopesOrAppCss() &&
+      child._activeCssScope !== undefined &&
+      child._styleScope === undefined
+    ) {
+      child._setPropagatedCssScope(undefined);
+    }
     this._resetInheritedPropertiesOnDetach(child);
     this.requestLayout();
   }
@@ -1401,6 +1506,25 @@ export class ViewBase extends Observable implements PropertyHost {
     // Overridden by layout containers that react to child layout metadata.
   }
 }
+
+// Default prototype values for rarely-written `ViewBase` fields (avoids per-instance slot bloat)
+(ViewBase.prototype as unknown as Record<string, unknown>)['defaultVisualState'] = 'normal';
+(ViewBase.prototype as unknown as Record<string, unknown>)['_id'] = '';
+(ViewBase.prototype as unknown as Record<string, unknown>)['_className'] = '';
+(ViewBase.prototype as unknown as Record<string, unknown>)['_cssClasses'] = undefined;
+(ViewBase.prototype as unknown as Record<string, unknown>)['_systemCssClasses'] = undefined;
+(ViewBase.prototype as unknown as Record<string, unknown>)['_style'] = undefined;
+(ViewBase.prototype as unknown as Record<string, unknown>)['_styleScope'] = undefined;
+(ViewBase.prototype as unknown as Record<string, unknown>)['_activeCssScope'] = undefined;
+(ViewBase.prototype as unknown as Record<string, unknown>)['_hasInheritedProps'] = false;
+(ViewBase.prototype as unknown as Record<string, unknown>)['_hasInheritedFromParent'] = false;
+ViewBase.prototype.recycleNativeView = 'auto';
+(ViewBase.prototype as unknown as Record<string, unknown>)['_modalParent'] = undefined;
+(ViewBase.prototype as unknown as Record<string, unknown>)['_modal'] = undefined;
+(ViewBase.prototype as unknown as Record<string, unknown>)['_isModalRootView'] = false;
+(ViewBase.prototype as unknown as Record<string, unknown>)['_closeModalCallback'] = undefined;
+(ViewBase.prototype as unknown as Record<string, unknown>)['_hostedNativeView'] = undefined;
+(ViewBase.prototype.eachChild as { _usesChildrenArray?: boolean })._usesChildrenArray = true;
 
 /* ============================================================================
  * Length / Edge / Enum parsing helpers for `View` layout & host properties
@@ -1496,10 +1620,10 @@ function parseStrictFixedLengthString(raw: string): LengthValue {
 }
 
 function validateColorOrThrow(raw: string): string {
-  if (!isCssColorValid(raw)) {
-    throw new Error(`Invalid color: ${raw}`);
+  if (tryParseCssColorArgb(raw) !== null || isCssColorValid(raw)) {
+    return raw;
   }
-  return raw;
+  throw new Error(`Invalid color: ${raw}`);
 }
 
 function colorToPrimitive(value: string | number | CssColorLike | undefined): string | number | undefined {
@@ -1522,8 +1646,24 @@ function colorsEqual(
   if (x === undefined || y === undefined || x === null || y === null) {
     return false;
   }
-  if (typeof x === 'object' && typeof y === 'object' && 'argb' in x && 'argb' in y) {
-    return x.argb === y.argb;
+  const ax =
+    typeof x === 'string'
+      ? tryParseCssColorArgb(x)
+      : typeof x === 'object' && 'argb' in x
+        ? x.argb >>> 0
+        : typeof x === 'number'
+          ? x >>> 0
+          : null;
+  const ay =
+    typeof y === 'string'
+      ? tryParseCssColorArgb(y)
+      : typeof y === 'object' && 'argb' in y
+        ? y.argb >>> 0
+        : typeof y === 'number'
+          ? y >>> 0
+          : null;
+  if (ax !== null && ay !== null) {
+    return ax === ay;
   }
   try {
     const px = parseCssColorValue(x);
@@ -1909,6 +2049,24 @@ export const marginProperty = new ShorthandProperty<View, any>({
   name: 'margin',
   cssName: 'margin',
   subProperties: [marginTopProperty, marginRightProperty, marginBottomProperty, marginLeftProperty],
+  fastApply(target, value, origin) {
+    if (typeof value === 'number') {
+      const n = Number.isFinite(value) ? value : 0;
+      if (origin === 'css') {
+        marginTopProperty.setCssValue(target, n);
+        marginRightProperty.setCssValue(target, n);
+        marginBottomProperty.setCssValue(target, n);
+        marginLeftProperty.setCssValue(target, n);
+      } else {
+        marginTopProperty._setFromShorthand(target, n, origin);
+        marginRightProperty._setFromShorthand(target, n, origin);
+        marginBottomProperty._setFromShorthand(target, n, origin);
+        marginLeftProperty._setFromShorthand(target, n, origin);
+      }
+      return true;
+    }
+    return false;
+  },
   getter(this: View): any {
     if (
       this.marginTop === this.marginRight &&
@@ -1971,6 +2129,24 @@ export const paddingProperty = new ShorthandProperty<View, string | number>({
     paddingBottomProperty,
     paddingLeftProperty,
   ],
+  fastApply(target, value, origin) {
+    if (typeof value === 'number') {
+      const n = Number.isFinite(value) ? value : 0;
+      if (origin === 'css') {
+        paddingTopProperty.setCssValue(target, n);
+        paddingRightProperty.setCssValue(target, n);
+        paddingBottomProperty.setCssValue(target, n);
+        paddingLeftProperty.setCssValue(target, n);
+      } else {
+        paddingTopProperty._setFromShorthand(target, n, origin);
+        paddingRightProperty._setFromShorthand(target, n, origin);
+        paddingBottomProperty._setFromShorthand(target, n, origin);
+        paddingLeftProperty._setFromShorthand(target, n, origin);
+      }
+      return true;
+    }
+    return false;
+  },
   getter(this: View): string | number {
     if (
       this.paddingTop === this.paddingRight &&
@@ -2133,6 +2309,24 @@ export const borderWidthProperty = new ShorthandProperty<View, string | number>(
     borderBottomWidthProperty,
     borderLeftWidthProperty,
   ],
+  fastApply(target, value, origin) {
+    if (typeof value === 'number') {
+      const n = parseStrictEdgeNumber(value);
+      if (origin === 'css') {
+        borderTopWidthProperty.setCssValue(target, n);
+        borderRightWidthProperty.setCssValue(target, n);
+        borderBottomWidthProperty.setCssValue(target, n);
+        borderLeftWidthProperty.setCssValue(target, n);
+      } else {
+        borderTopWidthProperty._setFromShorthand(target, n, origin);
+        borderRightWidthProperty._setFromShorthand(target, n, origin);
+        borderBottomWidthProperty._setFromShorthand(target, n, origin);
+        borderLeftWidthProperty._setFromShorthand(target, n, origin);
+      }
+      return true;
+    }
+    return false;
+  },
   getter(this: View): string | number {
     if (
       this.borderTopWidth === this.borderRightWidth &&
@@ -2234,6 +2428,23 @@ export const borderColorProperty = new ShorthandProperty<
     borderBottomColorProperty,
     borderLeftColorProperty,
   ],
+  fastApply(target, value, origin) {
+    if (typeof value === 'string' && tryParseCssColorArgb(value) !== null) {
+      if (origin === 'css') {
+        borderTopColorProperty.setCssValue(target, value);
+        borderRightColorProperty.setCssValue(target, value);
+        borderBottomColorProperty.setCssValue(target, value);
+        borderLeftColorProperty.setCssValue(target, value);
+      } else {
+        borderTopColorProperty._setFromShorthand(target, value, origin);
+        borderRightColorProperty._setFromShorthand(target, value, origin);
+        borderBottomColorProperty._setFromShorthand(target, value, origin);
+        borderLeftColorProperty._setFromShorthand(target, value, origin);
+      }
+      return true;
+    }
+    return false;
+  },
   getter(this: View): string | number | CssColorLike | undefined {
     if (
       this.borderTopColor === this.borderRightColor &&
@@ -2246,6 +2457,14 @@ export const borderColorProperty = new ShorthandProperty<
   },
   converter(value: string | number | CssColorLike | undefined) {
     if (typeof value === 'string') {
+      if (tryParseCssColorArgb(value) !== null) {
+        return [
+          [borderTopColorProperty, value],
+          [borderRightColorProperty, value],
+          [borderBottomColorProperty, value],
+          [borderLeftColorProperty, value],
+        ];
+      }
       const tokens = splitCssTokens(value.trim());
       if (tokens.length === 0) {
         throw new Error(`Invalid border-color value: ${value}`);
@@ -2319,6 +2538,24 @@ export const borderRadiusProperty = new ShorthandProperty<View, string | number>
     borderBottomRightRadiusProperty,
     borderBottomLeftRadiusProperty,
   ],
+  fastApply(target, value, origin) {
+    if (typeof value === 'number') {
+      const n = parseStrictEdgeNumber(value);
+      if (origin === 'css') {
+        borderTopLeftRadiusProperty.setCssValue(target, n);
+        borderTopRightRadiusProperty.setCssValue(target, n);
+        borderBottomRightRadiusProperty.setCssValue(target, n);
+        borderBottomLeftRadiusProperty.setCssValue(target, n);
+      } else {
+        borderTopLeftRadiusProperty._setFromShorthand(target, n, origin);
+        borderTopRightRadiusProperty._setFromShorthand(target, n, origin);
+        borderBottomRightRadiusProperty._setFromShorthand(target, n, origin);
+        borderBottomLeftRadiusProperty._setFromShorthand(target, n, origin);
+      }
+      return true;
+    }
+    return false;
+  },
   getter(this: View): string | number {
     if (
       this.borderTopLeftRadius === this.borderTopRightRadius &&
@@ -2956,50 +3193,51 @@ export class View extends ViewBase {
     this.colSpan = value;
   }
 
-  effectiveMinWidth = 0;
-  effectiveMinHeight = 0;
-  effectiveMaxWidth = Number.POSITIVE_INFINITY;
-  effectiveMaxHeight = Number.POSITIVE_INFINITY;
-  effectiveWidth = -2;
-  effectiveHeight = -2;
-  effectivePaddingTop = 0;
-  effectivePaddingRight = 0;
-  effectivePaddingBottom = 0;
-  effectivePaddingLeft = 0;
-  effectiveMarginTop = 0;
-  effectiveMarginRight = 0;
-  effectiveMarginBottom = 0;
-  effectiveMarginLeft = 0;
-  effectiveBorderTopWidth = 0;
-  effectiveBorderRightWidth = 0;
-  effectiveBorderBottomWidth = 0;
-  effectiveBorderLeftWidth = 0;
-
-  _currentWidthMeasureSpec = 0;
-  _currentHeightMeasureSpec = 0;
-
-  private _isLayoutValid = false;
-  private _isRaisingLayoutChanged = false;
-  private _isFlushingHeadlessLayout = false;
-  private _isMeasuredInCurrentPass = false;
-
-  private _measuredWidth = 0;
-  private _measuredHeight = 0;
-  private _layoutX = 0;
-  private _layoutY = 0;
-  private _oldLeft = 0;
-  private _oldTop = 0;
-  private _oldRight = 0;
-  private _oldBottom = 0;
-  private _lastWindowX = Number.NaN;
-  private _lastWindowY = Number.NaN;
-  private _hasBeenLaidOut = false;
+  // Lean own fields for active Android mount/style state; headless-only fields default on `View.prototype`.
+  private _internalSyncFlags = 0;
   private _isBatchSyncingAndroidMount = false;
-  private _androidPaddingDirty = false;
-  private _androidBgDirty = false;
-  private _hasSyncedNonDefaultAndroidLayoutParams = false;
+  private _androidBatchFlags = 0;
   private _androidBgDrawable: unknown = undefined;
-  private _intrinsicMeasure?:
+
+  declare effectiveMinWidth: number;
+  declare effectiveMinHeight: number;
+  declare effectiveMaxWidth: number;
+  declare effectiveMaxHeight: number;
+  declare effectiveWidth: number;
+  declare effectiveHeight: number;
+  declare effectivePaddingTop: number;
+  declare effectivePaddingRight: number;
+  declare effectivePaddingBottom: number;
+  declare effectivePaddingLeft: number;
+  declare effectiveMarginTop: number;
+  declare effectiveMarginRight: number;
+  declare effectiveMarginBottom: number;
+  declare effectiveMarginLeft: number;
+  declare effectiveBorderTopWidth: number;
+  declare effectiveBorderRightWidth: number;
+  declare effectiveBorderBottomWidth: number;
+  declare effectiveBorderLeftWidth: number;
+
+  declare _currentWidthMeasureSpec: number;
+  declare _currentHeightMeasureSpec: number;
+
+  declare private _isLayoutValid: boolean;
+  declare private _isRaisingLayoutChanged: boolean;
+  declare private _isFlushingHeadlessLayout: boolean;
+  declare private _isMeasuredInCurrentPass: boolean;
+
+  declare private _measuredWidth: number;
+  declare private _measuredHeight: number;
+  declare private _layoutX: number;
+  declare private _layoutY: number;
+  declare private _oldLeft: number;
+  declare private _oldTop: number;
+  declare private _oldRight: number;
+  declare private _oldBottom: number;
+  declare private _lastWindowX: number;
+  declare private _lastWindowY: number;
+  declare private _hasBeenLaidOut: boolean;
+  declare private _intrinsicMeasure:
     | ((availW: number, availH: number) => { width: number; height: number })
     | undefined;
 
@@ -3074,13 +3312,15 @@ export class View extends ViewBase {
   }
 
   private _maybeFlushOnLayoutChangedListener(eventName: unknown): void {
-    if (
-      eventName === ViewBase.layoutChangedEvent &&
-      this._isHeadlessTree() &&
-      !this._isLayoutValid &&
-      (this.isLoaded || this._getHeadlessRoot().isLoaded)
-    ) {
-      this._flushHeadlessLayoutRoot();
+    if (eventName === ViewBase.layoutChangedEvent) {
+      everAddedLayoutChangedListener = true;
+      if (
+        this._isHeadlessTree() &&
+        !this._isLayoutValid &&
+        (this.isLoaded || this._getHeadlessRoot().isLoaded)
+      ) {
+        this._flushHeadlessLayoutRoot();
+      }
     }
   }
 
@@ -3115,6 +3355,7 @@ export class View extends ViewBase {
   override onLoaded(): void {
     super.onLoaded();
     if (
+      everAddedLayoutChangedListener &&
       this._isHeadlessTree() &&
       !this._isLayoutValid &&
       View._subtreeHasLayoutChangedListeners(this._getHeadlessRoot())
@@ -3125,6 +3366,7 @@ export class View extends ViewBase {
 
   _flushHeadlessIfListening(): void {
     if (
+      everAddedLayoutChangedListener &&
       !this._isLayoutValid &&
       this._suspendNativeUpdatesCount === 0 &&
       this._isHeadlessTree()
@@ -3141,45 +3383,112 @@ export class View extends ViewBase {
   }
 
   override requestLayout(): void {
-    this._isLayoutValid = false;
-    this._isMeasuredInCurrentPass = false;
-    const native = this.nativeViewProtected as { requestLayout?: () => void } | undefined;
-    if (this.kernelHost === null && native && typeof native.requestLayout === 'function') {
-      native.requestLayout();
+    if (this._isLayoutValid) {
+      this._isLayoutValid = false;
+    }
+    if (this._isMeasuredInCurrentPass) {
+      this._isMeasuredInCurrentPass = false;
+    }
+    if (this.kernelHost === null) {
+      if (this._suspendNativeUpdatesCount > 0) {
+        if (this.nativeViewProtected !== undefined) {
+          this._androidBatchFlags |= ANDROID_BATCH_REQUEST_LAYOUT;
+        }
+      } else {
+        const native = this.nativeViewProtected as { requestLayout?: () => void } | undefined;
+        if (native !== undefined && typeof native.requestLayout === 'function') {
+          native.requestLayout();
+        }
+      }
     }
     let cursor = this.parent;
     while (cursor instanceof View) {
+      if (!cursor._isLayoutValid && !cursor._isMeasuredInCurrentPass) {
+        break;
+      }
       cursor._isLayoutValid = false;
       cursor._isMeasuredInCurrentPass = false;
       cursor = cursor.parent;
     }
-    super.requestLayout();
+    if (this.kernelHost !== null && this.nodeId !== 0) {
+      this.kernelHost.markDirty(this.nodeId);
+    }
   }
 
   override disposeNativeView(): void {
     this._isBatchSyncingAndroidMount = false;
-    this._androidPaddingDirty = false;
-    this._androidBgDirty = false;
-    this._hasSyncedNonDefaultAndroidLayoutParams = false;
+    this._androidBatchFlags = 0;
     this._androidBgDrawable = undefined;
     super.disposeNativeView();
   }
 
   protected override _beginAndroidMountBatch(): void {
     this._isBatchSyncingAndroidMount = true;
-    this._androidPaddingDirty = false;
-    this._androidBgDirty = false;
+    this._androidBatchFlags &= ~(
+      ANDROID_BATCH_PADDING_DIRTY |
+      ANDROID_BATCH_BG_DIRTY |
+      ANDROID_BATCH_LP_DIRTY |
+      ANDROID_BATCH_DEFER_LP
+    );
   }
 
   protected override _endAndroidMountBatch(): void {
     this._isBatchSyncingAndroidMount = false;
-    if (this._androidPaddingDirty) {
-      this._androidPaddingDirty = false;
+    const flags = this._androidBatchFlags;
+    if ((flags & (ANDROID_BATCH_PADDING_DIRTY | ANDROID_BATCH_BG_DIRTY)) === 0) {
+      return;
+    }
+    if ((flags & ANDROID_BATCH_PADDING_DIRTY) !== 0) {
+      this._androidBatchFlags &= ~ANDROID_BATCH_PADDING_DIRTY;
       this._syncAndroidPadding();
     }
-    if (this._androidBgDirty) {
-      this._androidBgDirty = false;
+    if ((flags & ANDROID_BATCH_BG_DIRTY) !== 0) {
+      this._androidBatchFlags &= ~ANDROID_BATCH_BG_DIRTY;
       this._syncAndroidBackground();
+    }
+  }
+
+  protected override _beginAndroidResumeBatch(): boolean {
+    if (this.kernelHost !== null || this._isBatchSyncingAndroidMount) {
+      return false;
+    }
+    this._isBatchSyncingAndroidMount = true;
+    this._androidBatchFlags =
+      (this._androidBatchFlags &
+        ~(ANDROID_BATCH_PADDING_DIRTY | ANDROID_BATCH_BG_DIRTY | ANDROID_BATCH_LP_DIRTY)) |
+      ANDROID_BATCH_DEFER_LP;
+    return true;
+  }
+
+  protected override _endAndroidResumeBatch(): void {
+    this._isBatchSyncingAndroidMount = false;
+    const flags = this._androidBatchFlags;
+    this._androidBatchFlags =
+      flags &
+      ~(
+        ANDROID_BATCH_PADDING_DIRTY |
+        ANDROID_BATCH_BG_DIRTY |
+        ANDROID_BATCH_LP_DIRTY |
+        ANDROID_BATCH_DEFER_LP |
+        ANDROID_BATCH_REQUEST_LAYOUT
+      );
+    let triggeredNativeLayout = false;
+    if ((flags & ANDROID_BATCH_PADDING_DIRTY) !== 0) {
+      this._syncAndroidPadding();
+      triggeredNativeLayout = true;
+    }
+    if ((flags & ANDROID_BATCH_BG_DIRTY) !== 0) {
+      this._syncAndroidBackground();
+    }
+    if ((flags & ANDROID_BATCH_LP_DIRTY) !== 0) {
+      this._syncSelfToAndroidParent();
+      triggeredNativeLayout = true;
+    }
+    if ((flags & ANDROID_BATCH_REQUEST_LAYOUT) !== 0 && !triggeredNativeLayout) {
+      const native = this.nativeViewProtected as { requestLayout?: () => void } | undefined;
+      if (native !== undefined && typeof native.requestLayout === 'function') {
+        native.requestLayout();
+      }
     }
   }
 
@@ -3187,9 +3496,9 @@ export class View extends ViewBase {
     this._syncAndroidBackground();
   }
 
-  /** @internal Update composite `backgroundInternalProperty` from background/border sub-properties. */
-  _syncBackgroundInternal(): void {
-    const snap: BackgroundInternalSnapshot = {
+  /** @internal Lazily materialize a `BackgroundInternalSnapshot` only when observed or read. */
+  _buildBackgroundInternalSnapshot(): BackgroundInternalSnapshot {
+    return {
       color: colorToPrimitive(this.backgroundColor),
       image: this.backgroundImage,
       repeat: this.backgroundRepeat,
@@ -3208,18 +3517,169 @@ export class View extends ViewBase {
       borderBottomRightRadius: this.borderBottomRightRadius,
       borderBottomLeftRadius: this.borderBottomLeftRadius,
     };
-    backgroundInternalProperty._setFromShorthand(this, snap, 'script');
   }
 
-  /** @internal Update composite `fontInternalProperty` from font sub-properties. */
-  _syncFontInternal(): void {
-    const snap: FontInternalSnapshot = {
+  /** @internal Lazily materialize a `FontInternalSnapshot` only when observed or read. */
+  _buildFontInternalSnapshot(): FontInternalSnapshot {
+    return {
       fontFamily: this.fontFamily,
       fontSize: this.fontSize,
       fontStyle: this.fontStyle,
       fontWeight: this.fontWeight,
     };
-    fontInternalProperty._setFromShorthand(this, snap, 'script');
+  }
+
+  protected _flushBackgroundInternal(): void {
+    this._internalSyncFlags &= ~INTERNAL_BG_DIRTY;
+    if (this.nativeViewProtected === undefined) {
+      return;
+    }
+    const setNative = this[backgroundInternalProperty.setNative];
+    const isDefaultHandler =
+      setNative === View.prototype[backgroundInternalProperty.setNative] &&
+      this._redrawNativeBackground === View.prototype._redrawNativeBackground;
+    let snap: BackgroundInternalSnapshot | undefined;
+    if (isDefaultHandler) {
+      if (this.kernelHost === null) {
+        this._syncAndroidBackground();
+      }
+    } else if (typeof setNative === 'function') {
+      snap = this._buildBackgroundInternalSnapshot();
+      setNative.call(this, snap);
+    }
+    const notifySelf = this.hasListeners('backgroundInternalChange');
+    const styleObj = this._style;
+    const notifyStyle =
+      styleObj !== undefined &&
+      !styleObj._isForwardingFromStyle &&
+      styleObj.hasListeners('backgroundInternalChange');
+    if (notifySelf || notifyStyle) {
+      if (snap === undefined) {
+        snap = this._buildBackgroundInternalSnapshot();
+      }
+      if (notifySelf) {
+        this.notify<PropertyChangeData>({
+          object: this,
+          eventName: 'backgroundInternalChange',
+          propertyName: 'backgroundInternal',
+          value: snap,
+          oldValue: undefined,
+          origin: 'script',
+        });
+      }
+      if (notifyStyle && styleObj !== undefined) {
+        styleObj.notify<PropertyChangeData>({
+          object: styleObj,
+          eventName: 'backgroundInternalChange',
+          propertyName: 'backgroundInternal',
+          value: snap,
+          oldValue: undefined,
+          origin: 'script',
+        });
+      }
+    }
+  }
+
+  protected _flushFontInternal(): void {
+    this._internalSyncFlags &= ~INTERNAL_FONT_DIRTY;
+    if (this.nativeViewProtected === undefined) {
+      return;
+    }
+    const setNative = this[fontInternalProperty.setNative];
+    const hasOverride =
+      typeof setNative === 'function' &&
+      setNative !== View.prototype[fontInternalProperty.setNative];
+    let snap: FontInternalSnapshot | undefined;
+    if (hasOverride) {
+      snap = this._buildFontInternalSnapshot();
+      setNative.call(this, snap);
+    }
+    const notifySelf = this.hasListeners('fontInternalChange');
+    const styleObj = this._style;
+    const notifyStyle =
+      styleObj !== undefined &&
+      !styleObj._isForwardingFromStyle &&
+      styleObj.hasListeners('fontInternalChange');
+    if (notifySelf || notifyStyle) {
+      if (snap === undefined) {
+        snap = this._buildFontInternalSnapshot();
+      }
+      if (notifySelf) {
+        this.notify<PropertyChangeData>({
+          object: this,
+          eventName: 'fontInternalChange',
+          propertyName: 'fontInternal',
+          value: snap,
+          oldValue: undefined,
+          origin: 'script',
+        });
+      }
+      if (notifyStyle && styleObj !== undefined) {
+        styleObj.notify<PropertyChangeData>({
+          object: styleObj,
+          eventName: 'fontInternalChange',
+          propertyName: 'fontInternal',
+          value: snap,
+          oldValue: undefined,
+          origin: 'script',
+        });
+      }
+    }
+  }
+
+  protected override _flushDeferredInternals(syncAll: boolean): void {
+    if ((this._androidBatchFlags & ANDROID_BATCH_REQUEST_LAYOUT) !== 0) {
+      this._androidBatchFlags &= ~ANDROID_BATCH_REQUEST_LAYOUT;
+      if (!syncAll && this.kernelHost === null) {
+        const native = this.nativeViewProtected as { requestLayout?: () => void } | undefined;
+        if (native !== undefined && typeof native.requestLayout === 'function') {
+          native.requestLayout();
+        }
+      }
+    }
+    const flags = this._internalSyncFlags;
+    if (flags === 0) {
+      return;
+    }
+    if (syncAll) {
+      if (
+        (flags & (INTERNAL_BG_SET | INTERNAL_BG_DIRTY)) !== 0 &&
+        !(backgroundInternalProperty.key in this)
+      ) {
+        this._flushBackgroundInternal();
+      }
+      if (
+        (flags & (INTERNAL_FONT_SET | INTERNAL_FONT_DIRTY)) !== 0 &&
+        !(fontInternalProperty.key in this)
+      ) {
+        this._flushFontInternal();
+      }
+    } else {
+      if ((flags & INTERNAL_BG_DIRTY) !== 0) {
+        this._flushBackgroundInternal();
+      }
+      if ((flags & INTERNAL_FONT_DIRTY) !== 0) {
+        this._flushFontInternal();
+      }
+    }
+  }
+
+  /** @internal Mark composite `backgroundInternalProperty` dirty (zero-allocation fast path). */
+  _syncBackgroundInternal(): void {
+    this._internalSyncFlags |= INTERNAL_BG_SET | INTERNAL_BG_DIRTY;
+    if (this._suspendNativeUpdatesCount > 0 || this.nativeViewProtected === undefined) {
+      return;
+    }
+    this._flushBackgroundInternal();
+  }
+
+  /** @internal Mark composite `fontInternalProperty` dirty (zero-allocation fast path). */
+  _syncFontInternal(): void {
+    this._internalSyncFlags |= INTERNAL_FONT_SET | INTERNAL_FONT_DIRTY;
+    if (this._suspendNativeUpdatesCount > 0 || this.nativeViewProtected === undefined) {
+      return;
+    }
+    this._flushFontInternal();
   }
 
   /**
@@ -3913,7 +4373,13 @@ export class View extends ViewBase {
 
   /** Push Android `NsLegacyLayoutGroup` child size/percent/margin/alignment/minSize onto parent native ViewGroup. */
   protected _syncSelfToAndroidParent(): void {
-    if (this.kernelHost !== null || this._isBatchSyncingAndroidMount) return;
+    if (this.kernelHost !== null) return;
+    if (this._isBatchSyncingAndroidMount) {
+      if ((this._androidBatchFlags & ANDROID_BATCH_DEFER_LP) !== 0) {
+        this._androidBatchFlags |= ANDROID_BATCH_LP_DIRTY;
+      }
+      return;
+    }
     const parentNative = this.parent?.nativeViewProtected as
       | {
           applyChildLayoutParams?: (
@@ -4068,7 +4534,7 @@ export class View extends ViewBase {
       (maxHRaw !== undefined && maxHRaw !== 'auto' && maxHRaw !== 'none' && maxHRaw !== '');
 
     const syncMaxSizeIfNeeded = (): void => {
-      if (!hasMaxSize && !this._hasSyncedNonDefaultAndroidLayoutParams) {
+      if (!hasMaxSize && (this._androidBatchFlags & ANDROID_SYNCED_NON_DEFAULT_LP) === 0) {
         return;
       }
       const parentMax = parentNative as {
@@ -4136,7 +4602,7 @@ export class View extends ViewBase {
         minW === 0 &&
         minH === 0 &&
         !hasMaxSize;
-      if (isAllDefaults && !this._hasSyncedNonDefaultAndroidLayoutParams) {
+      if (isAllDefaults && (this._androidBatchFlags & ANDROID_SYNCED_NON_DEFAULT_LP) === 0) {
         return;
       }
       parentNative.applyChildLayoutParams!(
@@ -4155,7 +4621,11 @@ export class View extends ViewBase {
         minH,
       );
       syncMaxSizeIfNeeded();
-      this._hasSyncedNonDefaultAndroidLayoutParams = !isAllDefaults;
+      if (isAllDefaults) {
+        this._androidBatchFlags &= ~ANDROID_SYNCED_NON_DEFAULT_LP;
+      } else {
+        this._androidBatchFlags |= ANDROID_SYNCED_NON_DEFAULT_LP;
+      }
       return;
     }
 
@@ -4229,7 +4699,7 @@ export class View extends ViewBase {
   protected _syncAndroidPadding(): void {
     if (this.kernelHost !== null) return;
     if (this._isBatchSyncingAndroidMount) {
-      this._androidPaddingDirty = true;
+      this._androidBatchFlags |= ANDROID_BATCH_PADDING_DIRTY;
       return;
     }
     const native = this.nativeViewProtected as
@@ -4251,7 +4721,7 @@ export class View extends ViewBase {
   protected _syncAndroidBackground(): void {
     if (this.kernelHost !== null) return;
     if (this._isBatchSyncingAndroidMount) {
-      this._androidBgDirty = true;
+      this._androidBatchFlags |= ANDROID_BATCH_BG_DIRTY;
       return;
     }
     this._androidBgDrawable = applyAndroidBackgroundAndBorder(
@@ -4494,7 +4964,7 @@ export class View extends ViewBase {
     }
   }
 
-  private _androidA11yDelegate: unknown = undefined;
+  declare private _androidA11yDelegate: unknown;
 
   private _syncAndroidAccessibilityDelegate(): void {
     const native = this.nativeViewProtected as
@@ -4705,6 +5175,45 @@ export class View extends ViewBase {
   }
 }
 
+// Default prototype values for headless/optional `View` fields (keeps Android view instances compact)
+View.prototype.effectiveMinWidth = 0;
+View.prototype.effectiveMinHeight = 0;
+View.prototype.effectiveMaxWidth = Number.POSITIVE_INFINITY;
+View.prototype.effectiveMaxHeight = Number.POSITIVE_INFINITY;
+View.prototype.effectiveWidth = -2;
+View.prototype.effectiveHeight = -2;
+View.prototype.effectivePaddingTop = 0;
+View.prototype.effectivePaddingRight = 0;
+View.prototype.effectivePaddingBottom = 0;
+View.prototype.effectivePaddingLeft = 0;
+View.prototype.effectiveMarginTop = 0;
+View.prototype.effectiveMarginRight = 0;
+View.prototype.effectiveMarginBottom = 0;
+View.prototype.effectiveMarginLeft = 0;
+View.prototype.effectiveBorderTopWidth = 0;
+View.prototype.effectiveBorderRightWidth = 0;
+View.prototype.effectiveBorderBottomWidth = 0;
+View.prototype.effectiveBorderLeftWidth = 0;
+View.prototype._currentWidthMeasureSpec = 0;
+View.prototype._currentHeightMeasureSpec = 0;
+(View.prototype as unknown as Record<string, unknown>)['_isLayoutValid'] = false;
+(View.prototype as unknown as Record<string, unknown>)['_isRaisingLayoutChanged'] = false;
+(View.prototype as unknown as Record<string, unknown>)['_isFlushingHeadlessLayout'] = false;
+(View.prototype as unknown as Record<string, unknown>)['_isMeasuredInCurrentPass'] = false;
+(View.prototype as unknown as Record<string, unknown>)['_measuredWidth'] = 0;
+(View.prototype as unknown as Record<string, unknown>)['_measuredHeight'] = 0;
+(View.prototype as unknown as Record<string, unknown>)['_layoutX'] = 0;
+(View.prototype as unknown as Record<string, unknown>)['_layoutY'] = 0;
+(View.prototype as unknown as Record<string, unknown>)['_oldLeft'] = 0;
+(View.prototype as unknown as Record<string, unknown>)['_oldTop'] = 0;
+(View.prototype as unknown as Record<string, unknown>)['_oldRight'] = 0;
+(View.prototype as unknown as Record<string, unknown>)['_oldBottom'] = 0;
+(View.prototype as unknown as Record<string, unknown>)['_lastWindowX'] = Number.NaN;
+(View.prototype as unknown as Record<string, unknown>)['_lastWindowY'] = Number.NaN;
+(View.prototype as unknown as Record<string, unknown>)['_hasBeenLaidOut'] = false;
+(View.prototype as unknown as Record<string, unknown>)['_intrinsicMeasure'] = undefined;
+(View.prototype as unknown as Record<string, unknown>)['_androidA11yDelegate'] = undefined;
+
 widthProperty.register(View);
 heightProperty.register(View);
 minWidthProperty.register(View);
@@ -4800,8 +5309,84 @@ dockProperty.register(View);
 leftProperty.register(View);
 topProperty.register(View);
 
+// Lazy fallback getters for `backgroundInternal` / `fontInternal` when sub-properties were written
+// via the zero-allocation dirty-flag fast path (explicit assignments still take precedence).
+{
+  const bgDesc = Object.getOwnPropertyDescriptor(View.prototype, 'backgroundInternal');
+  if (bgDesc && bgDesc.get) {
+    const origBgGet = bgDesc.get;
+    const lazyBgDesc: PropertyDescriptor = {
+      configurable: true,
+      enumerable: true,
+      get(this: View): unknown {
+        if (backgroundInternalProperty.key in this) {
+          return origBgGet.call(this);
+        }
+        return ((this as unknown as { _internalSyncFlags: number })._internalSyncFlags &
+          INTERNAL_BG_SET) !==
+          0
+          ? this._buildBackgroundInternalSnapshot()
+          : undefined;
+      },
+    };
+    if (bgDesc.set) {
+      lazyBgDesc.set = bgDesc.set;
+    }
+    Object.defineProperty(View.prototype, 'backgroundInternal', lazyBgDesc);
+    Object.defineProperty(View.prototype, 'background-internal', lazyBgDesc);
+  }
+
+  const fontDesc = Object.getOwnPropertyDescriptor(View.prototype, 'fontInternal');
+  if (fontDesc && fontDesc.get) {
+    const origFontGet = fontDesc.get;
+    const lazyFontDesc: PropertyDescriptor = {
+      configurable: true,
+      enumerable: true,
+      get(this: View): unknown {
+        if (fontInternalProperty.key in this) {
+          return origFontGet.call(this);
+        }
+        return ((this as unknown as { _internalSyncFlags: number })._internalSyncFlags &
+          INTERNAL_FONT_SET) !==
+          0
+          ? this._buildFontInternalSnapshot()
+          : undefined;
+      },
+    };
+    if (fontDesc.set) {
+      lazyFontDesc.set = fontDesc.set;
+    }
+    Object.defineProperty(View.prototype, 'fontInternal', lazyFontDesc);
+    Object.defineProperty(View.prototype, 'font-internal', lazyFontDesc);
+  }
+}
+
 // Intercept CSS-wide keywords (`initial`, `unset`, `revert`, `inherit`) on direct `View` CSS property writes
-const VIEW_CSS_WIDE_KEYWORDS = new Set(['initial', 'unset', 'revert', 'inherit']);
+function matchCssWideKeyword(value: string): string | null {
+  if (value.length < 5) {
+    return null;
+  }
+  const c0 = value.charCodeAt(0);
+  // Fast reject '#', digits, and ASCII letters other than i/I, u/U, r/R, or leading whitespace
+  if (
+    c0 === 35 /* '#' */ ||
+    (c0 >= 48 && c0 <= 57) /* '0'-'9' */ ||
+    (c0 > 32 && c0 !== 105 && c0 !== 73 && c0 !== 117 && c0 !== 85 && c0 !== 114 && c0 !== 82)
+  ) {
+    return null;
+  }
+  const lowered = value.trim().toLowerCase();
+  if (
+    lowered === 'initial' ||
+    lowered === 'unset' ||
+    lowered === 'revert' ||
+    lowered === 'inherit'
+  ) {
+    return lowered;
+  }
+  return null;
+}
+
 function installCssKeywordInterception(
   prop: CssProperty<View, any> | ShorthandProperty<View, any>,
 ): void {
@@ -4814,8 +5399,8 @@ function installCssKeywordInterception(
   const isInherited = prop instanceof InheritedCssProperty;
   const wrappedSet = function (this: View, value: unknown): void {
     if (typeof value === 'string') {
-      const lowered = value.trim().toLowerCase();
-      if (VIEW_CSS_WIDE_KEYWORDS.has(lowered)) {
+      const lowered = matchCssWideKeyword(value);
+      if (lowered !== null) {
         // Match `@nativescript/core` css-keywords-tests: `inherit` on non-inherited properties resets to default
         const effectiveKeyword = !isInherited && lowered === 'inherit' ? 'unset' : lowered;
         applyCssPropertyValue(this, cssName, effectiveKeyword, 'local');

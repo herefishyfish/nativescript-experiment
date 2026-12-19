@@ -84,6 +84,7 @@ export class CssAnimationProperty<T extends PropertyHost, U> implements Property
   private static readonly _properties: Record<string, CssAnimationProperty<any, any>> = Object.create(
     null,
   );
+  private static _hasAnySet = false;
 
   constructor(options: CssAnimationPropertyOptions<T, U>) {
     this.name = options.name;
@@ -119,6 +120,11 @@ export class CssAnimationProperty<T extends PropertyHost, U> implements Property
     return Object.keys(CssAnimationProperty._properties);
   }
 
+  /** Fast-path check: true only after at least one `CssAnimationProperty` value has been written. */
+  static _hasAnyPropertySet(): boolean {
+    return CssAnimationProperty._hasAnySet;
+  }
+
   isSet(instance: T): boolean {
     return (instance[this._sourceKey] ?? AnimationPropSource.Default) !== AnimationPropSource.Default;
   }
@@ -149,8 +155,12 @@ export class CssAnimationProperty<T extends PropertyHost, U> implements Property
       return;
     }
     if (target._suspendNativeUpdatesCount > 0) {
-      if (target._suspendedUpdates) {
-        target._suspendedUpdates[this.name] = this;
+      if (target.nativeViewProtected !== undefined) {
+        if (target._recordSuspendedUpdate) {
+          target._recordSuspendedUpdate(this);
+        } else if (target._suspendedUpdates) {
+          target._suspendedUpdates[this.name] = this;
+        }
       }
       return;
     }
@@ -193,6 +203,9 @@ export class CssAnimationProperty<T extends PropertyHost, U> implements Property
     const slot = this._slotForSource(source);
     const reset = isResetValue(boxedValue);
 
+    if (!reset) {
+      CssAnimationProperty._hasAnySet = true;
+    }
     if (reset) {
       deleteSymbolSlot(target, slot);
       if (oldSource === source) {

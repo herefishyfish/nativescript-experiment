@@ -807,6 +807,30 @@ export class CompatColor implements CssColorLike {
   }
 }
 
+const VALID_CSS_COLOR_ARGB_CACHE = new Map<string, number>();
+const VALID_CSS_COLOR_ARGB_CACHE_MAX = 1024;
+
+/**
+ * Fast allocation-free CSS color string parser returning packed 32-bit unsigned ARGB
+ * (`0xAARRGGBB`) or `null` if invalid. Caches valid color strings (bounded) so repeated
+ * hex/named color validations and equality checks allocate zero objects.
+ */
+export function tryParseCssColorArgb(raw: string): number | null {
+  const cached = VALID_CSS_COLOR_ARGB_CACHE.get(raw);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const parsed = parseColorStringRaw(raw);
+  if (parsed === null) {
+    return null;
+  }
+  if (VALID_CSS_COLOR_ARGB_CACHE.size >= VALID_CSS_COLOR_ARGB_CACHE_MAX) {
+    VALID_CSS_COLOR_ARGB_CACHE.clear();
+  }
+  VALID_CSS_COLOR_ARGB_CACHE.set(raw, parsed.argb);
+  return parsed.argb;
+}
+
 export function isCssColorValid(value: unknown): boolean {
   if (value === null || value === undefined) {
     return false;
@@ -820,16 +844,19 @@ export function isCssColorValid(value: unknown): boolean {
   if (typeof value !== 'string') {
     return false;
   }
+  if (tryParseCssColorArgb(value) !== null) {
+    return true;
+  }
   const ext = getActiveColorConstructor();
   if (ext) {
     try {
       new ext(value);
       return true;
     } catch {
-      return parseColorStringRaw(value) !== null;
+      return false;
     }
   }
-  return parseColorStringRaw(value) !== null;
+  return false;
 }
 
 export function parseCssColorValue(value: unknown): CssColorLike | undefined {
@@ -1154,6 +1181,10 @@ export class Style extends Observable implements PropertyHost {
 
   get _suspendedUpdates(): Record<string, PropertyDescriptorLike> | null {
     return this.view?._suspendedUpdates ?? null;
+  }
+
+  _recordSuspendedUpdate(prop: PropertyDescriptorLike): void {
+    this.view?._recordSuspendedUpdate(prop);
   }
 
   requestLayout(): void {

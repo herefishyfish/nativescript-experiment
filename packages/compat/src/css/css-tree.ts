@@ -96,6 +96,16 @@ const viewInlineProps = new WeakMap<ViewBase, Set<string>>();
 const viewActiveScope = new WeakMap<ViewBase, CssScope>();
 const viewActiveAnimations = new WeakMap<ViewBase, KeyframeAnimation[]>();
 
+let createdCssScopeCount = 0;
+
+/**
+ * Fast-path check for `ViewBase`: returns `false` when no `CssScope` has ever been
+ * constructed/attached and no application CSS rules have been registered.
+ */
+export function hasAnyCssScopesOrAppCss(): boolean {
+  return createdCssScopeCount > 0 || applicationCssVersion > 0;
+}
+
 export function getActiveCssScope(view: ViewBase): CssScope | undefined {
   return viewActiveScope.get(view);
 }
@@ -104,8 +114,23 @@ export function setActiveCssScope(view: ViewBase, scope: CssScope | undefined): 
   if (scope === undefined) {
     viewActiveScope.delete(view);
   } else {
+    createdCssScopeCount++;
     viewActiveScope.set(view, scope);
   }
+  const viewInternal = view as unknown as {
+    _setPropagatedCssScope?: (s: CssScope | undefined) => void;
+    _activeCssScope?: CssScope | undefined;
+  };
+  if (typeof viewInternal._setPropagatedCssScope === 'function') {
+    viewInternal._setPropagatedCssScope(scope);
+  } else {
+    viewInternal._activeCssScope = scope;
+  }
+}
+
+/** @internal Clear WeakMap entry without recursing (used by `ViewBase._propagateActiveCssScope`). */
+export function clearViewActiveCssScopeEntry(view: ViewBase): void {
+  viewActiveScope.delete(view);
 }
 
 function getNodePseudoClassSet(node: CssNode): Set<string> | undefined {
@@ -1172,6 +1197,7 @@ export class CssScope {
   mediaContext: MediaQueryContext | undefined;
 
   constructor(cssText?: string, mediaContext?: MediaQueryContext) {
+    createdCssScopeCount++;
     this.mediaContext = mediaContext;
     if (cssText) {
       this.css = cssText;
@@ -1342,6 +1368,7 @@ export class CssScope {
   /** Apply matching CSS rules to a single `ViewBase` (without recursing into children). */
   applyToView(view: ViewBase, options?: ApplyCssOptions): void {
     viewActiveScope.set(view, this);
+    (view as unknown as { _activeCssScope?: CssScope | undefined })._activeCssScope = this;
     const { selectors } = this.matchSelectors(view);
 
     const varDecls = new Map<string, string>();
