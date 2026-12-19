@@ -99,9 +99,11 @@ import {
   type StandardSabSession,
 } from './sab-android.js';
 import { addWeakEventListener, removeWeakEventListener } from './weak-event-listener.js';
+import { DatePicker, ListPicker, TimePicker } from './pickers.js';
 
 ensureViewBaseBindingSupport();
 
+export { DatePicker, ListPicker, TimePicker };
 export type { BindingOptions, KeyedTemplate, SelectedIndexChangedEventData };
 
 /** Canonical prop IDs aligned with `@ns-experiment/widget-text`. */
@@ -6183,4 +6185,7 @@ export function registerCoreElements(): void {
   registerElement('SegmentedBarItem', () => SegmentedBarItem, viewWidgetMeta);
   registerElement('FormattedString', () => FormattedString, viewWidgetMeta);
   registerElement('Span', () => Span, viewWidgetMeta);
+  registerElement('ListPicker', () => ListPicker, viewWidgetMeta);
+  registerElement('DatePicker', () => DatePicker, viewWidgetMeta);
+  registerElement('TimePicker', () => TimePicker, viewWidgetMeta);
 }
