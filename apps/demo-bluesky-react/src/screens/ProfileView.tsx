@@ -21,6 +21,7 @@ import {
   toggleRepostRemote,
 } from '../services/atproto.js';
 import { buildFallbackFeed, getFallbackAuthors } from '../services/fixtures.js';
+import { prefetchPostImages } from '../services/image-prefetch.js';
 import { appStore } from '../services/store.js';
 import {
   avatarColorForHandle,
@@ -119,6 +120,9 @@ export function ProfileView({
       cvRef.current?.setItems(
         posts.map((p) => toPostCvItem(p, palette, { loadRemoteImages: !offlineRef.current })),
       );
+      if (!offlineRef.current) {
+        prefetchPostImages(posts, 15);
+      }
     })();
     return () => {
       active = false;

@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Scroll, Switch, Text, TextField, View, useNsReactHost } from '@ns-experiment/react';
+import {
+  ImageCacheIt,
+  formatCacheBytes,
+  type ImageCacheStats,
+} from '@ns-experiment/image-cache';
 import type {
   CollectionItemActionEvent,
   CollectionItemTapEvent,
@@ -58,6 +63,7 @@ import {
   getFallbackFeeds,
   getFallbackNotifications,
 } from './services/fixtures.js';
+import { prefetchPostImages } from './services/image-prefetch.js';
 import { appStore } from './services/store.js';
 import { avatarColorForHandle, getPalette, safeInitial } from './services/theme.js';
 
@@ -157,6 +163,26 @@ export function App() {
   const [loginHandle, setLoginHandle] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [signingIn, setSigningIn] = useState(false);
+
+  // Image cache diagnostics state
+  const [cacheStats, setCacheStats] = useState<ImageCacheStats | null>(null);
+  const [clearingCache, setClearingCache] = useState(false);
+
+  const refreshCacheStats = useCallback(async () => {
+    const next = await ImageCacheIt.getStats();
+    setCacheStats(next);
+  }, []);
+
+  useEffect(() => {
+    ImageCacheIt.enableAutoMM();
+    ImageCacheIt.configure({ transition: 'none' });
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'settings') {
+      void refreshCacheStats();
+    }
+  }, [activeTab, refreshCacheStats]);
 
   // Native templates (compiled ONCE per theme/compact mode change)
   const postTemplates = useMemo(() => buildPostTemplates(palette, compact), [palette, compact]);
@@ -266,12 +292,14 @@ export function App() {
           if (visNew.length > 0) {
             visibleFeedRef.current = [...visibleFeedRef.current, ...visNew];
             feedCvRef.current?.appendItems(visNew.map(toFeedItem));
+            if (!offline) prefetchPostImages(visNew, 15);
           }
         }
       } else {
         const drafts = appStore.getLocalPosts();
         loadedPostsRef.current = [...drafts, ...fetched];
         syncFeedList();
+        if (!offline) prefetchPostImages(fetched, 20);
       }
 
       if (offline) {
@@ -534,6 +562,7 @@ export function App() {
       searchCvRef.current?.setItems(
         posts.map((post) => toPostCvItem(post, palette, { loadRemoteImages: !offline })),
       );
+      if (!offline) prefetchPostImages(posts, 15);
       setSearchStatus(`${posts.length} post(s) for "${q}"`);
     },
     [palette, searchMode, searchQuery],
@@ -1269,12 +1298,92 @@ export function App() {
                   <Switch
                     checked={compact}
                     color={palette.accent}
+                    style={{ width: 52, height: 32, flexShrink: 0 }}
                     onCheckedChange={(ev) => {
                       const next = Boolean(ev.value);
                       appStore.setCompactMode(next);
                       setCompact(next);
                     }}
                   />
+                </View>
+              </View>
+
+              {/* Image Cache Card */}
+              <Text text="IMAGE CACHE" style={{ fontSize: 12, fontWeight: 'bold', color: palette.textMuted }} />
+              <View
+                style={{
+                  padding: 16,
+                  borderRadius: 14,
+                  backgroundColor: palette.surface,
+                  borderWidth: 1,
+                  borderColor: palette.border,
+                  gap: 10,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Text
+                    text={
+                      (cacheStats?.engine ?? ImageCacheIt.getActiveEngine()) === 'glide'
+                        ? 'Glide Disk + Memory Cache'
+                        : 'Built-in Memory Cache'
+                    }
+                    style={{ fontSize: 15, fontWeight: 'bold', color: palette.textPrimary }}
+                  />
+                  <Text
+                    text={cacheStats ? formatCacheBytes(cacheStats.diskBytes) : '...'}
+                    style={{ fontSize: 14, fontWeight: 'bold', color: palette.accent }}
+                  />
+                </View>
+                <Text
+                  text={
+                    cacheStats
+                      ? `Disk files: ${cacheStats.diskFiles} · Memory hits: ${cacheStats.memoryHits} · Disk hits: ${cacheStats.diskHits}\nNetwork loads: ${cacheStats.networkLoads} · Prefetched: ${cacheStats.prefetchCount}`
+                      : 'Loading cache stats...'
+                  }
+                  style={{ fontSize: 12, color: palette.textSecondary, textWrap: true }}
+                />
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <View
+                    onTap={() => {
+                      void refreshCacheStats();
+                    }}
+                    style={{
+                      flex: 1,
+                      alignItems: 'center',
+                      paddingTop: 9,
+                      paddingBottom: 9,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: palette.border,
+                    }}
+                  >
+                    <Text text="Refresh Stats" style={{ fontSize: 13, fontWeight: 'bold', color: palette.textPrimary }} />
+                  </View>
+                  <View
+                    onTap={() => {
+                      if (clearingCache) return;
+                      setClearingCache(true);
+                      void ImageCacheIt.clear()
+                        .then(() => refreshCacheStats())
+                        .then(() => showToast('Image cache cleared'))
+                        .finally(() => setClearingCache(false));
+                    }}
+                    style={{
+                      flex: 1,
+                      alignItems: 'center',
+                      paddingTop: 9,
+                      paddingBottom: 9,
+                      borderRadius: 10,
+                      backgroundColor: palette.bg,
+                      borderWidth: 1,
+                      borderColor: palette.border,
+                    }}
+                  >
+                    <Text
+                      text={clearingCache ? 'Clearing...' : 'Clear Cache'}
+                      style={{ fontSize: 13, fontWeight: 'bold', color: palette.danger }}
+                    />
+                  </View>
                 </View>
               </View>
 
@@ -1292,7 +1401,7 @@ export function App() {
               >
                 <Text text="React 19 Direct-to-SAB" style={{ fontSize: 15, fontWeight: 'bold', color: palette.textPrimary }} />
                 <Text
-                  text={`Renderer: @ns-experiment/react (React 19 + C11 SAB)\nBackend: NsStandardBackend (pure Kotlin views, 0 compat layer)\nList engine: ns/CollectionView (0 JS/JNI on scroll)\nN-API UI: ${host?.isNativeNapiBackend ? 'active' : 'fallback'} · Active nodes: ${host?.activeNodeCount ?? 0}`}
+                  text={`Renderer: @ns-experiment/react (React 19 + C11 SAB)\nBackend: NsStandardBackend (pure Kotlin views, 0 compat layer)\nList engine: ns/CollectionView (0 JS/JNI on scroll)\nImage cache: @ns-experiment/image-cache (${ImageCacheIt.getActiveEngine()})\nN-API UI: ${host?.isNativeNapiBackend ? 'active' : 'fallback'} · Active nodes: ${host?.activeNodeCount ?? 0}`}
                   style={{ fontSize: 12, color: palette.textSecondary, textWrap: true }}
                 />
               </View>

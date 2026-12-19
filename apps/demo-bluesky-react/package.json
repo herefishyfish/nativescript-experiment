@@ -12,6 +12,7 @@
   "dependencies": {
     "@ns-experiment/compat": "workspace:*",
     "@ns-experiment/core": "workspace:*",
+    "@ns-experiment/image-cache": "workspace:*",
     "@ns-experiment/kernel": "workspace:*",
     "@ns-experiment/react": "workspace:*",
     "@ns-experiment/widget-collection-view": "workspace:*",

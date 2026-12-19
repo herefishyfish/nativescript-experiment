@@ -2161,7 +2161,6 @@ class NsStandardBackend :
             return
         }
         if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-            tryClearOptionalGlide(img)
             NsHttpHelper.loadImageInto(img, trimmed, hintWidthPx, hintHeightPx)
             return
         }

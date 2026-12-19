@@ -17,6 +17,7 @@ import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.util.Collections
+import java.util.ServiceLoader
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -54,6 +55,26 @@ interface NsHttpDirectCallback {
 }
 
 /**
+ * Pluggable image loading and caching Service Provider Interface.
+ *
+ * Discovered automatically via JVM `ServiceLoader` using
+ * `META-INF/services/org.nativescript.experiment.NsImageLoader` (for example from
+ * `@ns-experiment/image-cache`), or registered via [NsHttpHelper.setImageLoader].
+ * When no provider is installed, [NsHttpHelper] uses its built-in pure-Kotlin
+ * downsampled memory-LRU loader with zero external dependencies.
+ */
+interface NsImageLoader {
+    /** Diagnostic engine name (e.g. `"glide"`). */
+    val loaderName: String
+
+    /** Loads a remote image [url] into [view] with optional target dimensions in pixels. */
+    fun loadInto(view: ImageView, url: String, hintWidthPx: Int, hintHeightPx: Int)
+
+    /** Cancels any pending image load associated with [view]. */
+    fun cancel(view: ImageView)
+}
+
+/**
  * Minimal pure-Kotlin `HttpURLConnection` background-thread fetcher and LRU-cached bitmap
  * image loader (zero third-party image dependencies) used on Android V8.
  */
@@ -83,9 +104,49 @@ object NsHttpHelper {
         Collections.synchronizedMap(WeakHashMap())
     private val inFlightImages = ConcurrentHashMap<String, MutableList<WeakReference<ImageView>>>()
 
+    @Volatile
+    private var imageLoaderResolved = false
+
+    @Volatile
+    private var discoveredImageLoader: NsImageLoader? = null
+
+    private fun resolveImageLoader(): NsImageLoader? {
+        if (imageLoaderResolved) return discoveredImageLoader
+        synchronized(this) {
+            if (imageLoaderResolved) return discoveredImageLoader
+            discoveredImageLoader = try {
+                val sl = ServiceLoader.load(
+                    NsImageLoader::class.java,
+                    NsImageLoader::class.java.classLoader,
+                )
+                sl.firstOrNull()
+            } catch (_: Throwable) {
+                null
+            }
+            imageLoaderResolved = true
+            return discoveredImageLoader
+        }
+    }
+
+    @JvmStatic
+    fun setImageLoader(loader: NsImageLoader?) {
+        synchronized(this) {
+            discoveredImageLoader = loader
+            imageLoaderResolved = true
+        }
+    }
+
+    @JvmStatic
+    fun getActiveImageLoaderName(): String = resolveImageLoader()?.loaderName ?: "builtin"
+
     @JvmStatic
     fun cancelImageLoad(view: ImageView) {
         activeImageUrls.remove(view)
+        try {
+            resolveImageLoader()?.cancel(view)
+        } catch (_: Throwable) {
+            // Ignore lifecycle errors when cancelling during view teardown.
+        }
     }
 
     private fun isContextDestroyed(view: ImageView): Boolean {
@@ -343,6 +404,12 @@ object NsHttpHelper {
     fun loadImageInto(view: ImageView, url: String, hintWidthPx: Int, hintHeightPx: Int) {
         if (url.isBlank()) return
         if (isContextDestroyed(view)) return
+        val externalLoader = resolveImageLoader()
+        if (externalLoader != null) {
+            activeImageUrls.remove(view)
+            externalLoader.loadInto(view, url, hintWidthPx, hintHeightPx)
+            return
+        }
         val w = when {
             hintWidthPx > 0 -> hintWidthPx
             view.width > 0 -> view.width

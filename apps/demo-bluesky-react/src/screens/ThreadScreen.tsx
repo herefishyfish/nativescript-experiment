@@ -22,6 +22,7 @@ import {
   toggleRepostRemote,
 } from '../services/atproto.js';
 import { buildFallbackThread } from '../services/fixtures.js';
+import { prefetchPostImages } from '../services/image-prefetch.js';
 import { appStore } from '../services/store.js';
 import type { ThemePalette } from '../services/theme.js';
 
@@ -107,6 +108,12 @@ export function ThreadScreen({
     }
     rowsRef.current = built;
     cvRef.current?.setItems(built.map(rowToCvItem));
+    if (!offlineRef.current) {
+      prefetchPostImages(
+        nodes.map((n) => n.post),
+        20,
+      );
+    }
   }, [anchorPost, rowToCvItem]);
 
   useEffect(() => {
