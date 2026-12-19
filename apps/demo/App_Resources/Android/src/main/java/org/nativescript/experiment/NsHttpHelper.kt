@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.util.LruCache
 import android.widget.ImageView
 import org.json.JSONArray
@@ -17,7 +18,9 @@ import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.util.Collections
 import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Callback delivering raw HTTP response bytes back onto the Android Main Looper
@@ -56,15 +59,29 @@ interface NsHttpDirectCallback {
  */
 object NsHttpHelper {
     private val executor = Executors.newCachedThreadPool()
+    private val imageThreadCounter = AtomicInteger(1)
+    private val imageExecutor = Executors.newFixedThreadPool(4) { runnable ->
+        Thread({
+            try {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+            } catch (_: Throwable) {
+                // Ignore if priority adjustment is unavailable.
+            }
+            runnable.run()
+        }, "ns-img-${imageThreadCounter.getAndIncrement()}").apply {
+            isDaemon = true
+        }
+    }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val imageCache: LruCache<String, Bitmap> = run {
-        val maxKb = ((Runtime.getRuntime().maxMemory() / 1024L) / 16L).toInt().coerceIn(4096, 16384)
+        val maxKb = ((Runtime.getRuntime().maxMemory() / 1024L) / 8L).toInt().coerceIn(8192, 49152)
         object : LruCache<String, Bitmap>(maxKb) {
             override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
         }
     }
     private val activeImageUrls: MutableMap<ImageView, String> =
         Collections.synchronizedMap(WeakHashMap())
+    private val inFlightImages = ConcurrentHashMap<String, MutableList<WeakReference<ImageView>>>()
 
     @JvmStatic
     fun cancelImageLoad(view: ImageView) {
@@ -283,37 +300,101 @@ object NsHttpHelper {
         }
     }
 
+    private fun quantizeTargetBucket(maxDimPx: Int): Int = when {
+        maxDimPx <= 0 -> 1080
+        maxDimPx <= 160 -> 160
+        maxDimPx <= 320 -> 320
+        maxDimPx <= 640 -> 640
+        else -> 1080
+    }
+
+    private fun decodeDownsampled(bytes: ByteArray, targetMaxEdge: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val outW = bounds.outWidth
+        val outH = bounds.outHeight
+        if (outW <= 0 || outH <= 0) {
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }
+        var inSampleSize = 1
+        val maxSrc = maxOf(outW, outH)
+        while ((maxSrc / (inSampleSize * 2)) >= targetMaxEdge) {
+            inSampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            this.inSampleSize = inSampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.also { bmp ->
+            try {
+                bmp.prepareToDraw()
+            } catch (_: Throwable) {
+                // Best-effort pre-upload hint.
+            }
+        }
+    }
+
     @JvmStatic
     fun loadImageInto(view: ImageView, url: String) {
+        loadImageInto(view, url, 0, 0)
+    }
+
+    @JvmStatic
+    fun loadImageInto(view: ImageView, url: String, hintWidthPx: Int, hintHeightPx: Int) {
         if (url.isBlank()) return
         if (isContextDestroyed(view)) return
-        activeImageUrls[view] = url
-        val cached = imageCache.get(url)
+        val w = when {
+            hintWidthPx > 0 -> hintWidthPx
+            view.width > 0 -> view.width
+            (view.layoutParams?.width ?: 0) > 0 -> view.layoutParams.width
+            else -> 0
+        }
+        val h = when {
+            hintHeightPx > 0 -> hintHeightPx
+            view.height > 0 -> view.height
+            (view.layoutParams?.height ?: 0) > 0 -> view.layoutParams.height
+            else -> 0
+        }
+        val bucket = quantizeTargetBucket(maxOf(w, h))
+        val cacheKey = "$url#$bucket"
+        activeImageUrls[view] = cacheKey
+        val cached = imageCache.get(cacheKey)
         if (cached != null && !cached.isRecycled) {
             view.setImageBitmap(cached)
             return
         }
+        // Clear any recycled bitmap immediately so scrolled rows never flash stale avatars/photos.
+        view.setImageDrawable(null)
         val viewRef = WeakReference(view)
-        executor.execute {
+        var shouldFetch = false
+        synchronized(inFlightImages) {
+            val existing = inFlightImages[cacheKey]
+            if (existing != null) {
+                existing.add(viewRef)
+            } else {
+                inFlightImages[cacheKey] = mutableListOf(viewRef)
+                shouldFetch = true
+            }
+        }
+        if (!shouldFetch) return
+        imageExecutor.execute {
             var conn: HttpURLConnection? = null
+            var decoded: Bitmap? = null
             try {
                 conn = (URL(url).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     instanceFollowRedirects = true
-                    connectTimeout = 15000
-                    readTimeout = 15000
+                    connectTimeout = 12000
+                    readTimeout = 12000
                 }
                 val status = conn.responseCode
-                if (status !in 200..299) return@execute
-                val bytes = conn.inputStream?.use { it.readBytes() } ?: return@execute
-                if (bytes.isEmpty()) return@execute
-                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@execute
-                imageCache.put(url, bmp)
-                mainHandler.post {
-                    val target = viewRef.get() ?: return@post
-                    if (isContextDestroyed(target)) return@post
-                    if (activeImageUrls[target] == url && !bmp.isRecycled) {
-                        target.setImageBitmap(bmp)
+                if (status in 200..299) {
+                    val bytes = conn.inputStream?.use { it.readBytes() }
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        decoded = decodeDownsampled(bytes, bucket)
+                        if (decoded != null) {
+                            imageCache.put(cacheKey, decoded)
+                        }
                     }
                 }
             } catch (_: Throwable) {
@@ -323,6 +404,22 @@ object NsHttpHelper {
                     conn?.disconnect()
                 } catch (_: Throwable) {
                     // ignore
+                }
+                val waiters = synchronized(inFlightImages) {
+                    inFlightImages.remove(cacheKey)
+                }
+                val bmp = decoded
+                if (bmp != null && !bmp.isRecycled && waiters != null && waiters.isNotEmpty()) {
+                    mainHandler.post {
+                        if (bmp.isRecycled) return@post
+                        for (ref in waiters) {
+                            val target = ref.get() ?: continue
+                            if (isContextDestroyed(target)) continue
+                            if (activeImageUrls[target] == cacheKey) {
+                                target.setImageBitmap(bmp)
+                            }
+                        }
+                    }
                 }
             }
         }

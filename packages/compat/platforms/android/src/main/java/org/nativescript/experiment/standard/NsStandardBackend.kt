@@ -243,6 +243,7 @@ class NsStandardBackend :
         private const val DIRTY_BG = 1 shl 2
         private const val DIRTY_FONT = 1 shl 3
         private const val DIRTY_TEXT = 1 shl 4
+        private const val DIRTY_IMAGE = 1 shl 5
 
         private const val DEFAULT_BORDER_COLOR = 0xFF000000.toInt()
     }
@@ -1994,9 +1995,9 @@ class NsStandardBackend :
         }
         when (propId) {
             WPROP_TEXT -> {
-                rec.rawText = value
                 when (val v = rec.view) {
                     is EditText -> {
+                        rec.rawText = value
                         val current = v.text?.toString() ?: ""
                         if (current != value) {
                             rec.suppressEvents = true
@@ -2009,9 +2010,12 @@ class NsStandardBackend :
                         }
                     }
                     is TextView -> {
+                        if (rec.rawText == value) return
+                        rec.rawText = value
                         v.text = value
                     }
                     is SearchView -> {
+                        rec.rawText = value
                         val current = v.query?.toString() ?: ""
                         if (current != value) {
                             rec.suppressEvents = true
@@ -2025,6 +2029,7 @@ class NsStandardBackend :
                 }
             }
             WPROP_FORMATTED_TEXT -> {
+                if (rec.rawText == value) return
                 rec.rawText = value
                 val tv = rec.view as? TextView
                 if (tv != null) {
@@ -2066,9 +2071,9 @@ class NsStandardBackend :
                 markDirty(rec, DIRTY_FONT, inBatch)
             }
             WPROP_IMAGE_SRC -> {
+                if (rec.lastImageSrc == value) return
                 rec.lastImageSrc = value
-                val img = rec.view as? ImageView ?: return
-                applyImageSrc(img, value)
+                markDirty(rec, DIRTY_IMAGE, inBatch)
             }
         }
     }
@@ -2147,7 +2152,7 @@ class NsStandardBackend :
         }
     }
 
-    private fun applyImageSrc(img: ImageView, src: String) {
+    private fun applyImageSrc(img: ImageView, src: String, hintWidthPx: Int = 0, hintHeightPx: Int = 0) {
         val trimmed = src.trim()
         if (trimmed.isEmpty()) {
             NsHttpHelper.cancelImageLoad(img)
@@ -2157,7 +2162,7 @@ class NsStandardBackend :
         }
         if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
             tryClearOptionalGlide(img)
-            NsHttpHelper.loadImageInto(img, trimmed)
+            NsHttpHelper.loadImageInto(img, trimmed, hintWidthPx, hintHeightPx)
             return
         }
         NsHttpHelper.cancelImageLoad(img)
@@ -2291,6 +2296,14 @@ class NsStandardBackend :
 
         if ((flags and DIRTY_LP) != 0) {
             syncLayoutParamsToParent(rec, view)
+        }
+
+        if ((flags and DIRTY_IMAGE) != 0) {
+            val img = view as? ImageView
+            val src = rec.lastImageSrc
+            if (img != null && src != null) {
+                applyImageSrc(img, src, rec.widthPx, rec.heightPx)
+            }
         }
     }
 
