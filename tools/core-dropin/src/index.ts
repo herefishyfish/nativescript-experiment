@@ -471,6 +471,52 @@ export interface AndroidActivityCallbacks {
 }
 
 export function setActivityCallbacks(activity: any): void {
+  const dispatchBackPress = (act: any): boolean => {
+    const args = {
+      eventName: 'activityBackPressed',
+      object: Application,
+      android: act,
+      activity: act,
+      cancel: false,
+    };
+    Application.notify(args as any);
+    if (args.cancel) {
+      return true;
+    }
+    const top = Frame.topmost();
+    if (top && top.canGoBack()) {
+      top.goBack();
+      return true;
+    }
+    return false;
+  };
+
+  const registerAndroidXBackDispatcher = (act: any): void => {
+    try {
+      const runtimeCtor = g.org?.nativescript?.experiment?.NsAndroidRuntime;
+      const HandlerCtor = g.org?.nativescript?.experiment?.NsBackPressedHandler;
+      if (!runtimeCtor || typeof HandlerCtor !== 'function') {
+        return;
+      }
+      const appCtx =
+        typeof act.getApplicationContext === 'function' ? act.getApplicationContext() : act;
+      const runtime = runtimeCtor.getInstance(appCtx);
+      if (!runtime || typeof runtime.registerBackPressedHandler !== 'function') {
+        return;
+      }
+      const handler = new HandlerCtor({
+        onBackPressed() {
+          return dispatchBackPress(act);
+        },
+      });
+      // Retain strong ref on the Activity so GC cannot reclaim the JS callback proxy.
+      act._nsBackPressedHandler = handler;
+      runtime.registerBackPressedHandler(act, handler);
+    } catch {
+      // Fall back to legacy onBackPressed when ComponentActivity is unavailable.
+    }
+  };
+
   const callbacks: AndroidActivityCallbacks = {
     onCreate(act, savedInstanceState, intent, superFunc) {
       applyLaunchThemeMetadata(act);
@@ -486,6 +532,7 @@ export function setActivityCallbacks(activity: any): void {
       slot.foregroundActivity = act;
       slot.paused = false;
       androidActivityAttached = true;
+      registerAndroidXBackDispatcher(act);
 
       Application.notify({
         eventName: 'activityCreated',
@@ -593,20 +640,7 @@ export function setActivityCallbacks(activity: any): void {
     },
 
     onBackPressed(act, superFunc) {
-      const args = {
-        eventName: 'activityBackPressed',
-        object: Application,
-        android: act,
-        activity: act,
-        cancel: false,
-      };
-      Application.notify(args as any);
-      if (args.cancel) {
-        return;
-      }
-      const top = Frame.topmost();
-      if (top && top.canGoBack()) {
-        top.goBack();
+      if (dispatchBackPress(act)) {
         return;
       }
       if (typeof superFunc === 'function') {

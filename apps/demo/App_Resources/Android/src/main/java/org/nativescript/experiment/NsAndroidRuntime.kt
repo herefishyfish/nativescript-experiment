@@ -13,6 +13,8 @@ import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.EditText
 import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import java.lang.ref.WeakReference
 import java.nio.ByteBuffer
@@ -39,6 +41,15 @@ interface NsUiEventListener {
  */
 interface NsDialogCallback {
     fun onResult(payload: String)
+}
+
+/**
+ * Java/JS-callable handler invoked by AndroidX `OnBackPressedDispatcher` (Android 13–16
+ * predictive back gestures and system back button). Return `true` when handled in JS
+ * (e.g. `Frame.topmost().goBack()`), or `false` to fall through to default Activity finish.
+ */
+interface NsBackPressedHandler {
+    fun onBackPressed(): Boolean
 }
 
 /**
@@ -1202,6 +1213,36 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         }
         Log.i(VERIFY_TAG, "[VIEWPORT] updated=${widthDp}x${heightDp}dp density=$d")
         viewportListener?.onViewportChanged(widthDp, heightDp)
+    }
+
+    /**
+     * Registers an AndroidX [OnBackPressedCallback] on [activity]'s `OnBackPressedDispatcher`
+     * so Android 13–16 predictive back gestures and system back route cleanly into JS navigation.
+     */
+    fun registerBackPressedHandler(activity: Activity, handler: NsBackPressedHandler): Boolean {
+        val componentActivity = activity as? ComponentActivity ?: return false
+        val dispatcher = componentActivity.onBackPressedDispatcher
+        val callback = object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val handled = try {
+                    handler.onBackPressed()
+                } catch (_: Throwable) {
+                    false
+                }
+                if (!handled) {
+                    isEnabled = false
+                    try {
+                        dispatcher.onBackPressed()
+                    } finally {
+                        isEnabled = true
+                    }
+                }
+            }
+        }
+        runOnUiThreadSync {
+            dispatcher.addCallback(componentActivity, callback)
+        }
+        return true
     }
 
     /** Registers the global UI event listener for node tap/value callbacks. */
