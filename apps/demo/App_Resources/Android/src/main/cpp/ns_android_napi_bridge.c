@@ -42,7 +42,8 @@ typedef enum ns_android_batch_op {
   NS_BATCH_LAYOUT_EDGES_F32 = 11,
   NS_BATCH_LAYOUT_RESET     = 12,
   NS_BATCH_LAYOUT_COMPUTE   = 13,
-  NS_BATCH_SET_ROOT         = 14
+  NS_BATCH_SET_ROOT         = 14,
+  NS_BATCH_CREATE_DYNAMIC   = 15
 } ns_android_batch_op_t;
 
 #define NS_BATCH_WORDS_PER_OP 6u
@@ -294,14 +295,25 @@ static void android_host_dispatch_op_slab(void *ctx, uint8_t opcode, uint16_t pr
                 (int32_t)node_id, (int32_t)off, (int32_t)slab_len);
 }
 
+static void android_host_create_dynamic_view(void *ctx, ns_node_id_t node_id,
+                                             uint16_t widget_type_id,
+                                             uint32_t backend_id,
+                                             uint32_t create_flags) {
+  (void)ctx;
+  ns_batch_push(NS_BATCH_CREATE_DYNAMIC, (int32_t)node_id,
+                (int32_t)widget_type_id, (int32_t)backend_id,
+                (int32_t)create_flags, 0);
+}
+
 static const ns_host_vtable_t g_android_host_vtable = {
-  .create_view      = android_host_create_view,
-  .destroy_view     = android_host_destroy_view,
-  .attach_child     = android_host_attach_child,
-  .detach_child     = android_host_detach_child,
-  .apply_frame      = NULL,
-  .dispatch_op      = android_host_dispatch_op,
-  .dispatch_op_slab = android_host_dispatch_op_slab,
+  .create_view         = android_host_create_view,
+  .destroy_view        = android_host_destroy_view,
+  .attach_child        = android_host_attach_child,
+  .detach_child        = android_host_detach_child,
+  .apply_frame         = NULL,
+  .dispatch_op         = android_host_dispatch_op,
+  .dispatch_op_slab    = android_host_dispatch_op_slab,
+  .create_dynamic_view = android_host_create_dynamic_view,
 };
 
 /* ============================================================================

@@ -27,6 +27,13 @@ import {
  */
 export interface CommandSink<TNode extends number = NodeId> {
   createNode(widgetOpcode: number, flags?: number): TNode;
+  createDynamicNode?(widgetTypeId: number, backendId?: number, createFlags?: number): TNode;
+  createDynamicNodeWithId?(
+    nodeId: TNode,
+    widgetTypeId: number,
+    backendId?: number,
+    createFlags?: number,
+  ): TNode;
   destroyNode(nodeId: TNode): void;
   appendChild(parentId: TNode, childId: TNode): void;
   insertBefore(parentId: TNode, childId: TNode, anchorId: TNode): void;
@@ -209,6 +216,37 @@ export class CommandProducer implements CommandSink<NodeId> {
     const id = this.allocateNodeId();
     this.push(Opcode.CREATE_NODE, id, widgetOpcode & 0xff, flags >>> 0);
     return id;
+  }
+
+  createDynamicNodeWithId(
+    nodeId: NodeId,
+    widgetTypeId: number,
+    backendId: number = 0,
+    createFlags: number = 0,
+  ): NodeId {
+    if (!Number.isInteger(widgetTypeId) || widgetTypeId < 1 || widgetTypeId > 0xffff) {
+      throw new RangeError(
+        `widgetTypeId must be an integer in 1..65535, received ${widgetTypeId}`,
+      );
+    }
+    this.push(
+      Opcode.CREATE_DYNAMIC,
+      nodeId,
+      backendId >>> 0,
+      createFlags >>> 0,
+      widgetTypeId & 0xffff,
+      CommandFlag.NONE,
+    );
+    return nodeId;
+  }
+
+  createDynamicNode(
+    widgetTypeId: number,
+    backendId: number = 0,
+    createFlags: number = 0,
+  ): NodeId {
+    const id = this.allocateNodeId();
+    return this.createDynamicNodeWithId(id, widgetTypeId, backendId, createFlags);
   }
 
   destroyNode(nodeId: NodeId): void {

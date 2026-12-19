@@ -106,6 +106,11 @@ export enum Opcode {
   SET_ROOT = 0x06,
   MARK_DIRTY = 0x07,
   COMPUTE_LAYOUT = 0x08,
+  /**
+   * Create a dynamic-wire widget node (`word0.prop_id = widgetTypeId` in `1..65535`,
+   * `arg0 = backendId` where `0` = auto/dynamic, `arg1 = createFlags`).
+   */
+  CREATE_DYNAMIC = 0x09,
 
   // Layout (0x20 - 0x5F)
   LAYOUT_SET_F32 = 0x20,
@@ -134,6 +139,8 @@ export enum WidgetOpcode {
   BUTTON = 0xaa,
   SWITCH = 0xab,
   SLIDER = 0xac,
+  /** Dynamic wire widget dispatch carrying a 16-bit dynamic `propId` (`1..65535`). */
+  DYNAMIC = 0xff,
 }
 
 /**

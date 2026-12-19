@@ -76,6 +76,7 @@ typedef enum ns_opcode {
   NS_OP_SET_ROOT             = 0x06,
   NS_OP_MARK_DIRTY           = 0x07,
   NS_OP_COMPUTE_LAYOUT       = 0x08,
+  NS_OP_CREATE_DYNAMIC       = 0x09,
 
   /* Layout opcodes: 0x20 - 0x5F */
   NS_OP_LAYOUT_SET_F32       = 0x20,
@@ -96,7 +97,9 @@ typedef enum ns_opcode {
   /* Built-in widget opcodes: 0xA0 - 0xFF */
   NS_OP_WIDGET_VIEW          = 0xA0,
   NS_OP_WIDGET_TEXT          = 0xA1,
-  NS_OP_WIDGET_IMAGE         = 0xA2
+  NS_OP_WIDGET_IMAGE         = 0xA2,
+  /* Dynamic wire widget dispatch (16-bit prop_id = 1..65535) */
+  NS_OP_WIDGET_DYNAMIC       = 0xFF
 } ns_opcode_t;
 
 typedef enum ns_cmd_flag {
@@ -252,6 +255,9 @@ typedef struct ns_host_vtable {
   void (*dispatch_op_slab)(void *ctx, uint8_t opcode, uint16_t prop_id,
                            ns_node_id_t node_id, const uint8_t *slab_data,
                            uint32_t slab_len);
+  void (*create_dynamic_view)(void *ctx, ns_node_id_t node_id,
+                              uint16_t widget_type_id, uint32_t backend_id,
+                              uint32_t create_flags);
 } ns_host_vtable_t;
 
 /*
@@ -359,6 +365,15 @@ ns_result_t ns_kernel_create_node_with_id(ns_kernel_t *kernel,
                                           ns_node_id_t node_id,
                                           uint8_t widget_opcode,
                                           uint32_t flags);
+ns_node_id_t ns_kernel_create_dynamic_node(ns_kernel_t *kernel,
+                                           uint16_t widget_type_id,
+                                           uint32_t backend_id,
+                                           uint32_t create_flags);
+ns_result_t ns_kernel_create_dynamic_node_with_id(ns_kernel_t *kernel,
+                                                  ns_node_id_t node_id,
+                                                  uint16_t widget_type_id,
+                                                  uint32_t backend_id,
+                                                  uint32_t create_flags);
 ns_result_t ns_kernel_destroy_node(ns_kernel_t *kernel, ns_node_id_t node_id);
 ns_result_t ns_kernel_append_child(ns_kernel_t *kernel, ns_node_id_t parent_id,
                                    ns_node_id_t child_id);
@@ -397,6 +412,8 @@ uint32_t ns_kernel_get_dirty_flags(const ns_kernel_t *kernel,
                                    ns_node_id_t node_id);
 uint8_t ns_kernel_get_widget_opcode(const ns_kernel_t *kernel,
                                     ns_node_id_t node_id);
+uint16_t ns_kernel_get_widget_type_id(const ns_kernel_t *kernel,
+                                      ns_node_id_t node_id);
 
 #ifdef __cplusplus
 }
