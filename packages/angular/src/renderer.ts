@@ -30,10 +30,13 @@ import {
   computeLayout,
   createNode,
   destroyNode,
+  encodeCreateNodeFlags,
   f32ToU32,
   flush,
   insertBefore,
   removeChild,
+  resolveLayoutBackendId,
+  setDefaultLayoutBackend,
   setHostA11yI32,
   setHostA11yStr,
   setHostBgColor,
@@ -47,6 +50,7 @@ import {
   setWidgetProp,
   setWidgetStringProp,
   type Kernel,
+  type LayoutBackendSpec,
   type NodeId,
 } from '@ns-experiment/kernel';
 import {
@@ -75,6 +79,7 @@ export interface NsAngularNode {
   readonly opcode: number;
   readonly tag: string;
   readonly kind: 'element' | 'text' | 'comment';
+  backendId?: number;
   parent: NsAngularNode | null;
   readonly children: NsAngularNode[];
   readonly attributes: Map<string, string>;
@@ -89,6 +94,8 @@ export interface NsAngularNode {
 }
 
 export interface NsAngularRendererOptions {
+  /** Optional default layout backend (`'standard'`, `'mason'`, `'yoga'`, or numeric ID). */
+  backend?: LayoutBackendSpec | undefined;
   customTags?: Readonly<Record<string, number>> | undefined;
   /**
    * Optional host hook notified after SAB ring flush whenever a node gains or
@@ -439,6 +446,9 @@ export class NsAngularRenderer implements Renderer2 {
 
   constructor(kernel: Kernel, options: NsAngularRendererOptions = {}) {
     this.kernel = kernel;
+    if (options.backend !== undefined) {
+      setDefaultLayoutBackend(options.backend);
+    }
     this.customTagMap = {
       ...(options.customTags ?? {}),
     };
@@ -487,6 +497,7 @@ export class NsAngularRenderer implements Renderer2 {
     name: string,
     _namespace?: string | null,
     componentSheet: CompiledStylesheet | null = null,
+    backend?: LayoutBackendSpec,
   ): NsAngularNode {
     const lower = name.toLowerCase();
     if (VIRTUAL_TAGS.has(lower)) {
@@ -495,6 +506,7 @@ export class NsAngularRenderer implements Renderer2 {
         opcode: 0,
         tag: name,
         kind: 'element',
+        backendId: 0,
         parent: null,
         children: [],
         attributes: new Map(),
@@ -510,12 +522,15 @@ export class NsAngularRenderer implements Renderer2 {
     }
 
     const opcode = this.resolveTagOpcode(name);
-    const id = createNode(this.kernel, opcode);
+    const backendId = backend !== undefined ? resolveLayoutBackendId(backend) : 0;
+    const flags = backendId !== 0 ? encodeCreateNodeFlags(backendId) : 0;
+    const id = createNode(this.kernel, opcode, flags);
     const node: NsAngularNode = {
       id,
       opcode,
       tag: name,
       kind: 'element',
+      backendId,
       parent: null,
       children: [],
       attributes: new Map(),
@@ -537,6 +552,68 @@ export class NsAngularRenderer implements Renderer2 {
       this.syncElementStyles(node);
     }
     return node;
+  }
+
+  private rebindElementBackend(el: NsAngularNode, spec: LayoutBackendSpec): void {
+    if (el.kind !== 'element' || el.id === NODE_ID_NULL || el.destroyed) return;
+    const nextBackendId = resolveLayoutBackendId(spec);
+    if ((el.backendId ?? 0) === nextBackendId) return;
+
+    const oldId = el.id;
+    const parent = el.parent;
+    const siblingIdx = parent ? parent.children.indexOf(el) : -1;
+    const wasClickable = this.activeClickable.has(oldId);
+
+    if (parent && parent.id !== NODE_ID_NULL) {
+      removeChild(this.kernel, parent.id, oldId);
+    }
+    this.nodesById.delete(oldId);
+    this.activeClickable.delete(oldId);
+    this.pendingClickable.delete(oldId);
+    destroyNode(this.kernel, oldId);
+
+    const flags = nextBackendId !== 0 ? encodeCreateNodeFlags(nextBackendId) : 0;
+    const newId = createNode(this.kernel, el.opcode, flags);
+    el.id = newId;
+    el.backendId = nextBackendId;
+    this.nodesById.set(newId, el);
+
+    const legacyKind = applyLegacyContainerDefaults(this.kernel, newId, el.tag);
+    if (legacyKind === LegacyLayoutKind.ABSOLUTE) {
+      this.absoluteLayoutNodes.add(el);
+    }
+    el.appliedClassStyles.clear();
+    if (el.componentStylesheet || getGlobalStylesheets().length > 0) {
+      this.syncElementStyles(el);
+    }
+    for (const [k, v] of el.attributes) {
+      if (k === 'backend' || k === 'class' || k === 'style') continue;
+      this.applyPropertyOrStyle(el, k, v);
+    }
+    for (const [k, v] of el.inlineStyles) {
+      this.applyPropertyOrStyle(el, k, v);
+    }
+    if (isTextAggregatingOpcode(el.opcode) && el.value) {
+      setWidgetStringProp(this.kernel, newId, el.opcode, 1, el.value);
+    }
+    if (wasClickable) {
+      this.activeClickable.add(newId);
+      this.pendingClickable.set(newId, true);
+    }
+    for (const child of el.children) {
+      if (child.id !== NODE_ID_NULL) {
+        appendChild(this.kernel, newId, child.id);
+      }
+    }
+    if (parent && parent.id !== NODE_ID_NULL) {
+      const anchorId =
+        siblingIdx !== -1 ? this.findNextRealAnchorId(parent, siblingIdx + 1) : NODE_ID_NULL;
+      if (anchorId !== NODE_ID_NULL) {
+        insertBefore(this.kernel, parent.id, newId, anchorId);
+      } else {
+        appendChild(this.kernel, parent.id, newId);
+      }
+    }
   }
 
   attachComponentStylesheet(host: NsAngularNode, sheet: CompiledStylesheet): void {
@@ -771,6 +848,10 @@ export class NsAngularRenderer implements Renderer2 {
 
   setAttribute(el: NsAngularNode, name: string, value: string, _namespace?: string | null): void {
     el.attributes.set(name, value);
+    if (name === 'backend') {
+      this.rebindElementBackend(el, value as LayoutBackendSpec);
+      return;
+    }
     if (name === 'class') {
       el.classes.clear();
       for (const token of value.split(/\s+/)) {
@@ -850,6 +931,11 @@ export class NsAngularRenderer implements Renderer2 {
   setProperty(el: NsAngularNode, name: string, value: unknown): void {
     if (el.kind === 'text' && el.id === NODE_ID_NULL) {
       this.materializeTextNode(el);
+    }
+    if (name === 'backend') {
+      el.attributes.set('backend', String(value ?? ''));
+      this.rebindElementBackend(el, value as LayoutBackendSpec);
+      return;
     }
     if (name === 'className' && typeof value === 'string') {
       this.setAttribute(el, 'class', value);

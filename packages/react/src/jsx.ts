@@ -1,4 +1,5 @@
 import type { Key, ReactNode, Ref } from 'react';
+import type { LayoutBackendSpec } from '@ns-experiment/kernel';
 import type { NsReactInstance } from './reconciler.js';
 
 export type NsDimension = number | string;
@@ -151,6 +152,8 @@ export interface NsReactA11yProps {
 export interface NsReactCommonProps extends NsReactStyle, NsReactA11yProps {
   key?: Key | null | undefined;
   ref?: Ref<NsReactInstance> | undefined;
+  /** Optional per-element layout/view backend override (`'standard'`, `'mason'`, `'yoga'`, or numeric ID). */
+  backend?: LayoutBackendSpec | undefined;
   children?: ReactNode | undefined;
   style?: NsReactStyle | undefined;
   row?: number | string | undefined;

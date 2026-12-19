@@ -136,6 +136,89 @@ export enum WidgetOpcode {
   SLIDER = 0xac,
 }
 
+/**
+ * Canonical layout/view backend IDs packed into `CREATE_NODE` `flags & 0xFF`.
+ * Must match `NsBackendIds` in `NsLayoutBackend.kt`.
+ */
+export enum LayoutBackendId {
+  /** Selects the runtime's configured default backend automatically. */
+  DEFAULT = 0,
+  /** Standard built-in NativeScript Android/iOS view & layout backend (`@ns-experiment/compat`). */
+  STANDARD = 1,
+  /** Native Rust MasonKit layout/view backend (`@ns-experiment/layout-mason`). */
+  MASON = 2,
+  /** Yoga layout backend (`@ns-experiment/layout-yoga`). */
+  YOGA = 3,
+}
+
+/** Ergonomic backend specifier accepted by framework bootstrap APIs and per-element `backend` props. */
+export type LayoutBackendSpec = 'default' | 'standard' | 'mason' | 'yoga' | number;
+
+/**
+ * Resolves a backend name (`'default'`, `'standard'`, `'mason'`, `'yoga'`) or numeric ID (`0..255`)
+ * to its canonical `LayoutBackendId` byte. Unrecognized or empty values resolve to `LayoutBackendId.DEFAULT (0)`.
+ */
+export function resolveLayoutBackendId(
+  value: LayoutBackendSpec | string | null | undefined,
+): number {
+  if (value === null || value === undefined || value === '') {
+    return LayoutBackendId.DEFAULT;
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value < 0 || value > 255) {
+      return LayoutBackendId.DEFAULT;
+    }
+    return Math.trunc(value) & 0xff;
+  }
+  const normalized = String(value).trim().toLowerCase();
+  if (!normalized || normalized === 'default' || normalized === 'auto') {
+    return LayoutBackendId.DEFAULT;
+  }
+  if (normalized === 'standard' || normalized === 'legacy' || normalized === 'compat') {
+    return LayoutBackendId.STANDARD;
+  }
+  if (normalized === 'mason' || normalized === 'masonkit') {
+    return LayoutBackendId.MASON;
+  }
+  if (normalized === 'yoga') {
+    return LayoutBackendId.YOGA;
+  }
+  if (/^\d+$/.test(normalized)) {
+    const parsed = Number.parseInt(normalized, 10);
+    if (parsed >= 0 && parsed <= 255) {
+      return parsed & 0xff;
+    }
+  }
+  return LayoutBackendId.DEFAULT;
+}
+
+/**
+ * Packs a backend ID (`flags & 0xFF`) and optional 24-bit backend-specific subtype (`flags >>> 8`)
+ * into the `flags` argument of `CREATE_NODE`.
+ */
+export function encodeCreateNodeFlags(
+  backendId: LayoutBackendSpec | number,
+  subtype: number = 0,
+): number {
+  const bid =
+    typeof backendId === 'number'
+      ? Number.isFinite(backendId) && backendId >= 0 && backendId <= 255
+        ? Math.trunc(backendId) & 0xff
+        : LayoutBackendId.DEFAULT
+      : resolveLayoutBackendId(backendId);
+  return ((bid & 0xff) | ((subtype & 0xffffff) << 8)) >>> 0;
+}
+
+/** Extracts the backend ID byte (`0..255`) from a `CREATE_NODE` `flags` word. */
+export function decodeCreateNodeBackendId(flags: number): number {
+  return flags & 0xff;
+}
+
+/** Extracts the 24-bit backend-specific subtype from a `CREATE_NODE` `flags` word. */
+export function decodeCreateNodeSubtype(flags: number): number {
+  return (flags >>> 8) & 0xffffff;
+}
+
 /** Per-command bitflags packed into bits 8..15 of slot `word0`. */
 export enum CommandFlag {
   NONE = 0x00,

@@ -101,6 +101,11 @@ export interface AndroidRuntimeBridge {
   setNodeClickable?: (nodeId: number, clickable: boolean) => void;
   setBackPressListener?: (listener: unknown) => void;
   dispatchBackPressed?: () => boolean;
+  // Pluggable layout backend selection & diagnostics
+  setDefaultBackend?: (backendId: number) => void;
+  getDefaultBackendId?: () => number;
+  getRegisteredBackendNames?: () => readonly string[] | ArrayLike<string>;
+  hasBackend?: (backendId: number) => boolean;
 }
 
 /**

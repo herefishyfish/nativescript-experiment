@@ -21,10 +21,13 @@ import {
   computeLayout,
   createNode,
   destroyNode,
+  encodeCreateNodeFlags,
   f32ToU32,
   flush,
   insertBefore,
   removeChild,
+  resolveLayoutBackendId,
+  setDefaultLayoutBackend,
   setHostA11yI32,
   setHostA11yStr,
   setHostBgColor,
@@ -38,6 +41,7 @@ import {
   setWidgetProp,
   setWidgetStringProp,
   type Kernel,
+  type LayoutBackendSpec,
   type NodeId,
 } from '@ns-experiment/kernel';
 import {
@@ -70,6 +74,7 @@ export interface NsVueNode {
   readonly opcode: number;
   readonly tag: string;
   readonly kind: 'element' | 'text' | 'comment';
+  readonly backendId?: number;
   parent: NsVueElement | null;
   text: string;
   destroyed?: boolean;
@@ -88,6 +93,8 @@ export interface NsVueViewport {
 }
 
 export interface NsVueRendererConfig {
+  /** Optional default layout backend (`'standard'`, `'mason'`, `'yoga'`, or numeric ID). */
+  backend?: LayoutBackendSpec | undefined;
   customTags?: Readonly<Record<string, number>> | undefined;
   /** Optional hook notified whenever a host mutation queues SAB commands. */
   onMutate?: (() => void) | undefined;
@@ -627,6 +634,7 @@ function applyVueProp(
   prevValue?: unknown,
 ): void {
   if (el.id === NODE_ID_NULL || el.destroyed) return;
+  if (key === 'backend') return;
 
   if (key === 'style') {
     const nextMap = new Map<string, unknown>();
@@ -1558,6 +1566,9 @@ export function createNsVueRendererOptions(
   kernel: Kernel,
   config: NsVueRendererConfig = {},
 ): NsVueRendererOptions {
+  if (config.backend !== undefined) {
+    setDefaultLayoutBackend(config.backend);
+  }
   const tagMap: Record<string, number> = {
     ...TAG_OPCODES,
     ...(config.customTags ?? {}),
@@ -1760,12 +1771,16 @@ export function createNsVueRendererOptions(
   return {
     createElement(type, _namespace, _isCustomizedBuiltIn, vnodeProps) {
       const opcode = tagMap[type] ?? tagMap[type.toLowerCase()] ?? WidgetOpcode.VIEW;
-      const id = createNode(kernel, opcode);
+      const backendSpec = vnodeProps?.['backend'] as LayoutBackendSpec | undefined;
+      const backendId = backendSpec !== undefined ? resolveLayoutBackendId(backendSpec) : 0;
+      const flags = backendId !== 0 ? encodeCreateNodeFlags(backendId) : 0;
+      const id = createNode(kernel, opcode, flags);
       const el: NsVueElement = {
         id,
         opcode,
         tag: type,
         kind: 'element',
+        backendId,
         parent: null,
         children: [],
         props: {},
@@ -1780,6 +1795,10 @@ export function createNsVueRendererOptions(
       }
       if (vnodeProps) {
         for (const [k, v] of Object.entries(vnodeProps)) {
+          if (k === 'backend') {
+            el.props['backend'] = v;
+            continue;
+          }
           patchProp(el, k, null, v);
         }
       }
@@ -1954,6 +1973,9 @@ export function createNsVueApp(
     });
   };
 
+  if (options.backend !== undefined) {
+    setDefaultLayoutBackend(options.backend);
+  }
   const baseOps =
     options.ops ??
     createNsVueRendererOptions(kernel, {
@@ -2086,3 +2108,6 @@ export function createNsVueApp(
     },
   };
 }
+
+/** Ergonomic alias for `createNsVueApp`. */
+export const createNativeScriptApp = createNsVueApp;

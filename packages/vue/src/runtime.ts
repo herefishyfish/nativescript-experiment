@@ -6,19 +6,22 @@ import {
   StyleUnit,
   WidgetOpcode,
   computeLayout,
+  createDefaultLayoutEngine,
   createKernel,
   flush,
+  getDefaultLayoutBackendId,
+  setDefaultLayoutBackend,
   setRoot,
   setStyleF32,
   setStyleI32,
   setWidgetStringProp,
   toNodeId,
   type Kernel,
+  type LayoutEngine,
   type NativeKernelAddon,
   type NodeId,
   type Rect,
 } from '@ns-experiment/kernel';
-import { createMasonLayoutEngine } from '@ns-experiment/layout-mason';
 import {
   INPUT_WIDGET_PROPS,
   MASON_VIEW_STYLE_PROPS,
@@ -86,6 +89,23 @@ interface AndroidGlobalBindings {
       };
     };
   };
+}
+
+function readRegisteredBackendNames(runtime: AndroidRuntimeBridge | null): string[] {
+  if (!runtime?.getRegisteredBackendNames) return [];
+  try {
+    const raw = runtime.getRegisteredBackendNames();
+    const out: string[] = [];
+    if (raw && typeof raw.length === 'number') {
+      for (let i = 0; i < raw.length; i++) {
+        const name = raw[i];
+        if (typeof name === 'string' && name.length > 0) out.push(name);
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 function logVerify(message: string, isError = false): void {
@@ -162,6 +182,8 @@ export interface CreateNsVueHostContextOptions extends NsVueRendererConfig {
   androidRuntime?: AndroidRuntimeBridge | null | undefined;
   nativeAddon?: NativeKernelAddon | null | undefined;
   kernel?: Kernel | undefined;
+  /** Optional custom headless JS layout engine (DIP override; defaults to kernel headless layout). */
+  layout?: LayoutEngine | null | undefined;
   /** Explicitly opt into or out of the single-call native C11 N-API UI backend. */
   useNativeUiBackend?: boolean | undefined;
   /** Automatically flush SAB commands after reactive Vue updates. Default: `true`. */
@@ -184,6 +206,10 @@ export function createNsVueHostContext(
   const g = globalThis as unknown as AndroidGlobalBindings;
   const androidRuntime = options.androidRuntime ?? null;
   const nativeAddon = options.nativeAddon ?? g.__nsExperimentNativeKernel ?? null;
+
+  if (options.backend !== undefined) {
+    setDefaultLayoutBackend(options.backend, androidRuntime);
+  }
 
   const initialWidth =
     options.viewport?.width ??
@@ -221,7 +247,7 @@ export function createNsVueHostContext(
     // Headless Node / Vitest fallback
     const bindings = androidRuntime ? createAndroidHostBindings(androidRuntime) : null;
     kernel = createKernel({
-      layout: createMasonLayoutEngine(),
+      layout: options.layout !== undefined ? options.layout : createDefaultLayoutEngine(),
       host: bindings?.host,
       widgets: bindings?.widgets,
       capacity: 8192,
@@ -446,7 +472,7 @@ export function createNsVueHostContext(
       };
 
       const benchKernel = createKernel({
-        layout: createMasonLayoutEngine(),
+        layout: options.layout !== undefined ? options.layout : createDefaultLayoutEngine(),
         capacity: 8192,
         initialNodeId: 100000,
       });
@@ -618,15 +644,24 @@ export function runNativeScriptVueApp(
     return null;
   }
 
+  if (options.backend !== undefined) {
+    setDefaultLayoutBackend(options.backend, androidRuntime);
+  }
+
+  const registeredBackends = readRegisteredBackendNames(androidRuntime);
   if (androidRuntime && !options.hostContext) {
     const napiOk = androidRuntime.installNapiBindings();
-    logVerify(`BOOT napi_installed=${napiOk}`);
+    const defaultBackendId = androidRuntime.getDefaultBackendId?.() ?? getDefaultLayoutBackendId();
+    logVerify(
+      `BOOT napi_installed=${napiOk} backends=[${registeredBackends.join(',')}] defaultBackend=${defaultBackendId}`,
+    );
   }
 
   const hostContext =
     options.hostContext ??
     createNsVueHostContext({
       ...options,
+      backend: undefined,
       androidRuntime,
     });
   lastBootstrappedContext = hostContext;
@@ -640,9 +675,14 @@ export function runNativeScriptVueApp(
       const mountRenderOk = androidRuntime.verifyRenderedTree();
       const mountOk = rootRect.width > 0 && rootRect.height > 0 && nodeCount > 1 && mountRenderOk;
 
+      const backendLabel = hostContext.isNativeNapiBackend
+        ? registeredBackends.length > 0
+          ? `napi-${registeredBackends.join('+')}`
+          : 'napi-native'
+        : 'js-fallback';
       logVerify(
         `${mountOk ? 'PASS' : 'FAIL'} vue_mount ` +
-          `backend=${hostContext.isNativeNapiBackend ? 'napi-masonkit' : 'js-fallback'} ` +
+          `backend=${backendLabel} ` +
           `root=${Math.round(rootRect.width)}x${Math.round(rootRect.height)} ` +
           `nodes=${nodeCount} drained=${hostContext.totalFlushed} ` +
           `flushUs=${hostContext.lastFlushUs}`,
@@ -667,7 +707,8 @@ export function runNativeScriptVueApp(
 
       logVerify(
         `${nativeTreeOk ? 'PASS' : 'FAIL'} native_render_tree ` +
-          `nodes=${nodeCount} napi=${napiAvailable} napi_ui=${hostContext.isNativeNapiBackend} napi_flush=${napiFlushOk}`,
+          `nodes=${nodeCount} backends=[${registeredBackends.join(',')}] ` +
+          `napi=${napiAvailable} napi_ui=${hostContext.isNativeNapiBackend} napi_flush=${napiFlushOk}`,
         !nativeTreeOk,
       );
 

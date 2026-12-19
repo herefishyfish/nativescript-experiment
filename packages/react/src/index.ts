@@ -20,6 +20,13 @@ import type {
   NsReactWrapLayoutProps,
 } from './jsx.js';
 
+export {
+  LayoutBackendId,
+  getDefaultLayoutBackendId,
+  resolveLayoutBackendId,
+  setDefaultLayoutBackend,
+  type LayoutBackendSpec,
+} from '@ns-experiment/kernel';
 export { ensureReactTimers } from './ensure-timers.js';
 
 export {

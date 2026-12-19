@@ -14,7 +14,9 @@
   },
   "dependencies": {
     "@ns-experiment/core": "workspace:*",
-    "@ns-experiment/kernel": "workspace:*",
+    "@ns-experiment/kernel": "workspace:*"
+  },
+  "devDependencies": {
     "@ns-experiment/layout-mason": "workspace:*"
   },
   "scripts": {
