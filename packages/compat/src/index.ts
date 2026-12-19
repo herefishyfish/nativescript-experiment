@@ -397,6 +397,33 @@ export {
 } from './widgets.js';
 
 export {
+  DATE_PICKER_WIDGET,
+  DatePicker,
+  LIST_PICKER_WIDGET,
+  ListPicker,
+  TIME_PICKER_WIDGET,
+  TimePicker,
+  dateProperty,
+  dayProperty,
+  hourProperty,
+  is24HourViewProperty,
+  itemsProperty as listPickerItemsProperty,
+  maxDateProperty,
+  maxHourProperty,
+  maxMinuteProperty,
+  minDateProperty,
+  minHourProperty,
+  minMinuteProperty,
+  minuteIntervalProperty,
+  minuteProperty,
+  monthProperty,
+  selectedIndexProperty as listPickerSelectedIndexProperty,
+  timeProperty,
+  wrapSelectorWheelProperty,
+  yearProperty,
+} from './pickers.js';
+
+export {
   AccessibilityRole,
   AnimationCurve,
   CoreTypes,
