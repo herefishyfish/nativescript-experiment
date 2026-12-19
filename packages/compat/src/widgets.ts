@@ -67,13 +67,30 @@ import {
   View,
   ViewBase,
   colorProperty,
+  fontFamilyProperty,
   fontSizeProperty,
+  fontStyleProperty,
+  fontWeightProperty,
+  letterSpacingProperty,
+  lineHeightProperty,
   resolveDimensionPx,
   textAlignmentProperty,
+  textDecorationProperty,
   textTransformProperty,
   type LengthValue,
   type TextAlignmentValue,
 } from './view.js';
+import {
+  StandardSabOpcode,
+  StandardWidgetProp,
+  mapStandardSabFontStyle,
+  mapStandardSabFontWeight,
+  mapStandardSabTextAlignment,
+  mapStandardSabTextDecoration,
+  mapStandardSabTextTransform,
+  markSabBuiltin,
+  type StandardSabSession,
+} from './sab-android.js';
 import { addWeakEventListener, removeWeakEventListener } from './weak-event-listener.js';
 
 ensureViewBaseBindingSupport();
@@ -647,7 +664,16 @@ export class TextBase extends View {
       );
       return;
     }
-    const native = this.nativeViewProtected as { setText?: (t: string) => void } | undefined;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetStr(
+        this._sabNodeId,
+        this._standardSabOpcode || StandardSabOpcode.LABEL,
+        StandardWidgetProp.TEXT,
+        str,
+      );
+      return;
+    }
+    const native = this._nativeView as { setText?: (t: string) => void } | undefined;
     native?.setText?.(str);
   }
 
@@ -662,7 +688,16 @@ export class TextBase extends View {
       );
       return;
     }
-    const native = this.nativeViewProtected as
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetStr(
+        this._sabNodeId,
+        this._standardSabOpcode || StandardSabOpcode.LABEL,
+        StandardWidgetProp.TEXT,
+        String(rendered),
+      );
+      return;
+    }
+    const native = this._nativeView as
       | { setText?: (t: string) => void; setTransformationMethod?: (m: unknown) => void }
       | undefined;
     native?.setText?.(String(rendered));
@@ -698,7 +733,18 @@ export class TextBase extends View {
       );
       return;
     }
-    const native = this.nativeViewProtected as
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (Number.isFinite(value)) {
+        this._sabSession.setWidgetF32(
+          this._sabNodeId,
+          this._standardSabOpcode || StandardSabOpcode.LABEL,
+          StandardWidgetProp.FONT_SIZE,
+          value,
+        );
+      }
+      return;
+    }
+    const native = this._nativeView as
       | { setTextSize?: (...args: number[]) => void }
       | undefined;
     if (native && typeof native.setTextSize === 'function' && Number.isFinite(value)) {
@@ -721,9 +767,103 @@ export class TextBase extends View {
       );
       return;
     }
-    const native = this.nativeViewProtected as { setTextColor?: (c: number) => void } | undefined;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (value !== undefined) {
+        this._sabSession.setWidgetProp(
+          this._sabNodeId,
+          this._standardSabOpcode || StandardSabOpcode.LABEL,
+          StandardWidgetProp.TEXT_COLOR,
+          colorToAndroidArgb(value),
+        );
+      }
+      return;
+    }
+    const native = this._nativeView as { setTextColor?: (c: number) => void } | undefined;
     if (native && typeof native.setTextColor === 'function' && value !== undefined) {
       native.setTextColor(colorToAndroidArgb(value));
+    }
+  }
+
+  [fontWeightProperty.setNative](value: string | number): void {
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        this._standardSabOpcode || StandardSabOpcode.LABEL,
+        StandardWidgetProp.FONT_WEIGHT,
+        mapStandardSabFontWeight(value),
+      );
+      return;
+    }
+    super[fontWeightProperty.setNative](value);
+  }
+
+  [fontStyleProperty.setNative](value: string): void {
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        this._standardSabOpcode || StandardSabOpcode.LABEL,
+        StandardWidgetProp.FONT_STYLE,
+        mapStandardSabFontStyle(value),
+      );
+    }
+  }
+
+  [fontFamilyProperty.setNative](value: string | undefined): void {
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetStr(
+        this._sabNodeId,
+        this._standardSabOpcode || StandardSabOpcode.LABEL,
+        StandardWidgetProp.FONT_FAMILY,
+        value ?? '',
+      );
+    }
+  }
+
+  [letterSpacingProperty.setNative](value: number): void {
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (Number.isFinite(value)) {
+        this._sabSession.setWidgetF32(
+          this._sabNodeId,
+          this._standardSabOpcode || StandardSabOpcode.LABEL,
+          StandardWidgetProp.LETTER_SPACING,
+          value,
+        );
+      }
+      return;
+    }
+    const native = this._nativeView as { setLetterSpacing?: (s: number) => void } | undefined;
+    if (native && typeof native.setLetterSpacing === 'function' && Number.isFinite(value)) {
+      native.setLetterSpacing(value);
+    }
+  }
+
+  [lineHeightProperty.setNative](value: number): void {
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      const encoded = Number.isFinite(value) && value > 0 ? value : -1;
+      this._sabSession.setWidgetF32(
+        this._sabNodeId,
+        this._standardSabOpcode || StandardSabOpcode.LABEL,
+        StandardWidgetProp.LINE_HEIGHT,
+        encoded,
+      );
+      return;
+    }
+    const native = this._nativeView as
+      | { setLineSpacing?: (add: number, mult: number) => void }
+      | undefined;
+    if (native && typeof native.setLineSpacing === 'function' && Number.isFinite(value) && value > 0) {
+      native.setLineSpacing(value * this._getAndroidDensity(), 1.0);
+    }
+  }
+
+  [textDecorationProperty.setNative](value: string): void {
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        this._standardSabOpcode || StandardSabOpcode.LABEL,
+        StandardWidgetProp.TEXT_DECORATION,
+        mapStandardSabTextDecoration(value),
+      );
     }
   }
 
@@ -737,7 +877,16 @@ export class TextBase extends View {
       );
       return;
     }
-    const native = this.nativeViewProtected as
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        this._standardSabOpcode || StandardSabOpcode.LABEL,
+        StandardWidgetProp.TEXT_ALIGNMENT,
+        mapStandardSabTextAlignment(value),
+      );
+      return;
+    }
+    const native = this._nativeView as
       | {
           setGravity?: (g: number) => void;
           getGravity?: () => number;
@@ -779,7 +928,16 @@ export class TextBase extends View {
 
   [textWrapProperty.setNative](value: boolean): void {
     if (this.kernelHost !== null) return;
-    const native = this.nativeViewProtected as
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        this._standardSabOpcode || StandardSabOpcode.LABEL,
+        StandardWidgetProp.TEXT_WRAP,
+        value ? 1 : 0,
+      );
+      return;
+    }
+    const native = this._nativeView as
       | { setSingleLine?: (single: boolean) => void; setEllipsize?: (where: unknown) => void }
       | undefined;
     if (!native) return;
@@ -792,7 +950,16 @@ export class TextBase extends View {
 
   [textTransformProperty.setNative](value: string): void {
     if (this.kernelHost !== null) return;
-    const native = this.nativeViewProtected as
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        this._standardSabOpcode || StandardSabOpcode.LABEL,
+        StandardWidgetProp.TEXT_TRANSFORM,
+        mapStandardSabTextTransform(value),
+      );
+      return;
+    }
+    const native = this._nativeView as
       | { setTransformationMethod?: (m: unknown) => void }
       | undefined;
     if (!native || typeof native.setTransformationMethod !== 'function') {
@@ -837,7 +1004,16 @@ export class TextBase extends View {
       );
       return;
     }
-    const native = this.nativeViewProtected as { setMaxLines?: (n: number) => void } | undefined;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        this._standardSabOpcode || StandardSabOpcode.LABEL,
+        StandardWidgetProp.MAX_LINES,
+        (value | 0) >>> 0,
+      );
+      return;
+    }
+    const native = this._nativeView as { setMaxLines?: (n: number) => void } | undefined;
     if (native && typeof native.setMaxLines === 'function') {
       native.setMaxLines(value > 0 ? value : 0x7fffffff);
     }
@@ -868,11 +1044,16 @@ export class Label extends TextBase {
   }
 }
 
+(Label.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.LABEL;
+markSabBuiltin(Label.prototype.createNativeView);
+
 export class Button extends TextBase {
   static readonly tapEvent = 'tap';
 
   override _widgetOpcode: number = CompatWidgetOpcode.BUTTON;
   private _androidClickListener: unknown = undefined;
+  private _sabTapEnabled = false;
 
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
@@ -884,9 +1065,62 @@ export class Button extends TextBase {
     return super.createNativeView();
   }
 
+  private _syncSabTapEnabled(): void {
+    if (this._sabNodeId === 0 || this._sabSession === null || this._sabHosted) {
+      return;
+    }
+    const want = this.hasListeners(Button.tapEvent);
+    if (want === this._sabTapEnabled) {
+      return;
+    }
+    this._sabTapEnabled = want;
+    if (want) {
+      this._sabSession.registerEventTarget(this._sabNodeId, this);
+    } else {
+      this._sabSession.unregisterEventTarget(this._sabNodeId);
+    }
+    this._sabSession.setWidgetProp(
+      this._sabNodeId,
+      StandardSabOpcode.BUTTON,
+      StandardWidgetProp.TAP_ENABLED,
+      want ? 1 : 0,
+    );
+  }
+
+  protected override _syncSabOwnProps(_session: StandardSabSession, _nodeId: number): void {
+    this._sabTapEnabled = false;
+    this._syncSabTapEnabled();
+  }
+
+  override addEventListener<T extends EventData = EventData>(
+    eventName: string,
+    callback: (data: T) => void,
+    thisArg?: unknown,
+    once?: boolean,
+  ): void {
+    super.addEventListener(eventName, callback, thisArg, once);
+    if (eventName === Button.tapEvent) {
+      this._syncSabTapEnabled();
+    }
+  }
+
+  override removeEventListener(
+    eventName: string,
+    callback?: (data: any) => void,
+    thisArg?: unknown,
+  ): void {
+    super.removeEventListener(eventName, callback, thisArg);
+    if (eventName === Button.tapEvent) {
+      this._syncSabTapEnabled();
+    }
+  }
+
   override initNativeView(): void {
     super.initNativeView();
-    const native = this.nativeViewProtected as
+    if (this._sabNodeId !== 0 && !this._sabHosted) {
+      return;
+    }
+    const native = this._nativeView as
       | { setOnClickListener?: (l: unknown) => void }
       | undefined;
     const g = globalThis as Record<string, any>;
@@ -907,13 +1141,14 @@ export class Button extends TextBase {
   }
 
   override disposeNativeView(): void {
-    const native = this.nativeViewProtected as
+    const native = this._nativeView as
       | { setOnClickListener?: (l: unknown) => void }
       | undefined;
     if (native && typeof native.setOnClickListener === 'function') {
       native.setOnClickListener(null);
     }
     this._androidClickListener = undefined;
+    this._sabTapEnabled = false;
     super.disposeNativeView();
   }
 
@@ -925,6 +1160,11 @@ export class Button extends TextBase {
     });
   }
 }
+
+(Button.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.BUTTON;
+markSabBuiltin(Button.prototype.createNativeView);
+markSabBuiltin(Button.prototype.initNativeView);
 
 /* ============================================================================
  * EditableTextBase, TextField, TextView
@@ -4184,14 +4424,35 @@ export class Image extends View {
       );
       return;
     }
-    const native = this.nativeViewProtected as { setImageURI?: (uri: unknown) => void } | undefined;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetStr(
+        this._sabNodeId,
+        StandardSabOpcode.IMAGE,
+        StandardWidgetProp.IMAGE_SRC,
+        strVal,
+      );
+      return;
+    }
+    const native = this._nativeView as { setImageURI?: (uri: unknown) => void } | undefined;
     if (native && typeof native.setImageURI === 'function' && strVal) {
       native.setImageURI(strVal);
     }
   }
 
   [imageSourceProperty.setNative](value: ImageSourceLike | null | undefined): void {
-    const native = this.nativeViewProtected as
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (!value?.android && this._nativeView === undefined) {
+        return;
+      }
+      const native = this.nativeViewProtected as
+        | { setImageBitmap?: (bmp: unknown) => void }
+        | undefined;
+      if (native && typeof native.setImageBitmap === 'function') {
+        native.setImageBitmap(value?.android ?? null);
+      }
+      return;
+    }
+    const native = this._nativeView as
       | { setImageBitmap?: (bmp: unknown) => void }
       | undefined;
     if (native && typeof native.setImageBitmap === 'function') {
@@ -4209,7 +4470,16 @@ export class Image extends View {
       );
       return;
     }
-    const native = this.nativeViewProtected as { setScaleType?: (st: unknown) => void } | undefined;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        StandardSabOpcode.IMAGE,
+        StandardWidgetProp.IMAGE_STRETCH,
+        mapImageStretch(value),
+      );
+      return;
+    }
+    const native = this._nativeView as { setScaleType?: (st: unknown) => void } | undefined;
     const scaleType = mapAndroidScaleType(value);
     if (native && typeof native.setScaleType === 'function' && scaleType !== undefined) {
       native.setScaleType(scaleType);
@@ -4226,7 +4496,16 @@ export class Image extends View {
       );
       return;
     }
-    const native = this.nativeViewProtected as
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        StandardSabOpcode.IMAGE,
+        StandardWidgetProp.IMAGE_TINT_COLOR,
+        value === undefined ? 0 : colorToAndroidArgb(value),
+      );
+      return;
+    }
+    const native = this._nativeView as
       | { setColorFilter?: (c: number) => void; clearColorFilter?: () => void }
       | undefined;
     if (!native) return;
@@ -4244,6 +4523,9 @@ isLoadingProperty.register(Image);
 stretchProperty.register(Image);
 tintColorProperty.register(Image);
 loadModeProperty.register(Image);
+(Image.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.IMAGE;
+markSabBuiltin(Image.prototype.createNativeView);
 
 export interface ScrollEventData extends EventData {
   scrollX: number;
@@ -4288,17 +4570,49 @@ export class ScrollView extends ContentView {
   private _scrollEventFiredInCall = false;
   private readonly _scrollEdgeContainers = new Map<View, string>();
 
-  private _isAndroidNativeScrollView(): boolean {
-    return (
-      this.kernelHost === null &&
-      this.nativeViewProtected != null &&
-      typeof (this.nativeViewProtected as { getScrollY?: unknown }).getScrollY === 'function'
-    );
+  private _isAndroidNativeScrollView(materialize = false): boolean {
+    if (this.kernelHost !== null) {
+      return false;
+    }
+    const native = materialize ? this.nativeViewProtected : this._nativeView;
+    const ok =
+      native != null && typeof (native as { getScrollY?: unknown }).getScrollY === 'function';
+    if (ok && materialize && this._sabNodeId !== 0 && !this._androidScrollChangeListener) {
+      this._attachAndroidScrollListener(native);
+    }
+    return ok;
+  }
+
+  protected override _getStandardSabSubtype(): number {
+    return this.orientation === 'horizontal' ? 1 : 0;
+  }
+
+  override addEventListener<T extends EventData = EventData>(
+    eventName: string,
+    callback: (data: T) => void,
+    thisArg?: unknown,
+    once?: boolean,
+  ): void {
+    super.addEventListener(eventName, callback, thisArg, once);
+    if (
+      eventName === ScrollView.scrollEvent &&
+      this._sabNodeId !== 0 &&
+      !this._sabHosted &&
+      !this._androidScrollChangeListener
+    ) {
+      this._isAndroidNativeScrollView(true);
+    }
+  }
+
+  protected override _syncSabOwnProps(_session: StandardSabSession, _nodeId: number): void {
+    if (this.hasListeners(ScrollView.scrollEvent) && !this._androidScrollChangeListener) {
+      this._isAndroidNativeScrollView(true);
+    }
   }
 
   get horizontalOffset(): number {
-    if (this._isAndroidNativeScrollView()) {
-      const native = this.nativeViewProtected as { getScrollX: () => number };
+    if (this._isAndroidNativeScrollView(true)) {
+      const native = this._nativeView as { getScrollX: () => number };
       const d = this._getAndroidDensity();
       const px = Number(native.getScrollX()) || 0;
       return d > 0 ? px / d : px;
@@ -4307,8 +4621,8 @@ export class ScrollView extends ContentView {
   }
 
   get verticalOffset(): number {
-    if (this._isAndroidNativeScrollView()) {
-      const native = this.nativeViewProtected as { getScrollY: () => number };
+    if (this._isAndroidNativeScrollView(true)) {
+      const native = this._nativeView as { getScrollY: () => number };
       const d = this._getAndroidDensity();
       const px = Number(native.getScrollY()) || 0;
       return d > 0 ? px / d : px;
@@ -4320,8 +4634,8 @@ export class ScrollView extends ContentView {
     if (this.orientation !== 'horizontal') {
       return 0;
     }
-    if (this._isAndroidNativeScrollView()) {
-      const native = this.nativeViewProtected as any;
+    if (this._isAndroidNativeScrollView(true)) {
+      const native = this._nativeView as any;
       const childNative = this.content?.nativeViewProtected as any;
       const svW = Number(native.getMeasuredWidth?.()) || 0;
       const chW = Number(childNative?.getMeasuredWidth?.()) || 0;
@@ -4343,8 +4657,8 @@ export class ScrollView extends ContentView {
     if (this.orientation === 'horizontal') {
       return 0;
     }
-    if (this._isAndroidNativeScrollView()) {
-      const native = this.nativeViewProtected as any;
+    if (this._isAndroidNativeScrollView(true)) {
+      const native = this._nativeView as any;
       const childNative = this.content?.nativeViewProtected as any;
       const svH = Number(native.getMeasuredHeight?.()) || 0;
       const chH = Number(childNative?.getMeasuredHeight?.()) || 0;
@@ -4535,8 +4849,8 @@ export class ScrollView extends ContentView {
   }
 
   scrollToVerticalOffset(value: number, animated = false): void {
-    if (this._isAndroidNativeScrollView()) {
-      const native = this.nativeViewProtected as any;
+    if (this._isAndroidNativeScrollView(true)) {
+      const native = this._nativeView as any;
       const xPx = Number(native.getScrollX?.()) || 0;
       const yPx = dipToAndroidPx(value, this._context);
       this._scrollEventFiredInCall = false;
@@ -4560,8 +4874,8 @@ export class ScrollView extends ContentView {
   }
 
   scrollToHorizontalOffset(value: number, animated = false): void {
-    if (this._isAndroidNativeScrollView()) {
-      const native = this.nativeViewProtected as any;
+    if (this._isAndroidNativeScrollView(true)) {
+      const native = this._nativeView as any;
       const xPx = dipToAndroidPx(value, this._context);
       const yPx = Number(native.getScrollY?.()) || 0;
       this._scrollEventFiredInCall = false;
@@ -4585,8 +4899,8 @@ export class ScrollView extends ContentView {
   }
 
   override onUnloaded(): void {
-    if (this._isAndroidNativeScrollView()) {
-      const native = this.nativeViewProtected as any;
+    if (this._isAndroidNativeScrollView(false)) {
+      const native = this._nativeView as any;
       this._savedAndroidScrollX = Number(native.getScrollX?.()) || 0;
       this._savedAndroidScrollY = Number(native.getScrollY?.()) || 0;
     }
@@ -4596,10 +4910,10 @@ export class ScrollView extends ContentView {
   override onLoaded(): void {
     super.onLoaded();
     if (
-      this._isAndroidNativeScrollView() &&
-      (this._savedAndroidScrollX > 0 || this._savedAndroidScrollY > 0)
+      (this._savedAndroidScrollX > 0 || this._savedAndroidScrollY > 0) &&
+      this._isAndroidNativeScrollView(true)
     ) {
-      const native = this.nativeViewProtected as any;
+      const native = this._nativeView as any;
       const sx = this._savedAndroidScrollX;
       const sy = this._savedAndroidScrollY;
       native.scrollTo?.(sx, sy);
@@ -4607,7 +4921,7 @@ export class ScrollView extends ContentView {
   }
 
   override disposeNativeView(): void {
-    const native = this.nativeViewProtected as any;
+    const native = this._nativeView as any;
     if (native && typeof native.setOnScrollChangeListener === 'function') {
       try {
         native.setOnScrollChangeListener(null);
@@ -4676,15 +4990,18 @@ export class ScrollView extends ContentView {
       );
       return;
     }
-    if (this._isAndroidNativeScrollView()) {
-      this._attachAndroidScrollListener(this.nativeViewProtected);
-      this._syncAndroidScrollBars(this.nativeViewProtected);
+    if (this._sabNodeId !== 0 && !this._sabHosted) {
+      return;
+    }
+    if (this._isAndroidNativeScrollView(false)) {
+      this._attachAndroidScrollListener(this._nativeView);
+      this._syncAndroidScrollBars(this._nativeView);
     }
   }
 
   [scrollOrientationProperty.setNative](value: OrientationValue): void {
+    const isHorizontal = value === 'horizontal';
     if (this.kernelHost !== null && this.nodeId !== 0) {
-      const isHorizontal = value === 'horizontal';
       this.kernelHost.setStyleI32(
         this.nodeId,
         CompatStyleProp.FLEX_DIRECTION,
@@ -4698,14 +5015,28 @@ export class ScrollView extends ContentView {
       );
       return;
     }
-    if (this._isAndroidNativeScrollView() && this._context != null) {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        StandardSabOpcode.SCROLL_VIEW,
+        StandardWidgetProp.SCROLL_ORIENTATION,
+        isHorizontal ? 1 : 0,
+      );
+      // Native backend swaps NsVerticalScrollView <-> NsHorizontalScrollView; re-fetch lazily on next read.
+      if (this._nativeView !== undefined) {
+        this._nativeView = undefined;
+        this._androidScrollChangeListener = undefined;
+      }
+      return;
+    }
+    if (this._isAndroidNativeScrollView(false) && this._context != null) {
       const ns = getAndroidExperimentNamespace() as any;
       const widget = getAndroidNamespace()?.widget;
       const TargetCtor =
-        value === 'horizontal'
+        isHorizontal
           ? (ns?.NsHorizontalScrollView ?? widget?.HorizontalScrollView)
           : (ns?.NsVerticalScrollView ?? widget?.ScrollView);
-      const oldNative = this.nativeViewProtected as any;
+      const oldNative = this._nativeView as any;
       if (typeof TargetCtor === 'function' && !(oldNative instanceof TargetCtor)) {
         const parentGroup = oldNative.getParent?.();
         const indexInParent =
@@ -4761,7 +5092,16 @@ export class ScrollView extends ContentView {
       );
       return;
     }
-    const native = this.nativeViewProtected as
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        StandardSabOpcode.SCROLL_VIEW,
+        StandardWidgetProp.SCROLL_BAR_INDICATOR_VISIBLE,
+        value ? 1 : 0,
+      );
+      return;
+    }
+    const native = this._nativeView as
       | {
           setVerticalScrollBarEnabled?: (v: boolean) => void;
           setHorizontalScrollBarEnabled?: (v: boolean) => void;
@@ -4775,6 +5115,10 @@ export class ScrollView extends ContentView {
 scrollOrientationProperty.register(ScrollView);
 scrollBarIndicatorVisibleProperty.register(ScrollView);
 iosScrollEdgeEffectProperty.register(ScrollView);
+(ScrollView.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.SCROLL_VIEW;
+markSabBuiltin(ScrollView.prototype.createNativeView);
+markSabBuiltin(ScrollView.prototype.initNativeView);
 
 /**
  * Opt-in helper registering all core compat layout containers and UI facades

@@ -11,6 +11,7 @@ import {
   makeMeasureSpec,
   type ViewBase,
 } from '../view.js';
+import { StandardSabOpcode, markSabBuiltin } from '../sab-android.js';
 import { getAndroidExperimentNamespace } from './android-legacy.js';
 import { isViewCollapsed } from './layout-utils.js';
 
@@ -56,7 +57,10 @@ export class ContentView extends View {
   }
 
   protected override _attachChildNativeView(child: ViewBase, atIndex?: number): void {
-    const native = this.nativeViewProtected as
+    if (this._sabNodeId !== 0 && !this._sabHosted && child._sabNodeId !== 0) {
+      return;
+    }
+    const native = this._nativeView as
       | { setContent?: (c: unknown) => void; addView?: (c: unknown, i?: number) => void }
       | undefined;
     if (native && typeof native.setContent === 'function') {
@@ -67,7 +71,10 @@ export class ContentView extends View {
   }
 
   protected override _detachChildNativeView(child: ViewBase): void {
-    const native = this.nativeViewProtected as
+    if (this._sabNodeId !== 0 && !this._sabHosted && child._sabNodeId !== 0) {
+      return;
+    }
+    const native = this._nativeView as
       | { setContent?: (c: unknown) => void; removeView?: (c: unknown) => void }
       | undefined;
     if (native && typeof native.setContent === 'function') {
@@ -179,3 +186,7 @@ export class ContentView extends View {
     View.layoutChild(this, child, padL, padT, childRight, childBottom);
   }
 }
+
+(ContentView.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.CONTENT_VIEW;
+markSabBuiltin(ContentView.prototype.createNativeView);

@@ -154,8 +154,12 @@ export class CssAnimationProperty<T extends PropertyHost, U> implements Property
     if (typeof setNativeFn !== 'function') {
       return;
     }
+    const hasNative =
+      target._hasNativeView !== undefined
+        ? target._hasNativeView
+        : target.nativeViewProtected !== undefined;
     if (target._suspendNativeUpdatesCount > 0) {
-      if (target.nativeViewProtected !== undefined) {
+      if (hasNative) {
         if (target._recordSuspendedUpdate) {
           target._recordSuspendedUpdate(this);
         } else if (target._suspendedUpdates) {
@@ -164,7 +168,7 @@ export class CssAnimationProperty<T extends PropertyHost, U> implements Property
       }
       return;
     }
-    if (target.nativeViewProtected === undefined) {
+    if (!hasNative) {
       return;
     }
 

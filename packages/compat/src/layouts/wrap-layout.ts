@@ -15,6 +15,13 @@ import {
   resolveEdgePx,
 } from '../view.js';
 import {
+  StandardLayoutF32Prop,
+  StandardLayoutI32Prop,
+  StandardLayoutUnit,
+  StandardSabOpcode,
+  markSabBuiltin,
+} from '../sab-android.js';
+import {
   AndroidLegacyOrientation,
   dipToAndroidPx,
   getAndroidExperimentNamespace,
@@ -80,6 +87,12 @@ export class WrapLayout extends LayoutBase {
 
   private _lengths: number[] = [];
 
+  protected override _getStandardSabSubtype(): number {
+    return this.orientation === 'vertical'
+      ? AndroidLegacyOrientation.VERTICAL
+      : AndroidLegacyOrientation.HORIZONTAL;
+  }
+
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
       const Ctor = getAndroidExperimentNamespace()?.NsWrapLayout;
@@ -92,7 +105,10 @@ export class WrapLayout extends LayoutBase {
 
   override initNativeView(): void {
     super.initNativeView();
-    const native = this.nativeViewProtected as
+    if (this._sabNodeId !== 0 && !this._sabHosted) {
+      return;
+    }
+    const native = this._nativeView as
       | {
           setOrientation?: (o: number) => void;
           setItemWidth?: (w: number) => void;
@@ -116,17 +132,39 @@ export class WrapLayout extends LayoutBase {
   }
 
   [wrapOrientationProperty.setNative](value: OrientationValue): void {
-    const native = this.nativeViewProtected as { setOrientation?: (o: number) => void } | undefined;
-    native?.setOrientation?.(
+    const orient =
       value === 'vertical'
         ? AndroidLegacyOrientation.VERTICAL
-        : AndroidLegacyOrientation.HORIZONTAL,
-    );
+        : AndroidLegacyOrientation.HORIZONTAL;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setLayoutI32(this._sabNodeId, StandardLayoutI32Prop.ORIENTATION, orient);
+      return;
+    }
+    const native = this._nativeView as { setOrientation?: (o: number) => void } | undefined;
+    native?.setOrientation?.(orient);
   }
 
   [itemWidthProperty.setNative](value: any): void {
     const num = resolveOptionalItemSize(value);
-    const native = this.nativeViewProtected as { setItemWidth?: (w: number) => void } | undefined;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (Number.isFinite(num) && num > 0) {
+        this._sabSession.setLayoutF32(
+          this._sabNodeId,
+          StandardLayoutF32Prop.WRAP_ITEM_WIDTH,
+          num,
+          StandardLayoutUnit.DIP,
+        );
+      } else {
+        this._sabSession.setLayoutF32(
+          this._sabNodeId,
+          StandardLayoutF32Prop.WRAP_ITEM_WIDTH,
+          0,
+          StandardLayoutUnit.AUTO,
+        );
+      }
+      return;
+    }
+    const native = this._nativeView as { setItemWidth?: (w: number) => void } | undefined;
     native?.setItemWidth?.(
       Number.isFinite(num) && num > 0 ? dipToAndroidPx(num, this._context) : -1,
     );
@@ -134,7 +172,25 @@ export class WrapLayout extends LayoutBase {
 
   [itemHeightProperty.setNative](value: any): void {
     const num = resolveOptionalItemSize(value);
-    const native = this.nativeViewProtected as { setItemHeight?: (h: number) => void } | undefined;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (Number.isFinite(num) && num > 0) {
+        this._sabSession.setLayoutF32(
+          this._sabNodeId,
+          StandardLayoutF32Prop.WRAP_ITEM_HEIGHT,
+          num,
+          StandardLayoutUnit.DIP,
+        );
+      } else {
+        this._sabSession.setLayoutF32(
+          this._sabNodeId,
+          StandardLayoutF32Prop.WRAP_ITEM_HEIGHT,
+          0,
+          StandardLayoutUnit.AUTO,
+        );
+      }
+      return;
+    }
+    const native = this._nativeView as { setItemHeight?: (h: number) => void } | undefined;
     native?.setItemHeight?.(
       Number.isFinite(num) && num > 0 ? dipToAndroidPx(num, this._context) : -1,
     );
@@ -359,3 +415,7 @@ export class WrapLayout extends LayoutBase {
 wrapOrientationProperty.register(WrapLayout);
 itemWidthProperty.register(WrapLayout);
 itemHeightProperty.register(WrapLayout);
+(WrapLayout.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.WRAP_LAYOUT;
+markSabBuiltin(WrapLayout.prototype.createNativeView);
+markSabBuiltin(WrapLayout.prototype.initNativeView);
