@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
   "activePhase": 5,
-  "lastVerifiedAt": "2026-12-19T15:20:51.762Z",
+  "lastVerifiedAt": "2026-12-19T17:49:22.481Z",
   "lastVerificationRun": {
     "mode": "full",
     "passed": true,
     "nxCommand": "yarn nx run-many --targets=build,native-build,test --output-style=static --skip-nx-cache",
     "vitest": {
-      "totalSuites": 100,
-      "passedSuites": 100,
+      "totalSuites": 102,
+      "passedSuites": 102,
       "failedSuites": 0,
-      "totalTests": 714,
-      "passedTests": 714,
+      "totalTests": 723,
+      "passedTests": 723,
       "failedTests": 0,
       "projects": {
         "@ns-experiment/kernel": {
@@ -22,25 +22,20 @@
           "passedTests": 31,
           "totalTests": 31,
           "files": {
-            "tests/abi-and-ring.spec.ts": {
-              "passed": 7,
+            "tests/backend.spec.ts": {
+              "passed": 5,
               "failed": 0,
-              "total": 7
-            },
-            "tests/worker-sab.spec.ts": {
-              "passed": 1,
-              "failed": 0,
-              "total": 1
+              "total": 5
             },
             "tests/kernel.spec.ts": {
               "passed": 4,
               "failed": 0,
               "total": 4
             },
-            "tests/backend.spec.ts": {
-              "passed": 5,
+            "tests/abi-and-ring.spec.ts": {
+              "passed": 7,
               "failed": 0,
-              "total": 5
+              "total": 7
             },
             "tests/wire-registry.spec.ts": {
               "passed": 10,
@@ -51,6 +46,11 @@
               "passed": 4,
               "failed": 0,
               "total": 4
+            },
+            "tests/worker-sab.spec.ts": {
+              "passed": 1,
+              "failed": 0,
+              "total": 1
             }
           }
         },
@@ -92,16 +92,6 @@
               "failed": 0,
               "total": 14
             },
-            "tests/tk-unit-ported.spec.ts": {
-              "passed": 25,
-              "failed": 0,
-              "total": 25
-            },
-            "tests/core.spec.ts": {
-              "passed": 13,
-              "failed": 0,
-              "total": 13
-            },
             "tests/dialogs.spec.ts": {
               "passed": 2,
               "failed": 0,
@@ -111,6 +101,16 @@
               "passed": 5,
               "failed": 0,
               "total": 5
+            },
+            "tests/tk-unit-ported.spec.ts": {
+              "passed": 25,
+              "failed": 0,
+              "total": 25
+            },
+            "tests/core.spec.ts": {
+              "passed": 13,
+              "failed": 0,
+              "total": 13
             },
             "tests/media-http-utils.spec.ts": {
               "passed": 26,
@@ -147,6 +147,16 @@
           "passedTests": 221,
           "totalTests": 221,
           "files": {
+            "tests/css-style-wiring.test.ts": {
+              "passed": 16,
+              "failed": 0,
+              "total": 16
+            },
+            "tests/css-engine.test.ts": {
+              "passed": 30,
+              "failed": 0,
+              "total": 30
+            },
             "tests/properties.test.ts": {
               "passed": 8,
               "failed": 0,
@@ -161,6 +171,11 @@
               "passed": 9,
               "failed": 0,
               "total": 9
+            },
+            "tests/widgets-data-parity.test.ts": {
+              "passed": 16,
+              "failed": 0,
+              "total": 16
             },
             "tests/wave5-layouts-view.test.ts": {
               "passed": 8,
@@ -177,67 +192,52 @@
               "failed": 0,
               "total": 12
             },
-            "tests/widgets-data-parity.test.ts": {
-              "passed": 16,
-              "failed": 0,
-              "total": 16
-            },
-            "tests/repeater-bindable.test.ts": {
-              "passed": 23,
-              "failed": 0,
-              "total": 23
-            },
-            "tests/navigation-builder.test.ts": {
-              "passed": 19,
-              "failed": 0,
-              "total": 19
-            },
             "tests/layouts.test.ts": {
               "passed": 11,
               "failed": 0,
               "total": 11
-            },
-            "tests/css-style-wiring.test.ts": {
-              "passed": 16,
-              "failed": 0,
-              "total": 16
-            },
-            "tests/wave5-css-nav.test.ts": {
-              "passed": 9,
-              "failed": 0,
-              "total": 9
-            },
-            "tests/css-engine.test.ts": {
-              "passed": 30,
-              "failed": 0,
-              "total": 30
             },
             "tests/sab-flush-coalescing.test.ts": {
               "passed": 6,
               "failed": 0,
               "total": 6
             },
+            "tests/navigation-builder.test.ts": {
+              "passed": 19,
+              "failed": 0,
+              "total": 19
+            },
             "tests/wave5-widgets-builder.test.ts": {
               "passed": 13,
               "failed": 0,
               "total": 13
             },
-            "tests/observable.test.ts": {
-              "passed": 4,
+            "tests/repeater-bindable.test.ts": {
+              "passed": 23,
               "failed": 0,
-              "total": 4
+              "total": 23
             },
-            "tests/read-barrier.test.ts": {
-              "passed": 2,
+            "tests/wave5-css-nav.test.ts": {
+              "passed": 9,
               "failed": 0,
-              "total": 2
+              "total": 9
             },
             "tests/native-view-hosting.test.ts": {
               "passed": 7,
               "failed": 0,
               "total": 7
             },
+            "tests/observable.test.ts": {
+              "passed": 4,
+              "failed": 0,
+              "total": 4
+            },
             "tests/view-lifecycle-mason.test.ts": {
+              "passed": 2,
+              "failed": 0,
+              "total": 2
+            },
+            "tests/read-barrier.test.ts": {
               "passed": 2,
               "failed": 0,
               "total": 2
@@ -279,18 +279,18 @@
             }
           }
         },
-        "@ns-experiment/test-harness": {
+        "@ns-experiment/widget-collection-view": {
           "failedSuites": 0,
           "passedSuites": 1,
           "totalSuites": 1,
           "failedTests": 0,
-          "passedTests": 8,
-          "totalTests": 8,
+          "passedTests": 10,
+          "totalTests": 10,
           "files": {
-            "tests/tk-unit.spec.ts": {
-              "passed": 8,
+            "tests/collection-view.spec.ts": {
+              "passed": 10,
               "failed": 0,
-              "total": 8
+              "total": 10
             }
           }
         },
@@ -307,15 +307,15 @@
               "failed": 0,
               "total": 5
             },
-            "tests/real-widgets.spec.ts": {
-              "passed": 1,
-              "failed": 0,
-              "total": 1
-            },
             "tests/aot-analyzer.spec.ts": {
               "passed": 6,
               "failed": 0,
               "total": 6
+            },
+            "tests/real-widgets.spec.ts": {
+              "passed": 1,
+              "failed": 0,
+              "total": 1
             },
             "tests/platform-inference.spec.ts": {
               "passed": 6,
@@ -384,6 +384,116 @@
             }
           }
         },
+        "@ns-experiment/image-cache": {
+          "failedSuites": 0,
+          "passedSuites": 1,
+          "totalSuites": 1,
+          "failedTests": 0,
+          "passedTests": 5,
+          "totalTests": 5,
+          "files": {
+            "tests/image-cache.spec.ts": {
+              "passed": 5,
+              "failed": 0,
+              "total": 5
+            }
+          }
+        },
+        "@ns-experiment/test-harness": {
+          "failedSuites": 0,
+          "passedSuites": 1,
+          "totalSuites": 1,
+          "failedTests": 0,
+          "passedTests": 8,
+          "totalTests": 8,
+          "files": {
+            "tests/tk-unit.spec.ts": {
+              "passed": 8,
+              "failed": 0,
+              "total": 8
+            }
+          }
+        },
+        "@ns-experiment/vue": {
+          "failedSuites": 0,
+          "passedSuites": 4,
+          "totalSuites": 4,
+          "failedTests": 0,
+          "passedTests": 10,
+          "totalTests": 10,
+          "files": {
+            "tests/backend-selection.spec.ts": {
+              "passed": 2,
+              "failed": 0,
+              "total": 2
+            },
+            "tests/vue-renderer.spec.ts": {
+              "passed": 3,
+              "failed": 0,
+              "total": 3
+            },
+            "tests/vue-runtime.spec.ts": {
+              "passed": 2,
+              "failed": 0,
+              "total": 2
+            },
+            "tests/legacy-tags.spec.ts": {
+              "passed": 3,
+              "failed": 0,
+              "total": 3
+            }
+          }
+        },
+        "@ns-experiment/xml": {
+          "failedSuites": 0,
+          "passedSuites": 4,
+          "totalSuites": 4,
+          "failedTests": 0,
+          "passedTests": 15,
+          "totalTests": 15,
+          "files": {
+            "tests/backend-selection.spec.ts": {
+              "passed": 2,
+              "failed": 0,
+              "total": 2
+            },
+            "tests/parser-bindings.spec.ts": {
+              "passed": 5,
+              "failed": 0,
+              "total": 5
+            },
+            "tests/navigation-runtime.spec.ts": {
+              "passed": 3,
+              "failed": 0,
+              "total": 3
+            },
+            "tests/renderer-styles.spec.ts": {
+              "passed": 5,
+              "failed": 0,
+              "total": 5
+            }
+          }
+        },
+        "@ns-experiment/aot": {
+          "failedSuites": 0,
+          "passedSuites": 2,
+          "totalSuites": 2,
+          "failedTests": 0,
+          "passedTests": 8,
+          "totalTests": 8,
+          "files": {
+            "tests/nstudio-compiler.spec.ts": {
+              "passed": 4,
+              "failed": 0,
+              "total": 4
+            },
+            "tests/aot-lowering-and-parity.spec.ts": {
+              "passed": 4,
+              "failed": 0,
+              "total": 4
+            }
+          }
+        },
         "@ns-experiment/angular": {
           "failedSuites": 0,
           "passedSuites": 5,
@@ -402,6 +512,11 @@
               "failed": 0,
               "total": 4
             },
+            "tests/angular-bootstrap.spec.ts": {
+              "passed": 3,
+              "failed": 0,
+              "total": 3
+            },
             "tests/legacy-tags.spec.ts": {
               "passed": 3,
               "failed": 0,
@@ -411,131 +526,6 @@
               "passed": 4,
               "failed": 0,
               "total": 4
-            },
-            "tests/angular-bootstrap.spec.ts": {
-              "passed": 3,
-              "failed": 0,
-              "total": 3
-            }
-          }
-        },
-        "@ns-experiment/widget-collection-view": {
-          "failedSuites": 0,
-          "passedSuites": 1,
-          "totalSuites": 1,
-          "failedTests": 0,
-          "passedTests": 10,
-          "totalTests": 10,
-          "files": {
-            "tests/collection-view.spec.ts": {
-              "passed": 10,
-              "failed": 0,
-              "total": 10
-            }
-          }
-        },
-        "@ns-experiment/vue": {
-          "failedSuites": 0,
-          "passedSuites": 4,
-          "totalSuites": 4,
-          "failedTests": 0,
-          "passedTests": 10,
-          "totalTests": 10,
-          "files": {
-            "tests/vue-renderer.spec.ts": {
-              "passed": 3,
-              "failed": 0,
-              "total": 3
-            },
-            "tests/backend-selection.spec.ts": {
-              "passed": 2,
-              "failed": 0,
-              "total": 2
-            },
-            "tests/vue-runtime.spec.ts": {
-              "passed": 2,
-              "failed": 0,
-              "total": 2
-            },
-            "tests/legacy-tags.spec.ts": {
-              "passed": 3,
-              "failed": 0,
-              "total": 3
-            }
-          }
-        },
-        "@ns-experiment/aot": {
-          "failedSuites": 0,
-          "passedSuites": 1,
-          "totalSuites": 1,
-          "failedTests": 0,
-          "passedTests": 4,
-          "totalTests": 4,
-          "files": {
-            "tests/aot-lowering-and-parity.spec.ts": {
-              "passed": 4,
-              "failed": 0,
-              "total": 4
-            }
-          }
-        },
-        "@ns-experiment/xml": {
-          "failedSuites": 0,
-          "passedSuites": 4,
-          "totalSuites": 4,
-          "failedTests": 0,
-          "passedTests": 15,
-          "totalTests": 15,
-          "files": {
-            "tests/parser-bindings.spec.ts": {
-              "passed": 5,
-              "failed": 0,
-              "total": 5
-            },
-            "tests/backend-selection.spec.ts": {
-              "passed": 2,
-              "failed": 0,
-              "total": 2
-            },
-            "tests/navigation-runtime.spec.ts": {
-              "passed": 3,
-              "failed": 0,
-              "total": 3
-            },
-            "tests/renderer-styles.spec.ts": {
-              "passed": 5,
-              "failed": 0,
-              "total": 5
-            }
-          }
-        },
-        "@ns-experiment/demo-angular": {
-          "failedSuites": 0,
-          "passedSuites": 1,
-          "totalSuites": 1,
-          "failedTests": 0,
-          "passedTests": 3,
-          "totalTests": 3,
-          "files": {
-            "tests/demo-angular.spec.ts": {
-              "passed": 3,
-              "failed": 0,
-              "total": 3
-            }
-          }
-        },
-        "@ns-experiment/demo-xml": {
-          "failedSuites": 0,
-          "passedSuites": 1,
-          "totalSuites": 1,
-          "failedTests": 0,
-          "passedTests": 3,
-          "totalTests": 3,
-          "files": {
-            "tests/demo-xml.spec.ts": {
-              "passed": 3,
-              "failed": 0,
-              "total": 3
             }
           }
         },
@@ -548,6 +538,21 @@
           "totalTests": 3,
           "files": {
             "tests/demo-react.spec.ts": {
+              "passed": 3,
+              "failed": 0,
+              "total": 3
+            }
+          }
+        },
+        "@ns-experiment/demo-angular": {
+          "failedSuites": 0,
+          "passedSuites": 1,
+          "totalSuites": 1,
+          "failedTests": 0,
+          "passedTests": 3,
+          "totalTests": 3,
+          "files": {
+            "tests/demo-angular.spec.ts": {
               "passed": 3,
               "failed": 0,
               "total": 3
@@ -591,6 +596,21 @@
               "passed": 54,
               "failed": 0,
               "total": 54
+            }
+          }
+        },
+        "@ns-experiment/demo-xml": {
+          "failedSuites": 0,
+          "passedSuites": 1,
+          "totalSuites": 1,
+          "failedTests": 0,
+          "passedTests": 3,
+          "totalTests": 3,
+          "files": {
+            "tests/demo-xml.spec.ts": {
+              "passed": 3,
+              "failed": 0,
+              "total": 3
             }
           }
         },
@@ -672,25 +692,25 @@
               "failed": 0,
               "total": 2
             },
-            "tests/events.wpt.spec.ts": {
-              "passed": 6,
-              "failed": 0,
-              "total": 6
-            },
-            "tests/abort.wpt.spec.ts": {
-              "passed": 3,
-              "failed": 0,
-              "total": 3
-            },
             "tests/url.wpt.spec.ts": {
               "passed": 3,
               "failed": 0,
               "total": 3
             },
+            "tests/events.wpt.spec.ts": {
+              "passed": 6,
+              "failed": 0,
+              "total": 6
+            },
             "tests/timers.wpt.spec.ts": {
               "passed": 2,
               "failed": 0,
               "total": 2
+            },
+            "tests/abort.wpt.spec.ts": {
+              "passed": 3,
+              "failed": 0,
+              "total": 3
             }
           }
         },
@@ -703,21 +723,6 @@
           "totalTests": 1,
           "files": {
             "tests/host-macos.spec.ts": {
-              "passed": 1,
-              "failed": 0,
-              "total": 1
-            }
-          }
-        },
-        "@ns-experiment/host-linux": {
-          "failedSuites": 0,
-          "passedSuites": 1,
-          "totalSuites": 1,
-          "failedTests": 0,
-          "passedTests": 1,
-          "totalTests": 1,
-          "files": {
-            "tests/host-linux.spec.ts": {
               "passed": 1,
               "failed": 0,
               "total": 1
@@ -739,18 +744,18 @@
             }
           }
         },
-        "@ns-experiment/widget-navigation": {
+        "@ns-experiment/host-linux": {
           "failedSuites": 0,
           "passedSuites": 1,
           "totalSuites": 1,
           "failedTests": 0,
-          "passedTests": 3,
-          "totalTests": 3,
+          "passedTests": 1,
+          "totalTests": 1,
           "files": {
-            "tests/widget-navigation.spec.ts": {
-              "passed": 3,
+            "tests/host-linux.spec.ts": {
+              "passed": 1,
               "failed": 0,
-              "total": 3
+              "total": 1
             }
           }
         },
@@ -766,6 +771,21 @@
               "passed": 4,
               "failed": 0,
               "total": 4
+            }
+          }
+        },
+        "@ns-experiment/widget-navigation": {
+          "failedSuites": 0,
+          "passedSuites": 1,
+          "totalSuites": 1,
+          "failedTests": 0,
+          "passedTests": 3,
+          "totalTests": 3,
+          "files": {
+            "tests/widget-navigation.spec.ts": {
+              "passed": 3,
+              "failed": 0,
+              "total": 3
             }
           }
         },
@@ -844,21 +864,6 @@
             }
           }
         },
-        "@ns-experiment/web-fetch": {
-          "failedSuites": 0,
-          "passedSuites": 1,
-          "totalSuites": 1,
-          "failedTests": 0,
-          "passedTests": 4,
-          "totalTests": 4,
-          "files": {
-            "tests/fetch-websocket.wpt.spec.ts": {
-              "passed": 4,
-              "failed": 0,
-              "total": 4
-            }
-          }
-        },
         "@ns-experiment/widget-canvas": {
           "failedSuites": 0,
           "passedSuites": 1,
@@ -871,6 +876,21 @@
               "passed": 2,
               "failed": 0,
               "total": 2
+            }
+          }
+        },
+        "@ns-experiment/web-fetch": {
+          "failedSuites": 0,
+          "passedSuites": 1,
+          "totalSuites": 1,
+          "failedTests": 0,
+          "passedTests": 4,
+          "totalTests": 4,
+          "files": {
+            "tests/fetch-websocket.wpt.spec.ts": {
+              "passed": 4,
+              "failed": 0,
+              "total": 4
             }
           }
         },

@@ -9,14 +9,15 @@ A modular, C11 micro-kernel rewrite of `@nativescript/core` built around two ide
 
 ---
 
-## Current Status (Verified on Pixel 7)
+## Current Status (Verified on Pixel 7 & Android 16)
 
-All live device numbers below run normal JavaScript inside the **V8 engine** (`@nativescript/android@9.1.3`) — no AOT compilation yet.
+All SAB runtime benchmarks below run normal JavaScript inside the **V8 engine** (`@nativescript/android@9.1.3`); Pure-AOT zero-V8 Android release builds are now live via [`@nstudio/nativescript-compiler`](https://github.com/nstudio/nativescript-compiler) (see `apps/demo-aot` below).
 
 - **Android `@nativescript/core` test parity (100% of applicable suites):**
   - **25/25 live Pixel 7 suites (510/510 tests)** passing with `sabActive = true` and **zero MasonKit** compiled into the APK ([`.ai/PIXEL_ANDROID_PARITY_REPORT.md`](.ai/PIXEL_ANDROID_PARITY_REPORT.md)).
   - **54/70 headless runnable suites (1,340/1,416 tests, 0 load-blocked)** passing in Vitest ([`.ai/LEGACY_PARITY_REPORT.md`](.ai/LEGACY_PARITY_REPORT.md)).
-- **Monorepo verification (`scripts/verify-parity.mjs`):** **714/714** Vitest tests (100 suites across 39 projects), **19/19** C11 kernel CTest tests, **3/3** desktop N-API Worker addon tests.
+- **Monorepo verification (`scripts/verify-parity.mjs`):** **723/723** Vitest tests (102 suites across 40 projects), **19/19** C11 kernel CTest tests, **3/3** desktop N-API Worker addon tests.
+- **Pure-AOT zero-V8 Android builds (reusing `@nstudio/nativescript-compiler` directly):** [`apps/demo-aot`](apps/demo-aot) compiles straight to native Kotlin via [`@nstudio/nativescript-compiler@9.2.0-alpha.57`](https://www.npmjs.com/package/@nstudio/nativescript-compiler) (`node scripts/build-android-aot.mjs apps/demo-aot --build --audit`) with **zero custom compiler code**: **2.15 MB** release APK (**92.7% smaller** than single-ABI V8), **0 `.so` native libs** (`0` `libNativeScript.so`, `0` V8), **0 `assets/app/bundle.js`**, **47.4 MB** Total PSS RAM, and **342 ms** median cold start on Android 16 emulator (`BOOT -> READY` in **125–134 ms**). The same app source also bundles with Vite against `@ns-experiment/compat` for dynamic V8/SAB mode.
 - **Dynamic Wire Registry & zero-config `node_modules` plugins:** New widgets and plugins register by name (`defineNativeWidget` + `NsWidgetPlugin` SPI) with **0 hardcoded opcode numbers** (up to **65,535 widgets × 65,535 props** inside the same 16-byte SAB slot, resolved once via 1-call boot handshake for V8/OTA/prebuilt AARs or deterministically at compile time for AOT). Proven live on Pixel 7 with zero-opcode `ListPicker`/`DatePicker`/`TimePicker` and standalone [`@ns-experiment/widget-collection-view`](packages/widget-collection-view) (native `RecyclerView` with pre-compiled native templates, 0 JS/JNI calls per scroll frame, multi-column grids, and incremental diffs — auto-staged only when installed).
 - **All 5 frameworks run on zero-Mason `standard` (or `mason`, or hybrid):** `demo-angular`, `demo-vue`, `demo-react`, and `demo-xml` all boot live on Pixel 7 on `NsStandardBackend` (`--backend=standard`) with **0** MasonKit entries in ZIP or DEX, per-element `backend="standard" | "mason"` mixing, and distinct Android Adaptive Vector flavour icons.
 - **Modular Android backends verified across 4 APK compositions:**
@@ -125,9 +126,14 @@ Five framework adapters compile down to flat `NodeId` SAB intrinsics with zero D
 - **Lazy native accessibility (`0x64` / `0x65`):** Unannotated views allocate zero accessibility metadata and attach zero `AccessibilityDelegate`s; annotated views share one stateless Kotlin delegate with zero JS callbacks during TalkBack traversal, attached retroactively if TalkBack turns on mid-session.
 - **WinterTC Web Platform APIs (ECMA-429):** Split into tiny Tier 1 builtins (`@ns-experiment/web-core`) and on-demand Tier 2 packages (`web-fetch`, `web-streams`, `web-crypto`, `web-observable`).
 
-### 4. Dual-Target AOT & Hybrid OTA (Prototype)
+### 4. Pure-AOT Release Builds (via `@nstudio/nativescript-compiler`) & Hybrid OTA
 
-[`@ns-experiment/aot`](packages/aot) (typed `AotIntrinsicOp` IR + Swift/Kotlin/C++ emitters) and [`@ns-experiment/router-hybrid`](packages/router-hybrid) (`dynamic-napi`, `pure-aot`, `hybrid-ota`) are built and parity-tested in Vitest, but **not yet wired into a live native compiler / zero-V8 APK build**. All Pixel 7 benchmarks today run in Dynamic V8 + N-API mode.
+Rather than writing and maintaining a separate compiler, Pure-AOT Android builds reuse [`@nstudio/nativescript-compiler`](https://github.com/nstudio/nativescript-compiler) directly through [`scripts/build-android-aot.mjs`](scripts/build-android-aot.mjs) and [`packages/aot/src/nstudio-compiler.ts`](packages/aot/src/nstudio-compiler.ts). Apps written against standard `@nativescript/core` APIs (like [`apps/demo-aot`](apps/demo-aot)) work in both modes from one codebase:
+
+- **Dynamic V8 / SAB mode:** Vite aliases `@nativescript/core` to `@ns-experiment/compat` (SAB micro-kernel + `NsStandardBackend` / `NsMasonBackend` + `NsWireRegistry`) for fast HMR, dynamic JS, and OTA.
+- **Pure-AOT release mode:** `@nstudio/nativescript-compiler` (`ns-compiled --platform android --build`) compiles the app's XML, CSS, and TypeScript directly to Kotlin with **0 V8**, **0 `.so` native libs**, **0 `bundle.js`**, **2.15 MB** R8-shrunk APK, and **47.4 MB** Total PSS RAM.
+
+[`@ns-experiment/router-hybrid`](packages/router-hybrid) (`dynamic-napi`, `pure-aot`, `hybrid-ota`) remains a Vitest prototype while Hybrid OTA tradeoffs are evaluated.
 
 ---
 
@@ -165,6 +171,7 @@ packages/
 apps/
   demo/                   Minimal kernel demo + engine-agnostic Android N-API bridge & NsAndroidRuntime.kt
   demo-{angular,vue,react,xml}/                       9-demo framework apps
+  demo-aot/               Dual-mode Pure-AOT (@nstudio/nativescript-compiler) & compat demo app (2.15 MB zero-V8 APK)
   demo-compat/            Zero-Mason Standard layouts verification app
   automated/              Headless unmodified @nativescript/core test runner (Vitest)
   automated-android/      On-device Pixel 7 Android test runner (25/25 suites, 510/510 tests)
@@ -207,6 +214,9 @@ node scripts/run-pixel-legacy-tests.mjs <adb-serial>
 ### Build Android Apps & Run Benchmarks
 
 ```bash
+# Build a Pure-AOT zero-V8 Android release APK via @nstudio/nativescript-compiler (~2.15 MB, 0 .so, 0 V8)
+node scripts/build-android-aot.mjs apps/demo-aot --build --audit
+
 # Build a Standard-only app (zero MasonKit bundled)
 node scripts/build-android-app.mjs apps/demo-compat --abis=arm64-v8a --release
 
