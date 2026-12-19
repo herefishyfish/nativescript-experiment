@@ -605,6 +605,9 @@ ns_result_t ns_kernel_create_node_with_id(ns_kernel_t *kernel,
   if (kernel == NULL || node_id == NS_NODE_ID_NULL) {
     return NS_ERR_INVALID_ARG;
   }
+  if (node_id >= NS_MAX_NODE_CAPACITY) {
+    return NS_ERR_OUT_OF_MEMORY;
+  }
 
   res = ns_kernel_ensure_capacity(kernel, node_id + 1u);
   if (res != NS_OK) {
@@ -675,6 +678,9 @@ ns_result_t ns_kernel_create_dynamic_node_with_id(ns_kernel_t *kernel,
 
   if (kernel == NULL || node_id == NS_NODE_ID_NULL || widget_type_id == 0u) {
     return NS_ERR_INVALID_ARG;
+  }
+  if (node_id >= NS_MAX_NODE_CAPACITY) {
+    return NS_ERR_OUT_OF_MEMORY;
   }
 
   res = ns_kernel_ensure_capacity(kernel, node_id + 1u);

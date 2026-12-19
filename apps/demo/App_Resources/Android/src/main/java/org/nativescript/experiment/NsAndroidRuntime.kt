@@ -1246,30 +1246,31 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                         val nodeId = a0
                         if (nodeId != 0 && !nodeBackend.containsKey(nodeId)) {
                             val widgetTypeId = a1 and 0xFFFF
-                            val requestedBid = a2 and 0xFF
-                            val targetBid = if (requestedBid == NsBackendIds.BACKEND_DEFAULT) {
+                            val targetBid = if (a2 == NsBackendIds.BACKEND_DEFAULT) {
                                 BACKEND_DYNAMIC
                             } else {
-                                requestedBid
+                                a2
                             }
-                            val view = if (targetBid == BACKEND_DYNAMIC) {
-                                dynamicBackend.createDynamicView(nodeId, widgetTypeId, a3, inBatch = true)
-                            } else {
-                                val packedFlags = (widgetTypeId shl 16) or (a3 and 0xFFFF)
-                                backends[targetBid]?.createView(nodeId, OP_WIDGET_DYNAMIC, packedFlags, inBatch = true)
-                            }
-                            if (view != null) {
-                                nodeBackend[nodeId] = targetBid
-                                cachedId = nodeId
-                                cachedBid = targetBid
-                                if (a11yServiceEnabled) {
-                                    attachSharedA11yDelegate(nodeId, view)
+                            if (targetBid in 1 until NsBackendIds.MAX_BACKENDS) {
+                                val view = if (targetBid == BACKEND_DYNAMIC) {
+                                    dynamicBackend.createDynamicView(nodeId, widgetTypeId, a3, inBatch = true)
+                                } else {
+                                    val packedFlags = (widgetTypeId shl 16) or (a3 and 0xFFFF)
+                                    backends[targetBid]?.createView(nodeId, OP_WIDGET_DYNAMIC, packedFlags, inBatch = true)
                                 }
-                                if (clickableNodes.contains(nodeId)) {
-                                    backends[targetBid]?.onNodeClickableChanged(nodeId, true)
-                                }
-                                if (rootNodeId == nodeId) {
-                                    attachRootNodeToContainer(nodeId)
+                                if (view != null) {
+                                    nodeBackend[nodeId] = targetBid
+                                    cachedId = nodeId
+                                    cachedBid = targetBid
+                                    if (a11yServiceEnabled) {
+                                        attachSharedA11yDelegate(nodeId, view)
+                                    }
+                                    if (clickableNodes.contains(nodeId)) {
+                                        backends[targetBid]?.onNodeClickableChanged(nodeId, true)
+                                    }
+                                    if (rootNodeId == nodeId) {
+                                        attachRootNodeToContainer(nodeId)
+                                    }
                                 }
                             }
                         }
@@ -1540,12 +1541,12 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     fun createDynamicView(nodeId: Int, widgetTypeId: Int, backendId: Int = 0, createFlags: Int = 0) {
         if (nodeId == 0 || nodeBackend.containsKey(nodeId)) return
         val typeId = widgetTypeId and 0xFFFF
-        val requestedBid = backendId and 0xFF
-        val targetBid = if (requestedBid == NsBackendIds.BACKEND_DEFAULT) {
+        val targetBid = if (backendId == NsBackendIds.BACKEND_DEFAULT) {
             BACKEND_DYNAMIC
         } else {
-            requestedBid
+            backendId
         }
+        if (targetBid !in 1 until NsBackendIds.MAX_BACKENDS) return
         runOnUiThreadSync {
             val view = if (targetBid == BACKEND_DYNAMIC) {
                 dynamicBackend.createDynamicView(nodeId, typeId, createFlags, inBatch = inFlushBatch)

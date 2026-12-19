@@ -268,9 +268,10 @@ class NsWireRegistry(
                     newSize = newSize shl 1
                 }
                 table = table.copyOf(newSize)
-                descriptorsById = table
             }
             table[assignedId] = descriptor
+            // Volatile store AFTER slot write guarantees safe publication to lock-free ARM64 readers
+            descriptorsById = table
         }
         onChanged?.invoke()
         return assignedId

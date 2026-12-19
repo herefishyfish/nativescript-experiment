@@ -513,4 +513,17 @@ describe('@ns-experiment/kernel Dynamic Wire Registry SDK', () => {
       }),
     ).toThrowError(WireRegistryError);
   });
+
+  it('strictly rejects malformed hex color strings in parseWireColorToArgb()', () => {
+    expect(parseWireColorToArgb('#f0a')).toBe(0xffff00aa);
+    expect(parseWireColorToArgb('#8f0a')).toBe(0x88ff00aa);
+    expect(parseWireColorToArgb('#10b981')).toBe(0xff10b981);
+    expect(parseWireColorToArgb('#8010b981')).toBe(0x8010b981);
+    expect(() => parseWireColorToArgb('#12zzzz')).toThrowError(RangeError);
+    expect(() => parseWireColorToArgb('12zzzz')).toThrowError(RangeError);
+    expect(() => parseWireColorToArgb('#12g')).toThrowError(RangeError);
+    expect(() => parseWireColorToArgb('#123g')).toThrowError(RangeError);
+    expect(() => parseWireColorToArgb('#123456zz')).toThrowError(RangeError);
+    expect(() => parseWireColorToArgb('')).toThrowError(RangeError);
+  });
 });

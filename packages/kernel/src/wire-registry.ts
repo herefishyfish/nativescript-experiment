@@ -128,6 +128,8 @@ function assertValidWireId(id: number, label: string): number {
   return id;
 }
 
+const STRICT_HEX_RE = /^[0-9a-fA-F]+$/;
+
 /**
  * Parses a numeric 32-bit ARGB color or CSS/Android hex string (`#RGB`, `#ARGB`, `#RRGGBB`, `#AARRGGBB`)
  * into an unsigned 32-bit ARGB integer (`0xAARRGGBB`).
@@ -138,31 +140,25 @@ export function parseWireColorToArgb(color: number | string): number {
   }
   const trimmed = color.trim();
   const hex = trimmed.startsWith('#') ? trimmed.slice(1) : trimmed;
+  if (!STRICT_HEX_RE.test(hex)) {
+    throw new RangeError(`Invalid wire color value: "${color}"`);
+  }
   if (hex.length === 6) {
     const rgb = Number.parseInt(hex, 16);
-    if (!Number.isNaN(rgb)) {
-      return (0xff000000 | (rgb & 0xffffff)) >>> 0;
-    }
+    return (0xff000000 | (rgb & 0xffffff)) >>> 0;
   } else if (hex.length === 8) {
-    const argb = Number.parseInt(hex, 16);
-    if (!Number.isNaN(argb)) {
-      return argb >>> 0;
-    }
+    return Number.parseInt(hex, 16) >>> 0;
   } else if (hex.length === 3) {
     const r = Number.parseInt(hex[0]!, 16);
     const g = Number.parseInt(hex[1]!, 16);
     const b = Number.parseInt(hex[2]!, 16);
-    if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
-      return (0xff000000 | (r * 0x110000) | (g * 0x1100) | (b * 0x11)) >>> 0;
-    }
+    return (0xff000000 | (r * 0x110000) | (g * 0x1100) | (b * 0x11)) >>> 0;
   } else if (hex.length === 4) {
     const a = Number.parseInt(hex[0]!, 16);
     const r = Number.parseInt(hex[1]!, 16);
     const g = Number.parseInt(hex[2]!, 16);
     const b = Number.parseInt(hex[3]!, 16);
-    if (!Number.isNaN(a) && !Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
-      return ((a * 0x11000000) | (r * 0x110000) | (g * 0x1100) | (b * 0x11)) >>> 0;
-    }
+    return ((a * 0x11000000) | (r * 0x110000) | (g * 0x1100) | (b * 0x11)) >>> 0;
   }
   throw new RangeError(`Invalid wire color value: "${color}"`);
 }

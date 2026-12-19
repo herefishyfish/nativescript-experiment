@@ -767,6 +767,17 @@ static void test_dynamic_wire_create_and_widget_dispatch(void) {
                    ns_cmd_ring_push(&ring, NS_OP_CREATE_DYNAMIC, 0u, 0u, 99u,
                                     15u, 0u));
 
+  /* Reject UINT32_MAX node_id without u32 overflow / OOB write */
+  NS_ASSERT_EQ_INT(
+      NS_ERR_OUT_OF_MEMORY,
+      ns_kernel_create_dynamic_node_with_id(k, UINT32_MAX, 1u, 15u, 0u));
+  NS_ASSERT_EQ_INT(
+      NS_ERR_OUT_OF_MEMORY,
+      ns_kernel_create_node_with_id(k, UINT32_MAX, NS_OP_WIDGET_VIEW, 0u));
+  NS_ASSERT_EQ_INT(NS_OK,
+                   ns_cmd_ring_push(&ring, NS_OP_CREATE_DYNAMIC, 0u, 1u,
+                                    UINT32_MAX, 15u, 0u));
+
   /* Explicit node_id = 10, max 16-bit widget_type_id = 65535, backend = 15, flags = 0x12345678 */
   NS_ASSERT_EQ_INT(NS_OK,
                    ns_cmd_ring_push(&ring, NS_OP_CREATE_DYNAMIC, 0u, 65535u,
@@ -794,9 +805,10 @@ static void test_dynamic_wire_create_and_widget_dispatch(void) {
                    ns_cmd_ring_push(&ring, NS_OP_HOST_SET_BG_COLOR, 0u, 0u, 10u,
                                     0xFF224466u, 0u));
 
-  NS_ASSERT_EQ_U32(6u, ns_kernel_flush(k, &ring));
+  NS_ASSERT_EQ_U32(7u, ns_kernel_flush(k, &ring));
 
   NS_ASSERT_EQ_INT(0, ns_kernel_node_exists(k, 99u));
+  NS_ASSERT_EQ_INT(0, ns_kernel_node_exists(k, UINT32_MAX));
   NS_ASSERT_EQ_INT(1, ns_kernel_node_exists(k, 10u));
   NS_ASSERT_EQ_INT(1, ns_kernel_node_exists(k, 1u));
   NS_ASSERT_EQ_U32(2u, ns_kernel_live_node_count(k));
