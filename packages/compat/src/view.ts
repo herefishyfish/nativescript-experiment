@@ -599,7 +599,10 @@ export class ViewBase extends Observable implements PropertyHost {
 
   set styleScope(scope: CssScope | undefined) {
     this._styleScope = scope;
-    this._propagateActiveCssScope(scope ?? this._parent?._getActiveCssScope());
+    const effective = scope ?? this._parent?._getActiveCssScope();
+    this._activeCssScope = effective;
+    clearViewActiveCssScopeEntry(this);
+    this._propagateActiveCssScope(effective);
   }
 
   protected _ensureStyleScope(): CssScope {
@@ -612,21 +615,28 @@ export class ViewBase extends Observable implements PropertyHost {
 
   /** @internal Propagate cached ancestor `CssScope` down to children that do not own their own scope. */
   _propagateActiveCssScope(scope: CssScope | undefined): void {
-    const children = this._children;
-    for (let i = 0; i < children.length; i++) {
-      const child = children[i]!;
+    const visit = (child: ViewBase): boolean => {
       if (child._styleScope !== undefined) {
-        continue;
+        return true;
       }
-      if (child._activeCssScope === scope) {
-        continue;
+      if (scope !== undefined && child._activeCssScope === scope) {
+        return true;
       }
       child._activeCssScope = scope;
       if (scope === undefined) {
         clearViewActiveCssScopeEntry(child);
       }
       child._propagateActiveCssScope(scope);
+      return true;
+    };
+    if ((this.eachChild as { _usesChildrenArray?: boolean })._usesChildrenArray === true) {
+      const children = this._children;
+      for (let i = 0; i < children.length; i++) {
+        visit(children[i]!);
+      }
+      return;
     }
+    this.eachChild(visit);
   }
 
   /** @internal Called by `setActiveCssScope()` and detach paths to keep `_activeCssScope` cached in O(1). */
@@ -3544,6 +3554,15 @@ export class View extends ViewBase {
         this._syncAndroidBackground();
       }
     } else if (typeof setNative === 'function') {
+      const getDefaultFn = this[backgroundInternalProperty.getDefault] as
+        | (() => unknown)
+        | undefined;
+      if (
+        typeof getDefaultFn === 'function' &&
+        !(backgroundInternalProperty.defaultValueKey in this)
+      ) {
+        this[backgroundInternalProperty.defaultValueKey] = getDefaultFn.call(this);
+      }
       snap = this._buildBackgroundInternalSnapshot();
       setNative.call(this, snap);
     }
@@ -3591,6 +3610,10 @@ export class View extends ViewBase {
       setNative !== View.prototype[fontInternalProperty.setNative];
     let snap: FontInternalSnapshot | undefined;
     if (hasOverride) {
+      const getDefaultFn = this[fontInternalProperty.getDefault] as (() => unknown) | undefined;
+      if (typeof getDefaultFn === 'function' && !(fontInternalProperty.defaultValueKey in this)) {
+        this[fontInternalProperty.defaultValueKey] = getDefaultFn.call(this);
+      }
       snap = this._buildFontInternalSnapshot();
       setNative.call(this, snap);
     }
@@ -3655,10 +3678,10 @@ export class View extends ViewBase {
         this._flushFontInternal();
       }
     } else {
-      if ((flags & INTERNAL_BG_DIRTY) !== 0) {
+      if ((flags & INTERNAL_BG_DIRTY) !== 0 && !(backgroundInternalProperty.key in this)) {
         this._flushBackgroundInternal();
       }
-      if ((flags & INTERNAL_FONT_DIRTY) !== 0) {
+      if ((flags & INTERNAL_FONT_DIRTY) !== 0 && !(fontInternalProperty.key in this)) {
         this._flushFontInternal();
       }
     }
@@ -3666,6 +3689,9 @@ export class View extends ViewBase {
 
   /** @internal Mark composite `backgroundInternalProperty` dirty (zero-allocation fast path). */
   _syncBackgroundInternal(): void {
+    if (backgroundInternalProperty.key in this) {
+      delete this[backgroundInternalProperty.key];
+    }
     this._internalSyncFlags |= INTERNAL_BG_SET | INTERNAL_BG_DIRTY;
     if (this._suspendNativeUpdatesCount > 0 || this.nativeViewProtected === undefined) {
       return;
@@ -3675,6 +3701,9 @@ export class View extends ViewBase {
 
   /** @internal Mark composite `fontInternalProperty` dirty (zero-allocation fast path). */
   _syncFontInternal(): void {
+    if (fontInternalProperty.key in this) {
+      delete this[fontInternalProperty.key];
+    }
     this._internalSyncFlags |= INTERNAL_FONT_SET | INTERNAL_FONT_DIRTY;
     if (this._suspendNativeUpdatesCount > 0 || this.nativeViewProtected === undefined) {
       return;

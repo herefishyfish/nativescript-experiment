@@ -11,6 +11,8 @@ import {
   ScrollView,
   StackLayout,
   Style,
+  TabView,
+  TabViewItem,
   View,
   backgroundInternalProperty,
   clearTaggedAdditionalCSS,
@@ -345,5 +347,103 @@ describe('Wave 8 pure-JS hot-path reclaim regressions', () => {
     } finally {
       g.android = prevAndroid;
     }
+  });
+
+  it('propagates and clears CssScope through eachChild-overriding containers (TabView -> TabViewItem)', () => {
+    const page = new Page();
+    const tv = new TabView();
+    const item = new TabViewItem();
+    const stack = new StackLayout();
+    const lbl1 = new Label();
+    lbl1.className = 'accent';
+    stack.addChild(lbl1);
+    item.view = stack;
+    tv.items = [item];
+    page.content = tv;
+
+    page.css = '.accent { font-size: 24; }';
+    expect(lbl1.fontSize).toBe(24);
+
+    // Detaching TabView must clear _activeCssScope and viewActiveScope down through TabViewItem -> StackLayout
+    page.content = null;
+    const lbl2 = new Label();
+    lbl2.className = 'accent';
+    stack.addChild(lbl2);
+    expect(lbl2.fontSize).toBe(14);
+
+    // Setting styleScope directly on TabView propagates through TabViewItem to stack
+    tv.styleScope = new CssScope('.accent { font-size: 28; }');
+    const lbl3 = new Label();
+    lbl3.className = 'accent';
+    stack.addChild(lbl3);
+    expect(lbl3.fontSize).toBe(28);
+  });
+
+  it('clears stale _activeCssScope and viewActiveScope when styleScope is cleared to undefined', () => {
+    const box = new StackLayout();
+    box.css = '.x { font-size: 30; }';
+    const c1 = new Label();
+    c1.className = 'x';
+    box.addChild(c1);
+    expect(c1.fontSize).toBe(30);
+
+    box.styleScope = undefined;
+    const c2 = new Label();
+    c2.className = 'x';
+    box.addChild(c2);
+    expect(c2.fontSize).toBe(14);
+  });
+
+  it('updates backgroundInternal/fontInternal after explicit assignment + caches getDefault on custom overrides', () => {
+    const bgSeen: unknown[] = [];
+    const fontSeen: unknown[] = [];
+    let bgGetDefaultCalls = 0;
+    let fontGetDefaultCalls = 0;
+
+    class CustomCompositeView extends View {
+      [backgroundInternalProperty.getDefault](): unknown {
+        bgGetDefaultCalls++;
+        return { defaultBg: true };
+      }
+      [backgroundInternalProperty.setNative](v: unknown): void {
+        bgSeen.push(v);
+      }
+      [fontInternalProperty.getDefault](): unknown {
+        fontGetDefaultCalls++;
+        return { defaultFont: true };
+      }
+      [fontInternalProperty.setNative](v: unknown): void {
+        fontSeen.push(v);
+      }
+    }
+
+    const v = new CustomCompositeView();
+    (v as any).backgroundInternal = { color: '#ff0000' };
+    v.backgroundColor = '#00ff00';
+    expect((v as any).backgroundInternal).toMatchObject({ color: '#00ff00' });
+
+    (v as any).fontInternal = { fontSize: 12 };
+    v.fontSize = 26;
+    expect((v as any).fontInternal).toMatchObject({ fontSize: 26 });
+
+    v._setupUI(null);
+    expect(bgGetDefaultCalls).toBe(1);
+    expect(fontGetDefaultCalls).toBe(1);
+    expect(v[backgroundInternalProperty.defaultValueKey]).toEqual({ defaultBg: true });
+    expect(v[fontInternalProperty.defaultValueKey]).toEqual({ defaultFont: true });
+    expect(bgSeen).toHaveLength(1);
+    expect(bgSeen[0]).toMatchObject({ color: '#00ff00' });
+    expect(fontSeen).toHaveLength(1);
+    expect(fontSeen[0]).toMatchObject({ fontSize: 26 });
+
+    // Second mutation does not re-invoke getDefault
+    v.backgroundColor = '#0000ff';
+    v.fontSize = 30;
+    expect(bgGetDefaultCalls).toBe(1);
+    expect(fontGetDefaultCalls).toBe(1);
+    expect(bgSeen).toHaveLength(2);
+    expect(bgSeen[1]).toMatchObject({ color: '#0000ff' });
+    expect(fontSeen).toHaveLength(2);
+    expect(fontSeen[1]).toMatchObject({ fontSize: 30 });
   });
 });
