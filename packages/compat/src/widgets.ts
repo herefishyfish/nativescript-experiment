@@ -4280,7 +4280,7 @@ export const segmentedBarItemsProperty = new Property<
 
 export const selectedBackgroundColorProperty = new CssProperty<
   SegmentedBar,
-  string | number | undefined
+  CompatColorValue | undefined
 >({
   name: 'selectedBackgroundColor',
   cssName: 'selected-background-color',
@@ -4289,7 +4289,7 @@ export const selectedBackgroundColorProperty = new CssProperty<
 
 export const selectedTextColorProperty = new CssProperty<
   SegmentedBar,
-  string | number | undefined
+  CompatColorValue | undefined
 >({
   name: 'selectedTextColor',
   cssName: 'selected-text-color',
@@ -4301,8 +4301,8 @@ export class SegmentedBar extends View {
 
   declare selectedIndex: number;
   declare items: SegmentedBarItem[] | undefined;
-  declare selectedBackgroundColor: string | number | undefined;
-  declare selectedTextColor: string | number | undefined;
+  declare selectedBackgroundColor: CompatColorValue | undefined;
+  declare selectedTextColor: CompatColorValue | undefined;
 
   private _androidTabChangeListener: unknown = undefined;
   private _androidTabContentFactory: unknown = undefined;
@@ -4573,11 +4573,11 @@ export class SegmentedBar extends View {
     this._syncAndroidTabs(value);
   }
 
-  [colorProperty.setNative](_value: string | number | undefined): void {
+  [colorProperty.setNative](_value: CompatColorValue | undefined): void {
     this._syncAndroidTabColors();
   }
 
-  [selectedTextColorProperty.setNative](_value: string | number | undefined): void {
+  [selectedTextColorProperty.setNative](_value: CompatColorValue | undefined): void {
     this._syncAndroidTabColors();
   }
 

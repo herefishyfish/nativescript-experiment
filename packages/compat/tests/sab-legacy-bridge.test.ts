@@ -956,4 +956,45 @@ describe('Zero-Mason Android Standard SAB bridge (`BACKEND_STANDARD = 1`)', () =
     );
     expect(ellipsizeCmd?.arg0).toBe(3);
   });
+
+  it('wires tap gestures on SAB Label and StackLayout via WPROP_TAP_ENABLED without native materialization', () => {
+    const h = createMockSabHarness();
+    const box = new StackLayout();
+    const lbl = new Label();
+    lbl.text = 'Tap me';
+
+    let boxTaps = 0;
+    let lblTaps = 0;
+    box.on('tap', () => {
+      boxTaps++;
+    });
+    lbl.on('tap', () => {
+      lblTaps++;
+    });
+    box.addChild(lbl);
+
+    mountAndroidStandardRoot(box, h.runtime);
+    expect(h.getNativeViewCalls).toEqual([]);
+
+    const lblTapOp = h.commands.find(
+      (c) =>
+        c.nodeId === lbl._sabNodeId &&
+        c.opcode === StandardSabOpcode.LABEL &&
+        c.propId === StandardWidgetProp.TAP_ENABLED,
+    );
+    expect(lblTapOp?.arg0).toBe(1);
+
+    const boxTapOp = h.commands.find(
+      (c) =>
+        c.nodeId === box._sabNodeId &&
+        c.opcode === StandardSabOpcode.STACK_LAYOUT &&
+        c.propId === StandardWidgetProp.TAP_ENABLED,
+    );
+    expect(boxTapOp?.arg0).toBe(1);
+
+    h.session.dispatchUiEvent(lbl._sabNodeId, 'tap');
+    h.session.dispatchUiEvent(box._sabNodeId, 'tap');
+    expect(lblTaps).toBe(1);
+    expect(boxTaps).toBe(1);
+  });
 });

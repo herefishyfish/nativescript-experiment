@@ -15,17 +15,24 @@ import android.os.Build
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.text.method.KeyListener
 import android.text.method.PasswordTransformationMethod
+import android.text.style.AbsoluteSizeSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.util.Base64
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.inputmethod.EditorInfo
+import org.json.JSONArray
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -558,7 +565,10 @@ class NsStandardBackend :
             is SwitchCompat -> view.setOnCheckedChangeListener(null)
             is SeekBar -> view.setOnSeekBarChangeListener(null)
             is SearchView -> view.setOnQueryTextListener(null)
-            is ImageView -> NsHttpHelper.cancelImageLoad(view)
+            is ImageView -> {
+                NsHttpHelper.cancelImageLoad(view)
+                tryClearOptionalGlide(view)
+            }
         }
         val parent = view.parent
         if (parent is ViewGroup) {
@@ -2020,7 +2030,7 @@ class NsStandardBackend :
                 if (tv != null) {
                     rec.suppressEvents = true
                     try {
-                        tv.text = value
+                        tv.text = buildFormattedText(value)
                         tv.transformationMethod = NsCompatHelpers.IDENTITY_TRANSFORMATION_METHOD
                     } finally {
                         rec.suppressEvents = false
@@ -2063,18 +2073,95 @@ class NsStandardBackend :
         }
     }
 
+    private fun buildFormattedText(value: String): CharSequence {
+        if (!value.startsWith("\u0001")) {
+            return value
+        }
+        return try {
+            val arr = JSONArray(value.substring(1))
+            val ssb = SpannableStringBuilder()
+            for (i in 0 until arr.length()) {
+                val entry = arr.getJSONArray(i)
+                val text = entry.optString(0, "")
+                if (text.isEmpty()) continue
+                val start = ssb.length
+                ssb.append(text)
+                val end = ssb.length
+                if (!entry.isNull(1)) {
+                    val argb = entry.optInt(1, 0)
+                    ssb.setSpan(ForegroundColorSpan(argb), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                val bold = entry.optInt(2, 0) != 0
+                val italic = entry.optInt(3, 0) != 0
+                if (bold || italic) {
+                    val style = (if (bold) Typeface.BOLD else 0) or (if (italic) Typeface.ITALIC else 0)
+                    ssb.setSpan(StyleSpan(style), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                val fontSizeSp = entry.optDouble(4, 0.0)
+                if (fontSizeSp > 0.0) {
+                    ssb.setSpan(
+                        AbsoluteSizeSpan(Math.round(fontSizeSp).toInt(), true),
+                        start,
+                        end,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                    )
+                }
+            }
+            ssb
+        } catch (_: Throwable) {
+            value.removePrefix("\u0001")
+        }
+    }
+
+    @Volatile
+    private var glideLookupDone = false
+    private var glideWithViewMethod: java.lang.reflect.Method? = null
+    private var glideClearViewMethod: java.lang.reflect.Method? = null
+
+    /**
+     * Reflection-only Glide clear for drop-in hosts where third-party plugins may have
+     * scheduled a Glide request on a recycled `ImageView`, keeping zero compile/runtime
+     * Glide dependency in `--backend=standard` builds.
+     */
+    private fun tryClearOptionalGlide(img: ImageView) {
+        if (!glideLookupDone) {
+            glideLookupDone = true
+            try {
+                val glideCls = Class.forName("com.bumptech.glide.Glide")
+                val withMethod = glideCls.getMethod("with", View::class.java)
+                val rmCls = withMethod.returnType
+                val clearMethod = rmCls.getMethod("clear", View::class.java)
+                glideWithViewMethod = withMethod
+                glideClearViewMethod = clearMethod
+            } catch (_: Throwable) {
+                // Glide not on classpath (expected for pure --backend=standard).
+            }
+        }
+        val withMethod = glideWithViewMethod ?: return
+        val clearMethod = glideClearViewMethod ?: return
+        try {
+            val requestManager = withMethod.invoke(null, img) ?: return
+            clearMethod.invoke(requestManager, img)
+        } catch (_: Throwable) {
+            // Ignore if Activity/Context is already destroyed during recycle.
+        }
+    }
+
     private fun applyImageSrc(img: ImageView, src: String) {
         val trimmed = src.trim()
         if (trimmed.isEmpty()) {
             NsHttpHelper.cancelImageLoad(img)
+            tryClearOptionalGlide(img)
             img.setImageDrawable(null)
             return
         }
         if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            tryClearOptionalGlide(img)
             NsHttpHelper.loadImageInto(img, trimmed)
             return
         }
         NsHttpHelper.cancelImageLoad(img)
+        tryClearOptionalGlide(img)
         if (trimmed.startsWith("res://")) {
             val resName = trimmed.removePrefix("res://")
             val ctx = img.context
@@ -2120,6 +2207,7 @@ class NsStandardBackend :
             } catch (_: Throwable) {
                 // ignore unreadable local file
             }
+            return
         }
     }
 
@@ -2253,73 +2341,60 @@ class NsStandardBackend :
                 rec.hasLayerBorder = false
                 view.background = gd
             }
+            if (hasRadius) {
+                view.outlineProvider = ViewOutlineProvider.BACKGROUND
+                view.clipToOutline = true
+            }
             rec.hasBgApplied = true
             return
         }
 
-        // Asymmetric borders: cache and mutate LayerDrawable + inner GradientDrawables in place
-        // whenever edge topology hasn't changed.
-        val sameColors = rec.borderColorLeft == rec.borderColorTop &&
-            rec.borderColorTop == rec.borderColorRight &&
-            rec.borderColorRight == rec.borderColorBottom
-
-        val topologyKey = if (sameColors) {
-            1
-        } else {
-            (if (bL > 0) 2 else 0) or
-                (if (bT > 0) 4 else 0) or
-                (if (bR > 0) 8 else 0) or
-                (if (bB > 0) 16 else 0)
-        }
+        // Asymmetric borders: draw background fill first, then exact per-edge strips using
+        // LayerDrawable gravity + width/height so transparent backgrounds never bleed border color.
+        // Cache and mutate LayerDrawable + inner/edge GradientDrawables in place whenever edge
+        // topology hasn't changed.
+        val topologyKey =
+            (if (bL > 0) 1 else 0) or
+                (if (bT > 0) 2 else 0) or
+                (if (bR > 0) 4 else 0) or
+                (if (bB > 0) 8 else 0)
 
         val cachedLayer = rec.borderLayerDrawable
         val cachedEdges = rec.borderEdgeDrawables
         val cachedInner = rec.borderInnerDrawable
 
         if (cachedLayer != null && cachedEdges != null && cachedInner != null && rec.borderTopologyKey == topologyKey) {
-            var idx = 0
-            if (sameColors) {
-                val borderFill = cachedEdges[0]
-                borderFill.setColor(rec.borderColorLeft)
-                applyCornerRadii(borderFill, rec)
-                cachedLayer.setLayerInset(0, 0, 0, 0, 0)
-                idx = 1
-            } else {
-                if (bL > 0) {
-                    val d = cachedEdges[idx]
-                    d.setColor(rec.borderColorLeft)
-                    applyCornerRadii(d, rec)
-                    cachedLayer.setLayerInset(idx, 0, 0, 0, 0)
-                    idx++
-                }
-                if (bT > 0) {
-                    val d = cachedEdges[idx]
-                    d.setColor(rec.borderColorTop)
-                    applyCornerRadii(d, rec)
-                    cachedLayer.setLayerInset(idx, bL, 0, 0, 0)
-                    idx++
-                }
-                if (bR > 0) {
-                    val d = cachedEdges[idx]
-                    d.setColor(rec.borderColorRight)
-                    applyCornerRadii(d, rec)
-                    cachedLayer.setLayerInset(idx, bL, bT, 0, 0)
-                    idx++
-                }
-                if (bB > 0) {
-                    val d = cachedEdges[idx]
-                    d.setColor(rec.borderColorBottom)
-                    applyCornerRadii(d, rec)
-                    cachedLayer.setLayerInset(idx, bL, bT, bR, 0)
-                    idx++
-                }
-            }
             applyInnerBorderFill(cachedInner, rec, hasRadius, bL, bT, bR, bB)
-            cachedLayer.setLayerInset(idx, bL, bT, bR, bB)
+            cachedLayer.setLayerInset(0, bL, bT, bR, bB)
+            var edgeIdx = 0
+            if (bL > 0) {
+                cachedEdges[edgeIdx].setColor(rec.borderColorLeft)
+                cachedLayer.setLayerWidth(edgeIdx + 1, bL)
+                edgeIdx++
+            }
+            if (bT > 0) {
+                cachedEdges[edgeIdx].setColor(rec.borderColorTop)
+                cachedLayer.setLayerHeight(edgeIdx + 1, bT)
+                edgeIdx++
+            }
+            if (bR > 0) {
+                cachedEdges[edgeIdx].setColor(rec.borderColorRight)
+                cachedLayer.setLayerWidth(edgeIdx + 1, bR)
+                edgeIdx++
+            }
+            if (bB > 0) {
+                cachedEdges[edgeIdx].setColor(rec.borderColorBottom)
+                cachedLayer.setLayerHeight(edgeIdx + 1, bB)
+                edgeIdx++
+            }
             if (view.background !== cachedLayer) {
                 view.background = cachedLayer
             } else {
                 cachedLayer.invalidateSelf()
+            }
+            if (hasRadius) {
+                view.outlineProvider = ViewOutlineProvider.BACKGROUND
+                view.clipToOutline = true
             }
             rec.hasLayerBorder = true
             rec.hasBgApplied = true
@@ -2328,59 +2403,51 @@ class NsStandardBackend :
 
         val edgeList = ArrayList<GradientDrawable>(4)
         val layers = ArrayList<Drawable>(5)
-        val insets = ArrayList<IntArray>(5)
-
-        if (sameColors) {
-            val borderFill = GradientDrawable()
-            borderFill.setColor(rec.borderColorLeft)
-            applyCornerRadii(borderFill, rec)
-            edgeList.add(borderFill)
-            layers.add(borderFill)
-            insets.add(intArrayOf(0, 0, 0, 0))
-        } else {
-            if (bL > 0) {
-                val d = GradientDrawable()
-                d.setColor(rec.borderColorLeft)
-                applyCornerRadii(d, rec)
-                edgeList.add(d)
-                layers.add(d)
-                insets.add(intArrayOf(0, 0, 0, 0))
-            }
-            if (bT > 0) {
-                val d = GradientDrawable()
-                d.setColor(rec.borderColorTop)
-                applyCornerRadii(d, rec)
-                edgeList.add(d)
-                layers.add(d)
-                insets.add(intArrayOf(bL, 0, 0, 0))
-            }
-            if (bR > 0) {
-                val d = GradientDrawable()
-                d.setColor(rec.borderColorRight)
-                applyCornerRadii(d, rec)
-                edgeList.add(d)
-                layers.add(d)
-                insets.add(intArrayOf(bL, bT, 0, 0))
-            }
-            if (bB > 0) {
-                val d = GradientDrawable()
-                d.setColor(rec.borderColorBottom)
-                applyCornerRadii(d, rec)
-                edgeList.add(d)
-                layers.add(d)
-                insets.add(intArrayOf(bL, bT, bR, 0))
-            }
-        }
+        val layerSpecs = ArrayList<IntArray>(5) // [gravity, width, height, insL, insT, insR, insB]
 
         val innerFill = GradientDrawable()
         applyInnerBorderFill(innerFill, rec, hasRadius, bL, bT, bR, bB)
         layers.add(innerFill)
-        insets.add(intArrayOf(bL, bT, bR, bB))
+        layerSpecs.add(intArrayOf(Gravity.FILL, -1, -1, bL, bT, bR, bB))
+
+        if (bL > 0) {
+            val d = GradientDrawable()
+            d.setColor(rec.borderColorLeft)
+            edgeList.add(d)
+            layers.add(d)
+            layerSpecs.add(intArrayOf(Gravity.LEFT or Gravity.FILL_VERTICAL, bL, -1, 0, 0, 0, 0))
+        }
+        if (bT > 0) {
+            val d = GradientDrawable()
+            d.setColor(rec.borderColorTop)
+            edgeList.add(d)
+            layers.add(d)
+            layerSpecs.add(intArrayOf(Gravity.TOP or Gravity.FILL_HORIZONTAL, -1, bT, 0, 0, 0, 0))
+        }
+        if (bR > 0) {
+            val d = GradientDrawable()
+            d.setColor(rec.borderColorRight)
+            edgeList.add(d)
+            layers.add(d)
+            layerSpecs.add(intArrayOf(Gravity.RIGHT or Gravity.FILL_VERTICAL, bR, -1, 0, 0, 0, 0))
+        }
+        if (bB > 0) {
+            val d = GradientDrawable()
+            d.setColor(rec.borderColorBottom)
+            edgeList.add(d)
+            layers.add(d)
+            layerSpecs.add(intArrayOf(Gravity.BOTTOM or Gravity.FILL_HORIZONTAL, -1, bB, 0, 0, 0, 0))
+        }
 
         val layerDrawable = LayerDrawable(layers.toTypedArray())
-        for (i in insets.indices) {
-            val ins = insets[i]
-            layerDrawable.setLayerInset(i, ins[0], ins[1], ins[2], ins[3])
+        for (i in layerSpecs.indices) {
+            val s = layerSpecs[i]
+            layerDrawable.setLayerGravity(i, s[0])
+            if (s[1] > 0) layerDrawable.setLayerWidth(i, s[1])
+            if (s[2] > 0) layerDrawable.setLayerHeight(i, s[2])
+            if (s[3] != 0 || s[4] != 0 || s[5] != 0 || s[6] != 0) {
+                layerDrawable.setLayerInset(i, s[3], s[4], s[5], s[6])
+            }
         }
         rec.bgDrawable = null
         rec.borderLayerDrawable = layerDrawable
@@ -2390,6 +2457,10 @@ class NsStandardBackend :
         rec.hasLayerBorder = true
         rec.hasBgApplied = true
         view.background = layerDrawable
+        if (hasRadius) {
+            view.outlineProvider = ViewOutlineProvider.BACKGROUND
+            view.clipToOutline = true
+        }
     }
 
     private fun applyInnerBorderFill(

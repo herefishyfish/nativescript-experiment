@@ -31,7 +31,30 @@ import {
 
 export * from '@ns-experiment/core';
 export * from '@ns-experiment/compat';
-export { getRegisteredModules, registerModule } from '@ns-experiment/compat';
+export {
+  SegmentedBar as SegmentedBarBase,
+  SegmentedBarItem as SegmentedBarItemBase,
+  getRegisteredModules,
+  registerModule,
+} from '@ns-experiment/compat';
+
+const systemCssClasses = new Set<string>(['ns-root', 'ns-android']);
+export const CSSUtils = {
+  CLASS_PREFIX: 'ns-',
+  ROOT_VIEW_CSS_CLASS: 'ns-root',
+  MODAL_ROOT_VIEW_CSS_CLASS: 'ns-modal',
+  SYSTEM_CLASSES: systemCssClasses,
+  getSystemCssClasses(): string[] {
+    return Array.from(systemCssClasses);
+  },
+  pushToSystemCssClasses(value: string): void {
+    if (value) systemCssClasses.add(value);
+  },
+  removeSystemCssClass(value: string): void {
+    systemCssClasses.delete(value);
+  },
+  whiteSpaceSplitter: /\s+/,
+};
 
 // Standard `@nativescript/core` exports expected by third-party UI plugins
 // (e.g. `@nativescript-community/ui-native-components` & `@nativescript-community/text`).

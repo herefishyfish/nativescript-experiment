@@ -342,11 +342,38 @@ export function installNativeViewBridge(bridge: CompatNativeViewBridge | null): 
 
 const placeholders = new WeakSet<object>();
 
-function isHostableNativeView(value: unknown): boolean {
+function isHostableNativeView(value: unknown, parentNative?: unknown): boolean {
   if (value === null || value === undefined) {
     return false;
   }
-  return typeof value !== 'object' || !placeholders.has(value);
+  if (typeof value === 'object' && placeholders.has(value)) {
+    return false;
+  }
+  const AndroidView = (globalThis as Record<string, any>).android?.view?.View;
+  if (
+    typeof AndroidView === 'function' &&
+    (parentNative === undefined || parentNative instanceof AndroidView) &&
+    !(value instanceof AndroidView)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function isAdapterContainerNativeView(value: unknown): boolean {
+  if (value === null || value === undefined) {
+    return false;
+  }
+  const g = globalThis as Record<string, any>;
+  const RecyclerView = g.androidx?.recyclerview?.widget?.RecyclerView;
+  if (typeof RecyclerView === 'function' && value instanceof RecyclerView) {
+    return true;
+  }
+  const AdapterView = g.android?.widget?.AdapterView;
+  if (typeof AdapterView === 'function' && value instanceof AdapterView) {
+    return true;
+  }
+  return false;
 }
 
 /** Active root modal views stack (`@nativescript/core/ui/core/view/view-common` parity). */
@@ -841,7 +868,12 @@ export class ViewBase extends Observable implements PropertyHost {
   }
 
   /** Android `Context` for plugins that build views in `createNativeView()`. */
+  private _customContext?: any;
+
   get _context(): any {
+    if (this._customContext !== undefined) {
+      return this._customContext;
+    }
     if (activeSetupContext !== undefined) {
       return activeSetupContext;
     }
@@ -910,6 +942,11 @@ export class ViewBase extends Observable implements PropertyHost {
   /** Hook overridden by SAB-enabled views to handle native UI events dispatched via `NsUiEventListener`. */
   _onSabUiEvent(_eventName: string, _value?: string): void {
     // Overridden by gestures.ts and SAB-backed widgets.
+  }
+
+  /** @internal Hook wired by `gestures.ts` to sync SAB tap/gesture listeners after mount. */
+  _syncSabGestures(): void {
+    // Wired by `ensureViewGestureSupport()`.
   }
 
   createNativeView(): unknown {
@@ -1115,6 +1152,49 @@ export class ViewBase extends Observable implements PropertyHost {
     // Overridden by `View`.
   }
 
+  callLoaded(): void {
+    if (!this.isLoaded) {
+      this.onLoaded();
+    }
+  }
+
+  callUnloaded(): void {
+    if (this.isLoaded) {
+      this.onUnloaded();
+    }
+  }
+
+  loadView(view: ViewBase | null | undefined): void {
+    if (!view || view.isLoaded) {
+      return;
+    }
+    if (!view._hasNativeView && view.nodeId === 0 && view._sabNodeId === 0) {
+      view._setupUI(this.kernelHost);
+    }
+    view.callLoaded();
+  }
+
+  unloadView(view: ViewBase | null | undefined): void {
+    if (!view || !view.isLoaded) {
+      return;
+    }
+    view.callUnloaded();
+  }
+
+  _setupAsRootView(context?: unknown): void {
+    const isKernelHost =
+      context !== null &&
+      context !== undefined &&
+      typeof (context as CompatKernelHost<any>).createNode === 'function';
+    if (!isKernelHost && context !== undefined && context !== null) {
+      this._customContext = context;
+    }
+    this._setupUI(isKernelHost ? (context as CompatKernelHost<any>) : null);
+    if (this._sabSession !== null) {
+      this._sabSession.flushIfPending();
+    }
+  }
+
   _setupUI(context?: CompatKernelHost<any> | null, atIndex?: number): void {
     const host = context ?? this.parent?.kernelHost ?? this.kernelHost ?? null;
     const hasExistingBacking = this._nativeView !== undefined || this._sabNodeId !== 0;
@@ -1235,6 +1315,7 @@ export class ViewBase extends Observable implements PropertyHost {
 
       if (this._sabSession !== null && this._sabNodeId !== 0) {
         this._syncSabOwnProps(this._sabSession, this._sabNodeId);
+        this._syncSabGestures();
       }
 
       if (host === null && this.parent != null) {
@@ -1296,7 +1377,7 @@ export class ViewBase extends Observable implements PropertyHost {
    * pure-ViewGroup trees when `kernelHost === null`).
    */
   protected _attachChildNativeView(child: ViewBase, atIndex?: number): void {
-    if (child._sabNodeId === 0 && !isHostableNativeView(child._nativeView)) {
+    if (child._sabNodeId === 0 && !isHostableNativeView(child._nativeView, this._nativeView)) {
       return;
     }
     const parentNative = this.nativeViewProtected as
@@ -1306,7 +1387,8 @@ export class ViewBase extends Observable implements PropertyHost {
     if (
       !parentNative ||
       typeof parentNative.addView !== 'function' ||
-      !isHostableNativeView(childNative)
+      isAdapterContainerNativeView(parentNative) ||
+      !isHostableNativeView(childNative, parentNative)
     ) {
       return;
     }
@@ -1319,7 +1401,7 @@ export class ViewBase extends Observable implements PropertyHost {
 
   /** Detach a child's native platform view from this container on teardown. */
   protected _detachChildNativeView(child: ViewBase): void {
-    if (child._sabNodeId === 0 && !isHostableNativeView(child._nativeView)) {
+    if (child._sabNodeId === 0 && !isHostableNativeView(child._nativeView, this._nativeView)) {
       return;
     }
     const parentNative = this.nativeViewProtected as
@@ -1329,7 +1411,8 @@ export class ViewBase extends Observable implements PropertyHost {
     if (
       !parentNative ||
       typeof parentNative.removeView !== 'function' ||
-      !isHostableNativeView(childNative)
+      isAdapterContainerNativeView(parentNative) ||
+      !isHostableNativeView(childNative, parentNative)
     ) {
       return;
     }

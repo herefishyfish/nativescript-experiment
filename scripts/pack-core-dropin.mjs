@@ -311,6 +311,33 @@ function stagePackageFiles(pkgDir, { version, builtAar }) {
     writeForwarder(pkgDir, rel);
   }
 
+  // Dedicated `ui/segmented-bar/segmented-bar-common` subpath required by `@nativescript-community/ui-segmentedbar`
+  // (maps `itemsProperty` & `selectedIndexProperty` to SegmentedBar's properties rather than TabView's).
+  const segCommonContent = [
+    "export * from '../../index.js';",
+    "export {",
+    "  SegmentedBar as SegmentedBarBase,",
+    "  SegmentedBarItem as SegmentedBarItemBase,",
+    "  segmentedBarItemsProperty as itemsProperty,",
+    "  segmentedBarSelectedIndexProperty as selectedIndexProperty,",
+    "} from '../../index.js';",
+    '',
+  ].join('\n');
+  mkdirSync(path.join(pkgDir, 'ui', 'segmented-bar', 'segmented-bar-common'), { recursive: true });
+  writeFileSync(path.join(pkgDir, 'ui', 'segmented-bar', 'segmented-bar-common.js'), segCommonContent, 'utf8');
+  writeFileSync(
+    path.join(pkgDir, 'ui', 'segmented-bar', 'segmented-bar-common', 'index.js'),
+    segCommonContent.replaceAll("'../../index.js'", "'../../../index.js'"),
+    'utf8',
+  );
+
+  mkdirSync(path.join(pkgDir, 'cli-hooks'), { recursive: true });
+  writeFileSync(
+    path.join(pkgDir, 'cli-hooks', 'before-checkForChanges.mjs'),
+    'export default function beforeCheckForChanges() {}\n',
+    'utf8',
+  );
+
   // Android native plugin payload discovered automatically by NativeScript CLI + Gradle
   const androidPlatformDir = path.join(pkgDir, 'platforms', 'android');
   mkdirSync(androidPlatformDir, { recursive: true });

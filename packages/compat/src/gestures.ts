@@ -12,7 +12,6 @@ import {
   StandardSabOpcode,
   StandardWidgetProp,
   markSabBuiltin,
-  type StandardSabSession,
 } from './sab-android.js';
 import { View } from './view.js';
 
@@ -433,17 +432,7 @@ export function ensureViewGestureSupport(): void {
     syncAndroidTapListener(this);
   });
 
-  const baseSyncSabOwnProps = proto['_syncSabOwnProps'] as
-    | ((this: View, session: StandardSabSession, nodeId: number) => void)
-    | undefined;
-  proto['_syncSabOwnProps'] = function viewGestureSyncSabOwnProps(
-    this: View,
-    session: StandardSabSession,
-    nodeId: number,
-  ): void {
-    if (typeof baseSyncSabOwnProps === 'function') {
-      baseSyncSabOwnProps.call(this, session, nodeId);
-    }
+  proto['_syncSabGestures'] = function viewGestureSyncSab(this: View): void {
     const host = this as unknown as Record<symbol, unknown>;
     host[SAB_TAP_ENABLED_SYMBOL] = false;
     syncAndroidTapListener(this);
