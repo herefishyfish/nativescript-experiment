@@ -33,10 +33,10 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.ScrollView
-import android.widget.SearchView
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
+import androidx.appcompat.widget.SearchView
 import androidx.appcompat.widget.SwitchCompat
 import org.nativescript.experiment.NodeTable
 import org.nativescript.experiment.NsAbsoluteLayout
@@ -472,6 +472,7 @@ class NsStandardBackend :
                 ellipsize = null
                 gravity = Gravity.START or Gravity.TOP
                 includeFontPadding = true
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             }
             OP_BUTTON -> Button(ctx)
             OP_IMAGE -> ImageView(ctx).apply {
@@ -503,6 +504,7 @@ class NsStandardBackend :
                 visibility = View.INVISIBLE
             }
             OP_SEARCH_BAR -> SearchView(ctx).apply {
+                setIconifiedByDefault(false)
                 isIconified = false
             }
             else -> NsContentView(ctx)
@@ -637,6 +639,11 @@ class NsStandardBackend :
         }
         val parentGroup = parentRec.view as? ViewGroup ?: return
         parentGroup.removeView(childView)
+    }
+
+    override fun onNodeAttachedToExternalParent(nodeId: Int) {
+        val rec = nodes[nodeId] ?: return
+        syncLayoutParamsToParent(rec, rec.view)
     }
 
     private fun attachViewToGroup(parentGroup: ViewGroup, childView: View, index: Int) {

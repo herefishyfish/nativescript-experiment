@@ -406,7 +406,11 @@ object NsCompatHelpers {
                 }
             }
             tv.text = ssb
-            if (tv.transformationMethod == null) {
+            val curTm = tv.transformationMethod
+            if (curTm !== CAPITALIZE_TRANSFORMATION_METHOD &&
+                curTm !== UPPERCASE_TRANSFORMATION_METHOD &&
+                curTm !== LOWERCASE_TRANSFORMATION_METHOD
+            ) {
                 tv.transformationMethod = IDENTITY_TRANSFORMATION_METHOD
             }
         } catch (_: Throwable) {
@@ -472,18 +476,18 @@ object NsCompatHelpers {
         hasSelectedBg: Boolean,
         textColor: Int,
         hasTextColor: Boolean,
-    ) {
-        val host = tabHost as? TabHost ?: return
+    ): Array<TextView> {
+        val host = tabHost as? TabHost ?: return emptyArray()
         host.clearAllTabs()
         host.tabWidget?.removeAllViews()
         host.tabContentView?.removeAllViews()
-        if (titles.isEmpty()) return
+        if (titles.isEmpty()) return emptyArray()
 
         val ctx = host.context
         val contentFactory = TabHost.TabContentFactory {
             View(ctx).apply { visibility = View.GONE }
         }
-        for (i in titles.indices) {
+        val created = Array(titles.size) { i ->
             val tv = TextView(ctx).apply {
                 text = titles[i]
                 gravity = Gravity.CENTER
@@ -495,6 +499,7 @@ object NsCompatHelpers {
             spec.setIndicator(tv)
             spec.setContent(contentFactory)
             host.addTab(spec)
+            tv
         }
 
         val targetIdx = if (selectedIdx in titles.indices) selectedIdx else 0
@@ -513,11 +518,12 @@ object NsCompatHelpers {
                 }
             }
         }
+        return created
     }
 
     /**
      * Attaches a SAB node's native Android `View` directly into a `ListView` row [wrapper]
-     * inside Kotlin with ZERO V8 Java proxy allocation.
+     * inside Kotlin with ZERO V8 Java proxy allocation, synchronizing stored SAB layout params.
      */
     @JvmStatic
     fun bindListRowByNodeId(
@@ -529,6 +535,7 @@ object NsCompatHelpers {
         val childView = runtime.getNativeView(nodeId) ?: return false
         if (childView === wrapper) return false
         if (wrapper.childCount == 1 && wrapper.getChildAt(0) === childView) {
+            runtime.syncNodeLayoutParams(nodeId)
             return true
         }
         val existingParent = childView.parent
@@ -539,6 +546,7 @@ object NsCompatHelpers {
             wrapper.removeAllViews()
         }
         wrapper.addView(childView)
+        runtime.syncNodeLayoutParams(nodeId)
         return true
     }
 }

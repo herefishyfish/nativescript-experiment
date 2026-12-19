@@ -1627,6 +1627,25 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         return v.isLaidOut && !v.isLayoutRequested
     }
 
+    /**
+     * Requests a native Android layout pass on the View backing [nodeId] without allocating
+     * a V8 Java proxy.
+     */
+    fun requestNodeLayout(nodeId: Int) {
+        getNativeView(nodeId)?.requestLayout()
+    }
+
+    /**
+     * Synchronizes backend-owned layout parameters for [nodeId] onto its current external
+     * Android parent `ViewGroup` (e.g. after attaching a SAB row view into a `ListView` wrapper).
+     */
+    fun syncNodeLayoutParams(nodeId: Int) {
+        val bid = nodeBackend[nodeId]
+        if (bid != 0) {
+            backends[bid]?.onNodeAttachedToExternalParent(nodeId)
+        }
+    }
+
     /* ============================================================================
      * Lazy Native Accessibility (shared across ALL backends)
      * ============================================================================ */

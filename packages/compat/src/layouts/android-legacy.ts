@@ -186,7 +186,7 @@ export interface AndroidCompatHelpersNamespace {
     hasSelectedBg: boolean,
     textColor: number,
     hasTextColor: boolean,
-  ): void;
+  ): ArrayLike<any> | void;
   bindListRowByNodeId?(runtime: unknown, wrapper: unknown, nodeId: number): boolean;
 }
 

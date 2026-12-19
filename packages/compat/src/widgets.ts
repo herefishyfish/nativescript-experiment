@@ -4410,7 +4410,7 @@ export class SegmentedBar extends View {
       const textColor = hasTextColor ? colorToAndroidArgb(this.color) : 0;
       this._suppressTabChange = true;
       try {
-        helpers.applySegmentedBarItems(
+        const indicatorViews = helpers.applySegmentedBarItems(
           native,
           titles,
           targetIdx,
@@ -4419,6 +4419,23 @@ export class SegmentedBar extends View {
           textColor,
           hasTextColor,
         );
+        if (items && indicatorViews) {
+          const count = Math.min(items.length, Number(indicatorViews.length) || 0);
+          for (let i = 0; i < count; i++) {
+            const tv = indicatorViews[i];
+            if (tv != null) {
+              items[i]!.nativeViewProtected = tv;
+            }
+          }
+          if (
+            this.selectedTextColor !== undefined &&
+            targetIdx >= 0 &&
+            targetIdx < count &&
+            typeof indicatorViews[targetIdx]?.setTextColor === 'function'
+          ) {
+            indicatorViews[targetIdx].setTextColor(colorToAndroidArgb(this.selectedTextColor));
+          }
+        }
       } finally {
         this._suppressTabChange = false;
       }

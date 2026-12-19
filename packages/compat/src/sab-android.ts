@@ -390,6 +390,7 @@ export interface StandardSabNativeViewProvider {
   getRegisteredBackendNames?(): readonly string[];
   installNapiBindings?(): boolean;
   isLayoutValid?(nodeId: number): boolean;
+  requestNodeLayout?(nodeId: number): void;
 }
 
 /** Target view receiving dispatched UI events (e.g. Button `'tap'`) from `NsAndroidRuntime`. */
@@ -1286,6 +1287,21 @@ export class StandardSabSession {
     }
     this.flushIfPending();
     return Boolean(this.provider.isLayoutValid(nodeId));
+  }
+
+  /** Request native Android layout invalidation for `nodeId` without allocating a V8 Java proxy. */
+  requestNodeLayout(nodeId: number): boolean {
+    if (
+      nodeId === 0 ||
+      this._destroyed ||
+      !this.provider ||
+      typeof this.provider.requestNodeLayout !== 'function'
+    ) {
+      return false;
+    }
+    this.flushIfPending();
+    this.provider.requestNodeLayout(nodeId);
+    return true;
   }
 
   /** Register a JS target to receive `NsUiEventListener` events (`"tap"`, etc.) for `nodeId`. */

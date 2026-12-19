@@ -103,6 +103,12 @@ const INHERITED_PROPERTIES = Symbol('ns:inheritedProperties');
 
 let registeredPropsVersion = 0;
 let inheritedPropsVersion = 0;
+let propertyAffectsLayoutDepth = 0;
+
+/** True while a `Property` / `CssProperty` with `affectsLayout: true` is dispatching `requestLayout()`. */
+export function isInsidePropertyLayoutWrite(): boolean {
+  return propertyAffectsLayoutDepth > 0;
+}
 const registeredPropsCache = new WeakMap<
   object,
   { version: number; props: PropertyDescriptorLike[] }
@@ -456,7 +462,12 @@ export class Property<T extends PropertyHost, U> {
     }
 
     if (this._affectsLayout) {
-      target.requestLayout();
+      propertyAffectsLayoutDepth++;
+      try {
+        target.requestLayout();
+      } finally {
+        propertyAffectsLayoutDepth--;
+      }
     }
 
     if (reset) {
@@ -551,7 +562,12 @@ export class Property<T extends PropertyHost, U> {
     }
 
     if (this._affectsLayout) {
-      owner.requestLayout();
+      propertyAffectsLayoutDepth++;
+      try {
+        owner.requestLayout();
+      } finally {
+        propertyAffectsLayoutDepth--;
+      }
     }
   }
 

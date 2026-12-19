@@ -81,6 +81,7 @@ import {
   booleanConverter,
   getInheritedProperties,
   getRegisteredProperties,
+  isInsidePropertyLayoutWrite,
   unsetValue,
   type PropertyDescriptorLike,
   type PropertyHost,
@@ -3668,9 +3669,23 @@ export class View extends ViewBase {
     let nativeLayoutRequested = false;
     if (this.kernelHost === null) {
       if (isPureSab) {
-        // Pure-SAB view: `NsStandardBackend.onBatchEnd()` already calls `requestLayout()` once
-        // per batch. Skip calling `this._nativeView.requestLayout()` and skip bubbling JNI
-        // `requestLayout()` up ancestors.
+        // Pure-SAB view: during `affectsLayout` property writes or setup,
+        // `NsStandardBackend.onBatchEnd()` already triggers native `requestLayout()` once per
+        // batch. Only forward explicit standalone `view.requestLayout()` calls so Android
+        // invalidates layout validity without per-write JNI churn.
+        if (
+          !isInsidePropertyLayoutWrite() &&
+          this._suspendNativeUpdatesCount === 0 &&
+          activeSetupDepth === 0 &&
+          this._sabSession !== null
+        ) {
+          if (!this._sabSession.requestNodeLayout(this._sabNodeId) && this._nativeView !== undefined) {
+            const native = this._nativeView as { requestLayout?: () => void };
+            if (typeof native.requestLayout === 'function') {
+              native.requestLayout();
+            }
+          }
+        }
         nativeLayoutRequested = true;
       } else if (this._sabNodeId !== 0) {
         if (this._suspendNativeUpdatesCount === 0 && activeSetupDepth === 0 && this._nativeView !== undefined) {
