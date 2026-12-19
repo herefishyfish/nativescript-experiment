@@ -16,7 +16,8 @@ All live device numbers below run normal JavaScript inside the **V8 engine** (`@
 - **Android `@nativescript/core` test parity (100% of applicable suites):**
   - **25/25 live Pixel 7 suites (510/510 tests)** passing with `sabActive = true` and **zero MasonKit** compiled into the APK ([`.ai/PIXEL_ANDROID_PARITY_REPORT.md`](.ai/PIXEL_ANDROID_PARITY_REPORT.md)).
   - **54/70 headless runnable suites (1,340/1,416 tests, 0 load-blocked)** passing in Vitest ([`.ai/LEGACY_PARITY_REPORT.md`](.ai/LEGACY_PARITY_REPORT.md)).
-- **Monorepo verification (`scripts/verify-parity.mjs`):** **634/634** Vitest tests (87 suites across 38 projects), **18/18** C11 kernel CTest tests, **3/3** desktop N-API Worker addon tests.
+- **Monorepo verification (`scripts/verify-parity.mjs`):** **648/648** Vitest tests (93 suites across 38 projects), **18/18** C11 kernel CTest tests, **3/3** desktop N-API Worker addon tests.
+- **All 5 frameworks run on zero-Mason `standard` (or `mason`, or hybrid):** `demo-angular`, `demo-vue`, `demo-react`, and `demo-xml` all boot live on Pixel 7 on `NsStandardBackend` (`--backend=standard`) with **0** MasonKit entries in ZIP or DEX, per-element `backend="standard" | "mason"` mixing, and distinct Android Adaptive Vector flavour icons.
 - **Modular Android backends verified across 4 APK compositions:**
   - **Standard-only** (`@ns-experiment/compat`): **29.49 MB** (`arm64-v8a` release), **0** `libmasonnative.so` / `masonkit` / `NsMasonBackend` entries in ZIP or DEX.
   - **Mason-only** (`@ns-experiment/layout-mason`): bundles `NsMasonBackend` + `masonkit-release.aar`.
@@ -208,11 +209,12 @@ node scripts/run-pixel-legacy-tests.mjs <adb-serial>
 # Build a Standard-only app (zero MasonKit bundled)
 node scripts/build-android-app.mjs apps/demo-compat --abis=arm64-v8a --release
 
-# Build a Mason-backed framework demo (Angular, Vue, React, or XML)
-node scripts/build-android-app.mjs apps/demo-angular --abis=arm64-v8a
+# Build any framework demo on zero-Mason Standard backend (Angular, Vue, React, or XML)
+node scripts/build-android-app.mjs apps/demo-angular --backend=standard --abis=arm64-v8a
 
-# Build a Hybrid Standard + Mason app (both backends registered via SPI)
-node scripts/build-android-app.mjs apps/demo-compat --abis=arm64-v8a --backends=compat,layout-mason
+# Build with MasonKit or Hybrid (both Standard + Mason registered via SPI)
+node scripts/build-android-app.mjs apps/demo-angular --backend=mason --abis=arm64-v8a
+node scripts/build-android-app.mjs apps/demo-compat --backend=hybrid --abis=arm64-v8a
 
 # Run the 3-round xplat-benchmarks Pixel 7 suite
 node benchmarks/run-compat-xplat-bench.mjs --serial <adb-serial> --install --verify
