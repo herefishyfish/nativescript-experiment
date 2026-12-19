@@ -1125,6 +1125,7 @@ export class ViewBase extends Observable implements PropertyHost {
       }
     }
 
+    let pendingSabParentAttach = false;
     try {
       this.kernelHost = host;
       this._suspendNativeUpdates();
@@ -1165,16 +1166,21 @@ export class ViewBase extends Observable implements PropertyHost {
             }
           }
 
+          let deferSabParentAttach = false;
           if (this.parent != null) {
             if (
               this.parent._sabNodeId !== 0 &&
               !this.parent._sabHosted &&
               this._sabNodeId !== 0
             ) {
-              this._attachToParentInSab(sabSession, this.parent, atIndex);
+              deferSabParentAttach = true;
             } else {
               this.parent._attachChildNativeView(this, atIndex);
             }
+          }
+          // Record flag on local variable outside inner try via outer scope below
+          if (deferSabParentAttach) {
+            pendingSabParentAttach = true;
           }
         } else {
           if (host !== null && this.nodeId === 0) {
@@ -1230,6 +1236,10 @@ export class ViewBase extends Observable implements PropertyHost {
         const child = this._children[i]!;
         child._setupUI(host, i);
       }
+
+      if (pendingSabParentAttach && sabSession !== null && this.parent != null) {
+        this._attachToParentInSab(sabSession, this.parent, atIndex);
+      }
     } finally {
       activeSetupDepth--;
       if (activeSetupDepth === 0) {
@@ -1241,6 +1251,20 @@ export class ViewBase extends Observable implements PropertyHost {
     }
   }
 
+  private static _findFirstMountedSabAnchor(node: ViewBase, exclude: ViewBase): number {
+    if (node === exclude) return 0;
+    if (node._sabNodeId !== 0 && node._isAddedToNativeVisualTree) {
+      return node._sabNodeId;
+    }
+    if (node._sabNodeId === 0 && node._children.length > 0) {
+      for (let i = 0; i < node._children.length; i++) {
+        const found = ViewBase._findFirstMountedSabAnchor(node._children[i]!, exclude);
+        if (found !== 0) return found;
+      }
+    }
+    return 0;
+  }
+
   private _attachToParentInSab(
     session: StandardSabSession,
     parent: ViewBase,
@@ -1248,9 +1272,9 @@ export class ViewBase extends Observable implements PropertyHost {
   ): void {
     if (atIndex !== undefined && atIndex >= 0 && atIndex < parent._children.length) {
       for (let i = atIndex + 1; i < parent._children.length; i++) {
-        const sibling = parent._children[i]!;
-        if (sibling !== this && sibling._sabNodeId !== 0 && sibling._isAddedToNativeVisualTree) {
-          session.insertBefore(parent._sabNodeId, this._sabNodeId, sibling._sabNodeId);
+        const anchorId = ViewBase._findFirstMountedSabAnchor(parent._children[i]!, this);
+        if (anchorId !== 0) {
+          session.insertBefore(parent._sabNodeId, this._sabNodeId, anchorId);
           return;
         }
       }
@@ -3158,6 +3182,22 @@ export const rotateYProperty = new CssProperty<View, number>({
   valueConverter: (v) => Number.parseFloat(v) || 0,
 });
 
+export const androidElevationProperty = new CssProperty<View, number>({
+  name: 'androidElevation',
+  cssName: 'android-elevation',
+  defaultValue: 0,
+  valueConverter: (v) => {
+    const n = Number.parseFloat(v);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  },
+});
+
+export const clipToOutlineProperty = new Property<View, boolean>({
+  name: 'clipToOutline',
+  defaultValue: false,
+  valueConverter: booleanConverter,
+});
+
 export const isEnabledProperty = new Property<View, boolean>({
   name: 'isEnabled',
   defaultValue: true,
@@ -3356,6 +3396,8 @@ export class View extends ViewBase {
   declare rotate: number;
   declare rotateX: number;
   declare rotateY: number;
+  declare androidElevation: number;
+  declare clipToOutline: boolean;
   declare isEnabled: boolean;
   declare isUserInteractionEnabled: boolean;
   declare automationText: string | undefined;
@@ -3600,6 +3642,7 @@ export class View extends ViewBase {
     if (this._isMeasuredInCurrentPass) {
       this._isMeasuredInCurrentPass = false;
     }
+    let nativeLayoutRequested = false;
     if (this.kernelHost === null) {
       if (this._sabNodeId !== 0) {
         // `NsStandardBackend.onBatchEnd()` triggers native `requestLayout()` automatically for
@@ -3608,6 +3651,7 @@ export class View extends ViewBase {
           const native = this._nativeView as { requestLayout?: () => void };
           if (typeof native.requestLayout === 'function') {
             native.requestLayout();
+            nativeLayoutRequested = true;
           }
         }
       } else if (this._suspendNativeUpdatesCount > 0) {
@@ -3618,12 +3662,32 @@ export class View extends ViewBase {
         const native = this._nativeView as { requestLayout?: () => void } | undefined;
         if (native !== undefined && typeof native.requestLayout === 'function') {
           native.requestLayout();
+          nativeLayoutRequested = true;
         }
       }
     }
+    const shouldBubbleNativeRequest =
+      !nativeLayoutRequested &&
+      this.kernelHost === null &&
+      this._sabNodeId !== 0 &&
+      this._suspendNativeUpdatesCount === 0 &&
+      activeSetupDepth === 0;
     let cursor = this.parent;
     while (cursor instanceof View) {
-      if (!cursor._isLayoutValid && !cursor._isMeasuredInCurrentPass) {
+      const isProxy = cursor._sabNodeId === 0 && !cursor._hasNativeView;
+      if (shouldBubbleNativeRequest && !nativeLayoutRequested && cursor._nativeView !== undefined) {
+        const native = cursor._nativeView as { requestLayout?: () => void };
+        if (typeof native.requestLayout === 'function') {
+          native.requestLayout();
+          nativeLayoutRequested = true;
+        }
+      }
+      if (
+        !isProxy &&
+        (!shouldBubbleNativeRequest || nativeLayoutRequested) &&
+        !cursor._isLayoutValid &&
+        !cursor._isMeasuredInCurrentPass
+      ) {
         break;
       }
       cursor._isLayoutValid = false;
@@ -5716,6 +5780,26 @@ export class View extends ViewBase {
     }
   }
 
+  [androidElevationProperty.setNative](value: number): void {
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.ELEVATION, value);
+      return;
+    }
+    const native = this._nativeView as { setElevation?: (e: number) => void } | undefined;
+    if (native && typeof native.setElevation === 'function') {
+      native.setElevation(value > 0 ? value * this._getAndroidDensity() : 0);
+    }
+  }
+
+  [clipToOutlineProperty.setNative](value: boolean): void {
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setLayoutI32(this._sabNodeId, StandardLayoutI32Prop.CLIP_TO_OUTLINE, value ? 1 : 0);
+      return;
+    }
+    const native = this._nativeView as { setClipToOutline?: (c: boolean) => void } | undefined;
+    native?.setClipToOutline?.(Boolean(value));
+  }
+
   [flexDirectionProperty.setNative](value: FlexDirectionValue): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setStyleI32(
@@ -5954,6 +6038,8 @@ scaleYProperty.register(View);
 rotateProperty.register(View);
 rotateXProperty.register(View);
 rotateYProperty.register(View);
+androidElevationProperty.register(View);
+clipToOutlineProperty.register(View);
 isEnabledProperty.register(View);
 accessibilityLabelProperty.register(View);
 accessibilityRoleProperty.register(View);

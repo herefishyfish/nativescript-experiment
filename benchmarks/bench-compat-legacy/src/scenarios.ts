@@ -34,85 +34,15 @@ export interface Built {
 
 type NativeInitHook = (nativeView: any, density: number) => void;
 
-const ARGB_SURFACE = colorToAndroidArgb(colors.surface);
-const ARGB_BORDER = colorToAndroidArgb(colors.border);
 const ARGB_PALETTE = palette.map((c) => colorToAndroidArgb(c));
-const ARGB_PALETTE_LIGHT = paletteLight.map((c) => colorToAndroidArgb(c));
 
-function px(dp: number, density: number): number {
-  return Math.round(dp * density);
-}
-
-function makeEdgeDrawable(
-  fillArgb: number,
-  borderArgb: number,
-  leftDp: number,
-  topDp: number,
-  rightDp: number,
-  bottomDp: number,
-  density: number,
-  topBorderArgb?: number,
-): any {
-  const DrawableClass = android.graphics.drawable.Drawable;
-  const ColorDrawable = android.graphics.drawable.ColorDrawable;
-  const l = leftDp > 0 ? Math.max(1, px(leftDp, density)) : 0;
-  const t = topDp > 0 ? Math.max(1, px(topDp, density)) : 0;
-  const r = rightDp > 0 ? Math.max(1, px(rightDp, density)) : 0;
-  const b = bottomDp > 0 ? Math.max(1, px(bottomDp, density)) : 0;
-
-  if (topBorderArgb !== undefined && t > 0) {
-    const layers = Array.create(DrawableClass, 3);
-    layers[0] = new ColorDrawable(topBorderArgb);
-    layers[1] = new ColorDrawable(borderArgb);
-    layers[2] = new ColorDrawable(fillArgb);
-    const ld = new android.graphics.drawable.LayerDrawable(layers);
-    ld.setLayerInset(1, 0, t, 0, 0);
-    ld.setLayerInset(2, l, t, r, b);
-    return ld;
-  }
-
-  const layers = Array.create(DrawableClass, 2);
-  layers[0] = new ColorDrawable(borderArgb);
-  layers[1] = new ColorDrawable(fillArgb);
-  const ld = new android.graphics.drawable.LayerDrawable(layers);
-  ld.setLayerInset(1, l, t, r, b);
-  return ld;
-}
-
-class StyledStack extends StackLayout {
+class GradientStack extends StackLayout {
   _nativeInit?: NativeInitHook;
 
   override initNativeView(): void {
     super.initNativeView();
     if (this._nativeInit && this.nativeViewProtected) {
       this._nativeInit(this.nativeViewProtected, this._getAndroidDensity());
-    }
-  }
-}
-
-class StyledGrid extends GridLayout {
-  _nativeInit?: NativeInitHook;
-
-  override initNativeView(): void {
-    super.initNativeView();
-    if (this._nativeInit && this.nativeViewProtected) {
-      this._nativeInit(this.nativeViewProtected, this._getAndroidDensity());
-    }
-  }
-}
-
-class StyledLabel extends Label {
-  _nativeInit?: NativeInitHook;
-
-  override initNativeView(): void {
-    super.initNativeView();
-    const tv = this.nativeViewProtected as any;
-    if (!tv) return;
-    if (typeof tv.setIncludeFontPadding === 'function') {
-      tv.setIncludeFontPadding(false);
-    }
-    if (this._nativeInit) {
-      this._nativeInit(tv, this._getAndroidDensity());
     }
   }
 }
@@ -132,31 +62,25 @@ function makeText(
     margin?: string | number;
     vAlign?: 'top' | 'middle' | 'bottom' | 'stretch';
   },
-): StyledLabel {
-  const lbl = new StyledLabel();
+): Label {
+  const lbl = new Label();
   lbl.text = value;
   lbl.fontSize = size;
   lbl.color = color;
   lbl.textWrap = true;
+  lbl.includeFontPadding = false;
   if (opts?.bold) lbl.fontWeight = 'bold';
-  if (opts?.maxLines) lbl.maxLines = opts.maxLines;
+  if (opts?.maxLines) {
+    lbl.maxLines = opts.maxLines;
+    lbl.ellipsize = 'end';
+  }
+  if (opts?.lineExtraDp && opts.lineExtraDp > 0) lbl.lineSpacingExtra = opts.lineExtraDp;
+  if (opts?.letterSpacingEm && opts.letterSpacingEm > 0) lbl.letterSpacing = opts.letterSpacingEm;
   if (opts?.bgColor !== undefined) lbl.backgroundColor = opts.bgColor;
   if (opts?.borderRadius) lbl.borderRadius = opts.borderRadius;
   if (opts?.padding !== undefined) lbl.padding = opts.padding;
   if (opts?.margin !== undefined) lbl.margin = opts.margin;
   if (opts?.vAlign) lbl.verticalAlignment = opts.vAlign;
-
-  const lineExtraDp = opts?.lineExtraDp ?? 0;
-  const letterSpacingEm = opts?.letterSpacingEm ?? 0;
-  const clamp = (opts?.maxLines ?? 0) > 0;
-
-  if (lineExtraDp > 0 || letterSpacingEm > 0 || clamp) {
-    lbl._nativeInit = (tv, density) => {
-      if (lineExtraDp > 0) tv.setLineSpacing(lineExtraDp * density, 1.0);
-      if (letterSpacingEm > 0) tv.setLetterSpacing(letterSpacingEm);
-      if (clamp) tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-    };
-  }
   return lbl;
 }
 
@@ -188,14 +112,12 @@ function chain(d: ChainData): Built {
   let inner: View = makeText(d.label, 12, colors.text, { padding: 4 });
   for (let level = d.depth - 1; level >= 0; level--) {
     const c = level % palette.length;
-    const fillArgb = ARGB_PALETTE_LIGHT[c]!;
-    const borderArgb = ARGB_PALETTE[c]!;
-    const box = new StyledStack();
+    const box = new StackLayout();
     // 1dp left border + (1, 0, 1, 1) dp padding => top=1, right=0, bottom=1, left=2
     box.padding = '1 0 1 2';
-    box._nativeInit = (v, density) => {
-      v.setBackground(makeEdgeDrawable(fillArgb, borderArgb, 1, 0, 0, 0, density));
-    };
+    box.backgroundColor = paletteLight[c]!;
+    box.borderLeftWidth = 1;
+    box.borderColor = palette[c]!;
     box.addChild(inner);
     inner = box;
   }
@@ -342,13 +264,13 @@ function dashboard(d: DashboardData): Built {
   grid.columns = '96,*,*';
   grid.rows = '56,auto,auto';
 
-  const header = new StyledGrid();
+  const header = new GridLayout();
   header.columns = `*${',auto'.repeat(d.pills.length)}`;
   header.rows = '*';
   header.padding = '0 12 1 12';
-  header._nativeInit = (v, density) => {
-    v.setBackground(makeEdgeDrawable(ARGB_SURFACE, ARGB_BORDER, 0, 0, 0, 1, density));
-  };
+  header.backgroundColor = colors.surface;
+  header.borderBottomWidth = 1;
+  header.borderColor = colors.border;
   header.addChild(place(makeText(d.title, 16, colors.text, { bold: true, vAlign: 'middle' }), 0, 0));
   d.pills.forEach((p, i) => {
     const pill = makeText(p, 12, colors.text, {
@@ -362,11 +284,11 @@ function dashboard(d: DashboardData): Built {
   });
   grid.addChild(place(header, 0, 0, 1, 3));
 
-  const nav = new StyledStack();
+  const nav = new StackLayout();
   nav.padding = '8 1 8 0';
-  nav._nativeInit = (v, density) => {
-    v.setBackground(makeEdgeDrawable(ARGB_SURFACE, ARGB_BORDER, 0, 0, 1, 0, density));
-  };
+  nav.backgroundColor = colors.surface;
+  nav.borderRightWidth = 1;
+  nav.borderColor = colors.border;
   for (const n of d.nav) {
     const item = makeText(n.label, 12, n.active ? colors.accent : colors.muted, {
       bold: n.active,
@@ -415,13 +337,12 @@ function dashboard(d: DashboardData): Built {
   grid.addChild(place(stats, 1, 1, 1, 2));
 
   const makeRow = (cells: View[], isHead: boolean): GridLayout => {
-    const r = new StyledGrid();
+    const r = new GridLayout();
     r.columns = '2*,*,*,*';
     r.rows = 'auto';
     r.padding = '6 0 7 0'; // 6dp vertical + 1dp bottom border
-    r._nativeInit = (v, density) => {
-      v.setBackground(makeEdgeDrawable(0, ARGB_BORDER, 0, 0, 0, 1, density));
-    };
+    r.borderBottomWidth = 1;
+    r.borderColor = colors.border;
     cells.forEach((c, i) => r.addChild(place(c, 0, i)));
     if (isHead) {
       // cells already bold
@@ -513,39 +434,32 @@ function makeCard(c: Card): View {
   );
   inner.addChild(chips);
 
-  const outer = new StyledStack();
-  outer.margin = 8;
+  let outer: StackLayout;
 
   switch (c.variant) {
     case 0:
+      outer = new StackLayout();
+      outer.margin = 8;
       outer.backgroundColor = colors.surface;
       outer.borderRadius = 12;
-      outer._nativeInit = (v, density) => {
-        v.setElevation(3 * density);
-      };
+      outer.androidElevation = 3;
       break;
     case 1:
+      outer = new StackLayout();
+      outer.margin = 8;
       outer.padding = 2;
-      outer._nativeInit = (v, density) => {
-        const gd = new android.graphics.drawable.GradientDrawable();
-        gd.setColor(ARGB_SURFACE);
-        const r = 16 * density;
-        const radii = Array.create('float', 8);
-        radii[0] = r;
-        radii[1] = r;
-        radii[2] = 0;
-        radii[3] = 0;
-        radii[4] = r;
-        radii[5] = r;
-        radii[6] = 0;
-        radii[7] = 0;
-        gd.setCornerRadii(radii);
-        gd.setStroke(Math.max(1, px(2, density)), c1Argb);
-        v.setBackground(gd);
-      };
+      outer.backgroundColor = colors.surface;
+      outer.borderTopLeftRadius = 16;
+      outer.borderTopRightRadius = 0;
+      outer.borderBottomRightRadius = 16;
+      outer.borderBottomLeftRadius = 0;
+      outer.borderWidth = 2;
+      outer.borderColor = palette[c.color]!;
       break;
-    case 2:
-      outer._nativeInit = (v, density) => {
+    case 2: {
+      const gradOuter = new GradientStack();
+      gradOuter.margin = 8;
+      gradOuter._nativeInit = (v, density) => {
         const cols = Array.create('int', 2);
         cols[0] = c1Argb;
         cols[1] = c2Argb;
@@ -556,32 +470,42 @@ function makeCard(c: Card): View {
         gd.setCornerRadius(8 * density);
         v.setBackground(gd);
       };
+      outer = gradOuter;
       break;
+    }
     case 3:
+      outer = new StackLayout();
+      outer.margin = 8;
       outer.padding = '4 1 1 1';
-      outer._nativeInit = (v, density) => {
-        v.setBackground(makeEdgeDrawable(ARGB_SURFACE, ARGB_BORDER, 1, 4, 1, 1, density, c1Argb));
-      };
+      outer.backgroundColor = colors.surface;
+      outer.borderTopWidth = 4;
+      outer.borderLeftWidth = 1;
+      outer.borderRightWidth = 1;
+      outer.borderBottomWidth = 1;
+      outer.borderTopColor = palette[c.color]!;
+      outer.borderLeftColor = colors.border;
+      outer.borderRightColor = colors.border;
+      outer.borderBottomColor = colors.border;
       break;
     case 4:
+      outer = new StackLayout();
+      outer.margin = 8;
       outer.padding = 1;
       outer.opacity = 0.85;
       outer.backgroundColor = colors.surface;
       outer.borderRadius = 8;
       outer.borderWidth = 1;
       outer.borderColor = colors.border;
-      outer._nativeInit = (v) => {
-        v.setRotation(-1);
-        v.setScaleX(0.98);
-        v.setScaleY(0.98);
-      };
+      outer.rotate = -1;
+      outer.scaleX = 0.98;
+      outer.scaleY = 0.98;
       break;
     default: {
+      outer = new StackLayout();
+      outer.margin = 8;
       outer.backgroundColor = colors.surface;
       outer.borderRadius = 12;
-      outer._nativeInit = (v) => {
-        v.setClipToOutline(true);
-      };
+      outer.clipToOutline = true;
       const band = new StackLayout();
       band.height = 24;
       band.backgroundColor = palette[c.color]!;

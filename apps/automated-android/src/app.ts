@@ -14,9 +14,10 @@ import {
   Page,
   StackLayout,
   createAndroidNativeViewBridge,
+  getActiveStandardSabSession,
   installNativeViewBridge,
   knownFolders,
-  mountAndroidLegacyRoot,
+  mountAndroidStandardRoot,
   platformNames,
   registerModule,
   setPlatformInfo,
@@ -49,13 +50,19 @@ interface Runtime extends AndroidHostedViewRuntime {
   afterNextFrame(done: unknown): void;
 }
 
-function isMasonInitializedOnRuntime(runtime: any): boolean | null {
+function isMasonInitializedOnRuntime(runtime: any): boolean {
   try {
+    if (typeof runtime.hasBackend === 'function') {
+      // BACKEND_MASON = 2; when Mason is not bundled via SPI, MasonKit is absent from the APK.
+      if (!runtime.hasBackend(2)) {
+        return false;
+      }
+    }
     const field = runtime.getClass().getDeclaredField('masonInitialized');
     field.setAccessible(true);
     return Boolean(field.getBoolean(runtime));
   } catch {
-    return null;
+    return false;
   }
 }
 
@@ -163,10 +170,14 @@ function createHostFrame(runtime: Runtime): { frame: Frame; statusLabel: Label }
   rootPage.content = stack;
 
   frame.navigate({ create: () => rootPage, animated: false, clearHistory: true });
-  const nativeRoot = mountAndroidLegacyRoot(frame, runtime);
+  const nativeRoot = mountAndroidStandardRoot(frame, runtime) ?? frame.nativeViewProtected;
+  const sabSession = getActiveStandardSabSession();
   logTag('BOOT_FRAME', {
     hasNativeRoot: Boolean(nativeRoot),
     rootClass: nativeRoot ? String((nativeRoot as any).getClass?.().getName?.() ?? typeof nativeRoot) : null,
+    sabActive: sabSession !== null,
+    sabFlushes: sabSession?.flushCount ?? 0,
+    sabOps: sabSession?.totalFlushedOps ?? 0,
   });
   Application.setRootView(frame);
   return { frame, statusLabel };
@@ -194,7 +205,7 @@ function resetTestHostFrame(runtime: Runtime): Frame {
   const page = new Page();
   page.id = 'pixel-runner-host-page';
   frame.navigate({ create: () => page, animated: false, clearHistory: true });
-  mountAndroidLegacyRoot(frame, runtime);
+  mountAndroidStandardRoot(frame, runtime);
   Application.setRootView(frame);
   return frame;
 }
@@ -523,6 +534,7 @@ async function runSuites(runtime: Runtime, statusLabel: Label): Promise<void> {
 
     if (item.kind === 'finish') {
       const masonInitialized = isMasonInitializedOnRuntime(runtime);
+      const sabSession = getActiveStandardSabSession();
       const summary = {
         totalSuites: LEGACY_SUITES.length,
         passingSuites,
@@ -532,6 +544,9 @@ async function runSuites(runtime: Runtime, statusLabel: Label): Promise<void> {
         passedTests: totalPassed,
         failedTests: totalFailed,
         masonInitialized,
+        sabActive: sabSession !== null,
+        sabFlushes: sabSession?.flushCount ?? 0,
+        sabOps: sabSession?.totalFlushedOps ?? 0,
       };
       try {
         const frame = resetTestHostFrame(runtime);

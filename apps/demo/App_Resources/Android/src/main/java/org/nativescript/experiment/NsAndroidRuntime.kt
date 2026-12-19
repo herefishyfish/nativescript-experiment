@@ -299,11 +299,19 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     private var a11yServiceEnabled: Boolean = false
 
     @Volatile
+    private var a11yAnyServiceEnabled: Boolean = false
+
+    @Volatile
     private var a11yListenerInstalled: Boolean = false
 
     private val a11yTouchExplorationListener =
         AccessibilityManager.TouchExplorationStateChangeListener { enabled ->
             setAccessibilityServiceEnabledInternal(enabled)
+        }
+
+    private val a11yStateChangeListener =
+        AccessibilityManager.AccessibilityStateChangeListener { enabled ->
+            setAnyAccessibilityServiceEnabledInternal(enabled)
         }
 
     /**
@@ -536,13 +544,13 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     override fun isNodeClickable(nodeId: Int): Boolean = clickableNodes.contains(nodeId)
 
     override fun attachA11yDelegateIfNeeded(nodeId: Int, view: View) {
-        if (a11yServiceEnabled || a11yDelegatedNodes.contains(nodeId)) {
+        if (a11yServiceEnabled || (a11yAnyServiceEnabled && a11yDelegatedNodes.contains(nodeId))) {
             attachSharedA11yDelegate(nodeId, view)
         }
     }
 
     override fun onNodeViewReplaced(nodeId: Int, newView: View) {
-        if (a11yServiceEnabled || a11yDelegatedNodes.contains(nodeId)) {
+        if (a11yServiceEnabled || (a11yAnyServiceEnabled && a11yDelegatedNodes.contains(nodeId))) {
             attachSharedA11yDelegate(nodeId, newView)
         }
         if (rootNodeId == nodeId) {
@@ -1462,7 +1470,9 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
             if (a11yListenerInstalled) return
             val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
             if (am != null) {
+                a11yAnyServiceEnabled = am.isEnabled
                 a11yServiceEnabled = am.isTouchExplorationEnabled
+                am.addAccessibilityStateChangeListener(a11yStateChangeListener)
                 am.addTouchExplorationStateChangeListener(a11yTouchExplorationListener)
                 if (a11yServiceEnabled) {
                     notifyBackendsA11yChanged(true)
@@ -1484,7 +1494,30 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         if (a11yServiceEnabled == enabled) return
         a11yServiceEnabled = enabled
         if (enabled) {
+            a11yAnyServiceEnabled = true
             notifyBackendsA11yChanged(true)
+        }
+    }
+
+    private fun setAnyAccessibilityServiceEnabledInternal(enabled: Boolean) {
+        if (a11yAnyServiceEnabled == enabled) return
+        a11yAnyServiceEnabled = enabled
+        if (enabled) {
+            runOnUiThreadSync {
+                for (nid in a11yDelegatedNodes) {
+                    val v = getNativeView(nid)
+                    if (v != null && v.accessibilityDelegate !== sharedA11yDelegate) {
+                        attachSharedA11yDelegate(nid, v)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun attachSharedA11yDelegateForExplicitMeta(nodeId: Int, view: View) {
+        a11yDelegatedNodes.add(nodeId)
+        if (a11yAnyServiceEnabled || a11yServiceEnabled) {
+            attachSharedA11yDelegate(nodeId, view)
         }
     }
 
@@ -1536,13 +1569,13 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                     view.isAccessibilityHeading = meta.heading || value == A11Y_ROLE_HEADER
                 }
                 if (value != A11Y_ROLE_NONE) {
-                    attachSharedA11yDelegate(nodeId, view)
+                    attachSharedA11yDelegateForExplicitMeta(nodeId, view)
                 }
             }
             A11Y_PROP_STATE -> {
                 meta.state = value
                 if (value != A11Y_STATE_NORMAL) {
-                    attachSharedA11yDelegate(nodeId, view)
+                    attachSharedA11yDelegateForExplicitMeta(nodeId, view)
                 }
             }
             A11Y_PROP_LIVE_REGION -> {
@@ -1560,7 +1593,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                     view.isAccessibilityHeading = isHeading || meta.role == A11Y_ROLE_HEADER
                 }
                 if (isHeading) {
-                    attachSharedA11yDelegate(nodeId, view)
+                    attachSharedA11yDelegateForExplicitMeta(nodeId, view)
                 }
             }
         }
@@ -1583,19 +1616,19 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
             A11Y_PROP_HINT -> {
                 meta.hint = nonEmpty
                 if (nonEmpty != null) {
-                    attachSharedA11yDelegate(nodeId, view)
+                    attachSharedA11yDelegateForExplicitMeta(nodeId, view)
                 }
             }
             A11Y_PROP_VALUE -> {
                 meta.value = nonEmpty
                 if (nonEmpty != null) {
-                    attachSharedA11yDelegate(nodeId, view)
+                    attachSharedA11yDelegateForExplicitMeta(nodeId, view)
                 }
             }
             A11Y_PROP_IDENTIFIER -> {
                 meta.identifier = nonEmpty
                 if (nonEmpty != null) {
-                    attachSharedA11yDelegate(nodeId, view)
+                    attachSharedA11yDelegateForExplicitMeta(nodeId, view)
                 }
             }
         }

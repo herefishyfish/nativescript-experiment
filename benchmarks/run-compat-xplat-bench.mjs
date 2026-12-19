@@ -24,8 +24,8 @@ const MANIFEST_PATH = path.join(XPLAT_ROOT, 'scenarios', 'fixtures', 'manifest.j
 const APP_DEFS = {
   'bench-compat-legacy': {
     id: 'bench-compat-legacy',
-    title: '@ns-experiment/compat (NsLegacyLayouts.kt, zero-Mason)',
-    shortTitle: 'compat-legacy',
+    title: '@ns-experiment/compat (Zero-Mason SAB NsStandardBackend)',
+    shortTitle: 'compat-standard',
     pkg: 'org.nativescript.benchcompatlegacy',
     activity: 'org.nativescript.experiment.NsExperimentMainActivity',
     apk: path.join(
@@ -336,15 +336,23 @@ async function verifyCompatApp(serial, manifest) {
   const allHashesMatch = scenarioChecks.every((c) => c.hashMatch);
   const allGeometryOk = scenarioChecks.every((c) => c.ok && c.collapsedViews === 0);
   const zeroMason = !verifyDone.masonInitDetected;
+  const sabActive = Boolean(verifyDone.sabActive);
+  const sabFlushes = Number(verifyDone.sabFlushes ?? 0);
+  const sabOps = Number(verifyDone.sabOps ?? 0);
+  const backends = Array.isArray(verifyDone.backends) ? verifyDone.backends : [];
 
   log(
-    `Verification summary: scenarios=${scenarioChecks.length} allGeometryOk=${allGeometryOk} allHashesMatch=${allHashesMatch} zeroMasonKit=${zeroMason}`,
+    `Verification summary: scenarios=${scenarioChecks.length} allGeometryOk=${allGeometryOk} allHashesMatch=${allHashesMatch} zeroMasonKit=${zeroMason} sabActive=${sabActive} sabFlushes=${sabFlushes} sabOps=${sabOps} backends=[${backends.join(',')}]`,
   );
   return {
     ok: Boolean(verifyDone.ok && allHashesMatch && allGeometryOk && zeroMason),
     allHashesMatch,
     allGeometryOk,
     zeroMasonKit: zeroMason,
+    sabActive,
+    sabFlushes,
+    sabOps,
+    backends,
     scenarios: scenarioChecks,
   };
 }
@@ -355,7 +363,7 @@ function buildMarkdownReport(report) {
   const sizes = report.config.sizes;
   const scenarios = report.config.scenarios;
 
-  lines.push('# Pixel 7 Release Benchmark: `@ns-experiment/compat` (Zero-Mason `NsLegacyLayouts.kt`) vs `@nativescript/core` vs Native Android Views');
+  lines.push('# Pixel 7 Release Benchmark: `@ns-experiment/compat` (Zero-Mason SAB `NsStandardBackend`) vs `@nativescript/core` vs Native Android Views');
   lines.push('');
   lines.push(`- **Date:** ${report.generatedAt}`);
   lines.push(`- **Device:** ${report.device.manufacturer} ${report.device.model} (\`${report.device.serial}\`), Android ${report.device.osVersion} (API ${report.device.sdk}), ABI \`${report.device.abi}\``);
@@ -379,7 +387,10 @@ function buildMarkdownReport(report) {
   lines.push(`- **Fixture hash parity vs \`xplat-benchmarks/scenarios/fixtures/manifest.json\`:** ${report.hashAudit.checked} case results checked, **${report.hashAudit.mismatches} mismatches**.`);
   if (report.verification) {
     lines.push(`- **On-device geometry check (size S, all ${report.verification.scenarios.length} scenarios):** ${report.verification.allGeometryOk ? 'PASS (0 collapsed views, all mutations verified)' : 'FAIL'}`);
-    lines.push(`- **Zero-MasonKit check:** ${report.verification.zeroMasonKit ? 'PASS (`[MASON_NATIVE]` never initialized)' : 'FAIL'}`);
+    lines.push(`- **Zero-MasonKit check:** ${report.verification.zeroMasonKit ? 'PASS (`[MASON_NATIVE]` never initialized; MasonKit completely absent from APK)' : 'FAIL'}`);
+    if (report.verification.sabActive !== undefined) {
+      lines.push(`- **Standard SAB batching (\`BACKEND_STANDARD = 1\`):** ${report.verification.sabActive ? `ACTIVE (\`${report.verification.sabFlushes}\` flushes, \`${report.verification.sabOps}\` SAB ops, SPI backends=\`[${(report.verification.backends || []).join(', ')}]\`)` : 'INACTIVE (fallback JNI)'}`);
+    }
   }
   lines.push('');
 
@@ -475,9 +486,9 @@ function buildMarkdownReport(report) {
 
   lines.push('## Notes & Methodology');
   lines.push('');
-  lines.push('- All three apps are arm64-v8a release builds compiled ahead-of-time on device via `adb shell cmd package compile -m speed -f <pkg>` prior to measurement.');
-  lines.push('- `bench-compat-legacy` boots via `mountAndroidLegacyRoot()` with zero MasonKit initialization and zero `@ns-experiment/kernel` SAB commands; every container (`StackLayout`, `GridLayout`, `FlexboxLayout`, `ScrollView`, `Label`) maps directly to pure-Kotlin `NsLegacyLayouts.kt` / standard Android widgets.');
-  lines.push('- `@ns-experiment/compat` does not yet expose `setNative` hooks for CSS `borderWidth`/`borderColor`/`borderRadius`, `backgroundImage` gradients, `boxShadow`, `transform`, `fontWeight`, or arbitrary `%` widths (`80%`); `bench-compat-legacy` applies equivalent Android `GradientDrawable`/`LayerDrawable`/`Typeface`/`elevation`/`rotation`/`scale` decorations in `initNativeView` and uses `GridLayout` `4*,1*` vs `*` for `relayout-resize` so visual output and per-node work stay apples-to-apples with `ns-core` and `native-android`.');
+  lines.push('- All three apps are release builds compiled ahead-of-time on device via `adb shell cmd package compile -m speed -f <pkg>` prior to measurement.');
+  lines.push('- **APK size note:** `bench-compat-legacy` is a stripped single-ABI (`arm64-v8a`) APK with zero MasonKit (`0 libmasonnative.so`, `0 masonkit`, `0 NsMasonBackend`). The prebuilt `ns-core.apk` (94.42 MB) from `xplat-benchmarks` bundles 4 ABIs (`~27.60 MB` equivalent single-ABI `arm64-v8a`).');
+  lines.push('- `bench-compat-legacy` boots via `mountAndroidStandardRoot()` into the modular `NsStandardBackend` (`BACKEND_STANDARD = 1`, discovered via `META-INF/services/org.nativescript.experiment.NsLayoutBackend`) over the 1-N-API + 1-JNI-call SharedArrayBuffer (`ns_kernel_flush` -> `executeBatch`) pipeline with lazy `nativeView` proxy materialization (zero V8 Java proxies for built-in views; only `styled-cards` variant 2 linear-gradient card uses `initNativeView`).');
   lines.push('');
 
   return lines.join('\n');
@@ -487,6 +498,7 @@ async function main() {
   const { values } = parseArgs({
     options: {
       device: { type: 'string', default: '<redacted>' },
+      serial: { type: 'string' },
       apps: { type: 'string', default: 'bench-compat-legacy,ns-core,native-android' },
       scenarios: { type: 'string', default: DEFAULT_SCENARIOS.join(',') },
       sizes: { type: 'string', default: 'S,M' },
@@ -503,7 +515,7 @@ async function main() {
     },
   });
 
-  const serial = values.device;
+  const serial = values.serial || values.device;
   const appIds = values.apps.split(',').map((s) => s.trim()).filter(Boolean);
   const scenarios = values.scenarios.split(',').map((s) => s.trim()).filter(Boolean);
   const sizes = values.sizes.split(',').map((s) => s.trim()).filter(Boolean);

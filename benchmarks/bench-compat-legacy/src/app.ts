@@ -4,8 +4,10 @@ import {
   ScrollView,
   View,
   createAndroidNativeViewBridge,
+  flushStandardSab,
+  getActiveStandardSabSession,
   installNativeViewBridge,
-  mountAndroidLegacyRoot,
+  mountAndroidStandardRoot,
   type AndroidHostedViewRuntime,
 } from '@ns-experiment/compat';
 import { buildScenario, type Built } from './scenarios';
@@ -252,18 +254,35 @@ function startApp(activity: any, runtime: CompatAndroidRuntime, handler: any): v
   root.addChild(status);
   root.addChild(scroll);
 
-  // Zero-MasonKit pure-Kotlin legacy Android root mount!
-  mountAndroidLegacyRoot(root, runtime);
+  // Zero-MasonKit SAB-batched Standard Android root mount (`BACKEND_STANDARD = 1`)!
+  mountAndroidStandardRoot(root, runtime);
   runtime.reportFullyDrawn?.();
+  const sabSession = getActiveStandardSabSession();
+  const registeredBackends: string[] = [];
+  if (typeof runtime.getRegisteredBackendNames === 'function') {
+    const arr = runtime.getRegisteredBackendNames() as any;
+    const len = Number(arr?.length ?? 0);
+    for (let i = 0; i < len; i++) registeredBackends.push(String(arr[i]));
+  }
+  log(
+    `${LOG_PREFIX}_BOOT ${JSON.stringify({
+      sabActive: sabSession !== null,
+      sabFlushes: sabSession?.flushCount ?? 0,
+      sabOps: sabSession?.totalFlushedOps ?? 0,
+      backends: registeredBackends,
+    })}`,
+  );
 
   const setStatus = (t: string) => {
     status.text = t;
   };
   const setBody = (view: View) => {
     scroll.content = view;
+    flushStandardSab();
   };
   const clearBody = () => {
     scroll.content = null;
+    flushStandardSab();
   };
 
   const { nextFrames, waitPainted } = createFrameTools();
@@ -306,6 +325,7 @@ function startApp(activity: any, runtime: CompatAndroidRuntime, handler: any): v
       if (!current?.mutate) return;
       const paintedPromise = waitPainted(current.sentinel);
       current.mutate(name);
+      flushStandardSab();
       return paintedPromise;
     },
     async unmount() {
@@ -395,8 +415,18 @@ function startApp(activity: any, runtime: CompatAndroidRuntime, handler: any): v
       log(`${LOG_PREFIX}_VERIFY ${JSON.stringify(entry)}`);
       await adapter.unmount();
     }
+    const activeSab = getActiveStandardSabSession();
     setStatus(`${APP_ID} · verify ${allOk ? 'PASS' : 'FAIL'} (${reports.length} scenarios)`);
-    log(`${LOG_PREFIX}_VERIFY_DONE ${JSON.stringify({ ok: allOk, count: reports.length })}`);
+    log(
+      `${LOG_PREFIX}_VERIFY_DONE ${JSON.stringify({
+        ok: allOk,
+        count: reports.length,
+        sabActive: activeSab !== null,
+        sabFlushes: activeSab?.flushCount ?? 0,
+        sabOps: activeSab?.totalFlushedOps ?? 0,
+        backends: registeredBackends,
+      })}`,
+    );
   };
 
   const launchUrl = activity.getIntent()?.getDataString();

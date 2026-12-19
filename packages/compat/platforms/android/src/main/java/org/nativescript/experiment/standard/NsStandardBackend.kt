@@ -9,6 +9,9 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Build
+import android.graphics.Rect
+import android.text.TextUtils
+import android.text.method.TransformationMethod
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -174,6 +177,23 @@ class NsStandardBackend :
         private const val WPROP_IMAGE_STRETCH = 20
         private const val WPROP_IMAGE_TINT_COLOR = 21
         private const val WPROP_SCROLL_BAR_VISIBLE = 22
+        private const val WPROP_INCLUDE_FONT_PADDING = 23
+        private const val WPROP_LINE_SPACING_EXTRA = 24
+        private const val WPROP_ELLIPSIZE = 25
+        private const val WPROP_FORMATTED_TEXT = 26
+
+        private val IDENTITY_TRANSFORMATION_METHOD: TransformationMethod = object : TransformationMethod {
+            override fun getTransformation(source: CharSequence?, view: View?): CharSequence? = source
+            override fun onFocusChanged(
+                view: View?,
+                sourceText: CharSequence?,
+                focused: Boolean,
+                direction: Int,
+                previouslyFocusedRect: Rect?,
+            ) {
+                // no-op
+            }
+        }
 
         // Per-node coalesced dirty bitmask
         private const val DIRTY_LP = 1 shl 0
@@ -263,8 +283,10 @@ class NsStandardBackend :
         var fontItalic: Boolean = false
         var fontFamily: String? = null
         var maxLines: Int = 0
+        var ellipsize: TextUtils.TruncateAt? = null
         var lastImageSrc: String? = null
         var scrollOrientation: Int = NsLegacyLayoutParams.ORIENTATION_VERTICAL
+        var scrollBarIndicatorVisible: Boolean = true
         var adoptedView: View? = null
         var placeholderView: View? = null
     }
@@ -376,7 +398,6 @@ class NsStandardBackend :
                 ellipsize = null
                 gravity = Gravity.START or Gravity.TOP
                 includeFontPadding = true
-                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
             }
             OP_BUTTON -> Button(ctx)
             OP_IMAGE -> ImageView(ctx).apply {
@@ -1169,12 +1190,13 @@ class NsStandardBackend :
                 val wrap = arg0 != 0
                 if (wrap) {
                     tv.isSingleLine = false
+                    tv.ellipsize = rec.ellipsize
                     if (rec.maxLines > 0) {
                         tv.maxLines = rec.maxLines
                     }
                 } else {
                     tv.isSingleLine = true
-                    tv.ellipsize = null
+                    tv.ellipsize = rec.ellipsize ?: TextUtils.TruncateAt.END
                 }
             }
             WPROP_MAX_LINES -> {
@@ -1248,8 +1270,33 @@ class NsStandardBackend :
             }
             WPROP_SCROLL_BAR_VISIBLE -> {
                 val show = arg0 != 0
+                rec.scrollBarIndicatorVisible = show
                 rec.view.isVerticalScrollBarEnabled = show
                 rec.view.isHorizontalScrollBarEnabled = show
+            }
+            WPROP_INCLUDE_FONT_PADDING -> {
+                (rec.view as? TextView)?.includeFontPadding = arg0 != 0
+            }
+            WPROP_LINE_SPACING_EXTRA -> {
+                val tv = rec.view as? TextView ?: return
+                val extraDp = Float.fromBits(arg0)
+                if (extraDp.isFinite() && extraDp > 0f) {
+                    tv.setLineSpacing(extraDp * host.getDensity(), 1.0f)
+                } else {
+                    tv.setLineSpacing(0f, 1.0f)
+                }
+            }
+            WPROP_ELLIPSIZE -> {
+                val tv = rec.view as? TextView ?: return
+                val where = when (arg0) {
+                    1 -> TextUtils.TruncateAt.START
+                    2 -> TextUtils.TruncateAt.MIDDLE
+                    3 -> TextUtils.TruncateAt.END
+                    4 -> TextUtils.TruncateAt.MARQUEE
+                    else -> null
+                }
+                rec.ellipsize = where
+                tv.ellipsize = where
             }
             // 2-arg layout props routed via WIDGET_PROP so arg1 is preserved through ns_kernel.c
             PROP_BORDER_COLOR -> {
@@ -1283,6 +1330,14 @@ class NsStandardBackend :
                     (rec.view as? TextView)?.text = value
                 } else {
                     markDirty(rec, DIRTY_TEXT, inBatch)
+                }
+            }
+            WPROP_FORMATTED_TEXT -> {
+                rec.rawText = value
+                val tv = rec.view as? TextView
+                if (tv != null) {
+                    tv.text = value
+                    tv.transformationMethod = IDENTITY_TRANSFORMATION_METHOD
                 }
             }
             WPROP_GRID_ROWS_SPEC -> {
@@ -1339,8 +1394,8 @@ class NsStandardBackend :
         } else {
             NsVerticalScrollView(ctx)
         }
-        newGroup.isVerticalScrollBarEnabled = oldGroup.isVerticalScrollBarEnabled
-        newGroup.isHorizontalScrollBarEnabled = oldGroup.isHorizontalScrollBarEnabled
+        newGroup.isVerticalScrollBarEnabled = rec.scrollBarIndicatorVisible
+        newGroup.isHorizontalScrollBarEnabled = rec.scrollBarIndicatorVisible
         swapNodeView(rec, oldGroup, newGroup, inBatch)
         if (child != null) {
             newGroup.addView(child)

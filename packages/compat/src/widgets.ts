@@ -602,11 +602,38 @@ export const maxLinesProperty = new Property<TextBase, number>({
   },
 });
 
+export const includeFontPaddingProperty = new Property<TextBase, boolean>({
+  name: 'includeFontPadding',
+  defaultValue: true,
+  affectsLayout: true,
+  valueConverter: booleanConverter,
+});
+
+export const lineSpacingExtraProperty = new Property<TextBase, number>({
+  name: 'lineSpacingExtra',
+  defaultValue: 0,
+  affectsLayout: true,
+  valueConverter: (v) => {
+    const parsed = Number.parseFloat(v);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  },
+});
+
+export type TextEllipsizeValue = 'none' | 'start' | 'middle' | 'end' | 'marquee';
+
+export const ellipsizeProperty = new Property<TextBase, TextEllipsizeValue>({
+  name: 'ellipsize',
+  defaultValue: 'none',
+});
+
 export class TextBase extends View {
   declare text: string;
   declare formattedText: FormattedString | undefined;
   declare textWrap: boolean;
   declare maxLines: number;
+  declare includeFontPadding: boolean;
+  declare lineSpacingExtra: number;
+  declare ellipsize: TextEllipsizeValue;
   private _androidTransformationMethod: unknown = undefined;
 
   get nativeTextViewProtected(): unknown {
@@ -692,7 +719,7 @@ export class TextBase extends View {
       this._sabSession.setWidgetStr(
         this._sabNodeId,
         this._standardSabOpcode || StandardSabOpcode.LABEL,
-        StandardWidgetProp.TEXT,
+        value ? StandardWidgetProp.FORMATTED_TEXT : StandardWidgetProp.TEXT,
         String(rendered),
       );
       return;
@@ -1019,6 +1046,70 @@ export class TextBase extends View {
     }
   }
 
+  [includeFontPaddingProperty.setNative](value: boolean): void {
+    if (this.kernelHost !== null) return;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        this._standardSabOpcode || StandardSabOpcode.LABEL,
+        StandardWidgetProp.INCLUDE_FONT_PADDING,
+        value ? 1 : 0,
+      );
+      return;
+    }
+    const native = this._nativeView as { setIncludeFontPadding?: (v: boolean) => void } | undefined;
+    native?.setIncludeFontPadding?.(Boolean(value));
+  }
+
+  [lineSpacingExtraProperty.setNative](value: number): void {
+    if (this.kernelHost !== null) return;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetF32(
+        this._sabNodeId,
+        this._standardSabOpcode || StandardSabOpcode.LABEL,
+        StandardWidgetProp.LINE_SPACING_EXTRA,
+        Number.isFinite(value) && value > 0 ? value : 0,
+      );
+      return;
+    }
+    const native = this._nativeView as { setLineSpacing?: (add: number, mult: number) => void } | undefined;
+    if (native && typeof native.setLineSpacing === 'function') {
+      native.setLineSpacing(value > 0 ? value * this._getAndroidDensity() : 0, 1.0);
+    }
+  }
+
+  [ellipsizeProperty.setNative](value: TextEllipsizeValue): void {
+    if (this.kernelHost !== null) return;
+    const norm = (value ?? 'none').trim().toLowerCase();
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      const code =
+        norm === 'start' ? 1 : norm === 'middle' ? 2 : norm === 'end' ? 3 : norm === 'marquee' ? 4 : 0;
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        this._standardSabOpcode || StandardSabOpcode.LABEL,
+        StandardWidgetProp.ELLIPSIZE,
+        code,
+      );
+      return;
+    }
+    const native = this._nativeView as { setEllipsize?: (where: unknown) => void } | undefined;
+    if (native && typeof native.setEllipsize === 'function') {
+      const g = globalThis as Record<string, any>;
+      const TruncateAt = g.android?.text?.TextUtils?.TruncateAt;
+      const where =
+        norm === 'start'
+          ? TruncateAt?.START ?? null
+          : norm === 'middle'
+            ? TruncateAt?.MIDDLE ?? null
+            : norm === 'end'
+              ? TruncateAt?.END ?? null
+              : norm === 'marquee'
+                ? TruncateAt?.MARQUEE ?? null
+                : null;
+      native.setEllipsize(where);
+    }
+  }
+
   override disposeNativeView(): void {
     this._androidTransformationMethod = undefined;
     super.disposeNativeView();
@@ -1029,6 +1120,9 @@ textProperty.register(TextBase);
 formattedTextProperty.register(TextBase);
 textWrapProperty.register(TextBase);
 maxLinesProperty.register(TextBase);
+includeFontPaddingProperty.register(TextBase);
+lineSpacingExtraProperty.register(TextBase);
+ellipsizeProperty.register(TextBase);
 
 export class Label extends TextBase {
   override _widgetOpcode: number = CompatWidgetOpcode.TEXT;

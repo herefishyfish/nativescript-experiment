@@ -893,4 +893,67 @@ describe('Zero-Mason Android Standard SAB bridge (`BACKEND_STANDARD = 1`)', () =
     expect(getCompatBackendDescriptor(BACKEND_YOGA)?.name).toBe('yoga');
     expect(listCompatBackendDescriptors().some((d) => d.id === BACKEND_YOGA)).toBe(true);
   });
+
+  it('encodes androidElevation, clipToOutline, includeFontPadding, lineSpacingExtra, and ellipsize with zero proxies', () => {
+    const h = createMockSabHarness();
+
+    const card = new StackLayout();
+    card.androidElevation = 3;
+    card.clipToOutline = true;
+
+    const lbl = new Label();
+    lbl.text = 'Hello SAB';
+    lbl.includeFontPadding = false;
+    lbl.lineSpacingExtra = 3;
+    lbl.maxLines = 2;
+    lbl.ellipsize = 'end';
+    card.addChild(lbl);
+
+    mountAndroidStandardRoot(card, h.runtime);
+    expect(h.getNativeViewCalls).toEqual([]);
+    expect(h.session.flushCount).toBe(1);
+    expect(h.session.totalFlushedOps).toBeGreaterThan(0);
+
+    const elevCmd = h.commands.find(
+      (c) =>
+        c.opcode === StandardKernelOpcode.LAYOUT_SET_F32 &&
+        c.nodeId === card._sabNodeId &&
+        c.propId === StandardLayoutF32Prop.ELEVATION,
+    );
+    expect(elevCmd).toBeDefined();
+    expect(u32ToF32(elevCmd!.arg0)).toBeCloseTo(3, 5);
+
+    const clipOutlineCmd = h.commands.find(
+      (c) =>
+        c.opcode === StandardKernelOpcode.LAYOUT_SET_I32 &&
+        c.nodeId === card._sabNodeId &&
+        c.propId === StandardLayoutI32Prop.CLIP_TO_OUTLINE,
+    );
+    expect(clipOutlineCmd?.arg0).toBe(1);
+
+    const fontPadCmd = h.commands.find(
+      (c) =>
+        c.opcode === StandardSabOpcode.LABEL &&
+        c.nodeId === lbl._sabNodeId &&
+        c.propId === StandardWidgetProp.INCLUDE_FONT_PADDING,
+    );
+    expect(fontPadCmd?.arg0).toBe(0);
+
+    const lineExtraCmd = h.commands.find(
+      (c) =>
+        c.opcode === StandardSabOpcode.LABEL &&
+        c.nodeId === lbl._sabNodeId &&
+        c.propId === StandardWidgetProp.LINE_SPACING_EXTRA,
+    );
+    expect(lineExtraCmd).toBeDefined();
+    expect(u32ToF32(lineExtraCmd!.arg0)).toBeCloseTo(3, 5);
+
+    const ellipsizeCmd = h.commands.find(
+      (c) =>
+        c.opcode === StandardSabOpcode.LABEL &&
+        c.nodeId === lbl._sabNodeId &&
+        c.propId === StandardWidgetProp.ELLIPSIZE,
+    );
+    expect(ellipsizeCmd?.arg0).toBe(3);
+  });
 });

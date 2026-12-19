@@ -278,6 +278,10 @@ export const StandardWidgetProp = {
   IMAGE_STRETCH: 20,
   IMAGE_TINT_COLOR: 21,
   SCROLL_BAR_INDICATOR_VISIBLE: 22,
+  INCLUDE_FONT_PADDING: 23,
+  LINE_SPACING_EXTRA: 24,
+  ELLIPSIZE: 25,
+  FORMATTED_TEXT: 26,
   BORDER_COLOR_MASKED: 47,
   GRID_ROW_COL_PACKED: 50,
 } as const;
@@ -1058,6 +1062,8 @@ export class StandardSabSession {
   private _destroyed = false;
   private _uiListenerInstalled = false;
   private _eventTargets: Map<number, StandardSabEventTarget> | null = null;
+  private _flushCount = 0;
+  private _totalFlushedOps = 0;
 
   constructor(options: StandardSabSessionOptions) {
     this.transport = options.transport;
@@ -1073,6 +1079,14 @@ export class StandardSabSession {
 
   get pendingCommands(): number {
     return this.ring.available;
+  }
+
+  get flushCount(): number {
+    return this._flushCount;
+  }
+
+  get totalFlushedOps(): number {
+    return this._totalFlushedOps;
   }
 
   allocateNodeId(): number {
@@ -1132,7 +1146,12 @@ export class StandardSabSession {
     }
     this._flushing = true;
     try {
-      return this.transport.flush(this.ring.bytes);
+      const drained = this.transport.flush(this.ring.bytes);
+      if (drained > 0) {
+        this._flushCount++;
+        this._totalFlushedOps += drained;
+      }
+      return drained;
     } finally {
       this._flushing = false;
     }

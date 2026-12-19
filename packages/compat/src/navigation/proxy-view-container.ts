@@ -12,6 +12,7 @@
 import { ensureViewBaseBindingSupport } from '../builder/binding-builder.js';
 import { LayoutBase } from '../layouts/layout-base.js';
 import { Property, getInheritedProperties } from '../properties.js';
+import { StandardSabOpcode, isSabBuiltin } from '../sab-android.js';
 import { View, type ViewBase } from '../view.js';
 
 ensureViewBaseBindingSupport();
@@ -213,6 +214,30 @@ export class ProxyViewContainer extends LayoutBase {
     }
     const { ancestor } = target;
     const host = ancestor.kernelHost;
+    const sabSession = host === null ? ancestor._sabSession : null;
+    if (sabSession !== null && ancestor._sabNodeId !== 0 && !ancestor._sabHosted && child._sabNodeId !== 0) {
+      const flatNativeNodes: ViewBase[] = [];
+      const collect = (node: ViewBase): void => {
+        for (const c of node._children) {
+          if (c instanceof ProxyViewContainer) {
+            collect(c);
+          } else {
+            flatNativeNodes.push(c);
+          }
+        }
+      };
+      collect(ancestor);
+      const myFlatIdx = flatNativeNodes.indexOf(child);
+      for (let i = myFlatIdx + 1; i < flatNativeNodes.length; i++) {
+        const sib = flatNativeNodes[i]!;
+        if (sib !== child && sib._sabNodeId !== 0 && sib._isAddedToNativeVisualTree) {
+          sabSession.insertBefore(ancestor._sabNodeId, child._sabNodeId, sib._sabNodeId);
+          return;
+        }
+      }
+      sabSession.appendChild(ancestor._sabNodeId, child._sabNodeId);
+      return;
+    }
     if (host !== null && ancestor.nodeId !== 0 && child.nodeId !== 0) {
       // Collect all flattened siblings in ancestor to find insertion anchor
       const flatNativeNodes: ViewBase[] = [];
@@ -259,6 +284,11 @@ export class ProxyViewContainer extends LayoutBase {
     }
     const { ancestor } = target;
     const host = ancestor.kernelHost;
+    const sabSession = host === null ? ancestor._sabSession : null;
+    if (sabSession !== null && ancestor._sabNodeId !== 0 && !ancestor._sabHosted && child._sabNodeId !== 0) {
+      sabSession.removeChild(ancestor._sabNodeId, child._sabNodeId);
+      return;
+    }
     if (host !== null && ancestor.nodeId !== 0 && child.nodeId !== 0) {
       host.removeChild(ancestor.nodeId, child.nodeId);
       return;
@@ -286,9 +316,11 @@ export class ProxyViewContainer extends LayoutBase {
     this.kernelHost = host;
     this.nativeViewProtected = undefined;
     this.nodeId = 0;
+    this._sabNodeId = 0;
     this._isAddedToNativeVisualTree = true;
 
     const target = this._findNonProxyAncestor();
+    this._sabSession = host === null ? (target?.ancestor._sabSession ?? null) : null;
     if (target) {
       ensureAncestorNativeIndexTranslation(target.ancestor);
     }
@@ -307,27 +339,88 @@ export class ProxyViewContainer extends LayoutBase {
       return;
     }
 
+    const target = this._findNonProxyAncestor();
+    const sabSession = host === null ? (target?.ancestor._sabSession ?? this._sabSession) : null;
+
     child.kernelHost = host;
     child._suspendNativeUpdates();
     const prevAdded = child._isAddedToNativeVisualTree;
     try {
-      if (host !== null && child.nodeId === 0) {
-        child.nodeId = host.createNode(child._widgetOpcode);
-      }
-      child._isAddedToNativeVisualTree = true;
-      if (child.nativeViewProtected === undefined) {
-        const created = child.createNativeView();
-        if (created !== undefined || child.nativeViewProtected === undefined) {
-          child.nativeViewProtected = created;
+      if (sabSession !== null) {
+        if (child._sabNodeId === 0) {
+          const canUsePureSab =
+            child._standardSabOpcode !== 0 && isSabBuiltin(child.createNativeView);
+          if (canUsePureSab) {
+            const nodeId = sabSession.allocateNodeId();
+            child._sabSession = sabSession;
+            child._sabNodeId = nodeId;
+            child._sabHosted = false;
+            child._hasNativeView = true;
+            sabSession.createNode(
+              nodeId,
+              child._standardSabOpcode,
+              (child as unknown as { _getStandardSabSubtype(): number })._getStandardSabSubtype(),
+            );
+            if (!isSabBuiltin(child.initNativeView)) {
+              child.initNativeView();
+            }
+          } else if (child._nativeView === undefined) {
+            const created = child.createNativeView();
+            if (created !== undefined || child._nativeView === undefined) {
+              child._nativeView = created;
+            }
+            if (
+              child._nativeView !== undefined &&
+              child._nativeView !== null &&
+              !(typeof child._nativeView === 'object' && 'widgetOpcode' in child._nativeView)
+            ) {
+              const nodeId = sabSession.allocateNodeId();
+              child._sabSession = sabSession;
+              child._sabNodeId = nodeId;
+              child._sabHosted = true;
+              child._hasNativeView = true;
+              sabSession.createNode(nodeId, StandardSabOpcode.VIEW_HOST, 0);
+              sabSession.adoptNativeView(nodeId, child._nativeView);
+              (child as unknown as { _hostedNativeView?: unknown })._hostedNativeView = child._nativeView;
+            } else {
+              child._hasNativeView = child._nativeView !== undefined;
+            }
+            child.initNativeView();
+          }
         }
-        child.initNativeView();
+        child._isAddedToNativeVisualTree = true;
+        this._attachChildNativeToAncestor(child, nativeIndex);
+      } else {
+        if (host !== null && child.nodeId === 0) {
+          child.nodeId = host.createNode(child._widgetOpcode);
+        }
+        child._isAddedToNativeVisualTree = true;
+        if (child.nativeViewProtected === undefined) {
+          const created = child.createNativeView();
+          if (created !== undefined || child.nativeViewProtected === undefined) {
+            child.nativeViewProtected = created;
+          }
+          child.initNativeView();
+        }
+        this._attachChildNativeToAncestor(child, nativeIndex);
       }
-      this._attachChildNativeToAncestor(child, nativeIndex);
     } catch (err) {
       child._isAddedToNativeVisualTree = prevAdded;
       throw err;
     } finally {
       child._resumeNativeUpdates(true);
+    }
+
+    if (child._sabSession !== null && child._sabNodeId !== 0) {
+      (child as unknown as { _syncSabOwnProps(s: unknown, id: number): void })._syncSabOwnProps(
+        child._sabSession,
+        child._sabNodeId,
+      );
+    }
+    if (host === null && target) {
+      (target.ancestor as unknown as { _syncChildNativeLayoutParams(c: ViewBase): void })._syncChildNativeLayoutParams(
+        child,
+      );
     }
 
     for (let i = 0; i < child._children.length; i++) {
@@ -351,6 +444,8 @@ export class ProxyViewContainer extends LayoutBase {
     this._isAddedToNativeVisualTree = false;
     this.kernelHost = null;
     this.nodeId = 0;
+    this._sabNodeId = 0;
+    this._sabSession = null;
   }
 
   override insertChild(child: ViewBase, atIndex: number): void {
