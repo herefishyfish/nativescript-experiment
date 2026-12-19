@@ -510,6 +510,7 @@ internal class NsStandardUniversalAdapter(
         }
         rec.scrollContent?.removeAllViews()
         rec.scrollContent = null
+        rec.lastImageSrc = null
         rec.adoptedView = null
         rec.placeholderView = null
         if (rootNodeId == nodeId) {
@@ -1945,12 +1946,12 @@ internal class NsStandardUniversalAdapter(
                 15000,
                 object : NsHttpBytesCallback {
                     override fun onResponse(statusCode: Int, body: ByteArray?, error: String?) {
-                        if (rec.lastImageSrc != src || body == null || body.isEmpty() || statusCode !in 200..299) {
+                        if (nodes[rec.nodeId] !== rec || rec.lastImageSrc != src || body == null || body.isEmpty() || statusCode !in 200..299) {
                             return
                         }
                         try {
                             val bmp = BitmapFactory.decodeByteArray(body, 0, body.size)
-                            if (bmp != null && rec.lastImageSrc == src) {
+                            if (bmp != null && nodes[rec.nodeId] === rec && rec.lastImageSrc == src) {
                                 (rec.view as? ImageView)?.setImageBitmap(bmp)
                             }
                         } catch (_: Throwable) {
@@ -2320,7 +2321,7 @@ internal class NsStandardUniversalAdapter(
             markDirty(rec, DIRTY_BG or DIRTY_PADDING, inBatch)
             return
         }
-        for (part in s.split(Regex("\\s+"))) {
+        for (part in splitTopLevelSpaces(s)) {
             val col = parseCssColorArgb(part)
             if (col != null) {
                 rec.borderColorArgb = col
@@ -2363,7 +2364,7 @@ internal class NsStandardUniversalAdapter(
                 }
                 val colors = ArrayList<Int>(parts.size)
                 for (i in colorStartIdx until parts.size) {
-                    val stopTok = parts[i].trim().split(Regex("\\s+")).firstOrNull() ?: continue
+                    val stopTok = splitTopLevelSpaces(parts[i].trim()).firstOrNull() ?: continue
                     parseCssColorArgb(stopTok)?.let { colors.add(it) }
                 }
                 if (colors.size >= 2) {
@@ -2389,6 +2390,30 @@ internal class NsStandardUniversalAdapter(
             } else if (ch == ',' && depth == 0) {
                 out.add(cur.toString())
                 cur.setLength(0)
+            } else {
+                cur.append(ch)
+            }
+        }
+        if (cur.isNotEmpty()) out.add(cur.toString())
+        return out
+    }
+
+    private fun splitTopLevelSpaces(input: String): List<String> {
+        val out = ArrayList<String>()
+        val cur = StringBuilder()
+        var depth = 0
+        for (ch in input) {
+            if (ch == '(') {
+                depth++
+                cur.append(ch)
+            } else if (ch == ')') {
+                if (depth > 0) depth--
+                cur.append(ch)
+            } else if (ch.isWhitespace() && depth == 0) {
+                if (cur.isNotEmpty()) {
+                    out.add(cur.toString())
+                    cur.setLength(0)
+                }
             } else {
                 cur.append(ch)
             }

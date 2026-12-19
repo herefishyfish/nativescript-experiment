@@ -1195,7 +1195,7 @@ open class NsGridLayout(context: Context) : NsLegacyLayoutGroup(context) {
                 lp.col = placedC
                 markUsed(r, placedC, rs, cs)
             } else if (autoFlowColumn) {
-                val maxRows = max(baseRows.size, 1)
+                val maxRows = max(max(baseRows.size, rowCount), rs)
                 var placed = false
                 var c = curCol
                 var r = curRow
