@@ -16,6 +16,7 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
+import org.json.JSONObject
 import java.lang.ref.WeakReference
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -139,6 +140,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         const val BACKEND_LEGACY = NsBackendIds.BACKEND_LEGACY
         const val BACKEND_MASON = NsBackendIds.BACKEND_MASON
         const val BACKEND_YOGA = NsBackendIds.BACKEND_YOGA
+        const val BACKEND_DYNAMIC = NsDynamicWidgetBackend.BACKEND_ID
 
         // Host opcodes (0x60..0x9F) matching native/kernel/include/ns_kernel.h
         const val OP_HOST_SET_BG_COLOR = 0x60
@@ -208,6 +210,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         private const val BATCH_LAYOUT_RESET = 12
         private const val BATCH_LAYOUT_COMPUTE = 13
         private const val BATCH_SET_ROOT = 14
+        private const val BATCH_CREATE_DYNAMIC = 15
 
         // Widget opcodes (0xA0..0xFF)
         const val OP_WIDGET_VIEW = 0xA0
@@ -218,6 +221,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         const val OP_WIDGET_BUTTON = 0xAA
         const val OP_WIDGET_SWITCH = 0xAB
         const val OP_WIDGET_SLIDER = 0xAC
+        const val OP_WIDGET_DYNAMIC = NsDynamicWidgetBackend.OP_WIDGET_DYNAMIC
 
         // Universal CSS string style prop IDs (kept on Companion for callers)
         const val STR_PROP_GRID_TEMPLATE_COLUMNS = 100
@@ -527,8 +531,19 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     @Volatile
     private var customLayoutDelegate: NsLayoutDelegate? = null
 
+    private val wireRegistry = NsWireRegistry(
+        hostProvider = { this },
+        onChanged = { invalidateWireRegistryJson() },
+    )
+    private val dynamicBackend = NsDynamicWidgetBackend(wireRegistry)
+
+    @Volatile
+    private var cachedWireRegistryJson: String? = null
+
     init {
         discoverCompiledBackends()
+        registerBackend(dynamicBackend)
+        discoverCompiledWidgetPlugins()
     }
 
     /* ============================================================================
@@ -596,10 +611,79 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         if (vw > 0f && vh > 0f) {
             backend.onViewportChanged(vw, vh, getDensity())
         }
+        invalidateWireRegistryJson()
         Log.i(
             VERIFY_TAG,
             "[BACKEND] Registered id=$bid name=${backend.backendName} priority=${backend.defaultPriority} default=$defaultBackendId",
         )
+    }
+
+    /* ============================================================================
+     * Dynamic Wire Registry & Widget Plugin SPI (ServiceLoader + programmatic)
+     * ============================================================================ */
+
+    private fun discoverCompiledWidgetPlugins() {
+        try {
+            val loader = ServiceLoader.load(
+                NsWidgetPlugin::class.java,
+                NsAndroidRuntime::class.java.classLoader,
+            )
+            val iter = loader.iterator()
+            while (iter.hasNext()) {
+                try {
+                    val plugin = iter.next()
+                    registerWidgetPlugin(plugin)
+                } catch (err: Throwable) {
+                    Log.w(VERIFY_TAG, "[WIDGET_SPI] Failed instantiating service widget plugin: ${err.message}")
+                }
+            }
+        } catch (err: Throwable) {
+            Log.w(VERIFY_TAG, "[WIDGET_SPI] ServiceLoader scan failed: ${err.message}")
+        }
+    }
+
+    /** Returns the runtime's dynamic wire registry for programmatic widget registration. */
+    fun getWireRegistry(): NsWireRegistry = wireRegistry
+
+    /** Registers a zero-opcode [NsWidgetPlugin] and invalidates the cached boot handshake JSON. */
+    @Synchronized
+    fun registerWidgetPlugin(plugin: NsWidgetPlugin) {
+        plugin.register(wireRegistry)
+        invalidateWireRegistryJson()
+        Log.i(
+            VERIFY_TAG,
+            "[WIDGET_PLUGIN] Registered name=${plugin.pluginName} totalWidgets=${wireRegistry.getWidgetCount()}",
+        )
+    }
+
+    private fun invalidateWireRegistryJson() {
+        cachedWireRegistryJson = null
+    }
+
+    /**
+     * 1-call boot handshake JSON consumed by `@ns-experiment/kernel`'s `syncWireRegistry()`.
+     * Cached after first serialization and automatically invalidated when a backend or plugin
+     * is registered later.
+     */
+    fun getWireRegistryJson(): String {
+        cachedWireRegistryJson?.let { return it }
+        synchronized(this) {
+            cachedWireRegistryJson?.let { return it }
+            val root = JSONObject()
+            root.put("version", 1)
+
+            val backendsObj = JSONObject()
+            for (i in 1 until NsBackendIds.MAX_BACKENDS) {
+                val b = backends[i] ?: continue
+                backendsObj.put(b.backendName, b.backendId)
+            }
+            root.put("backends", backendsObj)
+            root.put("widgets", wireRegistry.toWidgetsJsonObject())
+
+            val json = root.toString()
+            cachedWireRegistryJson = json
+            return json
+        }
     }
 
     /**
@@ -1006,6 +1090,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                                 val childView = backends[childBid]?.getNativeView(a1)
                                 if (childView != null) {
                                     backends[parentBid]?.attachExternalChild(a0, childView, a2)
+                                    backends[childBid]?.onNodeAttachedToExternalParent(a1)
                                 }
                             }
                         }
@@ -1156,9 +1241,42 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                         }
                         attachRootNodeToContainer(a0)
                     }
+
+                    BATCH_CREATE_DYNAMIC -> {
+                        val nodeId = a0
+                        if (nodeId != 0 && !nodeBackend.containsKey(nodeId)) {
+                            val widgetTypeId = a1 and 0xFFFF
+                            val requestedBid = a2 and 0xFF
+                            val targetBid = if (requestedBid == NsBackendIds.BACKEND_DEFAULT) {
+                                BACKEND_DYNAMIC
+                            } else {
+                                requestedBid
+                            }
+                            val view = if (targetBid == BACKEND_DYNAMIC) {
+                                dynamicBackend.createDynamicView(nodeId, widgetTypeId, a3, inBatch = true)
+                            } else {
+                                val packedFlags = (widgetTypeId shl 16) or (a3 and 0xFFFF)
+                                backends[targetBid]?.createView(nodeId, OP_WIDGET_DYNAMIC, packedFlags, inBatch = true)
+                            }
+                            if (view != null) {
+                                nodeBackend[nodeId] = targetBid
+                                cachedId = nodeId
+                                cachedBid = targetBid
+                                if (a11yServiceEnabled) {
+                                    attachSharedA11yDelegate(nodeId, view)
+                                }
+                                if (clickableNodes.contains(nodeId)) {
+                                    backends[targetBid]?.onNodeClickableChanged(nodeId, true)
+                                }
+                                if (rootNodeId == nodeId) {
+                                    attachRootNodeToContainer(nodeId)
+                                }
+                            }
+                        }
+                    }
                 }
 
-                if (prof && tag in 0..14) {
+                if (prof && tag in 0..15) {
                     phaseNs[tag] += System.nanoTime() - opStart
                     phaseCount[tag]++
                 }
@@ -1225,6 +1343,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
             PHASE_TAG,
             "ops=$opCount total=${String.format(Locale.US, "%.2f", totalNs / 1e6)} " +
                 "create=${ms(BATCH_CREATE_VIEW)}(${phaseCount[BATCH_CREATE_VIEW]}) " +
+                "dyn=${ms(BATCH_CREATE_DYNAMIC)}(${phaseCount[BATCH_CREATE_DYNAMIC]}) " +
                 "destroy=${ms(BATCH_DESTROY_VIEW)} attach=${ms(BATCH_ATTACH_CHILD)} " +
                 "host=${ms(BATCH_HOST_OP)} wprop=${ms(BATCH_WIDGET_PROP)} wstr=${ms(BATCH_WIDGET_STR)} " +
                 "lf32=${ms(9)} li32=${ms(10)} ledge=${ms(11)} " +
@@ -1418,6 +1537,37 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         }
     }
 
+    fun createDynamicView(nodeId: Int, widgetTypeId: Int, backendId: Int = 0, createFlags: Int = 0) {
+        if (nodeId == 0 || nodeBackend.containsKey(nodeId)) return
+        val typeId = widgetTypeId and 0xFFFF
+        val requestedBid = backendId and 0xFF
+        val targetBid = if (requestedBid == NsBackendIds.BACKEND_DEFAULT) {
+            BACKEND_DYNAMIC
+        } else {
+            requestedBid
+        }
+        runOnUiThreadSync {
+            val view = if (targetBid == BACKEND_DYNAMIC) {
+                dynamicBackend.createDynamicView(nodeId, typeId, createFlags, inBatch = inFlushBatch)
+            } else {
+                val packedFlags = (typeId shl 16) or (createFlags and 0xFFFF)
+                backends[targetBid]?.createView(nodeId, OP_WIDGET_DYNAMIC, packedFlags, inBatch = inFlushBatch)
+            }
+            if (view != null) {
+                nodeBackend[nodeId] = targetBid
+                if (a11yServiceEnabled) {
+                    attachSharedA11yDelegate(nodeId, view)
+                }
+                if (clickableNodes.contains(nodeId)) {
+                    backends[targetBid]?.onNodeClickableChanged(nodeId, true)
+                }
+                if (rootNodeId == nodeId) {
+                    attachRootNodeToContainer(nodeId)
+                }
+            }
+        }
+    }
+
     fun destroyView(nodeId: Int) {
         clickableNodes.remove(nodeId)
         a11yMeta.remove(nodeId)
@@ -1444,6 +1594,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                 val childView = backends[childBid]?.getNativeView(childId)
                 if (childView != null) {
                     backends[parentBid]?.attachExternalChild(parentId, childView, index)
+                    backends[childBid]?.onNodeAttachedToExternalParent(childId)
                 }
             }
         }
