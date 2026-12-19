@@ -17,6 +17,8 @@ export type UnsetValue = typeof unsetValue;
 
 export interface PropertyHost extends Observable {
   nativeViewProtected?: unknown;
+  /** Fast O(1) native backing presence flag (avoids triggering lazy SAB `nativeViewProtected` getters). */
+  _hasNativeView?: boolean | undefined;
   parent?: PropertyHost | null | undefined;
   _suspendNativeUpdatesCount: number;
   _suspendedUpdates: Record<string, PropertyDescriptorLike> | null;
@@ -237,6 +239,11 @@ function isResetValue(value: unknown): boolean {
   return value === unsetValue || value === undefined;
 }
 
+function hasNativeBacking(target: PropertyHost): boolean {
+  const flag = target._hasNativeView;
+  return flag !== undefined ? flag : target.nativeViewProtected !== undefined;
+}
+
 function setSymbolSlot(target: PropertyHost, key: symbol, value: unknown): void {
   target[key] = value;
 }
@@ -313,7 +320,7 @@ export class Property<T extends PropertyHost, U> {
     }
 
     if (target._suspendNativeUpdatesCount > 0) {
-      if (target.nativeViewProtected !== undefined) {
+      if (hasNativeBacking(target)) {
         if (target._recordSuspendedUpdate) {
           target._recordSuspendedUpdate(this);
         } else if (target._suspendedUpdates) {
@@ -323,7 +330,7 @@ export class Property<T extends PropertyHost, U> {
       return;
     }
 
-    if (target.nativeViewProtected === undefined) {
+    if (!hasNativeBacking(target)) {
       return;
     }
 
@@ -464,7 +471,7 @@ export class Property<T extends PropertyHost, U> {
     if (!wasSet && typeof owner[this.setNative] === 'function') {
       trackSetNativeProp(owner, this);
     }
-    if (owner.nativeViewProtected !== undefined && !(this.defaultValueKey in owner)) {
+    if (hasNativeBacking(owner) && !(this.defaultValueKey in owner)) {
       const getDefaultFn = owner[this.getDefault] as (() => U) | undefined;
       if (typeof getDefaultFn === 'function') {
         setSymbolSlot(owner, this.defaultValueKey, getDefaultFn.call(owner));
@@ -911,7 +918,7 @@ export class ShorthandProperty<T extends PropertyHost, U> implements PropertyDes
     }
 
     if (target._suspendNativeUpdatesCount > 0) {
-      if (target.nativeViewProtected !== undefined) {
+      if (hasNativeBacking(target)) {
         if (target._recordSuspendedUpdate) {
           target._recordSuspendedUpdate(this);
         } else if (target._suspendedUpdates) {
@@ -921,7 +928,7 @@ export class ShorthandProperty<T extends PropertyHost, U> implements PropertyDes
       return;
     }
 
-    if (target.nativeViewProtected === undefined) {
+    if (!hasNativeBacking(target)) {
       return;
     }
 
@@ -969,9 +976,9 @@ export class ShorthandProperty<T extends PropertyHost, U> implements PropertyDes
       _resumeNativeUpdates?: (syncAll?: boolean) => void;
     };
     // Skip suspend/resume ceremony when target is unmounted and not already suspended:
-    // none of the sub-properties can flush to native while `nativeViewProtected === undefined`.
+    // none of the sub-properties can flush to native while unmounted.
     const shouldBatch =
-      (target.nativeViewProtected !== undefined || target._suspendNativeUpdatesCount > 0) &&
+      (hasNativeBacking(target) || target._suspendNativeUpdatesCount > 0) &&
       typeof batchHost._suspendNativeUpdates === 'function' &&
       typeof batchHost._resumeNativeUpdates === 'function';
     if (shouldBatch) {

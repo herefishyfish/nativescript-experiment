@@ -54,7 +54,20 @@ import {
 import {
   applyAndroidBackgroundAndBorder,
   applyAndroidFontWeight,
+  colorToAndroidArgb,
 } from './layouts/android-legacy.js';
+import {
+  StandardA11yProp,
+  StandardLayoutF32Prop,
+  StandardLayoutI32Prop,
+  StandardSabOpcode,
+  getActiveStandardSabSession,
+  isSabBuiltin,
+  mapStandardSabA11yRole,
+  mapStandardSabAlignSelf,
+  markSabBuiltin,
+  type StandardSabSession,
+} from './sab-android.js';
 import { Observable, WrappedValue, type EventData, type PropertyChangeData } from './observable.js';
 import {
   CoercibleProperty,
@@ -306,6 +319,13 @@ const ANDROID_BATCH_LP_DIRTY = 1 << 2;
 const ANDROID_BATCH_DEFER_LP = 1 << 3;
 const ANDROID_SYNCED_NON_DEFAULT_LP = 1 << 4;
 const ANDROID_BATCH_REQUEST_LAYOUT = 1 << 5;
+const ANDROID_BATCH_MARGIN_DIRTY = 1 << 6;
+
+const SAB_BG_PART_COLOR = 1 << 0;
+const SAB_BG_PART_BORDER_WIDTH = 1 << 1;
+const SAB_BG_PART_BORDER_COLOR = 1 << 2;
+const SAB_BG_PART_BORDER_RADIUS = 1 << 3;
+const SAB_BG_PART_ALL = 0x0f;
 
 /**
  * Install the platform bridge that lets legacy `createNativeView()` results render inside the
@@ -349,7 +369,19 @@ export class ViewBase extends Observable implements PropertyHost {
   /** Partitioned widget opcode (`0xA0..0xFF`) emitted on `createNode`. */
   _widgetOpcode: number = CompatWidgetOpcode.VIEW;
 
-  nativeViewProtected: unknown = undefined;
+  /** Raw cached native view handle (reading directly avoids triggering lazy SAB materialization). */
+  _nativeView: unknown = undefined;
+  /** Fast O(1) presence flag read by `Property._applyToNative` without triggering lazy getters. */
+  _hasNativeView = false;
+  /** Standard Android SAB node ID (`0` when not SAB-backed). */
+  _sabNodeId = 0;
+  /** Active `StandardSabSession` owning `_sabNodeId` (`null` when not SAB-backed). */
+  _sabSession: StandardSabSession | null = null;
+  /** True when this SAB node hosts a custom `createNativeView()` view via `0xBB` + `HOST_ADOPT_VIEW`. */
+  _sabHosted = false;
+  /** Standard SAB widget opcode (`0xB0..0xBB`) defaulted on each built-in class prototype. */
+  declare _standardSabOpcode: number;
+
   private _parent: ViewBase | undefined = undefined;
   isLoaded = false;
   _isAddedToNativeVisualTree = false;
@@ -775,6 +807,27 @@ export class ViewBase extends Observable implements PropertyHost {
     return found as T | undefined;
   }
 
+  /**
+   * Lazy native view handle: on Standard Android SAB nodes (`_sabNodeId !== 0`), reading
+   * `nativeViewProtected` / `nativeView` / `android` automatically flushes any pending SAB
+   * batch and materializes + caches the real Android `View` via `NsAndroidRuntime.getNativeView`.
+   */
+  get nativeViewProtected(): unknown {
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      if (this._nativeView === undefined) {
+        this._nativeView = this._sabSession.materializeNativeView(this._sabNodeId);
+      } else {
+        this._sabSession.flushIfPending();
+      }
+    }
+    return this._nativeView;
+  }
+
+  set nativeViewProtected(value: unknown) {
+    this._nativeView = value;
+    this._hasNativeView = value !== undefined || this._sabNodeId !== 0;
+  }
+
   get nativeView(): unknown {
     return this.nativeViewProtected;
   }
@@ -792,7 +845,9 @@ export class ViewBase extends Observable implements PropertyHost {
   }
 
   get android(): any {
-    return nativeViewBridge?.platform === 'android' ? this.nativeViewProtected : undefined;
+    return nativeViewBridge?.platform === 'android' || this._sabSession !== null
+      ? this.nativeViewProtected
+      : undefined;
   }
 
   get ios(): any {
@@ -810,8 +865,18 @@ export class ViewBase extends Observable implements PropertyHost {
   }
 
   private _syncHostedNativeView(): void {
-    const value = this.nativeViewProtected;
+    const value = this._nativeView;
     if (value === this._hostedNativeView) {
+      return;
+    }
+    if (this._sabSession !== null && this._sabNodeId !== 0 && this._sabHosted) {
+      if (isHostableNativeView(value)) {
+        this._sabSession.adoptNativeView(this._sabNodeId, value);
+        this._hostedNativeView = value;
+      } else if (this._hostedNativeView !== undefined) {
+        this._sabSession.adoptNativeView(this._sabNodeId, null);
+        this._hostedNativeView = undefined;
+      }
       return;
     }
     const host = this.kernelHost;
@@ -826,6 +891,16 @@ export class ViewBase extends Observable implements PropertyHost {
       host.setHostAdoptView(this.nodeId, 0);
       this._hostedNativeView = undefined;
     }
+  }
+
+  /** Subtype flags packed into `CREATE_NODE` `flags >>> 8` for Standard SAB nodes. */
+  protected _getStandardSabSubtype(): number {
+    return 0;
+  }
+
+  /** Optional post-mount SAB sync hook for containers/widgets with non-property state (e.g. `GridLayout.addRow()`). */
+  protected _syncSabOwnProps(_session: StandardSabSession, _nodeId: number): void {
+    // Overridden by subclasses as needed.
   }
 
   createNativeView(): unknown {
@@ -1033,18 +1108,21 @@ export class ViewBase extends Observable implements PropertyHost {
 
   _setupUI(context?: CompatKernelHost<any> | null, atIndex?: number): void {
     const host = context ?? this.parent?.kernelHost ?? this.kernelHost ?? null;
-    if (
-      this._isAddedToNativeVisualTree &&
-      this.kernelHost === host &&
-      this.nativeViewProtected !== undefined
-    ) {
+    const hasExistingBacking = this._nativeView !== undefined || this._sabNodeId !== 0;
+    if (this._isAddedToNativeVisualTree && this.kernelHost === host && hasExistingBacking) {
       return;
     }
+
+    const sabSession =
+      host === null ? (this.parent?._sabSession ?? getActiveStandardSabSession()) : null;
 
     const isTopLevelSetup = activeSetupDepth === 0;
     activeSetupDepth++;
     if (isTopLevelSetup) {
       activeSetupContext = nativeViewBridge?.context ?? undefined;
+      if (sabSession !== null) {
+        sabSession.beginBatch();
+      }
     }
 
     try {
@@ -1052,26 +1130,74 @@ export class ViewBase extends Observable implements PropertyHost {
       this._suspendNativeUpdates();
 
       try {
-        if (host !== null && this.nodeId === 0) {
-          this.nodeId = host.createNode(this._widgetOpcode);
-        }
-
-        if (this.nativeViewProtected === undefined) {
-          const created = this.createNativeView();
-          // A plugin may already have assigned `this.nativeView` inside `createNativeView()`.
-          if (created !== undefined || this.nativeViewProtected === undefined) {
-            this.nativeViewProtected = created;
+        if (sabSession !== null) {
+          if (this._sabNodeId === 0) {
+            const canUsePureSab =
+              this._standardSabOpcode !== 0 && isSabBuiltin(this.createNativeView);
+            if (canUsePureSab) {
+              const nodeId = sabSession.allocateNodeId();
+              this._sabSession = sabSession;
+              this._sabNodeId = nodeId;
+              this._sabHosted = false;
+              this._hasNativeView = true;
+              sabSession.createNode(nodeId, this._standardSabOpcode, this._getStandardSabSubtype());
+              if (!isSabBuiltin(this.initNativeView)) {
+                this.initNativeView();
+              }
+            } else if (this._nativeView === undefined) {
+              const created = this.createNativeView();
+              if (created !== undefined || this._nativeView === undefined) {
+                this._nativeView = created;
+              }
+              if (isHostableNativeView(this._nativeView)) {
+                const nodeId = sabSession.allocateNodeId();
+                this._sabSession = sabSession;
+                this._sabNodeId = nodeId;
+                this._sabHosted = true;
+                this._hasNativeView = true;
+                sabSession.createNode(nodeId, StandardSabOpcode.VIEW_HOST, 0);
+                sabSession.adoptNativeView(nodeId, this._nativeView);
+                this._hostedNativeView = this._nativeView;
+              } else {
+                this._hasNativeView = this._nativeView !== undefined;
+              }
+              this.initNativeView();
+            }
           }
-          this._syncHostedNativeView();
-          this.initNativeView();
-        } else {
-          this._syncHostedNativeView();
-        }
 
-        if (host !== null && this.parent != null && this.parent.nodeId !== 0 && this.nodeId !== 0) {
-          this._attachToParentInKernel(host, this.parent, atIndex);
-        } else if (host === null && this.parent != null) {
-          this.parent._attachChildNativeView(this, atIndex);
+          if (this.parent != null) {
+            if (
+              this.parent._sabNodeId !== 0 &&
+              !this.parent._sabHosted &&
+              this._sabNodeId !== 0
+            ) {
+              this._attachToParentInSab(sabSession, this.parent, atIndex);
+            } else {
+              this.parent._attachChildNativeView(this, atIndex);
+            }
+          }
+        } else {
+          if (host !== null && this.nodeId === 0) {
+            this.nodeId = host.createNode(this._widgetOpcode);
+          }
+
+          if (this._nativeView === undefined) {
+            const created = this.createNativeView();
+            // A plugin may already have assigned `this.nativeView` inside `createNativeView()`.
+            if (created !== undefined || this._nativeView === undefined) {
+              this.nativeViewProtected = created;
+            }
+            this._syncHostedNativeView();
+            this.initNativeView();
+          } else {
+            this._syncHostedNativeView();
+          }
+
+          if (host !== null && this.parent != null && this.parent.nodeId !== 0 && this.nodeId !== 0) {
+            this._attachToParentInKernel(host, this.parent, atIndex);
+          } else if (host === null && this.parent != null) {
+            this.parent._attachChildNativeView(this, atIndex);
+          }
         }
 
         if (this.parent == null && !this._isModalRootView) {
@@ -1092,6 +1218,10 @@ export class ViewBase extends Observable implements PropertyHost {
         }
       }
 
+      if (this._sabSession !== null && this._sabNodeId !== 0) {
+        this._syncSabOwnProps(this._sabSession, this._sabNodeId);
+      }
+
       if (host === null && this.parent != null) {
         this.parent._syncChildNativeLayoutParams(this);
       }
@@ -1104,8 +1234,28 @@ export class ViewBase extends Observable implements PropertyHost {
       activeSetupDepth--;
       if (activeSetupDepth === 0) {
         activeSetupContext = undefined;
+        if (sabSession !== null) {
+          sabSession.endBatch(false);
+        }
       }
     }
+  }
+
+  private _attachToParentInSab(
+    session: StandardSabSession,
+    parent: ViewBase,
+    atIndex?: number,
+  ): void {
+    if (atIndex !== undefined && atIndex >= 0 && atIndex < parent._children.length) {
+      for (let i = atIndex + 1; i < parent._children.length; i++) {
+        const sibling = parent._children[i]!;
+        if (sibling !== this && sibling._sabNodeId !== 0 && sibling._isAddedToNativeVisualTree) {
+          session.insertBefore(parent._sabNodeId, this._sabNodeId, sibling._sabNodeId);
+          return;
+        }
+      }
+    }
+    session.appendChild(parent._sabNodeId, this._sabNodeId);
   }
 
   /**
@@ -1180,6 +1330,9 @@ export class ViewBase extends Observable implements PropertyHost {
     }
 
     const host = this.kernelHost;
+    const sabSession = this._sabSession;
+    const sabNodeId = this._sabNodeId;
+
     if (
       host !== null &&
       this.parent != null &&
@@ -1188,13 +1341,28 @@ export class ViewBase extends Observable implements PropertyHost {
       this._isAddedToNativeVisualTree
     ) {
       host.removeChild(this.parent.nodeId, this.nodeId);
+    } else if (sabSession !== null && sabNodeId !== 0) {
+      if (
+        this.parent != null &&
+        this.parent._sabNodeId !== 0 &&
+        !this.parent._sabHosted &&
+        this._isAddedToNativeVisualTree
+      ) {
+        sabSession.removeChild(this.parent._sabNodeId, sabNodeId);
+      } else if (
+        this.parent != null &&
+        this._isAddedToNativeVisualTree &&
+        this._nativeView !== undefined
+      ) {
+        this.parent._detachChildNativeView(this);
+      }
     } else if (host === null && this.parent != null && this._isAddedToNativeVisualTree) {
       this.parent._detachChildNativeView(this);
     }
 
-    if (this.nativeViewProtected !== undefined) {
+    if (this._nativeView !== undefined) {
       this.disposeNativeView();
-      this.nativeViewProtected = undefined;
+      this._nativeView = undefined;
     }
     // destroyNode below releases the hosted view natively; no separate release command.
     this._hostedNativeView = undefined;
@@ -1202,8 +1370,15 @@ export class ViewBase extends Observable implements PropertyHost {
     if (host !== null && this.nodeId !== 0) {
       host.destroyNode(this.nodeId);
     }
+    if (sabSession !== null && sabNodeId !== 0) {
+      sabSession.destroyNode(sabNodeId);
+    }
 
     this.nodeId = 0;
+    this._sabNodeId = 0;
+    this._sabSession = null;
+    this._sabHosted = false;
+    this._hasNativeView = false;
     this._isAddedToNativeVisualTree = false;
     this.kernelHost = null;
   }
@@ -1228,7 +1403,14 @@ export class ViewBase extends Observable implements PropertyHost {
       this.kernelHost.markDirty(this.nodeId);
       return;
     }
-    const native = this.nativeViewProtected as { requestLayout?: () => void } | undefined;
+    if (this._sabNodeId !== 0) {
+      const native = this._nativeView as { requestLayout?: () => void } | undefined;
+      if (native !== undefined && typeof native.requestLayout === 'function') {
+        native.requestLayout();
+      }
+      return;
+    }
+    const native = this._nativeView as { requestLayout?: () => void } | undefined;
     if (native && typeof native.requestLayout === 'function') {
       native.requestLayout();
     }
@@ -1534,7 +1716,10 @@ ViewBase.prototype.recycleNativeView = 'auto';
 (ViewBase.prototype as unknown as Record<string, unknown>)['_isModalRootView'] = false;
 (ViewBase.prototype as unknown as Record<string, unknown>)['_closeModalCallback'] = undefined;
 (ViewBase.prototype as unknown as Record<string, unknown>)['_hostedNativeView'] = undefined;
+(ViewBase.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] = 0;
 (ViewBase.prototype.eachChild as { _usesChildrenArray?: boolean })._usesChildrenArray = true;
+markSabBuiltin(ViewBase.prototype.createNativeView);
+markSabBuiltin(ViewBase.prototype.initNativeView);
 
 /* ============================================================================
  * Length / Edge / Enum parsing helpers for `View` layout & host properties
@@ -2201,7 +2386,7 @@ export const backgroundColorProperty = new CssProperty<
   defaultValue: undefined,
   equalityComparer: colorsEqual,
   valueConverter: validateColorOrThrow,
-  valueChanged: (target) => target._syncBackgroundInternal?.(),
+  valueChanged: (target) => target._syncBackgroundInternal?.(SAB_BG_PART_COLOR),
 });
 
 export const backgroundImageProperty = new CssProperty<View, any>({
@@ -2283,7 +2468,7 @@ export const borderTopWidthProperty = new CssProperty<View, number>({
   cssName: 'border-top-width',
   defaultValue: 0,
   valueConverter: parseStrictEdgeNumber,
-  valueChanged: (target) => target._syncBackgroundInternal?.(),
+  valueChanged: (target) => target._syncBackgroundInternal?.(SAB_BG_PART_BORDER_WIDTH),
 });
 
 export const borderRightWidthProperty = new CssProperty<View, number>({
@@ -2291,7 +2476,7 @@ export const borderRightWidthProperty = new CssProperty<View, number>({
   cssName: 'border-right-width',
   defaultValue: 0,
   valueConverter: parseStrictEdgeNumber,
-  valueChanged: (target) => target._syncBackgroundInternal?.(),
+  valueChanged: (target) => target._syncBackgroundInternal?.(SAB_BG_PART_BORDER_WIDTH),
 });
 
 export const borderBottomWidthProperty = new CssProperty<View, number>({
@@ -2299,7 +2484,7 @@ export const borderBottomWidthProperty = new CssProperty<View, number>({
   cssName: 'border-bottom-width',
   defaultValue: 0,
   valueConverter: parseStrictEdgeNumber,
-  valueChanged: (target) => target._syncBackgroundInternal?.(),
+  valueChanged: (target) => target._syncBackgroundInternal?.(SAB_BG_PART_BORDER_WIDTH),
 });
 
 export const borderLeftWidthProperty = new CssProperty<View, number>({
@@ -2307,7 +2492,7 @@ export const borderLeftWidthProperty = new CssProperty<View, number>({
   cssName: 'border-left-width',
   defaultValue: 0,
   valueConverter: parseStrictEdgeNumber,
-  valueChanged: (target) => target._syncBackgroundInternal?.(),
+  valueChanged: (target) => target._syncBackgroundInternal?.(SAB_BG_PART_BORDER_WIDTH),
 });
 
 export const borderWidthProperty = new ShorthandProperty<View, string | number>({
@@ -2387,7 +2572,7 @@ export const borderTopColorProperty = new CssProperty<
   defaultValue: undefined,
   equalityComparer: colorsEqual,
   valueConverter: validateColorOrThrow,
-  valueChanged: (target) => target._syncBackgroundInternal?.(),
+  valueChanged: (target) => target._syncBackgroundInternal?.(SAB_BG_PART_BORDER_COLOR),
 });
 
 export const borderRightColorProperty = new CssProperty<
@@ -2399,7 +2584,7 @@ export const borderRightColorProperty = new CssProperty<
   defaultValue: undefined,
   equalityComparer: colorsEqual,
   valueConverter: validateColorOrThrow,
-  valueChanged: (target) => target._syncBackgroundInternal?.(),
+  valueChanged: (target) => target._syncBackgroundInternal?.(SAB_BG_PART_BORDER_COLOR),
 });
 
 export const borderBottomColorProperty = new CssProperty<
@@ -2411,7 +2596,7 @@ export const borderBottomColorProperty = new CssProperty<
   defaultValue: undefined,
   equalityComparer: colorsEqual,
   valueConverter: validateColorOrThrow,
-  valueChanged: (target) => target._syncBackgroundInternal?.(),
+  valueChanged: (target) => target._syncBackgroundInternal?.(SAB_BG_PART_BORDER_COLOR),
 });
 
 export const borderLeftColorProperty = new CssProperty<
@@ -2423,7 +2608,7 @@ export const borderLeftColorProperty = new CssProperty<
   defaultValue: undefined,
   equalityComparer: colorsEqual,
   valueConverter: validateColorOrThrow,
-  valueChanged: (target) => target._syncBackgroundInternal?.(),
+  valueChanged: (target) => target._syncBackgroundInternal?.(SAB_BG_PART_BORDER_COLOR),
 });
 
 export const borderColorProperty = new ShorthandProperty<
@@ -2512,7 +2697,7 @@ export const borderTopLeftRadiusProperty = new CssProperty<View, number>({
   cssName: 'border-top-left-radius',
   defaultValue: 0,
   valueConverter: parseStrictEdgeNumber,
-  valueChanged: (target) => target._syncBackgroundInternal?.(),
+  valueChanged: (target) => target._syncBackgroundInternal?.(SAB_BG_PART_BORDER_RADIUS),
 });
 
 export const borderTopRightRadiusProperty = new CssProperty<View, number>({
@@ -2520,7 +2705,7 @@ export const borderTopRightRadiusProperty = new CssProperty<View, number>({
   cssName: 'border-top-right-radius',
   defaultValue: 0,
   valueConverter: parseStrictEdgeNumber,
-  valueChanged: (target) => target._syncBackgroundInternal?.(),
+  valueChanged: (target) => target._syncBackgroundInternal?.(SAB_BG_PART_BORDER_RADIUS),
 });
 
 export const borderBottomRightRadiusProperty = new CssProperty<View, number>({
@@ -2528,7 +2713,7 @@ export const borderBottomRightRadiusProperty = new CssProperty<View, number>({
   cssName: 'border-bottom-right-radius',
   defaultValue: 0,
   valueConverter: parseStrictEdgeNumber,
-  valueChanged: (target) => target._syncBackgroundInternal?.(),
+  valueChanged: (target) => target._syncBackgroundInternal?.(SAB_BG_PART_BORDER_RADIUS),
 });
 
 export const borderBottomLeftRadiusProperty = new CssProperty<View, number>({
@@ -2536,7 +2721,7 @@ export const borderBottomLeftRadiusProperty = new CssProperty<View, number>({
   cssName: 'border-bottom-left-radius',
   defaultValue: 0,
   valueConverter: parseStrictEdgeNumber,
-  valueChanged: (target) => target._syncBackgroundInternal?.(),
+  valueChanged: (target) => target._syncBackgroundInternal?.(SAB_BG_PART_BORDER_RADIUS),
 });
 
 export const borderRadiusProperty = new ShorthandProperty<View, string | number>({
@@ -3208,6 +3393,7 @@ export class View extends ViewBase {
   private _isBatchSyncingAndroidMount = false;
   private _androidBatchFlags = 0;
   private _androidBgDrawable: unknown = undefined;
+  private _sabBgDirtyParts = 0;
 
   declare effectiveMinWidth: number;
   declare effectiveMinHeight: number;
@@ -3252,7 +3438,18 @@ export class View extends ViewBase {
     | undefined;
 
   get isLayoutValid(): boolean {
-    const native = this.nativeViewProtected as
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null) {
+      this._sabSession.flushIfPending();
+      const native = this.nativeViewProtected as
+        | { isLayoutRequested?: () => boolean; isLaidOut?: () => boolean }
+        | undefined;
+      if (native && typeof native.isLayoutRequested === 'function') {
+        const laidOut = typeof native.isLaidOut === 'function' ? Boolean(native.isLaidOut()) : true;
+        return laidOut && !native.isLayoutRequested();
+      }
+      return this._isLayoutValid;
+    }
+    const native = this._nativeView as
       | { isLayoutRequested?: () => boolean; isLaidOut?: () => boolean }
       | undefined;
     if (this.kernelHost === null && native && typeof native.isLayoutRequested === 'function') {
@@ -3276,7 +3473,11 @@ export class View extends ViewBase {
   }
 
   private _isHeadlessTree(): boolean {
-    return this.kernelHost === null && !isHostableNativeView(this.nativeViewProtected);
+    return (
+      this.kernelHost === null &&
+      this._sabNodeId === 0 &&
+      !isHostableNativeView(this._nativeView)
+    );
   }
 
   private _getHeadlessRoot(): View {
@@ -3400,12 +3601,21 @@ export class View extends ViewBase {
       this._isMeasuredInCurrentPass = false;
     }
     if (this.kernelHost === null) {
-      if (this._suspendNativeUpdatesCount > 0) {
-        if (this.nativeViewProtected !== undefined) {
+      if (this._sabNodeId !== 0) {
+        // `NsStandardBackend.onBatchEnd()` triggers native `requestLayout()` automatically for
+        // SAB mutations; avoid emitting redundant `MARK_DIRTY` slots on every `affectsLayout` write.
+        if (this._suspendNativeUpdatesCount === 0 && activeSetupDepth === 0 && this._nativeView !== undefined) {
+          const native = this._nativeView as { requestLayout?: () => void };
+          if (typeof native.requestLayout === 'function') {
+            native.requestLayout();
+          }
+        }
+      } else if (this._suspendNativeUpdatesCount > 0) {
+        if (this._nativeView !== undefined) {
           this._androidBatchFlags |= ANDROID_BATCH_REQUEST_LAYOUT;
         }
       } else {
-        const native = this.nativeViewProtected as { requestLayout?: () => void } | undefined;
+        const native = this._nativeView as { requestLayout?: () => void } | undefined;
         if (native !== undefined && typeof native.requestLayout === 'function') {
           native.requestLayout();
         }
@@ -3429,6 +3639,7 @@ export class View extends ViewBase {
     this._isBatchSyncingAndroidMount = false;
     this._androidBatchFlags = 0;
     this._androidBgDrawable = undefined;
+    this._sabBgDirtyParts = 0;
     super.disposeNativeView();
   }
 
@@ -3438,15 +3649,24 @@ export class View extends ViewBase {
       ANDROID_BATCH_PADDING_DIRTY |
       ANDROID_BATCH_BG_DIRTY |
       ANDROID_BATCH_LP_DIRTY |
-      ANDROID_BATCH_DEFER_LP
+      ANDROID_BATCH_DEFER_LP |
+      ANDROID_BATCH_MARGIN_DIRTY
     );
   }
 
   protected override _endAndroidMountBatch(): void {
     this._isBatchSyncingAndroidMount = false;
     const flags = this._androidBatchFlags;
-    if ((flags & (ANDROID_BATCH_PADDING_DIRTY | ANDROID_BATCH_BG_DIRTY)) === 0) {
+    if (
+      (flags &
+        (ANDROID_BATCH_PADDING_DIRTY | ANDROID_BATCH_BG_DIRTY | ANDROID_BATCH_MARGIN_DIRTY)) ===
+      0
+    ) {
       return;
+    }
+    if ((flags & ANDROID_BATCH_MARGIN_DIRTY) !== 0) {
+      this._androidBatchFlags &= ~ANDROID_BATCH_MARGIN_DIRTY;
+      this._syncSabMargins();
     }
     if ((flags & ANDROID_BATCH_PADDING_DIRTY) !== 0) {
       this._androidBatchFlags &= ~ANDROID_BATCH_PADDING_DIRTY;
@@ -3465,7 +3685,12 @@ export class View extends ViewBase {
     this._isBatchSyncingAndroidMount = true;
     this._androidBatchFlags =
       (this._androidBatchFlags &
-        ~(ANDROID_BATCH_PADDING_DIRTY | ANDROID_BATCH_BG_DIRTY | ANDROID_BATCH_LP_DIRTY)) |
+        ~(
+          ANDROID_BATCH_PADDING_DIRTY |
+          ANDROID_BATCH_BG_DIRTY |
+          ANDROID_BATCH_LP_DIRTY |
+          ANDROID_BATCH_MARGIN_DIRTY
+        )) |
       ANDROID_BATCH_DEFER_LP;
     return true;
   }
@@ -3480,9 +3705,14 @@ export class View extends ViewBase {
         ANDROID_BATCH_BG_DIRTY |
         ANDROID_BATCH_LP_DIRTY |
         ANDROID_BATCH_DEFER_LP |
-        ANDROID_BATCH_REQUEST_LAYOUT
+        ANDROID_BATCH_REQUEST_LAYOUT |
+        ANDROID_BATCH_MARGIN_DIRTY
       );
     let triggeredNativeLayout = false;
+    if ((flags & ANDROID_BATCH_MARGIN_DIRTY) !== 0) {
+      this._syncSabMargins();
+      triggeredNativeLayout = true;
+    }
     if ((flags & ANDROID_BATCH_PADDING_DIRTY) !== 0) {
       this._syncAndroidPadding();
       triggeredNativeLayout = true;
@@ -3495,9 +3725,15 @@ export class View extends ViewBase {
       triggeredNativeLayout = true;
     }
     if ((flags & ANDROID_BATCH_REQUEST_LAYOUT) !== 0 && !triggeredNativeLayout) {
-      const native = this.nativeViewProtected as { requestLayout?: () => void } | undefined;
-      if (native !== undefined && typeof native.requestLayout === 'function') {
-        native.requestLayout();
+      if (this._sabNodeId !== 0 && this._sabSession !== null) {
+        if (activeSetupDepth === 0) {
+          this._sabSession.markDirty(this._sabNodeId);
+        }
+      } else {
+        const native = this._nativeView as { requestLayout?: () => void } | undefined;
+        if (native !== undefined && typeof native.requestLayout === 'function') {
+          native.requestLayout();
+        }
       }
     }
   }
@@ -3541,7 +3777,7 @@ export class View extends ViewBase {
 
   protected _flushBackgroundInternal(): void {
     this._internalSyncFlags &= ~INTERNAL_BG_DIRTY;
-    if (this.nativeViewProtected === undefined) {
+    if (!this._hasNativeView) {
       return;
     }
     const setNative = this[backgroundInternalProperty.setNative];
@@ -3601,7 +3837,7 @@ export class View extends ViewBase {
 
   protected _flushFontInternal(): void {
     this._internalSyncFlags &= ~INTERNAL_FONT_DIRTY;
-    if (this.nativeViewProtected === undefined) {
+    if (!this._hasNativeView) {
       return;
     }
     const setNative = this[fontInternalProperty.setNative];
@@ -3653,8 +3889,8 @@ export class View extends ViewBase {
   protected override _flushDeferredInternals(syncAll: boolean): void {
     if ((this._androidBatchFlags & ANDROID_BATCH_REQUEST_LAYOUT) !== 0) {
       this._androidBatchFlags &= ~ANDROID_BATCH_REQUEST_LAYOUT;
-      if (!syncAll && this.kernelHost === null) {
-        const native = this.nativeViewProtected as { requestLayout?: () => void } | undefined;
+      if (!syncAll && this.kernelHost === null && this._sabNodeId === 0) {
+        const native = this._nativeView as { requestLayout?: () => void } | undefined;
         if (native !== undefined && typeof native.requestLayout === 'function') {
           native.requestLayout();
         }
@@ -3669,6 +3905,9 @@ export class View extends ViewBase {
         (flags & (INTERNAL_BG_SET | INTERNAL_BG_DIRTY)) !== 0 &&
         !(backgroundInternalProperty.key in this)
       ) {
+        if (this._sabNodeId !== 0 && this._sabBgDirtyParts === 0) {
+          this._recomputeSabBgPartsForMount();
+        }
         this._flushBackgroundInternal();
       }
       if (
@@ -3687,13 +3926,44 @@ export class View extends ViewBase {
     }
   }
 
+  private _recomputeSabBgPartsForMount(): void {
+    let parts = 0;
+    if (this.backgroundColor !== undefined) parts |= SAB_BG_PART_COLOR;
+    if (
+      this.borderLeftWidth > 0 ||
+      this.borderTopWidth > 0 ||
+      this.borderRightWidth > 0 ||
+      this.borderBottomWidth > 0
+    ) {
+      parts |= SAB_BG_PART_BORDER_WIDTH;
+    }
+    if (
+      this.borderLeftColor !== undefined ||
+      this.borderTopColor !== undefined ||
+      this.borderRightColor !== undefined ||
+      this.borderBottomColor !== undefined
+    ) {
+      parts |= SAB_BG_PART_BORDER_COLOR;
+    }
+    if (
+      this.borderTopLeftRadius > 0 ||
+      this.borderTopRightRadius > 0 ||
+      this.borderBottomRightRadius > 0 ||
+      this.borderBottomLeftRadius > 0
+    ) {
+      parts |= SAB_BG_PART_BORDER_RADIUS;
+    }
+    this._sabBgDirtyParts |= parts;
+  }
+
   /** @internal Mark composite `backgroundInternalProperty` dirty (zero-allocation fast path). */
-  _syncBackgroundInternal(): void {
+  _syncBackgroundInternal(part: number = SAB_BG_PART_ALL): void {
     if (backgroundInternalProperty.key in this) {
       delete this[backgroundInternalProperty.key];
     }
+    this._sabBgDirtyParts |= part;
     this._internalSyncFlags |= INTERNAL_BG_SET | INTERNAL_BG_DIRTY;
-    if (this._suspendNativeUpdatesCount > 0 || this.nativeViewProtected === undefined) {
+    if (this._suspendNativeUpdatesCount > 0 || !this._hasNativeView) {
       return;
     }
     this._flushBackgroundInternal();
@@ -3705,7 +3975,7 @@ export class View extends ViewBase {
       delete this[fontInternalProperty.key];
     }
     this._internalSyncFlags |= INTERNAL_FONT_SET | INTERNAL_FONT_DIRTY;
-    if (this._suspendNativeUpdatesCount > 0 || this.nativeViewProtected === undefined) {
+    if (this._suspendNativeUpdatesCount > 0 || !this._hasNativeView) {
       return;
     }
     this._flushFontInternal();
@@ -4402,14 +4672,14 @@ export class View extends ViewBase {
 
   /** Push Android `NsLegacyLayoutGroup` child size/percent/margin/alignment/minSize onto parent native ViewGroup. */
   protected _syncSelfToAndroidParent(): void {
-    if (this.kernelHost !== null) return;
+    if (this.kernelHost !== null || this._sabNodeId !== 0) return;
     if (this._isBatchSyncingAndroidMount) {
       if ((this._androidBatchFlags & ANDROID_BATCH_DEFER_LP) !== 0) {
         this._androidBatchFlags |= ANDROID_BATCH_LP_DIRTY;
       }
       return;
     }
-    const parentNative = this.parent?.nativeViewProtected as
+    const parentNative = this.parent?._nativeView as
       | {
           applyChildLayoutParams?: (
             c: unknown,
@@ -4725,13 +4995,33 @@ export class View extends ViewBase {
     }
   }
 
+  protected _syncSabMargins(): void {
+    if (this._sabNodeId === 0 || this._sabSession === null) return;
+    const mL = typeof this.marginLeft === 'number' && Number.isFinite(this.marginLeft) ? this.marginLeft : 0;
+    const mT = typeof this.marginTop === 'number' && Number.isFinite(this.marginTop) ? this.marginTop : 0;
+    const mR = typeof this.marginRight === 'number' && Number.isFinite(this.marginRight) ? this.marginRight : 0;
+    const mB = typeof this.marginBottom === 'number' && Number.isFinite(this.marginBottom) ? this.marginBottom : 0;
+    this._sabSession.setFourEdgesF32(this._sabNodeId, StandardLayoutF32Prop.MARGIN_LEFT, mL, mT, mR, mB);
+  }
+
   protected _syncAndroidPadding(): void {
     if (this.kernelHost !== null) return;
     if (this._isBatchSyncingAndroidMount) {
       this._androidBatchFlags |= ANDROID_BATCH_PADDING_DIRTY;
       return;
     }
-    const native = this.nativeViewProtected as
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setFourEdgesF32(
+        this._sabNodeId,
+        StandardLayoutF32Prop.PADDING_LEFT,
+        this.paddingLeft,
+        this.paddingTop,
+        this.paddingRight,
+        this.paddingBottom,
+      );
+      return;
+    }
+    const native = this._nativeView as
       | { setPadding?: (l: number, t: number, r: number, b: number) => void }
       | undefined;
     if (native && typeof native.setPadding === 'function') {
@@ -4747,14 +5037,63 @@ export class View extends ViewBase {
     }
   }
 
+  protected _syncSabBackground(): void {
+    const session = this._sabSession;
+    const nodeId = this._sabNodeId;
+    if (session === null || nodeId === 0) return;
+    const parts = this._sabBgDirtyParts;
+    this._sabBgDirtyParts = 0;
+    if ((parts & SAB_BG_PART_COLOR) !== 0) {
+      const bg = colorToPrimitive(this.backgroundColor);
+      session.setBgColor(nodeId, bg !== undefined ? colorToAndroidArgb(bg) : 0);
+    }
+    if ((parts & SAB_BG_PART_BORDER_WIDTH) !== 0) {
+      session.setFourEdgesF32(
+        nodeId,
+        StandardLayoutF32Prop.BORDER_WIDTH,
+        this.borderLeftWidth,
+        this.borderTopWidth,
+        this.borderRightWidth,
+        this.borderBottomWidth,
+      );
+    }
+    if ((parts & SAB_BG_PART_BORDER_COLOR) !== 0) {
+      const cL = colorToPrimitive(this.borderLeftColor);
+      const cT = colorToPrimitive(this.borderTopColor);
+      const cR = colorToPrimitive(this.borderRightColor);
+      const cB = colorToPrimitive(this.borderBottomColor);
+      const defaultColor = 0xff000000 | 0;
+      session.setFourBorderColors(
+        nodeId,
+        cL !== undefined ? colorToAndroidArgb(cL) : defaultColor,
+        cT !== undefined ? colorToAndroidArgb(cT) : defaultColor,
+        cR !== undefined ? colorToAndroidArgb(cR) : defaultColor,
+        cB !== undefined ? colorToAndroidArgb(cB) : defaultColor,
+      );
+    }
+    if ((parts & SAB_BG_PART_BORDER_RADIUS) !== 0) {
+      session.setFourCornerRadiiF32(
+        nodeId,
+        this.borderTopLeftRadius,
+        this.borderTopRightRadius,
+        this.borderBottomRightRadius,
+        this.borderBottomLeftRadius,
+      );
+    }
+  }
+
   protected _syncAndroidBackground(): void {
     if (this.kernelHost !== null) return;
     if (this._isBatchSyncingAndroidMount) {
       this._androidBatchFlags |= ANDROID_BATCH_BG_DIRTY;
       return;
     }
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._syncSabBackground();
+      return;
+    }
     this._androidBgDrawable = applyAndroidBackgroundAndBorder(
-      this.nativeViewProtected,
+      this._nativeView,
       this._androidBgDrawable,
       colorToPrimitive(this.backgroundColor),
       this.borderTopWidth,
@@ -4772,7 +5111,19 @@ export class View extends ViewBase {
 
   getMeasuredWidth(): number {
     this._syncRectFromKernel();
-    const native = this.nativeViewProtected as { getMeasuredWidth?: () => number } | undefined;
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null) {
+      this._sabSession.flushIfPending();
+      const native = this.nativeViewProtected as { getMeasuredWidth?: () => number } | undefined;
+      if (native && typeof native.getMeasuredWidth === 'function') {
+        return Number(native.getMeasuredWidth()) || 0;
+      }
+      const rect = this._sabSession.getRect(this._sabNodeId);
+      if (rect) {
+        return Math.round(rect.width * this._getAndroidDensity());
+      }
+      return (this._measuredWidth & MEASURED_SIZE_MASK) || 0;
+    }
+    const native = this._nativeView as { getMeasuredWidth?: () => number } | undefined;
     if (this.kernelHost === null && native && typeof native.getMeasuredWidth === 'function') {
       return Number(native.getMeasuredWidth()) || 0;
     }
@@ -4781,7 +5132,19 @@ export class View extends ViewBase {
 
   getMeasuredHeight(): number {
     this._syncRectFromKernel();
-    const native = this.nativeViewProtected as { getMeasuredHeight?: () => number } | undefined;
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null) {
+      this._sabSession.flushIfPending();
+      const native = this.nativeViewProtected as { getMeasuredHeight?: () => number } | undefined;
+      if (native && typeof native.getMeasuredHeight === 'function') {
+        return Number(native.getMeasuredHeight()) || 0;
+      }
+      const rect = this._sabSession.getRect(this._sabNodeId);
+      if (rect) {
+        return Math.round(rect.height * this._getAndroidDensity());
+      }
+      return (this._measuredHeight & MEASURED_SIZE_MASK) || 0;
+    }
+    const native = this._nativeView as { getMeasuredHeight?: () => number } | undefined;
     if (this.kernelHost === null && native && typeof native.getMeasuredHeight === 'function') {
       return Number(native.getMeasuredHeight()) || 0;
     }
@@ -4793,7 +5156,13 @@ export class View extends ViewBase {
       this._syncRectFromKernel();
       return { width: this._measuredWidth, height: this._measuredHeight };
     }
-    const native = this.nativeViewProtected as
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      const rect = this._sabSession.getRect(this._sabNodeId);
+      if (rect && (rect.width > 0 || rect.height > 0 || this._nativeView === undefined)) {
+        return { width: rect.width, height: rect.height };
+      }
+    }
+    const native = this._nativeView as
       | { getWidth?: () => number; getHeight?: () => number }
       | undefined;
     if (this.kernelHost === null && native && typeof native.getWidth === 'function') {
@@ -4814,6 +5183,12 @@ export class View extends ViewBase {
       this._syncRectFromKernel();
       return { x: this._layoutX, y: this._layoutY };
     }
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      const rect = this._sabSession.getRect(this._sabNodeId);
+      if (rect) {
+        return { x: rect.x, y: rect.y };
+      }
+    }
     if (!this._isAddedToNativeVisualTree && !this._hasBeenLaidOut) {
       return undefined;
     }
@@ -4827,6 +5202,12 @@ export class View extends ViewBase {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this._syncRectFromKernel();
       return { x: this._layoutX, y: this._layoutY };
+    }
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      const rect = this._sabSession.getRect(this._sabNodeId);
+      if (rect) {
+        return { x: rect.x, y: rect.y };
+      }
     }
     return this._computeWindowOrigin();
   }
@@ -4855,6 +5236,10 @@ export class View extends ViewBase {
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.WIDTH, dim.value, dim.unit);
       return;
     }
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      this._sabSession.setLengthF32(this._sabNodeId, StandardLayoutF32Prop.WIDTH, value);
+      return;
+    }
     this._syncSelfToAndroidParent();
   }
 
@@ -4862,6 +5247,10 @@ export class View extends ViewBase {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       const dim = parseDimension(value);
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.HEIGHT, dim.value, dim.unit);
+      return;
+    }
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      this._sabSession.setLengthF32(this._sabNodeId, StandardLayoutF32Prop.HEIGHT, value);
       return;
     }
     this._syncSelfToAndroidParent();
@@ -4873,6 +5262,10 @@ export class View extends ViewBase {
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.MIN_WIDTH, dim.value, dim.unit);
       return;
     }
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      this._sabSession.setLengthF32(this._sabNodeId, StandardLayoutF32Prop.MIN_WIDTH, value);
+      return;
+    }
     this._syncSelfToAndroidParent();
   }
 
@@ -4880,6 +5273,10 @@ export class View extends ViewBase {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       const dim = parseDimension(value);
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.MIN_HEIGHT, dim.value, dim.unit);
+      return;
+    }
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      this._sabSession.setLengthF32(this._sabNodeId, StandardLayoutF32Prop.MIN_HEIGHT, value);
       return;
     }
     this._syncSelfToAndroidParent();
@@ -4891,6 +5288,10 @@ export class View extends ViewBase {
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.MAX_WIDTH, dim.value, dim.unit);
       return;
     }
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      this._sabSession.setLengthF32(this._sabNodeId, StandardLayoutF32Prop.MAX_WIDTH, value);
+      return;
+    }
     this._syncSelfToAndroidParent();
   }
 
@@ -4898,6 +5299,10 @@ export class View extends ViewBase {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       const dim = parseDimension(value);
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.MAX_HEIGHT, dim.value, dim.unit);
+      return;
+    }
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      this._sabSession.setLengthF32(this._sabNodeId, StandardLayoutF32Prop.MAX_HEIGHT, value);
       return;
     }
     this._syncSelfToAndroidParent();
@@ -4909,6 +5314,18 @@ export class View extends ViewBase {
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, n, CompatEdgeMask.TOP);
       return;
     }
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      if (this._isBatchSyncingAndroidMount) {
+        this._androidBatchFlags |= ANDROID_BATCH_MARGIN_DIRTY;
+      } else {
+        this._sabSession.setLayoutF32(
+          this._sabNodeId,
+          StandardLayoutF32Prop.MARGIN_TOP,
+          typeof value === 'number' && Number.isFinite(value) ? value : 0,
+        );
+      }
+      return;
+    }
     this._syncSelfToAndroidParent();
   }
 
@@ -4916,6 +5333,18 @@ export class View extends ViewBase {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       const n = typeof value === 'number' ? value : 0;
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, n, CompatEdgeMask.RIGHT);
+      return;
+    }
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      if (this._isBatchSyncingAndroidMount) {
+        this._androidBatchFlags |= ANDROID_BATCH_MARGIN_DIRTY;
+      } else {
+        this._sabSession.setLayoutF32(
+          this._sabNodeId,
+          StandardLayoutF32Prop.MARGIN_RIGHT,
+          typeof value === 'number' && Number.isFinite(value) ? value : 0,
+        );
+      }
       return;
     }
     this._syncSelfToAndroidParent();
@@ -4927,6 +5356,18 @@ export class View extends ViewBase {
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, n, CompatEdgeMask.BOTTOM);
       return;
     }
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      if (this._isBatchSyncingAndroidMount) {
+        this._androidBatchFlags |= ANDROID_BATCH_MARGIN_DIRTY;
+      } else {
+        this._sabSession.setLayoutF32(
+          this._sabNodeId,
+          StandardLayoutF32Prop.MARGIN_BOTTOM,
+          typeof value === 'number' && Number.isFinite(value) ? value : 0,
+        );
+      }
+      return;
+    }
     this._syncSelfToAndroidParent();
   }
 
@@ -4934,6 +5375,18 @@ export class View extends ViewBase {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       const n = typeof value === 'number' ? value : 0;
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, n, CompatEdgeMask.LEFT);
+      return;
+    }
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      if (this._isBatchSyncingAndroidMount) {
+        this._androidBatchFlags |= ANDROID_BATCH_MARGIN_DIRTY;
+      } else {
+        this._sabSession.setLayoutF32(
+          this._sabNodeId,
+          StandardLayoutF32Prop.MARGIN_LEFT,
+          typeof value === 'number' && Number.isFinite(value) ? value : 0,
+        );
+      }
       return;
     }
     this._syncSelfToAndroidParent();
@@ -4944,12 +5397,28 @@ export class View extends ViewBase {
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.PADDING, value, CompatEdgeMask.TOP);
       return;
     }
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (this._isBatchSyncingAndroidMount) {
+        this._androidBatchFlags |= ANDROID_BATCH_PADDING_DIRTY;
+      } else {
+        this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.PADDING_TOP, value);
+      }
+      return;
+    }
     this._syncAndroidPadding();
   }
 
   [paddingRightProperty.setNative](value: number): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.PADDING, value, CompatEdgeMask.RIGHT);
+      return;
+    }
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (this._isBatchSyncingAndroidMount) {
+        this._androidBatchFlags |= ANDROID_BATCH_PADDING_DIRTY;
+      } else {
+        this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.PADDING_RIGHT, value);
+      }
       return;
     }
     this._syncAndroidPadding();
@@ -4960,6 +5429,14 @@ export class View extends ViewBase {
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.PADDING, value, CompatEdgeMask.BOTTOM);
       return;
     }
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (this._isBatchSyncingAndroidMount) {
+        this._androidBatchFlags |= ANDROID_BATCH_PADDING_DIRTY;
+      } else {
+        this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.PADDING_BOTTOM, value);
+      }
+      return;
+    }
     this._syncAndroidPadding();
   }
 
@@ -4968,14 +5445,48 @@ export class View extends ViewBase {
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.PADDING, value, CompatEdgeMask.LEFT);
       return;
     }
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (this._isBatchSyncingAndroidMount) {
+        this._androidBatchFlags |= ANDROID_BATCH_PADDING_DIRTY;
+      } else {
+        this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.PADDING_LEFT, value);
+      }
+      return;
+    }
     this._syncAndroidPadding();
   }
 
-  [horizontalAlignmentProperty.setNative](_value: HorizontalAlignmentValue): void {
+  [horizontalAlignmentProperty.setNative](value: HorizontalAlignmentValue): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      const mapped =
+        value === 'left' ? 1 : value === 'center' ? 2 : value === 'right' ? 3 : 0;
+      this._sabSession.setLayoutI32(
+        this._sabNodeId,
+        StandardLayoutI32Prop.HORIZONTAL_ALIGNMENT,
+        mapped,
+      );
+      return;
+    }
     this._syncSelfToAndroidParent();
   }
 
-  [verticalAlignmentProperty.setNative](_value: VerticalAlignmentValue): void {
+  [verticalAlignmentProperty.setNative](value: VerticalAlignmentValue): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      const mapped =
+        value === 'top'
+          ? 1
+          : value === 'middle' || value === 'center'
+            ? 2
+            : value === 'bottom'
+              ? 3
+              : 0;
+      this._sabSession.setLayoutI32(
+        this._sabNodeId,
+        StandardLayoutI32Prop.VERTICAL_ALIGNMENT,
+        mapped,
+      );
+      return;
+    }
     this._syncSelfToAndroidParent();
   }
 
@@ -5051,14 +5562,30 @@ export class View extends ViewBase {
   }
 
   [isEnabledProperty.setNative](value: boolean): void {
-    const native = this.nativeViewProtected as { setEnabled?: (v: boolean) => void } | undefined;
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setLayoutI32(
+        this._sabNodeId,
+        StandardLayoutI32Prop.IS_ENABLED,
+        value ? 1 : 0,
+      );
+      return;
+    }
+    const native = this._nativeView as { setEnabled?: (v: boolean) => void } | undefined;
     if (this.kernelHost === null && native && typeof native.setEnabled === 'function') {
       native.setEnabled(Boolean(value));
     }
   }
 
   [accessibilityLabelProperty.setNative](value: string | undefined): void {
-    const native = this.nativeViewProtected as
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setA11yStr(
+        this._sabNodeId,
+        StandardA11yProp.LABEL,
+        value && value.length > 0 ? String(value) : '',
+      );
+      return;
+    }
+    const native = this._nativeView as
       | { setContentDescription?: (v: string | null) => void }
       | undefined;
     if (this.kernelHost === null && native && typeof native.setContentDescription === 'function') {
@@ -5066,17 +5593,37 @@ export class View extends ViewBase {
     }
   }
 
-  [accessibilityRoleProperty.setNative](_value: string | undefined): void {
+  [accessibilityRoleProperty.setNative](value: string | undefined): void {
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setA11yI32(
+        this._sabNodeId,
+        StandardA11yProp.ROLE,
+        mapStandardSabA11yRole(value),
+      );
+      if (this._nativeView === undefined) {
+        return;
+      }
+    }
     this._syncAndroidAccessibilityDelegate();
   }
 
-  [testIDProperty.setNative](_value: string | undefined): void {
+  [testIDProperty.setNative](value: string | undefined): void {
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setA11yStr(
+        this._sabNodeId,
+        StandardA11yProp.IDENTIFIER,
+        value && value.length > 0 ? String(value) : '',
+      );
+      if (this._nativeView === undefined) {
+        return;
+      }
+    }
     this._syncAndroidAccessibilityDelegate();
   }
 
   [fontWeightProperty.setNative](value: string | number): void {
-    if (this.kernelHost !== null) return;
-    applyAndroidFontWeight(this.nativeViewProtected, value);
+    if (this.kernelHost !== null || (this._sabNodeId !== 0 && !this._sabHosted)) return;
+    applyAndroidFontWeight(this._nativeView, value);
   }
 
   [opacityProperty.setNative](value: number): void {
@@ -5084,7 +5631,11 @@ export class View extends ViewBase {
       this.kernelHost.setHostOpacity(this.nodeId, value);
       return;
     }
-    const native = this.nativeViewProtected as { setAlpha?: (a: number) => void } | undefined;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setOpacity(this._sabNodeId, value);
+      return;
+    }
+    const native = this._nativeView as { setAlpha?: (a: number) => void } | undefined;
     if (native && typeof native.setAlpha === 'function') {
       native.setAlpha(value);
     }
@@ -5101,12 +5652,67 @@ export class View extends ViewBase {
       );
       return;
     }
-    const native = this.nativeViewProtected as { setVisibility?: (v: number) => void } | undefined;
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      this._sabSession.setVisibility(this._sabNodeId, mapVisibility(value));
+      if (!this._sabHosted) {
+        return;
+      }
+    }
+    const native = this._nativeView as { setVisibility?: (v: number) => void } | undefined;
     if (native && typeof native.setVisibility === 'function') {
       const normalized = (value ?? 'visible').trim().toLowerCase();
       const androidVis =
         normalized === 'hidden' ? 4 : normalized === 'collapse' || normalized === 'collapsed' ? 8 : 0;
       native.setVisibility(androidVis);
+    }
+  }
+
+  [rotateProperty.setNative](value: number): void {
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.ROTATE, value);
+      return;
+    }
+    const native = this._nativeView as { setRotation?: (r: number) => void } | undefined;
+    native?.setRotation?.(value);
+  }
+
+  [scaleXProperty.setNative](value: number): void {
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.SCALE_X, value);
+      return;
+    }
+    const native = this._nativeView as { setScaleX?: (s: number) => void } | undefined;
+    native?.setScaleX?.(value);
+  }
+
+  [scaleYProperty.setNative](value: number): void {
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.SCALE_Y, value);
+      return;
+    }
+    const native = this._nativeView as { setScaleY?: (s: number) => void } | undefined;
+    native?.setScaleY?.(value);
+  }
+
+  [translateXProperty.setNative](value: number): void {
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.TRANSLATE_X, value);
+      return;
+    }
+    const native = this._nativeView as { setTranslationX?: (x: number) => void } | undefined;
+    if (native && typeof native.setTranslationX === 'function') {
+      native.setTranslationX(value * this._getAndroidDensity());
+    }
+  }
+
+  [translateYProperty.setNative](value: number): void {
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.TRANSLATE_Y, value);
+      return;
+    }
+    const native = this._nativeView as { setTranslationY?: (y: number) => void } | undefined;
+    if (native && typeof native.setTranslationY === 'function') {
+      native.setTranslationY(value * this._getAndroidDensity());
     }
   }
 
@@ -5131,6 +5737,10 @@ export class View extends ViewBase {
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.FLEX_GROW, value, CompatStyleUnit.POINTS);
       return;
     }
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.FLEX_GROW, value);
+      return;
+    }
     this.parent?._onChildLayoutPropChanged(this);
   }
 
@@ -5144,6 +5754,10 @@ export class View extends ViewBase {
       );
       return;
     }
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.FLEX_SHRINK, value);
+      return;
+    }
     this.parent?._onChildLayoutPropChanged(this);
   }
 
@@ -5151,6 +5765,10 @@ export class View extends ViewBase {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       const dim = parseDimension(value);
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.FLEX_BASIS, dim.value, dim.unit);
+      return;
+    }
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      this._sabSession.setLengthF32(this._sabNodeId, StandardLayoutF32Prop.FLEX_BASIS, value);
       return;
     }
     this.parent?._onChildLayoutPropChanged(this);
@@ -5200,9 +5818,21 @@ export class View extends ViewBase {
       this.kernelHost.setStyleI32(this.nodeId, CompatStyleProp.ALIGN_SELF, mapAlignSelf(value));
       return;
     }
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      this._sabSession.setLayoutI32(
+        this._sabNodeId,
+        StandardLayoutI32Prop.ALIGN_SELF,
+        mapStandardSabAlignSelf(value),
+      );
+      return;
+    }
     this.parent?._onChildLayoutPropChanged(this);
   }
 }
+
+(View.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.CONTENT_VIEW;
+markSabBuiltin(View.prototype.createNativeView);
 
 // Default prototype values for headless/optional `View` fields (keeps Android view instances compact)
 View.prototype.effectiveMinWidth = 0;

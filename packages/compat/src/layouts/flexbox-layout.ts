@@ -37,6 +37,18 @@ import {
   type ViewBase,
 } from '../view.js';
 import {
+  StandardLayoutF32Prop,
+  StandardLayoutI32Prop,
+  StandardSabOpcode,
+  mapStandardSabAlignContent,
+  mapStandardSabAlignItems,
+  mapStandardSabAlignSelf,
+  mapStandardSabFlexDirection,
+  mapStandardSabFlexWrap,
+  mapStandardSabJustifyContent,
+  markSabBuiltin,
+} from '../sab-android.js';
+import {
   dipToAndroidPx,
   getAndroidExperimentNamespace,
   mapAndroidAlignContent,
@@ -181,8 +193,8 @@ export class FlexboxLayout extends LayoutBase {
   }
 
   private _syncAndroidContainerProps(): void {
-    if (this.kernelHost !== null) return;
-    const native = this.nativeViewProtected as
+    if (this.kernelHost !== null || (this._sabNodeId !== 0 && !this._sabHosted)) return;
+    const native = this._nativeView as
       | {
           setFlexDirection?: (d: number) => void;
           setFlexWrap?: (w: number) => void;
@@ -199,32 +211,53 @@ export class FlexboxLayout extends LayoutBase {
     native.setAlignContent?.(mapAndroidAlignContent(this.alignContent));
   }
 
-  private _syncChildAndroidFlex(child: ViewBase): void {
+  private _syncChildAndroidFlex(child: ViewBase, onlyIfNonDefault = false): void {
     if (this.kernelHost !== null || !(child instanceof View)) return;
-    const native = this.nativeViewProtected as
+    if (child._sabNodeId !== 0 && child._sabSession !== null) {
+      const session = child._sabSession;
+      const cid = child._sabNodeId;
+      if (!onlyIfNonDefault) {
+        session.setLayoutF32(cid, StandardLayoutF32Prop.FLEX_GROW, child.flexGrow);
+        session.setLayoutF32(cid, StandardLayoutF32Prop.FLEX_SHRINK, child.flexShrink);
+        session.setLengthF32(cid, StandardLayoutF32Prop.FLEX_BASIS, child.flexBasis);
+        session.setLayoutI32(cid, StandardLayoutI32Prop.ALIGN_SELF, mapStandardSabAlignSelf(child.alignSelf));
+      }
+      if (!onlyIfNonDefault || child.order !== 0) {
+        session.setLayoutI32(cid, StandardLayoutI32Prop.FLEX_ORDER, child.order);
+      }
+      const wrapBefore = FlexboxLayout.getFlexWrapBefore(child);
+      if (!onlyIfNonDefault || wrapBefore) {
+        session.setLayoutI32(cid, StandardLayoutI32Prop.FLEX_WRAP_BEFORE, wrapBefore ? 1 : 0);
+      }
+      return;
+    }
+    const native = this._nativeView as
       | {
           setChildFlex?: (c: unknown, grow: number, shrink: number, alignSelf: number) => void;
           setChildOrder?: (c: unknown, order: number) => void;
           setChildFlexBasis?: (c: unknown, basisPx: number) => void;
         }
       | undefined;
-    if (!native || child.nativeViewProtected === undefined) return;
+    if (!native || child._nativeView === undefined) return;
     native.setChildFlex?.(
-      child.nativeViewProtected,
+      child._nativeView,
       child.flexGrow,
       child.flexShrink,
       mapAndroidAlignSelf(child.alignSelf),
     );
-    native.setChildOrder?.(child.nativeViewProtected, child.order);
+    native.setChildOrder?.(child._nativeView, child.order);
     const basisDip = resolveDimensionPx(child.flexBasis, Number.NaN);
     native.setChildFlexBasis?.(
-      child.nativeViewProtected,
+      child._nativeView,
       basisDip !== null ? dipToAndroidPx(basisDip, this._context) : -1,
     );
   }
 
   override initNativeView(): void {
     super.initNativeView();
+    if (this._sabNodeId !== 0 && !this._sabHosted) {
+      return;
+    }
     this._syncAndroidContainerProps();
   }
 
@@ -233,7 +266,15 @@ export class FlexboxLayout extends LayoutBase {
       super[flexDirectionProperty.setNative](value);
       return;
     }
-    const native = this.nativeViewProtected as { setFlexDirection?: (d: number) => void } | undefined;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setLayoutI32(
+        this._sabNodeId,
+        StandardLayoutI32Prop.FLEX_DIRECTION,
+        mapStandardSabFlexDirection(value),
+      );
+      return;
+    }
+    const native = this._nativeView as { setFlexDirection?: (d: number) => void } | undefined;
     native?.setFlexDirection?.(mapAndroidFlexDirection(value));
   }
 
@@ -242,7 +283,15 @@ export class FlexboxLayout extends LayoutBase {
       super[flexWrapProperty.setNative](value);
       return;
     }
-    const native = this.nativeViewProtected as { setFlexWrap?: (w: number) => void } | undefined;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setLayoutI32(
+        this._sabNodeId,
+        StandardLayoutI32Prop.FLEX_WRAP,
+        mapStandardSabFlexWrap(value),
+      );
+      return;
+    }
+    const native = this._nativeView as { setFlexWrap?: (w: number) => void } | undefined;
     native?.setFlexWrap?.(mapAndroidFlexWrap(value));
   }
 
@@ -251,7 +300,15 @@ export class FlexboxLayout extends LayoutBase {
       super[justifyContentProperty.setNative](value);
       return;
     }
-    const native = this.nativeViewProtected as { setJustifyContent?: (j: number) => void } | undefined;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setLayoutI32(
+        this._sabNodeId,
+        StandardLayoutI32Prop.JUSTIFY_CONTENT,
+        mapStandardSabJustifyContent(value),
+      );
+      return;
+    }
+    const native = this._nativeView as { setJustifyContent?: (j: number) => void } | undefined;
     native?.setJustifyContent?.(mapJustifyContent(value));
   }
 
@@ -260,22 +317,38 @@ export class FlexboxLayout extends LayoutBase {
       super[alignItemsProperty.setNative](value);
       return;
     }
-    const native = this.nativeViewProtected as { setAlignItems?: (a: number) => void } | undefined;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setLayoutI32(
+        this._sabNodeId,
+        StandardLayoutI32Prop.ALIGN_ITEMS,
+        mapStandardSabAlignItems(value),
+      );
+      return;
+    }
+    const native = this._nativeView as { setAlignItems?: (a: number) => void } | undefined;
     native?.setAlignItems?.(mapAndroidAlignItems(value));
   }
 
   [alignContentProperty.setNative](value: AlignContentValue): void {
-    const native = this.nativeViewProtected as { setAlignContent?: (a: number) => void } | undefined;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setLayoutI32(
+        this._sabNodeId,
+        StandardLayoutI32Prop.ALIGN_CONTENT,
+        mapStandardSabAlignContent(value),
+      );
+      return;
+    }
+    const native = this._nativeView as { setAlignContent?: (a: number) => void } | undefined;
     native?.setAlignContent?.(mapAndroidAlignContent(value));
   }
 
   protected override _syncChildNativeLayoutParams(child: ViewBase): void {
     super._syncChildNativeLayoutParams(child);
-    this._syncChildAndroidFlex(child);
+    this._syncChildAndroidFlex(child, true);
   }
 
   override _onChildLayoutPropChanged(child: ViewBase): void {
-    this._syncChildAndroidFlex(child);
+    this._syncChildAndroidFlex(child, false);
     this.requestLayout();
   }
 
@@ -1918,7 +1991,11 @@ if (viewFlexDirDesc) {
         !flexDirectionProperty.isLocalValueSet(this) &&
         !flexDirectionProperty.isCssValueSet(this)
       ) {
-        const native = this.nativeViewProtected as
+        if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+          this._sabSession.setLayoutI32(this._sabNodeId, StandardLayoutI32Prop.FLEX_DIRECTION, 0);
+          return;
+        }
+        const native = this._nativeView as
           | { setFlexDirection?: (d: number) => void }
           | undefined;
         native?.setFlexDirection?.(0);
@@ -1926,3 +2003,8 @@ if (viewFlexDirDesc) {
     },
   });
 }
+
+(FlexboxLayout.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.FLEXBOX_LAYOUT;
+markSabBuiltin(FlexboxLayout.prototype.createNativeView);
+markSabBuiltin(FlexboxLayout.prototype.initNativeView);

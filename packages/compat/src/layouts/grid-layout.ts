@@ -20,6 +20,12 @@ import {
   rowSpanProperty,
   type ViewBase,
 } from '../view.js';
+import {
+  StandardSabOpcode,
+  StandardWidgetProp,
+  markSabBuiltin,
+  type StandardSabSession,
+} from '../sab-android.js';
 import { getAndroidExperimentNamespace } from './android-legacy.js';
 import { LayoutBase } from './layout-base.js';
 import { isViewCollapsed } from './layout-utils.js';
@@ -967,6 +973,7 @@ export class GridLayout extends LayoutBase {
   private readonly _columnOffsets: number[] = [];
   private readonly _rowOffsets: number[] = [];
   private readonly _specMap = new Map<View, GridMeasureSpecs>();
+  private _suppressSpecSync = false;
 
   constructor() {
     super();
@@ -1016,7 +1023,27 @@ export class GridLayout extends LayoutBase {
   }
 
   private _syncAndroidSpecs(): void {
-    const native = this.nativeViewProtected as
+    if (this._suppressSpecSync) return;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (this._rows.length > 0) {
+        this._sabSession.setWidgetStr(
+          this._sabNodeId,
+          StandardSabOpcode.GRID_LAYOUT,
+          StandardWidgetProp.GRID_ROWS_SPEC,
+          this._rows.map((s) => s.toSpecString()).join(','),
+        );
+      }
+      if (this._cols.length > 0) {
+        this._sabSession.setWidgetStr(
+          this._sabNodeId,
+          StandardSabOpcode.GRID_LAYOUT,
+          StandardWidgetProp.GRID_COLS_SPEC,
+          this._cols.map((s) => s.toSpecString()).join(','),
+        );
+      }
+      return;
+    }
+    const native = this._nativeView as
       | { setRows?: (s: string) => void; setColumns?: (s: string) => void }
       | undefined;
     if (!native) return;
@@ -1028,18 +1055,55 @@ export class GridLayout extends LayoutBase {
     }
   }
 
-  private _syncChildAndroidCell(child: ViewBase): void {
+  protected override _syncSabOwnProps(session: StandardSabSession, nodeId: number): void {
+    if (this._sabHosted) return;
+    if (!rowsProperty.isSet(this) && this._rows.length > 0) {
+      session.setWidgetStr(
+        nodeId,
+        StandardSabOpcode.GRID_LAYOUT,
+        StandardWidgetProp.GRID_ROWS_SPEC,
+        this._rows.map((s) => s.toSpecString()).join(','),
+      );
+    }
+    if (!columnsProperty.isSet(this) && this._cols.length > 0) {
+      session.setWidgetStr(
+        nodeId,
+        StandardSabOpcode.GRID_LAYOUT,
+        StandardWidgetProp.GRID_COLS_SPEC,
+        this._cols.map((s) => s.toSpecString()).join(','),
+      );
+    }
+  }
+
+  private _syncChildAndroidCell(child: ViewBase, onlyIfNonDefault = false): void {
     if (!(child instanceof View)) return;
-    const native = this.nativeViewProtected as
+    if (child._sabNodeId !== 0 && child._sabSession !== null) {
+      const r = child.row;
+      const c = child.col;
+      const rs = child.rowSpan;
+      const cs = child.colSpan;
+      if (!onlyIfNonDefault || r !== 0 || c !== 0 || rs !== 1 || cs !== 1) {
+        child._sabSession.setGridCell(
+          child._sabNodeId,
+          child._standardSabOpcode || StandardSabOpcode.CONTENT_VIEW,
+          r,
+          c,
+          rs,
+          cs,
+        );
+      }
+      return;
+    }
+    const native = this._nativeView as
       | { setChildCell?: (c: unknown, r: number, col: number, rs: number, cs: number) => void }
       | undefined;
     if (
       native &&
       typeof native.setChildCell === 'function' &&
-      child.nativeViewProtected !== undefined
+      child._nativeView !== undefined
     ) {
       native.setChildCell(
-        child.nativeViewProtected,
+        child._nativeView,
         child.row,
         child.col,
         child.rowSpan,
@@ -1050,26 +1114,47 @@ export class GridLayout extends LayoutBase {
 
   override initNativeView(): void {
     super.initNativeView();
+    if (this._sabNodeId !== 0 && !this._sabHosted) {
+      return;
+    }
     this._syncAndroidSpecs();
   }
 
   [rowsProperty.setNative](value: string): void {
-    const native = this.nativeViewProtected as { setRows?: (s: string) => void } | undefined;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetStr(
+        this._sabNodeId,
+        StandardSabOpcode.GRID_LAYOUT,
+        StandardWidgetProp.GRID_ROWS_SPEC,
+        value ?? '',
+      );
+      return;
+    }
+    const native = this._nativeView as { setRows?: (s: string) => void } | undefined;
     native?.setRows?.(value ?? '');
   }
 
   [columnsProperty.setNative](value: string): void {
-    const native = this.nativeViewProtected as { setColumns?: (s: string) => void } | undefined;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetStr(
+        this._sabNodeId,
+        StandardSabOpcode.GRID_LAYOUT,
+        StandardWidgetProp.GRID_COLS_SPEC,
+        value ?? '',
+      );
+      return;
+    }
+    const native = this._nativeView as { setColumns?: (s: string) => void } | undefined;
     native?.setColumns?.(value ?? '');
   }
 
   protected override _syncChildNativeLayoutParams(child: ViewBase): void {
     super._syncChildNativeLayoutParams(child);
-    this._syncChildAndroidCell(child);
+    this._syncChildAndroidCell(child, true);
   }
 
   override _onChildLayoutPropChanged(child: ViewBase): void {
-    this._syncChildAndroidCell(child);
+    this._syncChildAndroidCell(child, false);
     this.requestLayout();
   }
 
@@ -1081,18 +1166,28 @@ export class GridLayout extends LayoutBase {
   }
 
   _setRowsFromString(spec: string): void {
-    this.removeRows();
-    const specs = parseItemSpecs(spec);
-    if (specs.length > 0) {
-      this.addRows(specs);
+    this._suppressSpecSync = true;
+    try {
+      this.removeRows();
+      const specs = parseItemSpecs(spec);
+      if (specs.length > 0) {
+        this.addRows(specs);
+      }
+    } finally {
+      this._suppressSpecSync = false;
     }
   }
 
   _setColumnsFromString(spec: string): void {
-    this.removeColumns();
-    const specs = parseItemSpecs(spec);
-    if (specs.length > 0) {
-      this.addColumns(specs);
+    this._suppressSpecSync = true;
+    try {
+      this.removeColumns();
+      const specs = parseItemSpecs(spec);
+      if (specs.length > 0) {
+        this.addColumns(specs);
+      }
+    } finally {
+      this._suppressSpecSync = false;
     }
   }
 
@@ -1441,3 +1536,7 @@ export class GridLayout extends LayoutBase {
 
 rowsProperty.register(GridLayout);
 columnsProperty.register(GridLayout);
+(GridLayout.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.GRID_LAYOUT;
+markSabBuiltin(GridLayout.prototype.createNativeView);
+markSabBuiltin(GridLayout.prototype.initNativeView);

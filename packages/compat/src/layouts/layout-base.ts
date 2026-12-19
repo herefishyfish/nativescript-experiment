@@ -47,7 +47,11 @@ export class LayoutBase extends View {
       this.kernelHost.setHostClip(this.nodeId, value);
       return;
     }
-    const native = this.nativeViewProtected as
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setClip(this._sabNodeId, value);
+      return;
+    }
+    const native = this._nativeView as
       | { setClipChildren?: (c: boolean) => void; setClipToPadding?: (c: boolean) => void }
       | undefined;
     native?.setClipChildren?.(value);

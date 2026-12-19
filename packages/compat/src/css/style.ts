@@ -1170,6 +1170,10 @@ export class Style extends Observable implements PropertyHost {
     return this.view?.nativeViewProtected;
   }
 
+  get _hasNativeView(): boolean {
+    return this.view?._hasNativeView === true;
+  }
+
   get parent(): PropertyHost | null {
     const parentView = this.view?.parent;
     return parentView ? parentView.style : null;

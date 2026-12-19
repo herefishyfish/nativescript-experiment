@@ -14,6 +14,7 @@ import {
   topProperty,
   type ViewBase,
 } from '../view.js';
+import { StandardLayoutF32Prop, StandardSabOpcode, markSabBuiltin } from '../sab-android.js';
 import { dipToAndroidPx, getAndroidExperimentNamespace } from './android-legacy.js';
 import { LayoutBase } from './layout-base.js';
 import { isViewCollapsed } from './layout-utils.js';
@@ -47,16 +48,25 @@ export class AbsoluteLayout extends LayoutBase {
     return super.createNativeView();
   }
 
-  private _syncChildAndroidPosition(child: ViewBase): void {
+  private _syncChildAndroidPosition(child: ViewBase, onlyIfNonDefault = false): void {
     if (!(child instanceof View)) {
       return;
     }
-    const native = this.nativeViewProtected as
+    if (child._sabNodeId !== 0 && child._sabSession !== null) {
+      if (!onlyIfNonDefault || child.left !== 0) {
+        child._sabSession.setLayoutF32(child._sabNodeId, StandardLayoutF32Prop.ABS_LEFT, child.left);
+      }
+      if (!onlyIfNonDefault || child.top !== 0) {
+        child._sabSession.setLayoutF32(child._sabNodeId, StandardLayoutF32Prop.ABS_TOP, child.top);
+      }
+      return;
+    }
+    const native = this._nativeView as
       | { setChildPosition?: (c: unknown, l: number, t: number) => void }
       | undefined;
-    if (native && typeof native.setChildPosition === 'function' && child.nativeViewProtected !== undefined) {
+    if (native && typeof native.setChildPosition === 'function' && child._nativeView !== undefined) {
       native.setChildPosition(
-        child.nativeViewProtected,
+        child._nativeView,
         dipToAndroidPx(child.left, this._context),
         dipToAndroidPx(child.top, this._context),
       );
@@ -65,11 +75,11 @@ export class AbsoluteLayout extends LayoutBase {
 
   protected override _syncChildNativeLayoutParams(child: ViewBase): void {
     super._syncChildNativeLayoutParams(child);
-    this._syncChildAndroidPosition(child);
+    this._syncChildAndroidPosition(child, true);
   }
 
   override _onChildLayoutPropChanged(child: ViewBase): void {
-    this._syncChildAndroidPosition(child);
+    this._syncChildAndroidPosition(child, false);
     this.requestLayout();
   }
 
@@ -140,3 +150,7 @@ export class AbsoluteLayout extends LayoutBase {
     }
   }
 }
+
+(AbsoluteLayout.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.ABSOLUTE_LAYOUT;
+markSabBuiltin(AbsoluteLayout.prototype.createNativeView);

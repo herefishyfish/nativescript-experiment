@@ -15,6 +15,11 @@ import {
   type DockValue,
   type ViewBase,
 } from '../view.js';
+import {
+  StandardLayoutI32Prop,
+  StandardSabOpcode,
+  markSabBuiltin,
+} from '../sab-android.js';
 import { getAndroidExperimentNamespace, mapAndroidDock } from './android-legacy.js';
 import { LayoutBase } from './layout-base.js';
 import { isViewCollapsed } from './layout-utils.js';
@@ -51,36 +56,54 @@ export class DockLayout extends LayoutBase {
 
   override initNativeView(): void {
     super.initNativeView();
-    const native = this.nativeViewProtected as
+    if (this._sabNodeId !== 0 && !this._sabHosted) {
+      return;
+    }
+    const native = this._nativeView as
       | { setStretchLastChild?: (stretch: boolean) => void }
       | undefined;
     native?.setStretchLastChild?.(this.stretchLastChild);
   }
 
   [stretchLastChildProperty.setNative](value: boolean): void {
-    const native = this.nativeViewProtected as
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setLayoutI32(
+        this._sabNodeId,
+        StandardLayoutI32Prop.STRETCH_LAST_CHILD,
+        value ? 1 : 0,
+      );
+      return;
+    }
+    const native = this._nativeView as
       | { setStretchLastChild?: (stretch: boolean) => void }
       | undefined;
     native?.setStretchLastChild?.(value);
   }
 
-  private _syncChildAndroidDock(child: ViewBase): void {
+  private _syncChildAndroidDock(child: ViewBase, onlyIfNonDefault = false): void {
     if (!(child instanceof View)) return;
-    const native = this.nativeViewProtected as
+    if (child._sabNodeId !== 0 && child._sabSession !== null) {
+      const mapped = mapAndroidDock(child.dock);
+      if (!onlyIfNonDefault || mapped !== 0) {
+        child._sabSession.setLayoutI32(child._sabNodeId, StandardLayoutI32Prop.DOCK, mapped);
+      }
+      return;
+    }
+    const native = this._nativeView as
       | { setChildDock?: (c: unknown, dock: number) => void }
       | undefined;
-    if (native && typeof native.setChildDock === 'function' && child.nativeViewProtected !== undefined) {
-      native.setChildDock(child.nativeViewProtected, mapAndroidDock(child.dock));
+    if (native && typeof native.setChildDock === 'function' && child._nativeView !== undefined) {
+      native.setChildDock(child._nativeView, mapAndroidDock(child.dock));
     }
   }
 
   protected override _syncChildNativeLayoutParams(child: ViewBase): void {
     super._syncChildNativeLayoutParams(child);
-    this._syncChildAndroidDock(child);
+    this._syncChildAndroidDock(child, true);
   }
 
   override _onChildLayoutPropChanged(child: ViewBase): void {
-    this._syncChildAndroidDock(child);
+    this._syncChildAndroidDock(child, false);
     this.requestLayout();
   }
 
@@ -219,3 +242,7 @@ export class DockLayout extends LayoutBase {
 }
 
 stretchLastChildProperty.register(DockLayout);
+(DockLayout.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.DOCK_LAYOUT;
+markSabBuiltin(DockLayout.prototype.createNativeView);
+markSabBuiltin(DockLayout.prototype.initNativeView);

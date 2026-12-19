@@ -13,6 +13,11 @@ import {
   makeMeasureSpec,
 } from '../view.js';
 import {
+  StandardLayoutI32Prop,
+  StandardSabOpcode,
+  markSabBuiltin,
+} from '../sab-android.js';
+import {
   AndroidLegacyOrientation,
   getAndroidExperimentNamespace,
 } from './android-legacy.js';
@@ -39,6 +44,12 @@ export const orientationProperty = new Property<StackLayout, OrientationValue>({
 export class StackLayout extends LayoutBase {
   declare orientation: OrientationValue;
 
+  protected override _getStandardSabSubtype(): number {
+    return this.orientation === 'horizontal'
+      ? AndroidLegacyOrientation.HORIZONTAL
+      : AndroidLegacyOrientation.VERTICAL;
+  }
+
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
       const Ctor = getAndroidExperimentNamespace()?.NsStackLayout;
@@ -51,7 +62,10 @@ export class StackLayout extends LayoutBase {
 
   override initNativeView(): void {
     super.initNativeView();
-    const native = this.nativeViewProtected as { setOrientation?: (o: number) => void } | undefined;
+    if (this._sabNodeId !== 0 && !this._sabHosted) {
+      return;
+    }
+    const native = this._nativeView as { setOrientation?: (o: number) => void } | undefined;
     native?.setOrientation?.(
       this.orientation === 'horizontal'
         ? AndroidLegacyOrientation.HORIZONTAL
@@ -60,12 +74,16 @@ export class StackLayout extends LayoutBase {
   }
 
   [orientationProperty.setNative](value: OrientationValue): void {
-    const native = this.nativeViewProtected as { setOrientation?: (o: number) => void } | undefined;
-    native?.setOrientation?.(
+    const orient =
       value === 'horizontal'
         ? AndroidLegacyOrientation.HORIZONTAL
-        : AndroidLegacyOrientation.VERTICAL,
-    );
+        : AndroidLegacyOrientation.VERTICAL;
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setLayoutI32(this._sabNodeId, StandardLayoutI32Prop.ORIENTATION, orient);
+      return;
+    }
+    const native = this._nativeView as { setOrientation?: (o: number) => void } | undefined;
+    native?.setOrientation?.(orient);
   }
 
   override onMeasure(widthMeasureSpec: number, heightMeasureSpec: number): void {
@@ -182,3 +200,7 @@ export class StackLayout extends LayoutBase {
 }
 
 orientationProperty.register(StackLayout);
+(StackLayout.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.STACK_LAYOUT;
+markSabBuiltin(StackLayout.prototype.createNativeView);
+markSabBuiltin(StackLayout.prototype.initNativeView);
