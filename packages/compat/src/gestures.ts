@@ -8,6 +8,7 @@
  */
 
 import { Observable, type EventData, type EventHandler } from './observable.js';
+import { markSabBuiltin } from './sab-android.js';
 import { View } from './view.js';
 
 export enum GestureEvents {
@@ -185,10 +186,14 @@ const GESTURE_OBSERVERS_SYMBOL = Symbol('ns:gestureObservers');
 const ANDROID_TAP_LISTENER_SYMBOL = Symbol('ns:androidTapListener');
 
 function syncAndroidTapListener(target: View): void {
-  if (target.kernelHost !== null || target.typeName === 'Button') {
+  if (
+    target.kernelHost !== null ||
+    target.typeName === 'Button' ||
+    (target._sabNodeId !== 0 && target._sabSession !== null && !target._sabHosted)
+  ) {
     return;
   }
-  const native = target.nativeViewProtected as
+  const native = target._nativeView as
     | { setOnClickListener?: (l: unknown) => void; setClickable?: (v: boolean) => void }
     | undefined;
   if (!native || typeof native.setOnClickListener !== 'function') {
@@ -395,18 +400,18 @@ export function ensureViewGestureSupport(): void {
   }
 
   const baseInitNativeView = proto['initNativeView'] as ((this: View) => void) | undefined;
-  proto['initNativeView'] = function viewGestureInitNativeView(this: View): void {
+  proto['initNativeView'] = markSabBuiltin(function viewGestureInitNativeView(this: View): void {
     if (typeof baseInitNativeView === 'function') {
       baseInitNativeView.call(this);
     }
     syncAndroidTapListener(this);
-  };
+  });
 
   const baseDisposeNativeView = proto['disposeNativeView'] as ((this: View) => void) | undefined;
   proto['disposeNativeView'] = function viewGestureDisposeNativeView(this: View): void {
     const host = this as unknown as Record<symbol, unknown>;
     if (host[ANDROID_TAP_LISTENER_SYMBOL]) {
-      const native = this.nativeViewProtected as { setOnClickListener?: (l: unknown) => void } | undefined;
+      const native = this._nativeView as { setOnClickListener?: (l: unknown) => void } | undefined;
       native?.setOnClickListener?.(null);
       host[ANDROID_TAP_LISTENER_SYMBOL] = undefined;
     }
