@@ -1556,10 +1556,20 @@ class NsStandardBackend :
 
     private fun applyImageSrc(img: ImageView, src: String) {
         if (src.isEmpty()) {
+            try {
+                Glide.with(img).clear(img)
+            } catch (_: Throwable) {
+                // Ignore if Activity/Context is already destroyed.
+            }
             img.setImageDrawable(null)
             return
         }
         if (src.startsWith("res://")) {
+            try {
+                Glide.with(img).clear(img)
+            } catch (_: Throwable) {
+                // Ignore if Activity/Context is already destroyed.
+            }
             val resName = src.removePrefix("res://")
             val ctx = img.context
             val resId = ctx.resources.getIdentifier(resName, "drawable", ctx.packageName)
@@ -1575,7 +1585,7 @@ class NsStandardBackend :
             src.startsWith("/")
         ) {
             try {
-                Glide.with(img).load(src).into(img)
+                Glide.with(img).load(src).dontAnimate().into(img)
             } catch (_: Throwable) {
                 // Ignore if Activity/Context is already destroyed during recycle.
             }

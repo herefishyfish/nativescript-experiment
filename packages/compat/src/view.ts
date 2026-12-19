@@ -936,6 +936,11 @@ export class ViewBase extends Observable implements PropertyHost {
     // Overridden by subclasses as needed.
   }
 
+  /** @internal Hook wired by `gestures.ts` to sync SAB tap/gesture listeners after mount. */
+  _syncSabGestures(): void {
+    // Wired by `ensureViewGestureSupport()`.
+  }
+
   createNativeView(): unknown {
     const placeholder: NativeViewPlaceholder = {
       nodeId: this.nodeId,
@@ -1302,6 +1307,7 @@ export class ViewBase extends Observable implements PropertyHost {
 
       if (this._sabSession !== null && this._sabNodeId !== 0) {
         this._syncSabOwnProps(this._sabSession, this._sabNodeId);
+        this._syncSabGestures();
       }
 
       if (host === null && this.parent != null) {

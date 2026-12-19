@@ -8,7 +8,11 @@
  */
 
 import { Observable, type EventData, type EventHandler } from './observable.js';
-import { markSabBuiltin } from './sab-android.js';
+import {
+  StandardSabOpcode,
+  StandardWidgetProp,
+  markSabBuiltin,
+} from './sab-android.js';
 import { View } from './view.js';
 
 export enum GestureEvents {
@@ -184,15 +188,44 @@ export function fromString(type: string): GestureTypes | undefined {
 
 const GESTURE_OBSERVERS_SYMBOL = Symbol('ns:gestureObservers');
 const ANDROID_TAP_LISTENER_SYMBOL = Symbol('ns:androidTapListener');
+const SAB_TAP_ENABLED_SYMBOL = Symbol('ns:sabTapEnabled');
 
 function syncAndroidTapListener(target: View): void {
-  if (
-    target.kernelHost !== null ||
-    target.typeName === 'Button' ||
-    (target._sabNodeId !== 0 && target._sabSession !== null && !target._sabHosted)
-  ) {
+  if (target.kernelHost !== null || target.typeName === 'Button') {
     return;
   }
+  const host = target as unknown as Record<symbol, unknown>;
+  const map = getGestureObserverMap(target, false);
+  const hasTap = Boolean(map && map[GestureTypes.tap] && map[GestureTypes.tap]!.length > 0);
+
+  // Wave 10 SAB path: route `tap` through `WPROP_TAP_ENABLED` + `StandardSabSession.registerEventTarget`
+  // with zero Java proxy allocations and zero native view materialization.
+  if (target._sabNodeId !== 0 && target._sabSession !== null && !target._sabHosted) {
+    const sabOpcode = target._standardSabOpcode || StandardSabOpcode.VIEW_HOST;
+    if (hasTap) {
+      if (!host[SAB_TAP_ENABLED_SYMBOL]) {
+        host[SAB_TAP_ENABLED_SYMBOL] = true;
+        target._sabSession.registerEventTarget(target._sabNodeId, target as any);
+        target._sabSession.setWidgetProp(
+          target._sabNodeId,
+          sabOpcode,
+          StandardWidgetProp.TAP_ENABLED,
+          1,
+        );
+      }
+    } else if (host[SAB_TAP_ENABLED_SYMBOL]) {
+      host[SAB_TAP_ENABLED_SYMBOL] = false;
+      target._sabSession.setWidgetProp(
+        target._sabNodeId,
+        sabOpcode,
+        StandardWidgetProp.TAP_ENABLED,
+        0,
+      );
+      target._sabSession.unregisterEventTarget(target._sabNodeId);
+    }
+    return;
+  }
+
   const native = target._nativeView as
     | { setOnClickListener?: (l: unknown) => void; setClickable?: (v: boolean) => void }
     | undefined;
@@ -204,9 +237,6 @@ function syncAndroidTapListener(target: View): void {
   if (typeof OnClickListener !== 'function') {
     return;
   }
-  const host = target as unknown as Record<symbol, unknown>;
-  const map = getGestureObserverMap(target, false);
-  const hasTap = Boolean(map && map[GestureTypes.tap] && map[GestureTypes.tap]!.length > 0);
   if (hasTap) {
     if (!host[ANDROID_TAP_LISTENER_SYMBOL]) {
       const listener = new OnClickListener({
@@ -407,9 +437,44 @@ export function ensureViewGestureSupport(): void {
     syncAndroidTapListener(this);
   });
 
+  proto['_syncSabGestures'] = function viewGestureSyncSab(this: View): void {
+    const host = this as unknown as Record<symbol, unknown>;
+    host[SAB_TAP_ENABLED_SYMBOL] = false;
+    syncAndroidTapListener(this);
+  };
+
+  const baseOnSabUiEvent = proto['_onSabUiEvent'] as
+    | ((this: View, eventName: string, value?: string) => void)
+    | undefined;
+  proto['_onSabUiEvent'] = function viewGestureOnSabUiEvent(
+    this: View,
+    eventName: string,
+    value?: string,
+  ): void {
+    if (typeof baseOnSabUiEvent === 'function') {
+      baseOnSabUiEvent.call(this, eventName, value);
+    }
+    if (eventName === 'tap') {
+      const maybeButton = this as unknown as { _emitTap?: () => void };
+      if (typeof maybeButton._emitTap === 'function') {
+        maybeButton._emitTap();
+      } else {
+        this.notify({
+          eventName: 'tap',
+          object: this,
+          view: this,
+          type: GestureTypes.tap,
+          android: this._nativeView,
+          ios: undefined,
+        } as GestureEventData);
+      }
+    }
+  };
+
   const baseDisposeNativeView = proto['disposeNativeView'] as ((this: View) => void) | undefined;
   proto['disposeNativeView'] = function viewGestureDisposeNativeView(this: View): void {
     const host = this as unknown as Record<symbol, unknown>;
+    host[SAB_TAP_ENABLED_SYMBOL] = false;
     if (host[ANDROID_TAP_LISTENER_SYMBOL]) {
       const native = this._nativeView as { setOnClickListener?: (l: unknown) => void } | undefined;
       native?.setOnClickListener?.(null);
