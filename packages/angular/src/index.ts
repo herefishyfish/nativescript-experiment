@@ -1,3 +1,10 @@
+export {
+  LayoutBackendId,
+  getDefaultLayoutBackendId,
+  resolveLayoutBackendId,
+  setDefaultLayoutBackend,
+  type LayoutBackendSpec,
+} from '@ns-experiment/kernel';
 export { ensureNativeAngularGlobals } from './ensure-runtime.js';
 export {
   DEFAULT_TAG_OPCODES,

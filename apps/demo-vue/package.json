@@ -9,6 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "android:build": "node ../../scripts/build-android-app.mjs . --app-id=org.nativescript.experiment.vue --app-name=\"NS Experiment Vue\" --abis=x86_64",
+    "android:build:standard": "node ../../scripts/build-android-app.mjs . --app-id=org.nativescript.experiment.vue --app-name=\"NS Experiment Vue\" --backend=standard --abis=arm64-v8a",
     "android:clean": "node ../../scripts/build-android-app.mjs . --app-id=org.nativescript.experiment.vue --app-name=\"NS Experiment Vue\" --abis=x86_64 --clean"
   },
   "dependencies": {

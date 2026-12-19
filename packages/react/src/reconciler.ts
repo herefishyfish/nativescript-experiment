@@ -29,10 +29,13 @@ import {
   computeLayout,
   createNode,
   destroyNode,
+  encodeCreateNodeFlags,
   f32ToU32,
   flush,
   insertBefore,
   removeChild,
+  resolveLayoutBackendId,
+  setDefaultLayoutBackend,
   setHostA11yI32,
   setHostA11yStr,
   setHostBgColor,
@@ -46,6 +49,7 @@ import {
   setWidgetProp,
   setWidgetStringProp,
   type Kernel,
+  type LayoutBackendSpec,
   type NodeId,
 } from '@ns-experiment/kernel';
 import {
@@ -75,6 +79,7 @@ export interface NsReactInstance {
   readonly opcode: number;
   readonly type: string;
   readonly isText: boolean;
+  readonly backendId?: number;
   parent: NsReactInstance | null;
   children: NsReactInstance[];
   props: Record<string, unknown>;
@@ -87,6 +92,8 @@ export interface NsReactContainer {
 }
 
 export interface NsReactHostConfigOptions {
+  /** Optional default layout backend (`'standard'`, `'mason'`, `'yoga'`, or numeric ID). */
+  backend?: LayoutBackendSpec | undefined;
   customTags?: Readonly<Record<string, number>> | undefined;
   /**
    * Optional host hook notified after SAB ring flush whenever a node gains or
@@ -1589,6 +1596,10 @@ export function createNsReactHostConfig(
 ): NsReactHostConfig {
   ensureReactTimers();
 
+  if (options.backend !== undefined) {
+    setDefaultLayoutBackend(options.backend);
+  }
+
   const tagMap: Record<string, number> = {
     ...TAG_OPCODES,
     ...(options.customTags ?? {}),
@@ -1698,12 +1709,16 @@ export function createNsReactHostConfig(
     props: Record<string, unknown> = {},
   ): NsReactInstance => {
     const opcode = resolveTagOpcode(type);
-    const id = createNode(kernel, opcode);
+    const backendSpec = props['backend'] as LayoutBackendSpec | undefined;
+    const backendId = backendSpec !== undefined ? resolveLayoutBackendId(backendSpec) : 0;
+    const flags = backendId !== 0 ? encodeCreateNodeFlags(backendId) : 0;
+    const id = createNode(kernel, opcode, flags);
     const instance: NsReactInstance = {
       id,
       opcode,
       type,
       isText: opcode === WidgetOpcode.TEXT,
+      backendId,
       parent: null,
       children: [],
       // React props are immutable; keep the reference instead of copying per instance.
@@ -1717,6 +1732,7 @@ export function createNsReactHostConfig(
     }
 
     for (const [k, v] of Object.entries(props)) {
+      if (k === 'backend') continue;
       applyReactProp(kernel, id, opcode, k, v, props);
     }
     if (
@@ -1827,7 +1843,7 @@ export function createNsReactHostConfig(
     const changes: Array<readonly [string, unknown]> = [];
     let hasEventClosureUpdate = false;
     for (const [k, v] of Object.entries(newProps)) {
-      if (k === 'children' || k === 'key' || k === 'ref') continue;
+      if (k === 'children' || k === 'key' || k === 'ref' || k === 'backend') continue;
       const prev = oldProps[k];
       if (Object.is(prev, v)) continue;
       if (k === 'style') {
@@ -1844,7 +1860,7 @@ export function createNsReactHostConfig(
       changes.push([k, v]);
     }
     for (const k of Object.keys(oldProps)) {
-      if (k === 'children' || k === 'key' || k === 'ref' || k in newProps) continue;
+      if (k === 'children' || k === 'key' || k === 'ref' || k === 'backend' || k in newProps) continue;
       if (k === 'style') {
         const styleDiff = diffStyleObjects(oldProps[k], undefined);
         if (styleDiff) {

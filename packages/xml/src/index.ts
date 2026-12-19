@@ -1,4 +1,11 @@
 export {
+  LayoutBackendId,
+  getDefaultLayoutBackendId,
+  resolveLayoutBackendId,
+  setDefaultLayoutBackend,
+  type LayoutBackendSpec,
+} from '@ns-experiment/kernel';
+export {
   INPUT_WIDGET_PROPS,
   MASON_VIEW_STYLE_PROPS,
   OP_WIDGET_BUTTON,
@@ -117,6 +124,7 @@ export {
   createNsXmlHostContext,
   getActiveNsXmlHostContext,
   runNativeScriptXmlApp,
+  runXmlApp,
   type CreateNsXmlHostContextOptions,
   type NsLayoutBenchmarkResult,
   type NsXmlAppEntry,

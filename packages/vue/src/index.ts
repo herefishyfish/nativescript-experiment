@@ -1,4 +1,12 @@
 export {
+  LayoutBackendId,
+  getDefaultLayoutBackendId,
+  resolveLayoutBackendId,
+  setDefaultLayoutBackend,
+  type LayoutBackendSpec,
+} from '@ns-experiment/kernel';
+export {
+  createNativeScriptApp,
   createNsVueApp,
   createNsVueRendererOptions,
   dispatchNsVueEvent,

@@ -9,6 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "android:build": "node ../../scripts/build-android-app.mjs . --app-id=org.nativescript.experiment.xml --app-name=\"NS Experiment XML\" --abis=arm64-v8a",
+    "android:build:standard": "node ../../scripts/build-android-app.mjs . --app-id=org.nativescript.experiment.xml --app-name=\"NS Experiment XML\" --backend=standard --abis=arm64-v8a",
     "android:clean": "node ../../scripts/build-android-app.mjs . --app-id=org.nativescript.experiment.xml --app-name=\"NS Experiment XML\" --abis=arm64-v8a --clean"
   },
   "dependencies": {

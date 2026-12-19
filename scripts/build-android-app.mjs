@@ -12,7 +12,7 @@
  *
  * Usage:
  *   node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label>
- *     [--abis=x86_64] [--backends=<pkg1,pkg2|none>] [--clean] [--release | --non-debuggable]
+ *     [--abis=x86_64] [--backend=standard|mason|hybrid|none | --backends=<pkg1,pkg2|none>] [--clean] [--release | --non-debuggable]
  */
 
 import {
@@ -34,18 +34,37 @@ const repoRoot = path.resolve(__dirname, '..');
 const frameworkDir = path.join(repoRoot, 'node_modules', '@nativescript', 'android', 'framework');
 const templateAppResDir = path.join(repoRoot, 'apps', 'demo', 'App_Resources', 'Android');
 
+const BACKEND_PRESETS = Object.freeze({
+  standard: 'compat',
+  mason: 'layout-mason',
+  hybrid: 'compat,layout-mason',
+  none: 'none',
+});
+
+export function resolveBackendPreset(preset) {
+  const key = String(preset ?? '').trim().toLowerCase();
+  const mapped = BACKEND_PRESETS[key];
+  if (!mapped) {
+    throw new Error(
+      `Invalid --backend value "${preset}". Expected one of: ${Object.keys(BACKEND_PRESETS).join(', ')}.`,
+    );
+  }
+  return mapped;
+}
+
 function usage(exitCode = 1) {
   console.error(
-    'Usage: node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label> [--abis=x86_64] [--backends=<pkg1,pkg2|none>] [--clean] [--release | --non-debuggable]',
+    'Usage: node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label> [--abis=x86_64] [--backend=standard|mason|hybrid|none | --backends=<pkg1,pkg2|none>] [--clean] [--release | --non-debuggable]',
   );
   process.exit(exitCode);
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   let appDirArg = null;
   let appId = null;
   let appName = null;
   let abis = 'x86_64';
+  let backendPreset = null;
   let backendsOverride = null;
   let clean = false;
   let release = false;
@@ -73,6 +92,10 @@ function parseArgs(argv) {
       abis = arg.slice('--abis='.length);
     } else if (arg === '--abis' && i + 1 < argv.length) {
       abis = argv[++i];
+    } else if (arg.startsWith('--backend=')) {
+      backendPreset = arg.slice('--backend='.length);
+    } else if (arg === '--backend' && i + 1 < argv.length) {
+      backendPreset = argv[++i];
     } else if (arg.startsWith('--backends=')) {
       backendsOverride = arg.slice('--backends='.length);
     } else if (arg === '--backends' && i + 1 < argv.length) {
@@ -83,6 +106,13 @@ function parseArgs(argv) {
       console.error(`[build-android-app] Unknown argument: ${arg}`);
       usage(1);
     }
+  }
+
+  if (backendPreset !== null && backendsOverride !== null) {
+    throw new Error('Cannot specify both --backend and --backends at the same time.');
+  }
+  if (backendPreset !== null) {
+    backendsOverride = resolveBackendPreset(backendPreset);
   }
 
   if (!appDirArg) {
@@ -221,7 +251,7 @@ function readPackageDepNames(pkgJsonPath, includeDev) {
  * and returns every discovered package that ships a `platforms/android/` directory.
  * Strictly zero custom manifests and zero hardcoded backend/engine names.
  */
-function discoverAndroidPlatformPackages(appDir, backendsOverride) {
+export function discoverAndroidPlatformPackages(appDir, backendsOverride) {
   const workspacePackages = indexWorkspacePackages(repoRoot);
   const discovered = new Map();
 
@@ -423,16 +453,17 @@ function patchStringsXml(stringsText, appName) {
   return patched;
 }
 
-const {
-  appDir,
-  appId,
-  appName,
-  abis,
-  backendsOverride,
-  clean,
-  release,
-  nonDebuggable,
-} = parseArgs(process.argv.slice(2));
+function main() {
+  const {
+    appDir,
+    appId,
+    appName,
+    abis,
+    backendsOverride,
+    clean,
+    release,
+    nonDebuggable,
+  } = parseArgs(process.argv.slice(2));
 
 const variant = release ? 'Release' : 'Debug';
 const platformAndroidDir = path.join(appDir, 'platforms', 'android');
@@ -686,7 +717,15 @@ const apkPath = path.join(
   release ? 'release' : 'debug',
   release ? 'app-release.apk' : 'app-debug.apk',
 );
-if (!existsSync(apkPath)) {
-  throw new Error(`Expected APK not found at ${apkPath}`);
+  if (!existsSync(apkPath)) {
+    throw new Error(`Expected APK not found at ${apkPath}`);
+  }
+  console.log(`[build-android-app] SUCCESS (${appId}): ${apkPath}`);
 }
-console.log(`[build-android-app] SUCCESS (${appId}): ${apkPath}`);
+
+const isDirectRun =
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+if (isDirectRun) {
+  main();
+}

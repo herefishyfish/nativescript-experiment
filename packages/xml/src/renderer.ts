@@ -21,10 +21,13 @@ import {
   computeLayout,
   createNode,
   destroyNode,
+  encodeCreateNodeFlags,
   f32ToU32,
   flush,
   insertBefore,
   removeChild,
+  resolveLayoutBackendId,
+  setDefaultLayoutBackend,
   setHostA11yI32,
   setHostA11yStr,
   setHostBgColor,
@@ -38,6 +41,7 @@ import {
   setWidgetProp,
   setWidgetStringProp,
   type Kernel,
+  type LayoutBackendSpec,
   type NodeId,
 } from '@ns-experiment/kernel';
 import {
@@ -116,6 +120,8 @@ export interface NsXmlFrameLike {
 }
 
 export interface NsXmlRendererConfig {
+  /** Optional default layout backend (`'standard'`, `'mason'`, `'yoga'`, or numeric ID). */
+  backend?: LayoutBackendSpec | undefined;
   customTags?: Readonly<Record<string, number>> | undefined;
   onMutate?: (() => void) | undefined;
   onNodeClickableChange?: ((nodeId: NodeId, clickable: boolean) => void) | undefined;
@@ -661,6 +667,7 @@ export class NsXmlElement implements StyledElementLike {
   readonly id: NodeId;
   readonly opcode: number;
   readonly tag: string;
+  readonly backendId: number;
   elementId: string | null = null;
   parent: NsXmlElement | null = null;
   readonly children: NsXmlElement[] = [];
@@ -690,11 +697,12 @@ export class NsXmlElement implements StyledElementLike {
   #ownFrame: NsXmlFrameLike | null = null;
   #bindingContextListeners = new Set<() => void>();
 
-  constructor(renderer: NsXmlRenderer, id: NodeId, opcode: number, tag: string) {
+  constructor(renderer: NsXmlRenderer, id: NodeId, opcode: number, tag: string, backendId = 0) {
     this.#renderer = renderer;
     this.id = id;
     this.opcode = opcode;
     this.tag = tag;
+    this.backendId = backendId;
   }
 
   get bindingContext(): unknown {
@@ -789,6 +797,9 @@ export class NsXmlRenderer {
 
   constructor(kernel: Kernel, config: NsXmlRendererConfig = {}) {
     this.kernel = kernel;
+    if (config.backend !== undefined) {
+      setDefaultLayoutBackend(config.backend);
+    }
     this.customTagMap = { ...(config.customTags ?? {}) };
     this.onMutate = config.onMutate;
     this.onNodeClickableChange = config.onNodeClickableChange;
@@ -824,10 +835,16 @@ export class NsXmlRenderer {
     return DEFAULT_TAG_OPCODES[tag] ?? DEFAULT_TAG_OPCODES[lower] ?? WidgetOpcode.VIEW;
   }
 
-  createElement(tag: string, componentSheet: CompiledStylesheet | null = null): NsXmlElement {
+  createElement(
+    tag: string,
+    componentSheet: CompiledStylesheet | null = null,
+    backend?: LayoutBackendSpec,
+  ): NsXmlElement {
     const opcode = this.resolveTagOpcode(tag);
-    const id = createNode(this.kernel, opcode);
-    const el = new NsXmlElement(this, id, opcode, tag);
+    const backendId = backend !== undefined ? resolveLayoutBackendId(backend) : 0;
+    const flags = backendId !== 0 ? encodeCreateNodeFlags(backendId) : 0;
+    const id = createNode(this.kernel, opcode, flags);
+    const el = new NsXmlElement(this, id, opcode, tag, backendId);
     el.componentStylesheet = componentSheet;
     this.nodesById.set(id, el);
 
@@ -1505,7 +1522,24 @@ export class NsXmlRenderer {
     page: NsXmlPageLike | null = null,
     frame: NsXmlFrameLike | null = null,
   ): MountedRegion {
-    const el = this.createElement(node.tag, scope.stylesheet);
+    const rawBackendAttr = findElementAttr(node, 'backend');
+    let resolvedBackend: LayoutBackendSpec | undefined;
+    if (rawBackendAttr !== undefined) {
+      const backendSpec = parseBindingAttribute(rawBackendAttr);
+      if (backendSpec.kind === 'literal') {
+        resolvedBackend = backendSpec.value as LayoutBackendSpec;
+      } else {
+        const evalVal = evaluateBindingSpec(backendSpec, this.resolveEvalScope(scope, parentEl));
+        if (evalVal !== null && evalVal !== undefined) {
+          resolvedBackend = evalVal as LayoutBackendSpec;
+        }
+      }
+    }
+
+    const el = this.createElement(node.tag, scope.stylesheet, resolvedBackend);
+    if (rawBackendAttr !== undefined) {
+      el.attributes.set('backend', rawBackendAttr);
+    }
     el.isComponentHost = isComponentHost;
     if (scope.hasOwnBindingContext) {
       el.bindingContext = scope.ownBindingContext;
@@ -1555,7 +1589,7 @@ export class NsXmlRenderer {
 
     // Bind attributes
     for (const [attrName, rawVal] of Object.entries(node.attributes)) {
-      if (attrName === 'if') continue;
+      if (attrName === 'if' || attrName === 'backend') continue;
 
       if (isEventAttribute(attrName)) {
         const eventName = normalizeEventAttrName(attrName);

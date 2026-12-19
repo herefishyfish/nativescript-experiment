@@ -19,10 +19,13 @@ import {
   computeLayout,
   createNode,
   destroyNode,
+  encodeCreateNodeFlags,
   f32ToU32,
   flush,
   insertBefore,
   removeChild,
+  resolveLayoutBackendId,
+  setDefaultLayoutBackend,
   setHostA11yI32,
   setHostA11yStr,
   setHostBgColor,
@@ -36,20 +39,32 @@ import {
   setWidgetProp,
   setWidgetStringProp,
   type Kernel,
+  type LayoutBackendSpec,
   type NodeId,
 } from '@ns-experiment/kernel';
 
+export {
+  LayoutBackendId,
+  getDefaultLayoutBackendId,
+  resolveLayoutBackendId,
+  setDefaultLayoutBackend,
+  type LayoutBackendSpec,
+} from '@ns-experiment/kernel';
+
 export interface NsSolidNode {
-  readonly id: NodeId;
+  id: NodeId;
   readonly opcode: number;
   readonly tag: string;
   readonly isText: boolean;
+  backendId?: number;
   parent: NsSolidNode | null;
   children: NsSolidNode[];
   textValue?: string;
 }
 
 export interface NsSolidRendererOptions {
+  /** Optional default layout backend (`'standard'`, `'mason'`, `'yoga'`, or numeric ID). */
+  backend?: LayoutBackendSpec | undefined;
   /** Additional custom tag-name to widget opcode mappings (`0xA3..0xFF`). */
   customTags?: Readonly<Record<string, number>> | undefined;
 }
@@ -652,7 +667,7 @@ export function applyPropToKernel(
 }
 
 export interface NsSolidRenderer {
-  createElement(tag: string): NsSolidNode;
+  createElement(tag: string, backend?: LayoutBackendSpec): NsSolidNode;
   createTextNode(value: string): NsSolidNode;
   replaceText(textNode: NsSolidNode, value: string): void;
   setProperty(node: NsSolidNode, name: string, value: unknown, prev?: unknown): void;
@@ -675,27 +690,85 @@ export function createNsSolidRenderer(
   kernel: Kernel,
   options: NsSolidRendererOptions = {},
 ): NsSolidRenderer {
+  if (options.backend !== undefined) {
+    setDefaultLayoutBackend(options.backend);
+  }
+
   const tagMap: Record<string, number> = {
     ...DEFAULT_TAG_OPCODES,
     ...(options.customTags ?? {}),
   };
 
+  const appliedProps = new WeakMap<NsSolidNode, Map<string, unknown>>();
+
+  const rebindBackend = (node: NsSolidNode, spec: LayoutBackendSpec): void => {
+    const nextBackendId = resolveLayoutBackendId(spec);
+    if ((node.backendId ?? 0) === nextBackendId) return;
+
+    const oldId = node.id;
+    const parent = node.parent;
+    const siblingIdx = parent ? parent.children.indexOf(node) : -1;
+    if (parent) {
+      removeChild(kernel, parent.id, oldId);
+    }
+    destroyNode(kernel, oldId);
+
+    const flags = nextBackendId !== 0 ? encodeCreateNodeFlags(nextBackendId) : 0;
+    const newId = createNode(kernel, node.opcode, flags);
+    node.id = newId;
+    node.backendId = nextBackendId;
+
+    const saved = appliedProps.get(node);
+    if (saved) {
+      for (const [k, v] of saved) {
+        applyPropToKernel(kernel, newId, node.opcode, k, v);
+      }
+    }
+    if (node.isText && node.textValue !== undefined) {
+      setWidgetStringProp(kernel, newId, WidgetOpcode.TEXT, 1, node.textValue);
+    }
+    for (const child of node.children) {
+      appendChild(kernel, newId, child.id);
+    }
+    if (parent) {
+      const nextSibling = siblingIdx !== -1 ? parent.children[siblingIdx + 1] : undefined;
+      if (nextSibling) {
+        insertBefore(kernel, parent.id, newId, nextSibling.id);
+      } else {
+        appendChild(kernel, parent.id, newId);
+      }
+    }
+  };
+
   const setProperty = (node: NsSolidNode, name: string, value: unknown, _prev?: unknown): void => {
+    if (name === 'backend') {
+      rebindBackend(node, value as LayoutBackendSpec);
+      return;
+    }
     if (name === 'textContent' || (node.isText && name === 'text')) {
       node.textValue = String(value ?? '');
     }
+    let propsMap = appliedProps.get(node);
+    if (!propsMap) {
+      propsMap = new Map();
+      appliedProps.set(node, propsMap);
+    }
+    propsMap.set(name, value);
     applyPropToKernel(kernel, node.id, node.opcode, name, value);
   };
 
   return {
-    createElement(tag: string): NsSolidNode {
+    createElement(tag: string, backend?: LayoutBackendSpec): NsSolidNode {
       const opcode = tagMap[tag] ?? WidgetOpcode.VIEW;
-      const id = createNode(kernel, opcode);
+      const backendId = backend !== undefined ? resolveLayoutBackendId(backend) : 0;
+      const flags = backendId !== 0 ? encodeCreateNodeFlags(backendId) : 0;
+      const id = createNode(kernel, opcode, flags);
       return {
         id,
         opcode,
         tag,
         isText: opcode === WidgetOpcode.TEXT,
+        backendId,
         parent: null,
         children: [],
       };
