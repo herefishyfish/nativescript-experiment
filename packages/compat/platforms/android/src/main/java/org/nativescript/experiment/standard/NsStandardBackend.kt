@@ -296,6 +296,7 @@ class NsStandardBackend :
     override val defaultPriority: Int = 100
 
     private lateinit var host: NsBackendHost
+    private lateinit var universal: NsStandardUniversalAdapter
     private val nodes = NodeTable<StandardNodeRecord>(1024)
     private val dirtyNodes = ArrayList<StandardNodeRecord>(64)
 
@@ -310,6 +311,7 @@ class NsStandardBackend :
 
     override fun initialize(host: NsBackendHost) {
         this.host = host
+        this.universal = NsStandardUniversalAdapter(host, backendName)
     }
 
     private fun lookup(id: Int): StandardNodeRecord? {
@@ -337,6 +339,7 @@ class NsStandardBackend :
         dirtyNodes.clear()
         cachedId = 0
         cachedRec = null
+        universal.onBatchBegin()
     }
 
     override fun onBatchEnd(isUiRoot: Boolean, rootNodeId: Int) {
@@ -348,20 +351,34 @@ class NsStandardBackend :
             }
         }
         dirtyNodes.clear()
+        if (universal.hasNodes()) {
+            universal.onBatchEnd()
+        }
         inBatch = false
         cachedId = 0
         cachedRec = null
     }
 
-    override fun isLayoutDirty(): Boolean = layoutDirty
+    override fun isLayoutDirty(): Boolean =
+        layoutDirty || (universal.hasNodes() && universal.isLayoutDirty())
 
     override fun markLayoutDirty() {
         layoutDirty = true
+        if (universal.hasNodes()) {
+            universal.markLayoutDirty()
+        }
     }
 
-    override fun getNodeCount(): Int = nodes.size
+    override fun onRootNodeAttached(rootNodeId: Int) {
+        if (universal.hasNodes() && universal.containsNode(rootNodeId)) {
+            universal.onRootNodeAttached(rootNodeId)
+        }
+    }
 
-    override fun getNativeView(nodeId: Int): View? = nodes[nodeId]?.view
+    override fun getNodeCount(): Int = nodes.size + universal.getNodeCount()
+
+    override fun getNativeView(nodeId: Int): View? =
+        nodes[nodeId]?.view ?: if (universal.hasNodes()) universal.getNativeView(nodeId) else null
 
     /* ============================================================================
      * View Creation / Destruction / Tree Parenting
@@ -369,9 +386,12 @@ class NsStandardBackend :
 
     override fun createView(nodeId: Int, widgetOpcode: Int, flags: Int, inBatch: Boolean): View? {
         if (nodeId == 0) return null
+        val op = widgetOpcode and 0xFF
+        if (op in NsStandardUniversalAdapter.UNIVERSAL_MIN..NsStandardUniversalAdapter.UNIVERSAL_MAX) {
+            return universal.createView(nodeId, op, flags, inBatch)
+        }
         nodes[nodeId]?.let { return it.view }
         val ctx = host.getContext()
-        val op = widgetOpcode and 0xFF
         val subtype = flags ushr 8
 
         val view: View = when (op) {
@@ -427,7 +447,13 @@ class NsStandardBackend :
             cachedId = 0
             cachedRec = null
         }
-        val rec = nodes.remove(nodeId) ?: return
+        val rec = nodes.remove(nodeId)
+        if (rec == null) {
+            if (universal.hasNodes()) {
+                universal.destroyView(nodeId)
+            }
+            return
+        }
         rec.dirtyFlags = 0
         val parent = rec.view.parent
         if (parent is ViewGroup) {
@@ -438,35 +464,70 @@ class NsStandardBackend :
     }
 
     override fun attachChild(parentId: Int, childId: Int, index: Int) {
-        val parentRec = lookup(parentId) ?: return
-        val childRec = nodes[childId] ?: return
-        val parentGroup = parentRec.view as? ViewGroup ?: return
-        val childView = childRec.view
+        val parentRec = lookup(parentId)
+        val childRec = nodes[childId]
+        if (parentRec != null && childRec != null) {
+            val parentGroup = parentRec.view as? ViewGroup ?: return
+            val childView = childRec.view
+            if (parentGroup === childView) return
+
+            attachViewToGroup(parentGroup, childView, index)
+
+            // Ensure child LayoutParams (and ScrollView cross-axis MATCH_PARENT) sync onto new parent.
+            if (childRec.hasCustomLp ||
+                childRec.hasGridCell ||
+                childRec.hasDock ||
+                childRec.hasAbsPos ||
+                childRec.hasFlexItem ||
+                parentGroup !is NsLegacyLayoutGroup
+            ) {
+                markDirty(childRec, DIRTY_LP, inBatch)
+            }
+            return
+        }
+        if (!universal.hasNodes()) return
+        if (parentRec == null && childRec == null) {
+            universal.attachChild(parentId, childId, index)
+            return
+        }
+        // Mixed universal <-> compat parenting inside NsStandardBackend
+        val parentGroup = (parentRec?.view as? ViewGroup) ?: universal.getContainerView(parentId) ?: return
+        val childView = childRec?.view ?: universal.getNativeView(childId) ?: return
         if (parentGroup === childView) return
-
         attachViewToGroup(parentGroup, childView, index)
-
-        // Ensure child LayoutParams (and ScrollView cross-axis MATCH_PARENT) sync onto new parent.
-        if (childRec.hasCustomLp ||
-            childRec.hasGridCell ||
-            childRec.hasDock ||
-            childRec.hasAbsPos ||
-            childRec.hasFlexItem ||
-            parentGroup !is NsLegacyLayoutGroup
-        ) {
+        if (childRec != null) {
             markDirty(childRec, DIRTY_LP, inBatch)
+        } else {
+            universal.onChildAttachedToUniversalParent(childId)
         }
     }
 
     override fun detachChild(parentId: Int, childId: Int) {
-        val parentRec = lookup(parentId) ?: return
-        val childRec = nodes[childId] ?: return
-        val parentGroup = parentRec.view as? ViewGroup ?: return
-        parentGroup.removeView(childRec.view)
+        val parentRec = lookup(parentId)
+        val childRec = nodes[childId]
+        if (parentRec != null && childRec != null) {
+            val parentGroup = parentRec.view as? ViewGroup ?: return
+            parentGroup.removeView(childRec.view)
+            return
+        }
+        if (!universal.hasNodes()) return
+        if (parentRec == null && childRec == null) {
+            universal.detachChild(parentId, childId)
+            return
+        }
+        val parentGroup = (parentRec?.view as? ViewGroup) ?: universal.getContainerView(parentId) ?: return
+        val childView = childRec?.view ?: universal.getNativeView(childId) ?: return
+        parentGroup.removeView(childView)
     }
 
     override fun attachExternalChild(parentId: Int, childView: View, index: Int) {
-        val parentRec = lookup(parentId) ?: return
+        val parentRec = lookup(parentId)
+        if (parentRec == null) {
+            if (universal.hasNodes()) {
+                universal.attachExternalChild(parentId, childView, index)
+            }
+            return
+        }
         val parentGroup = parentRec.view as? ViewGroup ?: return
         if (parentGroup === childView) return
         attachViewToGroup(parentGroup, childView, index)
@@ -480,7 +541,13 @@ class NsStandardBackend :
     }
 
     override fun detachExternalChild(parentId: Int, childView: View) {
-        val parentRec = lookup(parentId) ?: return
+        val parentRec = lookup(parentId)
+        if (parentRec == null) {
+            if (universal.hasNodes()) {
+                universal.detachExternalChild(parentId, childView)
+            }
+            return
+        }
         val parentGroup = parentRec.view as? ViewGroup ?: return
         parentGroup.removeView(childView)
     }
@@ -510,11 +577,26 @@ class NsStandardBackend :
                 host.attachA11yDelegateIfNeeded(rec.nodeId, rec.view)
             }
         }
+        if (universal.hasNodes()) {
+            universal.onAccessibilityServiceChanged(true)
+        }
+    }
+
+    override fun onNodeA11yLabelChanged(nodeId: Int, label: String?) {
+        if (universal.hasNodes()) {
+            universal.onNodeA11yLabelChanged(nodeId, label)
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onNodeClickableChanged(nodeId: Int, clickable: Boolean) {
-        val rec = nodes[nodeId] ?: return
+        val rec = nodes[nodeId]
+        if (rec == null) {
+            if (universal.hasNodes()) {
+                universal.onNodeClickableChanged(nodeId, clickable)
+            }
+            return
+        }
         applyTapEnabled(rec, clickable)
     }
 
@@ -545,11 +627,19 @@ class NsStandardBackend :
     ) {
         val rec = lookup(nodeId)
         val op = opcode and 0xFF
+        if (rec == null) {
+            if (universal.hasNodes() && universal.dispatchHostOp(op, propId, nodeId, arg0, arg1, inBatch)) {
+                return
+            }
+            if (op == NsAndroidRuntime.OP_HOST_ADOPT_VIEW) {
+                adoptHostedView(null, arg0, inBatch)
+            }
+            return
+        }
         if (op == NsAndroidRuntime.OP_HOST_ADOPT_VIEW) {
             adoptHostedView(rec, arg0, inBatch)
             return
         }
-        if (rec == null) return
         when (op) {
             NsAndroidRuntime.OP_HOST_SET_BG_COLOR -> {
                 rec.bgColorArgb = arg0
@@ -641,7 +731,13 @@ class NsStandardBackend :
     }
 
     override fun setStyleF32(nodeId: Int, propId: Int, value: Float, unit: Int, inBatch: Boolean) {
-        val rec = lookup(nodeId) ?: return
+        val rec = lookup(nodeId)
+        if (rec == null) {
+            if (universal.hasNodes()) {
+                universal.setStyleF32(nodeId, propId, value, unit, inBatch)
+            }
+            return
+        }
         val d = host.getDensity()
         when (propId) {
             PROP_WIDTH -> {
@@ -884,7 +980,13 @@ class NsStandardBackend :
         edgeMask: Int,
         inBatch: Boolean,
     ) {
-        val rec = lookup(nodeId) ?: return
+        val rec = lookup(nodeId)
+        if (rec == null) {
+            if (universal.hasNodes()) {
+                universal.setStyleEdgesF32(nodeId, propId, value, edgeMask, inBatch)
+            }
+            return
+        }
         val d = host.getDensity()
         val mask = if (edgeMask == 0) 0x0F else edgeMask
         when (propId) {
@@ -925,7 +1027,13 @@ class NsStandardBackend :
     }
 
     override fun setStyleI32(nodeId: Int, propId: Int, value: Int, inBatch: Boolean) {
-        val rec = lookup(nodeId) ?: return
+        val rec = lookup(nodeId)
+        if (rec == null) {
+            if (universal.hasNodes()) {
+                universal.setStyleI32(nodeId, propId, value, inBatch)
+            }
+            return
+        }
         when (propId) {
             PROP_HORIZONTAL_ALIGNMENT -> {
                 rec.hasCustomLp = true
@@ -1041,7 +1149,13 @@ class NsStandardBackend :
     }
 
     override fun resetStyle(nodeId: Int, inBatch: Boolean) {
-        val rec = lookup(nodeId) ?: return
+        val rec = lookup(nodeId)
+        if (rec == null) {
+            if (universal.hasNodes()) {
+                universal.resetStyle(nodeId, inBatch)
+            }
+            return
+        }
         rec.widthPx = ViewGroup.LayoutParams.WRAP_CONTENT
         rec.heightPx = ViewGroup.LayoutParams.WRAP_CONTENT
         rec.widthPercent = -1f
@@ -1099,7 +1213,13 @@ class NsStandardBackend :
     }
 
     override fun computeLayout(rootId: Int, availableWidth: Float, availableHeight: Float) {
-        val rec = lookup(rootId) ?: return
+        val rec = lookup(rootId)
+        if (rec == null) {
+            if (universal.hasNodes()) {
+                universal.computeLayout(rootId, availableWidth, availableHeight)
+            }
+            return
+        }
         // Flush any pending coalesced props before measuring
         if (dirtyNodes.isNotEmpty()) {
             val count = dirtyNodes.size
@@ -1133,7 +1253,10 @@ class NsStandardBackend :
     }
 
     override fun getRect(nodeId: Int): NsRect? {
-        val rec = nodes[nodeId] ?: return null
+        val rec = nodes[nodeId]
+        if (rec == null) {
+            return if (universal.hasNodes()) universal.getRect(nodeId) else null
+        }
         val v = rec.view
         val d = host.getDensity()
         return NsRect(
@@ -1142,6 +1265,19 @@ class NsStandardBackend :
             width = v.width / d,
             height = v.height / d,
         )
+    }
+
+    override fun applyFrame(
+        nodeId: Int,
+        x: Float,
+        y: Float,
+        width: Float,
+        height: Float,
+        inBatch: Boolean,
+    ) {
+        if (nodes[nodeId] == null && universal.hasNodes()) {
+            universal.applyFrame(nodeId, x, y, width, height, inBatch)
+        }
     }
 
     /* ============================================================================
@@ -1156,7 +1292,13 @@ class NsStandardBackend :
         arg1: Int,
         inBatch: Boolean,
     ) {
-        val rec = lookup(nodeId) ?: return
+        val rec = lookup(nodeId)
+        if (rec == null) {
+            if (universal.hasNodes()) {
+                universal.dispatchWidgetProp(opcode, nodeId, propId, arg0, arg1, inBatch)
+            }
+            return
+        }
         when (propId) {
             WPROP_TEXT_COLOR -> {
                 (rec.view as? TextView)?.setTextColor(arg0)
@@ -1322,7 +1464,13 @@ class NsStandardBackend :
         value: String,
         inBatch: Boolean,
     ) {
-        val rec = lookup(nodeId) ?: return
+        val rec = lookup(nodeId)
+        if (rec == null) {
+            if (universal.hasNodes()) {
+                universal.dispatchWidgetStr(opcode, nodeId, propId, value, inBatch)
+            }
+            return
+        }
         when (propId) {
             WPROP_TEXT -> {
                 rec.rawText = value
@@ -1706,6 +1854,10 @@ class NsStandardBackend :
      * ============================================================================ */
 
     override fun verifyRenderedNodes(): NsBackendVerifyResult {
+        val hasUniv = universal.hasNodes()
+        if (nodes.size == 0 && hasUniv) {
+            return universal.verifyRenderedNodes()
+        }
         var hasView = false
         var hasText = false
         var anyImage = false
@@ -1729,6 +1881,14 @@ class NsStandardBackend :
                 }
                 else -> hasView = true
             }
+        }
+        if (hasUniv) {
+            val u = universal.verifyRenderedNodes()
+            if (!u.valid) return NsBackendVerifyResult(valid = false)
+            hasView = hasView || u.hasView
+            hasText = hasText || u.hasText
+            anyImage = anyImage || u.anyImage
+            hasImage = hasImage || u.hasImage
         }
         return NsBackendVerifyResult(
             valid = true,
@@ -1754,6 +1914,9 @@ class NsStandardBackend :
                     src = rec.lastImageSrc,
                 ),
             )
+        }
+        if (universal.hasNodes()) {
+            universal.collectNodeSnapshots(out)
         }
     }
 }

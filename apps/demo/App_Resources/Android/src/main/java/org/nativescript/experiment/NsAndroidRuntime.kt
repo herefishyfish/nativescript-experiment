@@ -278,6 +278,8 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     private var activeBackends: Array<NsNodeBackend> = emptyArray()
     @Volatile
     private var defaultBackendId: Int = 0
+    @Volatile
+    private var explicitDefaultBackendId: Int = 0
 
     // Primitive nodeId -> backendId lookup table (zero boxing!)
     private val nodeBackend = IntIntTable(1024)
@@ -468,7 +470,8 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
             }
         }
         activeBackends = list.toTypedArray()
-        defaultBackendId = bestId
+        val pinned = explicitDefaultBackendId
+        defaultBackendId = if (pinned != 0 && backends[pinned] != null) pinned else bestId
 
         hostActivityRef?.get()?.let { act ->
             backend.onActivityAttached(act)
@@ -483,6 +486,45 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
             "[BACKEND] Registered id=$bid name=${backend.backendName} priority=${backend.defaultPriority} default=$defaultBackendId",
         )
     }
+
+    /**
+     * Overrides the default backend selected when `CREATE_NODE` passes `BACKEND_DEFAULT (0)`.
+     * Pass `BACKEND_DEFAULT (0)` to clear any explicit override and revert to highest-priority
+     * registered backend selection. Returns `true` when applied, `false` if [backendId] is not
+     * registered.
+     */
+    @Synchronized
+    fun setDefaultBackend(backendId: Int): Boolean {
+        if (backendId == NsBackendIds.BACKEND_DEFAULT) {
+            explicitDefaultBackendId = 0
+            var bestId = 0
+            var bestPriority = Int.MIN_VALUE
+            for (i in 1 until NsBackendIds.MAX_BACKENDS) {
+                val b = backends[i] ?: continue
+                if (b.defaultPriority > bestPriority) {
+                    bestPriority = b.defaultPriority
+                    bestId = i
+                }
+            }
+            defaultBackendId = bestId
+            Log.i(VERIFY_TAG, "[BACKEND] Default backend reset to auto (active=$defaultBackendId)")
+            return true
+        }
+        if (backendId !in 1 until NsBackendIds.MAX_BACKENDS || backends[backendId] == null) {
+            Log.w(VERIFY_TAG, "[BACKEND] Cannot set default backend to unregistered id=$backendId")
+            return false
+        }
+        explicitDefaultBackendId = backendId
+        defaultBackendId = backendId
+        Log.i(
+            VERIFY_TAG,
+            "[BACKEND] Default backend set to id=$backendId name=${backends[backendId]?.backendName}",
+        )
+        return true
+    }
+
+    /** Returns the active default backend ID used when `CREATE_NODE` passes `BACKEND_DEFAULT (0)`. */
+    fun getDefaultBackendId(): Int = defaultBackendId
 
     /** Returns true when a backend is registered for [backendId]. */
     fun hasBackend(backendId: Int): Boolean {
@@ -1887,6 +1929,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         snapshots.sortBy { it.nodeId }
         val sb = StringBuilder()
         sb.append("{\"rootNodeId\":").append(rootNodeId)
+        sb.append(",\"defaultBackendId\":").append(defaultBackendId)
         sb.append(",\"masonNative\":").append(hasBackend(NsBackendIds.BACKEND_MASON))
         sb.append(",\"backends\":[")
         val names = getRegisteredBackendNames()
