@@ -22,21 +22,38 @@ import {
   installNativeViewBridge,
   mountAndroidLegacyRoot,
   registerCoreElements,
+  registerModule,
   setColorConstructor,
   setDefaultMediaQueryContextProvider,
   setDevToolsRootViewProvider,
   type AndroidHostedViewRuntime,
   type ExternalColorConstructor,
 } from '@ns-experiment/compat';
+import { NsCollectionView } from './collection-view-view.js';
 
 export * from '@ns-experiment/core';
 export * from '@ns-experiment/compat';
+export * from '@ns-experiment/widget-collection-view';
+export {
+  NsCollectionView,
+  type NsCollectionItemActionEventData,
+  type NsCollectionItemTapEventData,
+  type NsCollectionLoadMoreEventData,
+  type NsCollectionScrollEventData,
+} from './collection-view-view.js';
 export {
   SegmentedBar as SegmentedBarBase,
   SegmentedBarItem as SegmentedBarItemBase,
   getRegisteredModules,
   registerModule,
 } from '@ns-experiment/compat';
+
+// Register built-in zero-opcode `NsCollectionView` so XML pages can declare
+// `<nscv:NsCollectionView xmlns:nscv="ui/collection-view" ... />`.
+registerModule('ui/collection-view', () => ({
+  NsCollectionView,
+  CollectionView: NsCollectionView,
+}));
 
 const systemCssClasses = new Set<string>(['ns-root', 'ns-android']);
 export const CSSUtils = {

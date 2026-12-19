@@ -29,6 +29,7 @@ def nsWidgetKotlinDirs = [
     new File(nsRepoRoot, "packages/widget-view/platforms/android/java"),
     new File(nsRepoRoot, "packages/widget-text/platforms/android/java"),
     new File(nsRepoRoot, "packages/widget-image/platforms/android/java"),
+    new File(nsRepoRoot, "packages/widget-collection-view/platforms/android/src/main/java"),
 ].findAll { it.exists() }
 
 android {
@@ -78,7 +79,7 @@ android {
                 exclude "**/NsExperimentMainActivity.kt"
             }
             resources {
-                srcDirs += new File(nsRepoRoot, "packages/compat/platforms/android/src/main/resources")
+                srcDirs = ["src/main/resources"]
             }
         }
     }

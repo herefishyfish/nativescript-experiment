@@ -2,6 +2,7 @@ import type { DynamicCommandTarget, NodeId } from '@ns-experiment/kernel';
 import {
   CollectionViewWidget,
   normalizeOrientation,
+  parseItemActionPayload,
   parseItemTapPayload,
   parseLoadMorePayload,
   parseScrollPayload,
@@ -42,6 +43,13 @@ export interface CollectionItemTapEvent<TItem = Record<string, unknown>> {
   readonly item: TItem | undefined;
 }
 
+export interface CollectionItemActionEvent<TItem = Record<string, unknown>> {
+  readonly nodeId: NodeId;
+  readonly index: number;
+  readonly action: string;
+  readonly item: TItem | undefined;
+}
+
 export interface CollectionLoadMoreEvent {
   readonly nodeId: NodeId;
   readonly itemCount: number;
@@ -52,6 +60,7 @@ export interface CollectionScrollEvent extends CollectionScrollMetrics {
 }
 
 export type CollectionItemTapListener<TItem> = (event: CollectionItemTapEvent<TItem>) => void;
+export type CollectionItemActionListener<TItem> = (event: CollectionItemActionEvent<TItem>) => void;
 export type CollectionLoadMoreListener = (event: CollectionLoadMoreEvent) => void;
 export type CollectionScrollListener = (event: CollectionScrollEvent) => void;
 
@@ -119,6 +128,7 @@ export class CollectionViewController<TItem = Record<string, unknown>> {
   private items: TItem[] = [];
   private templates: readonly CollectionTemplateDefinition[] = [];
   private readonly tapListeners = new Set<CollectionItemTapListener<TItem>>();
+  private readonly actionListeners = new Set<CollectionItemActionListener<TItem>>();
   private readonly loadMoreListeners = new Set<CollectionLoadMoreListener>();
   private readonly scrollListeners = new Set<CollectionScrollListener>();
   private explicitScrollEventsEnabled: boolean | undefined;
@@ -596,6 +606,13 @@ export class CollectionViewController<TItem = Record<string, unknown>> {
     };
   }
 
+  onItemAction(listener: CollectionItemActionListener<TItem>): () => void {
+    this.actionListeners.add(listener);
+    return () => {
+      this.actionListeners.delete(listener);
+    };
+  }
+
   onLoadMore(listener: CollectionLoadMoreListener): () => void {
     this.loadMoreListeners.add(listener);
     return () => {
@@ -648,6 +665,21 @@ export class CollectionViewController<TItem = Record<string, unknown>> {
         return true;
       }
 
+      case 'itemAction': {
+        const parsed = parseItemActionPayload(rawValue);
+        if (parsed.index < 0) return false;
+        const payload: CollectionItemActionEvent<TItem> = {
+          nodeId: this.nodeId,
+          index: parsed.index,
+          action: parsed.action,
+          item: this.items[parsed.index],
+        };
+        for (const fn of this.actionListeners) {
+          fn(payload);
+        }
+        return true;
+      }
+
       case 'loadMoreItems': {
         const itemCount = parseLoadMorePayload(rawValue, this.items.length);
         const payload: CollectionLoadMoreEvent = {
@@ -687,6 +719,7 @@ export class CollectionViewController<TItem = Record<string, unknown>> {
     this.disconnectObservable?.();
     this.disconnectObservable = null;
     this.tapListeners.clear();
+    this.actionListeners.clear();
     this.loadMoreListeners.clear();
     this.scrollListeners.clear();
     activeControllers.delete(Number(this.nodeId));

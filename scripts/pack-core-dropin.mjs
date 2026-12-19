@@ -144,7 +144,7 @@ function buildAndroidAar(abis) {
 function buildDtsDeclarations(pkgDir) {
   console.log('[pack-core-dropin] 2. Emitting TypeScript declarations (.d.ts)...');
   const tscBin = path.join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
-  for (const pkgName of ['kernel', 'core', 'compat']) {
+  for (const pkgName of ['kernel', 'core', 'compat', 'widget-collection-view']) {
     const pkgRoot = path.join(repoRoot, 'packages', pkgName);
     execFileSync(process.execPath, [tscBin, '-p', path.join(pkgRoot, 'tsconfig.json')], {
       cwd: pkgRoot,
@@ -154,6 +154,11 @@ function buildDtsDeclarations(pkgDir) {
 
   const typesDir = path.join(pkgDir, 'types');
   copyDtsTree(path.join(repoRoot, 'packages', 'kernel', 'dist'), path.join(typesDir, 'kernel'), []);
+  copyDtsTree(
+    path.join(repoRoot, 'packages', 'widget-collection-view', 'dist'),
+    path.join(typesDir, 'widget-collection-view'),
+    [[/from ['"]@ns-experiment\/kernel['"]/g, "from '../kernel/index.js'"]],
+  );
   copyDtsTree(path.join(repoRoot, 'packages', 'core', 'dist'), path.join(typesDir, 'core'), [
     [
       /export interface PlatformHostSlot \{[\s\S]*?\n\}/,
@@ -189,7 +194,60 @@ function buildDtsDeclarations(pkgDir) {
     [
       "export * from './types/core/index.js';",
       "export * from './types/compat/index.js';",
+      "export * from './types/widget-collection-view/index.js';",
       "export { getRegisteredModules, registerModule } from './types/compat/index.js';",
+      "import type { View, ObservableArray } from './types/compat/index.js';",
+      "import type { CollectionViewController, CollectionTemplateDefinition, CollectionTemplateMap, CollectionViewOrientationInput, CollectionPatchOp } from './types/widget-collection-view/index.js';",
+      'export interface NsCollectionItemTapEventData<TItem = Record<string, unknown>> {',
+      "  eventName: 'itemTap';",
+      '  object: NsCollectionView<TItem>;',
+      '  index: number;',
+      '  item: TItem | undefined;',
+      '}',
+      'export interface NsCollectionItemActionEventData<TItem = Record<string, unknown>> {',
+      "  eventName: 'itemAction';",
+      '  object: NsCollectionView<TItem>;',
+      '  index: number;',
+      '  action: string;',
+      '  item: TItem | undefined;',
+      '}',
+      'export interface NsCollectionLoadMoreEventData<TItem = Record<string, unknown>> {',
+      "  eventName: 'loadMoreItems';",
+      '  object: NsCollectionView<TItem>;',
+      '  itemCount: number;',
+      '}',
+      'export interface NsCollectionScrollEventData<TItem = Record<string, unknown>> {',
+      "  eventName: 'scroll';",
+      '  object: NsCollectionView<TItem>;',
+      '  offsetX: number;',
+      '  offsetY: number;',
+      '  firstVisible: number;',
+      '  lastVisible: number;',
+      '}',
+      'export declare class NsCollectionView<TItem = Record<string, unknown>> extends View {',
+      "  static readonly itemTapEvent: 'itemTap';",
+      "  static readonly itemActionEvent: 'itemAction';",
+      "  static readonly loadMoreItemsEvent: 'loadMoreItems';",
+      "  static readonly scrollEvent: 'scroll';",
+      '  readonly controller: CollectionViewController<TItem> | null;',
+      '  templates: readonly CollectionTemplateDefinition[] | CollectionTemplateMap | undefined;',
+      '  items: readonly TItem[] | ObservableArray<TItem> | undefined;',
+      '  templateKeyField: string;',
+      '  orientation: CollectionViewOrientationInput;',
+      '  spanCount: number | undefined;',
+      '  colWidth: number | undefined;',
+      '  rowHeight: number | undefined;',
+      '  itemSpacing: number | undefined;',
+      '  loadMoreThreshold: number;',
+      '  recyclePoolSize: number | undefined;',
+      '  setCollectionBackgroundColor(color: number | string): void;',
+      '  setTemplates(templates: readonly CollectionTemplateDefinition[] | CollectionTemplateMap): void;',
+      '  setItems(items: readonly TItem[]): void;',
+      '  appendItems(items: readonly TItem[]): void;',
+      '  updateItem(index: number, item: TItem): void;',
+      '  batchPatches(ops: readonly CollectionPatchOp<TItem>[]): void;',
+      '  scrollToIndex(index: number, animated?: boolean): void;',
+      '}',
       'export declare function setActivityCallbacks(activity: any): void;',
       'export declare function isEmbedded(): boolean;',
       '',
@@ -258,6 +316,8 @@ function stagePackageFiles(pkgDir, { version, builtAar }) {
     'ui/activity-indicator/index.js',
     'ui/builder/index.js',
     'ui/button/index.js',
+    'ui/collection-view/index.js',
+    'ui/collection-view.js',
     'ui/content-view/index.js',
     'ui/core/properties/index.js',
     'ui/core/view/index.js',

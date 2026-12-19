@@ -23,7 +23,7 @@ export type CollectionViewOrientationInput =
   | CollectionViewOrientationValue;
 
 /** Native events emitted by `"ns/CollectionView"` via `NsAndroidRuntime.emitNodeValueEvent`. */
-export const COLLECTION_VIEW_EVENTS = ['itemTap', 'loadMoreItems', 'scroll'] as const;
+export const COLLECTION_VIEW_EVENTS = ['itemTap', 'itemAction', 'loadMoreItems', 'scroll'] as const;
 export type CollectionViewEventName = (typeof COLLECTION_VIEW_EVENTS)[number];
 
 /**
@@ -105,6 +105,19 @@ export function scrollCollectionViewToIndex(
 export function parseItemTapPayload(raw: string): number {
   const parsed = Number.parseInt(raw.trim(), 10);
   return Number.isInteger(parsed) && parsed >= 0 ? parsed : -1;
+}
+
+/** Parses native `itemAction` value payload (`"${position}:${action}"`) into `{ index, action }`. */
+export function parseItemActionPayload(raw: string): { index: number; action: string } {
+  const colon = raw.indexOf(':');
+  if (colon <= 0) {
+    return { index: -1, action: '' };
+  }
+  const index = Number.parseInt(raw.slice(0, colon).trim(), 10);
+  const action = raw.slice(colon + 1).trim();
+  return Number.isInteger(index) && index >= 0 && action.length > 0
+    ? { index, action }
+    : { index: -1, action: '' };
 }
 
 /** Parses native `loadMoreItems` value payload (`"${itemCount}"`) into a non-negative integer count. */

@@ -77,6 +77,10 @@ export interface CollectionNodeBaseProps {
   readonly bgBind?: string | undefined;
   /** Item field key dynamically binding view opacity (`0..1`). */
   readonly opacityBind?: string | undefined;
+  /** Item field key dynamically binding left padding in dp (e.g. threaded reply indentation). */
+  readonly padLeftBind?: string | undefined;
+  /** Optional named sub-element tap action emitted via `itemAction` (`"${index}:${tapAction}"`). */
+  readonly tapAction?: string | undefined;
 }
 
 export interface CollectionContainerProps extends CollectionNodeBaseProps {

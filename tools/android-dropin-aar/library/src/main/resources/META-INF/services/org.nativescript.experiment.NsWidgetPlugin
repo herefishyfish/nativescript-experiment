@@ -1,0 +1,3 @@
+org.nativescript.experiment.standard.NsStandardWidgetPlugin
+org.nativescript.experiment.standard.NsPickerWidgetPlugin
+org.nativescript.experiment.collectionview.NsCollectionViewPlugin

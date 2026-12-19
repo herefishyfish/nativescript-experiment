@@ -64,7 +64,14 @@ internal object NsCollectionViewTemplates {
         VIEW_BG,
         VIEW_VISIBLE,
         VIEW_OPACITY,
+        PAD_LEFT,
     }
+
+    /** Pre-compiled clickable sub-view action binding attached ONCE in `onCreateViewHolder`. */
+    class ActionBinding(
+        val view: View,
+        val action: String,
+    )
 
     /**
      * Pre-compiled binding slot pointing directly to a native child `View` inside a `ViewHolder`.
@@ -84,11 +91,12 @@ internal object NsCollectionViewTemplates {
         val hideWhenEmpty: Boolean,
     )
 
-    /** Recycled `RecyclerView.ViewHolder` holding flat slot and image-view arrays. */
+    /** Recycled `RecyclerView.ViewHolder` holding flat slot, image-view, and action-binding arrays. */
     class CompiledViewHolder(
         itemView: View,
         val slots: Array<SlotBinding>,
         val imageViews: Array<ImageView>,
+        val actionBindings: Array<ActionBinding>,
     ) : RecyclerView.ViewHolder(itemView)
 
     /** Immutable compiled template descriptor for a single `viewType`. */
@@ -120,6 +128,8 @@ internal object NsCollectionViewTemplates {
         val visibleBind: String?,
         val bgBind: String?,
         val opacityBind: String?,
+        val padLeftBind: String?,
+        val tapAction: String?,
     )
 
     class ContainerSpec(
@@ -146,12 +156,14 @@ internal object NsCollectionViewTemplates {
         visibleBind: String?,
         bgBind: String?,
         opacityBind: String?,
+        padLeftBind: String?,
+        tapAction: String?,
     ) : NodeSpec(
         widthDp, heightDp, weight,
         marginLeftDp, marginTopDp, marginRightDp, marginBottomDp,
         padLeftDp, padTopDp, padRightDp, padBottomDp,
         bgColor, cornerRadiusDp, borderWidthDp, borderColor,
-        alignSelf, visibleBind, bgBind, opacityBind,
+        alignSelf, visibleBind, bgBind, opacityBind, padLeftBind, tapAction,
     )
 
     class TextSpec(
@@ -184,12 +196,14 @@ internal object NsCollectionViewTemplates {
         visibleBind: String?,
         bgBind: String?,
         opacityBind: String?,
+        padLeftBind: String?,
+        tapAction: String?,
     ) : NodeSpec(
         widthDp, heightDp, weight,
         marginLeftDp, marginTopDp, marginRightDp, marginBottomDp,
         padLeftDp, padTopDp, padRightDp, padBottomDp,
         bgColor, cornerRadiusDp, borderWidthDp, borderColor,
-        alignSelf, visibleBind, bgBind, opacityBind,
+        alignSelf, visibleBind, bgBind, opacityBind, padLeftBind, tapAction,
     )
 
     class ImageSpec(
@@ -218,12 +232,14 @@ internal object NsCollectionViewTemplates {
         visibleBind: String?,
         bgBind: String?,
         opacityBind: String?,
+        padLeftBind: String?,
+        tapAction: String?,
     ) : NodeSpec(
         widthDp, heightDp, weight,
         marginLeftDp, marginTopDp, marginRightDp, marginBottomDp,
         padLeftDp, padTopDp, padRightDp, padBottomDp,
         bgColor, cornerRadiusDp, borderWidthDp, borderColor,
-        alignSelf, visibleBind, bgBind, opacityBind,
+        alignSelf, visibleBind, bgBind, opacityBind, padLeftBind, tapAction,
     )
 
     class BadgeSpec(
@@ -253,12 +269,14 @@ internal object NsCollectionViewTemplates {
         visibleBind: String?,
         bgBind: String?,
         opacityBind: String?,
+        padLeftBind: String?,
+        tapAction: String?,
     ) : NodeSpec(
         widthDp, heightDp, weight,
         marginLeftDp, marginTopDp, marginRightDp, marginBottomDp,
         padLeftDp, padTopDp, padRightDp, padBottomDp,
         bgColor, cornerRadiusDp, borderWidthDp, borderColor,
-        alignSelf, visibleBind, bgBind, opacityBind,
+        alignSelf, visibleBind, bgBind, opacityBind, padLeftBind, tapAction,
     )
 
     /** Built-in fallback template used when an item references an unregistered template name. */
@@ -293,6 +311,8 @@ internal object NsCollectionViewTemplates {
             visibleBind = null,
             bgBind = null,
             opacityBind = null,
+            padLeftBind = null,
+            tapAction = null,
         )
         return CompiledTemplate(
             name = DEFAULT_TEMPLATE_NAME,
@@ -390,6 +410,8 @@ internal object NsCollectionViewTemplates {
         val visibleBind = optNonBlankString(obj, "visibleBind")
         val bgBind = optNonBlankString(obj, "bgBind")
         val opacityBind = optNonBlankString(obj, "opacityBind")
+        val padLeftBind = optNonBlankString(obj, "padLeftBind")
+        val tapAction = optNonBlankString(obj, "tapAction")
 
         return when (type) {
             "row", "col", "box", "stack" -> {
@@ -436,6 +458,8 @@ internal object NsCollectionViewTemplates {
                     visibleBind = visibleBind,
                     bgBind = bgBind,
                     opacityBind = opacityBind,
+                    padLeftBind = padLeftBind,
+                    tapAction = tapAction,
                 )
             }
 
@@ -480,6 +504,8 @@ internal object NsCollectionViewTemplates {
                     visibleBind = visibleBind,
                     bgBind = bgBind,
                     opacityBind = opacityBind,
+                    padLeftBind = padLeftBind,
+                    tapAction = tapAction,
                 )
             }
 
@@ -516,6 +542,8 @@ internal object NsCollectionViewTemplates {
                     visibleBind = visibleBind,
                     bgBind = bgBind,
                     opacityBind = opacityBind,
+                    padLeftBind = padLeftBind,
+                    tapAction = tapAction,
                 )
             }
 
@@ -560,6 +588,8 @@ internal object NsCollectionViewTemplates {
                     visibleBind = visibleBind,
                     bgBind = bgBind,
                     opacityBind = opacityBind,
+                    padLeftBind = padLeftBind,
+                    tapAction = tapAction,
                 )
             }
 
@@ -580,7 +610,8 @@ internal object NsCollectionViewTemplates {
     ): CompiledViewHolder {
         val slots = ArrayList<SlotBinding>(8)
         val images = ArrayList<ImageView>(2)
-        val rootView = buildViewTree(parent.context, template.root, density, slots, images)
+        val actions = ArrayList<ActionBinding>(4)
+        val rootView = buildViewTree(parent.context, template.root, density, slots, images, actions)
 
         // Root RecyclerView LayoutParams
         val rootW = when {
@@ -607,6 +638,7 @@ internal object NsCollectionViewTemplates {
             itemView = rootView,
             slots = slots.toTypedArray(),
             imageViews = images.toTypedArray(),
+            actionBindings = actions.toTypedArray(),
         )
     }
 
@@ -616,6 +648,7 @@ internal object NsCollectionViewTemplates {
         d: Float,
         slots: ArrayList<SlotBinding>,
         images: ArrayList<ImageView>,
+        actions: ArrayList<ActionBinding>,
     ): View {
         val view: View
         var bgDrawable: GradientDrawable? = null
@@ -635,13 +668,13 @@ internal object NsCollectionViewTemplates {
                 }
 
                 bgDrawable = applyCommonStyling(view, spec, d, forceDrawable = false)
-                registerCommonBindings(view, spec, bgDrawable, slots)
+                registerCommonBindings(view, spec, bgDrawable, d, slots, actions)
 
                 val gapPx = (spec.gapDp * d).roundToInt().coerceAtLeast(0)
                 val childCount = spec.children.size
                 for (i in 0 until childCount) {
                     val childSpec = spec.children[i]
-                    val childView = buildViewTree(ctx, childSpec, d, slots, images)
+                    val childView = buildViewTree(ctx, childSpec, d, slots, images, actions)
                     val lp = createChildLayoutParams(spec.kind, childSpec, d, gapPx, isFirst = i == 0)
                     view.addView(childView, lp)
                 }
@@ -674,7 +707,7 @@ internal object NsCollectionViewTemplates {
                     gravity = spec.align or Gravity.CENTER_VERTICAL
                 }
                 bgDrawable = applyCommonStyling(tv, spec, d, forceDrawable = false)
-                registerCommonBindings(tv, spec, bgDrawable, slots)
+                registerCommonBindings(tv, spec, bgDrawable, d, slots, actions)
                 if (spec.bind != null) {
                     slots.add(
                         createSlot(
@@ -717,13 +750,13 @@ internal object NsCollectionViewTemplates {
                     }
                     img.clipToOutline = true
                 }
-                registerCommonBindings(img, spec, bgDrawable, slots)
+                registerCommonBindings(img, spec, bgDrawable, d, slots, actions)
 
                 val hintW = if (spec.widthDp > 0f) (spec.widthDp * d).roundToInt().coerceAtLeast(1) else 0
                 val hintH = if (spec.heightDp > 0f) (spec.heightDp * d).roundToInt().coerceAtLeast(1) else 0
-                images.add(img)
 
                 if (spec.bind != null) {
+                    images.add(img)
                     slots.add(
                         createSlot(
                             kind = SlotKind.IMAGE,
@@ -773,6 +806,9 @@ internal object NsCollectionViewTemplates {
                 }
                 if (spec.opacityBind != null) {
                     slots.add(createSlot(SlotKind.VIEW_OPACITY, spec.opacityBind, tv))
+                }
+                if (spec.tapAction != null) {
+                    actions.add(ActionBinding(tv, spec.tapAction))
                 }
                 if (spec.bind != null) {
                     slots.add(
@@ -847,6 +883,10 @@ internal object NsCollectionViewTemplates {
                 }
             }
             view.background = drawable
+            if (spec.cornerRadiusDp > 0f && view is ViewGroup) {
+                view.outlineProvider = ViewOutlineProvider.BACKGROUND
+                view.clipToOutline = true
+            }
             return drawable
         } else if (spec.bgColor != null) {
             view.setBackgroundColor(spec.bgColor)
@@ -858,7 +898,9 @@ internal object NsCollectionViewTemplates {
         view: View,
         spec: NodeSpec,
         bgDrawable: GradientDrawable?,
+        d: Float,
         slots: ArrayList<SlotBinding>,
+        actions: ArrayList<ActionBinding>,
     ) {
         if (spec.bgBind != null) {
             slots.add(
@@ -877,6 +919,20 @@ internal object NsCollectionViewTemplates {
         }
         if (spec.opacityBind != null) {
             slots.add(createSlot(SlotKind.VIEW_OPACITY, spec.opacityBind, view))
+        }
+        if (spec.padLeftBind != null) {
+            slots.add(
+                createSlot(
+                    kind = SlotKind.PAD_LEFT,
+                    key = spec.padLeftBind,
+                    view = view,
+                    hintWidthPx = (spec.padLeftDp * d).roundToInt().coerceAtLeast(0),
+                    hintHeightPx = (d * 100f).roundToInt().coerceAtLeast(100),
+                ),
+            )
+        }
+        if (spec.tapAction != null) {
+            actions.add(ActionBinding(view, spec.tapAction))
         }
     }
 
@@ -1048,6 +1104,24 @@ internal object NsCollectionViewTemplates {
                     }
                     if (slot.view.alpha != alpha) {
                         slot.view.alpha = alpha
+                    }
+                }
+
+                SlotKind.PAD_LEFT -> {
+                    val density = slot.hintHeightPx / 100f
+                    val padDp = when (raw) {
+                        is Number -> raw.toFloat()
+                        is String -> raw.toFloatOrNull() ?: Float.NaN
+                        else -> Float.NaN
+                    }
+                    val padLPx = if (padDp.isFinite() && padDp >= 0f) {
+                        (padDp * density).roundToInt()
+                    } else {
+                        slot.hintWidthPx
+                    }
+                    val v = slot.view
+                    if (v.paddingLeft != padLPx) {
+                        v.setPadding(padLPx, v.paddingTop, v.paddingRight, v.paddingBottom)
                     }
                 }
             }

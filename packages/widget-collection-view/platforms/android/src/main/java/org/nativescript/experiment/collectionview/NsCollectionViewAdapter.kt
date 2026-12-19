@@ -89,6 +89,7 @@ internal class NsCollectionItemDecoration : RecyclerView.ItemDecoration() {
 internal class NsCollectionViewAdapter(
     private val density: Float,
     private val onItemTap: (position: Int) -> Unit,
+    private val onItemAction: (position: Int, action: String) -> Unit,
     private val onItemCountChanged: (oldCount: Int, newCount: Int) -> Unit,
 ) : RecyclerView.Adapter<CompiledViewHolder>() {
 
@@ -307,6 +308,17 @@ internal class NsCollectionViewAdapter(
                 onItemTap(pos)
             }
         }
+        val actions = holder.actionBindings
+        for (i in actions.indices) {
+            val binding = actions[i]
+            val actionName = binding.action
+            binding.view.setOnClickListener {
+                val pos = holder.bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) {
+                    onItemAction(pos, actionName)
+                }
+            }
+        }
         return holder
     }
 
@@ -413,6 +425,11 @@ internal class NsCollectionViewController(
             onItemTap = { pos ->
                 if (!destroyed) {
                     emitValueEvent("itemTap", pos.toString())
+                }
+            },
+            onItemAction = { pos, action ->
+                if (!destroyed) {
+                    emitValueEvent("itemAction", "$pos:$action")
                 }
             },
             onItemCountChanged = { oldCount, newCount ->

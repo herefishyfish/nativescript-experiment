@@ -32,6 +32,10 @@ export default defineConfig({
       '@ns-experiment/core': path.resolve(repoRoot, 'packages/core/src/index.ts'),
       '@ns-experiment/compat': path.resolve(repoRoot, 'packages/compat/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(repoRoot, 'packages/kernel/src/index.ts'),
+      '@ns-experiment/widget-collection-view': path.resolve(
+        repoRoot,
+        'packages/widget-collection-view/src/index.ts',
+      ),
     },
   },
   build: {
