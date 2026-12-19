@@ -1,0 +1,5 @@
+// Native AndroidX RecyclerView dependency for @ns-experiment/widget-collection-view.
+// Auto-discovered ONLY when an app installs @ns-experiment/widget-collection-view (0 bytes when unused).
+dependencies {
+    implementation "androidx.recyclerview:recyclerview:1.3.2"
+}
