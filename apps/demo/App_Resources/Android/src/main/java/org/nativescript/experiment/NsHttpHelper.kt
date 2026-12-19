@@ -2,14 +2,21 @@ package org.nativescript.experiment
 
 import android.app.Activity
 import android.content.ContextWrapper
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
+import android.util.LruCache
 import android.widget.ImageView
-import com.bumptech.glide.Glide
 import org.json.JSONArray
 import org.json.JSONObject
+import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.ByteBuffer
+import java.nio.charset.StandardCharsets
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.Executors
 
 /**
@@ -29,12 +36,57 @@ interface NsHttpResponseCallback {
 }
 
 /**
+ * Single-API HTTP callback delivering response payload either as a bulk `DirectByteBuffer`
+ * (convertible to V8 `ArrayBuffer` in 1 call via `ArrayBuffer.from`) or a pre-decoded UTF-8
+ * `String` (0-copy for text/JSON requests) onto the Android Main Looper.
+ */
+interface NsHttpDirectCallback {
+    fun onResponse(
+        statusCode: Int,
+        headersJson: String?,
+        bodyBuf: ByteBuffer?,
+        bodyUtf8: String?,
+        error: String?,
+    )
+}
+
+/**
  * Minimal pure-Kotlin `HttpURLConnection` background-thread fetcher + Glide image loader
  * used when `globalThis.fetch` is unavailable on Android V8.
  */
 object NsHttpHelper {
     private val executor = Executors.newCachedThreadPool()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val imageCache: LruCache<String, Bitmap> = run {
+        val maxKb = ((Runtime.getRuntime().maxMemory() / 1024L) / 16L).toInt().coerceIn(4096, 16384)
+        object : LruCache<String, Bitmap>(maxKb) {
+            override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+        }
+    }
+    private val activeImageUrls: MutableMap<ImageView, String> =
+        Collections.synchronizedMap(WeakHashMap())
+
+    private fun isContextDestroyed(view: ImageView): Boolean {
+        var unwrapped = view.context ?: return true
+        while (unwrapped is ContextWrapper) {
+            if (unwrapped is Activity) {
+                return unwrapped.isDestroyed || unwrapped.isFinishing
+            }
+            unwrapped = unwrapped.baseContext ?: break
+        }
+        return false
+    }
+
+    private fun readBufferBytes(buf: ByteBuffer?, len: Int): ByteArray? {
+        if (buf == null || len <= 0) return null
+        val dup = buf.duplicate()
+        dup.rewind()
+        val count = minOf(len, dup.remaining())
+        if (count <= 0) return null
+        val out = ByteArray(count)
+        dup.get(out)
+        return out
+    }
 
     @JvmStatic
     fun fetchBytes(urlString: String, timeoutMs: Int, callback: NsHttpBytesCallback) {
@@ -43,6 +95,114 @@ object NsHttpHelper {
                 callback.onResponse(statusCode, body, error)
             }
         })
+    }
+
+    @JvmStatic
+    fun requestDirect(
+        method: String,
+        urlString: String,
+        headersJson: String?,
+        bodyBuf: ByteBuffer?,
+        bodyLen: Int,
+        timeoutMs: Int,
+        callback: NsHttpDirectCallback,
+    ) {
+        requestDirect(method, urlString, headersJson, bodyBuf, bodyLen, timeoutMs, true, false, callback)
+    }
+
+    @JvmStatic
+    fun requestDirect(
+        method: String,
+        urlString: String,
+        headersJson: String?,
+        bodyBuf: ByteBuffer?,
+        bodyLen: Int,
+        timeoutMs: Int,
+        followRedirects: Boolean,
+        decodeUtf8: Boolean,
+        callback: NsHttpDirectCallback,
+    ) {
+        // Copy DirectByteBuffer payload synchronously on the calling thread before hopping threads
+        // so V8 GC / mutation cannot invalidate the buffer while the HTTP call is in flight.
+        val bodyBytes = readBufferBytes(bodyBuf, bodyLen)
+        executor.execute {
+            var conn: HttpURLConnection? = null
+            try {
+                val url = URL(urlString)
+                val upperMethod = if (method.isBlank()) "GET" else method.uppercase()
+                conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = upperMethod
+                    instanceFollowRedirects = followRedirects
+                    val t = if (timeoutMs > 0) timeoutMs else 15000
+                    connectTimeout = t
+                    readTimeout = t
+                    if (!headersJson.isNullOrBlank()) {
+                        val hdrObj = JSONObject(headersJson)
+                        val keys = hdrObj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            setRequestProperty(k, hdrObj.optString(k, ""))
+                        }
+                    }
+                    if (bodyBytes != null && upperMethod != "GET" && upperMethod != "HEAD") {
+                        doOutput = true
+                        outputStream.use { it.write(bodyBytes) }
+                    }
+                }
+                val status = conn.responseCode
+                val headersObj = JSONObject()
+                val rawHeaders = conn.headerFields
+                if (rawHeaders != null) {
+                    for ((k, vals) in rawHeaders) {
+                        if (k == null || vals == null || vals.isEmpty()) continue
+                        if (vals.size == 1) {
+                            headersObj.put(k, vals[0])
+                        } else {
+                            val arr = JSONArray()
+                            for (v in vals) arr.put(v)
+                            headersObj.put(k, arr)
+                        }
+                    }
+                }
+                val bytes = if (upperMethod == "HEAD") {
+                    ByteArray(0)
+                } else {
+                    val stream = if (status in 200..399) conn.inputStream else conn.errorStream
+                    stream?.use { it.readBytes() } ?: ByteArray(0)
+                }
+                val headersStr = headersObj.toString()
+                val responseBuf: ByteBuffer?
+                val responseUtf8: String?
+                if (decodeUtf8) {
+                    responseBuf = null
+                    responseUtf8 = if (bytes.isEmpty()) "" else String(bytes, StandardCharsets.UTF_8)
+                } else {
+                    responseUtf8 = null
+                    responseBuf = if (bytes.isEmpty()) {
+                        null
+                    } else {
+                        ByteBuffer.allocateDirect(bytes.size).apply {
+                            put(bytes)
+                            rewind()
+                        }
+                    }
+                }
+                mainHandler.post {
+                    callback.onResponse(status, headersStr, responseBuf, responseUtf8, null)
+                }
+            } catch (t: Throwable) {
+                val msg = t.message ?: t.toString()
+                mainHandler.post {
+                    callback.onResponse(0, null, null, null, msg)
+                }
+            } finally {
+                try {
+                    conn?.disconnect()
+                } catch (_: Throwable) {
+                    // ignore
+                }
+            }
+        }
     }
 
     @JvmStatic
@@ -121,19 +281,45 @@ object NsHttpHelper {
     @JvmStatic
     fun loadImageInto(view: ImageView, url: String) {
         if (url.isBlank()) return
-        val ctx = view.context ?: return
-        var unwrapped = ctx
-        while (unwrapped is ContextWrapper) {
-            if (unwrapped is Activity) {
-                if (unwrapped.isDestroyed || unwrapped.isFinishing) return
-                break
-            }
-            unwrapped = unwrapped.baseContext
+        if (isContextDestroyed(view)) return
+        activeImageUrls[view] = url
+        val cached = imageCache.get(url)
+        if (cached != null && !cached.isRecycled) {
+            view.setImageBitmap(cached)
+            return
         }
-        try {
-            Glide.with(view).load(url).into(view)
-        } catch (_: Throwable) {
-            // Ignore transient lifecycle errors if view detached before Glide request started.
+        val viewRef = WeakReference(view)
+        executor.execute {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    instanceFollowRedirects = true
+                    connectTimeout = 15000
+                    readTimeout = 15000
+                }
+                val status = conn.responseCode
+                if (status !in 200..299) return@execute
+                val bytes = conn.inputStream?.use { it.readBytes() } ?: return@execute
+                if (bytes.isEmpty()) return@execute
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@execute
+                imageCache.put(url, bmp)
+                mainHandler.post {
+                    val target = viewRef.get() ?: return@post
+                    if (isContextDestroyed(target)) return@post
+                    if (activeImageUrls[target] == url && !bmp.isRecycled) {
+                        target.setImageBitmap(bmp)
+                    }
+                }
+            } catch (_: Throwable) {
+                // Ignore transient network/lifecycle errors.
+            } finally {
+                try {
+                    conn?.disconnect()
+                } catch (_: Throwable) {
+                    // ignore
+                }
+            }
         }
     }
 }

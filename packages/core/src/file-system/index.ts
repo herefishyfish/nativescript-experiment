@@ -109,6 +109,9 @@ export interface FileSystemBackend {
   readBytes(filePath: string): Uint8Array;
   writeBytes(filePath: string, data: Uint8Array): void;
   appendBytes(filePath: string, data: Uint8Array): void;
+  readText?(filePath: string, encoding?: string): string;
+  writeText?(filePath: string, content: string, encoding?: string): void;
+  appendText?(filePath: string, content: string, encoding?: string): void;
   copyFile(srcPath: string, destPath: string): void;
   rename(oldPath: string, newPath: string): void;
   remove(targetPath: string): void;
@@ -488,15 +491,242 @@ export function createMemoryFileSystemBackend(
   };
 }
 
+function byteBufferToUint8Array(buf: unknown): Uint8Array {
+  if (!buf) {
+    return new Uint8Array(0);
+  }
+  if (buf instanceof Uint8Array) {
+    return buf.slice();
+  }
+  if (buf instanceof ArrayBuffer) {
+    return new Uint8Array(buf).slice();
+  }
+  const abFrom = (ArrayBuffer as unknown as { from?: (src: unknown) => ArrayBuffer }).from;
+  if (typeof abFrom === 'function') {
+    try {
+      const ab = abFrom(buf);
+      if (ab instanceof ArrayBuffer) {
+        return new Uint8Array(ab).slice();
+      }
+    } catch {
+      // Fall through to element-copy fallback
+    }
+  }
+  const bb = buf as {
+    remaining?: () => number;
+    limit?: () => number;
+    get?: (idx: number) => number;
+  };
+  const len =
+    typeof bb.remaining === 'function'
+      ? Number(bb.remaining())
+      : typeof bb.limit === 'function'
+        ? Number(bb.limit())
+        : 0;
+  const out = new Uint8Array(len);
+  if (typeof bb.get === 'function') {
+    for (let i = 0; i < len; i++) {
+      out[i] = Number(bb.get(i)) & 0xff;
+    }
+  }
+  return out;
+}
+
+function toDirectInputBuffer(data: Uint8Array): Uint8Array | null {
+  if (data.byteLength === 0) {
+    return null;
+  }
+  return data.byteOffset === 0 && data.byteLength === data.buffer.byteLength ? data : data.slice();
+}
+
 function createAndroidFileSystemBackend(): FileSystemBackend | null {
   const g = globalThis as Record<string, any>;
-  if (!g.java?.io?.File || !g.android) {
+  const fsHelper = g.org?.nativescript?.experiment?.NsFileSystemHelper;
+  const hasJavaFallback = Boolean(g.java?.io?.File && g.android);
+  if (!fsHelper && !hasJavaFallback) {
     return null;
   }
   try {
     const app = g.com?.tns?.NativeScriptApplication?.getInstance?.();
     const ctx = app?.getApplicationContext?.() ?? app;
-    if (!ctx || typeof ctx.getFilesDir !== 'function') {
+
+    // Fast 1-call single-API Kotlin NsFileSystemHelper backend (DirectByteBuffer + bulk ops)
+    if (fsHelper && typeof fsHelper.readBytesDirect === 'function') {
+      let documentsPath: string;
+      let externalDocumentsPath: string;
+      let tempPath: string;
+      let currentAppPath: string;
+
+      if (ctx && typeof fsHelper.initKnownDirsJson === 'function') {
+        const dirs = JSON.parse(String(fsHelper.initKnownDirsJson(ctx))) as {
+          documents: string;
+          externalDocuments: string;
+          temp: string;
+          currentApp: string;
+        };
+        documentsPath = path.normalize(dirs.documents);
+        externalDocumentsPath = path.normalize(dirs.externalDocuments);
+        tempPath = path.normalize(dirs.temp);
+        currentAppPath = path.normalize(dirs.currentApp);
+      } else if (ctx && typeof ctx.getFilesDir === 'function') {
+        const JavaFile = g.java?.io?.File;
+        const filesDir = ctx.getFilesDir();
+        const cacheDir = ctx.getCacheDir?.() ?? (JavaFile ? new JavaFile(filesDir, 'cache') : null);
+        const extDir = ctx.getExternalFilesDir?.(null) ?? filesDir;
+        documentsPath = path.normalize(String(filesDir.getAbsolutePath()));
+        externalDocumentsPath = path.normalize(String(extDir.getAbsolutePath()));
+        tempPath = cacheDir
+          ? path.normalize(String(cacheDir.getAbsolutePath()))
+          : path.join(documentsPath, 'cache');
+        currentAppPath = path.join(documentsPath, 'app');
+        fsHelper.ensureDir?.(documentsPath);
+        fsHelper.ensureDir?.(externalDocumentsPath);
+        fsHelper.ensureDir?.(tempPath);
+        fsHelper.ensureDir?.(currentAppPath);
+      } else {
+        return null;
+      }
+
+      const readStat = (targetPath: string): ArrayLike<number | bigint> =>
+        fsHelper.statPacked(path.normalize(targetPath));
+
+      return {
+        documentsPath,
+        externalDocumentsPath,
+        tempPath,
+        currentAppPath,
+
+        exists(targetPath: string): boolean {
+          return Number(readStat(targetPath)[0]) === 1;
+        },
+
+        isFolder(targetPath: string): boolean {
+          return Number(readStat(targetPath)[1]) === 1;
+        },
+
+        isFile(targetPath: string): boolean {
+          return Number(readStat(targetPath)[2]) === 1;
+        },
+
+        ensureFolder(folderPath: string): void {
+          fsHelper.ensureDir(path.normalize(folderPath));
+        },
+
+        ensureFile(filePath: string): void {
+          fsHelper.ensureFile(path.normalize(filePath));
+        },
+
+        readBytes(filePath: string): Uint8Array {
+          const buf = fsHelper.readBytesDirect(path.normalize(filePath));
+          return byteBufferToUint8Array(buf);
+        },
+
+        writeBytes(filePath: string, data: Uint8Array): void {
+          const norm = path.normalize(filePath);
+          const ok = fsHelper.writeBytesDirect(norm, toDirectInputBuffer(data), data.byteLength);
+          if (ok === false) {
+            throw new Error(`Failed to write file: ${norm}`);
+          }
+        },
+
+        appendBytes(filePath: string, data: Uint8Array): void {
+          const norm = path.normalize(filePath);
+          const ok = fsHelper.writeBytesDirect(
+            norm,
+            toDirectInputBuffer(data),
+            data.byteLength,
+            true,
+          );
+          if (ok === false) {
+            throw new Error(`Failed to append file: ${norm}`);
+          }
+        },
+
+        readText(filePath: string, encoding = 'utf-8'): string {
+          const text = fsHelper.readText(path.normalize(filePath), encoding);
+          return text === null || text === undefined ? '' : String(text);
+        },
+
+        writeText(filePath: string, content: string, encoding = 'utf-8'): void {
+          const norm = path.normalize(filePath);
+          const ok = fsHelper.writeText(norm, content, encoding);
+          if (ok === false) {
+            throw new Error(`Failed to write text file: ${norm}`);
+          }
+        },
+
+        appendText(filePath: string, content: string, encoding = 'utf-8'): void {
+          const norm = path.normalize(filePath);
+          if (typeof fsHelper.appendText === 'function') {
+            const ok = fsHelper.appendText(norm, content, encoding);
+            if (ok === false) {
+              throw new Error(`Failed to append text file: ${norm}`);
+            }
+            return;
+          }
+          const bytes = encodeUtf8(content);
+          const ok = fsHelper.writeBytesDirect(norm, toDirectInputBuffer(bytes), bytes.byteLength, true);
+          if (ok === false) {
+            throw new Error(`Failed to append text file: ${norm}`);
+          }
+        },
+
+        copyFile(srcPath: string, destPath: string): void {
+          const ok = fsHelper.copyFile(path.normalize(srcPath), path.normalize(destPath));
+          if (!ok) {
+            throw new Error(`Failed to copy "${srcPath}" to "${destPath}"`);
+          }
+        },
+
+        rename(oldPath: string, newPath: string): void {
+          const ok = fsHelper.rename(path.normalize(oldPath), path.normalize(newPath));
+          if (!ok) {
+            throw new Error(`Failed to rename "${oldPath}" to "${newPath}"`);
+          }
+        },
+
+        remove(targetPath: string): void {
+          fsHelper.deleteRecursive(path.normalize(targetPath));
+        },
+
+        clearFolder(folderPath: string): void {
+          const norm = path.normalize(folderPath);
+          if (typeof fsHelper.clearFolder === 'function') {
+            fsHelper.clearFolder(norm);
+            return;
+          }
+          const entries = this.listEntries(norm);
+          for (const entry of entries) {
+            fsHelper.deleteRecursive(entry.path);
+          }
+        },
+
+        listEntries(folderPath: string): Array<{ name: string; path: string; isFolder: boolean }> {
+          const json = fsHelper.listEntriesJson(path.normalize(folderPath));
+          if (!json) return [];
+          const parsed = JSON.parse(String(json)) as Array<{
+            name: string;
+            path: string;
+            isDirectory: boolean;
+          }>;
+          return parsed.map((entry) => ({
+            name: entry.name,
+            path: path.normalize(entry.path),
+            isFolder: Boolean(entry.isDirectory),
+          }));
+        },
+
+        getSize(filePath: string): number {
+          return Number(readStat(filePath)[3]);
+        },
+
+        getLastModified(targetPath: string): Date {
+          return new Date(Number(readStat(targetPath)[4]));
+        },
+      };
+    }
+
+    if (!hasJavaFallback || !ctx || typeof ctx.getFilesDir !== 'function') {
       return null;
     }
 
@@ -891,6 +1121,9 @@ export class File extends FileSystemEntity {
 
   readTextSync(onError?: (error: unknown) => void): string {
     try {
+      if (typeof activeBackend.readText === 'function') {
+        return activeBackend.readText(this._path, 'utf-8');
+      }
       return decodeUtf8(activeBackend.readBytes(this._path));
     } catch (err) {
       if (onError) {
@@ -904,6 +1137,9 @@ export class File extends FileSystemEntity {
   async readText(): Promise<string> {
     this._isLocked = true;
     try {
+      if (typeof activeBackend.readText === 'function') {
+        return activeBackend.readText(this._path, 'utf-8');
+      }
       return decodeUtf8(activeBackend.readBytes(this._path));
     } finally {
       this._isLocked = false;
@@ -912,6 +1148,10 @@ export class File extends FileSystemEntity {
 
   writeTextSync(content: string, onError?: (error: unknown) => void): void {
     try {
+      if (typeof activeBackend.writeText === 'function') {
+        activeBackend.writeText(this._path, content, 'utf-8');
+        return;
+      }
       activeBackend.writeBytes(this._path, encodeUtf8(content));
     } catch (err) {
       if (onError) {
@@ -925,6 +1165,10 @@ export class File extends FileSystemEntity {
   async writeText(content: string): Promise<void> {
     this._isLocked = true;
     try {
+      if (typeof activeBackend.writeText === 'function') {
+        activeBackend.writeText(this._path, content, 'utf-8');
+        return;
+      }
       activeBackend.writeBytes(this._path, encodeUtf8(content));
     } finally {
       this._isLocked = false;
@@ -933,6 +1177,10 @@ export class File extends FileSystemEntity {
 
   appendTextSync(content: string, onError?: (error: unknown) => void): void {
     try {
+      if (typeof activeBackend.appendText === 'function') {
+        activeBackend.appendText(this._path, content, 'utf-8');
+        return;
+      }
       activeBackend.appendBytes(this._path, encodeUtf8(content));
     } catch (err) {
       if (onError) {
@@ -946,6 +1194,10 @@ export class File extends FileSystemEntity {
   async appendText(content: string): Promise<void> {
     this._isLocked = true;
     try {
+      if (typeof activeBackend.appendText === 'function') {
+        activeBackend.appendText(this._path, content, 'utf-8');
+        return;
+      }
       activeBackend.appendBytes(this._path, encodeUtf8(content));
     } finally {
       this._isLocked = false;

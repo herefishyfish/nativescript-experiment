@@ -44,6 +44,24 @@ export interface AndroidBitmapLike {
   compress?(format: unknown, quality: number, stream: unknown): boolean;
 }
 
+interface NsImageHelperLike {
+  loadResourceInto?(view: unknown, resName: string): boolean;
+  setTint?(view: unknown, argb: number): void;
+  clearTint?(view: unknown): void;
+  loadResourceBitmap?(ctx: unknown, resName: string): AndroidBitmapLike | null;
+  decodeFileWithExif?(path: string): AndroidBitmapLike | null;
+  decodeBytesDirect?(buf: Uint8Array | null, len: number): AndroidBitmapLike | null;
+  decodeBase64?(source: string): AndroidBitmapLike | null;
+  renderFontIcon?(
+    text: string,
+    typeface: unknown,
+    fontSizePx: number,
+    colorArgb: number,
+  ): AndroidBitmapLike;
+  saveBitmap?(bmp: AndroidBitmapLike, path: string, format: string, quality: number): boolean;
+  bitmapToBase64?(bmp: AndroidBitmapLike, format: string, quality: number): string;
+}
+
 interface AndroidImageGlobals {
   android?: {
     graphics?: {
@@ -108,6 +126,9 @@ interface AndroidImageGlobals {
   };
   org?: {
     nativescript?: {
+      experiment?: {
+        NsImageHelper?: NsImageHelperLike;
+      };
       widgets?: {
         Utils?: {
           getBitmapFromDrawable?(drawable: unknown): AndroidBitmapLike;
@@ -716,23 +737,33 @@ export class ImageSource {
   }
 
   public get height(): number {
+    if (!Number.isNaN(this._height)) {
+      return this._height;
+    }
     if (this.android && typeof this.android.getHeight === 'function') {
-      return this.android.getHeight();
+      this._height = Number(this.android.getHeight());
+      return this._height;
     }
     const iosSize = (this.ios as { size?: { height?: number } } | undefined)?.size;
     if (iosSize && typeof iosSize.height === 'number') {
-      return iosSize.height;
+      this._height = iosSize.height;
+      return this._height;
     }
     return this._height;
   }
 
   public get width(): number {
+    if (!Number.isNaN(this._width)) {
+      return this._width;
+    }
     if (this.android && typeof this.android.getWidth === 'function') {
-      return this.android.getWidth();
+      this._width = Number(this.android.getWidth());
+      return this._width;
     }
     const iosSize = (this.ios as { size?: { width?: number } } | undefined)?.size;
     if (iosSize && typeof iosSize.width === 'number') {
-      return iosSize.width;
+      this._width = iosSize.width;
+      return this._width;
     }
     return this._width;
   }
@@ -938,17 +969,25 @@ export class ImageSource {
           }
         | undefined) ?? g.com?.tns?.NativeScriptApplication?.getInstance?.();
 
-    const resources = appCtx?.getResources?.();
-    const pkg = appCtx?.getPackageName?.();
-    if (resources && pkg) {
-      const identifier = resources.getIdentifier(cleanName, 'drawable', pkg);
-      if (identifier > 0) {
-        const drawable = resources.getDrawable(identifier);
-        if (drawable) {
-          if (typeof drawable.getBitmap === 'function') {
-            return new ImageSource(drawable.getBitmap());
+    const nsImageHelper = g.org?.nativescript?.experiment?.NsImageHelper;
+    if (appCtx && nsImageHelper && typeof nsImageHelper.loadResourceBitmap === 'function') {
+      const bitmap = nsImageHelper.loadResourceBitmap(appCtx, cleanName);
+      if (bitmap) {
+        return new ImageSource(bitmap);
+      }
+    } else {
+      const resources = appCtx?.getResources?.();
+      const pkg = appCtx?.getPackageName?.();
+      if (resources && pkg) {
+        const identifier = resources.getIdentifier(cleanName, 'drawable', pkg);
+        if (identifier > 0) {
+          const drawable = resources.getDrawable(identifier);
+          if (drawable) {
+            if (typeof drawable.getBitmap === 'function') {
+              return new ImageSource(drawable.getBitmap());
+            }
+            return new ImageSource(drawable);
           }
-          return new ImageSource(drawable);
         }
       }
     }
@@ -1025,13 +1064,22 @@ export class ImageSource {
       return null;
     }
 
-    const bitmapFactory = getAndroidGlobals().android?.graphics?.BitmapFactory;
-    if (bitmapFactory && typeof bitmapFactory.decodeFile === 'function') {
-      const bitmap = bitmapFactory.decodeFile(resolved, null);
+    const g = getAndroidGlobals();
+    const nsImageHelper = g.org?.nativescript?.experiment?.NsImageHelper;
+    if (nsImageHelper && typeof nsImageHelper.decodeFileWithExif === 'function') {
+      const bitmap = nsImageHelper.decodeFileWithExif(resolved);
       if (bitmap) {
-        const result = new ImageSource(bitmap);
-        result.rotationAngle = getRotationAngleFromFile(resolved);
-        return result;
+        return new ImageSource(bitmap);
+      }
+    } else {
+      const bitmapFactory = g.android?.graphics?.BitmapFactory;
+      if (bitmapFactory && typeof bitmapFactory.decodeFile === 'function') {
+        const bitmap = bitmapFactory.decodeFile(resolved, null);
+        if (bitmap) {
+          const result = new ImageSource(bitmap);
+          result.rotationAngle = getRotationAngleFromFile(resolved);
+          return result;
+        }
       }
     }
 
@@ -1091,11 +1139,27 @@ export class ImageSource {
 
     const bytes = toUint8Array(data);
     if (bytes) {
-      const bitmapFactory = getAndroidGlobals().android?.graphics?.BitmapFactory;
-      if (bitmapFactory && typeof bitmapFactory.decodeByteArray === 'function') {
-        const bitmap = bitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+      const g = getAndroidGlobals();
+      const nsImageHelper = g.org?.nativescript?.experiment?.NsImageHelper;
+      if (nsImageHelper && typeof nsImageHelper.decodeBytesDirect === 'function') {
+        const contiguous =
+          bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+            ? bytes
+            : bytes.slice();
+        const bitmap = nsImageHelper.decodeBytesDirect(
+          contiguous.byteLength > 0 ? contiguous : null,
+          contiguous.byteLength,
+        );
         if (bitmap) {
           return new ImageSource(bitmap);
+        }
+      } else {
+        const bitmapFactory = g.android?.graphics?.BitmapFactory;
+        if (bitmapFactory && typeof bitmapFactory.decodeByteArray === 'function') {
+          const bitmap = bitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+          if (bitmap) {
+            return new ImageSource(bitmap);
+          }
         }
       }
 
@@ -1128,22 +1192,34 @@ export class ImageSource {
     }
 
     const g = getAndroidGlobals();
-    const androidBase64 = g.android?.util?.Base64;
-    const bitmapFactory = g.android?.graphics?.BitmapFactory;
-    if (
-      androidBase64 &&
-      bitmapFactory &&
-      typeof androidBase64.decode === 'function' &&
-      typeof bitmapFactory.decodeByteArray === 'function'
-    ) {
+    const nsImageHelper = g.org?.nativescript?.experiment?.NsImageHelper;
+    if (nsImageHelper && typeof nsImageHelper.decodeBase64 === 'function') {
       try {
-        const nativeBytes = androidBase64.decode(source, androidBase64.DEFAULT);
-        const bitmap = bitmapFactory.decodeByteArray(nativeBytes, 0, nativeBytes.length);
+        const bitmap = nsImageHelper.decodeBase64(source);
         if (bitmap) {
           return new ImageSource(bitmap);
         }
       } catch {
         // Fall through to headless decoder
+      }
+    } else {
+      const androidBase64 = g.android?.util?.Base64;
+      const bitmapFactory = g.android?.graphics?.BitmapFactory;
+      if (
+        androidBase64 &&
+        bitmapFactory &&
+        typeof androidBase64.decode === 'function' &&
+        typeof bitmapFactory.decodeByteArray === 'function'
+      ) {
+        try {
+          const nativeBytes = androidBase64.decode(source, androidBase64.DEFAULT);
+          const bitmap = bitmapFactory.decodeByteArray(nativeBytes, 0, nativeBytes.length);
+          if (bitmap) {
+            return new ImageSource(bitmap);
+          }
+        } catch {
+          // Fall through to headless decoder
+        }
       }
     }
 
@@ -1189,6 +1265,28 @@ export class ImageSource {
         };
       };
     };
+
+    const nsImageHelper = g.org?.nativescript?.experiment?.NsImageHelper;
+    if (nsImageHelper && typeof nsImageHelper.renderFontIcon === 'function') {
+      try {
+        const typeface =
+          typeof font?.getAndroidTypeface === 'function' ? font.getAndroidTypeface() : null;
+        const rawFontSize = font?.fontSize;
+        const fontSizePx =
+          typeof rawFontSize === 'number' && Number.isFinite(rawFontSize) && rawFontSize > 0
+            ? rawFontSize
+            : 0;
+        const colorArgb = color
+          ? ((color as unknown as { android?: number }).android ?? (color.argb | 0))
+          : -16777216;
+        const bitmap = nsImageHelper.renderFontIcon(source, typeface, fontSizePx, colorArgb);
+        if (bitmap) {
+          return new ImageSource(bitmap);
+        }
+      } catch {
+        // Fall through to headless PNG synthesis
+      }
+    }
 
     const Paint = g.android?.graphics?.Paint;
     const Rect = g.android?.graphics?.Rect;
@@ -1317,26 +1415,35 @@ export class ImageSource {
     const AndroidBitmap = g.android?.graphics?.Bitmap;
     const AndroidDrawable = g.android?.graphics?.drawable?.Drawable;
 
+    const assignAndroidBitmap = (bmp: AndroidBitmapLike): void => {
+      this.android = bmp;
+      this.ios = undefined;
+      this._bytes = undefined;
+      this._format = undefined;
+      this._width = typeof bmp.getWidth === 'function' ? Number(bmp.getWidth()) : NaN;
+      this._height = typeof bmp.getHeight === 'function' ? Number(bmp.getHeight()) : NaN;
+    };
+
     if (AndroidBitmap && source instanceof AndroidBitmap) {
-      this.android = source as AndroidBitmapLike;
+      assignAndroidBitmap(source as AndroidBitmapLike);
       return;
     }
 
     if (AndroidDrawable && source instanceof AndroidDrawable) {
       const utils = g.org?.nativescript?.widgets?.Utils;
       if (typeof utils?.getBitmapFromDrawable === 'function') {
-        this.android = utils.getBitmapFromDrawable(source);
+        assignAndroidBitmap(utils.getBitmapFromDrawable(source));
         return;
       }
       const maybeBitmapDrawable = source as { getBitmap?(): AndroidBitmapLike };
       if (typeof maybeBitmapDrawable.getBitmap === 'function') {
-        this.android = maybeBitmapDrawable.getBitmap();
+        assignAndroidBitmap(maybeBitmapDrawable.getBitmap());
         return;
       }
     }
 
     if (isAndroidBitmapLike(source)) {
-      this.android = source;
+      assignAndroidBitmap(source);
       return;
     }
 
@@ -1345,7 +1452,13 @@ export class ImageSource {
       'size' in source &&
       typeof (source as { size?: { width?: unknown; height?: unknown } }).size?.width === 'number'
     ) {
+      const iosObj = source as { size: { width: number; height?: number } };
       this.ios = source;
+      this.android = undefined;
+      this._bytes = undefined;
+      this._format = undefined;
+      this._width = iosObj.size.width;
+      this._height = typeof iosObj.size.height === 'number' ? iosObj.size.height : NaN;
       return;
     }
 
@@ -1393,6 +1506,10 @@ export class ImageSource {
     const clampedQuality = Math.max(0, Math.min(100, Number.isFinite(quality) ? quality : 100));
 
     const g = getAndroidGlobals();
+    const nsImageHelper = g.org?.nativescript?.experiment?.NsImageHelper;
+    if (this.android && nsImageHelper && typeof nsImageHelper.saveBitmap === 'function') {
+      return Boolean(nsImageHelper.saveBitmap(this.android, resolved, format, clampedQuality));
+    }
     if (
       this.android &&
       typeof this.android.compress === 'function' &&
@@ -1434,6 +1551,10 @@ export class ImageSource {
   public toBase64String(format: ImageFormat, quality = 100): string | null {
     const clampedQuality = Math.max(0, Math.min(100, Number.isFinite(quality) ? quality : 100));
     const g = getAndroidGlobals();
+    const nsImageHelper = g.org?.nativescript?.experiment?.NsImageHelper;
+    if (this.android && nsImageHelper && typeof nsImageHelper.bitmapToBase64 === 'function') {
+      return String(nsImageHelper.bitmapToBase64(this.android, format, clampedQuality));
+    }
     if (
       this.android &&
       typeof this.android.compress === 'function' &&
