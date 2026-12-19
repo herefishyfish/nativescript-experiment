@@ -3,6 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { analyzeDirectoryCompatibility } from './aot-analyzer.js';
 import {
   TARGET_PLATFORMS,
+  type NativePlatformPackageInfo,
   type PackageKind,
   type PlatformInferenceSignals,
   type ResolvedPackageInfo,
@@ -20,6 +21,7 @@ interface RawPackageJson {
   readonly exports?: unknown;
   readonly dependencies?: unknown;
   readonly optionalDependencies?: unknown;
+  readonly devDependencies?: unknown;
   readonly peerDependencies?: unknown;
   // Strictly NO `ns` manifest field is ever read!
 }
@@ -412,4 +414,156 @@ export function resolvePlatformSuffixedFile(
     }
   }
   return null;
+}
+
+function readPackageDepNamesForDiscovery(
+  pkgJsonPath: string,
+  includeDev: boolean,
+): string[] {
+  if (!existsSync(pkgJsonPath)) return [];
+  try {
+    const raw = JSON.parse(readFileSync(pkgJsonPath, 'utf8')) as RawPackageJson;
+    const out: string[] = [];
+    const fields = includeDev
+      ? [raw.dependencies, raw.optionalDependencies, raw.devDependencies]
+      : [raw.dependencies, raw.optionalDependencies];
+    for (const field of fields) {
+      if (field && typeof field === 'object' && !Array.isArray(field)) {
+        for (const name of Object.keys(field as Record<string, unknown>)) {
+          out.push(name);
+        }
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function discoverServiceProvidersInPlatformDir(
+  platformDir: string,
+): Record<string, readonly string[]> {
+  const servicesDir = join(
+    platformDir,
+    'src',
+    'main',
+    'resources',
+    'META-INF',
+    'services',
+  );
+  const providers: Record<string, readonly string[]> = {};
+  if (!existsSync(servicesDir)) return providers;
+  try {
+    for (const entry of readdirSync(servicesDir, { withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const lines = readFileSync(join(servicesDir, entry.name), 'utf8')
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0 && !line.startsWith('#'));
+      if (lines.length > 0) {
+        providers[entry.name] = [...new Set(lines)];
+      }
+    }
+  } catch {
+    return providers;
+  }
+  return providers;
+}
+
+function discoverAarFilesInPlatformDir(platformDir: string): string[] {
+  const found: string[] = [];
+  for (const dir of [platformDir, join(platformDir, 'libs')]) {
+    if (!existsSync(dir)) continue;
+    try {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isFile() && entry.name.toLowerCase().endsWith('.aar')) {
+          found.push(entry.name);
+        }
+      }
+    } catch {
+      // Ignore unreadable directory
+    }
+  }
+  return found.sort();
+}
+
+/**
+ * Zero-manifest recursive discovery of packages in the app's dependency graph that ship
+ * native platform code under `platforms/<targetPlatform>/` (e.g. standard/compat, Mason,
+ * Yoga, or any custom third-party layout/widget backend).
+ *
+ * Strictly inspects ONLY standard `package.json` dependencies + filesystem conventions
+ * (`platforms/<os>/`, `*.aar`, `include.gradle`, `META-INF/services/*`).
+ */
+export function discoverNativePlatformPackages(
+  projectRoot: string,
+  targetPlatform: TargetPlatform,
+  options?: {
+    readonly widgetPackages?: readonly string[];
+    readonly layoutPackages?: readonly string[];
+    readonly includeDevDependencies?: boolean;
+  },
+): NativePlatformPackageInfo[] {
+  const root = resolve(projectRoot);
+  const extraWidgets = new Set(options?.widgetPackages ?? []);
+  const extraLayouts = new Set(options?.layoutPackages ?? []);
+  const includeRootDev = options?.includeDevDependencies ?? true;
+
+  const visited = new Set<string>();
+  const discovered = new Map<string, NativePlatformPackageInfo>();
+  const queue: Array<{ name: string; fromDir: string }> = [];
+
+  for (const dep of readPackageDepNamesForDiscovery(
+    join(root, 'package.json'),
+    includeRootDev,
+  )) {
+    queue.push({ name: dep, fromDir: root });
+  }
+
+  while (queue.length > 0) {
+    const { name, fromDir } = queue.shift()!;
+    if (visited.has(name)) continue;
+    visited.add(name);
+
+    const pkgDir = resolvePackageDir(fromDir, name) ?? resolvePackageDir(root, name);
+    if (!pkgDir) continue;
+
+    const platformDir = join(pkgDir, 'platforms', targetPlatform);
+    if (existsSync(platformDir) && statSync(platformDir).isDirectory()) {
+      const hasJavaSources =
+        existsSync(join(platformDir, 'src', 'main', 'java')) ||
+        existsSync(join(platformDir, 'java'));
+      const hasResources = existsSync(
+        join(platformDir, 'src', 'main', 'resources'),
+      );
+      const hasIncludeGradle = existsSync(join(platformDir, 'include.gradle'));
+      const aarFiles = discoverAarFilesInPlatformDir(platformDir);
+      const serviceProviders = discoverServiceProvidersInPlatformDir(platformDir);
+
+      discovered.set(name, {
+        packageName: name,
+        rootDir: pkgDir,
+        platformDir,
+        kind: classifyPackageKind(name, extraWidgets, extraLayouts),
+        hasJavaSources,
+        hasResources,
+        hasIncludeGradle,
+        aarFiles,
+        serviceProviders,
+      });
+    }
+
+    for (const transitiveDep of readPackageDepNamesForDiscovery(
+      join(pkgDir, 'package.json'),
+      false,
+    )) {
+      if (!visited.has(transitiveDep)) {
+        queue.push({ name: transitiveDep, fromDir: pkgDir });
+      }
+    }
+  }
+
+  return [...discovered.values()].sort((a, b) =>
+    a.packageName < b.packageName ? -1 : a.packageName > b.packageName ? 1 : 0,
+  );
 }

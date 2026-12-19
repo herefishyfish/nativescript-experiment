@@ -79,7 +79,7 @@ class NsExperimentMainActivity : AppCompatActivity() {
 
         Log.i(
             NsAndroidRuntime.VERIFY_TAG,
-            "[NS_EXPERIMENT_ANDROID_VERIFY] ACTIVITY_ATTACHED children=${container.childCount} nodes=${runtime.getNodeCount()} mason=native",
+            "[NS_EXPERIMENT_ANDROID_VERIFY] ACTIVITY_ATTACHED children=${container.childCount} nodes=${runtime.getNodeCount()} backends=${runtime.getRegisteredBackendNames().joinToString(",")}",
         )
     }
 }

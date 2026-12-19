@@ -2,11 +2,29 @@
 /**
  * Shared multi-app Android build script for `@ns-experiment` apps on `@nativescript/android@9.1.3`.
  *
+ * Zero-manifest generic native package discovery:
+ *   Walks the target app's `package.json` dependency graph recursively and automatically stages
+ *   every discovered package that provides a `platforms/android/` directory:
+ *     - `platforms/android/src/main/java/**` and `platforms/android/java/**` -> `app/src/main/java/`
+ *     - `platforms/android/src/main/resources/**` -> `app/src/main/resources/` (merging `META-INF/services/*`)
+ *     - `platforms/android/*.aar` (and `platforms/android/libs/*.aar`) -> staged `libs/`
+ *     - `platforms/android/include.gradle` -> appended into generated `app.gradle`
+ *
  * Usage:
- *   node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label> [--abis=x86_64] [--clean] [--release]
+ *   node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label>
+ *     [--abis=x86_64] [--backends=<pkg1,pkg2|none>] [--clean] [--release | --non-debuggable]
  */
 
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +36,7 @@ const templateAppResDir = path.join(repoRoot, 'apps', 'demo', 'App_Resources', '
 
 function usage(exitCode = 1) {
   console.error(
-    'Usage: node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label> [--abis=x86_64] [--clean] [--release | --non-debuggable]',
+    'Usage: node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label> [--abis=x86_64] [--backends=<pkg1,pkg2|none>] [--clean] [--release | --non-debuggable]',
   );
   process.exit(exitCode);
 }
@@ -28,6 +46,7 @@ function parseArgs(argv) {
   let appId = null;
   let appName = null;
   let abis = 'x86_64';
+  let backendsOverride = null;
   let clean = false;
   let release = false;
   let nonDebuggable = false;
@@ -54,6 +73,10 @@ function parseArgs(argv) {
       abis = arg.slice('--abis='.length);
     } else if (arg === '--abis' && i + 1 < argv.length) {
       abis = argv[++i];
+    } else if (arg.startsWith('--backends=')) {
+      backendsOverride = arg.slice('--backends='.length);
+    } else if (arg === '--backends' && i + 1 < argv.length) {
+      backendsOverride = argv[++i];
     } else if (!arg.startsWith('-') && !appDirArg) {
       appDirArg = arg;
     } else {
@@ -103,7 +126,7 @@ function parseArgs(argv) {
     appName = baseName;
   }
 
-  return { appDir, appId, appName, abis, clean, release, nonDebuggable };
+  return { appDir, appId, appName, abis, backendsOverride, clean, release, nonDebuggable };
 }
 
 function escapeXml(value) {
@@ -128,7 +151,196 @@ function findJavaHome() {
   return undefined;
 }
 
-function generateAppGradle(sourceGradlePath, { appId, cppDir, hasMasonKitAar, variant, nonDebuggable }) {
+/* ============================================================================
+ * Generic Zero-Manifest `platforms/android/` Discovery & Staging
+ * ============================================================================ */
+
+function indexWorkspacePackages(rootDir) {
+  const map = new Map();
+  const packagesDir = path.join(rootDir, 'packages');
+  if (!existsSync(packagesDir)) return map;
+  for (const entry of readdirSync(packagesDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const pkgDir = path.join(packagesDir, entry.name);
+    const pkgJsonPath = path.join(pkgDir, 'package.json');
+    if (!existsSync(pkgJsonPath)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(pkgJsonPath, 'utf8'));
+      if (typeof parsed?.name === 'string' && parsed.name.length > 0) {
+        map.set(parsed.name, pkgDir);
+      }
+    } catch {
+      // Ignore malformed package.json
+    }
+  }
+  return map;
+}
+
+function resolvePackageDirectory(pkgName, fromDir, workspacePackages) {
+  const wsDir = workspacePackages.get(pkgName);
+  if (wsDir && existsSync(path.join(wsDir, 'package.json'))) {
+    return wsDir;
+  }
+  let cur = path.resolve(fromDir);
+  while (true) {
+    const candidate = path.join(cur, 'node_modules', ...pkgName.split('/'));
+    if (existsSync(path.join(candidate, 'package.json'))) {
+      return candidate;
+    }
+    if (cur === repoRoot) break;
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  return null;
+}
+
+function readPackageDepNames(pkgJsonPath, includeDev) {
+  if (!existsSync(pkgJsonPath)) return [];
+  try {
+    const parsed = JSON.parse(readFileSync(pkgJsonPath, 'utf8'));
+    const out = [];
+    const fields = includeDev
+      ? [parsed.dependencies, parsed.optionalDependencies, parsed.devDependencies]
+      : [parsed.dependencies, parsed.optionalDependencies];
+    for (const field of fields) {
+      if (field && typeof field === 'object' && !Array.isArray(field)) {
+        for (const name of Object.keys(field)) {
+          out.push(name);
+        }
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Recursively walks the app's `package.json` dependency graph (or `--backends=` override)
+ * and returns every discovered package that ships a `platforms/android/` directory.
+ * Strictly zero custom manifests and zero hardcoded backend/engine names.
+ */
+function discoverAndroidPlatformPackages(appDir, backendsOverride) {
+  const workspacePackages = indexWorkspacePackages(repoRoot);
+  const discovered = new Map();
+
+  const registerIfHasAndroid = (pkgName, pkgDir) => {
+    const androidDir = path.join(pkgDir, 'platforms', 'android');
+    if (existsSync(androidDir) && statSync(androidDir).isDirectory()) {
+      discovered.set(pkgName, { name: pkgName, dir: pkgDir, androidDir });
+    }
+  };
+
+  if (backendsOverride !== null) {
+    const tokens = backendsOverride
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (tokens.length === 1 && tokens[0].toLowerCase() === 'none') {
+      return [];
+    }
+    for (const tok of tokens) {
+      const candidates = [tok, `@ns-experiment/${tok}`, `@ns-experiment/layout-${tok}`];
+      let matched = false;
+      for (const candidate of candidates) {
+        const pkgDir = resolvePackageDirectory(candidate, appDir, workspacePackages);
+        if (pkgDir) {
+          registerIfHasAndroid(candidate, pkgDir);
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) {
+        console.warn(`[build-android-app] Warning: --backends entry "${tok}" could not be resolved.`);
+      }
+    }
+    return [...discovered.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  const visited = new Set();
+  const queue = [];
+
+  for (const dep of readPackageDepNames(path.join(appDir, 'package.json'), true)) {
+    queue.push({ name: dep, fromDir: appDir });
+  }
+
+  while (queue.length > 0) {
+    const { name, fromDir } = queue.shift();
+    if (visited.has(name)) continue;
+    visited.add(name);
+
+    const pkgDir = resolvePackageDirectory(name, fromDir, workspacePackages);
+    if (!pkgDir) continue;
+
+    registerIfHasAndroid(name, pkgDir);
+
+    // Transitively walk runtime dependencies of workspace/installed packages
+    for (const transitiveDep of readPackageDepNames(path.join(pkgDir, 'package.json'), false)) {
+      if (!visited.has(transitiveDep)) {
+        queue.push({ name: transitiveDep, fromDir: pkgDir });
+      }
+    }
+  }
+
+  return [...discovered.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Recursively copies `srcResourcesDir` into `dstResourcesDir`, merging any
+ * `META-INF/services/<service>` files line-by-line (deduplicated) so multiple
+ * coexisting backends register cleanly with `java.util.ServiceLoader`.
+ */
+function mergeResourcesDir(srcResourcesDir, dstResourcesDir) {
+  if (!existsSync(srcResourcesDir)) return;
+  const walk = (srcDir, relPath) => {
+    for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+      const srcPath = path.join(srcDir, entry.name);
+      const childRel = relPath ? path.join(relPath, entry.name) : entry.name;
+      const dstPath = path.join(dstResourcesDir, childRel);
+      if (entry.isDirectory()) {
+        mkdirSync(dstPath, { recursive: true });
+        walk(srcPath, childRel);
+      } else if (entry.isFile()) {
+        mkdirSync(path.dirname(dstPath), { recursive: true });
+        const normalizedRel = childRel.replace(/\\/g, '/');
+        if (normalizedRel.startsWith('META-INF/services/') && existsSync(dstPath)) {
+          const existingLines = readFileSync(dstPath, 'utf8')
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean);
+          const incomingLines = readFileSync(srcPath, 'utf8')
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean);
+          const merged = [...new Set([...existingLines, ...incomingLines])];
+          writeFileSync(dstPath, `${merged.join('\n')}\n`, 'utf8');
+        } else {
+          cpSync(srcPath, dstPath);
+        }
+      }
+    }
+  };
+  walk(srcResourcesDir, '');
+}
+
+function collectAarFiles(androidDir) {
+  const aars = [];
+  for (const dir of [androidDir, path.join(androidDir, 'libs')]) {
+    if (!existsSync(dir)) continue;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isFile() && entry.name.toLowerCase().endsWith('.aar')) {
+        aars.push(path.join(dir, entry.name));
+      }
+    }
+  }
+  return aars.sort();
+}
+
+function generateAppGradle(
+  sourceGradlePath,
+  { appId, cppDir, includeGradles, variant, nonDebuggable },
+) {
   let text = readFileSync(sourceGradlePath, 'utf8');
   const repoRootUnix = repoRoot.replace(/\\/g, '/');
   const cppDirUnix = cppDir.replace(/\\/g, '/');
@@ -141,6 +353,13 @@ function generateAppGradle(sourceGradlePath, { appId, cppDir, hasMasonKitAar, va
     /def\s+nsCppDir\s*=\s*.+/,
     `def nsCppDir = file("${cppDirUnix}").canonicalFile`,
   );
+  // All discovered workspace Kotlin sources are staged into `app/src/main/java` by this script,
+  // so clear the static widget list in the template to prevent duplicate-class compilation or
+  // leaking unused widget hosts into apps that do not depend on them.
+  text = text.replace(
+    /def\s+nsWidgetKotlinDirs\s*=\s*\[[\s\S]*?\]\.findAll\s*\{[^}]*\}/,
+    'def nsWidgetKotlinDirs = []',
+  );
   text = text.replace(
     /namespace\s*=\s*"[^"]+"/,
     `namespace = "${appId}"`,
@@ -149,36 +368,14 @@ function generateAppGradle(sourceGradlePath, { appId, cppDir, hasMasonKitAar, va
     /applicationId\s*=\s*"[^"]+"/,
     `applicationId = "${appId}"`,
   );
-  if (hasMasonKitAar) {
-    text += `
-// Native Rust MasonKit AAR (@ns-experiment/layout-mason/platforms/android/masonkit-release.aar)
-dependencies {
-    implementation "com.google.code.gson:gson:2.10"
-    implementation "com.github.bumptech.glide:glide:4.14.2"
-    implementation "org.nativescript:fontmanager:1.0.8"
-    implementation "androidx.recyclerview:recyclerview:1.3.2"
-}
 
-android {
-    defaultConfig {
-        multiDexEnabled true
-    }
-    packagingOptions {
-        pickFirst "lib/armeabi-v7a/libc++_shared.so"
-        pickFirst "lib/arm64-v8a/libc++_shared.so"
-        pickFirst "lib/x86_64/libc++_shared.so"
-        pickFirst "lib/x86/libc++_shared.so"
-        pickFirst "lib/armeabi-v7a/libNativeScript.so"
-        pickFirst "lib/arm64-v8a/libNativeScript.so"
-        pickFirst "lib/x86_64/libNativeScript.so"
-        pickFirst "lib/x86/libNativeScript.so"
-    }
-}
-`;
+  for (const inc of includeGradles) {
+    text += `\n// Auto-discovered from ${inc.name}/platforms/android/include.gradle\n${inc.content.trim()}\n`;
   }
+
   // Ensure fresh builds that exclude `runSbg` still populate `mdg-java-dependencies.txt`
   // (android.jar + runtime AAR JARs) before `buildMetadata` generates V8 metadata, and
-  // satisfy Gradle 8 task ordering after `compileDebugKotlin` on incremental builds.
+  // satisfy Gradle 8 task ordering after `compile<Variant>Kotlin` on incremental builds.
   text += `
 tasks.matching { it.name == 'cleanupAllJars' || it.name.startsWith('extract_') || it.name == 'collectAllJars' }.configureEach {
     mustRunAfter('compile${variant}Kotlin')
@@ -188,10 +385,6 @@ tasks.matching { it.name == 'buildMetadata' }.configureEach {
 }
 `;
   if (nonDebuggable) {
-    // Benchmark builds: a debuggable APK runs all app-side Kotlin (NsAndroidRuntime + the
-    // MasonKit AAR) in ART's debug interpreter/JIT with CheckJNI enabled, while framework
-    // views (LinearLayout/TextView) stay AOT-compiled in the boot image. That skews any
-    // comparison against a pure-Android baseline, so benchmarks should run non-debuggable.
     text += `
 android {
     buildTypes {
@@ -212,7 +405,6 @@ function patchManifest(manifestText, appId, { nonDebuggable = false } = {}) {
     patched = patched.replace(/\bpackage="[^"]*"/, `package="${appId}"`);
   }
   if (nonDebuggable && !/<profileable\b/.test(patched)) {
-    // Keep simpleperf / Perfetto app profiling available on the non-debuggable build.
     patched = patched.replace(/(<application\b[^>]*>)/, '$1\n        <profileable android:shell="true" />');
   }
   return patched;
@@ -231,10 +423,17 @@ function patchStringsXml(stringsText, appName) {
   return patched;
 }
 
-const { appDir, appId, appName, abis, clean, release, nonDebuggable } = parseArgs(process.argv.slice(2));
-// Release: non-debuggable APK with the `nativescript-optimized` runtime (no V8 inspector),
-// signed with the local debug keystore so it installs over adb. Benchmarks must use this.
-// --non-debuggable: debug variant (inspector-capable runtime) with debuggable=false, for profiling.
+const {
+  appDir,
+  appId,
+  appName,
+  abis,
+  backendsOverride,
+  clean,
+  release,
+  nonDebuggable,
+} = parseArgs(process.argv.slice(2));
+
 const variant = release ? 'Release' : 'Debug';
 const platformAndroidDir = path.join(appDir, 'platforms', 'android');
 const appMainDir = path.join(platformAndroidDir, 'app', 'src', 'main');
@@ -300,23 +499,78 @@ if (!existsSync(path.join(platformAndroidDir, 'build.gradle'))) {
   writeFileSync(settingsGradlePath, settingsText, 'utf8');
 }
 
-// Empty NativeScript plugin dependencies list (all workspace widget Kotlin sources
-// are wired directly via staged app.gradle with zero legacy ns plugin manifests).
+// Empty NativeScript plugin dependencies list (all workspace Android platform packages
+// are discovered generically from `package.json` + `platforms/android/` with zero manifests).
 writeFileSync(path.join(platformAndroidDir, 'dependencies.json'), '[]\n', 'utf8');
 
-console.log('[build-android-app] 3. Syncing shared native runtime, per-app config, and Vite bundle...');
+console.log('[build-android-app] 3. Syncing shared native runtime, discovered Android packages, and Vite bundle...');
 const templateMainDir = path.join(templateAppResDir, 'src', 'main');
 const localAppResDir = path.join(appDir, 'App_Resources', 'Android');
 const localMainDir = path.join(localAppResDir, 'src', 'main');
 const hasDistinctLocalMain =
   existsSync(localMainDir) && path.resolve(localMainDir) !== path.resolve(templateMainDir);
 
+// Clear previously staged experiment sources, SPI service files, and AAR libs so removed
+// dependencies never linger across incremental builds.
+rmSync(path.join(appMainDir, 'java', 'org', 'nativescript', 'experiment'), { recursive: true, force: true });
+rmSync(path.join(appMainDir, 'resources', 'META-INF', 'services'), { recursive: true, force: true });
+rmSync(path.join(stagedResourcesAndroidDir, 'libs'), { recursive: true, force: true });
+
 cpSync(path.join(templateMainDir, 'java'), path.join(appMainDir, 'java'), { recursive: true });
 cpSync(path.join(templateMainDir, 'res'), path.join(appMainDir, 'res'), { recursive: true });
+if (existsSync(path.join(templateMainDir, 'resources'))) {
+  mergeResourcesDir(path.join(templateMainDir, 'resources'), path.join(appMainDir, 'resources'));
+}
 cpSync(
   path.join(templateMainDir, 'AndroidManifest.xml'),
   path.join(appMainDir, 'AndroidManifest.xml'),
 );
+
+// Generic zero-manifest auto-discovery of all `platforms/android/` packages in the app's dep graph
+const discoveredAndroidPackages = discoverAndroidPlatformPackages(appDir, backendsOverride);
+const includeGradles = [];
+mkdirSync(stagedResourcesAndroidDir, { recursive: true });
+
+for (const pkg of discoveredAndroidPackages) {
+  const details = [];
+  const srcMainJava = path.join(pkg.androidDir, 'src', 'main', 'java');
+  if (existsSync(srcMainJava)) {
+    cpSync(srcMainJava, path.join(appMainDir, 'java'), { recursive: true });
+    details.push('src/main/java');
+  }
+  const legacyJava = path.join(pkg.androidDir, 'java');
+  if (existsSync(legacyJava)) {
+    cpSync(legacyJava, path.join(appMainDir, 'java'), { recursive: true });
+    details.push('java');
+  }
+  const srcMainResources = path.join(pkg.androidDir, 'src', 'main', 'resources');
+  if (existsSync(srcMainResources)) {
+    mergeResourcesDir(srcMainResources, path.join(appMainDir, 'resources'));
+    details.push('src/main/resources');
+  }
+  const aarFiles = collectAarFiles(pkg.androidDir);
+  if (aarFiles.length > 0) {
+    const stagedLibsDir = path.join(stagedResourcesAndroidDir, 'libs');
+    mkdirSync(stagedLibsDir, { recursive: true });
+    for (const aarPath of aarFiles) {
+      cpSync(aarPath, path.join(stagedLibsDir, path.basename(aarPath)));
+      details.push(`aar:${path.basename(aarPath)}`);
+    }
+  }
+  const includeGradlePath = path.join(pkg.androidDir, 'include.gradle');
+  if (existsSync(includeGradlePath)) {
+    includeGradles.push({
+      name: pkg.name,
+      content: readFileSync(includeGradlePath, 'utf8'),
+    });
+    details.push('include.gradle');
+  }
+  console.log(`[build-android-app]   + Android package ${pkg.name} (${details.join(', ') || 'empty'})`);
+}
+
+if (discoveredAndroidPackages.length === 0) {
+  console.log('[build-android-app]   (no platforms/android packages discovered — zero-backend runtime)');
+}
 
 if (hasDistinctLocalMain) {
   if (existsSync(path.join(localMainDir, 'java'))) {
@@ -324,6 +578,9 @@ if (hasDistinctLocalMain) {
   }
   if (existsSync(path.join(localMainDir, 'res'))) {
     cpSync(path.join(localMainDir, 'res'), path.join(appMainDir, 'res'), { recursive: true });
+  }
+  if (existsSync(path.join(localMainDir, 'resources'))) {
+    mergeResourcesDir(path.join(localMainDir, 'resources'), path.join(appMainDir, 'resources'));
   }
   if (existsSync(path.join(localMainDir, 'AndroidManifest.xml'))) {
     cpSync(
@@ -351,7 +608,7 @@ if (existsSync(stagedStringsPath)) {
   );
 }
 
-// Stage generated app.gradle with per-app namespace & applicationId and shared C11/N-API CMake path
+// Stage generated app.gradle with per-app namespace & applicationId and discovered include.gradle blocks
 const sourceAppGradle = existsSync(path.join(localAppResDir, 'app.gradle'))
   ? path.join(localAppResDir, 'app.gradle')
   : path.join(templateAppResDir, 'app.gradle');
@@ -359,26 +616,15 @@ const cppDir = existsSync(path.join(localMainDir, 'cpp', 'CMakeLists.txt'))
   ? path.join(localMainDir, 'cpp')
   : path.join(templateMainDir, 'cpp');
 
-const masonKitAarPath = path.join(
-  repoRoot,
-  'packages',
-  'layout-mason',
-  'platforms',
-  'android',
-  'masonkit-release.aar',
-);
-const hasMasonKitAar = existsSync(masonKitAarPath);
-
-mkdirSync(stagedResourcesAndroidDir, { recursive: true });
-if (hasMasonKitAar) {
-  const stagedLibsDir = path.join(stagedResourcesAndroidDir, 'libs');
-  mkdirSync(stagedLibsDir, { recursive: true });
-  cpSync(masonKitAarPath, path.join(stagedLibsDir, 'masonkit-release.aar'));
-  console.log('[build-android-app]   + Wired native Rust MasonKit AAR (masonkit-release.aar)');
-}
 writeFileSync(
   path.join(stagedResourcesAndroidDir, 'app.gradle'),
-  generateAppGradle(sourceAppGradle, { appId, cppDir, hasMasonKitAar, variant, nonDebuggable: nonDebuggable && !release }),
+  generateAppGradle(sourceAppGradle, {
+    appId,
+    cppDir,
+    includeGradles,
+    variant,
+    nonDebuggable: nonDebuggable && !release,
+  }),
   'utf8',
 );
 

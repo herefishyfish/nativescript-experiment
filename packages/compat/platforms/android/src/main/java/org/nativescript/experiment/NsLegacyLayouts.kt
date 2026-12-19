@@ -102,6 +102,9 @@ open class NsLegacyLayoutParams : ViewGroup.MarginLayoutParams {
     @JvmField var flexAlignSelf: Int = ALIGN_SELF_AUTO
     @JvmField var flexOrder: Int = 1
     @JvmField var flexBasisPx: Int = -1
+    /** Fractional percentage flexBasis (`0.5f` for `50%`), or `< 0f` when unset. */
+    @JvmField var flexBasisPercent: Float = -1f
+    @JvmField var flexWrapBefore: Boolean = false
 
     constructor(width: Int, height: Int) : super(width, height)
 
@@ -135,6 +138,8 @@ open class NsLegacyLayoutParams : ViewGroup.MarginLayoutParams {
             flexAlignSelf = source.flexAlignSelf
             flexOrder = source.flexOrder
             flexBasisPx = source.flexBasisPx
+            flexBasisPercent = source.flexBasisPercent
+            flexWrapBefore = source.flexWrapBefore
         }
     }
 }
@@ -1747,8 +1752,31 @@ class NsFlexboxLayout(context: Context) : NsLegacyLayoutGroup(context) {
     /** Sets a child's `flexBasis` in pixels (`< 0` = auto). Safe before or after `addView(child)`. */
     fun setChildFlexBasis(child: View, basisPx: Int) {
         val lp = ensureParams(child)
-        if (lp.flexBasisPx != basisPx) {
+        if (lp.flexBasisPx != basisPx || lp.flexBasisPercent >= 0f) {
             lp.flexBasisPx = basisPx
+            lp.flexBasisPercent = -1f
+            cachedSolveValid = false
+            requestLayoutIfAttached(child)
+        }
+    }
+
+    /** Sets a child's fractional percentage `flexBasis` (`< 0f` = unset). Safe before or after `addView(child)`. */
+    fun setChildFlexBasisPercent(child: View, basisPercent: Float) {
+        val lp = ensureParams(child)
+        val bp = if (basisPercent.isFinite() && basisPercent >= 0f) basisPercent else -1f
+        if (lp.flexBasisPercent != bp) {
+            lp.flexBasisPercent = bp
+            if (bp >= 0f) lp.flexBasisPx = -1
+            cachedSolveValid = false
+            requestLayoutIfAttached(child)
+        }
+    }
+
+    /** Sets a child's `flexWrapBefore` flag. Safe before or after `addView(child)`. */
+    fun setChildFlexWrapBefore(child: View, wrapBefore: Boolean) {
+        val lp = ensureParams(child)
+        if (lp.flexWrapBefore != wrapBefore) {
+            lp.flexWrapBefore = wrapBefore
             cachedSolveValid = false
             requestLayoutIfAttached(child)
         }
@@ -1848,7 +1876,7 @@ class NsFlexboxLayout(context: Context) : NsLegacyLayoutGroup(context) {
             val mainPercent = if (isRow) lp.widthPercent else lp.heightPercent
             val crossPercent = if (isRow) lp.heightPercent else lp.widthPercent
 
-            if (mainDim == LayoutParams.MATCH_PARENT || mainPercent >= 0f || lp.flexGrow > 0f || lp.flexShrink > 0f) {
+            if (mainDim == LayoutParams.MATCH_PARENT || mainPercent >= 0f || lp.flexBasisPercent >= 0f || lp.flexGrow > 0f || lp.flexShrink > 0f) {
                 hasMainRelative = true
             }
             if (crossDim == LayoutParams.MATCH_PARENT || crossPercent >= 0f) {
@@ -1856,6 +1884,8 @@ class NsFlexboxLayout(context: Context) : NsLegacyLayoutGroup(context) {
             }
 
             val basisMain = when {
+                lp.flexBasisPercent >= 0f && mainLimit < Int.MAX_VALUE ->
+                    max((mainLimit * lp.flexBasisPercent).roundToInt().coerceAtLeast(0), minMain)
                 lp.flexBasisPx >= 0 -> max(lp.flexBasisPx, minMain)
                 mainPercent >= 0f && mainLimit < Int.MAX_VALUE ->
                     max((mainLimit * mainPercent).roundToInt().coerceAtLeast(0), minMain)
@@ -1921,7 +1951,9 @@ class NsFlexboxLayout(context: Context) : NsLegacyLayoutGroup(context) {
         var currentLine = FlexLine(ArrayList())
         for (item in items) {
             val outerMain = item.baseMain + item.mainMarginStart + item.mainMarginEnd
-            if (wrapEnabled && currentLine.items.isNotEmpty() && currentLine.mainSum + outerMain > mainLimit) {
+            if (currentLine.items.isNotEmpty() &&
+                (item.lp.flexWrapBefore || (wrapEnabled && currentLine.mainSum + outerMain > mainLimit))
+            ) {
                 lines.add(currentLine)
                 currentLine = FlexLine(ArrayList())
             }

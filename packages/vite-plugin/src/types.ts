@@ -117,3 +117,16 @@ export interface LegacyCompatDetectionResult {
   readonly detectedPackages: readonly string[];
   readonly detectedFiles: readonly string[];
 }
+
+export interface NativePlatformPackageInfo {
+  readonly packageName: string;
+  readonly rootDir: string;
+  readonly platformDir: string;
+  readonly kind: PackageKind;
+  readonly hasJavaSources: boolean;
+  readonly hasResources: boolean;
+  readonly hasIncludeGradle: boolean;
+  readonly aarFiles: readonly string[];
+  /** Service providers discovered under `src/main/resources/META-INF/services/<service>`. */
+  readonly serviceProviders: Readonly<Record<string, readonly string[]>>;
+}

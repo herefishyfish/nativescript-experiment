@@ -13,6 +13,7 @@ import {
   detectLegacyCompatUsage,
 } from './compat-alias.js';
 import {
+  discoverNativePlatformPackages,
   resolvePlatformSuffixedFile,
   resolveProjectDependencies,
   validatePlatformSupport,
@@ -27,6 +28,7 @@ import {
 import type {
   AotCompatibilityResult,
   LegacyCompatDetectionResult,
+  NativePlatformPackageInfo,
   NsExperimentPluginOptions,
   RegistrySnapshot,
   ResolvedPackageInfo,
@@ -37,6 +39,8 @@ export interface NsExperimentPluginInstance extends Plugin {
   getRegistrySnapshot(): RegistrySnapshot;
   /** Exposes all zero-manifest resolved dependencies from package.json. */
   getResolvedDependencies(): ReadonlyMap<string, ResolvedPackageInfo>;
+  /** Discovers all packages in the dependency graph providing `platforms/<platform>/`. */
+  getNativePlatformPackages(): readonly NativePlatformPackageInfo[];
   /** Returns whether `@nativescript/core` -> `@ns-experiment/compat` auto-aliasing is enabled. */
   isCompatAliasEnabled(): boolean;
   /** Exposes the detailed legacy compat detection result. */
@@ -269,6 +273,17 @@ export function nsExperimentPlugin(
     getResolvedDependencies(): ReadonlyMap<string, ResolvedPackageInfo> {
       ensureDependenciesLoaded();
       return resolvedDependencies;
+    },
+
+    getNativePlatformPackages(): readonly NativePlatformPackageInfo[] {
+      return discoverNativePlatformPackages(projectRoot, targetPlatform, {
+        ...(options.widgetPackages
+          ? { widgetPackages: options.widgetPackages }
+          : {}),
+        ...(options.layoutPackages
+          ? { layoutPackages: options.layoutPackages }
+          : {}),
+      });
     },
 
     isCompatAliasEnabled(): boolean {

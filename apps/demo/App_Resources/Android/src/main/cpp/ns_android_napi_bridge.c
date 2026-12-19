@@ -3,8 +3,8 @@
  *
  * Links the pure C11 @ns-experiment micro-kernel (`native/kernel/src/ns_kernel.c`)
  * against @nativescript/android@9.1.3's native Node-API runtime (`NapiRuntime.h`)
- * and drives real native Rust MasonKit Android Views (`org.nativescript.mason.masonkit.*`)
- * hosted by `org.nativescript.experiment.NsAndroidRuntime` in:
+ * and drives pluggable Android layout/view backends (`NsLayoutBackend`) hosted by
+ * `org.nativescript.experiment.NsAndroidRuntime` in:
  *   - 1 N-API call (`ns_kernel_flush`) from V8 -> C11, AND
  *   - 1 zero-copy DirectByteBuffer JNI call (`executeBatch`) from C11 -> Kotlin!
  */
@@ -26,13 +26,6 @@
 #define NS_LOG_TAG "NS_EXPERIMENT_ANDROID_VERIFY"
 #define NS_LOGI(...) __android_log_print(ANDROID_LOG_INFO, NS_LOG_TAG, __VA_ARGS__)
 #define NS_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, NS_LOG_TAG, __VA_ARGS__)
-
-/* Additional MasonKit & native control widget opcodes in the 0xA0..0xFF widget range */
-#define NS_OP_WIDGET_SCROLL 0xA3u
-#define NS_OP_WIDGET_INPUT  0xA4u
-#define NS_OP_WIDGET_BUTTON 0xAAu
-#define NS_OP_WIDGET_SWITCH 0xABu
-#define NS_OP_WIDGET_SLIDER 0xACu
 
 /* Packed 24-byte (6 x int32) host/layout/widget batch opcodes drained in 1 JNI call */
 typedef enum ns_android_batch_op {
@@ -312,7 +305,7 @@ static const ns_host_vtable_t g_android_host_vtable = {
 };
 
 /* ============================================================================
- * Widget dispatch callback (0xA0 View, 0xA1 Text, 0xA2 Image, 0xA3 Scroll, 0xAA Button)
+ * Generic widget dispatch callback (all widget opcodes 0xA0..0xFF)
  * ============================================================================ */
 
 static void android_widget_dispatch(void *ctx, uint8_t opcode, uint16_t prop_id,
@@ -540,22 +533,11 @@ static napi_value ns_android_create_kernel_external(napi_env env,
   }
 
   if (g_bridge.runtime_ref != NULL) {
-    (void)ns_kernel_register_widget(box->kernel, NS_OP_WIDGET_VIEW,
-                                    android_widget_dispatch, NULL);
-    (void)ns_kernel_register_widget(box->kernel, NS_OP_WIDGET_TEXT,
-                                    android_widget_dispatch, NULL);
-    (void)ns_kernel_register_widget(box->kernel, NS_OP_WIDGET_IMAGE,
-                                    android_widget_dispatch, NULL);
-    (void)ns_kernel_register_widget(box->kernel, NS_OP_WIDGET_SCROLL,
-                                    android_widget_dispatch, NULL);
-    (void)ns_kernel_register_widget(box->kernel, NS_OP_WIDGET_INPUT,
-                                    android_widget_dispatch, NULL);
-    (void)ns_kernel_register_widget(box->kernel, NS_OP_WIDGET_BUTTON,
-                                    android_widget_dispatch, NULL);
-    (void)ns_kernel_register_widget(box->kernel, NS_OP_WIDGET_SWITCH,
-                                    android_widget_dispatch, NULL);
-    (void)ns_kernel_register_widget(box->kernel, NS_OP_WIDGET_SLIDER,
-                                    android_widget_dispatch, NULL);
+    for (uint32_t op = (uint32_t)NS_OPCODE_WIDGET_MIN;
+         op <= (uint32_t)NS_OPCODE_WIDGET_MAX; op++) {
+      (void)ns_kernel_register_widget(box->kernel, (uint8_t)op,
+                                      android_widget_dispatch, NULL);
+    }
   }
 
   napi_value external = NULL;
@@ -643,9 +625,11 @@ static napi_value napi_ns_kernel_flush(napi_env env, napi_callback_info info) {
 
   if (box->attach_to_ui_root) {
     ns_node_id_t cur_root = ns_kernel_get_root(box->kernel);
-    if (cur_root != NS_NODE_ID_NULL && cur_root != box->last_root_id) {
+    if (cur_root != box->last_root_id) {
       box->last_root_id = cur_root;
-      ns_batch_push(NS_BATCH_SET_ROOT, (int32_t)cur_root, 0, 0, 0, 0);
+      if (cur_root != NS_NODE_ID_NULL) {
+        ns_batch_push(NS_BATCH_SET_ROOT, (int32_t)cur_root, 0, 0, 0, 0);
+      }
     }
   }
 
@@ -827,7 +811,7 @@ Java_org_nativescript_experiment_NsAndroidRuntime_nativeInstallNapiBindings(
     if (napi_set_named_property(env, global_obj, "__nsExperimentNativeKernel",
                                 bridge_obj) == napi_ok) {
       ok = true;
-      NS_LOGI("[NAPI_READY] Installed globalThis.__nsExperimentNativeKernel (abi=0x%06x, batch=1-jni, mason=native)",
+      NS_LOGI("[NAPI_READY] Installed globalThis.__nsExperimentNativeKernel (abi=0x%06x, batch=1-jni, backends=modular)",
               ns_kernel_abi_version());
     }
   }

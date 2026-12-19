@@ -7,6 +7,7 @@ export {
   type LayoutRegistryEntry,
   type LegacyCompatDetectionReason,
   type LegacyCompatDetectionResult,
+  type NativePlatformPackageInfo,
   type NsExperimentPluginOptions,
   type PackageKind,
   type PlatformInferenceSignals,
@@ -47,6 +48,7 @@ export {
 export {
   PlatformMismatchError,
   classifyPackageKind,
+  discoverNativePlatformPackages,
   inferPlatformsFromExports,
   inferPlatformsFromPlatformDirs,
   inferPlatformsFromSuffixedFiles,
