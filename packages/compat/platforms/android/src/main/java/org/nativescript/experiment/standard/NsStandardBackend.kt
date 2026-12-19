@@ -2,6 +2,9 @@
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.Typeface
@@ -9,19 +12,32 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Build
-import android.graphics.Rect
+import android.text.Editable
+import android.text.InputFilter
+import android.text.InputType
 import android.text.TextUtils
-import android.text.method.TransformationMethod
+import android.text.TextWatcher
+import android.text.method.KeyListener
+import android.text.method.PasswordTransformationMethod
+import android.util.Base64
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
+import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.SearchView
+import android.widget.SeekBar
 import android.widget.TextView
+import androidx.appcompat.content.res.AppCompatResources
+import androidx.appcompat.widget.SwitchCompat
 import org.nativescript.experiment.NodeTable
 import org.nativescript.experiment.NsAbsoluteLayout
 import org.nativescript.experiment.NsAndroidRuntime
@@ -29,11 +45,13 @@ import org.nativescript.experiment.NsBackendHost
 import org.nativescript.experiment.NsBackendIds
 import org.nativescript.experiment.NsBackendVerifyResult
 import org.nativescript.experiment.NsContentView
+import org.nativescript.experiment.NsDirectRectBackend
 import org.nativescript.experiment.NsDockLayout
 import org.nativescript.experiment.NsFlexboxLayout
 import org.nativescript.experiment.NsGridLayout
 import org.nativescript.experiment.NsHostOpBackend
 import org.nativescript.experiment.NsHorizontalScrollView
+import org.nativescript.experiment.NsHttpHelper
 import org.nativescript.experiment.NsLayoutBackend
 import org.nativescript.experiment.NsLayoutOpBackend
 import org.nativescript.experiment.NsLegacyLayoutGroup
@@ -45,7 +63,8 @@ import org.nativescript.experiment.NsStackLayout
 import org.nativescript.experiment.NsVerticalScrollView
 import org.nativescript.experiment.NsWidgetOpBackend
 import org.nativescript.experiment.NsWrapLayout
-import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -68,10 +87,11 @@ class NsStandardBackend :
     NsHostOpBackend,
     NsWidgetOpBackend,
     NsLayoutOpBackend,
+    NsDirectRectBackend,
     NsRootLayoutBackend {
 
     companion object {
-        // Standard widget opcodes (0xB0..0xBB)
+        // Standard widget opcodes (0xB0..0xC2)
         const val OP_CONTENT_VIEW = 0xB0
         const val OP_STACK_LAYOUT = 0xB1
         const val OP_GRID_LAYOUT = 0xB2
@@ -84,6 +104,13 @@ class NsStandardBackend :
         const val OP_BUTTON = 0xB9
         const val OP_IMAGE = 0xBA
         const val OP_VIEW_HOST = 0xBB
+        const val OP_TEXT_FIELD = 0xBC
+        const val OP_TEXT_VIEW = 0xBD
+        const val OP_SWITCH = 0xBE
+        const val OP_SLIDER = 0xBF
+        const val OP_PROGRESS = 0xC0
+        const val OP_ACTIVITY_INDICATOR = 0xC1
+        const val OP_SEARCH_BAR = 0xC2
 
         // Layout F32 unit values (0=dip, 1=percent(0..1), 2=auto, 3=px)
         private const val UNIT_DIP = 0
@@ -155,7 +182,7 @@ class NsStandardBackend :
         private const val PROP_BORDER_COLOR_RIGHT = 53
         private const val PROP_BORDER_COLOR_BOTTOM = 54
 
-        // Widget prop IDs (0xB0..0xBB)
+        // Widget prop IDs (0xB0..0xC2)
         private const val WPROP_TEXT = 1
         private const val WPROP_TEXT_COLOR = 2
         private const val WPROP_FONT_SIZE = 3
@@ -181,19 +208,27 @@ class NsStandardBackend :
         private const val WPROP_LINE_SPACING_EXTRA = 24
         private const val WPROP_ELLIPSIZE = 25
         private const val WPROP_FORMATTED_TEXT = 26
+        private const val WPROP_HINT = 28
+        private const val WPROP_HINT_COLOR = 29
+        private const val WPROP_SECURE = 30
+        private const val WPROP_KEYBOARD_TYPE = 31
+        private const val WPROP_EDITABLE = 32
+        private const val WPROP_MAX_LENGTH = 33
+        private const val WPROP_RETURN_KEY_TYPE = 34
+        private const val WPROP_CHECKED = 35
+        private const val WPROP_OFF_BACKGROUND_COLOR = 36
+        private const val WPROP_SLIDER_VALUE = 37
+        private const val WPROP_SLIDER_MIN = 38
+        private const val WPROP_SLIDER_MAX = 39
+        private const val WPROP_BUSY = 40
+        private const val WPROP_SCROLL_LISTENER_ENABLED = 41
+        private const val WPROP_SCROLL_TO = 42
+        private const val WPROP_TEXT_FIELD_BG_COLOR = 43
+        private const val WPROP_FORMATTED_SPANS_JSON = 44
+        private const val WPROP_COLOR_TINT = 45
 
-        private val IDENTITY_TRANSFORMATION_METHOD: TransformationMethod = object : TransformationMethod {
-            override fun getTransformation(source: CharSequence?, view: View?): CharSequence? = source
-            override fun onFocusChanged(
-                view: View?,
-                sourceText: CharSequence?,
-                focused: Boolean,
-                direction: Int,
-                previouslyFocusedRect: Rect?,
-            ) {
-                // no-op
-            }
-        }
+        // Shared `res://` -> Android resource ID cache across all Image nodes
+        private val resIdCache = ConcurrentHashMap<String, Int>()
 
         // Per-node coalesced dirty bitmask
         private const val DIRTY_LP = 1 shl 0
@@ -275,8 +310,12 @@ class NsStandardBackend :
         var radiusBLPx: Float = 0f
         var bgDrawable: GradientDrawable? = null
         var hasLayerBorder: Boolean = false
+        var borderLayerDrawable: LayerDrawable? = null
+        var borderEdgeDrawables: Array<GradientDrawable>? = null
+        var borderInnerDrawable: GradientDrawable? = null
+        var borderTopologyKey: Int = 0
 
-        // Text / Font / Image / Hosting state
+        // Text / Font / Image / Scroll / Form Control / Hosting state
         var rawText: String? = null
         var textTransform: Int = 0
         var fontBold: Boolean = false
@@ -287,6 +326,21 @@ class NsStandardBackend :
         var lastImageSrc: String? = null
         var scrollOrientation: Int = NsLegacyLayoutParams.ORIENTATION_VERTICAL
         var scrollBarIndicatorVisible: Boolean = true
+        var scrollListenerEnabled: Boolean = false
+        var tapEnabled: Boolean = false
+        var suppressEvents: Boolean = false
+        var inputKeyboardType: Int = 0
+        var inputSecure: Boolean = false
+        var savedKeyListener: KeyListener? = null
+        var switchOnColor: Int = 0xFF009688.toInt()
+        var switchOffColor: Int = 0xFF9E9E9E.toInt()
+        var hasSwitchOnColor: Boolean = false
+        var hasSwitchOffColor: Boolean = false
+        var sliderMin: Float = 0f
+        var sliderMax: Float = 100f
+        var sliderValue: Float = 0f
+        var cachedSearchTextView: TextView? = null
+        var searchedTextViewLookupDone: Boolean = false
         var adoptedView: View? = null
         var placeholderView: View? = null
     }
@@ -424,6 +478,33 @@ class NsStandardBackend :
                 scaleType = ImageView.ScaleType.FIT_CENTER
             }
             OP_VIEW_HOST -> NsContentView(ctx)
+            OP_TEXT_FIELD -> EditText(ctx).apply {
+                isSingleLine = true
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                imeOptions = EditorInfo.IME_ACTION_DONE
+            }
+            OP_TEXT_VIEW -> EditText(ctx).apply {
+                isSingleLine = false
+                gravity = Gravity.TOP or Gravity.START
+            }
+            OP_SWITCH -> SwitchCompat(ctx).apply {
+                showText = false
+            }
+            OP_SLIDER -> SeekBar(ctx).apply {
+                max = 100
+                progress = 0
+            }
+            OP_PROGRESS -> ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                progress = 0
+            }
+            OP_ACTIVITY_INDICATOR -> ProgressBar(ctx).apply {
+                isIndeterminate = true
+                visibility = View.INVISIBLE
+            }
+            OP_SEARCH_BAR -> SearchView(ctx).apply {
+                isIconified = false
+            }
             else -> NsContentView(ctx)
         }
 
@@ -436,6 +517,7 @@ class NsStandardBackend :
                 NsLegacyLayoutParams.ORIENTATION_VERTICAL
             }
         }
+        wireStandardControlListeners(rec)
         nodes[nodeId] = rec
         cachedId = nodeId
         cachedRec = rec
@@ -461,6 +543,11 @@ class NsStandardBackend :
         }
         rec.adoptedView = null
         rec.placeholderView = null
+        rec.cachedSearchTextView = null
+        rec.savedKeyListener = null
+        rec.borderLayerDrawable = null
+        rec.borderEdgeDrawables = null
+        rec.borderInnerDrawable = null
     }
 
     override fun attachChild(parentId: Int, childId: Int, index: Int) {
@@ -601,15 +688,243 @@ class NsStandardBackend :
     }
 
     private fun applyTapEnabled(rec: StandardNodeRecord, enabled: Boolean) {
+        if (rec.tapEnabled == enabled) return
+        rec.tapEnabled = enabled
         val view = rec.view
         if (enabled) {
-            view.isClickable = true
             view.setOnClickListener {
                 host.emitNodeEvent(rec.nodeId, "tap")
             }
         } else {
             view.setOnClickListener(null)
-            view.isClickable = false
+            if (rec.widgetOpcode != OP_BUTTON) {
+                view.isClickable = false
+            }
+        }
+    }
+
+    private fun wireStandardControlListeners(rec: StandardNodeRecord) {
+        when (rec.widgetOpcode) {
+            OP_TEXT_FIELD -> {
+                val et = rec.view as? EditText ?: return
+                rec.savedKeyListener = et.keyListener
+                et.addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                    override fun afterTextChanged(s: Editable?) {
+                        if (rec.suppressEvents) return
+                        val next = s?.toString() ?: ""
+                        if (rec.rawText != next) {
+                            rec.rawText = next
+                            host.emitNodeValueEvent(rec.nodeId, "textChange", next)
+                        }
+                    }
+                })
+                et.setOnEditorActionListener { _, actionId, event ->
+                    val isImeAction = actionId == EditorInfo.IME_ACTION_DONE ||
+                        actionId == EditorInfo.IME_ACTION_NEXT ||
+                        actionId == EditorInfo.IME_ACTION_PREVIOUS ||
+                        actionId == EditorInfo.IME_ACTION_GO ||
+                        actionId == EditorInfo.IME_ACTION_SEARCH ||
+                        actionId == EditorInfo.IME_ACTION_SEND ||
+                        actionId == EditorInfo.IME_NULL ||
+                        (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
+                    if (isImeAction) {
+                        val current = et.text?.toString() ?: ""
+                        host.emitNodeValueEvent(rec.nodeId, "returnPress", current)
+                    }
+                    false
+                }
+            }
+            OP_TEXT_VIEW -> {
+                val et = rec.view as? EditText ?: return
+                rec.savedKeyListener = et.keyListener
+                et.addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                    override fun afterTextChanged(s: Editable?) {
+                        if (rec.suppressEvents) return
+                        val next = s?.toString() ?: ""
+                        if (rec.rawText != next) {
+                            rec.rawText = next
+                            host.emitNodeValueEvent(rec.nodeId, "textChange", next)
+                        }
+                    }
+                })
+            }
+            OP_SWITCH -> {
+                val sw = rec.view as? SwitchCompat ?: return
+                sw.setOnCheckedChangeListener { _, isChecked ->
+                    if (rec.suppressEvents) return@setOnCheckedChangeListener
+                    host.emitNodeValueEvent(
+                        rec.nodeId,
+                        "checkedChange",
+                        if (isChecked) "true" else "false",
+                    )
+                }
+            }
+            OP_SLIDER -> {
+                val sb = rec.view as? SeekBar ?: return
+                sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        if (rec.suppressEvents) return
+                        val steps = sb.max.coerceAtLeast(1)
+                        val span = (rec.sliderMax - rec.sliderMin).coerceAtLeast(0f)
+                        val value = if (span <= 0f) {
+                            rec.sliderMin
+                        } else {
+                            (rec.sliderMin + (progress.toFloat() / steps.toFloat()) * span)
+                                .coerceIn(rec.sliderMin, rec.sliderMax)
+                        }
+                        rec.sliderValue = value
+                        val rounded = value.roundToInt()
+                        val formatted = if (abs(value - rounded.toFloat()) < 0.0001f) {
+                            rounded.toString()
+                        } else {
+                            value.toString()
+                        }
+                        host.emitNodeValueEvent(rec.nodeId, "valueChange", formatted)
+                    }
+
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                })
+            }
+            OP_SEARCH_BAR -> {
+                val sv = rec.view as? SearchView ?: return
+                sv.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
+                    override fun onQueryTextSubmit(query: String?): Boolean {
+                        host.emitNodeValueEvent(rec.nodeId, "submit", query ?: "")
+                        return true
+                    }
+
+                    override fun onQueryTextChange(newText: String?): Boolean {
+                        if (rec.suppressEvents) return true
+                        val next = newText ?: ""
+                        if (rec.rawText != next) {
+                            rec.rawText = next
+                            host.emitNodeValueEvent(rec.nodeId, "textChange", next)
+                        }
+                        return true
+                    }
+                })
+            }
+        }
+    }
+
+    private fun applyInputType(rec: StandardNodeRecord, et: EditText) {
+        val selStart = et.selectionStart.coerceAtLeast(0)
+        val selEnd = et.selectionEnd.coerceAtLeast(selStart)
+        val isMultiLine = rec.widgetOpcode == OP_TEXT_VIEW
+        val baseType = when (rec.inputKeyboardType) {
+            1 -> InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_NORMAL
+            2 -> InputType.TYPE_CLASS_PHONE
+            3 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_NORMAL or
+                InputType.TYPE_NUMBER_FLAG_SIGNED or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            4 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            5 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            6 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
+            7 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            else -> InputType.TYPE_CLASS_TEXT
+        }
+        var finalType = if (rec.inputSecure) {
+            if (rec.inputKeyboardType == 3 || rec.inputKeyboardType == 6 || rec.inputKeyboardType == 7) {
+                InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            } else {
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+        } else {
+            baseType
+        }
+        if (isMultiLine && (finalType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT) {
+            finalType = finalType or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
+        et.inputType = finalType
+        if (rec.inputSecure) {
+            et.transformationMethod = PasswordTransformationMethod.getInstance()
+        } else {
+            NsCompatHelpers.applyTextTransform(et, rec.textTransform)
+        }
+        val len = et.text?.length ?: 0
+        et.setSelection(selStart.coerceAtMost(len), selEnd.coerceAtMost(len))
+    }
+
+    private fun applySwitchColors(rec: StandardNodeRecord, sw: SwitchCompat) {
+        val onColor = rec.switchOnColor
+        val offColor = rec.switchOffColor
+        val states = arrayOf(
+            intArrayOf(android.R.attr.state_checked),
+            intArrayOf(-android.R.attr.state_checked),
+        )
+        val trackOn = Color.argb(128, Color.red(onColor), Color.green(onColor), Color.blue(onColor))
+        val trackOff = Color.argb(150, Color.red(offColor), Color.green(offColor), Color.blue(offColor))
+        if (rec.hasSwitchOnColor) {
+            sw.thumbTintList = ColorStateList(states, intArrayOf(onColor, 0xFFECECEC.toInt()))
+        }
+        if (rec.hasSwitchOnColor || rec.hasSwitchOffColor) {
+            sw.trackTintList = ColorStateList(states, intArrayOf(trackOn, trackOff))
+        }
+    }
+
+    private fun syncSeekBar(rec: StandardNodeRecord, sb: SeekBar) {
+        val minVal = rec.sliderMin
+        val maxVal = rec.sliderMax.coerceAtLeast(minVal)
+        val span = maxVal - minVal
+        val steps = when {
+            span <= 0f -> 0
+            span >= 10f && abs(span - span.roundToInt()) < 0.0001f && abs(minVal - minVal.roundToInt()) < 0.0001f ->
+                span.roundToInt()
+            else -> 1000
+        }
+        val clamped = rec.sliderValue.coerceIn(minVal, maxVal)
+        val progress = if (span <= 0f || steps <= 0) {
+            0
+        } else {
+            (((clamped - minVal) / span) * steps).roundToInt().coerceIn(0, steps)
+        }
+        rec.suppressEvents = true
+        try {
+            if (sb.max != steps) sb.max = steps
+            if (sb.progress != progress) sb.progress = progress
+        } finally {
+            rec.suppressEvents = false
+        }
+    }
+
+    private fun getSearchTextView(rec: StandardNodeRecord): TextView? {
+        if (rec.searchedTextViewLookupDone) return rec.cachedSearchTextView
+        rec.searchedTextViewLookupDone = true
+        val sv = rec.view as? SearchView ?: return null
+        val ctx = sv.context
+        val res = ctx.resources
+        var id = res.getIdentifier("search_src_text", "id", ctx.packageName)
+        if (id == 0) {
+            id = res.getIdentifier("search_src_text", "id", "android")
+        }
+        val found = if (id != 0) sv.findViewById<TextView>(id) else findFirstTextView(sv)
+        rec.cachedSearchTextView = found
+        return found
+    }
+
+    private fun findFirstTextView(group: ViewGroup): TextView? {
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i)
+            if (child is EditText) return child
+            if (child is ViewGroup) {
+                val found = findFirstTextView(child)
+                if (found != null) return found
+            }
+        }
+        return null
+    }
+
+    private fun attachScrollListener(rec: StandardNodeRecord, view: View) {
+        if (rec.scrollListenerEnabled) {
+            view.setOnScrollChangeListener { _, scrollX, scrollY, _, _ ->
+                host.emitNodeValueEvent(rec.nodeId, "scroll", "$scrollX,$scrollY")
+            }
+        } else {
+            view.setOnScrollChangeListener(null)
         }
     }
 
@@ -707,7 +1022,8 @@ class NsStandardBackend :
                 parent.addView(newView)
             }
         }
-        if (host.isNodeClickable(rec.nodeId)) {
+        if (host.isNodeClickable(rec.nodeId) || rec.tapEnabled) {
+            rec.tapEnabled = false
             applyTapEnabled(rec, true)
         }
         host.onNodeViewReplaced(rec.nodeId, newView)
@@ -1267,6 +1583,16 @@ class NsStandardBackend :
         )
     }
 
+    override fun writeRectDp(nodeId: Int, outRect: FloatArray): Boolean {
+        val v = getNativeView(nodeId) ?: return false
+        val d = host.getDensity()
+        outRect[0] = v.left / d
+        outRect[1] = v.top / d
+        outRect[2] = v.width / d
+        outRect[3] = v.height / d
+        return true
+    }
+
     override fun applyFrame(
         nodeId: Int,
         x: Float,
@@ -1301,12 +1627,14 @@ class NsStandardBackend :
         }
         when (propId) {
             WPROP_TEXT_COLOR -> {
-                (rec.view as? TextView)?.setTextColor(arg0)
+                val tv = (rec.view as? TextView) ?: if (rec.widgetOpcode == OP_SEARCH_BAR) getSearchTextView(rec) else null
+                tv?.setTextColor(arg0)
             }
             WPROP_FONT_SIZE -> {
                 val sizeDip = Float.fromBits(arg0)
                 if (sizeDip.isFinite() && sizeDip > 0f) {
-                    (rec.view as? TextView)?.setTextSize(TypedValue.COMPLEX_UNIT_DIP, sizeDip)
+                    val tv = (rec.view as? TextView) ?: if (rec.widgetOpcode == OP_SEARCH_BAR) getSearchTextView(rec) else null
+                    tv?.setTextSize(TypedValue.COMPLEX_UNIT_DIP, sizeDip)
                 }
             }
             WPROP_FONT_WEIGHT -> {
@@ -1319,13 +1647,7 @@ class NsStandardBackend :
             }
             WPROP_TEXT_ALIGNMENT -> {
                 val tv = rec.view as? TextView ?: return
-                val vGravity = tv.gravity and Gravity.VERTICAL_GRAVITY_MASK
-                val hGravity = when (arg0) {
-                    2 -> Gravity.CENTER_HORIZONTAL
-                    3 -> Gravity.END
-                    else -> Gravity.START
-                }
-                tv.gravity = vGravity or hGravity
+                NsCompatHelpers.applyTextAlignment(tv, arg0)
             }
             WPROP_TEXT_WRAP -> {
                 val tv = rec.view as? TextView ?: return
@@ -1388,7 +1710,10 @@ class NsStandardBackend :
             }
             WPROP_TEXT_TRANSFORM -> {
                 rec.textTransform = arg0
-                markDirty(rec, DIRTY_TEXT, inBatch)
+                val tv = rec.view as? TextView ?: return
+                if (!rec.inputSecure) {
+                    NsCompatHelpers.applyTextTransform(tv, arg0)
+                }
             }
             WPROP_SCROLL_ORIENTATION -> {
                 applyScrollOrientation(rec, arg0, inBatch)
@@ -1440,6 +1765,157 @@ class NsStandardBackend :
                 rec.ellipsize = where
                 tv.ellipsize = where
             }
+            WPROP_HINT_COLOR -> {
+                val tv = (rec.view as? TextView) ?: if (rec.widgetOpcode == OP_SEARCH_BAR) getSearchTextView(rec) else null
+                tv?.setHintTextColor(arg0)
+            }
+            WPROP_SECURE -> {
+                rec.inputSecure = arg0 != 0
+                val et = rec.view as? EditText ?: return
+                applyInputType(rec, et)
+            }
+            WPROP_KEYBOARD_TYPE -> {
+                rec.inputKeyboardType = arg0
+                val et = rec.view as? EditText ?: return
+                applyInputType(rec, et)
+            }
+            WPROP_EDITABLE -> {
+                val et = rec.view as? EditText ?: return
+                val editable = arg0 != 0
+                if (editable) {
+                    if (rec.savedKeyListener != null) {
+                        et.keyListener = rec.savedKeyListener
+                    }
+                } else {
+                    if (rec.savedKeyListener == null) {
+                        rec.savedKeyListener = et.keyListener
+                    }
+                    et.keyListener = null
+                }
+                et.isFocusable = editable
+                et.isFocusableInTouchMode = editable
+            }
+            WPROP_MAX_LENGTH -> {
+                val et = rec.view as? EditText ?: return
+                et.filters = if (arg0 > 0) arrayOf(InputFilter.LengthFilter(arg0)) else emptyArray()
+            }
+            WPROP_RETURN_KEY_TYPE -> {
+                val et = rec.view as? EditText ?: return
+                et.imeOptions = when (arg0) {
+                    1 -> EditorInfo.IME_ACTION_NEXT
+                    2 -> EditorInfo.IME_ACTION_GO
+                    3 -> EditorInfo.IME_ACTION_SEARCH
+                    4 -> EditorInfo.IME_ACTION_SEND
+                    else -> EditorInfo.IME_ACTION_DONE
+                }
+            }
+            WPROP_CHECKED -> {
+                val sw = rec.view as? SwitchCompat ?: return
+                val checked = arg0 != 0
+                if (sw.isChecked != checked) {
+                    rec.suppressEvents = true
+                    try {
+                        sw.isChecked = checked
+                    } finally {
+                        rec.suppressEvents = false
+                    }
+                }
+            }
+            WPROP_OFF_BACKGROUND_COLOR -> {
+                val sw = rec.view as? SwitchCompat ?: return
+                rec.switchOffColor = arg0
+                rec.hasSwitchOffColor = true
+                applySwitchColors(rec, sw)
+            }
+            WPROP_SLIDER_VALUE -> {
+                val v = Float.fromBits(arg0)
+                if (!v.isFinite()) return
+                when (val view = rec.view) {
+                    is SeekBar -> {
+                        rec.sliderValue = v
+                        syncSeekBar(rec, view)
+                    }
+                    is ProgressBar -> {
+                        val next = v.roundToInt().coerceIn(0, view.max)
+                        if (view.progress != next) view.progress = next
+                    }
+                }
+            }
+            WPROP_SLIDER_MIN -> {
+                val v = Float.fromBits(arg0)
+                if (!v.isFinite()) return
+                val sb = rec.view as? SeekBar ?: return
+                rec.sliderMin = v
+                syncSeekBar(rec, sb)
+            }
+            WPROP_SLIDER_MAX -> {
+                val v = Float.fromBits(arg0)
+                if (!v.isFinite()) return
+                when (val view = rec.view) {
+                    is SeekBar -> {
+                        rec.sliderMax = v
+                        syncSeekBar(rec, view)
+                    }
+                    is ProgressBar -> {
+                        val nextMax = v.roundToInt().coerceAtLeast(0)
+                        if (view.max != nextMax) view.max = nextMax
+                    }
+                }
+            }
+            WPROP_BUSY -> {
+                val busy = arg0 != 0
+                rec.view.visibility = if (busy) View.VISIBLE else View.INVISIBLE
+            }
+            WPROP_SCROLL_LISTENER_ENABLED -> {
+                val enabled = arg0 != 0
+                if (rec.scrollListenerEnabled != enabled) {
+                    rec.scrollListenerEnabled = enabled
+                    attachScrollListener(rec, rec.view)
+                }
+            }
+            WPROP_SCROLL_TO -> {
+                val isHorizontal = (arg1 and 2) != 0
+                val animated = (arg1 and 1) != 0
+                when (val sv = rec.view) {
+                    is HorizontalScrollView -> {
+                        val xPx = if (isHorizontal) arg0 else sv.scrollX
+                        val yPx = if (isHorizontal) sv.scrollY else arg0
+                        if (animated) sv.smoothScrollTo(xPx, yPx) else sv.scrollTo(xPx, yPx)
+                    }
+                    is ScrollView -> {
+                        val xPx = if (isHorizontal) arg0 else sv.scrollX
+                        val yPx = if (isHorizontal) sv.scrollY else arg0
+                        if (animated) sv.smoothScrollTo(xPx, yPx) else sv.scrollTo(xPx, yPx)
+                    }
+                }
+            }
+            WPROP_TEXT_FIELD_BG_COLOR -> {
+                if (rec.widgetOpcode == OP_SEARCH_BAR) {
+                    getSearchTextView(rec)?.setBackgroundColor(arg0)
+                }
+            }
+            WPROP_COLOR_TINT -> {
+                when (val view = rec.view) {
+                    is SwitchCompat -> {
+                        rec.switchOnColor = arg0
+                        rec.hasSwitchOnColor = true
+                        applySwitchColors(rec, view)
+                    }
+                    is SeekBar -> {
+                        val csl = ColorStateList.valueOf(arg0)
+                        view.progressTintList = csl
+                        view.thumbTintList = csl
+                    }
+                    is ProgressBar -> {
+                        val csl = ColorStateList.valueOf(arg0)
+                        if (rec.widgetOpcode == OP_ACTIVITY_INDICATOR) {
+                            view.indeterminateTintList = csl
+                        } else {
+                            view.progressTintList = csl
+                        }
+                    }
+                }
+            }
             // 2-arg layout props routed via WIDGET_PROP so arg1 is preserved through ns_kernel.c
             PROP_BORDER_COLOR -> {
                 applyBorderColor(rec, arg0, arg1, inBatch)
@@ -1474,10 +1950,33 @@ class NsStandardBackend :
         when (propId) {
             WPROP_TEXT -> {
                 rec.rawText = value
-                if (rec.textTransform == 0) {
-                    (rec.view as? TextView)?.text = value
-                } else {
-                    markDirty(rec, DIRTY_TEXT, inBatch)
+                when (val v = rec.view) {
+                    is EditText -> {
+                        val current = v.text?.toString() ?: ""
+                        if (current != value) {
+                            rec.suppressEvents = true
+                            try {
+                                v.setText(value)
+                                v.setSelection(value.length)
+                            } finally {
+                                rec.suppressEvents = false
+                            }
+                        }
+                    }
+                    is TextView -> {
+                        v.text = value
+                    }
+                    is SearchView -> {
+                        val current = v.query?.toString() ?: ""
+                        if (current != value) {
+                            rec.suppressEvents = true
+                            try {
+                                v.setQuery(value, false)
+                            } finally {
+                                rec.suppressEvents = false
+                            }
+                        }
+                    }
                 }
             }
             WPROP_FORMATTED_TEXT -> {
@@ -1485,7 +1984,20 @@ class NsStandardBackend :
                 val tv = rec.view as? TextView
                 if (tv != null) {
                     tv.text = value
-                    tv.transformationMethod = IDENTITY_TRANSFORMATION_METHOD
+                    tv.transformationMethod = NsCompatHelpers.IDENTITY_TRANSFORMATION_METHOD
+                }
+            }
+            WPROP_FORMATTED_SPANS_JSON -> {
+                val tv = rec.view as? TextView
+                if (tv != null) {
+                    NsCompatHelpers.applyFormattedSpans(tv, value)
+                    rec.rawText = tv.text?.toString()
+                }
+            }
+            WPROP_HINT -> {
+                when (val v = rec.view) {
+                    is TextView -> v.hint = value
+                    is SearchView -> v.queryHint = value
                 }
             }
             WPROP_GRID_ROWS_SPEC -> {
@@ -1507,16 +2019,59 @@ class NsStandardBackend :
     }
 
     private fun applyImageSrc(img: ImageView, src: String) {
-        if (src.isEmpty()) {
+        val trimmed = src.trim()
+        if (trimmed.isEmpty()) {
             img.setImageDrawable(null)
             return
         }
-        if (src.startsWith("res://")) {
-            val resName = src.removePrefix("res://")
+        if (trimmed.startsWith("res://")) {
+            val resName = trimmed.removePrefix("res://")
             val ctx = img.context
-            val resId = ctx.resources.getIdentifier(resName, "drawable", ctx.packageName)
+            val cacheKey = "${ctx.packageName}:$resName"
+            val resId = resIdCache.getOrPut(cacheKey) {
+                val res = ctx.resources
+                val dId = res.getIdentifier(resName, "drawable", ctx.packageName)
+                if (dId != 0) dId else res.getIdentifier(resName, "mipmap", ctx.packageName)
+            }
             if (resId != 0) {
-                img.setImageResource(resId)
+                val drawable = AppCompatResources.getDrawable(ctx, resId)
+                if (drawable != null) {
+                    img.setImageDrawable(drawable)
+                } else {
+                    img.setImageResource(resId)
+                }
+            } else {
+                img.setImageDrawable(null)
+            }
+            return
+        }
+        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            NsHttpHelper.loadImageInto(img, trimmed)
+            return
+        }
+        if (trimmed.startsWith("data:")) {
+            val comma = trimmed.indexOf(',')
+            if (comma > 0) {
+                try {
+                    val bytes = Base64.decode(trimmed.substring(comma + 1), Base64.DEFAULT)
+                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    if (bmp != null) {
+                        img.setImageBitmap(bmp)
+                    }
+                } catch (_: Throwable) {
+                    // ignore invalid base64 image payload
+                }
+            }
+            return
+        }
+        if (trimmed.startsWith("file://") || trimmed.startsWith("/")) {
+            try {
+                val bmp = BitmapFactory.decodeFile(trimmed.removePrefix("file://"))
+                if (bmp != null) {
+                    img.setImageBitmap(bmp)
+                }
+            } catch (_: Throwable) {
+                // ignore unreadable local file
             }
         }
     }
@@ -1544,6 +2099,10 @@ class NsStandardBackend :
         }
         newGroup.isVerticalScrollBarEnabled = rec.scrollBarIndicatorVisible
         newGroup.isHorizontalScrollBarEnabled = rec.scrollBarIndicatorVisible
+        if (rec.scrollListenerEnabled) {
+            oldGroup.setOnScrollChangeListener(null)
+            attachScrollListener(rec, newGroup)
+        }
         swapNodeView(rec, oldGroup, newGroup, inBatch)
         if (child != null) {
             newGroup.addView(child)
@@ -1590,37 +2149,14 @@ class NsStandardBackend :
 
         if ((flags and DIRTY_TEXT) != 0) {
             val tv = view as? TextView
-            val raw = rec.rawText
-            if (tv != null && raw != null) {
-                tv.text = transformText(raw, rec.textTransform)
+            if (tv != null && !rec.inputSecure) {
+                NsCompatHelpers.applyTextTransform(tv, rec.textTransform)
             }
         }
 
         if ((flags and DIRTY_LP) != 0) {
             syncLayoutParamsToParent(rec, view)
         }
-    }
-
-    private fun transformText(text: String, mode: Int): String = when (mode) {
-        1 -> { // capitalize each word
-            val sb = StringBuilder(text.length)
-            var capNext = true
-            for (ch in text) {
-                if (ch.isWhitespace()) {
-                    sb.append(ch)
-                    capNext = true
-                } else if (capNext) {
-                    sb.append(ch.titlecaseChar())
-                    capNext = false
-                } else {
-                    sb.append(ch)
-                }
-            }
-            sb.toString()
-        }
-        2 -> text.uppercase(Locale.getDefault())
-        3 -> text.lowercase(Locale.getDefault())
-        else -> text
     }
 
     private fun applyBackgroundAndBorder(rec: StandardNodeRecord, view: View) {
@@ -1634,6 +2170,10 @@ class NsStandardBackend :
         if (!hasBorder && !hasRadius) {
             rec.bgDrawable = null
             rec.hasLayerBorder = false
+            rec.borderLayerDrawable = null
+            rec.borderEdgeDrawables = null
+            rec.borderInnerDrawable = null
+            rec.borderTopologyKey = 0
             if (rec.bgColorArgb != 0) {
                 view.setBackgroundColor(rec.bgColorArgb)
                 rec.hasBgApplied = true
@@ -1650,6 +2190,10 @@ class NsStandardBackend :
             rec.borderColorRight == rec.borderColorBottom
 
         if (!hasBorder || uniformBorder) {
+            rec.borderLayerDrawable = null
+            rec.borderEdgeDrawables = null
+            rec.borderInnerDrawable = null
+            rec.borderTopologyKey = 0
             val gd = rec.bgDrawable ?: GradientDrawable().also { rec.bgDrawable = it }
             gd.setColor(rec.bgColorArgb)
             applyCornerRadii(gd, rec)
@@ -1666,26 +2210,92 @@ class NsStandardBackend :
             return
         }
 
-        // Asymmetric borders: compose outer per-edge border layers + inner fill GradientDrawable
-        val layers = ArrayList<Drawable>(5)
-        val insets = ArrayList<IntArray>(5)
-
+        // Asymmetric borders: cache and mutate LayerDrawable + inner GradientDrawables in place
+        // whenever edge topology hasn't changed.
         val sameColors = rec.borderColorLeft == rec.borderColorTop &&
             rec.borderColorTop == rec.borderColorRight &&
             rec.borderColorRight == rec.borderColorBottom
+
+        val topologyKey = if (sameColors) {
+            1
+        } else {
+            (if (bL > 0) 2 else 0) or
+                (if (bT > 0) 4 else 0) or
+                (if (bR > 0) 8 else 0) or
+                (if (bB > 0) 16 else 0)
+        }
+
+        val cachedLayer = rec.borderLayerDrawable
+        val cachedEdges = rec.borderEdgeDrawables
+        val cachedInner = rec.borderInnerDrawable
+
+        if (cachedLayer != null && cachedEdges != null && cachedInner != null && rec.borderTopologyKey == topologyKey) {
+            var idx = 0
+            if (sameColors) {
+                val borderFill = cachedEdges[0]
+                borderFill.setColor(rec.borderColorLeft)
+                applyCornerRadii(borderFill, rec)
+                cachedLayer.setLayerInset(0, 0, 0, 0, 0)
+                idx = 1
+            } else {
+                if (bL > 0) {
+                    val d = cachedEdges[idx]
+                    d.setColor(rec.borderColorLeft)
+                    applyCornerRadii(d, rec)
+                    cachedLayer.setLayerInset(idx, 0, 0, 0, 0)
+                    idx++
+                }
+                if (bT > 0) {
+                    val d = cachedEdges[idx]
+                    d.setColor(rec.borderColorTop)
+                    applyCornerRadii(d, rec)
+                    cachedLayer.setLayerInset(idx, bL, 0, 0, 0)
+                    idx++
+                }
+                if (bR > 0) {
+                    val d = cachedEdges[idx]
+                    d.setColor(rec.borderColorRight)
+                    applyCornerRadii(d, rec)
+                    cachedLayer.setLayerInset(idx, bL, bT, 0, 0)
+                    idx++
+                }
+                if (bB > 0) {
+                    val d = cachedEdges[idx]
+                    d.setColor(rec.borderColorBottom)
+                    applyCornerRadii(d, rec)
+                    cachedLayer.setLayerInset(idx, bL, bT, bR, 0)
+                    idx++
+                }
+            }
+            applyInnerBorderFill(cachedInner, rec, hasRadius, bL, bT, bR, bB)
+            cachedLayer.setLayerInset(idx, bL, bT, bR, bB)
+            if (view.background !== cachedLayer) {
+                view.background = cachedLayer
+            } else {
+                cachedLayer.invalidateSelf()
+            }
+            rec.hasLayerBorder = true
+            rec.hasBgApplied = true
+            return
+        }
+
+        val edgeList = ArrayList<GradientDrawable>(4)
+        val layers = ArrayList<Drawable>(5)
+        val insets = ArrayList<IntArray>(5)
 
         if (sameColors) {
             val borderFill = GradientDrawable()
             borderFill.setColor(rec.borderColorLeft)
             applyCornerRadii(borderFill, rec)
+            edgeList.add(borderFill)
             layers.add(borderFill)
             insets.add(intArrayOf(0, 0, 0, 0))
         } else {
-            // Paint each non-zero edge color layer cleanly underneath the inset inner fill.
             if (bL > 0) {
                 val d = GradientDrawable()
                 d.setColor(rec.borderColorLeft)
                 applyCornerRadii(d, rec)
+                edgeList.add(d)
                 layers.add(d)
                 insets.add(intArrayOf(0, 0, 0, 0))
             }
@@ -1693,6 +2303,7 @@ class NsStandardBackend :
                 val d = GradientDrawable()
                 d.setColor(rec.borderColorTop)
                 applyCornerRadii(d, rec)
+                edgeList.add(d)
                 layers.add(d)
                 insets.add(intArrayOf(bL, 0, 0, 0))
             }
@@ -1700,6 +2311,7 @@ class NsStandardBackend :
                 val d = GradientDrawable()
                 d.setColor(rec.borderColorRight)
                 applyCornerRadii(d, rec)
+                edgeList.add(d)
                 layers.add(d)
                 insets.add(intArrayOf(bL, bT, 0, 0))
             }
@@ -1707,20 +2319,14 @@ class NsStandardBackend :
                 val d = GradientDrawable()
                 d.setColor(rec.borderColorBottom)
                 applyCornerRadii(d, rec)
+                edgeList.add(d)
                 layers.add(d)
                 insets.add(intArrayOf(bL, bT, bR, 0))
             }
         }
 
         val innerFill = GradientDrawable()
-        innerFill.setColor(rec.bgColorArgb)
-        if (hasRadius) {
-            val rTL = (rec.radiusTLPx - max(bL, bT)).coerceAtLeast(0f)
-            val rTR = (rec.radiusTRPx - max(bR, bT)).coerceAtLeast(0f)
-            val rBR = (rec.radiusBRPx - max(bR, bB)).coerceAtLeast(0f)
-            val rBL = (rec.radiusBLPx - max(bL, bB)).coerceAtLeast(0f)
-            innerFill.cornerRadii = floatArrayOf(rTL, rTL, rTR, rTR, rBR, rBR, rBL, rBL)
-        }
+        applyInnerBorderFill(innerFill, rec, hasRadius, bL, bT, bR, bB)
         layers.add(innerFill)
         insets.add(intArrayOf(bL, bT, bR, bB))
 
@@ -1730,9 +2336,34 @@ class NsStandardBackend :
             layerDrawable.setLayerInset(i, ins[0], ins[1], ins[2], ins[3])
         }
         rec.bgDrawable = null
+        rec.borderLayerDrawable = layerDrawable
+        rec.borderEdgeDrawables = edgeList.toTypedArray()
+        rec.borderInnerDrawable = innerFill
+        rec.borderTopologyKey = topologyKey
         rec.hasLayerBorder = true
         rec.hasBgApplied = true
         view.background = layerDrawable
+    }
+
+    private fun applyInnerBorderFill(
+        innerFill: GradientDrawable,
+        rec: StandardNodeRecord,
+        hasRadius: Boolean,
+        bL: Int,
+        bT: Int,
+        bR: Int,
+        bB: Int,
+    ) {
+        innerFill.setColor(rec.bgColorArgb)
+        if (hasRadius) {
+            val rTL = (rec.radiusTLPx - max(bL, bT)).coerceAtLeast(0f)
+            val rTR = (rec.radiusTRPx - max(bR, bT)).coerceAtLeast(0f)
+            val rBR = (rec.radiusBRPx - max(bR, bB)).coerceAtLeast(0f)
+            val rBL = (rec.radiusBLPx - max(bL, bB)).coerceAtLeast(0f)
+            innerFill.cornerRadii = floatArrayOf(rTL, rTL, rTR, rTR, rBR, rBR, rBL, rBL)
+        } else {
+            innerFill.cornerRadius = 0f
+        }
     }
 
     private fun applyCornerRadii(gd: GradientDrawable, rec: StandardNodeRecord) {
@@ -1750,51 +2381,44 @@ class NsStandardBackend :
     private fun syncLayoutParamsToParent(rec: StandardNodeRecord, view: View) {
         val parent = view.parent
         if (parent is NsLegacyLayoutGroup) {
-            if (rec.hasCustomLp) {
-                parent.applyChildLayoutParams(
-                    view,
-                    rec.widthPx,
-                    rec.heightPx,
-                    rec.widthPercent,
-                    rec.heightPercent,
-                    rec.marginLeftPx,
-                    rec.marginTopPx,
-                    rec.marginRightPx,
-                    rec.marginBottomPx,
-                    rec.horizontalAlignment,
-                    rec.verticalAlignment,
-                    rec.minWidthPx,
-                    rec.minHeightPx,
-                )
-            }
-            if (rec.hasMaxSize) {
-                parent.setChildMaxSize(
-                    view,
-                    rec.maxWidthPx,
-                    rec.maxHeightPx,
-                    rec.maxWidthPercent,
-                    rec.maxHeightPercent,
-                )
-            }
-            if (rec.hasGridCell && parent is NsGridLayout) {
-                parent.setChildCell(view, rec.gridRow, rec.gridCol, rec.gridRowSpan, rec.gridColSpan)
-            }
-            if (rec.hasDock && parent is NsDockLayout) {
-                parent.setChildDock(view, rec.dock)
-            }
-            if (rec.hasAbsPos && parent is NsAbsoluteLayout) {
-                parent.setChildPosition(view, rec.absLeftPx, rec.absTopPx)
-            }
-            if (rec.hasFlexItem && parent is NsFlexboxLayout) {
-                parent.setChildFlex(view, rec.flexGrow, rec.flexShrink, rec.flexAlignSelf)
-                parent.setChildOrder(view, rec.flexOrder)
-                if (rec.flexBasisPercent >= 0f) {
-                    parent.setChildFlexBasisPercent(view, rec.flexBasisPercent)
-                } else {
-                    parent.setChildFlexBasis(view, rec.flexBasisPx)
-                }
-                parent.setChildFlexWrapBefore(view, rec.flexWrapBefore)
-            }
+            parent.applyAllChildParams(
+                child = view,
+                widthPx = rec.widthPx,
+                heightPx = rec.heightPx,
+                widthPercent = rec.widthPercent,
+                heightPercent = rec.heightPercent,
+                marginLeftPx = rec.marginLeftPx,
+                marginTopPx = rec.marginTopPx,
+                marginRightPx = rec.marginRightPx,
+                marginBottomPx = rec.marginBottomPx,
+                horizontalAlignment = rec.horizontalAlignment,
+                verticalAlignment = rec.verticalAlignment,
+                minWidthPx = rec.minWidthPx,
+                minHeightPx = rec.minHeightPx,
+                hasMaxSize = rec.hasMaxSize,
+                maxWidthPx = rec.maxWidthPx,
+                maxHeightPx = rec.maxHeightPx,
+                maxWidthPercent = rec.maxWidthPercent,
+                maxHeightPercent = rec.maxHeightPercent,
+                hasGridCell = rec.hasGridCell && parent is NsGridLayout,
+                gridRow = rec.gridRow,
+                gridCol = rec.gridCol,
+                gridRowSpan = rec.gridRowSpan,
+                gridColSpan = rec.gridColSpan,
+                hasDock = rec.hasDock && parent is NsDockLayout,
+                dock = rec.dock,
+                hasAbsPos = rec.hasAbsPos && parent is NsAbsoluteLayout,
+                absLeftPx = rec.absLeftPx,
+                absTopPx = rec.absTopPx,
+                hasFlexItem = rec.hasFlexItem && parent is NsFlexboxLayout,
+                flexGrow = rec.flexGrow,
+                flexShrink = rec.flexShrink,
+                flexAlignSelf = rec.flexAlignSelf,
+                flexOrder = rec.flexOrder,
+                flexBasisPx = rec.flexBasisPx,
+                flexBasisPercent = rec.flexBasisPercent,
+                flexWrapBefore = rec.flexWrapBefore,
+            )
             return
         }
 

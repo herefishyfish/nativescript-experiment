@@ -255,6 +255,305 @@ abstract class NsLegacyLayoutGroup(context: Context) : ViewGroup(context) {
     }
 
     /**
+     * Applies all common + container-specific child layout parameters in ONE `ensureParams()`
+     * and at most ONE `requestLayoutIfAttached(child)` call, eliminating redundant layout
+     * invalidation walks when syncing a dirty child node.
+     */
+    fun applyAllChildParams(
+        child: View,
+        widthPx: Int,
+        heightPx: Int,
+        widthPercent: Float,
+        heightPercent: Float,
+        marginLeftPx: Int,
+        marginTopPx: Int,
+        marginRightPx: Int,
+        marginBottomPx: Int,
+        horizontalAlignment: Int,
+        verticalAlignment: Int,
+        minWidthPx: Int,
+        minHeightPx: Int,
+        hasMaxSize: Boolean,
+        maxWidthPx: Int,
+        maxHeightPx: Int,
+        maxWidthPercent: Float,
+        maxHeightPercent: Float,
+        hasGridCell: Boolean,
+        gridRow: Int,
+        gridCol: Int,
+        gridRowSpan: Int,
+        gridColSpan: Int,
+        hasDock: Boolean,
+        dock: Int,
+        hasAbsPos: Boolean,
+        absLeftPx: Int,
+        absTopPx: Int,
+        hasFlexItem: Boolean = false,
+        flexGrow: Float = 0f,
+        flexShrink: Float = 1f,
+        flexAlignSelf: Int = NsLegacyLayoutParams.ALIGN_SELF_AUTO,
+        flexOrder: Int = 1,
+        flexBasisPx: Int = -1,
+        flexBasisPercent: Float = -1f,
+        flexWrapBefore: Boolean = false,
+    ) {
+        val lp = ensureParams(child)
+        val mw = minWidthPx.coerceAtLeast(0)
+        val mh = minHeightPx.coerceAtLeast(0)
+        val wp = if (widthPercent.isFinite() && widthPercent >= 0f) widthPercent else -1f
+        val hp = if (heightPercent.isFinite() && heightPercent >= 0f) heightPercent else -1f
+
+        val sizeOrMarginChanged =
+            lp.width != widthPx ||
+            lp.height != heightPx ||
+            lp.leftMargin != marginLeftPx ||
+            lp.topMargin != marginTopPx ||
+            lp.rightMargin != marginRightPx ||
+            lp.bottomMargin != marginBottomPx
+
+        var changed = sizeOrMarginChanged ||
+            lp.widthPercent != wp ||
+            lp.heightPercent != hp ||
+            lp.horizontalAlignment != horizontalAlignment ||
+            lp.verticalAlignment != verticalAlignment ||
+            lp.minWidthPx != mw ||
+            lp.minHeightPx != mh
+
+        lp.width = widthPx
+        lp.height = heightPx
+        lp.widthPercent = wp
+        lp.heightPercent = hp
+        if (sizeOrMarginChanged) {
+            lp.setMargins(marginLeftPx, marginTopPx, marginRightPx, marginBottomPx)
+        }
+        lp.horizontalAlignment = horizontalAlignment
+        lp.verticalAlignment = verticalAlignment
+        lp.minWidthPx = mw
+        lp.minHeightPx = mh
+
+        if (hasMaxSize) {
+            val mxW = if (maxWidthPx >= 0) maxWidthPx else -1
+            val mxH = if (maxHeightPx >= 0) maxHeightPx else -1
+            val mxWP = if (maxWidthPercent.isFinite() && maxWidthPercent >= 0f) maxWidthPercent else -1f
+            val mxHP = if (maxHeightPercent.isFinite() && maxHeightPercent >= 0f) maxHeightPercent else -1f
+            if (lp.maxWidthPx != mxW || lp.maxHeightPx != mxH || lp.maxWidthPercent != mxWP || lp.maxHeightPercent != mxHP) {
+                lp.maxWidthPx = mxW
+                lp.maxHeightPx = mxH
+                lp.maxWidthPercent = mxWP
+                lp.maxHeightPercent = mxHP
+                changed = true
+            }
+        }
+
+        if (hasGridCell) {
+            val r = gridRow.coerceAtLeast(0)
+            val c = gridCol.coerceAtLeast(0)
+            val rs = gridRowSpan.coerceAtLeast(1)
+            val cs = gridColSpan.coerceAtLeast(1)
+            if (lp.row != r || lp.col != c || lp.rowSpan != rs || lp.colSpan != cs) {
+                lp.row = r
+                lp.col = c
+                lp.rowSpan = rs
+                lp.colSpan = cs
+                changed = true
+            }
+        }
+
+        if (hasDock) {
+            val d = dock.coerceIn(NsLegacyLayoutParams.DOCK_LEFT, NsLegacyLayoutParams.DOCK_BOTTOM)
+            if (lp.dock != d) {
+                lp.dock = d
+                changed = true
+            }
+        }
+
+        if (hasAbsPos) {
+            if (lp.leftPx != absLeftPx || lp.topPx != absTopPx) {
+                lp.leftPx = absLeftPx
+                lp.topPx = absTopPx
+                changed = true
+            }
+        }
+
+        if (hasFlexItem) {
+            val g = if (flexGrow.isFinite() && flexGrow >= 0f) flexGrow else 0f
+            val s = if (flexShrink.isFinite() && flexShrink >= 0f) flexShrink else 1f
+            val bp = if (flexBasisPercent.isFinite() && flexBasisPercent >= 0f) flexBasisPercent else -1f
+            val bPx = if (bp >= 0f) -1 else flexBasisPx
+            if (
+                lp.flexGrow != g ||
+                lp.flexShrink != s ||
+                lp.flexAlignSelf != flexAlignSelf ||
+                lp.flexOrder != flexOrder ||
+                lp.flexBasisPx != bPx ||
+                lp.flexBasisPercent != bp ||
+                lp.flexWrapBefore != flexWrapBefore
+            ) {
+                lp.flexGrow = g
+                lp.flexShrink = s
+                lp.flexAlignSelf = flexAlignSelf
+                lp.flexOrder = flexOrder
+                lp.flexBasisPx = bPx
+                lp.flexBasisPercent = bp
+                lp.flexWrapBefore = flexWrapBefore
+                changed = true
+            }
+        }
+
+        if (sizeOrMarginChanged) {
+            child.layoutParams = lp
+        }
+        if (changed) {
+            requestLayoutIfAttached(child)
+        }
+    }
+
+    /**
+     * Single-call child layout parameter sync for universal (`0xA0..0xAC`) CSS Flex/Grid nodes
+     * (including `aspectRatio`, CSS `position:absolute` insets, explicit grid cell, and flex item
+     * props) in ONE `ensureParams()` and at most ONE `requestLayoutIfAttached(child)`.
+     */
+    fun applyUniversalChildParams(
+        child: View,
+        widthPx: Int,
+        heightPx: Int,
+        widthPercent: Float,
+        heightPercent: Float,
+        marginLeftPx: Int,
+        marginTopPx: Int,
+        marginRightPx: Int,
+        marginBottomPx: Int,
+        minWidthPx: Int,
+        minHeightPx: Int,
+        aspectRatio: Float,
+        positionAbsolute: Boolean,
+        insetLeftPx: Int,
+        insetTopPx: Int,
+        insetRightPx: Int,
+        insetBottomPx: Int,
+        hasMaxSize: Boolean,
+        maxWidthPx: Int,
+        maxHeightPx: Int,
+        maxWidthPercent: Float,
+        maxHeightPercent: Float,
+        hasGridCell: Boolean,
+        explicitGridRow: Int,
+        explicitGridCol: Int,
+        gridRowSpan: Int,
+        gridColSpan: Int,
+        hasFlexItem: Boolean,
+        flexGrow: Float,
+        flexShrink: Float,
+        flexAlignSelf: Int,
+        flexBasisPx: Int,
+        flexBasisPercent: Float,
+    ) {
+        val lp = ensureParams(child)
+        val mw = minWidthPx.coerceAtLeast(0)
+        val mh = minHeightPx.coerceAtLeast(0)
+        val wp = if (widthPercent.isFinite() && widthPercent >= 0f) widthPercent else -1f
+        val hp = if (heightPercent.isFinite() && heightPercent >= 0f) heightPercent else -1f
+
+        val sizeOrMarginChanged =
+            lp.width != widthPx ||
+            lp.height != heightPx ||
+            lp.leftMargin != marginLeftPx ||
+            lp.topMargin != marginTopPx ||
+            lp.rightMargin != marginRightPx ||
+            lp.bottomMargin != marginBottomPx
+
+        var changed = sizeOrMarginChanged ||
+            lp.widthPercent != wp ||
+            lp.heightPercent != hp ||
+            lp.horizontalAlignment != NsLegacyLayoutParams.ALIGN_STRETCH ||
+            lp.verticalAlignment != NsLegacyLayoutParams.ALIGN_STRETCH ||
+            lp.minWidthPx != mw ||
+            lp.minHeightPx != mh ||
+            lp.aspectRatio != aspectRatio ||
+            lp.positionAbsolute != positionAbsolute ||
+            lp.insetLeftPx != insetLeftPx ||
+            lp.insetTopPx != insetTopPx ||
+            lp.insetRightPx != insetRightPx ||
+            lp.insetBottomPx != insetBottomPx
+
+        lp.width = widthPx
+        lp.height = heightPx
+        lp.widthPercent = wp
+        lp.heightPercent = hp
+        if (sizeOrMarginChanged) {
+            lp.setMargins(marginLeftPx, marginTopPx, marginRightPx, marginBottomPx)
+        }
+        lp.horizontalAlignment = NsLegacyLayoutParams.ALIGN_STRETCH
+        lp.verticalAlignment = NsLegacyLayoutParams.ALIGN_STRETCH
+        lp.minWidthPx = mw
+        lp.minHeightPx = mh
+        lp.aspectRatio = aspectRatio
+        lp.positionAbsolute = positionAbsolute
+        lp.insetLeftPx = insetLeftPx
+        lp.insetTopPx = insetTopPx
+        lp.insetRightPx = insetRightPx
+        lp.insetBottomPx = insetBottomPx
+
+        if (hasMaxSize) {
+            val mxW = if (maxWidthPx >= 0) maxWidthPx else -1
+            val mxH = if (maxHeightPx >= 0) maxHeightPx else -1
+            val mxWP = if (maxWidthPercent.isFinite() && maxWidthPercent >= 0f) maxWidthPercent else -1f
+            val mxHP = if (maxHeightPercent.isFinite() && maxHeightPercent >= 0f) maxHeightPercent else -1f
+            if (lp.maxWidthPx != mxW || lp.maxHeightPx != mxH || lp.maxWidthPercent != mxWP || lp.maxHeightPercent != mxHP) {
+                lp.maxWidthPx = mxW
+                lp.maxHeightPx = mxH
+                lp.maxWidthPercent = mxWP
+                lp.maxHeightPercent = mxHP
+                changed = true
+            }
+        }
+
+        if (hasGridCell) {
+            val er = if (explicitGridRow >= 0) explicitGridRow else -1
+            val ec = if (explicitGridCol >= 0) explicitGridCol else -1
+            val rs = gridRowSpan.coerceAtLeast(1)
+            val cs = gridColSpan.coerceAtLeast(1)
+            if (lp.explicitGridRow != er || lp.explicitGridCol != ec || lp.rowSpan != rs || lp.colSpan != cs) {
+                lp.explicitGridRow = er
+                lp.explicitGridCol = ec
+                lp.rowSpan = rs
+                lp.colSpan = cs
+                if (er >= 0) lp.row = er
+                if (ec >= 0) lp.col = ec
+                changed = true
+            }
+        }
+
+        if (hasFlexItem) {
+            val g = if (flexGrow.isFinite() && flexGrow >= 0f) flexGrow else 0f
+            val s = if (flexShrink.isFinite() && flexShrink >= 0f) flexShrink else 1f
+            val bp = if (flexBasisPercent.isFinite() && flexBasisPercent >= 0f) flexBasisPercent else -1f
+            val bPx = if (bp >= 0f) -1 else flexBasisPx
+            if (
+                lp.flexGrow != g ||
+                lp.flexShrink != s ||
+                lp.flexAlignSelf != flexAlignSelf ||
+                lp.flexBasisPx != bPx ||
+                lp.flexBasisPercent != bp
+            ) {
+                lp.flexGrow = g
+                lp.flexShrink = s
+                lp.flexAlignSelf = flexAlignSelf
+                lp.flexBasisPx = bPx
+                lp.flexBasisPercent = bp
+                changed = true
+            }
+        }
+
+        if (sizeOrMarginChanged) {
+            child.layoutParams = lp
+        }
+        if (changed) {
+            requestLayoutIfAttached(child)
+        }
+    }
+
+    /**
      * Sets a child's layout width and height in pixels, or `ViewGroup.LayoutParams.MATCH_PARENT` (-1)
      * / `ViewGroup.LayoutParams.WRAP_CONTENT` (-2). Safe to call before or after `addView(child)`.
      */
@@ -887,6 +1186,31 @@ open class NsGridLayout(context: Context) : NsLegacyLayoutGroup(context) {
         colTracks = parsed
         hasAutoCols = parsed.any { it.kind == TrackKind.AUTO }
         requestLayout()
+    }
+
+    /**
+     * Sets rows and/or columns track specs in a single call with at most ONE `requestLayout()`.
+     * Pass `null` for an axis to leave it unchanged.
+     */
+    fun setSpecs(rows: String?, cols: String?) {
+        var changed = false
+        if (rows != null && rowsSpecStr != rows) {
+            rowsSpecStr = rows
+            val parsed = parseTracks(rows)
+            rowTracks = parsed
+            hasAutoRows = parsed.any { it.kind == TrackKind.AUTO }
+            changed = true
+        }
+        if (cols != null && colsSpecStr != cols) {
+            colsSpecStr = cols
+            val parsed = parseTracks(cols)
+            colTracks = parsed
+            hasAutoCols = parsed.any { it.kind == TrackKind.AUTO }
+            changed = true
+        }
+        if (changed) {
+            requestLayout()
+        }
     }
 
     /**
@@ -2222,6 +2546,33 @@ class NsFlexboxLayout(context: Context) : NsLegacyLayoutGroup(context) {
         }
     }
 
+    /**
+     * Sets all 5 Flexbox container properties in a single call with at most ONE `requestLayout()`.
+     */
+    fun applyContainerProps(
+        flexDirection: Int,
+        flexWrap: Int,
+        justifyContent: Int,
+        alignItems: Int,
+        alignContent: Int,
+    ) {
+        if (
+            this.flexDirection != flexDirection ||
+            this.flexWrap != flexWrap ||
+            this.justifyContent != justifyContent ||
+            this.alignItems != alignItems ||
+            this.alignContent != alignContent
+        ) {
+            this.flexDirection = flexDirection
+            this.flexWrap = flexWrap
+            this.justifyContent = justifyContent
+            this.alignItems = alignItems
+            this.alignContent = alignContent
+            cachedSolveValid = false
+            requestLayout()
+        }
+    }
+
     override fun requestLayout() {
         cachedSolveValid = false
         super.requestLayout()
@@ -2291,6 +2642,46 @@ class NsFlexboxLayout(context: Context) : NsLegacyLayoutGroup(context) {
     fun setChildFlexWrapBefore(child: View, wrapBefore: Boolean) {
         val lp = ensureParams(child)
         if (lp.flexWrapBefore != wrapBefore) {
+            lp.flexWrapBefore = wrapBefore
+            cachedSolveValid = false
+            requestLayoutIfAttached(child)
+        }
+    }
+
+    /**
+     * Sets all Flexbox child item parameters in ONE `ensureParams()` and at most ONE
+     * `requestLayoutIfAttached(child)` call.
+     */
+    fun applyChildFlexAll(
+        child: View,
+        grow: Float,
+        shrink: Float,
+        alignSelf: Int,
+        order: Int,
+        basisPx: Int,
+        basisPercent: Float,
+        wrapBefore: Boolean,
+    ) {
+        val lp = ensureParams(child)
+        val g = if (grow.isFinite() && grow >= 0f) grow else 0f
+        val s = if (shrink.isFinite() && shrink >= 0f) shrink else 1f
+        val bp = if (basisPercent.isFinite() && basisPercent >= 0f) basisPercent else -1f
+        val bPx = if (bp >= 0f) -1 else basisPx
+        if (
+            lp.flexGrow != g ||
+            lp.flexShrink != s ||
+            lp.flexAlignSelf != alignSelf ||
+            lp.flexOrder != order ||
+            lp.flexBasisPx != bPx ||
+            lp.flexBasisPercent != bp ||
+            lp.flexWrapBefore != wrapBefore
+        ) {
+            lp.flexGrow = g
+            lp.flexShrink = s
+            lp.flexAlignSelf = alignSelf
+            lp.flexOrder = order
+            lp.flexBasisPx = bPx
+            lp.flexBasisPercent = bp
             lp.flexWrapBefore = wrapBefore
             cachedSolveValid = false
             requestLayoutIfAttached(child)
@@ -2918,9 +3309,17 @@ interface NsListViewAdapterDelegate {
 class NsListViewAdapter(
     private val delegate: NsListViewAdapterDelegate,
 ) : android.widget.BaseAdapter() {
+    /**
+     * When `false` (default), `getItemId(position)` returns `position.toLong()` directly in Kotlin,
+     * eliminating 1 JNI crossing + `long` boxing per ListView row. Set to `true` only if JS overrides
+     * custom stable item IDs.
+     */
+    var hasCustomItemId: Boolean = false
+
     override fun getCount(): Int = delegate.getCount().coerceAtLeast(0)
     override fun getItem(position: Int): Any = position
-    override fun getItemId(position: Int): Long = delegate.getItemId(position)
+    override fun getItemId(position: Int): Long =
+        if (hasCustomItemId) delegate.getItemId(position) else position.toLong()
     override fun hasStableIds(): Boolean = true
     override fun getViewTypeCount(): Int = delegate.getViewTypeCount().coerceAtLeast(1)
     override fun getItemViewType(position: Int): Int {

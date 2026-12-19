@@ -34,6 +34,7 @@ import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.SwitchCompat
 import org.nativescript.experiment.NodeTable
 import org.nativescript.experiment.NsAndroidRuntime
@@ -50,6 +51,7 @@ import org.nativescript.experiment.NsNodeSnapshot
 import org.nativescript.experiment.NsRect
 import org.nativescript.experiment.NsVerticalScrollView
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -147,6 +149,7 @@ internal class NsStandardUniversalAdapter(
         private const val DIRTY_FONT = 1 shl 3
 
         private const val DEFAULT_BORDER_COLOR = 0xFF000000.toInt()
+        private val resIdCache = ConcurrentHashMap<String, Int>()
     }
 
     private class UniversalNodeRecord(
@@ -244,6 +247,10 @@ internal class NsStandardUniversalAdapter(
         var radiusBLPx: Float = 0f
         var bgDrawable: GradientDrawable? = null
         var hasLayerBorder: Boolean = false
+        var borderLayerDrawable: LayerDrawable? = null
+        var borderOuterDrawable: GradientDrawable? = null
+        var borderInnerDrawable: GradientDrawable? = null
+        var borderHasGradient: Boolean = false
 
         // Text / Font / Image / Form Control state
         var lastText: String? = null
@@ -513,6 +520,9 @@ internal class NsStandardUniversalAdapter(
         rec.lastImageSrc = null
         rec.adoptedView = null
         rec.placeholderView = null
+        rec.borderLayerDrawable = null
+        rec.borderOuterDrawable = null
+        rec.borderInnerDrawable = null
         if (rootNodeId == nodeId) {
             rootNodeId = 0
         }
@@ -1913,12 +1923,19 @@ internal class NsStandardUniversalAdapter(
         if (trimmed.startsWith("res://")) {
             val resName = trimmed.removePrefix("res://")
             val ctx = img.context
-            var resId = ctx.resources.getIdentifier(resName, "drawable", ctx.packageName)
-            if (resId == 0) {
-                resId = ctx.resources.getIdentifier(resName, "mipmap", ctx.packageName)
+            val cacheKey = "${ctx.packageName}:$resName"
+            val resId = resIdCache.getOrPut(cacheKey) {
+                val res = ctx.resources
+                val dId = res.getIdentifier(resName, "drawable", ctx.packageName)
+                if (dId != 0) dId else res.getIdentifier(resName, "mipmap", ctx.packageName)
             }
             if (resId != 0) {
-                img.setImageResource(resId)
+                val drawable = AppCompatResources.getDrawable(ctx, resId)
+                if (drawable != null) {
+                    img.setImageDrawable(drawable)
+                } else {
+                    img.setImageResource(resId)
+                }
             } else {
                 img.setImageDrawable(null)
             }
@@ -2034,6 +2051,10 @@ internal class NsStandardUniversalAdapter(
         if (!hasBorder && !hasRadius && gradColors == null) {
             rec.bgDrawable = null
             rec.hasLayerBorder = false
+            rec.borderLayerDrawable = null
+            rec.borderOuterDrawable = null
+            rec.borderInnerDrawable = null
+            rec.borderHasGradient = false
             if (rec.bgColorArgb != 0) {
                 view.setBackgroundColor(rec.bgColorArgb)
                 rec.hasBgApplied = true
@@ -2046,6 +2067,10 @@ internal class NsStandardUniversalAdapter(
 
         val uniformBorder = bL == bT && bT == bR && bR == bB
         if (!hasBorder || uniformBorder) {
+            rec.borderLayerDrawable = null
+            rec.borderOuterDrawable = null
+            rec.borderInnerDrawable = null
+            rec.borderHasGradient = false
             val gd = if (gradColors != null) {
                 GradientDrawable(rec.bgGradientOrientation, gradColors).also { rec.bgDrawable = it }
             } else {
@@ -2070,7 +2095,35 @@ internal class NsStandardUniversalAdapter(
             return
         }
 
-        // Asymmetric per-edge borders: outer border fill + inset inner fill
+        // Asymmetric per-edge borders: reuse cached LayerDrawable + GradientDrawables in place
+        // when solid-color topology hasn't changed.
+        val cachedLayer = rec.borderLayerDrawable
+        val cachedOuter = rec.borderOuterDrawable
+        val cachedInner = rec.borderInnerDrawable
+        if (gradColors == null && !rec.borderHasGradient && cachedLayer != null && cachedOuter != null && cachedInner != null) {
+            cachedOuter.setColor(rec.borderColorArgb)
+            applyCornerRadii(cachedOuter, rec)
+            cachedInner.setColor(rec.bgColorArgb)
+            if (hasRadius) {
+                val rTL = (rec.radiusTLPx - max(bL, bT)).coerceAtLeast(0f)
+                val rTR = (rec.radiusTRPx - max(bR, bT)).coerceAtLeast(0f)
+                val rBR = (rec.radiusBRPx - max(bR, bB)).coerceAtLeast(0f)
+                val rBL = (rec.radiusBLPx - max(bL, bB)).coerceAtLeast(0f)
+                cachedInner.cornerRadii = floatArrayOf(rTL, rTL, rTR, rTR, rBR, rBR, rBL, rBL)
+            } else {
+                cachedInner.cornerRadius = 0f
+            }
+            cachedLayer.setLayerInset(1, bL, bT, bR, bB)
+            if (view.background !== cachedLayer) {
+                view.background = cachedLayer
+            } else {
+                cachedLayer.invalidateSelf()
+            }
+            rec.hasLayerBorder = true
+            rec.hasBgApplied = true
+            return
+        }
+
         val borderFill = GradientDrawable().apply {
             setColor(rec.borderColorArgb)
             applyCornerRadii(this, rec)
@@ -2090,6 +2143,10 @@ internal class NsStandardUniversalAdapter(
         val layerDrawable = LayerDrawable(arrayOf<Drawable>(borderFill, innerFill))
         layerDrawable.setLayerInset(1, bL, bT, bR, bB)
         rec.bgDrawable = null
+        rec.borderLayerDrawable = layerDrawable
+        rec.borderOuterDrawable = borderFill
+        rec.borderInnerDrawable = innerFill
+        rec.borderHasGradient = gradColors != null
         rec.hasLayerBorder = true
         rec.hasBgApplied = true
         view.background = layerDrawable
@@ -2110,71 +2167,41 @@ internal class NsStandardUniversalAdapter(
     private fun syncLayoutParamsToParent(rec: UniversalNodeRecord, view: View) {
         val parent = view.parent
         if (parent is NsLegacyLayoutGroup) {
-            if (rec.hasCustomLp || rec.hasInsetOrPos) {
-                parent.applyChildLayoutParams(
-                    view,
-                    rec.widthPx,
-                    rec.heightPx,
-                    rec.widthPercent,
-                    rec.heightPercent,
-                    rec.marginLeftPx,
-                    rec.marginTopPx,
-                    rec.marginRightPx,
-                    rec.marginBottomPx,
-                    NsLegacyLayoutParams.ALIGN_STRETCH,
-                    NsLegacyLayoutParams.ALIGN_STRETCH,
-                    rec.minWidthPx,
-                    rec.minHeightPx,
-                )
-                val lp = view.layoutParams as? NsLegacyLayoutParams
-                if (lp != null) {
-                    var changed = false
-                    if (lp.aspectRatio != rec.aspectRatio) {
-                        lp.aspectRatio = rec.aspectRatio
-                        changed = true
-                    }
-                    if (lp.positionAbsolute != rec.positionAbsolute ||
-                        lp.insetLeftPx != rec.insetLeftPx ||
-                        lp.insetTopPx != rec.insetTopPx ||
-                        lp.insetRightPx != rec.insetRightPx ||
-                        lp.insetBottomPx != rec.insetBottomPx
-                    ) {
-                        lp.positionAbsolute = rec.positionAbsolute
-                        lp.insetLeftPx = rec.insetLeftPx
-                        lp.insetTopPx = rec.insetTopPx
-                        lp.insetRightPx = rec.insetRightPx
-                        lp.insetBottomPx = rec.insetBottomPx
-                        changed = true
-                    }
-                    if (changed) parent.requestLayout()
-                }
-            }
-            if (rec.hasMaxSize) {
-                parent.setChildMaxSize(
-                    view,
-                    rec.maxWidthPx,
-                    rec.maxHeightPx,
-                    rec.maxWidthPercent,
-                    rec.maxHeightPercent,
-                )
-            }
-            if (rec.hasGridCell && parent is NsGridLayout) {
-                parent.setChildExplicitCell(
-                    view,
-                    rec.explicitGridRow,
-                    rec.explicitGridCol,
-                    rec.gridRowSpan,
-                    rec.gridColSpan,
-                )
-            }
-            if (rec.hasFlexItem && parent is NsFlexboxLayout) {
-                parent.setChildFlex(view, rec.flexGrow, rec.flexShrink, rec.flexAlignSelf)
-                if (rec.flexBasisPercent >= 0f) {
-                    parent.setChildFlexBasisPercent(view, rec.flexBasisPercent)
-                } else {
-                    parent.setChildFlexBasis(view, rec.flexBasisPx)
-                }
-            }
+            parent.applyUniversalChildParams(
+                child = view,
+                widthPx = rec.widthPx,
+                heightPx = rec.heightPx,
+                widthPercent = rec.widthPercent,
+                heightPercent = rec.heightPercent,
+                marginLeftPx = rec.marginLeftPx,
+                marginTopPx = rec.marginTopPx,
+                marginRightPx = rec.marginRightPx,
+                marginBottomPx = rec.marginBottomPx,
+                minWidthPx = rec.minWidthPx,
+                minHeightPx = rec.minHeightPx,
+                aspectRatio = rec.aspectRatio,
+                positionAbsolute = rec.positionAbsolute,
+                insetLeftPx = rec.insetLeftPx,
+                insetTopPx = rec.insetTopPx,
+                insetRightPx = rec.insetRightPx,
+                insetBottomPx = rec.insetBottomPx,
+                hasMaxSize = rec.hasMaxSize,
+                maxWidthPx = rec.maxWidthPx,
+                maxHeightPx = rec.maxHeightPx,
+                maxWidthPercent = rec.maxWidthPercent,
+                maxHeightPercent = rec.maxHeightPercent,
+                hasGridCell = rec.hasGridCell && parent is NsGridLayout,
+                explicitGridRow = rec.explicitGridRow,
+                explicitGridCol = rec.explicitGridCol,
+                gridRowSpan = rec.gridRowSpan,
+                gridColSpan = rec.gridColSpan,
+                hasFlexItem = rec.hasFlexItem && parent is NsFlexboxLayout,
+                flexGrow = rec.flexGrow,
+                flexShrink = rec.flexShrink,
+                flexAlignSelf = rec.flexAlignSelf,
+                flexBasisPx = rec.flexBasisPx,
+                flexBasisPercent = rec.flexBasisPercent,
+            )
             return
         }
 
