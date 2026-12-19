@@ -4598,9 +4598,41 @@ export class Image extends View {
       );
       return;
     }
-    const native = this.nativeViewProtected as { setImageURI?: (uri: unknown) => void } | undefined;
+    const native = this.nativeViewProtected as
+      | {
+          setImageURI?: (uri: unknown) => void;
+          setImageDrawable?: (d: unknown) => void;
+          setImageResource?: (id: number) => void;
+          getContext?: () => any;
+        }
+      | undefined;
     if (native && strVal) {
       const g = globalThis as Record<string, any>;
+      if (strVal.startsWith('res://')) {
+        const resName = strVal.slice('res://'.length).trim();
+        const ctx = native.getContext?.() ?? this._context;
+        const res = ctx?.getResources?.();
+        const pkg = ctx?.getPackageName?.();
+        if (res && pkg && resName) {
+          const id = Number(res.getIdentifier?.(resName, 'drawable', pkg)) || 0;
+          if (id > 0) {
+            const appCompatRes = g.androidx?.appcompat?.content?.res?.AppCompatResources;
+            const drawable =
+              appCompatRes && typeof appCompatRes.getDrawable === 'function'
+                ? appCompatRes.getDrawable(ctx, id)
+                : ctx.getDrawable?.(id);
+            if (drawable && typeof native.setImageDrawable === 'function') {
+              native.setImageDrawable(drawable);
+              return;
+            }
+            if (typeof native.setImageResource === 'function') {
+              native.setImageResource(id);
+              return;
+            }
+          }
+        }
+        return;
+      }
       if (/^https?:\/\//i.test(strVal) && typeof g.org?.nativescript?.experiment?.NsHttpHelper?.loadImageInto === 'function') {
         g.org.nativescript.experiment.NsHttpHelper.loadImageInto(native, strVal);
         return;
@@ -4681,14 +4713,20 @@ export class Image extends View {
       );
       return;
     }
-    const native = this._nativeView as
-      | { setColorFilter?: (c: number) => void; clearColorFilter?: () => void }
+    const native = this.nativeViewProtected as
+      | { setColorFilter?: (...args: any[]) => void; clearColorFilter?: () => void }
       | undefined;
     if (!native) return;
-    if (value === undefined) {
+    if (value === undefined || value === null || value === '') {
       native.clearColorFilter?.();
     } else {
-      native.setColorFilter?.(colorToAndroidArgb(value));
+      const g = globalThis as Record<string, any>;
+      const mode = g.android?.graphics?.PorterDuff?.Mode?.SRC_IN;
+      if (mode !== undefined) {
+        native.setColorFilter?.(colorToAndroidArgb(value), mode);
+      } else {
+        native.setColorFilter?.(colorToAndroidArgb(value));
+      }
     }
   }
 }
