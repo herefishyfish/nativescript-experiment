@@ -25,11 +25,11 @@ All live device numbers below run normal JavaScript inside the **V8 engine** (`@
 
 ---
 
-## Benchmarks (Pixel 7, Release AOT Builds)
+## Benchmarks (Pixel 7, Release Builds on V8)
 
 ### 1. Standard Mobile Layouts (`@ns-experiment/compat` via SAB) vs `@nativescript/core` vs Pure Kotlin Android
 
-Measured with [`benchmarks/run-compat-xplat-bench.mjs`](benchmarks/run-compat-xplat-bench.mjs) using the exact `xplat-benchmarks` seeded fixtures, painted-frame timing (`OnLayoutChangeListener` + next `Choreographer` frame), 3 interleaved Latin-square rounds, 3 warmup + 10 measured iterations per round, all APKs AOT-compiled (`cmd package compile -m speed -f`), **162/162** fixture hash parity (0 mismatches), **9/9** geometry checks passed, and **zero MasonKit** in the APK. Raw data: [`benchmarks/results/compat-legacy-xplat-pixel7.md`](benchmarks/results/compat-legacy-xplat-pixel7.md).
+Measured with [`benchmarks/run-compat-xplat-bench.mjs`](benchmarks/run-compat-xplat-bench.mjs) using the exact `xplat-benchmarks` seeded fixtures, painted-frame timing (`OnLayoutChangeListener` + next `Choreographer` frame), 3 interleaved Latin-square rounds, 3 warmup + 10 measured iterations per round, Android ART Java/Kotlin bytecode pre-compiled (`cmd package compile -m speed -f`, with JavaScript still running in V8), **162/162** fixture hash parity (0 mismatches), **9/9** geometry checks passed, and **zero MasonKit** in the APK. Raw data: [`benchmarks/results/compat-legacy-xplat-pixel7.md`](benchmarks/results/compat-legacy-xplat-pixel7.md).
 
 **Overall summary vs `@nativescript/core`:**
 - **Small mounts:** **46% faster** than Core (1.85×)
