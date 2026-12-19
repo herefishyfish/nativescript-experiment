@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Standard Mobile Layouts multi-pane grid/stack blocks -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M35,31 H73 A4,4 0 0,1 77,35 V41 A4,4 0 0,1 73,45 H35 A4,4 0 0,1 31,41 V35 A4,4 0 0,1 35,31 Z" />
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M35,49 H47 A4,4 0 0,1 51,53 V73 A4,4 0 0,1 47,77 H35 A4,4 0 0,1 31,73 V53 A4,4 0 0,1 35,49 Z" />
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M59,49 H73 A4,4 0 0,1 77,53 V57 A4,4 0 0,1 73,61 H59 A4,4 0 0,1 55,57 V53 A4,4 0 0,1 59,49 Z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M59,65 H73 A4,4 0 0,1 77,69 V73 A4,4 0 0,1 73,77 H59 A4,4 0 0,1 55,73 V69 A4,4 0 0,1 59,65 Z" />
+</vector>
