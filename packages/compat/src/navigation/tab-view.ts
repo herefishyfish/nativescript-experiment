@@ -230,6 +230,8 @@ export class TabView extends View {
   declare androidSelectedTabHighlightColor: string | number | CssColorLike | undefined;
 
   _viewPager: any = undefined;
+  private _lastSyncedSelectedView: View | null | undefined = undefined;
+  private _lastSyncedNativePager: unknown = undefined;
 
   get _selectedView(): View | null {
     const idx = this.selectedIndex;
@@ -259,6 +261,8 @@ export class TabView extends View {
 
   override disposeNativeView(): void {
     this._viewPager = undefined;
+    this._lastSyncedSelectedView = undefined;
+    this._lastSyncedNativePager = undefined;
     super.disposeNativeView();
   }
 
@@ -268,7 +272,7 @@ export class TabView extends View {
     if (!items || idx < 0 || idx >= items.length) {
       return [];
     }
-    if (this.android) {
+    if (this._nativeView !== undefined || this._sabNodeId !== 0) {
       const limit = Math.max(
         0,
         Number.isFinite(this.androidOffscreenTabLimit) ? Math.floor(this.androidOffscreenTabLimit) : 1,
@@ -285,15 +289,29 @@ export class TabView extends View {
   }
 
   private _syncNativeSelectedView(): void {
-    const native = this.nativeViewProtected as
+    if (!this._isAddedToNativeVisualTree && this._nativeView === undefined) {
+      return;
+    }
+    const native = this._nativeView as
       | { setTabContent?: (c: unknown) => void; setContent?: (c: unknown) => void }
       | undefined;
-    if (native && typeof native.setTabContent === 'function') {
+    if (!native) {
+      return;
+    }
+    const selected = this._selectedView;
+    if (selected === this._lastSyncedSelectedView && native === this._lastSyncedNativePager) {
+      return;
+    }
+    if (typeof native.setTabContent === 'function') {
       this._viewPager = native;
-      native.setTabContent(this._selectedView?.nativeViewProtected ?? null);
-    } else if (native && typeof native.setContent === 'function') {
+      this._lastSyncedSelectedView = selected;
+      this._lastSyncedNativePager = native;
+      native.setTabContent(selected?.nativeViewProtected ?? null);
+    } else if (typeof native.setContent === 'function') {
       this._viewPager = native;
-      native.setContent(this._selectedView?.nativeViewProtected ?? null);
+      this._lastSyncedSelectedView = selected;
+      this._lastSyncedNativePager = native;
+      native.setContent(selected?.nativeViewProtected ?? null);
     }
   }
 

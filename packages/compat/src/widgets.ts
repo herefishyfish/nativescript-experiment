@@ -81,10 +81,17 @@ import {
   type TextAlignmentValue,
 } from './view.js';
 import {
+  getAndroidCompatHelpers,
+  getAndroidImageHelper,
+} from './layouts/android-legacy.js';
+import {
+  StandardLayoutF32Prop,
   StandardSabOpcode,
   StandardWidgetProp,
   mapStandardSabFontStyle,
   mapStandardSabFontWeight,
+  mapStandardSabKeyboardType,
+  mapStandardSabReturnKeyType,
   mapStandardSabTextAlignment,
   mapStandardSabTextDecoration,
   mapStandardSabTextTransform,
@@ -626,6 +633,51 @@ export const ellipsizeProperty = new Property<TextBase, TextEllipsizeValue>({
   defaultValue: 'none',
 });
 
+function serializeFormattedStringSpans(value: FormattedString): string {
+  const spans = value.spans;
+  const len = spans.length;
+  const out: Record<string, unknown>[] = [];
+  for (let i = 0; i < len; i++) {
+    const span = spans.getItem(i) as any;
+    const text = span?.text != null ? String(span.text) : '';
+    if (!text) continue;
+    const entry: Record<string, unknown> = { t: text };
+    const spanColor = span.color;
+    if (spanColor !== undefined) {
+      entry['c'] =
+        typeof spanColor === 'object' && spanColor !== null && typeof spanColor.argb === 'number'
+          ? spanColor.argb | 0
+          : colorToAndroidArgb(spanColor);
+    }
+    const spanBg = span.backgroundColor;
+    if (spanBg !== undefined) {
+      entry['bg'] =
+        typeof spanBg === 'object' && spanBg !== null && typeof spanBg.argb === 'number'
+          ? spanBg.argb | 0
+          : colorToAndroidArgb(spanBg);
+    }
+    const spanSize = span.fontSize;
+    if (typeof spanSize === 'number' && Number.isFinite(spanSize) && spanSize > 0) {
+      entry['fs'] = spanSize;
+    }
+    if (span.fontWeight !== undefined) {
+      entry['fw'] = mapStandardSabFontWeight(span.fontWeight);
+    }
+    if (span.fontStyle === 'italic') {
+      entry['fi'] = true;
+    }
+    const td = mapStandardSabTextDecoration(span.textDecoration);
+    if (td !== 0) {
+      entry['td'] = td;
+    }
+    if (typeof span.fontFamily === 'string' && span.fontFamily.length > 0) {
+      entry['ff'] = span.fontFamily;
+    }
+    out.push(entry);
+  }
+  return JSON.stringify(out);
+}
+
 export class TextBase extends View {
   declare text: string;
   declare formattedText: FormattedString | undefined;
@@ -719,39 +771,33 @@ export class TextBase extends View {
       return;
     }
     if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
-      let payload = String(rendered);
-      if (value && value.spans && value.spans.length > 0) {
-        let hasStyle = false;
-        const encoded: Array<[string, number | null, number, number, number]> = [];
-        for (let i = 0; i < value.spans.length; i++) {
-          const span = value.spans.getItem(i);
-          if (!span) continue;
-          const txt = span.text ?? '';
-          if (!txt) continue;
-          const color = span.color !== undefined ? colorToAndroidArgb(span.color) : null;
-          const bold = span.fontWeight !== undefined && mapStandardSabFontWeight(span.fontWeight) >= 600 ? 1 : 0;
-          const italic = span.fontStyle === 'italic' ? 1 : 0;
-          const size = typeof span.fontSize === 'number' && Number.isFinite(span.fontSize) && span.fontSize > 0 ? span.fontSize : 0;
-          if (color !== null || bold !== 0 || italic !== 0 || size !== 0) {
-            hasStyle = true;
-          }
-          encoded.push([txt, color, bold, italic, size]);
-        }
-        if (hasStyle && encoded.length > 0) {
-          payload = `\u0001${JSON.stringify(encoded)}`;
-        }
+      if (value) {
+        this._sabSession.setWidgetStr(
+          this._sabNodeId,
+          this._standardSabOpcode || StandardSabOpcode.LABEL,
+          StandardWidgetProp.FORMATTED_SPANS_JSON,
+          serializeFormattedStringSpans(value),
+        );
+      } else {
+        this._sabSession.setWidgetStr(
+          this._sabNodeId,
+          this._standardSabOpcode || StandardSabOpcode.LABEL,
+          StandardWidgetProp.TEXT,
+          String(rendered),
+        );
       }
-      this._sabSession.setWidgetStr(
-        this._sabNodeId,
-        this._standardSabOpcode || StandardSabOpcode.LABEL,
-        value ? StandardWidgetProp.FORMATTED_TEXT : StandardWidgetProp.TEXT,
-        payload,
-      );
       return;
     }
     const native = this.nativeTextViewProtected as
       | { setText?: (t: unknown) => void; setTransformationMethod?: (m: unknown) => void }
       | undefined;
+    if (value && this.kernelHost === null && native) {
+      const helpers = getAndroidCompatHelpers();
+      if (helpers && typeof helpers.applyFormattedSpans === 'function') {
+        helpers.applyFormattedSpans(native, serializeFormattedStringSpans(value));
+        return;
+      }
+    }
     const g = globalThis as Record<string, any>;
     if (
       value &&
@@ -1012,6 +1058,11 @@ export class TextBase extends View {
         }
       | undefined;
     if (!native) return;
+    const helpers = getAndroidCompatHelpers();
+    if (helpers && typeof helpers.applyTextAlignment === 'function') {
+      helpers.applyTextAlignment(native, mapStandardSabTextAlignment(value));
+      return;
+    }
     const g = globalThis as Record<string, any>;
     const Gravity = g.android?.view?.Gravity;
     const AndroidView = g.android?.view?.View;
@@ -1080,7 +1131,15 @@ export class TextBase extends View {
     const native = this.nativeTextViewProtected as
       | { setTransformationMethod?: (m: unknown) => void }
       | undefined;
-    if (!native || typeof native.setTransformationMethod !== 'function') {
+    if (!native) {
+      return;
+    }
+    const helpers = getAndroidCompatHelpers();
+    if (helpers && typeof helpers.applyTextTransform === 'function') {
+      helpers.applyTextTransform(native, mapStandardSabTextTransform(value));
+      return;
+    }
+    if (typeof native.setTransformationMethod !== 'function') {
       return;
     }
     const g = globalThis as Record<string, any>;
@@ -1274,7 +1333,8 @@ export class Button extends TextBase {
     );
   }
 
-  protected override _syncSabOwnProps(_session: StandardSabSession, _nodeId: number): void {
+  protected override _syncSabOwnProps(session: StandardSabSession, nodeId: number): void {
+    super._syncSabOwnProps(session, nodeId);
     this._sabTapEnabled = false;
     this._syncSabTapEnabled();
   }
@@ -1345,6 +1405,14 @@ export class Button extends TextBase {
       eventName: Button.tapEvent,
       object: this,
     });
+  }
+
+  override _onSabUiEvent(eventName: string, value?: string): void {
+    if (eventName === Button.tapEvent) {
+      this._emitTap();
+      return;
+    }
+    super._onSabUiEvent(eventName, value);
   }
 }
 
@@ -1443,6 +1511,9 @@ export class EditableTextBase extends TextBase {
 
   override initNativeView(): void {
     super.initNativeView();
+    if (this._sabNodeId !== 0 && !this._sabHosted) {
+      return;
+    }
     const native = this.nativeTextViewProtected as any;
     const g = globalThis as Record<string, any>;
     if (this.kernelHost === null && native) {
@@ -1474,8 +1545,26 @@ export class EditableTextBase extends TextBase {
     }
   }
 
+  protected override _syncSabOwnProps(session: StandardSabSession, nodeId: number): void {
+    super._syncSabOwnProps(session, nodeId);
+    if (!this._sabHosted) {
+      session.registerEventTarget(nodeId, this);
+    }
+  }
+
+  override _onSabUiEvent(eventName: string, value?: string): void {
+    if (eventName === EditableTextBase.textChangeEvent) {
+      const nextText = value ?? '';
+      if (this.text !== nextText) {
+        this._onNativeTextChange(nextText);
+      }
+      return;
+    }
+    super._onSabUiEvent(eventName, value);
+  }
+
   override disposeNativeView(): void {
-    const native = this.nativeTextViewProtected as any;
+    const native = this._nativeView as any;
     if (native && this._androidTextWatcher && typeof native.removeTextChangedListener === 'function') {
       native.removeTextChangedListener(this._androidTextWatcher);
     }
@@ -1544,11 +1633,30 @@ export class EditableTextBase extends TextBase {
   }
 
   [hintProperty.setNative](value: string): void {
+    const str = value === null || value === undefined ? '' : String(value);
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetStr(
+        this._sabNodeId,
+        this._standardSabOpcode || StandardSabOpcode.TEXT_FIELD,
+        StandardWidgetProp.HINT,
+        str,
+      );
+      return;
+    }
     const native = this.nativeTextViewProtected as { setHint?: (h: string) => void } | undefined;
-    native?.setHint?.(value === null || value === undefined ? '' : String(value));
+    native?.setHint?.(str);
   }
 
   [editableProperty.setNative](value: boolean): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        this._standardSabOpcode || StandardSabOpcode.TEXT_FIELD,
+        StandardWidgetProp.EDITABLE,
+        value ? 1 : 0,
+      );
+      return;
+    }
     const native = this.nativeTextViewProtected as
       | {
           setKeyListener?: (kl: unknown) => void;
@@ -1574,7 +1682,52 @@ export class EditableTextBase extends TextBase {
     native.setFocusableInTouchMode?.(value);
   }
 
+  [keyboardTypeProperty.setNative](value: string | undefined): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        this._standardSabOpcode || StandardSabOpcode.TEXT_FIELD,
+        StandardWidgetProp.KEYBOARD_TYPE,
+        mapStandardSabKeyboardType(value),
+      );
+    }
+  }
+
+  [returnKeyTypeProperty.setNative](value: string | undefined): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        this._standardSabOpcode || StandardSabOpcode.TEXT_FIELD,
+        StandardWidgetProp.RETURN_KEY_TYPE,
+        mapStandardSabReturnKeyType(value),
+      );
+    }
+  }
+
+  [maxLengthProperty.setNative](value: number): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      const limit = Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        this._standardSabOpcode || StandardSabOpcode.TEXT_FIELD,
+        StandardWidgetProp.MAX_LENGTH,
+        limit,
+      );
+    }
+  }
+
   [placeholderColorProperty.setNative](value: string | number | undefined): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (value !== undefined) {
+        this._sabSession.setWidgetProp(
+          this._sabNodeId,
+          this._standardSabOpcode || StandardSabOpcode.TEXT_FIELD,
+          StandardWidgetProp.HINT_COLOR,
+          colorToAndroidArgb(value),
+        );
+      }
+      return;
+    }
     const native = this.nativeTextViewProtected as { setHintTextColor?: (c: number) => void } | undefined;
     if (native && typeof native.setHintTextColor === 'function' && value !== undefined) {
       native.setHintTextColor(colorToAndroidArgb(value));
@@ -1591,6 +1744,8 @@ autocapitalizationTypeProperty.register(EditableTextBase);
 autocorrectProperty.register(EditableTextBase);
 maxLengthProperty.register(EditableTextBase);
 placeholderColorProperty.register(EditableTextBase);
+markSabBuiltin(EditableTextBase.prototype.createNativeView);
+markSabBuiltin(EditableTextBase.prototype.initNativeView);
 
 export const secureProperty = new Property<TextField, boolean>({
   name: 'secure',
@@ -1614,6 +1769,9 @@ export class TextField extends EditableTextBase {
 
   override initNativeView(): void {
     super.initNativeView();
+    if (this._sabNodeId !== 0 && !this._sabHosted) {
+      return;
+    }
     const native = this.nativeTextViewProtected as any;
     const g = globalThis as Record<string, any>;
     native?.setSingleLine?.(true);
@@ -1647,8 +1805,16 @@ export class TextField extends EditableTextBase {
     }
   }
 
+  override _onSabUiEvent(eventName: string, value?: string): void {
+    if (eventName === TextField.returnPressEvent) {
+      this._emitReturnPress();
+      return;
+    }
+    super._onSabUiEvent(eventName, value);
+  }
+
   override disposeNativeView(): void {
-    const native = this.nativeTextViewProtected as any;
+    const native = this._nativeView as any;
     if (native && typeof native.setOnEditorActionListener === 'function') {
       native.setOnEditorActionListener(null);
     }
@@ -1657,6 +1823,15 @@ export class TextField extends EditableTextBase {
   }
 
   [secureProperty.setNative](value: boolean): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        StandardSabOpcode.TEXT_FIELD,
+        StandardWidgetProp.SECURE,
+        value ? 1 : 0,
+      );
+      return;
+    }
     // Android InputType: TYPE_CLASS_TEXT (0x1) | TYPE_TEXT_VARIATION_PASSWORD (0x80) = 0x81
     this._setInputType(value ? 0x81 : 0x01);
   }
@@ -1671,14 +1846,24 @@ export class TextField extends EditableTextBase {
 
 secureProperty.register(TextField);
 closeOnReturnProperty.register(TextField);
+(TextField.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.TEXT_FIELD;
+markSabBuiltin(TextField.prototype.initNativeView);
 
 export class TextView extends EditableTextBase {
   override initNativeView(): void {
     super.initNativeView();
+    if (this._sabNodeId !== 0 && !this._sabHosted) {
+      return;
+    }
     const native = this.nativeTextViewProtected as { setSingleLine?: (v: boolean) => void } | undefined;
     native?.setSingleLine?.(false);
   }
 }
+
+(TextView.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.TEXT_VIEW;
+markSabBuiltin(TextView.prototype.initNativeView);
 
 /* ============================================================================
  * Switch
@@ -1720,6 +1905,9 @@ export class Switch extends View {
 
   override initNativeView(): void {
     super.initNativeView();
+    if (this._sabNodeId !== 0 && !this._sabHosted) {
+      return;
+    }
     const native = this.nativeViewProtected as
       | {
           setOnCheckedChangeListener?: (listener: unknown) => void;
@@ -1749,6 +1937,21 @@ export class Switch extends View {
     }
   }
 
+  protected override _syncSabOwnProps(session: StandardSabSession, nodeId: number): void {
+    super._syncSabOwnProps(session, nodeId);
+    if (!this._sabHosted) {
+      session.registerEventTarget(nodeId, this);
+    }
+  }
+
+  override _onSabUiEvent(eventName: string, value?: string): void {
+    if (eventName === Switch.checkedChangeEvent) {
+      this._onNativeCheckedChange(value === 'true' || value === '1');
+      return;
+    }
+    super._onSabUiEvent(eventName, value);
+  }
+
   _onNativeCheckedChange(isChecked: boolean): void {
     checkedProperty.nativeValueChange(this, isChecked);
   }
@@ -1758,6 +1961,15 @@ export class Switch extends View {
   }
 
   [checkedProperty.setNative](value: boolean): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        StandardSabOpcode.SWITCH,
+        StandardWidgetProp.CHECKED,
+        value ? 1 : 0,
+      );
+      return;
+    }
     const native = this.nativeViewProtected as { setChecked?: (v: boolean) => void } | undefined;
     if (native && typeof native.setChecked === 'function') {
       this._suppressNativeChecked = true;
@@ -1768,10 +1980,40 @@ export class Switch extends View {
       }
     }
   }
+
+  [offBackgroundColorProperty.setNative](value: string | number | undefined): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (value !== undefined) {
+        this._sabSession.setWidgetProp(
+          this._sabNodeId,
+          StandardSabOpcode.SWITCH,
+          StandardWidgetProp.OFF_BACKGROUND_COLOR,
+          colorToAndroidArgb(value),
+        );
+      }
+    }
+  }
+
+  [colorProperty.setNative](value: string | number | undefined): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (value !== undefined) {
+        this._sabSession.setWidgetProp(
+          this._sabNodeId,
+          StandardSabOpcode.SWITCH,
+          StandardWidgetProp.COLOR_TINT,
+          colorToAndroidArgb(value),
+        );
+      }
+    }
+  }
 }
 
 checkedProperty.register(Switch);
 offBackgroundColorProperty.register(Switch);
+(Switch.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.SWITCH;
+markSabBuiltin(Switch.prototype.createNativeView);
+markSabBuiltin(Switch.prototype.initNativeView);
 
 /* ============================================================================
  * Slider
@@ -1821,6 +2063,7 @@ export class Slider extends View {
   declare maxValue: number;
 
   private _suppressNativeProgress = false;
+  private _lastNativeMaxRange = -1;
 
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
@@ -1834,6 +2077,9 @@ export class Slider extends View {
 
   override initNativeView(): void {
     super.initNativeView();
+    if (this._sabNodeId !== 0 && !this._sabHosted) {
+      return;
+    }
     const native = this.nativeViewProtected as
       | { setOnSeekBarChangeListener?: (listener: unknown) => void }
       | undefined;
@@ -1852,7 +2098,31 @@ export class Slider extends View {
         typeof ListenerCtor === 'function' ? new ListenerCtor(impl) : impl,
       );
     }
+    this._lastNativeMaxRange = -1;
     this._syncNativeSeekBar();
+  }
+
+  override disposeNativeView(): void {
+    this._lastNativeMaxRange = -1;
+    super.disposeNativeView();
+  }
+
+  protected override _syncSabOwnProps(session: StandardSabSession, nodeId: number): void {
+    super._syncSabOwnProps(session, nodeId);
+    if (!this._sabHosted) {
+      session.registerEventTarget(nodeId, this);
+    }
+  }
+
+  override _onSabUiEvent(eventName: string, value?: string): void {
+    if (eventName === Slider.valueChangeEvent) {
+      const num = Number.parseFloat(value ?? '0');
+      if (Number.isFinite(num)) {
+        sliderValueProperty.nativeValueChange(this, num);
+      }
+      return;
+    }
+    super._onSabUiEvent(eventName, value);
   }
 
   _onNativeProgressChange(progress: number): void {
@@ -1868,7 +2138,10 @@ export class Slider extends View {
     const progress = Math.max(0, this.value - this.minValue);
     this._suppressNativeProgress = true;
     try {
-      native.setMax?.(range);
+      if (range !== this._lastNativeMaxRange) {
+        this._lastNativeMaxRange = range;
+        native.setMax?.(range);
+      }
       native.setProgress?.(progress);
     } finally {
       this._suppressNativeProgress = false;
@@ -1887,22 +2160,66 @@ export class Slider extends View {
     return 100;
   }
 
-  [sliderValueProperty.setNative](_value: number): void {
+  [sliderValueProperty.setNative](value: number): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetF32(
+        this._sabNodeId,
+        StandardSabOpcode.SLIDER,
+        StandardWidgetProp.SLIDER_VALUE,
+        value,
+      );
+      return;
+    }
     this._syncNativeSeekBar();
   }
 
-  [sliderMinValueProperty.setNative](_value: number): void {
+  [sliderMinValueProperty.setNative](value: number): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetF32(
+        this._sabNodeId,
+        StandardSabOpcode.SLIDER,
+        StandardWidgetProp.SLIDER_MIN,
+        value,
+      );
+      return;
+    }
     this._syncNativeSeekBar();
   }
 
-  [sliderMaxValueProperty.setNative](_value: number): void {
+  [sliderMaxValueProperty.setNative](value: number): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetF32(
+        this._sabNodeId,
+        StandardSabOpcode.SLIDER,
+        StandardWidgetProp.SLIDER_MAX,
+        value,
+      );
+      return;
+    }
     this._syncNativeSeekBar();
+  }
+
+  [colorProperty.setNative](value: string | number | undefined): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (value !== undefined) {
+        this._sabSession.setWidgetProp(
+          this._sabNodeId,
+          StandardSabOpcode.SLIDER,
+          StandardWidgetProp.COLOR_TINT,
+          colorToAndroidArgb(value),
+        );
+      }
+    }
   }
 }
 
 sliderValueProperty.register(Slider);
 sliderMinValueProperty.register(Slider);
 sliderMaxValueProperty.register(Slider);
+(Slider.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.SLIDER;
+markSabBuiltin(Slider.prototype.createNativeView);
+markSabBuiltin(Slider.prototype.initNativeView);
 
 /* ============================================================================
  * Progress & ActivityIndicator
@@ -1948,6 +2265,9 @@ export class Progress extends View {
 
   override initNativeView(): void {
     super.initNativeView();
+    if (this._sabNodeId !== 0 && !this._sabHosted) {
+      return;
+    }
     const native = this.nativeViewProtected as
       | { setMax?: (max: number) => void; setProgress?: (p: number) => void }
       | undefined;
@@ -1964,18 +2284,53 @@ export class Progress extends View {
   }
 
   [progressMaxValueProperty.setNative](value: number): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetF32(
+        this._sabNodeId,
+        StandardSabOpcode.PROGRESS,
+        StandardWidgetProp.SLIDER_MAX,
+        value,
+      );
+      return;
+    }
     const native = this.nativeViewProtected as { setMax?: (max: number) => void } | undefined;
     native?.setMax?.(value);
   }
 
   [progressValueProperty.setNative](value: number): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetF32(
+        this._sabNodeId,
+        StandardSabOpcode.PROGRESS,
+        StandardWidgetProp.SLIDER_VALUE,
+        value,
+      );
+      return;
+    }
     const native = this.nativeViewProtected as { setProgress?: (p: number) => void } | undefined;
     native?.setProgress?.(value);
+  }
+
+  [colorProperty.setNative](value: string | number | undefined): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (value !== undefined) {
+        this._sabSession.setWidgetProp(
+          this._sabNodeId,
+          StandardSabOpcode.PROGRESS,
+          StandardWidgetProp.COLOR_TINT,
+          colorToAndroidArgb(value),
+        );
+      }
+    }
   }
 }
 
 progressValueProperty.register(Progress);
 progressMaxValueProperty.register(Progress);
+(Progress.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.PROGRESS;
+markSabBuiltin(Progress.prototype.createNativeView);
+markSabBuiltin(Progress.prototype.initNativeView);
 
 export const busyProperty = new Property<ActivityIndicator, boolean>({
   name: 'busy',
@@ -1998,6 +2353,9 @@ export class ActivityIndicator extends View {
 
   override initNativeView(): void {
     super.initNativeView();
+    if (this._sabNodeId !== 0 && !this._sabHosted) {
+      return;
+    }
     const native = this.nativeViewProtected as
       | { setIndeterminate?: (v: boolean) => void; setVisibility?: (vis: number) => void }
       | undefined;
@@ -2010,12 +2368,38 @@ export class ActivityIndicator extends View {
   }
 
   [busyProperty.setNative](value: boolean): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        StandardSabOpcode.ACTIVITY_INDICATOR,
+        StandardWidgetProp.BUSY,
+        value ? 1 : 0,
+      );
+      return;
+    }
     const native = this.nativeViewProtected as { setVisibility?: (vis: number) => void } | undefined;
     native?.setVisibility?.(value ? AndroidVisibility.VISIBLE : AndroidVisibility.INVISIBLE);
+  }
+
+  [colorProperty.setNative](value: string | number | undefined): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (value !== undefined) {
+        this._sabSession.setWidgetProp(
+          this._sabNodeId,
+          StandardSabOpcode.ACTIVITY_INDICATOR,
+          StandardWidgetProp.COLOR_TINT,
+          colorToAndroidArgb(value),
+        );
+      }
+    }
   }
 }
 
 busyProperty.register(ActivityIndicator);
+(ActivityIndicator.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.ACTIVITY_INDICATOR;
+markSabBuiltin(ActivityIndicator.prototype.createNativeView);
+markSabBuiltin(ActivityIndicator.prototype.initNativeView);
 
 /* ============================================================================
  * ListView
@@ -2138,6 +2522,7 @@ export class ListView extends View {
 
   private _itemIdGenerator: (item: any, index: number, items: any) => number = (_item, index) =>
     index;
+  private _hasCustomItemId = false;
   private _itemTemplateSelector:
     | ((item: any, index: number, items: any) => string)
     | undefined = undefined;
@@ -2149,6 +2534,8 @@ export class ListView extends View {
   private _androidItemClickListener: any = undefined;
   private _androidViewTypeCount = 1;
   private _realizedTemplateKeysByNative = new Map<unknown, string>();
+  private _wrapperLpSig = new Map<unknown, string>();
+  private _wrapperBoundNodeId = new Map<unknown, number>();
   _stickyHeaderView: View | undefined = undefined;
   private _stickyHeaderGlobalLayoutListener: any = undefined;
   private _stickyHeaderObserverView: any = undefined;
@@ -2204,6 +2591,14 @@ export class ListView extends View {
 
   set itemIdGenerator(fn: (item: any, index: number, items: any) => number) {
     this._itemIdGenerator = fn;
+    this._hasCustomItemId = true;
+    if (this._androidAdapter) {
+      if (typeof this._androidAdapter.setHasCustomItemId === 'function') {
+        this._androidAdapter.setHasCustomItemId(true);
+      } else {
+        this._androidAdapter.hasCustomItemId = true;
+      }
+    }
   }
 
   get itemTemplateSelector():
@@ -2299,6 +2694,11 @@ export class ListView extends View {
         },
       });
       this._androidAdapter = new nsExp.NsListViewAdapter(this._androidAdapterDelegate);
+      if (typeof this._androidAdapter.setHasCustomItemId === 'function') {
+        this._androidAdapter.setHasCustomItemId(this._hasCustomItemId);
+      } else {
+        this._androidAdapter.hasCustomItemId = this._hasCustomItemId;
+      }
       this._androidViewTypeCount = Math.max(1, this._itemTemplatesInternal.length);
       native.setAdapter(this._androidAdapter);
     }
@@ -2355,6 +2755,8 @@ export class ListView extends View {
     this._realizedItems.clear();
     this._realizedTemplates.clear();
     this._realizedTemplateKeysByNative.clear();
+    this._wrapperLpSig.clear();
+    this._wrapperBoundNodeId.clear();
     super.disposeNativeView();
   }
 
@@ -2397,6 +2799,22 @@ export class ListView extends View {
     const minW = minWDip !== null ? Math.max(0, Math.round(minWDip * density)) : 0;
     const minH = minHDip !== null ? Math.max(0, Math.round(minHDip * density)) : 0;
 
+    const parseMax = (raw: LengthValue | undefined): { px: number; pct: number } => {
+      if (raw === undefined || raw === 'auto' || raw === 'none' || raw === '') {
+        return { px: -1, pct: -1 };
+      }
+      const parsed = parseAndroidLengthParam(raw, density);
+      return { px: parsed.px >= 0 ? parsed.px : -1, pct: parsed.percent };
+    };
+    const mxW = parseMax(child.maxWidth);
+    const mxH = parseMax(child.maxHeight);
+
+    const sig = `${child._sabNodeId}|${w.px}|${effHPx}|${w.percent}|${h.percent}|${mL}|${mT}|${mR}|${mB}|${hAlign}|${vAlign}|${minW}|${minH}|${mxW.px}|${mxH.px}|${mxW.pct}|${mxH.pct}`;
+    if (this._wrapperLpSig.get(wrapper) === sig) {
+      return;
+    }
+    this._wrapperLpSig.set(wrapper, sig);
+
     if (typeof wrapper.applyChildLayoutParams === 'function') {
       wrapper.applyChildLayoutParams(
         childNative,
@@ -2415,15 +2833,6 @@ export class ListView extends View {
       );
     }
     if (typeof wrapper.setChildMaxSize === 'function') {
-      const parseMax = (raw: LengthValue | undefined): { px: number; pct: number } => {
-        if (raw === undefined || raw === 'auto' || raw === 'none' || raw === '') {
-          return { px: -1, pct: -1 };
-        }
-        const parsed = parseAndroidLengthParam(raw, density);
-        return { px: parsed.px >= 0 ? parsed.px : -1, pct: parsed.percent };
-      };
-      const mxW = parseMax(child.maxWidth);
-      const mxH = parseMax(child.maxHeight);
       if (mxW.px >= 0 || mxH.px >= 0 || mxW.pct >= 0 || mxH.pct >= 0) {
         wrapper.setChildMaxSize(childNative, mxW.px, mxH.px, mxW.pct, mxH.pct);
       }
@@ -2501,17 +2910,46 @@ export class ListView extends View {
       }
     }
 
-    const childNative = finalView.nativeViewProtected as any;
-    if (childNative) {
-      const existingParent = childNative.getParent?.();
-      if (existingParent !== wrapper) {
-        if (existingParent && typeof existingParent.removeView === 'function') {
-          existingParent.removeView(childNative);
-        }
-        wrapper.removeAllViews?.();
-        wrapper.addView?.(childNative);
+    const helpers = getAndroidCompatHelpers();
+    const sabSession = finalView._sabSession;
+    let boundViaNodeId = false;
+    if (
+      finalView._sabNodeId !== 0 &&
+      !finalView._sabHosted &&
+      finalView._nativeView === undefined &&
+      sabSession !== null &&
+      sabSession.provider != null &&
+      helpers !== null &&
+      typeof helpers.bindListRowByNodeId === 'function'
+    ) {
+      if (this.rowHeight !== 'auto' && this.rowHeight !== undefined) {
+        sabSession.setLengthF32(finalView._sabNodeId, StandardLayoutF32Prop.HEIGHT, this.rowHeight);
       }
-      this._syncRowChildToWrapper(finalView, wrapper);
+      sabSession.flushIfPending();
+      if (this._wrapperBoundNodeId.get(wrapper) === finalView._sabNodeId) {
+        boundViaNodeId = true;
+      } else if (helpers.bindListRowByNodeId(sabSession.provider, wrapper, finalView._sabNodeId)) {
+        this._wrapperBoundNodeId.set(wrapper, finalView._sabNodeId);
+        this._wrapperLpSig.delete(wrapper);
+        boundViaNodeId = true;
+      }
+    }
+
+    if (!boundViaNodeId) {
+      const childNative = finalView.nativeViewProtected as any;
+      if (childNative) {
+        const existingParent = childNative.getParent?.();
+        if (existingParent !== wrapper) {
+          if (existingParent && typeof existingParent.removeView === 'function') {
+            existingParent.removeView(childNative);
+          }
+          wrapper.removeAllViews?.();
+          wrapper.addView?.(childNative);
+          this._wrapperLpSig.delete(wrapper);
+          this._wrapperBoundNodeId.delete(wrapper);
+        }
+        this._syncRowChildToWrapper(finalView, wrapper);
+      }
     }
 
     const prevKey = this._realizedTemplateKeysByNative.get(wrapper);
@@ -2660,6 +3098,7 @@ export class ListView extends View {
     }
     const g = globalThis as Record<string, any>;
     const owner = this;
+    let lastHeaderHeight = -1;
     const applyPadding = (): boolean => {
       try {
         if (
@@ -2670,7 +3109,14 @@ export class ListView extends View {
           return false;
         }
         const h = Number(headerNative.getMeasuredHeight?.()) || 0;
-        if (h > 0 && typeof listNative.setPadding === 'function') {
+        if (h <= 0 || h === lastHeaderHeight) {
+          return true;
+        }
+        lastHeaderHeight = h;
+        const helpers = getAndroidCompatHelpers();
+        if (helpers && typeof helpers.setTopPadding === 'function') {
+          helpers.setTopPadding(listNative, h + 4);
+        } else if (typeof listNative.setPadding === 'function') {
           listNative.setPadding(
             Number(listNative.getPaddingLeft?.()) || 0,
             h + 4,
@@ -3539,25 +3985,39 @@ export class SearchBar extends View {
   declare textFieldHintColor: string | number | undefined;
   declare clearButtonColor: string | number | undefined;
 
+  private _searchTextView: any = undefined;
+  private _searchTextViewNative: unknown = undefined;
+
   private _getAndroidSearchTextView(): any {
     const native = this.nativeViewProtected as any;
     if (!native || typeof native.findViewById !== 'function') {
       return undefined;
     }
+    if (this._searchTextViewNative === native && this._searchTextView !== undefined) {
+      return this._searchTextView;
+    }
     try {
       const ctx = native.getContext?.();
       const pkg = ctx?.getPackageName?.();
       const res = ctx?.getResources?.();
+      let found: any = undefined;
       if (res && pkg) {
         const id = Number(res.getIdentifier('search_src_text', 'id', pkg));
         if (id) {
-          return native.findViewById(id) ?? undefined;
+          found = native.findViewById(id) ?? undefined;
         }
       }
-      const sysId = Number(res?.getIdentifier?.('search_src_text', 'id', 'android') ?? 0);
-      if (sysId) {
-        return native.findViewById(sysId) ?? undefined;
+      if (!found) {
+        const sysId = Number(res?.getIdentifier?.('search_src_text', 'id', 'android') ?? 0);
+        if (sysId) {
+          found = native.findViewById(sysId) ?? undefined;
+        }
       }
+      if (found) {
+        this._searchTextView = found;
+        this._searchTextViewNative = native;
+      }
+      return found;
     } catch {
       // ignore
     }
@@ -3576,6 +4036,34 @@ export class SearchBar extends View {
       }
     }
     return super.createNativeView();
+  }
+
+  override disposeNativeView(): void {
+    this._searchTextView = undefined;
+    this._searchTextViewNative = undefined;
+    super.disposeNativeView();
+  }
+
+  protected override _syncSabOwnProps(session: StandardSabSession, nodeId: number): void {
+    super._syncSabOwnProps(session, nodeId);
+    if (!this._sabHosted) {
+      session.registerEventTarget(nodeId, this);
+    }
+  }
+
+  override _onSabUiEvent(eventName: string, value?: string): void {
+    if (eventName === 'textChange') {
+      const nextText = value ?? '';
+      if (this.text !== nextText) {
+        searchBarTextProperty.nativeValueChange(this, nextText);
+      }
+      return;
+    }
+    if (eventName === SearchBar.submitEvent) {
+      this._emitSubmit();
+      return;
+    }
+    super._onSabUiEvent(eventName, value);
   }
 
   dismissSoftInput(): void {
@@ -3600,6 +4088,15 @@ export class SearchBar extends View {
 
   [searchBarTextProperty.setNative](value: string): void {
     const str = value === null || value === undefined ? '' : String(value);
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetStr(
+        this._sabNodeId,
+        StandardSabOpcode.SEARCH_BAR,
+        StandardWidgetProp.TEXT,
+        str,
+      );
+      return;
+    }
     const native = this.nativeViewProtected as
       | { setQuery?: (q: string, submit: boolean) => void; setText?: (t: string) => void }
       | undefined;
@@ -3612,6 +4109,15 @@ export class SearchBar extends View {
 
   [searchBarHintProperty.setNative](value: string): void {
     const str = value === null || value === undefined ? '' : String(value);
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setWidgetStr(
+        this._sabNodeId,
+        StandardSabOpcode.SEARCH_BAR,
+        StandardWidgetProp.HINT,
+        str,
+      );
+      return;
+    }
     const native = this.nativeViewProtected as
       | { setQueryHint?: (h: string) => void; setHint?: (h: string) => void }
       | undefined;
@@ -3623,6 +4129,17 @@ export class SearchBar extends View {
   }
 
   [fontSizeProperty.setNative](value: number): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (Number.isFinite(value)) {
+        this._sabSession.setWidgetF32(
+          this._sabNodeId,
+          StandardSabOpcode.SEARCH_BAR,
+          StandardWidgetProp.FONT_SIZE,
+          value,
+        );
+      }
+      return;
+    }
     const tv = this._getAndroidSearchTextView();
     if (tv && typeof tv.setTextSize === 'function' && Number.isFinite(value)) {
       const g = globalThis as Record<string, any>;
@@ -3635,6 +4152,17 @@ export class SearchBar extends View {
   }
 
   [colorProperty.setNative](value: string | number | undefined): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (value !== undefined) {
+        this._sabSession.setWidgetProp(
+          this._sabNodeId,
+          StandardSabOpcode.SEARCH_BAR,
+          StandardWidgetProp.TEXT_COLOR,
+          colorToAndroidArgb(value),
+        );
+      }
+      return;
+    }
     const tv = this._getAndroidSearchTextView();
     if (tv && typeof tv.setTextColor === 'function' && value !== undefined) {
       tv.setTextColor(colorToAndroidArgb(value));
@@ -3642,6 +4170,17 @@ export class SearchBar extends View {
   }
 
   [textFieldHintColorProperty.setNative](value: string | number | undefined): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (value !== undefined) {
+        this._sabSession.setWidgetProp(
+          this._sabNodeId,
+          StandardSabOpcode.SEARCH_BAR,
+          StandardWidgetProp.HINT_COLOR,
+          colorToAndroidArgb(value),
+        );
+      }
+      return;
+    }
     const tv = this._getAndroidSearchTextView();
     if (tv && typeof tv.setHintTextColor === 'function' && value !== undefined) {
       tv.setHintTextColor(colorToAndroidArgb(value));
@@ -3649,6 +4188,17 @@ export class SearchBar extends View {
   }
 
   [textFieldBackgroundColorProperty.setNative](value: string | number | undefined): void {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      if (value !== undefined) {
+        this._sabSession.setWidgetProp(
+          this._sabNodeId,
+          StandardSabOpcode.SEARCH_BAR,
+          StandardWidgetProp.TEXT_FIELD_BG_COLOR,
+          colorToAndroidArgb(value),
+        );
+      }
+      return;
+    }
     const tv = this._getAndroidSearchTextView();
     if (tv && typeof tv.setBackgroundColor === 'function' && value !== undefined) {
       tv.setBackgroundColor(colorToAndroidArgb(value));
@@ -3661,6 +4211,9 @@ searchBarHintProperty.register(SearchBar);
 textFieldBackgroundColorProperty.register(SearchBar);
 textFieldHintColorProperty.register(SearchBar);
 clearButtonColorProperty.register(SearchBar);
+(SearchBar.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.SEARCH_BAR;
+markSabBuiltin(SearchBar.prototype.createNativeView);
 
 /* ============================================================================
  * SegmentedBar & SegmentedBarItem
@@ -3842,6 +4395,52 @@ export class SegmentedBar extends View {
     if (this.kernelHost !== null || !native || typeof native.clearAllTabs !== 'function') {
       return;
     }
+    const helpers = getAndroidCompatHelpers();
+    if (helpers && typeof helpers.applySegmentedBarItems === 'function') {
+      const titles = items ? items.map((it) => it.title ?? '') : [];
+      const targetIdx =
+        items && items.length > 0
+          ? this.selectedIndex >= 0 && this.selectedIndex < items.length
+            ? this.selectedIndex
+            : 0
+          : -1;
+      const hasSelBg = this.selectedBackgroundColor !== undefined;
+      const selBg = hasSelBg ? colorToAndroidArgb(this.selectedBackgroundColor) : 0;
+      const hasTextColor = this.color !== undefined;
+      const textColor = hasTextColor ? colorToAndroidArgb(this.color) : 0;
+      this._suppressTabChange = true;
+      try {
+        const indicatorViews = helpers.applySegmentedBarItems(
+          native,
+          titles,
+          targetIdx,
+          selBg,
+          hasSelBg,
+          textColor,
+          hasTextColor,
+        );
+        if (items && indicatorViews) {
+          const count = Math.min(items.length, Number(indicatorViews.length) || 0);
+          for (let i = 0; i < count; i++) {
+            const tv = indicatorViews[i];
+            if (tv != null) {
+              items[i]!.nativeViewProtected = tv;
+            }
+          }
+          if (
+            this.selectedTextColor !== undefined &&
+            targetIdx >= 0 &&
+            targetIdx < count &&
+            typeof indicatorViews[targetIdx]?.setTextColor === 'function'
+          ) {
+            indicatorViews[targetIdx].setTextColor(colorToAndroidArgb(this.selectedTextColor));
+          }
+        }
+      } finally {
+        this._suppressTabChange = false;
+      }
+      return;
+    }
     const g = globalThis as Record<string, any>;
     this._suppressTabChange = true;
     try {
@@ -3949,12 +4548,15 @@ export class SegmentedBar extends View {
         }
       }
     }
-    this._syncAndroidTabs(newItems);
   }
 
   _onItemUpdated(item: SegmentedBarItem): void {
     const tv = item.nativeViewProtected as { setText?: (t: string) => void } | undefined;
-    tv?.setText?.(item.title ?? '');
+    if (tv && typeof tv.setText === 'function') {
+      tv.setText(item.title ?? '');
+    } else if (this.items) {
+      this._syncAndroidTabs(this.items);
+    }
   }
 
   override eachChild(callback: (child: ViewBase) => boolean): void {
@@ -4409,6 +5011,12 @@ export class Image extends View {
     }
 
     const isHttpUrl = /^https?:\/\//i.test(src);
+    // On Android (SAB or native context), let native NsStandardBackend / NsHttpHelper load http(s):// ONCE
+    // instead of firing a duplicate JS fetch()!
+    if (isHttpUrl && (this._sabNodeId !== 0 || this._context != null || getAndroidNamespace() !== null)) {
+      this.isLoading = false;
+      return;
+    }
     const shouldLoadAsync = this.loadMode === 'async' || isHttpUrl;
 
     if (shouldLoadAsync) {
@@ -4632,6 +5240,11 @@ export class Image extends View {
       const g = globalThis as Record<string, any>;
       if (strVal.startsWith('res://')) {
         const resName = strVal.slice('res://'.length).trim();
+        const imgHelper = getAndroidImageHelper();
+        if (resName && imgHelper && typeof imgHelper.loadResourceInto === 'function') {
+          imgHelper.loadResourceInto(native, resName);
+          return;
+        }
         const ctx = native.getContext?.() ?? this._context;
         const res = ctx?.getResources?.();
         const pkg = ctx?.getPackageName?.();
@@ -4671,14 +5284,16 @@ export class Image extends View {
 
   [imageSourceProperty.setNative](value: ImageSourceLike | null | undefined): void {
     if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
-      if (!value?.android && this._nativeView === undefined) {
+      if (value?.android !== undefined && value?.android !== null) {
+        const native = this.nativeViewProtected as
+          | { setImageBitmap?: (bmp: unknown) => void }
+          | undefined;
+        native?.setImageBitmap?.(value.android);
         return;
       }
-      const native = this.nativeViewProtected as
-        | { setImageBitmap?: (bmp: unknown) => void }
-        | undefined;
-      if (native && typeof native.setImageBitmap === 'function') {
-        native.setImageBitmap(value?.android ?? null);
+      if ((value === null || value === undefined) && !this.src && this._nativeView !== undefined) {
+        const native = this._nativeView as { setImageBitmap?: (bmp: unknown) => void };
+        native.setImageBitmap?.(null);
       }
       return;
     }
@@ -4748,19 +5363,28 @@ export class Image extends View {
       | { setColorFilter?: (...args: any[]) => void; clearColorFilter?: () => void }
       | undefined;
     if (!native) return;
+    const imgHelper = getAndroidImageHelper();
     if (value === undefined || value === null || value === '') {
-      native.clearColorFilter?.();
+      if (imgHelper && typeof imgHelper.clearTint === 'function') {
+        imgHelper.clearTint(native);
+      } else {
+        native.clearColorFilter?.();
+      }
     } else {
       const argb =
         typeof value === 'object' && value !== null && 'argb' in value
           ? (value.argb | 0)
           : colorToAndroidArgb(value as string | number);
-      const g = globalThis as Record<string, any>;
-      const mode = g.android?.graphics?.PorterDuff?.Mode?.SRC_IN;
-      if (mode !== undefined) {
-        native.setColorFilter?.(argb, mode);
+      if (imgHelper && typeof imgHelper.setTint === 'function') {
+        imgHelper.setTint(native, argb);
       } else {
-        native.setColorFilter?.(argb);
+        const g = globalThis as Record<string, any>;
+        const mode = g.android?.graphics?.PorterDuff?.Mode?.SRC_IN;
+        if (mode !== undefined) {
+          native.setColorFilter?.(argb, mode);
+        } else {
+          native.setColorFilter?.(argb);
+        }
       }
     }
   }
@@ -4816,6 +5440,7 @@ export class ScrollView extends ContentView {
   private _savedAndroidScrollX = 0;
   private _savedAndroidScrollY = 0;
   private _androidScrollChangeListener: any = undefined;
+  private _sabScrollListenerEnabled = false;
   private _scrollEventFiredInCall = false;
   private readonly _scrollEdgeContainers = new Map<View, string>();
 
@@ -4826,7 +5451,7 @@ export class ScrollView extends ContentView {
     const native = materialize ? this.nativeViewProtected : this._nativeView;
     const ok =
       native != null && typeof (native as { getScrollY?: unknown }).getScrollY === 'function';
-    if (ok && materialize && this._sabNodeId !== 0 && !this._androidScrollChangeListener) {
+    if (ok && materialize && this._sabNodeId !== 0 && !this._androidScrollChangeListener && !this._sabScrollListenerEnabled) {
       this._attachAndroidScrollListener(native);
     }
     return ok;
@@ -4834,6 +5459,26 @@ export class ScrollView extends ContentView {
 
   protected override _getStandardSabSubtype(): number {
     return this.orientation === 'horizontal' ? 1 : 0;
+  }
+
+  private _syncSabScrollListener(): void {
+    if (this._sabNodeId === 0 || this._sabSession === null || this._sabHosted) {
+      return;
+    }
+    const want = this.hasListeners(ScrollView.scrollEvent);
+    if (want === this._sabScrollListenerEnabled) {
+      return;
+    }
+    this._sabScrollListenerEnabled = want;
+    if (want) {
+      this._sabSession.registerEventTarget(this._sabNodeId, this);
+    }
+    this._sabSession.setWidgetProp(
+      this._sabNodeId,
+      StandardSabOpcode.SCROLL_VIEW,
+      StandardWidgetProp.SCROLL_LISTENER_ENABLED,
+      want ? 1 : 0,
+    );
   }
 
   override addEventListener<T extends EventData = EventData>(
@@ -4844,19 +5489,53 @@ export class ScrollView extends ContentView {
   ): void {
     super.addEventListener(eventName, callback, thisArg, once);
     if (
-      eventName === ScrollView.scrollEvent &&
-      this._sabNodeId !== 0 &&
-      !this._sabHosted &&
-      !this._androidScrollChangeListener
+      typeof eventName === 'string' &&
+      (eventName === ScrollView.scrollEvent || eventName.includes(ScrollView.scrollEvent))
     ) {
-      this._isAndroidNativeScrollView(true);
+      this._syncSabScrollListener();
     }
   }
 
-  protected override _syncSabOwnProps(_session: StandardSabSession, _nodeId: number): void {
-    if (this.hasListeners(ScrollView.scrollEvent) && !this._androidScrollChangeListener) {
-      this._isAndroidNativeScrollView(true);
+  override removeEventListener(
+    eventName: string,
+    callback?: (data: any) => void,
+    thisArg?: unknown,
+  ): void {
+    super.removeEventListener(eventName, callback, thisArg);
+    if (
+      typeof eventName === 'string' &&
+      (eventName === ScrollView.scrollEvent || eventName.includes(ScrollView.scrollEvent))
+    ) {
+      this._syncSabScrollListener();
     }
+  }
+
+  protected override _syncSabOwnProps(session: StandardSabSession, nodeId: number): void {
+    super._syncSabOwnProps(session, nodeId);
+    this._sabScrollListenerEnabled = false;
+    this._syncSabScrollListener();
+  }
+
+  override _onSabUiEvent(eventName: string, value?: string): void {
+    if (eventName === ScrollView.scrollEvent) {
+      const parts = (value ?? '0,0').split(',');
+      const xPx = Number.parseFloat(parts[0] ?? '0') || 0;
+      const yPx = Number.parseFloat(parts[1] ?? '0') || 0;
+      const d = this._getAndroidDensity();
+      const sx = d > 0 ? xPx / d : xPx;
+      const sy = d > 0 ? yPx / d : yPx;
+      this._horizontalOffset = sx;
+      this._verticalOffset = sy;
+      this._scrollEventFiredInCall = true;
+      this.notify<ScrollEventData>({
+        eventName: ScrollView.scrollEvent,
+        object: this,
+        scrollX: sx,
+        scrollY: sy,
+      });
+      return;
+    }
+    super._onSabUiEvent(eventName, value);
   }
 
   get horizontalOffset(): number {
@@ -4885,6 +5564,15 @@ export class ScrollView extends ContentView {
     }
     if (this._isAndroidNativeScrollView(true)) {
       const native = this._nativeView as any;
+      const helpers = getAndroidCompatHelpers();
+      if (helpers && typeof helpers.getScrollMetrics === 'function') {
+        const metrics = helpers.getScrollMetrics(native);
+        if (metrics && metrics.length >= 4) {
+          const d = this._getAndroidDensity();
+          const diffPx = Math.max(0, Number(metrics[2]) || 0);
+          return d > 0 ? diffPx / d : diffPx;
+        }
+      }
       const childNative = this.content?.nativeViewProtected as any;
       const svW = Number(native.getMeasuredWidth?.()) || 0;
       const chW = Number(childNative?.getMeasuredWidth?.()) || 0;
@@ -4908,6 +5596,15 @@ export class ScrollView extends ContentView {
     }
     if (this._isAndroidNativeScrollView(true)) {
       const native = this._nativeView as any;
+      const helpers = getAndroidCompatHelpers();
+      if (helpers && typeof helpers.getScrollMetrics === 'function') {
+        const metrics = helpers.getScrollMetrics(native);
+        if (metrics && metrics.length >= 4) {
+          const d = this._getAndroidDensity();
+          const diffPx = Math.max(0, Number(metrics[3]) || 0);
+          return d > 0 ? diffPx / d : diffPx;
+        }
+      }
       const childNative = this.content?.nativeViewProtected as any;
       const svH = Number(native.getMeasuredHeight?.()) || 0;
       const chH = Number(childNative?.getMeasuredHeight?.()) || 0;
@@ -5098,6 +5795,34 @@ export class ScrollView extends ContentView {
   }
 
   scrollToVerticalOffset(value: number, animated = false): void {
+    if (
+      this.kernelHost === null &&
+      this._sabNodeId !== 0 &&
+      this._sabSession !== null &&
+      !this._sabHosted &&
+      this._nativeView === undefined
+    ) {
+      const yPx = dipToAndroidPx(value, this._context);
+      this._verticalOffset = value;
+      this._scrollEventFiredInCall = false;
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        StandardSabOpcode.SCROLL_VIEW,
+        StandardWidgetProp.SCROLL_TO,
+        yPx,
+        animated ? 1 : 0,
+      );
+      this._sabSession.flushIfPending();
+      if (!animated && !this._scrollEventFiredInCall) {
+        this.notify<ScrollEventData>({
+          eventName: ScrollView.scrollEvent,
+          object: this,
+          scrollX: this._horizontalOffset,
+          scrollY: this._verticalOffset,
+        });
+      }
+      return;
+    }
     if (this._isAndroidNativeScrollView(true)) {
       const native = this._nativeView as any;
       const xPx = Number(native.getScrollX?.()) || 0;
@@ -5123,6 +5848,34 @@ export class ScrollView extends ContentView {
   }
 
   scrollToHorizontalOffset(value: number, animated = false): void {
+    if (
+      this.kernelHost === null &&
+      this._sabNodeId !== 0 &&
+      this._sabSession !== null &&
+      !this._sabHosted &&
+      this._nativeView === undefined
+    ) {
+      const xPx = dipToAndroidPx(value, this._context);
+      this._horizontalOffset = value;
+      this._scrollEventFiredInCall = false;
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        StandardSabOpcode.SCROLL_VIEW,
+        StandardWidgetProp.SCROLL_TO,
+        xPx,
+        2 | (animated ? 1 : 0),
+      );
+      this._sabSession.flushIfPending();
+      if (!animated && !this._scrollEventFiredInCall) {
+        this.notify<ScrollEventData>({
+          eventName: ScrollView.scrollEvent,
+          object: this,
+          scrollX: this._horizontalOffset,
+          scrollY: this._verticalOffset,
+        });
+      }
+      return;
+    }
     if (this._isAndroidNativeScrollView(true)) {
       const native = this._nativeView as any;
       const xPx = dipToAndroidPx(value, this._context);
@@ -5179,6 +5932,7 @@ export class ScrollView extends ContentView {
       }
     }
     this._androidScrollChangeListener = undefined;
+    this._sabScrollListenerEnabled = false;
     super.disposeNativeView();
   }
 

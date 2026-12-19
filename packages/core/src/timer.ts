@@ -7,9 +7,25 @@
 type NativeTimeoutHandle = ReturnType<typeof globalThis.setTimeout>;
 type NativeIntervalHandle = ReturnType<typeof globalThis.setInterval>;
 
+interface NsTimerHelperLike {
+  schedule(id: IntLike, delayMs: IntLike, repeatMs: IntLike, callback: unknown): void;
+  cancel(id: IntLike): void;
+  clearAll?(): void;
+}
+
+type IntLike = number;
+
 interface GlobalWithZone {
   zonedCallback?: <T extends (...args: never[]) => unknown>(callback: T) => T;
   long?: (value: number) => unknown;
+  org?: {
+    nativescript?: {
+      experiment?: {
+        NsTimerHelper?: NsTimerHelperLike;
+        NsTimerCallback?: new (impl: { onTick(id: number): void }) => unknown;
+      };
+    };
+  };
   android?: {
     os?: {
       Handler?: new (looper: unknown) => {
@@ -32,6 +48,13 @@ interface GlobalWithZone {
   };
 }
 
+interface NativeHelperTimerEntry {
+  helper: NsTimerHelperLike;
+  repeating: boolean;
+  fn: (...args: unknown[]) => void;
+  args: unknown[];
+}
+
 interface AndroidTimerEntry {
   handler: {
     postDelayed(runnable: unknown, delayMs: unknown): boolean;
@@ -45,8 +68,47 @@ interface AndroidTimerEntry {
 let nextTimerId = 1;
 const activeTimeouts = new Map<number, NativeTimeoutHandle>();
 const activeIntervals = new Map<number, NativeTimeoutHandle>();
+const activeNativeHelperTimers = new Map<number, NativeHelperTimerEntry>();
 const activeAndroidTimers = new Map<number, AndroidTimerEntry>();
 let cachedAndroidHandler: AndroidTimerEntry['handler'] | null = null;
+let cachedTimerCallbackCtor: unknown = null;
+let cachedTimerCallbackInstance: unknown = null;
+
+function getNsTimerHelper(): {
+  helper: NsTimerHelperLike;
+  callback: unknown;
+} | null {
+  const g = globalThis as unknown as GlobalWithZone;
+  const helper = g.org?.nativescript?.experiment?.NsTimerHelper;
+  const CallbackCtor = g.org?.nativescript?.experiment?.NsTimerCallback;
+  if (!helper || typeof helper.schedule !== 'function' || typeof helper.cancel !== 'function') {
+    return null;
+  }
+  if (!CallbackCtor) {
+    return null;
+  }
+  if (cachedTimerCallbackCtor !== CallbackCtor || !cachedTimerCallbackInstance) {
+    cachedTimerCallbackCtor = CallbackCtor;
+    cachedTimerCallbackInstance = new CallbackCtor({
+      onTick(id: number) {
+        const entry = activeNativeHelperTimers.get(id);
+        if (!entry) {
+          return;
+        }
+        if (!entry.repeating) {
+          activeNativeHelperTimers.delete(id);
+        }
+        entry.fn(...entry.args);
+      },
+    });
+  }
+  return { helper, callback: cachedTimerCallbackInstance };
+}
+
+function toClampedIntMs(ms: number): number {
+  const rounded = Math.max(0, Math.round(ms));
+  return rounded > 0x7fffffff ? 0x7fffffff : rounded;
+}
 
 function getAndroidHandler(): AndroidTimerEntry['handler'] | null {
   const g = globalThis as unknown as GlobalWithZone;
@@ -109,6 +171,18 @@ export function setTimeout(
   const delay = coerceDelayMs(milliseconds);
   const fn = wrapZoned(callback);
 
+  const nativeTimer = getNsTimerHelper();
+  if (nativeTimer) {
+    activeNativeHelperTimers.set(id, {
+      helper: nativeTimer.helper,
+      repeating: false,
+      fn,
+      args,
+    });
+    nativeTimer.helper.schedule(id, toClampedIntMs(delay), -1, nativeTimer.callback);
+    return id;
+  }
+
   const handler = getAndroidHandler();
   const Runnable = (globalThis as unknown as GlobalWithZone).java?.lang?.Runnable;
   if (handler && Runnable) {
@@ -139,6 +213,12 @@ export function clearTimeout(id: number | NativeTimeoutHandle | undefined | null
     return;
   }
   if (typeof id === 'number') {
+    const nativeEntry = activeNativeHelperTimers.get(id);
+    if (nativeEntry !== undefined) {
+      activeNativeHelperTimers.delete(id);
+      nativeEntry.helper.cancel(id);
+      return;
+    }
     const androidEntry = activeAndroidTimers.get(id);
     if (androidEntry !== undefined) {
       activeAndroidTimers.delete(id);
@@ -182,6 +262,20 @@ export function setInterval(
   const id = nextTimerId++;
   const delay = coerceDelayMs(milliseconds);
   const fn = wrapZoned(callback);
+
+  const nativeTimer = getNsTimerHelper();
+  if (nativeTimer) {
+    const delayInt = toClampedIntMs(delay);
+    activeNativeHelperTimers.set(id, {
+      helper: nativeTimer.helper,
+      repeating: true,
+      fn,
+      args,
+    });
+    nativeTimer.helper.schedule(id, delayInt, delayInt, nativeTimer.callback);
+    return id;
+  }
+
   let nextDueTime = nowMs() + delay;
 
   const handler = getAndroidHandler();

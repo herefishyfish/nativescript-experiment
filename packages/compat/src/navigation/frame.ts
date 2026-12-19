@@ -12,6 +12,7 @@ import { sanitizeModuleName } from '../builder/module-name-resolver.js';
 import { getAndroidExperimentNamespace } from '../layouts/android-legacy.js';
 import type { EventData } from '../observable.js';
 import { Property } from '../properties.js';
+import { StandardSabOpcode, markSabBuiltin } from '../sab-android.js';
 import { View, type ViewBase } from '../view.js';
 import { Page } from './page.js';
 import { SharedTransition, SharedTransitionAnimationType, type Transition } from './transition.js';
@@ -247,6 +248,7 @@ export class Frame extends View {
   _executingContext: NavigationContext | null = null;
   _isInFrameStack = false;
   private _hasFiredLoadedNavigation = false;
+  private _sabActivePageId = 0;
 
   static topmost(): Frame | undefined {
     return frameStack[frameStack.length - 1];
@@ -376,12 +378,38 @@ export class Frame extends View {
   }
 
   private _syncNativeContent(page: Page | null): void {
-    const native = this.nativeViewProtected as
+    if (this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      const nextId = page?._sabNodeId ?? 0;
+      if (this._sabActivePageId !== 0 && this._sabActivePageId !== nextId) {
+        this._sabSession.removeChild(this._sabNodeId, this._sabActivePageId);
+        this._sabActivePageId = 0;
+      }
+      if (nextId !== 0 && this._sabActivePageId !== nextId) {
+        this._sabSession.appendChild(this._sabNodeId, nextId);
+        this._sabActivePageId = nextId;
+      }
+      return;
+    }
+    const native = this._nativeView as
       | { setContent?: (c: unknown) => void }
       | undefined;
     if (native && typeof native.setContent === 'function') {
       native.setContent(page?.nativeViewProtected ?? null);
     }
+  }
+
+  protected override _attachChildNativeView(child: ViewBase, atIndex?: number): void {
+    if (this._sabNodeId !== 0 && !this._sabHosted && child._sabNodeId !== 0) {
+      return;
+    }
+    super._attachChildNativeView(child, atIndex);
+  }
+
+  protected override _detachChildNativeView(child: ViewBase): void {
+    if (this._sabNodeId !== 0 && !this._sabHosted && child._sabNodeId !== 0) {
+      return;
+    }
+    super._detachChildNativeView(child);
   }
 
   _addChildFromBuilder(_name: string, _value: unknown): void {
@@ -438,6 +466,7 @@ export class Frame extends View {
         entry.resolvedPage._tearDownUI(force);
       }
     }
+    this._sabActivePageId = 0;
     this._removeFromFrameStack();
     super._tearDownUI(force);
   }
@@ -860,6 +889,9 @@ export class Frame extends View {
 
 defaultPageProperty.register(Frame);
 actionBarVisibilityProperty.register(Frame);
+(Frame.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
+  StandardSabOpcode.CONTENT_VIEW;
+markSabBuiltin(Frame.prototype.createNativeView);
 
 export function getFrameById(id: string): Frame | undefined {
   return Frame.getFrameById(id);

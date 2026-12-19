@@ -36,7 +36,29 @@ export interface AndroidSharedPreferences {
   };
 }
 
+interface NsAppSettingsHelperLike {
+  init?(ctx: unknown): void;
+  hasKey(key: string): boolean;
+  getBoolean(key: string): number;
+  setBoolean(key: string, value: boolean): void;
+  getString(key: string, defaultValue: string | null): string | null;
+  setString(key: string, value: string): void;
+  getNumber(key: string): number | null;
+  setNumber(key: string, value: number): void;
+  remove(key: string): void;
+  clear(): void;
+  flush?(): boolean;
+  getAllKeysJson(): string;
+}
+
 interface AndroidSettingsGlobals {
+  org?: {
+    nativescript?: {
+      experiment?: {
+        NsAppSettingsHelper?: NsAppSettingsHelperLike;
+      };
+    };
+  };
   com?: {
     tns?: {
       NativeScriptApplication?: {
@@ -67,6 +89,7 @@ const memoryStore = new Map<string, boolean | string | number>();
 
 let customSharedPreferences: AndroidSharedPreferences | null = null;
 let cachedSharedPreferences: AndroidSharedPreferences | null = null;
+let initializedAppSettingsHelper: NsAppSettingsHelperLike | null = null;
 
 /**
  * Override the Android `SharedPreferences` handle (useful for testing or custom hosts).
@@ -75,13 +98,52 @@ let cachedSharedPreferences: AndroidSharedPreferences | null = null;
 export function setSharedPreferences(prefs: AndroidSharedPreferences | null): void {
   customSharedPreferences = prefs;
   cachedSharedPreferences = null;
+  initializedAppSettingsHelper = null;
 }
 
 /** Reset cached handles and clear the headless in-memory store. */
 export function resetApplicationSettings(): void {
   customSharedPreferences = null;
   cachedSharedPreferences = null;
+  initializedAppSettingsHelper = null;
   memoryStore.clear();
+}
+
+function resolveAndroidContext(): unknown {
+  const appCtx = Application.android?.context as
+    | { getApplicationContext?: () => unknown }
+    | undefined;
+  if (appCtx) {
+    return appCtx.getApplicationContext?.() ?? appCtx;
+  }
+  const g = globalThis as unknown as AndroidSettingsGlobals;
+  const nativeApp = g.com?.tns?.NativeScriptApplication?.getInstance?.();
+  if (nativeApp) {
+    return nativeApp.getApplicationContext?.() ?? nativeApp;
+  }
+  return null;
+}
+
+function resolveNsAppSettingsHelper(): NsAppSettingsHelperLike | null {
+  if (customSharedPreferences) {
+    return null;
+  }
+  const g = globalThis as unknown as AndroidSettingsGlobals;
+  const helper = g.org?.nativescript?.experiment?.NsAppSettingsHelper;
+  if (!helper || typeof helper.hasKey !== 'function') {
+    initializedAppSettingsHelper = null;
+    return null;
+  }
+  if (initializedAppSettingsHelper !== helper) {
+    if (typeof helper.init === 'function') {
+      const ctx = resolveAndroidContext();
+      if (ctx) {
+        helper.init(ctx);
+      }
+    }
+    initializedAppSettingsHelper = helper;
+  }
+  return helper;
 }
 
 function resolveSharedPreferences(): AndroidSharedPreferences | null {
@@ -136,6 +198,10 @@ function assertValidValue(value: unknown, expectedType: 'boolean' | 'string' | '
 
 export function hasKey(key: string): boolean {
   assertValidKey(key);
+  const helper = resolveNsAppSettingsHelper();
+  if (helper) {
+    return Boolean(helper.hasKey(key));
+  }
   const prefs = resolveSharedPreferences();
   if (prefs) {
     return prefs.contains(key);
@@ -145,6 +211,14 @@ export function hasKey(key: string): boolean {
 
 export function getBoolean(key: string, defaultValue?: boolean): boolean {
   assertValidKey(key);
+  const helper = resolveNsAppSettingsHelper();
+  if (helper) {
+    const code = Number(helper.getBoolean(key));
+    if (code === -1) {
+      return defaultValue as boolean;
+    }
+    return code === 1;
+  }
   const prefs = resolveSharedPreferences();
   if (prefs) {
     if (prefs.contains(key)) {
@@ -161,6 +235,11 @@ export function getBoolean(key: string, defaultValue?: boolean): boolean {
 export function setBoolean(key: string, value: boolean): void {
   assertValidKey(key);
   assertValidValue(value, 'boolean');
+  const helper = resolveNsAppSettingsHelper();
+  if (helper) {
+    helper.setBoolean(key, value);
+    return;
+  }
   const prefs = resolveSharedPreferences();
   if (prefs) {
     const editor = prefs.edit();
@@ -173,6 +252,11 @@ export function setBoolean(key: string, value: boolean): void {
 
 export function getString(key: string, defaultValue?: string): string {
   assertValidKey(key);
+  const helper = resolveNsAppSettingsHelper();
+  if (helper) {
+    const val = helper.getString(key, null);
+    return val === null || val === undefined ? (defaultValue as string) : String(val);
+  }
   const prefs = resolveSharedPreferences();
   if (prefs) {
     if (prefs.contains(key)) {
@@ -189,6 +273,11 @@ export function getString(key: string, defaultValue?: string): string {
 export function setString(key: string, value: string): void {
   assertValidKey(key);
   assertValidValue(value, 'string');
+  const helper = resolveNsAppSettingsHelper();
+  if (helper) {
+    helper.setString(key, value);
+    return;
+  }
   const prefs = resolveSharedPreferences();
   if (prefs) {
     const editor = prefs.edit();
@@ -201,6 +290,11 @@ export function setString(key: string, value: string): void {
 
 export function getNumber(key: string, defaultValue?: number): number {
   assertValidKey(key);
+  const helper = resolveNsAppSettingsHelper();
+  if (helper) {
+    const val = helper.getNumber(key);
+    return val === null || val === undefined ? (defaultValue as number) : Number(val);
+  }
   const prefs = resolveSharedPreferences();
   if (prefs) {
     if (!prefs.contains(key)) {
@@ -239,6 +333,11 @@ export function getNumber(key: string, defaultValue?: number): number {
 export function setNumber(key: string, value: number): void {
   assertValidKey(key);
   assertValidValue(value, 'number');
+  const helper = resolveNsAppSettingsHelper();
+  if (helper) {
+    helper.setNumber(key, value);
+    return;
+  }
   const prefs = resolveSharedPreferences();
   if (prefs) {
     const editor = prefs.edit();
@@ -260,6 +359,11 @@ export function setNumber(key: string, value: number): void {
 
 export function remove(key: string): void {
   assertValidKey(key);
+  const helper = resolveNsAppSettingsHelper();
+  if (helper) {
+    helper.remove(key);
+    return;
+  }
   const prefs = resolveSharedPreferences();
   if (prefs) {
     const editor = prefs.edit();
@@ -271,6 +375,11 @@ export function remove(key: string): void {
 }
 
 export function clear(): void {
+  const helper = resolveNsAppSettingsHelper();
+  if (helper) {
+    helper.clear();
+    return;
+  }
   const prefs = resolveSharedPreferences();
   if (prefs) {
     prefs.edit().clear().apply();
@@ -280,6 +389,10 @@ export function clear(): void {
 }
 
 export function flush(): boolean {
+  const helper = resolveNsAppSettingsHelper();
+  if (helper) {
+    return typeof helper.flush === 'function' ? Boolean(helper.flush()) : true;
+  }
   const prefs = resolveSharedPreferences();
   if (prefs) {
     return Boolean(prefs.edit().commit());
@@ -288,6 +401,11 @@ export function flush(): boolean {
 }
 
 export function getAllKeys(): string[] {
+  const helper = resolveNsAppSettingsHelper();
+  if (helper) {
+    const raw = helper.getAllKeysJson();
+    return raw ? (JSON.parse(String(raw)) as string[]) : [];
+  }
   const prefs = resolveSharedPreferences();
   if (prefs) {
     const all = prefs.getAll();

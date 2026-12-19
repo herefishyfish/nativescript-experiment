@@ -123,6 +123,13 @@ interface NsNodeBackend {
     /** Cross-backend detach hook matching [attachExternalChild]. */
     fun detachExternalChild(parentId: Int, childView: View)
 
+    /**
+     * Notification invoked after a backend-owned node's native [View] is attached into an external
+     * Android `ViewGroup` (e.g. a recycled `ListView` row wrapper) so the backend can synchronize
+     * its stored layout parameters onto the new parent.
+     */
+    fun onNodeAttachedToExternalParent(nodeId: Int) {}
+
     fun getNativeView(nodeId: Int): View?
 
     fun getNodeCount(): Int

@@ -56,6 +56,8 @@ import {
   applyAndroidBackgroundAndBorder,
   applyAndroidFontWeight,
   colorToAndroidArgb,
+  getAndroidCompatHelpers,
+  getAndroidExperimentNamespace,
 } from './layouts/android-legacy.js';
 import {
   StandardA11yProp,
@@ -79,6 +81,7 @@ import {
   booleanConverter,
   getInheritedProperties,
   getRegisteredProperties,
+  isInsidePropertyLayoutWrite,
   unsetValue,
   type PropertyDescriptorLike,
   type PropertyHost,
@@ -936,6 +939,11 @@ export class ViewBase extends Observable implements PropertyHost {
     // Overridden by subclasses as needed.
   }
 
+  /** Hook overridden by SAB-enabled views to handle native UI events dispatched via `NsUiEventListener`. */
+  _onSabUiEvent(_eventName: string, _value?: string): void {
+    // Overridden by gestures.ts and SAB-backed widgets.
+  }
+
   /** @internal Hook wired by `gestures.ts` to sync SAB tap/gesture listeners after mount. */
   _syncSabGestures(): void {
     // Wired by `ensureViewGestureSupport()`.
@@ -1369,6 +1377,9 @@ export class ViewBase extends Observable implements PropertyHost {
    * pure-ViewGroup trees when `kernelHost === null`).
    */
   protected _attachChildNativeView(child: ViewBase, atIndex?: number): void {
+    if (child._sabNodeId === 0 && !isHostableNativeView(child._nativeView, this._nativeView)) {
+      return;
+    }
     const parentNative = this.nativeViewProtected as
       | { addView?: (v: unknown, idx?: number) => void }
       | undefined;
@@ -1390,6 +1401,9 @@ export class ViewBase extends Observable implements PropertyHost {
 
   /** Detach a child's native platform view from this container on teardown. */
   protected _detachChildNativeView(child: ViewBase): void {
+    if (child._sabNodeId === 0 && !isHostableNativeView(child._nativeView, this._nativeView)) {
+      return;
+    }
     const parentNative = this.nativeViewProtected as
       | { removeView?: (v: unknown) => void }
       | undefined;
@@ -1802,7 +1816,7 @@ export class ViewBase extends Observable implements PropertyHost {
   }
 
   /** Hook invoked when a child's attached layout property (`row`, `col`, `dock`, `left`, `top`, `order`) changes. */
-  _onChildLayoutPropChanged(_child: ViewBase): void {
+  _onChildLayoutPropChanged(_child: ViewBase, _propName?: string): void {
     // Overridden by layout containers that react to child layout metadata.
   }
 }
@@ -3010,7 +3024,7 @@ export const orderProperty = new CssProperty<View, number>({
     return Number.isFinite(parsed) ? parsed : 0;
   },
   valueChanged: (target) => {
-    target.parent?._onChildLayoutPropChanged(target);
+    target.parent?._onChildLayoutPropChanged(target, 'order');
   },
 });
 
@@ -3566,8 +3580,15 @@ export class View extends ViewBase {
 
   get isLayoutValid(): boolean {
     if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null) {
+      if (!this._sabHosted && this._nativeView === undefined) {
+        const runtimeValid = this._sabSession.isLayoutValid(this._sabNodeId);
+        if (runtimeValid !== null) {
+          return runtimeValid;
+        }
+        return this._isLayoutValid;
+      }
       this._sabSession.flushIfPending();
-      const native = this.nativeViewProtected as
+      const native = this._nativeView as
         | { isLayoutRequested?: () => boolean; isLaidOut?: () => boolean }
         | undefined;
       if (native && typeof native.isLayoutRequested === 'function') {
@@ -3600,11 +3621,11 @@ export class View extends ViewBase {
   }
 
   private _isHeadlessTree(): boolean {
-    return (
-      this.kernelHost === null &&
-      this._sabNodeId === 0 &&
-      !isHostableNativeView(this._nativeView)
-    );
+    if (this.kernelHost !== null || this._sabNodeId !== 0 || isHostableNativeView(this._nativeView)) {
+      return false;
+    }
+    const root = this._getHeadlessRoot();
+    return root._sabNodeId === 0 && !isHostableNativeView(root._nativeView);
   }
 
   private _getHeadlessRoot(): View {
@@ -3727,11 +3748,29 @@ export class View extends ViewBase {
     if (this._isMeasuredInCurrentPass) {
       this._isMeasuredInCurrentPass = false;
     }
+    const isPureSab = this._sabNodeId !== 0 && !this._sabHosted;
     let nativeLayoutRequested = false;
     if (this.kernelHost === null) {
-      if (this._sabNodeId !== 0) {
-        // `NsStandardBackend.onBatchEnd()` triggers native `requestLayout()` automatically for
-        // SAB mutations; avoid emitting redundant `MARK_DIRTY` slots on every `affectsLayout` write.
+      if (isPureSab) {
+        // Pure-SAB view: during `affectsLayout` property writes or setup,
+        // `NsStandardBackend.onBatchEnd()` already triggers native `requestLayout()` once per
+        // batch. Only forward explicit standalone `view.requestLayout()` calls so Android
+        // invalidates layout validity without per-write JNI churn.
+        if (
+          !isInsidePropertyLayoutWrite() &&
+          this._suspendNativeUpdatesCount === 0 &&
+          activeSetupDepth === 0 &&
+          this._sabSession !== null
+        ) {
+          if (!this._sabSession.requestNodeLayout(this._sabNodeId) && this._nativeView !== undefined) {
+            const native = this._nativeView as { requestLayout?: () => void };
+            if (typeof native.requestLayout === 'function') {
+              native.requestLayout();
+            }
+          }
+        }
+        nativeLayoutRequested = true;
+      } else if (this._sabNodeId !== 0) {
         if (this._suspendNativeUpdatesCount === 0 && activeSetupDepth === 0 && this._nativeView !== undefined) {
           const native = this._nativeView as { requestLayout?: () => void };
           if (typeof native.requestLayout === 'function') {
@@ -3752,6 +3791,7 @@ export class View extends ViewBase {
       }
     }
     const shouldBubbleNativeRequest =
+      !isPureSab &&
       !nativeLayoutRequested &&
       this.kernelHost === null &&
       this._sabNodeId !== 0 &&
@@ -5139,6 +5179,23 @@ export class View extends ViewBase {
       // fill their viewport and percentage descendants resolve against an EXACTLY MeasureSpec.
       const effectiveW = wPx === -2 && wPct < 0 && !isHorizScroll && hAlign === 0 ? -1 : wPx;
       const effectiveH = hPx === -2 && hPct < 0 && !isVertScroll && vAlign === 0 ? -1 : hPx;
+      const helpers = getAndroidCompatHelpers();
+      if (helpers && typeof helpers.applyStandardLayoutParams === 'function') {
+        helpers.applyStandardLayoutParams(
+          parentNative,
+          childNative,
+          effectiveW,
+          effectiveH,
+          mL,
+          mT,
+          mR,
+          mB,
+          minW,
+          minH,
+          0,
+        );
+        return;
+      }
       let lp = childView.getLayoutParams?.();
       if (!lp && g.android?.widget?.FrameLayout?.LayoutParams) {
         lp = new g.android.widget.FrameLayout.LayoutParams(effectiveW, effectiveH);
@@ -5310,8 +5367,15 @@ export class View extends ViewBase {
   getMeasuredWidth(): number {
     this._syncRectFromKernel();
     if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null) {
+      if (!this._sabHosted && this._nativeView === undefined) {
+        const rect = this._sabSession.getRect(this._sabNodeId);
+        if (rect) {
+          return Math.round(rect.width * this._getAndroidDensity());
+        }
+        return (this._measuredWidth & MEASURED_SIZE_MASK) || 0;
+      }
       this._sabSession.flushIfPending();
-      const native = this.nativeViewProtected as { getMeasuredWidth?: () => number } | undefined;
+      const native = this._nativeView as { getMeasuredWidth?: () => number } | undefined;
       if (native && typeof native.getMeasuredWidth === 'function') {
         return Number(native.getMeasuredWidth()) || 0;
       }
@@ -5331,8 +5395,15 @@ export class View extends ViewBase {
   getMeasuredHeight(): number {
     this._syncRectFromKernel();
     if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null) {
+      if (!this._sabHosted && this._nativeView === undefined) {
+        const rect = this._sabSession.getRect(this._sabNodeId);
+        if (rect) {
+          return Math.round(rect.height * this._getAndroidDensity());
+        }
+        return (this._measuredHeight & MEASURED_SIZE_MASK) || 0;
+      }
       this._sabSession.flushIfPending();
-      const native = this.nativeViewProtected as { getMeasuredHeight?: () => number } | undefined;
+      const native = this._nativeView as { getMeasuredHeight?: () => number } | undefined;
       if (native && typeof native.getMeasuredHeight === 'function') {
         return Number(native.getMeasuredHeight()) || 0;
       }
@@ -5708,7 +5779,21 @@ export class View extends ViewBase {
     const native = this.nativeViewProtected as
       | { setAccessibilityDelegate?: (d: unknown) => void; getContext?: () => any }
       | undefined;
-    if (this.kernelHost !== null || !native || typeof native.setAccessibilityDelegate !== 'function') {
+    if (this.kernelHost !== null || !native) {
+      return;
+    }
+    const nsRuntime = getAndroidExperimentNamespace()?.NsAndroidRuntime;
+    if (nsRuntime && typeof nsRuntime.applyAccessibilityRole === 'function') {
+      const role = (this as any).accessibilityRole;
+      const tid = (this as any).testID;
+      nsRuntime.applyAccessibilityRole(
+        native,
+        role ? String(role) : null,
+        tid ? String(tid) : null,
+      );
+      return;
+    }
+    if (typeof native.setAccessibilityDelegate !== 'function') {
       return;
     }
     const g = globalThis as Record<string, any>;
@@ -5959,7 +6044,7 @@ export class View extends ViewBase {
       this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.FLEX_GROW, value);
       return;
     }
-    this.parent?._onChildLayoutPropChanged(this);
+    this.parent?._onChildLayoutPropChanged(this, 'flexGrow');
   }
 
   [flexShrinkProperty.setNative](value: number): void {
@@ -5976,7 +6061,7 @@ export class View extends ViewBase {
       this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.FLEX_SHRINK, value);
       return;
     }
-    this.parent?._onChildLayoutPropChanged(this);
+    this.parent?._onChildLayoutPropChanged(this, 'flexShrink');
   }
 
   [flexBasisProperty.setNative](value: LengthValue): void {
@@ -5989,7 +6074,7 @@ export class View extends ViewBase {
       this._sabSession.setLengthF32(this._sabNodeId, StandardLayoutF32Prop.FLEX_BASIS, value);
       return;
     }
-    this.parent?._onChildLayoutPropChanged(this);
+    this.parent?._onChildLayoutPropChanged(this, 'flexBasis');
   }
 
   [gapProperty.setNative](value: number): void {
@@ -6044,7 +6129,7 @@ export class View extends ViewBase {
       );
       return;
     }
-    this.parent?._onChildLayoutPropChanged(this);
+    this.parent?._onChildLayoutPropChanged(this, 'alignSelf');
   }
 }
 

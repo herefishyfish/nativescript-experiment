@@ -326,7 +326,21 @@ export const ios = {
   },
 };
 
+interface NsAndroidUtilsLike {
+  getResourceId?(ctx: unknown, name: string, defType: string | null): number;
+  getPaletteColor?(ctx: unknown, name: string): number | null;
+  setSoftInputVisible?(view: unknown, visible: boolean): void;
+  dismissSoftInputForActivity?(activity: unknown): void;
+}
+
 interface AndroidRuntimeGlobals {
+  org?: {
+    nativescript?: {
+      experiment?: {
+        NsAndroidUtils?: NsAndroidUtilsLike;
+      };
+    };
+  };
   com?: {
     tns?: {
       NativeScriptApplication?: {
@@ -336,6 +350,27 @@ interface AndroidRuntimeGlobals {
       };
     };
   };
+}
+
+let cachedResContext: unknown = undefined;
+let cachedResourcesObj:
+  | { getIdentifier?(n: string, t: string | null, p: string | null): number }
+  | undefined = undefined;
+let cachedPackageName: string | undefined = undefined;
+const cachedResourceIds = new Map<string, number>();
+
+function getNsAndroidUtils(): NsAndroidUtilsLike | undefined {
+  const g = globalThis as unknown as AndroidRuntimeGlobals;
+  return g.org?.nativescript?.experiment?.NsAndroidUtils;
+}
+
+function syncResourceContextCache(ctx: unknown): void {
+  if (ctx !== cachedResContext) {
+    cachedResContext = ctx;
+    cachedResourcesObj = undefined;
+    cachedPackageName = undefined;
+    cachedResourceIds.clear();
+  }
 }
 
 export const android = {
@@ -370,20 +405,48 @@ export const android = {
   resources: {
     getId(name: string): number {
       const ctx = android.getApplicationContext() as
-        | { getResources?(): { getIdentifier?(n: string, t: string | null, p: string | null): number }; getPackageName?(): string }
+        | {
+            getResources?(): {
+              getIdentifier?(n: string, t: string | null, p: string | null): number;
+            };
+            getPackageName?(): string;
+          }
         | undefined;
-      const res = ctx?.getResources?.();
+      if (!ctx) {
+        return 0;
+      }
+      syncResourceContextCache(ctx);
+      const cached = cachedResourceIds.get(name);
+      if (cached !== undefined) {
+        return cached;
+      }
+
+      const helper = getNsAndroidUtils();
+      if (helper && typeof helper.getResourceId === 'function') {
+        const id = Number(helper.getResourceId(ctx, name, 'id')) || 0;
+        if (id !== 0) {
+          cachedResourceIds.set(name, id);
+        }
+        return id;
+      }
+
+      const res = cachedResourcesObj ?? (cachedResourcesObj = ctx.getResources?.());
       if (!res || typeof res.getIdentifier !== 'function') {
         return 0;
       }
-      const pkg = ctx?.getPackageName?.() ?? '';
+      const pkg = cachedPackageName ?? (cachedPackageName = ctx.getPackageName?.() ?? '');
+      let id: number;
       if (name.startsWith(':')) {
-        return Number(res.getIdentifier(`${pkg}${name}`, null, null)) || 0;
+        id = Number(res.getIdentifier(`${pkg}${name}`, null, null)) || 0;
+      } else if (name.includes(':')) {
+        id = Number(res.getIdentifier(name, null, null)) || 0;
+      } else {
+        id = Number(res.getIdentifier(name, 'id', pkg)) || 0;
       }
-      if (name.includes(':')) {
-        return Number(res.getIdentifier(name, null, null)) || 0;
+      if (id !== 0) {
+        cachedResourceIds.set(name, id);
       }
-      return Number(res.getIdentifier(name, 'id', pkg)) || 0;
+      return id;
     },
 
     getDrawableId(name: string): number {
@@ -398,8 +461,16 @@ export const android = {
       const ctx = (context ?? android.getCurrentActivity() ?? android.getApplicationContext()) as
         | { getTheme?(): { resolveAttribute?(id: number, tv: unknown, resolve: boolean): boolean } }
         | undefined;
+      if (!ctx) {
+        return undefined;
+      }
+      const helper = getNsAndroidUtils();
+      if (helper && typeof helper.getPaletteColor === 'function') {
+        const color = helper.getPaletteColor(ctx, name);
+        return color === null || color === undefined ? undefined : Number(color);
+      }
       const g = globalThis as Record<string, any>;
-      if (!ctx?.getTheme || !g.android?.util?.TypedValue) {
+      if (!ctx.getTheme || !g.android?.util?.TypedValue) {
         return undefined;
       }
       const attrId = android.resources.getId(`:attr/${name}`);
@@ -410,16 +481,36 @@ export const android = {
   },
 
   showSoftInput(nativeView: unknown): void {
+    const helper = getNsAndroidUtils();
+    if (nativeView && helper && typeof helper.setSoftInputVisible === 'function') {
+      helper.setSoftInputVisible(nativeView, true);
+      return;
+    }
     const g = globalThis as Record<string, any>;
     const v = nativeView as { getContext?(): any } | undefined;
     const ctx = v?.getContext?.() ?? android.getApplicationContext();
     const imm = ctx?.getSystemService?.(g.android?.content?.Context?.INPUT_METHOD_SERVICE);
     if (imm && typeof imm.showSoftInput === 'function') {
-      imm.showSoftInput(nativeView, g.android?.view?.inputmethod?.InputMethodManager?.SHOW_IMPLICIT ?? 1);
+      imm.showSoftInput(
+        nativeView,
+        g.android?.view?.inputmethod?.InputMethodManager?.SHOW_IMPLICIT ?? 1,
+      );
     }
   },
 
   dismissSoftInput(nativeView?: unknown): void {
+    const helper = getNsAndroidUtils();
+    if (helper && typeof helper.setSoftInputVisible === 'function') {
+      if (nativeView) {
+        helper.setSoftInputVisible(nativeView, false);
+        return;
+      }
+      const activity = android.getCurrentActivity();
+      if (activity && typeof helper.dismissSoftInputForActivity === 'function') {
+        helper.dismissSoftInputForActivity(activity);
+        return;
+      }
+    }
     const g = globalThis as Record<string, any>;
     const v = nativeView as { getContext?(): any; getWindowToken?(): unknown } | undefined;
     const activity = android.getCurrentActivity() as

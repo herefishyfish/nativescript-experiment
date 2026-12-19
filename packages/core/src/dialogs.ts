@@ -206,13 +206,30 @@ export function parseLoginOptions(args: readonly unknown[]): LoginOptions {
   return options;
 }
 
+let cachedAndroidRuntimeEntry: {
+  rtClass: unknown;
+  runtime: AndroidDialogBridge;
+  CallbackCtor?: (new (impl: { onResult(payload: string): void }) => unknown) | undefined;
+} | null = null;
+
 function getAndroidRuntime(): {
   runtime: AndroidDialogBridge;
   CallbackCtor?: (new (impl: { onResult(payload: string): void }) => unknown) | undefined;
 } | null {
   const g = globalThis as unknown as AndroidDialogGlobals;
   const rtClass = g.org?.nativescript?.experiment?.NsAndroidRuntime;
-  if (!rtClass) return null;
+  if (!rtClass) {
+    cachedAndroidRuntimeEntry = null;
+    return null;
+  }
+  const CallbackCtor = g.org?.nativescript?.experiment?.NsDialogCallback;
+  if (
+    cachedAndroidRuntimeEntry &&
+    cachedAndroidRuntimeEntry.rtClass === rtClass &&
+    cachedAndroidRuntimeEntry.CallbackCtor === CallbackCtor
+  ) {
+    return cachedAndroidRuntimeEntry;
+  }
   let runtime: AndroidDialogBridge | null = rtClass.getInstanceOrNull?.() ?? null;
   if (!runtime) {
     const app = g.com?.tns?.NativeScriptApplication?.getInstance();
@@ -220,11 +237,16 @@ function getAndroidRuntime(): {
       runtime = rtClass.getInstance(app);
     }
   }
-  if (!runtime) return null;
-  return {
+  if (!runtime) {
+    cachedAndroidRuntimeEntry = null;
+    return null;
+  }
+  cachedAndroidRuntimeEntry = {
+    rtClass,
     runtime,
-    CallbackCtor: g.org?.nativescript?.experiment?.NsDialogCallback,
+    CallbackCtor,
   };
+  return cachedAndroidRuntimeEntry;
 }
 
 function makeCallback(

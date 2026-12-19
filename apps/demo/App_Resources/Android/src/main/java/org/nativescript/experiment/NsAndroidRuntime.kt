@@ -78,6 +78,15 @@ interface NsLayoutDelegate {
 }
 
 /**
+ * Optional zero-allocation rect reader capability (Interface Segregation).
+ * Backends implementing this write `(x, y, width, height)` in dp directly into [outRect]
+ * so `NsAndroidRuntime.layoutGetRect()` allocates zero `NsRect` objects on the hot path.
+ */
+interface NsDirectRectBackend {
+    fun writeRectDp(nodeId: Int, outRect: FloatArray): Boolean
+}
+
+/**
  * Root host container. With `adb shell setprop log.tag.NS_BENCH_PHASE DEBUG` it logs what each
  * Android traversal spends measuring and laying out the view tree after a flush.
  */
@@ -228,6 +237,94 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         @Volatile
         private var sharedInstance: NsAndroidRuntime? = null
 
+        // Positive app-namespace tag key (top byte 0x7F >= 0x02) for per-View a11y metadata
+        private const val TAG_KEY_A11Y_META = 0x7F0A117E
+
+        private class NsViewA11yTag(
+            var roleClassName: String?,
+            var isHeading: Boolean,
+            var testID: String?,
+        )
+
+        private fun mapA11yRoleStringToClassName(role: String): String? =
+            when (role.lowercase(Locale.US)) {
+                "button", "link", "tab", "keyboardkey" -> "android.widget.Button"
+                "image" -> "android.widget.ImageView"
+                "imagebutton" -> "android.widget.ImageButton"
+                "checkbox" -> "android.widget.CheckBox"
+                "switch" -> "android.widget.Switch"
+                "radiobutton" -> "android.widget.RadioButton"
+                "progressbar" -> "android.widget.ProgressBar"
+                "search" -> "android.widget.EditText"
+                "text", "statictext", "header", "heading", "summary" -> "android.widget.TextView"
+                "adjustable" -> "android.widget.SeekBar"
+                "spinbutton" -> "android.widget.Spinner"
+                else -> null
+            }
+
+        private fun isA11yHeadingRole(role: String): Boolean {
+            val lower = role.lowercase(Locale.US)
+            return lower == "header" || lower == "heading"
+        }
+
+        private fun applyTagA11yToInfo(host: View, info: AccessibilityNodeInfo) {
+            val tag = host.getTag(TAG_KEY_A11Y_META) as? NsViewA11yTag ?: return
+            tag.roleClassName?.let { info.className = it }
+            if (tag.isHeading && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.isHeading = true
+            }
+            tag.testID?.let { info.viewIdResourceName = it }
+        }
+
+        private val staticTagA11yDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                applyTagA11yToInfo(host, info)
+            }
+        }
+
+        /**
+         * Single-call accessibility role & testID binder reusing `NsAndroidRuntime`'s stateless
+         * shared `AccessibilityDelegate` + View tag metadata (zero dynamic subclass generation).
+         */
+        @JvmStatic
+        fun applyAccessibilityRole(view: View, role: String?, testID: String?) {
+            val roleStr = role?.trim()?.takeIf { it.isNotEmpty() }
+            val tidStr = testID?.trim()?.takeIf { it.isNotEmpty() }
+            val roleClass = roleStr?.let { mapA11yRoleStringToClassName(it) }
+            val heading = roleStr?.let { isA11yHeadingRole(it) } ?: false
+
+            if (roleClass == null && !heading && tidStr == null) {
+                val hadTag = view.getTag(TAG_KEY_A11Y_META) != null
+                if (hadTag) {
+                    view.setTag(TAG_KEY_A11Y_META, null)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        view.isAccessibilityHeading = false
+                    }
+                    if (view.accessibilityDelegate === staticTagA11yDelegate) {
+                        view.accessibilityDelegate = null
+                    }
+                }
+                return
+            }
+
+            val existing = view.getTag(TAG_KEY_A11Y_META) as? NsViewA11yTag
+            if (existing != null) {
+                existing.roleClassName = roleClass
+                existing.isHeading = heading
+                existing.testID = tidStr
+            } else {
+                view.setTag(TAG_KEY_A11Y_META, NsViewA11yTag(roleClass, heading, tidStr))
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                view.isAccessibilityHeading = heading
+            }
+            val delegate = sharedInstance?.sharedA11yDelegate ?: staticTagA11yDelegate
+            if (view.accessibilityDelegate !== delegate) {
+                view.accessibilityDelegate = delegate
+            }
+        }
+
         @JvmStatic
         fun getInstance(context: Context): NsAndroidRuntime {
             return sharedInstance ?: synchronized(this) {
@@ -284,6 +381,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     private val hostBackends = arrayOfNulls<NsHostOpBackend>(NsBackendIds.MAX_BACKENDS)
     private val widgetBackends = arrayOfNulls<NsWidgetOpBackend>(NsBackendIds.MAX_BACKENDS)
     private val layoutBackends = arrayOfNulls<NsLayoutOpBackend>(NsBackendIds.MAX_BACKENDS)
+    private val directRectBackends = arrayOfNulls<NsDirectRectBackend>(NsBackendIds.MAX_BACKENDS)
     private val rootBackends = arrayOfNulls<NsRootLayoutBackend>(NsBackendIds.MAX_BACKENDS)
     @Volatile
     private var activeBackends: Array<NsNodeBackend> = emptyArray()
@@ -335,53 +433,55 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     private val sharedA11yDelegate = object : View.AccessibilityDelegate() {
         override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(host, info)
-            val meta = a11yMeta[host.id] ?: return
-
-            val roleClass = roleToAndroidClassName(meta.role)
-            if (roleClass != null) {
-                info.className = roleClass
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                info.isHeading = meta.heading || meta.role == A11Y_ROLE_HEADER
-            }
-
-            when (meta.state) {
-                A11Y_STATE_SELECTED -> info.isSelected = true
-                A11Y_STATE_CHECKED -> {
-                    info.isCheckable = true
-                    info.isChecked = true
+            val meta = a11yMeta[host.id]
+            if (meta != null) {
+                val roleClass = roleToAndroidClassName(meta.role)
+                if (roleClass != null) {
+                    info.className = roleClass
                 }
-                A11Y_STATE_UNCHECKED -> {
-                    info.isCheckable = true
-                    info.isChecked = false
-                }
-                A11Y_STATE_DISABLED -> info.isEnabled = false
-            }
 
-            meta.label?.let { lbl ->
-                if (lbl.isNotEmpty()) {
-                    info.contentDescription = lbl
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    info.isHeading = meta.heading || meta.role == A11Y_ROLE_HEADER
                 }
-            }
 
-            meta.hint?.let { h ->
-                if (h.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    info.hintText = h
+                when (meta.state) {
+                    A11Y_STATE_SELECTED -> info.isSelected = true
+                    A11Y_STATE_CHECKED -> {
+                        info.isCheckable = true
+                        info.isChecked = true
+                    }
+                    A11Y_STATE_UNCHECKED -> {
+                        info.isCheckable = true
+                        info.isChecked = false
+                    }
+                    A11Y_STATE_DISABLED -> info.isEnabled = false
                 }
-            }
 
-            meta.value?.let { v ->
-                if (v.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    info.stateDescription = v
+                meta.label?.let { lbl ->
+                    if (lbl.isNotEmpty()) {
+                        info.contentDescription = lbl
+                    }
                 }
-            }
 
-            meta.identifier?.let { idStr ->
-                if (idStr.isNotEmpty()) {
-                    info.viewIdResourceName = idStr
+                meta.hint?.let { h ->
+                    if (h.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        info.hintText = h
+                    }
+                }
+
+                meta.value?.let { v ->
+                    if (v.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        info.stateDescription = v
+                    }
+                }
+
+                meta.identifier?.let { idStr ->
+                    if (idStr.isNotEmpty()) {
+                        info.viewIdResourceName = idStr
+                    }
                 }
             }
+            applyTagA11yToInfo(host, info)
         }
     }
 
@@ -420,6 +520,9 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
 
     @Volatile
     private var viewportHeightDp: Float = 0f
+
+    @Volatile
+    private var cachedDensity: Float = 0f
 
     @Volatile
     private var customLayoutDelegate: NsLayoutDelegate? = null
@@ -467,6 +570,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         hostBackends[bid] = backend as? NsHostOpBackend
         widgetBackends[bid] = backend as? NsWidgetOpBackend
         layoutBackends[bid] = backend as? NsLayoutOpBackend
+        directRectBackends[bid] = backend as? NsDirectRectBackend
         rootBackends[bid] = backend as? NsRootLayoutBackend
 
         val list = ArrayList<NsNodeBackend>(4)
@@ -669,6 +773,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     /** Binds a newly created full-screen `FrameLayout` as the Activity content view. */
     fun attachRootContainer(activity: Activity): FrameLayout {
         hostActivityRef = WeakReference(activity)
+        refreshCachedDensity(activity)
         ensureA11yServiceObserver(activity)
         for (backend in activeBackends) {
             backend.onActivityAttached(activity)
@@ -691,6 +796,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     /** Binds an existing `FrameLayout` as the root native host container. */
     fun attachRootContainer(container: FrameLayout) {
         rootContainer = container
+        refreshCachedDensity(container.context)
         if (rootNodeId != 0) {
             attachRootNodeToContainer(rootNodeId)
         } else {
@@ -1159,10 +1265,17 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
      * Viewport, Density, Touch Events, and Android Back Navigation
      * ============================================================================ */
 
-    /** Returns the active display density scale factor (e.g. 2.625f on Pixel 7). */
+    private fun refreshCachedDensity(context: Context): Float {
+        val d = context.resources.displayMetrics.density.coerceAtLeast(1f)
+        cachedDensity = d
+        return d
+    }
+
+    /** Returns the cached display density scale factor (e.g. 2.625f on Pixel 7). */
     override fun getDensity(): Float {
-        val ctx = rootContainer?.context ?: appContext
-        return ctx.resources.displayMetrics.density.coerceAtLeast(1f)
+        val d = cachedDensity
+        if (d > 0f) return d
+        return refreshCachedDensity(rootContainer?.context ?: appContext)
     }
 
     /** Returns the usable container width in dp (falling back to screen width / density). */
@@ -1524,7 +1637,11 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
             return true
         }
         val bid = nodeBackend[nodeId]
-        val rect = if (bid != 0) layoutBackends[bid]?.getRect(nodeId) else null
+        if (bid == 0) return false
+        directRectBackends[bid]?.let { direct ->
+            return direct.writeRectDp(nodeId, outRect)
+        }
+        val rect = layoutBackends[bid]?.getRect(nodeId)
         if (rect != null) {
             outRect[0] = rect.x
             outRect[1] = rect.y
@@ -1533,14 +1650,41 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
             return true
         }
         // Fallback for minimal non-layout backends: read directly from Android View bounds in dp
-        val view = if (bid != 0) backends[bid]?.getNativeView(nodeId) else null
-        if (view == null) return false
+        val view = backends[bid]?.getNativeView(nodeId) ?: return false
         val d = getDensity()
         outRect[0] = view.left / d
         outRect[1] = view.top / d
         outRect[2] = view.width / d
         outRect[3] = view.height / d
         return true
+    }
+
+    /**
+     * Returns true when the native Android View backing [nodeId] has been laid out and
+     * does not have a pending layout pass (zero V8 Java proxy allocation).
+     */
+    fun isLayoutValid(nodeId: Int): Boolean {
+        val v = getNativeView(nodeId) ?: return false
+        return v.isLaidOut && !v.isLayoutRequested
+    }
+
+    /**
+     * Requests a native Android layout pass on the View backing [nodeId] without allocating
+     * a V8 Java proxy.
+     */
+    fun requestNodeLayout(nodeId: Int) {
+        getNativeView(nodeId)?.requestLayout()
+    }
+
+    /**
+     * Synchronizes backend-owned layout parameters for [nodeId] onto its current external
+     * Android parent `ViewGroup` (e.g. after attaching a SAB row view into a `ListView` wrapper).
+     */
+    fun syncNodeLayoutParams(nodeId: Int) {
+        val bid = nodeBackend[nodeId]
+        if (bid != 0) {
+            backends[bid]?.onNodeAttachedToExternalParent(nodeId)
+        }
     }
 
     /* ============================================================================

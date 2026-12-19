@@ -98,6 +98,7 @@ export interface AndroidExperimentNamespace {
   NsGridLayout?: new (context: unknown) => AndroidLegacyLayoutGroup & {
     setRows(spec: string): void;
     setColumns(spec: string): void;
+    setSpecs?(rows: string | null, cols: string | null): void;
     setChildCell(child: unknown, row: number, col: number, rowSpan: number, colSpan: number): void;
   };
   NsDockLayout?: new (context: unknown) => AndroidLegacyLayoutGroup & {
@@ -119,10 +120,80 @@ export interface AndroidExperimentNamespace {
     setJustifyContent(justify: number): void;
     setAlignItems(align: number): void;
     setAlignContent?(align: number): void;
+    applyContainerProps?(
+      flexDirection: number,
+      flexWrap: number,
+      justifyContent: number,
+      alignItems: number,
+      alignContent: number,
+    ): void;
     setChildFlex(child: unknown, grow: number, shrink: number, alignSelf: number): void;
     setChildOrder?(child: unknown, order: number): void;
     setChildFlexBasis?(child: unknown, basisPx: number): void;
+    applyChildFlexAll?(
+      child: unknown,
+      grow: number,
+      shrink: number,
+      alignSelf: number,
+      order: number,
+      basisPx: number,
+      basisPercent: number,
+      wrapBefore: boolean,
+    ): void;
   };
+  NsAndroidRuntime?: {
+    applyAccessibilityRole?(view: unknown, role: string | null, testID: string | null): void;
+  };
+  NsImageHelper?: AndroidImageHelperNamespace;
+  standard?: {
+    NsCompatHelpers?: AndroidCompatHelpersNamespace;
+  };
+}
+
+export interface AndroidCompatHelpersNamespace {
+  applyBackgroundAndBorder?(
+    view: unknown,
+    bgColor: number,
+    hasBg: boolean,
+    radiusPx: number,
+    borderPx: number,
+    borderColor: number,
+    clipToOutline: boolean,
+  ): void;
+  applyStandardLayoutParams?(
+    parent: unknown,
+    child: unknown,
+    wPx: number,
+    hPx: number,
+    mL: number,
+    mT: number,
+    mR: number,
+    mB: number,
+    minW: number,
+    minH: number,
+    gravity: number,
+  ): void;
+  getScrollMetrics?(scrollView: unknown): number[] | ArrayLike<number> | null;
+  setTopPadding?(view: unknown, topPx: number): void;
+  applyFormattedSpans?(tv: unknown, spansJson: string): void;
+  applyTextTransform?(tv: unknown, mode: number): void;
+  applyTextAlignment?(tv: unknown, align: number): void;
+  applySegmentedBarItems?(
+    tabHost: unknown,
+    titles: string[],
+    selectedIdx: number,
+    selectedBg: number,
+    hasSelectedBg: boolean,
+    textColor: number,
+    hasTextColor: boolean,
+  ): ArrayLike<any> | void;
+  bindListRowByNodeId?(runtime: unknown, wrapper: unknown, nodeId: number): boolean;
+}
+
+export interface AndroidImageHelperNamespace {
+  loadResourceInto?(view: unknown, resName: string): boolean;
+  setTint?(view: unknown, argb: number): void;
+  clearTint?(view: unknown): void;
 }
 
 export interface AndroidGlobalsNamespace {
@@ -168,6 +239,14 @@ export interface AndroidGlobalsNamespace {
 export function getAndroidExperimentNamespace(): AndroidExperimentNamespace | null {
   const g = globalThis as { org?: { nativescript?: { experiment?: AndroidExperimentNamespace } } };
   return g.org?.nativescript?.experiment ?? null;
+}
+
+export function getAndroidCompatHelpers(): AndroidCompatHelpersNamespace | null {
+  return getAndroidExperimentNamespace()?.standard?.NsCompatHelpers ?? null;
+}
+
+export function getAndroidImageHelper(): AndroidImageHelperNamespace | null {
+  return getAndroidExperimentNamespace()?.NsImageHelper ?? null;
 }
 
 export function getAndroidNamespace(): AndroidGlobalsNamespace | null {
@@ -365,6 +444,26 @@ export function applyAndroidBackgroundAndBorder(
 
   const bw = Number.isFinite(borderWidth) && borderWidth > 0 ? borderWidth : 0;
   const br = Number.isFinite(borderRadius) && borderRadius > 0 ? borderRadius : 0;
+
+  const helpers = getAndroidCompatHelpers();
+  if (helpers && typeof helpers.applyBackgroundAndBorder === 'function') {
+    const hasBg = bgColor !== undefined;
+    const bgArgb = hasBg ? colorToAndroidArgb(bgColor) : 0;
+    const radiusPx = br > 0 ? br * density : 0;
+    const borderPx = bw > 0 ? Math.max(1, Math.round(bw * density)) : 0;
+    const borderArgb = borderColor !== undefined ? colorToAndroidArgb(borderColor) : 0xff000000 | 0;
+    helpers.applyBackgroundAndBorder(
+      nativeView,
+      bgArgb,
+      hasBg,
+      radiusPx,
+      borderPx,
+      borderArgb,
+      br > 0,
+    );
+    return undefined;
+  }
+
   const needsDrawable = bw > 0 || br > 0;
 
   if (!needsDrawable) {

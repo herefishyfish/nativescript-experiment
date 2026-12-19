@@ -878,7 +878,7 @@ describe('Zero-Mason Android Standard SAB bridge (`BACKEND_STANDARD = 1`)', () =
       id: BACKEND_STANDARD,
       name: 'standard',
       opcodeMin: 0xb0,
-      opcodeMax: 0xbb,
+      opcodeMax: 0xc2,
       supportsLazyNativeView: true,
     });
 

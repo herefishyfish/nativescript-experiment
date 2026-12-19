@@ -1044,18 +1044,31 @@ export class GridLayout extends LayoutBase {
       return;
     }
     const native = this._nativeView as
-      | { setRows?: (s: string) => void; setColumns?: (s: string) => void }
+      | {
+          setSpecs?: (rows: string | null, cols: string | null) => void;
+          setRows?: (s: string) => void;
+          setColumns?: (s: string) => void;
+        }
       | undefined;
     if (!native) return;
-    if (typeof native.setRows === 'function' && this._rows.length > 0) {
-      native.setRows(this._rows.map((s) => s.toSpecString()).join(','));
+    const rowsSpec = this._rows.length > 0 ? this._rows.map((s) => s.toSpecString()).join(',') : null;
+    const colsSpec = this._cols.length > 0 ? this._cols.map((s) => s.toSpecString()).join(',') : null;
+    if (typeof native.setSpecs === 'function') {
+      if (rowsSpec !== null || colsSpec !== null) {
+        native.setSpecs(rowsSpec, colsSpec);
+      }
+      return;
     }
-    if (typeof native.setColumns === 'function' && this._cols.length > 0) {
-      native.setColumns(this._cols.map((s) => s.toSpecString()).join(','));
+    if (typeof native.setRows === 'function' && rowsSpec !== null) {
+      native.setRows(rowsSpec);
+    }
+    if (typeof native.setColumns === 'function' && colsSpec !== null) {
+      native.setColumns(colsSpec);
     }
   }
 
   protected override _syncSabOwnProps(session: StandardSabSession, nodeId: number): void {
+    super._syncSabOwnProps(session, nodeId);
     if (this._sabHosted) return;
     if (!rowsProperty.isSet(this) && this._rows.length > 0) {
       session.setWidgetStr(

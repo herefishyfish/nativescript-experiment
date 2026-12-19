@@ -305,14 +305,187 @@ const defaultContentHandler: HttpContentHandler = {
   },
 };
 
+const pendingAndroidHttpCallbacks = new Set<unknown>();
+
+function byteBufferToUint8Array(buf: unknown): Uint8Array {
+  if (!buf) {
+    return new Uint8Array(0);
+  }
+  if (buf instanceof Uint8Array) {
+    return buf.slice();
+  }
+  if (buf instanceof ArrayBuffer) {
+    return new Uint8Array(buf).slice();
+  }
+  const abFrom = (ArrayBuffer as unknown as { from?: (src: unknown) => ArrayBuffer }).from;
+  if (typeof abFrom === 'function') {
+    try {
+      const ab = abFrom(buf);
+      if (ab instanceof ArrayBuffer) {
+        return new Uint8Array(ab).slice();
+      }
+    } catch {
+      // Fall through to ByteBuffer element-copy fallback
+    }
+  }
+  const bb = buf as {
+    remaining?: () => number;
+    limit?: () => number;
+    get?: (idx: number) => number;
+  };
+  const len =
+    typeof bb.remaining === 'function'
+      ? Number(bb.remaining())
+      : typeof bb.limit === 'function'
+        ? Number(bb.limit())
+        : 0;
+  const out = new Uint8Array(len);
+  if (typeof bb.get === 'function') {
+    for (let i = 0; i < len; i++) {
+      out[i] = Number(bb.get(i)) & 0xff;
+    }
+  }
+  return out;
+}
+
+function toDirectInputBytes(u8: Uint8Array | undefined): Uint8Array | null {
+  if (!u8 || u8.byteLength === 0) {
+    return null;
+  }
+  return u8.byteOffset === 0 && u8.byteLength === u8.buffer.byteLength ? u8 : u8.slice();
+}
+
 async function requestViaAndroidHelper<T extends object>(
   options: HttpRequestOptions,
   method: string,
   headers: Record<string, string> | undefined,
   contentHandler?: T,
+  preferUtf8 = false,
 ): Promise<HttpResponse<BaseHttpContent & T>> {
   const g = globalThis as Record<string, any>;
   const helper = g.org?.nativescript?.experiment?.NsHttpHelper;
+  const DirectCallbackCtor = g.org?.nativescript?.experiment?.NsHttpDirectCallback;
+  const timeoutMs =
+    typeof options.timeout === 'number' && options.timeout > 0 ? Math.round(options.timeout) : 15000;
+  const followRedirects = !options.dontFollowRedirects;
+
+  // Fast 1-call single-API DirectByteBuffer / direct UTF-8 path (zero per-byte JNI loops)
+  if (helper && typeof helper.requestDirect === 'function' && typeof DirectCallbackCtor === 'function') {
+    let u8Body: Uint8Array | undefined;
+    if (method !== 'GET' && method !== 'HEAD' && options.content !== undefined && options.content !== null) {
+      const normalized = normalizeRequestBody(options.content, headers);
+      if (typeof normalized === 'string') {
+        u8Body = new TextEncoder().encode(normalized);
+      } else if (normalized instanceof Uint8Array) {
+        u8Body = normalized;
+      } else if (normalized instanceof ArrayBuffer) {
+        u8Body = new Uint8Array(normalized);
+      }
+    }
+
+    const headersJson = headers && Object.keys(headers).length > 0 ? JSON.stringify(headers) : null;
+    const bodyBuf = toDirectInputBytes(u8Body);
+    const bodyLen = bodyBuf ? bodyBuf.byteLength : 0;
+
+    const result = await new Promise<{
+      statusCode: number;
+      headersJson: string | null;
+      rawBytes: Uint8Array | null;
+      bodyUtf8: string | null;
+    }>((resolve, reject) => {
+      const cb = new DirectCallbackCtor({
+        onResponse(
+          statusCode: number,
+          resHeadersJson: string | null,
+          resBodyBuf: unknown,
+          resBodyUtf8: string | null,
+          error: string | null,
+        ) {
+          pendingAndroidHttpCallbacks.delete(cb);
+          if (error) {
+            reject(new Error(String(error)));
+            return;
+          }
+          const utf8 = resBodyUtf8 !== null && resBodyUtf8 !== undefined ? String(resBodyUtf8) : null;
+          const bytes = utf8 !== null ? null : byteBufferToUint8Array(resBodyBuf);
+          resolve({
+            statusCode: Number(statusCode),
+            headersJson: resHeadersJson ? String(resHeadersJson) : null,
+            rawBytes: bytes,
+            bodyUtf8: utf8,
+          });
+        },
+      });
+      pendingAndroidHttpCallbacks.add(cb);
+      if (!followRedirects || preferUtf8) {
+        helper.requestDirect(
+          method,
+          options.url,
+          headersJson,
+          bodyBuf,
+          bodyLen,
+          timeoutMs,
+          followRedirects,
+          preferUtf8,
+          cb,
+        );
+      } else {
+        helper.requestDirect(method, options.url, headersJson, bodyBuf, bodyLen, timeoutMs, cb);
+      }
+    });
+
+    let parsedHeaders: Record<string, unknown> | undefined;
+    if (result.headersJson) {
+      try {
+        parsedHeaders = JSON.parse(result.headersJson) as Record<string, unknown>;
+      } catch {
+        parsedHeaders = undefined;
+      }
+    }
+
+    let cachedRawBytes: Uint8Array | null = result.rawBytes;
+    const getRawBytes = (): Uint8Array => {
+      if (cachedRawBytes === null) {
+        cachedRawBytes =
+          result.bodyUtf8 !== null ? new TextEncoder().encode(result.bodyUtf8) : new Uint8Array(0);
+      }
+      return cachedRawBytes;
+    };
+
+    const baseContent: BaseHttpContent = {
+      get raw(): Uint8Array {
+        return getRawBytes();
+      },
+      requestURL: options.url,
+      toNativeString(encoding?: HttpResponseEncoding): string {
+        if (
+          result.bodyUtf8 !== null &&
+          (encoding === undefined || encoding === HttpResponseEncoding.UTF8)
+        ) {
+          return result.bodyUtf8;
+        }
+        return decodeBytes(getRawBytes(), encoding);
+      },
+      toNativeImage(): Promise<ImageSource> {
+        const image = ImageSource.fromDataSync(getRawBytes());
+        if (!image) {
+          return Promise.reject(new Error('Response content may not be converted to an Image'));
+        }
+        return Promise.resolve(image);
+      },
+    };
+
+    const content = contentHandler
+      ? (Object.assign(baseContent, contentHandler) as BaseHttpContent & T)
+      : (baseContent as BaseHttpContent & T);
+
+    return {
+      statusCode: result.statusCode,
+      headers: collectResponseHeaders(parsedHeaders),
+      content,
+    };
+  }
+
   const CallbackCtor = g.org?.nativescript?.experiment?.NsHttpResponseCallback;
   if (!helper || typeof helper.request !== 'function' || typeof CallbackCtor !== 'function') {
     throw new Error('Global fetch is not available.');
@@ -354,13 +527,11 @@ async function requestViaAndroidHelper<T extends object>(
     }
   }
 
-  const timeoutMs = typeof options.timeout === 'number' && options.timeout > 0 ? Math.round(options.timeout) : 15000;
-  const followRedirects = !options.dontFollowRedirects;
-
   const result = await new Promise<{ statusCode: number; headersJson: string | null; rawBytes: Uint8Array }>(
     (resolve, reject) => {
       const cb = new CallbackCtor({
         onResponse(statusCode: number, headersJson: string | null, jBody: any, error: string | null) {
+          pendingAndroidHttpCallbacks.delete(cb);
           if (error) {
             reject(new Error(String(error)));
             return;
@@ -373,6 +544,7 @@ async function requestViaAndroidHelper<T extends object>(
           resolve({ statusCode: Number(statusCode), headersJson: headersJson ? String(headersJson) : null, rawBytes: bytes });
         },
       });
+      pendingAndroidHttpCallbacks.add(cb);
       helper.request(options.url, method, headerKeys, headerValues, bodyBytes, timeoutMs, followRedirects, cb);
     },
   );
@@ -413,9 +585,25 @@ async function requestViaAndroidHelper<T extends object>(
   };
 }
 
+function requestInternalWithHint<T extends object = Record<string, never>>(
+  options: HttpRequestOptions,
+  contentHandler: T | undefined,
+  preferUtf8: boolean,
+): Promise<HttpResponse<BaseHttpContent & T>> {
+  return requestInternalImpl(options, contentHandler, preferUtf8);
+}
+
 export async function requestInternal<T extends object = Record<string, never>>(
   options: HttpRequestOptions,
   contentHandler?: T,
+): Promise<HttpResponse<BaseHttpContent & T>> {
+  return requestInternalImpl(options, contentHandler, false);
+}
+
+async function requestInternalImpl<T extends object = Record<string, never>>(
+  options: HttpRequestOptions,
+  contentHandler: T | undefined,
+  preferUtf8: boolean,
 ): Promise<HttpResponse<BaseHttpContent & T>> {
   if (!options || typeof options.url !== 'string' || options.url.trim() === '') {
     throw new Error('Request URL is required.');
@@ -429,7 +617,7 @@ export async function requestInternal<T extends object = Record<string, never>>(
 
   const fetchFn = globalThis.fetch;
   if (typeof fetchFn !== 'function') {
-    return requestViaAndroidHelper(options, method, headers, contentHandler);
+    return requestViaAndroidHelper(options, method, headers, contentHandler, preferUtf8);
   }
 
   const init: RequestInit = {
@@ -520,7 +708,11 @@ function toRequestOptions(arg: string | HttpRequestOptions): HttpRequestOptions 
 }
 
 export async function getString(arg: string | HttpRequestOptions): Promise<string> {
-  const response = await request(toRequestOptions(arg));
+  const response = await requestInternalWithHint<HttpContentHandler>(
+    toRequestOptions(arg),
+    defaultContentHandler,
+    true,
+  );
   if (!response.content) {
     throw new Error('Response content is empty.');
   }
@@ -528,7 +720,11 @@ export async function getString(arg: string | HttpRequestOptions): Promise<strin
 }
 
 export async function getJSON<T = unknown>(arg: string | HttpRequestOptions): Promise<T> {
-  const response = await request(toRequestOptions(arg));
+  const response = await requestInternalWithHint<HttpContentHandler>(
+    toRequestOptions(arg),
+    defaultContentHandler,
+    true,
+  );
   if (!response.content) {
     throw new Error('Response content is empty.');
   }
