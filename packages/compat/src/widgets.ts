@@ -4663,8 +4663,15 @@ export class Image extends View {
     const native = this._nativeView as
       | { setImageBitmap?: (bmp: unknown) => void }
       | undefined;
-    if (native && typeof native.setImageBitmap === 'function') {
-      native.setImageBitmap(value?.android ?? null);
+    if (!native || typeof native.setImageBitmap !== 'function') {
+      return;
+    }
+    if (value?.android !== undefined && value?.android !== null) {
+      native.setImageBitmap(value.android);
+      return;
+    }
+    if ((value === null || value === undefined) && !this.src) {
+      native.setImageBitmap(null);
     }
   }
 
