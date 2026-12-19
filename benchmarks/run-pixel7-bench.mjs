@@ -7,17 +7,20 @@
 
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, statSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 
-const DEVICE = process.argv[2] || '<redacted>';
+const DEVICE = process.argv[2] || process.env.ANDROID_SERIAL || '';
 const ROUNDS = Number(process.argv[3] || 5);
-const SCRATCH_DIR =
-  process.argv[4] ||
-  '<redacted-scratch>';
+const SCRATCH_DIR = process.argv[4] || path.join(os.tmpdir(), 'ns-experiment-bench');
+if (!DEVICE) {
+  console.error('Usage: node benchmarks/run-pixel7-bench.mjs <adb-serial> [rounds=5] [out-dir]');
+  process.exit(1);
+}
 
 const APPS = {
   androidPure: {

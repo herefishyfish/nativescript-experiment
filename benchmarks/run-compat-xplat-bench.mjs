@@ -245,7 +245,7 @@ function getDeviceInfo(serial) {
   const thermal = adb(serial, ['shell', 'dumpsys', 'thermalservice'], { allowFail: true });
   const thermalMatch = /Thermal Status:\s*(\d+)/.exec(thermal);
   return {
-    serial,
+    serial: '<redacted>',
     manufacturer: prop('ro.product.manufacturer'),
     model: prop('ro.product.model'),
     osVersion: prop('ro.build.version.release'),
@@ -366,7 +366,7 @@ function buildMarkdownReport(report) {
   lines.push('# Pixel 7 Release Benchmark: `@ns-experiment/compat` (Zero-Mason SAB `NsStandardBackend`) vs `@nativescript/core` vs Native Android Views');
   lines.push('');
   lines.push(`- **Date:** ${report.generatedAt}`);
-  lines.push(`- **Device:** ${report.device.manufacturer} ${report.device.model} (\`${report.device.serial}\`), Android ${report.device.osVersion} (API ${report.device.sdk}), ABI \`${report.device.abi}\``);
+  lines.push(`- **Device:** ${report.device.manufacturer} ${report.device.model}, Android ${report.device.osVersion} (API ${report.device.sdk}), ABI \`${report.device.abi}\``);
   lines.push(`- **Workload:** Exact \`xplat-benchmarks\` seeded PRNG fixtures & painted-frame timing (\`OnLayoutChangeListener\` on 1dp sentinel + next \`Choreographer\` frame)`);
   lines.push(`- **Config:** ${report.config.rounds} interleaved rounds (Latin-square order), ${report.config.warmup} warmup + ${report.config.iterations} measured iterations per case/round (${report.config.rounds * report.config.iterations} samples/metric), ${report.config.cooldownMs}ms iter cooldown, ${report.config.appCooldownSec}s app cooldown, all APKs AOT-compiled (\`cmd package compile -m speed -f\`).`);
   lines.push('');
@@ -497,7 +497,7 @@ function buildMarkdownReport(report) {
 async function main() {
   const { values } = parseArgs({
     options: {
-      device: { type: 'string', default: '<redacted>' },
+      device: { type: 'string' },
       serial: { type: 'string' },
       apps: { type: 'string', default: 'bench-compat-legacy,ns-core,native-android' },
       scenarios: { type: 'string', default: DEFAULT_SCENARIOS.join(',') },
@@ -515,7 +515,20 @@ async function main() {
     },
   });
 
-  const serial = values.serial || values.device;
+  let serial = values.serial || values.device || process.env.ANDROID_SERIAL || '';
+  if (!serial) {
+    const out = execFileSync(ADB, ['devices'], { encoding: 'utf8' });
+    for (const line of out.split(/\r?\n/)) {
+      const m = /^(\S+)\s+device\b/.exec(line.trim());
+      if (m) {
+        serial = m[1];
+        break;
+      }
+    }
+  }
+  if (!serial) {
+    throw new Error('No Android device serial provided and no online device found via `adb devices`. Pass --serial <id> or set ANDROID_SERIAL.');
+  }
   const appIds = values.apps.split(',').map((s) => s.trim()).filter(Boolean);
   const scenarios = values.scenarios.split(',').map((s) => s.trim()).filter(Boolean);
   const sizes = values.sizes.split(',').map((s) => s.trim()).filter(Boolean);

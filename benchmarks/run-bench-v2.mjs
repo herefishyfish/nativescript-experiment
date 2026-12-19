@@ -229,7 +229,7 @@ const perLaunchMedians = (sideKey, wl, metric) =>
 const pooled = (sideKey, wl, metric) =>
   launches[sideKey].flatMap((l) => l.samples.filter((s) => s.wl === wl).map((s) => s[metric]));
 
-const summary = { device: DEVICE, launches: LAUNCHES, env, thermalMax: Math.max(...thermal), sides: {} };
+const summary = { device: '<redacted>', launches: LAUNCHES, env, thermalMax: Math.max(...thermal), sides: {} };
 for (const [key, side] of Object.entries(SIDES)) {
   const ls = launches[key];
   const errorCount = ls.reduce((s, l) => s + l.errors, 0);

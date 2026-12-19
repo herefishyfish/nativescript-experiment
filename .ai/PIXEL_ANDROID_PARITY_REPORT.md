@@ -1,8 +1,8 @@
 # Pixel 7 On-Device Legacy `@nativescript/core` Parity Report
 
 - **Generated at:** `2026-12-18T07:35:52.509Z`
-- **Device:** Google Pixel 7 (`<redacted>`, Android 17 / API 37, ABI `arm64-v8a`, density 2.625x, 1080x2400px)
-- **Runner command:** `node scripts/run-pixel-legacy-tests.mjs <redacted>`
+- **Device:** Google Pixel 7 (Android 17 / API 37, ABI `arm64-v8a`, density 2.625x, 1080x2400px)
+- **Runner command:** `node scripts/run-pixel-legacy-tests.mjs <adb-serial>`
 - **Architecture:** Zero-MasonKit (`masonInitialized=false`), pure-Kotlin `NsLegacyLayouts` + standard Android widgets via `mountAndroidLegacyRoot()` / `NsAndroidRuntime.setLegacyRootView()`, strict `@nativescript/core` isolation (ZERO upstream `node_modules/@nativescript/core` fallback).
 
 ## On-Device Summary

@@ -1,7 +1,7 @@
 # Pixel 7 Release Benchmark: `@ns-experiment/compat` (Zero-Mason SAB `NsStandardBackend`) vs `@nativescript/core` vs Native Android Views
 
 - **Date:** 2026-12-19T06:01:35.243Z
-- **Device:** Google Pixel 7 (`<redacted>`), Android 17 (API 37), ABI `arm64-v8a`
+- **Device:** Google Pixel 7, Android 17 (API 37), ABI `arm64-v8a`
 - **Workload:** Exact `xplat-benchmarks` seeded PRNG fixtures & painted-frame timing (`OnLayoutChangeListener` on 1dp sentinel + next `Choreographer` frame)
 - **Config:** 3 interleaved rounds (Latin-square order), 3 warmup + 10 measured iterations per case/round (30 samples/metric), 80ms iter cooldown, 10s app cooldown, all APKs AOT-compiled (`cmd package compile -m speed -f`).
 

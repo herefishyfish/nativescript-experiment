@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Builds, installs, and runs the unmodified `@nativescript/core` legacy automated test suites
- * on a real Android device (default: Pixel 7 `<redacted>`) using strict `@nativescript/core`
+ * on a real Android device (auto-detected via `adb devices` or `ANDROID_SERIAL`) using strict `@nativescript/core`
  * isolation (ZERO upstream fallback, ZERO MasonKit).
  *
  * Usage:
@@ -21,10 +21,19 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const APP_ID = 'org.nativescript.experiment.automated';
 const APP_NAME = 'NS Legacy Tests';
 const ACTIVITY = `${APP_ID}/org.nativescript.experiment.NsExperimentMainActivity`;
-const DEFAULT_SERIAL = '<redacted>';
+function detectConnectedSerial() {
+  const res = spawnSync('adb', ['devices'], { encoding: 'utf8' });
+  if (res.status === 0 && res.stdout) {
+    for (const line of res.stdout.split(/\r?\n/)) {
+      const m = /^(\S+)\s+device\b/.exec(line.trim());
+      if (m) return m[1];
+    }
+  }
+  return '';
+}
 
 function parseArgs(argv) {
-  let serial = process.env.ANDROID_SERIAL || DEFAULT_SERIAL;
+  let serial = process.env.ANDROID_SERIAL || '';
   let serialExplicit = false;
   let skipBuild = false;
   let clean = false;
@@ -63,6 +72,9 @@ function parseArgs(argv) {
     }
   }
 
+  if (!serial) {
+    serial = detectConnectedSerial();
+  }
   return { serial, skipBuild, clean, timeoutSec, suites, outMd, outJson };
 }
 
@@ -156,8 +168,8 @@ function formatMarkdownReport(report) {
   lines.push('# Pixel 7 On-Device Legacy `@nativescript/core` Parity Report');
   lines.push('');
   lines.push(`- **Generated at:** \`${report.generatedAt}\``);
-  lines.push(`- **Device:** ${d.manufacturer ?? 'Google'} ${d.device ?? 'Pixel 7'} (\`${report.serial}\`, Android ${d.release ?? '?'} / API ${d.sdk ?? '?'}, ABI \`${report.abi}\`, density ${d.density ?? '?'}x, ${d.widthPx ?? '?'}x${d.heightPx ?? '?'}px)`);
-  lines.push(`- **Runner command:** \`node scripts/run-pixel-legacy-tests.mjs ${report.serial}\``);
+  lines.push(`- **Device:** ${d.manufacturer ?? 'Google'} ${d.device ?? 'Pixel 7'} (Android ${d.release ?? '?'} / API ${d.sdk ?? '?'}, ABI \`${report.abi}\`, density ${d.density ?? '?'}x, ${d.widthPx ?? '?'}x${d.heightPx ?? '?'}px)`);
+  lines.push(`- **Runner command:** \`node scripts/run-pixel-legacy-tests.mjs <adb-serial>\``);
   lines.push(`- **Architecture:** Zero-MasonKit (\`masonInitialized=${String(s.masonInitialized)}\`), pure-Kotlin \`NsLegacyLayouts\` + standard Android widgets via \`mountAndroidLegacyRoot()\` / \`NsAndroidRuntime.setLegacyRootView()\`, strict \`@nativescript/core\` isolation (ZERO upstream \`node_modules/@nativescript/core\` fallback).`);
   lines.push('');
 
@@ -580,7 +592,7 @@ async function main() {
 
   const report = {
     generatedAt: new Date().toISOString(),
-    serial,
+    serial: '<redacted>',
     abi,
     appId: APP_ID,
     completed: Boolean(summaryMeta) && !fatalError,
