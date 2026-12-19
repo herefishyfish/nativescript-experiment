@@ -10,12 +10,20 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.graphics.Rect
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
 import android.text.method.TransformationMethod
+import android.text.style.AbsoluteSizeSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import com.bumptech.glide.Glide
+import org.json.JSONArray
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -1484,7 +1492,7 @@ class NsStandardBackend :
                 rec.rawText = value
                 val tv = rec.view as? TextView
                 if (tv != null) {
-                    tv.text = value
+                    tv.text = buildFormattedText(value)
                     tv.transformationMethod = IDENTITY_TRANSFORMATION_METHOD
                 }
             }
@@ -1506,6 +1514,46 @@ class NsStandardBackend :
         }
     }
 
+    private fun buildFormattedText(value: String): CharSequence {
+        if (!value.startsWith("\u0001")) {
+            return value
+        }
+        return try {
+            val arr = JSONArray(value.substring(1))
+            val ssb = SpannableStringBuilder()
+            for (i in 0 until arr.length()) {
+                val entry = arr.getJSONArray(i)
+                val text = entry.optString(0, "")
+                if (text.isEmpty()) continue
+                val start = ssb.length
+                ssb.append(text)
+                val end = ssb.length
+                if (!entry.isNull(1)) {
+                    val argb = entry.optInt(1, 0)
+                    ssb.setSpan(ForegroundColorSpan(argb), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                val bold = entry.optInt(2, 0) != 0
+                val italic = entry.optInt(3, 0) != 0
+                if (bold || italic) {
+                    val style = (if (bold) Typeface.BOLD else 0) or (if (italic) Typeface.ITALIC else 0)
+                    ssb.setSpan(StyleSpan(style), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                val fontSizeSp = entry.optDouble(4, 0.0)
+                if (fontSizeSp > 0.0) {
+                    ssb.setSpan(
+                        AbsoluteSizeSpan(Math.round(fontSizeSp).toInt(), true),
+                        start,
+                        end,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                    )
+                }
+            }
+            ssb
+        } catch (_: Throwable) {
+            value.removePrefix("\u0001")
+        }
+    }
+
     private fun applyImageSrc(img: ImageView, src: String) {
         if (src.isEmpty()) {
             img.setImageDrawable(null)
@@ -1517,6 +1565,19 @@ class NsStandardBackend :
             val resId = ctx.resources.getIdentifier(resName, "drawable", ctx.packageName)
             if (resId != 0) {
                 img.setImageResource(resId)
+            }
+            return
+        }
+        if (
+            src.startsWith("http://") ||
+            src.startsWith("https://") ||
+            src.startsWith("file://") ||
+            src.startsWith("/")
+        ) {
+            try {
+                Glide.with(img).load(src).into(img)
+            } catch (_: Throwable) {
+                // Ignore if Activity/Context is already destroyed during recycle.
             }
         }
     }
@@ -1662,55 +1723,18 @@ class NsStandardBackend :
                 rec.hasLayerBorder = false
                 view.background = gd
             }
+            if (hasRadius) {
+                view.outlineProvider = ViewOutlineProvider.BACKGROUND
+                view.clipToOutline = true
+            }
             rec.hasBgApplied = true
             return
         }
 
-        // Asymmetric borders: compose outer per-edge border layers + inner fill GradientDrawable
+        // Asymmetric borders: draw background fill first, then exact per-edge strips using
+        // LayerDrawable gravity + width/height so transparent backgrounds never bleed border color.
         val layers = ArrayList<Drawable>(5)
-        val insets = ArrayList<IntArray>(5)
-
-        val sameColors = rec.borderColorLeft == rec.borderColorTop &&
-            rec.borderColorTop == rec.borderColorRight &&
-            rec.borderColorRight == rec.borderColorBottom
-
-        if (sameColors) {
-            val borderFill = GradientDrawable()
-            borderFill.setColor(rec.borderColorLeft)
-            applyCornerRadii(borderFill, rec)
-            layers.add(borderFill)
-            insets.add(intArrayOf(0, 0, 0, 0))
-        } else {
-            // Paint each non-zero edge color layer cleanly underneath the inset inner fill.
-            if (bL > 0) {
-                val d = GradientDrawable()
-                d.setColor(rec.borderColorLeft)
-                applyCornerRadii(d, rec)
-                layers.add(d)
-                insets.add(intArrayOf(0, 0, 0, 0))
-            }
-            if (bT > 0) {
-                val d = GradientDrawable()
-                d.setColor(rec.borderColorTop)
-                applyCornerRadii(d, rec)
-                layers.add(d)
-                insets.add(intArrayOf(bL, 0, 0, 0))
-            }
-            if (bR > 0) {
-                val d = GradientDrawable()
-                d.setColor(rec.borderColorRight)
-                applyCornerRadii(d, rec)
-                layers.add(d)
-                insets.add(intArrayOf(bL, bT, 0, 0))
-            }
-            if (bB > 0) {
-                val d = GradientDrawable()
-                d.setColor(rec.borderColorBottom)
-                applyCornerRadii(d, rec)
-                layers.add(d)
-                insets.add(intArrayOf(bL, bT, bR, 0))
-            }
-        }
+        val layerSpecs = ArrayList<IntArray>(5) // [gravity, width, height, insL, insT, insR, insB]
 
         val innerFill = GradientDrawable()
         innerFill.setColor(rec.bgColorArgb)
@@ -1722,17 +1746,51 @@ class NsStandardBackend :
             innerFill.cornerRadii = floatArrayOf(rTL, rTL, rTR, rTR, rBR, rBR, rBL, rBL)
         }
         layers.add(innerFill)
-        insets.add(intArrayOf(bL, bT, bR, bB))
+        layerSpecs.add(intArrayOf(Gravity.FILL, -1, -1, bL, bT, bR, bB))
+
+        if (bL > 0) {
+            val d = GradientDrawable()
+            d.setColor(rec.borderColorLeft)
+            layers.add(d)
+            layerSpecs.add(intArrayOf(Gravity.LEFT or Gravity.FILL_VERTICAL, bL, -1, 0, 0, 0, 0))
+        }
+        if (bT > 0) {
+            val d = GradientDrawable()
+            d.setColor(rec.borderColorTop)
+            layers.add(d)
+            layerSpecs.add(intArrayOf(Gravity.TOP or Gravity.FILL_HORIZONTAL, -1, bT, 0, 0, 0, 0))
+        }
+        if (bR > 0) {
+            val d = GradientDrawable()
+            d.setColor(rec.borderColorRight)
+            layers.add(d)
+            layerSpecs.add(intArrayOf(Gravity.RIGHT or Gravity.FILL_VERTICAL, bR, -1, 0, 0, 0, 0))
+        }
+        if (bB > 0) {
+            val d = GradientDrawable()
+            d.setColor(rec.borderColorBottom)
+            layers.add(d)
+            layerSpecs.add(intArrayOf(Gravity.BOTTOM or Gravity.FILL_HORIZONTAL, -1, bB, 0, 0, 0, 0))
+        }
 
         val layerDrawable = LayerDrawable(layers.toTypedArray())
-        for (i in insets.indices) {
-            val ins = insets[i]
-            layerDrawable.setLayerInset(i, ins[0], ins[1], ins[2], ins[3])
+        for (i in layerSpecs.indices) {
+            val s = layerSpecs[i]
+            layerDrawable.setLayerGravity(i, s[0])
+            if (s[1] > 0) layerDrawable.setLayerWidth(i, s[1])
+            if (s[2] > 0) layerDrawable.setLayerHeight(i, s[2])
+            if (s[3] != 0 || s[4] != 0 || s[5] != 0 || s[6] != 0) {
+                layerDrawable.setLayerInset(i, s[3], s[4], s[5], s[6])
+            }
         }
         rec.bgDrawable = null
         rec.hasLayerBorder = true
         rec.hasBgApplied = true
         view.background = layerDrawable
+        if (hasRadius) {
+            view.outlineProvider = ViewOutlineProvider.BACKGROUND
+            view.clipToOutline = true
+        }
     }
 
     private fun applyCornerRadii(gd: GradientDrawable, rec: StandardNodeRecord) {

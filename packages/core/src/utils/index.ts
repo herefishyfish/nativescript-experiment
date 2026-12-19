@@ -77,6 +77,14 @@ export function isDataURI(uri: unknown): boolean {
   );
 }
 
+export function isFontIconURI(uri: unknown): boolean {
+  if (!isString(uri)) {
+    return false;
+  }
+  const firstSegment = String(uri).trim().split('//')[0];
+  return Boolean(firstSegment && firstSegment.startsWith('font:'));
+}
+
 export function escapeRegexSymbols(source: string): string {
   return source.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
 }
@@ -526,6 +534,7 @@ export const Utils = {
   getClass,
   isFileOrResourcePath,
   isDataURI,
+  isFontIconURI,
   escapeRegexSymbols,
   convertString,
   layout,

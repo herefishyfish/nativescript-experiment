@@ -943,10 +943,36 @@ export class ImageSource {
     if (resources && pkg) {
       const identifier = resources.getIdentifier(cleanName, 'drawable', pkg);
       if (identifier > 0) {
-        const drawable = resources.getDrawable(identifier);
+        const drawable = resources.getDrawable(identifier) as any;
         if (drawable) {
           if (typeof drawable.getBitmap === 'function') {
             return new ImageSource(drawable.getBitmap());
+          }
+          const getBitmapFromDrawable = g.org?.nativescript?.widgets?.Utils?.getBitmapFromDrawable;
+          if (typeof getBitmapFromDrawable === 'function') {
+            try {
+              const bmp = getBitmapFromDrawable(drawable);
+              if (bmp) return new ImageSource(bmp);
+            } catch {
+              // Fall through to Canvas rasterization.
+            }
+          }
+          const Bitmap = g.android?.graphics?.Bitmap;
+          const Canvas = (g.android?.graphics as any)?.Canvas;
+          if (Bitmap?.createBitmap && Bitmap?.Config?.ARGB_8888 && typeof Canvas === 'function') {
+            try {
+              const rawW = typeof drawable.getIntrinsicWidth === 'function' ? Number(drawable.getIntrinsicWidth()) : 0;
+              const rawH = typeof drawable.getIntrinsicHeight === 'function' ? Number(drawable.getIntrinsicHeight()) : 0;
+              const w = rawW > 0 ? rawW : 48;
+              const h = rawH > 0 ? rawH : 48;
+              const bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+              const canvas = new Canvas(bmp);
+              drawable.setBounds?.(0, 0, w, h);
+              drawable.draw?.(canvas);
+              return new ImageSource(bmp);
+            } catch {
+              // Fall through to raw drawable wrapper.
+            }
           }
           return new ImageSource(drawable);
         }

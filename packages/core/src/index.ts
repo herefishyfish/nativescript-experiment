@@ -137,6 +137,7 @@ export {
   ios,
   isBoolean,
   isDataURI,
+  isFontIconURI,
   isDefined,
   isFileOrResourcePath,
   isFunction,

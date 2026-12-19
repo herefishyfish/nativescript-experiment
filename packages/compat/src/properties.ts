@@ -97,9 +97,12 @@ export function booleanConverter(value: string | boolean): boolean {
   throw new Error(`Property value "${value}" cannot be converted to boolean.`);
 }
 
-const REGISTERED_PROPERTIES = Symbol('ns:registeredProperties');
-const REGISTERED_DESCRIPTORS = Symbol('ns:registeredDescriptors');
-const INHERITED_PROPERTIES = Symbol('ns:inheritedProperties');
+// Store per-prototype property registries in WeakMaps rather than prototype Symbols so
+// third-party mixin helpers (e.g. `@nativescript-community/ui-core`'s `applyMixins`, which
+// wraps every own Symbol property on base prototypes as a function) never clobber metadata.
+const registeredPropsByProto = new WeakMap<object, PropertyDescriptorLike[]>();
+const registeredDescsByProto = new WeakMap<object, Map<string, PropertyDescriptor>>();
+const inheritedPropsByProto = new WeakMap<object, InheritedPropertyDescriptorLike[]>();
 
 let registeredPropsVersion = 0;
 let inheritedPropsVersion = 0;
@@ -122,16 +125,18 @@ function recordRegisteredProperty(
   descriptor?: PropertyDescriptor,
   extraName?: string,
 ): void {
-  const host = proto as Record<symbol, PropertyDescriptorLike[] | undefined>;
-  const existing = Object.prototype.hasOwnProperty.call(proto, REGISTERED_PROPERTIES)
-    ? host[REGISTERED_PROPERTIES]!
-    : (host[REGISTERED_PROPERTIES] = []);
+  let existing = registeredPropsByProto.get(proto);
+  if (existing === undefined) {
+    existing = [];
+    registeredPropsByProto.set(proto, existing);
+  }
   existing.push(prop);
   if (descriptor) {
-    const descHost = proto as Record<symbol, Map<string, PropertyDescriptor> | undefined>;
-    const descMap = Object.prototype.hasOwnProperty.call(proto, REGISTERED_DESCRIPTORS)
-      ? descHost[REGISTERED_DESCRIPTORS]!
-      : (descHost[REGISTERED_DESCRIPTORS] = new Map());
+    let descMap = registeredDescsByProto.get(proto);
+    if (descMap === undefined) {
+      descMap = new Map();
+      registeredDescsByProto.set(proto, descMap);
+    }
     descMap.set(prop.name, descriptor);
     if (extraName && extraName !== prop.name) {
       descMap.set(extraName, descriptor);
@@ -158,10 +163,8 @@ export function getRegisteredPropertyDescriptor(
     const map = new Map<string, PropertyDescriptor>();
     let proto: object | null = startProto;
     while (proto && proto !== Object.prototype) {
-      if (Object.prototype.hasOwnProperty.call(proto, REGISTERED_DESCRIPTORS)) {
-        const descMap = (proto as Record<symbol, Map<string, PropertyDescriptor>>)[
-          REGISTERED_DESCRIPTORS
-        ]!;
+      const descMap = registeredDescsByProto.get(proto);
+      if (descMap !== undefined) {
         for (const [k, v] of descMap) {
           if (!map.has(k)) {
             map.set(k, v);
@@ -177,10 +180,11 @@ export function getRegisteredPropertyDescriptor(
 }
 
 function recordInheritedProperty(proto: object, prop: InheritedPropertyDescriptorLike): void {
-  const host = proto as Record<symbol, InheritedPropertyDescriptorLike[] | undefined>;
-  const existing = Object.prototype.hasOwnProperty.call(proto, INHERITED_PROPERTIES)
-    ? host[INHERITED_PROPERTIES]!
-    : (host[INHERITED_PROPERTIES] = []);
+  let existing = inheritedPropsByProto.get(proto);
+  if (existing === undefined) {
+    existing = [];
+    inheritedPropsByProto.set(proto, existing);
+  }
   existing.push(prop);
   inheritedPropsVersion++;
 }
@@ -199,8 +203,8 @@ export function getRegisteredProperties(instance: object): PropertyDescriptorLik
   const seen = new Set<symbol>();
   let proto: object | null = startProto;
   while (proto && proto !== Object.prototype) {
-    if (Object.prototype.hasOwnProperty.call(proto, REGISTERED_PROPERTIES)) {
-      const props = (proto as Record<symbol, PropertyDescriptorLike[]>)[REGISTERED_PROPERTIES]!;
+    const props = registeredPropsByProto.get(proto);
+    if (props !== undefined) {
       for (let i = 0; i < props.length; i++) {
         const prop = props[i]!;
         if (!seen.has(prop.key)) {
@@ -229,10 +233,8 @@ export function getInheritedProperties(instance: object): InheritedPropertyDescr
   const seen = new Set<symbol>();
   let proto: object | null = startProto;
   while (proto && proto !== Object.prototype) {
-    if (Object.prototype.hasOwnProperty.call(proto, INHERITED_PROPERTIES)) {
-      const props = (proto as Record<symbol, InheritedPropertyDescriptorLike[]>)[
-        INHERITED_PROPERTIES
-      ]!;
+    const props = inheritedPropsByProto.get(proto);
+    if (props !== undefined) {
       for (let i = 0; i < props.length; i++) {
         const prop = props[i]!;
         if (!seen.has(prop.key)) {
@@ -711,11 +713,7 @@ export class CssProperty<T extends PropertyHost, U> extends Property<T, U> {
       const descriptor = Object.getOwnPropertyDescriptor(cls.prototype, this.name);
       if (descriptor) {
         Object.defineProperty(cls.prototype, this.cssName, descriptor);
-        const descHost = cls.prototype as unknown as Record<
-          symbol,
-          Map<string, PropertyDescriptor> | undefined
-        >;
-        descHost[REGISTERED_DESCRIPTORS]?.set(this.cssName, descriptor);
+        registeredDescsByProto.get(cls.prototype)?.set(this.cssName, descriptor);
         registeredPropsVersion++;
       }
     }
