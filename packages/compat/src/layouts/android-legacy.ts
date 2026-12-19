@@ -415,8 +415,18 @@ export function rgbaToAndroidArgb(rgba: number): number {
   return ((a << 24) | rgb) | 0;
 }
 
-export function colorToAndroidArgb(input: Parameters<typeof parseColorToRgba>[0]): number {
-  return rgbaToAndroidArgb(parseColorToRgba(input));
+export function colorToAndroidArgb(
+  input: Parameters<typeof parseColorToRgba>[0] | { readonly argb?: number; readonly android?: number },
+): number {
+  if (input && typeof input === 'object') {
+    if ('argb' in input && typeof input.argb === 'number') {
+      return input.argb | 0;
+    }
+    if ('android' in input && typeof input.android === 'number') {
+      return input.android | 0;
+    }
+  }
+  return rgbaToAndroidArgb(parseColorToRgba(input as Parameters<typeof parseColorToRgba>[0]));
 }
 
 export function mapAndroidVisibility(value: VisibilityValue | string | undefined): number {

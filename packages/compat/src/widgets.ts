@@ -4256,7 +4256,7 @@ export const stretchProperty = new Property<Image, ImageStretchValue>({
   affectsLayout: true,
 });
 
-export const tintColorProperty = new CssProperty<Image, string | number | undefined>({
+export const tintColorProperty = new CssProperty<Image, string | number | CompatColorValue | undefined>({
   name: 'tintColor',
   cssName: 'tint-color',
   defaultValue: undefined,
@@ -4272,7 +4272,7 @@ export class Image extends View {
   declare imageSource: ImageSourceLike | null | undefined;
   declare isLoading: boolean;
   declare stretch: ImageStretchValue;
-  declare tintColor: string | number | undefined;
+  declare tintColor: string | number | CompatColorValue | undefined;
   declare loadMode: ImageLoadModeValue;
 
   decodeWidth = 0;
@@ -4694,13 +4694,15 @@ export class Image extends View {
     }
   }
 
-  [tintColorProperty.setNative](value: string | number | undefined): void {
+  [tintColorProperty.setNative](value: string | number | CompatColorValue | undefined): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
+      const primitive =
+        value && typeof value === 'object' && 'hex' in value ? value.hex : (value as string | number | undefined);
       this.kernelHost.setWidgetProp(
         this.nodeId,
         this._widgetOpcode,
         ImageWidgetProp.TINT_COLOR,
-        parseColorToRgba(value),
+        parseColorToRgba(primitive),
       );
       return;
     }
@@ -4720,12 +4722,16 @@ export class Image extends View {
     if (value === undefined || value === null || value === '') {
       native.clearColorFilter?.();
     } else {
+      const argb =
+        typeof value === 'object' && value !== null && 'argb' in value
+          ? (value.argb | 0)
+          : colorToAndroidArgb(value as string | number);
       const g = globalThis as Record<string, any>;
       const mode = g.android?.graphics?.PorterDuff?.Mode?.SRC_IN;
       if (mode !== undefined) {
-        native.setColorFilter?.(colorToAndroidArgb(value), mode);
+        native.setColorFilter?.(argb, mode);
       } else {
-        native.setColorFilter?.(colorToAndroidArgb(value));
+        native.setColorFilter?.(argb);
       }
     }
   }
