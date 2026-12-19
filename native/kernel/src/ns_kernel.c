@@ -17,7 +17,7 @@ typedef struct ns_node_slot {
   uint8_t has_rect;
   uint8_t in_free_list;
   uint16_t dirty_flags;
-  uint16_t reserved;
+  uint16_t widget_type_id;
   uint32_t flags;
   ns_node_id_t parent;
   ns_node_id_t first_child;
@@ -663,6 +663,88 @@ ns_node_id_t ns_kernel_create_node(ns_kernel_t *kernel, uint8_t widget_opcode,
   return id;
 }
 
+ns_result_t ns_kernel_create_dynamic_node_with_id(ns_kernel_t *kernel,
+                                                  ns_node_id_t node_id,
+                                                  uint16_t widget_type_id,
+                                                  uint32_t backend_id,
+                                                  uint32_t create_flags) {
+  ns_result_t res = NS_OK;
+  ns_node_slot_t *slot = NULL;
+  uint8_t saved_in_free_list = 0u;
+  ns_node_id_t saved_free_next = NS_NODE_ID_NULL;
+
+  if (kernel == NULL || node_id == NS_NODE_ID_NULL || widget_type_id == 0u) {
+    return NS_ERR_INVALID_ARG;
+  }
+
+  res = ns_kernel_ensure_capacity(kernel, node_id + 1u);
+  if (res != NS_OK) {
+    return res;
+  }
+
+  slot = &kernel->nodes[node_id];
+  if (slot->alive) {
+    return NS_ERR_ALREADY_EXISTS;
+  }
+
+  saved_in_free_list = slot->in_free_list;
+  saved_free_next = slot->free_next;
+
+  memset(slot, 0, sizeof(*slot));
+  slot->alive = 1u;
+  slot->widget_opcode = NS_OP_WIDGET_DYNAMIC;
+  slot->widget_type_id = widget_type_id;
+  slot->flags = create_flags;
+  slot->dirty_flags = (uint16_t)NS_DIRTY_ALL;
+  slot->in_free_list = saved_in_free_list;
+  slot->free_next = saved_free_next;
+
+  kernel->live_node_count++;
+
+  if (kernel->layout_vtable != NULL &&
+      kernel->layout_vtable->create_node != NULL) {
+    kernel->layout_vtable->create_node(kernel->layout_ctx, node_id,
+                                       NS_OP_WIDGET_DYNAMIC);
+  }
+  if (kernel->host_vtable != NULL) {
+    if (kernel->host_vtable->create_dynamic_view != NULL) {
+      kernel->host_vtable->create_dynamic_view(
+          kernel->host_ctx, node_id, widget_type_id, backend_id, create_flags);
+    } else if (kernel->host_vtable->create_view != NULL) {
+      uint32_t fallback_flags =
+          ((uint32_t)widget_type_id << 16u) | (backend_id & 0xFFFFu);
+      kernel->host_vtable->create_view(kernel->host_ctx, node_id,
+                                       NS_OP_WIDGET_DYNAMIC, fallback_flags);
+    }
+  }
+
+  return NS_OK;
+}
+
+ns_node_id_t ns_kernel_create_dynamic_node(ns_kernel_t *kernel,
+                                           uint16_t widget_type_id,
+                                           uint32_t backend_id,
+                                           uint32_t create_flags) {
+  ns_node_id_t id = NS_NODE_ID_NULL;
+
+  if (kernel == NULL || widget_type_id == 0u) {
+    return NS_NODE_ID_NULL;
+  }
+
+  id = ns_kernel_alloc_id(kernel);
+  if (id == NS_NODE_ID_NULL) {
+    return NS_NODE_ID_NULL;
+  }
+
+  if (ns_kernel_create_dynamic_node_with_id(kernel, id, widget_type_id,
+                                            backend_id,
+                                            create_flags) != NS_OK) {
+    return NS_NODE_ID_NULL;
+  }
+
+  return id;
+}
+
 ns_result_t ns_kernel_destroy_node(ns_kernel_t *kernel, ns_node_id_t node_id) {
   ns_node_id_t cur = NS_NODE_ID_NULL;
 
@@ -1037,6 +1119,14 @@ static void ns_kernel_dispatch_slot(ns_kernel_t *kernel,
           (void)ns_kernel_compute_layout(kernel, node_id, ns_bits_to_f32(arg0),
                                          ns_bits_to_f32(arg1));
           break;
+        case NS_OP_CREATE_DYNAMIC:
+          if (node_id != NS_NODE_ID_NULL) {
+            (void)ns_kernel_create_dynamic_node_with_id(kernel, node_id,
+                                                        prop_id, arg0, arg1);
+          } else {
+            (void)ns_kernel_create_dynamic_node(kernel, prop_id, arg0, arg1);
+          }
+          break;
         default:
           break;
       }
@@ -1298,4 +1388,12 @@ uint8_t ns_kernel_get_widget_opcode(const ns_kernel_t *kernel,
     return 0u;
   }
   return kernel->nodes[node_id].widget_opcode;
+}
+
+uint16_t ns_kernel_get_widget_type_id(const ns_kernel_t *kernel,
+                                      ns_node_id_t node_id) {
+  if (!ns_node_alive_internal(kernel, node_id)) {
+    return 0u;
+  }
+  return kernel->nodes[node_id].widget_type_id;
 }

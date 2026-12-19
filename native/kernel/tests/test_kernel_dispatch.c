@@ -153,6 +153,13 @@ static const ns_layout_vtable_t MOCK_LAYOUT_VTABLE = {
  * ========================================================================= */
 typedef struct mock_host_state {
   uint32_t create_view_count;
+  uint8_t last_create_opcode;
+  uint32_t last_create_flags;
+  uint32_t create_dynamic_count;
+  ns_node_id_t last_dynamic_node_id;
+  uint16_t last_dynamic_widget_type_id;
+  uint32_t last_dynamic_backend_id;
+  uint32_t last_dynamic_create_flags;
   uint32_t destroy_view_count;
   uint32_t attach_child_count;
   uint32_t last_attach_index;
@@ -178,9 +185,21 @@ static void mock_host_create_view(void *ctx, ns_node_id_t node_id,
                                   uint8_t widget_opcode, uint32_t flags) {
   mock_host_state_t *st = (mock_host_state_t *)ctx;
   (void)node_id;
-  (void)widget_opcode;
-  (void)flags;
   st->create_view_count++;
+  st->last_create_opcode = widget_opcode;
+  st->last_create_flags = flags;
+}
+
+static void mock_host_create_dynamic_view(void *ctx, ns_node_id_t node_id,
+                                          uint16_t widget_type_id,
+                                          uint32_t backend_id,
+                                          uint32_t create_flags) {
+  mock_host_state_t *st = (mock_host_state_t *)ctx;
+  st->create_dynamic_count++;
+  st->last_dynamic_node_id = node_id;
+  st->last_dynamic_widget_type_id = widget_type_id;
+  st->last_dynamic_backend_id = backend_id;
+  st->last_dynamic_create_flags = create_flags;
 }
 
 static void mock_host_destroy_view(void *ctx, ns_node_id_t node_id) {
@@ -258,7 +277,13 @@ static const ns_host_vtable_t MOCK_HOST_VTABLE = {
     mock_host_create_view,      mock_host_destroy_view,
     mock_host_attach_child,     mock_host_detach_child,
     mock_host_apply_frame,      mock_host_dispatch_op,
-    mock_host_dispatch_op_slab};
+    mock_host_dispatch_op_slab, NULL};
+
+static const ns_host_vtable_t MOCK_HOST_DYNAMIC_VTABLE = {
+    mock_host_create_view,         mock_host_destroy_view,
+    mock_host_attach_child,        mock_host_detach_child,
+    mock_host_apply_frame,         mock_host_dispatch_op,
+    mock_host_dispatch_op_slab,    mock_host_create_dynamic_view};
 
 /* =========================================================================
  * Mock widget handler
@@ -704,11 +729,125 @@ static void test_host_a11y_numeric_and_slab_dispatch(void) {
   free(buf);
 }
 
+static void test_dynamic_wire_create_and_widget_dispatch(void) {
+  mock_layout_state_t layout_st;
+  mock_host_state_t host_st;
+  mock_widget_state_t dyn_st;
+  memset(&layout_st, 0, sizeof(layout_st));
+  memset(&host_st, 0, sizeof(host_st));
+  memset(&dyn_st, 0, sizeof(dyn_st));
+
+  NS_ASSERT_EQ_U32(16u, (uint32_t)sizeof(ns_cmd_slot_t));
+  NS_ASSERT_EQ_U32(0x09u, (uint32_t)NS_OP_CREATE_DYNAMIC);
+  NS_ASSERT_EQ_U32(0xFFu, (uint32_t)NS_OP_WIDGET_DYNAMIC);
+  NS_ASSERT_EQ_INT(NS_SUBSYSTEM_KERNEL,
+                   ns_opcode_subsystem(NS_OP_CREATE_DYNAMIC));
+  NS_ASSERT_EQ_INT(NS_SUBSYSTEM_WIDGET,
+                   ns_opcode_subsystem(NS_OP_WIDGET_DYNAMIC));
+
+  ns_kernel_config_t cfg = {16u, &MOCK_LAYOUT_VTABLE, &layout_st,
+                            &MOCK_HOST_DYNAMIC_VTABLE, &host_st};
+  ns_kernel_t *k = ns_kernel_create(&cfg);
+  NS_ASSERT_TRUE(k != NULL);
+
+  NS_ASSERT_EQ_INT(
+      NS_OK,
+      ns_kernel_register_widget(k, NS_OP_WIDGET_DYNAMIC, mock_widget_dispatch,
+                                &dyn_st));
+
+  size_t bytes = ns_cmd_ring_required_bytes(16u, 256u);
+  void *buf = calloc(1u, bytes);
+  NS_ASSERT_TRUE(buf != NULL);
+
+  ns_cmd_ring_t ring;
+  NS_ASSERT_EQ_INT(NS_OK, ns_cmd_ring_init(&ring, buf, bytes, 16u, 256u));
+
+  /* Reject invalid widget_type_id == 0 without creating a node */
+  NS_ASSERT_EQ_INT(NS_OK,
+                   ns_cmd_ring_push(&ring, NS_OP_CREATE_DYNAMIC, 0u, 0u, 99u,
+                                    15u, 0u));
+
+  /* Explicit node_id = 10, max 16-bit widget_type_id = 65535, backend = 15, flags = 0x12345678 */
+  NS_ASSERT_EQ_INT(NS_OK,
+                   ns_cmd_ring_push(&ring, NS_OP_CREATE_DYNAMIC, 0u, 65535u,
+                                    10u, 15u, 0x12345678u));
+
+  /* Auto-allocated node_id (NS_NODE_ID_NULL -> id 1), widget_type_id = 42000, backend = 0 (auto) */
+  NS_ASSERT_EQ_INT(NS_OK,
+                   ns_cmd_ring_push(&ring, NS_OP_CREATE_DYNAMIC, 0u, 42000u,
+                                    NS_NODE_ID_NULL, 0u, 7u));
+
+  /* Dynamic widget numeric prop with max 16-bit prop_id = 65535 */
+  NS_ASSERT_EQ_INT(NS_OK,
+                   ns_cmd_ring_push(&ring, NS_OP_WIDGET_DYNAMIC, 0u, 65535u,
+                                    10u, 0xDEADBEEFu, 42u));
+
+  /* Dynamic widget zero-copy UTF-8 slab prop with high 16-bit prop_id = 60000 */
+  const char *badge_text = "Dynamic Wire 65535!";
+  NS_ASSERT_EQ_INT(NS_OK,
+                   ns_cmd_ring_push_slab(&ring, NS_OP_WIDGET_DYNAMIC, 0u,
+                                         60000u, 10u, badge_text,
+                                         (uint32_t)strlen(badge_text)));
+
+  /* Standard host op on dynamic node must work seamlessly */
+  NS_ASSERT_EQ_INT(NS_OK,
+                   ns_cmd_ring_push(&ring, NS_OP_HOST_SET_BG_COLOR, 0u, 0u, 10u,
+                                    0xFF224466u, 0u));
+
+  NS_ASSERT_EQ_U32(6u, ns_kernel_flush(k, &ring));
+
+  NS_ASSERT_EQ_INT(0, ns_kernel_node_exists(k, 99u));
+  NS_ASSERT_EQ_INT(1, ns_kernel_node_exists(k, 10u));
+  NS_ASSERT_EQ_INT(1, ns_kernel_node_exists(k, 1u));
+  NS_ASSERT_EQ_U32(2u, ns_kernel_live_node_count(k));
+  NS_ASSERT_EQ_U32(NS_OP_WIDGET_DYNAMIC, ns_kernel_get_widget_opcode(k, 10u));
+  NS_ASSERT_EQ_U32(65535u, ns_kernel_get_widget_type_id(k, 10u));
+  NS_ASSERT_EQ_U32(NS_OP_WIDGET_DYNAMIC, ns_kernel_get_widget_opcode(k, 1u));
+  NS_ASSERT_EQ_U32(42000u, ns_kernel_get_widget_type_id(k, 1u));
+
+  /* Verify host create_dynamic_view invocations */
+  NS_ASSERT_EQ_U32(2u, host_st.create_dynamic_count);
+  NS_ASSERT_EQ_U32(0u, host_st.create_view_count);
+  NS_ASSERT_EQ_U32(1u, host_st.last_dynamic_node_id);
+  NS_ASSERT_EQ_U32(42000u, host_st.last_dynamic_widget_type_id);
+  NS_ASSERT_EQ_U32(0u, host_st.last_dynamic_backend_id);
+  NS_ASSERT_EQ_U32(7u, host_st.last_dynamic_create_flags);
+  NS_ASSERT_EQ_U32(2u, layout_st.create_count);
+  NS_ASSERT_EQ_U32(0xFF224466u, host_st.last_bg_color);
+
+  /* Verify NS_OP_WIDGET_DYNAMIC dispatched both numeric & zero-copy slab ops */
+  NS_ASSERT_EQ_U32(2u, dyn_st.call_count);
+  NS_ASSERT_EQ_U32(NS_OP_WIDGET_DYNAMIC, dyn_st.last_opcode);
+  NS_ASSERT_EQ_U32(60000u, dyn_st.last_prop_id);
+  NS_ASSERT_EQ_U32(10u, dyn_st.last_node_id);
+  NS_ASSERT_TRUE(dyn_st.last_slab_ptr == ring.slab);
+  NS_ASSERT_EQ_U32((uint32_t)strlen(badge_text), dyn_st.last_slab_len);
+  NS_ASSERT_EQ_BYTES(badge_text, dyn_st.captured_text, strlen(badge_text));
+
+  /* Verify create_view fallback when create_dynamic_view == NULL */
+  memset(&host_st, 0, sizeof(host_st));
+  ns_kernel_set_host_vtable(k, &MOCK_HOST_VTABLE, &host_st);
+
+  NS_ASSERT_EQ_INT(NS_OK,
+                   ns_cmd_ring_push(&ring, NS_OP_CREATE_DYNAMIC, 0u, 0xBEEFu,
+                                    20u, 0x000Fu, 0u));
+  NS_ASSERT_EQ_U32(1u, ns_kernel_flush(k, &ring));
+
+  NS_ASSERT_EQ_U32(0u, host_st.create_dynamic_count);
+  NS_ASSERT_EQ_U32(1u, host_st.create_view_count);
+  NS_ASSERT_EQ_U32(NS_OP_WIDGET_DYNAMIC, host_st.last_create_opcode);
+  NS_ASSERT_EQ_U32(0xBEEF000Fu, host_st.last_create_flags);
+
+  ns_kernel_destroy(k);
+  free(buf);
+}
+
 int main(void) {
   NS_RUN_TEST(test_zero_layout_zero_host_zero_widget_boot);
   NS_RUN_TEST(test_full_vtable_and_widget_flush_pipeline);
   NS_RUN_TEST(test_oob_slab_and_dead_node_safety);
   NS_RUN_TEST(test_runtime_vtable_swap_and_auto_alloc_create);
   NS_RUN_TEST(test_host_a11y_numeric_and_slab_dispatch);
+  NS_RUN_TEST(test_dynamic_wire_create_and_widget_dispatch);
   NS_TEST_SUMMARY();
 }

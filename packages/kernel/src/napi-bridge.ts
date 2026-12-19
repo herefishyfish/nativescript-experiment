@@ -5,6 +5,7 @@ import {
   OpcodeRange,
   SubsystemKind,
   StyleUnit,
+  WidgetOpcode,
   getOpcodeSubsystem,
   toNodeId,
   u32ToF32,
@@ -43,6 +44,12 @@ export interface HostAdapter {
     arg1: number,
     slabBytes?: Uint8Array,
   ): void;
+  createDynamicView?(
+    nodeId: NodeId,
+    widgetTypeId: number,
+    backendId: number,
+    createFlags: number,
+  ): void;
 }
 
 /** Registered widget command handler for opcodes `0xA0..0xFF`. */
@@ -80,6 +87,7 @@ const ZERO_RECT: Rect = Object.freeze({ x: 0, y: 0, width: 0, height: 0 });
 interface JsKernelNode {
   id: NodeId;
   widgetOpcode: number;
+  widgetTypeId: number;
   flags: number;
   parent: NodeId;
   children: NodeId[];
@@ -177,6 +185,14 @@ export class JsKernelBackend implements KernelBackend {
     return this.nodes.get(nodeId)?.dirty ?? false;
   }
 
+  getWidgetOpcode(nodeId: NodeId): number {
+    return this.nodes.get(nodeId)?.widgetOpcode ?? 0;
+  }
+
+  getWidgetTypeId(nodeId: NodeId): number {
+    return this.nodes.get(nodeId)?.widgetTypeId ?? 0;
+  }
+
   flush(ring: CommandRingBuffer): number {
     if (this.destroyed) {
       return 0;
@@ -247,6 +263,7 @@ export class JsKernelBackend implements KernelBackend {
         this.nodes.set(nodeId, {
           id: nodeId,
           widgetOpcode,
+          widgetTypeId: 0,
           flags,
           parent: NODE_ID_NULL,
           children: [],
@@ -254,6 +271,33 @@ export class JsKernelBackend implements KernelBackend {
         });
         this.layout?.createNode(nodeId, widgetOpcode);
         this.host?.createView(nodeId, widgetOpcode, flags);
+        return;
+      }
+
+      case Opcode.CREATE_DYNAMIC: {
+        const nodeId = cmd.nodeId;
+        const widgetTypeId = cmd.propId & 0xffff;
+        if (nodeId === NODE_ID_NULL || widgetTypeId === 0 || this.nodes.has(nodeId)) {
+          return;
+        }
+        const backendId = cmd.arg0 >>> 0;
+        const createFlags = cmd.arg1 >>> 0;
+        this.nodes.set(nodeId, {
+          id: nodeId,
+          widgetOpcode: WidgetOpcode.DYNAMIC,
+          widgetTypeId,
+          flags: createFlags,
+          parent: NODE_ID_NULL,
+          children: [],
+          dirty: true,
+        });
+        this.layout?.createNode(nodeId, WidgetOpcode.DYNAMIC);
+        if (this.host?.createDynamicView) {
+          this.host.createDynamicView(nodeId, widgetTypeId, backendId, createFlags);
+        } else {
+          const fallbackFlags = (((widgetTypeId & 0xffff) << 16) | (backendId & 0xffff)) >>> 0;
+          this.host?.createView(nodeId, WidgetOpcode.DYNAMIC, fallbackFlags);
+        }
         return;
       }
 
