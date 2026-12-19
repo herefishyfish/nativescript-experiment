@@ -20,7 +20,7 @@ All live device numbers below run normal JavaScript inside the **V8 engine** (`@
 - **Dynamic Wire Registry & zero-config `node_modules` plugins:** New widgets and plugins register by name (`defineNativeWidget` + `NsWidgetPlugin` SPI) with **0 hardcoded opcode numbers** (up to **65,535 widgets × 65,535 props** inside the same 16-byte SAB slot, resolved once via 1-call boot handshake for V8/OTA/prebuilt AARs or deterministically at compile time for AOT), and `build-android-app.mjs` / `@ns-experiment/vite-plugin` automatically pick up native backends & widget plugins from any installed `node_modules` package.
 - **All 5 frameworks run on zero-Mason `standard` (or `mason`, or hybrid):** `demo-angular`, `demo-vue`, `demo-react`, and `demo-xml` all boot live on Pixel 7 on `NsStandardBackend` (`--backend=standard`) with **0** MasonKit entries in ZIP or DEX, per-element `backend="standard" | "mason"` mixing, and distinct Android Adaptive Vector flavour icons.
 - **Modular Android backends verified across 4 APK compositions:**
-  - **Standard-only** (`@ns-experiment/compat`): **29.49 MB** (`arm64-v8a` release), **0** `libmasonnative.so` / `masonkit` / `NsMasonBackend` entries in ZIP or DEX.
+  - **Standard-only** (`@ns-experiment/compat`): **29.56 MB** (`arm64-v8a` release), **0** `libmasonnative.so` / `masonkit` / `NsMasonBackend` / Glide entries in ZIP or DEX.
   - **Mason-only** (`@ns-experiment/layout-mason`): bundles `NsMasonBackend` + `masonkit-release.aar`.
   - **Hybrid Standard + Mason:** both backends coexist in one APK and can share one view tree.
   - **Third-party backends (e.g. Yoga / Skia):** zero-manifest `platforms/android/` + `META-INF/services` discovery verified in `@ns-experiment/vite-plugin` tests with zero changes to the C kernel, runtime, or build script.
@@ -34,26 +34,26 @@ All live device numbers below run normal JavaScript inside the **V8 engine** (`@
 Measured with [`benchmarks/run-compat-xplat-bench.mjs`](benchmarks/run-compat-xplat-bench.mjs) using the exact `xplat-benchmarks` seeded fixtures, painted-frame timing (`OnLayoutChangeListener` + next `Choreographer` frame), 3 interleaved Latin-square rounds, 3 warmup + 10 measured iterations per round, Android ART Java/Kotlin bytecode pre-compiled (`cmd package compile -m speed -f`, with JavaScript still running in V8), **162/162** fixture hash parity (0 mismatches), **9/9** geometry checks passed, and **zero MasonKit** in the APK. Raw data: [`benchmarks/results/compat-legacy-xplat-pixel7.md`](benchmarks/results/compat-legacy-xplat-pixel7.md).
 
 **Overall summary vs `@nativescript/core`:**
-- **Small mounts:** **46% faster** than Core (1.85×)
-- **Medium mounts:** **42% faster** than Core (1.72×) — **within 16% of pure Kotlin Android**
-- **Small updates / relayouts:** **46% faster** than Core — **exact 1:1 parity with pure Kotlin Android**
-- **Medium updates / relayouts:** **46% faster** than Core — **6% faster than pure Kotlin Android**
-- **Memory (Median Total PSS):** **178.4 MB** vs **361.8 MB** Core (**51% less RAM**; pure Kotlin Android is **132.4 MB**)
-- **Single-ABI `arm64-v8a` APK size:** **29.49 MB** vs ~**27.60 MB** Core single-ABI (`ns-core.apk` is 94.42 MB only because it bundles 4 ABIs; pure Kotlin Android is 1.95 MB)
+- **Small mounts:** **43% faster** than Core (1.75×)
+- **Medium mounts:** **43% faster** than Core (1.75×) — **within 14% of pure Kotlin Android**
+- **Small updates / relayouts:** **42% faster** than Core — **within 4% of pure Kotlin Android**
+- **Medium updates / relayouts:** **43% faster** than Core — **3% faster than pure Kotlin Android**
+- **Memory (Median Total PSS):** **185.8 MB** vs **319.4 MB** Core (**42% less RAM**; pure Kotlin Android is **145.0 MB**)
+- **Single-ABI `arm64-v8a` APK size:** **29.56 MB** vs ~**27.60 MB** Core single-ABI (`ns-core.apk` is 94.42 MB only because it bundles 4 ABIs; pure Kotlin Android is 1.95 MB)
 
 **Size M Painted Medians (`ms`, lower is better):**
 
 | Scenario | `@ns-experiment` (Standard SAB) | `@nativescript/core` | Pure Kotlin Android | vs Core |
 | --- | ---: | ---: | ---: | --- |
-| `nested-chain` | **20.1** | 50.9 | 18.0 | **61% faster** |
-| `tree-fanout` | **82.1** | 154.5 | 77.4 | **47% faster** |
-| `flex-wrap-tiles` | **587.0** | 929.7 | 435.3 | **37% faster** |
-| `grid-dashboard` | **124.9** | 223.8 | 115.1 | **44% faster** |
-| `text-flow` | **97.7** | 116.7 | 87.0 | **16% faster** |
-| `styled-cards` | **167.6** | 275.5 | 133.0 | **39% faster** |
-| `relayout-resize` (shrink / grow) | **21.6 / 11.0** | 33.4 / 23.7 | 20.9 / 10.7 | **35% / 54% faster** |
-| `relayout-style` (restyle / restore) | **20.1 / 17.4** | 35.8 / 25.7 | 25.1 / 22.8 | **44% / 32% faster** |
-| `insert-remove` (insert / remove) | **42.0 / 11.3** | 97.3 / 21.4 | 40.2 / 11.2 | **57% / 47% faster** |
+| `nested-chain` | **19.9** | 52.1 | 18.2 | **62% faster** |
+| `tree-fanout` | **81.2** | 151.5 | 77.5 | **46% faster** |
+| `flex-wrap-tiles` | **592.7** | 925.5 | 434.0 | **36% faster** |
+| `grid-dashboard` | **126.2** | 222.1 | 114.2 | **43% faster** |
+| `text-flow` | **93.1** | 120.2 | 86.7 | **23% faster** |
+| `styled-cards` | **158.8** | 275.7 | 131.4 | **42% faster** |
+| `relayout-resize` (shrink / grow) | **23.6 / 12.0** | 33.1 / 23.2 | 21.5 / 10.8 | **29% / 48% faster** |
+| `relayout-style` (restyle / restore) | **18.8 / 16.5** | 36.0 / 25.7 | 24.9 / 22.7 | **48% / 36% faster** |
+| `insert-remove` (insert / remove) | **50.0 / 11.3** | 98.6 / 21.4 | 41.4 / 10.9 | **49% / 47% faster** |
 
 ### 2. MasonKit Backend (`@ns-experiment/layout-mason`) Benchmark (v2 Protocol)
 
