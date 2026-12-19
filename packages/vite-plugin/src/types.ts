@@ -123,10 +123,56 @@ export interface NativePlatformPackageInfo {
   readonly rootDir: string;
   readonly platformDir: string;
   readonly kind: PackageKind;
+  /** Whether `platforms/android/` exists in this package. */
+  readonly hasAndroid: boolean;
+  /** Whether `platforms/ios/` exists in this package. */
+  readonly hasIos: boolean;
+  /** All native `platforms/<os>/` directories present in this package (sorted). */
+  readonly nativePlatforms: readonly TargetPlatform[];
   readonly hasJavaSources: boolean;
   readonly hasResources: boolean;
   readonly hasIncludeGradle: boolean;
   readonly aarFiles: readonly string[];
-  /** Service providers discovered under `src/main/resources/META-INF/services/<service>`. */
+  /** Service providers discovered under `platforms/android/src/main/resources/META-INF/services/<service>`. */
   readonly serviceProviders: Readonly<Record<string, readonly string[]>>;
+  /** Layout backend SPI classes (`org.nativescript.experiment.NsLayoutBackend`), sorted & deduplicated. */
+  readonly layoutBackends: readonly string[];
+  /** Widget plugin SPI classes (`org.nativescript.experiment.NsWidgetPlugin`), sorted & deduplicated. */
+  readonly widgetPlugins: readonly string[];
+}
+
+export interface WireManifestBackendEntry {
+  readonly packageName: string;
+  readonly className: string;
+  readonly aarFiles: readonly string[];
+  readonly hasIncludeGradle: boolean;
+}
+
+export interface WireManifestWidgetPluginEntry {
+  readonly packageName: string;
+  readonly className: string;
+  readonly aarFiles: readonly string[];
+  readonly hasIncludeGradle: boolean;
+}
+
+export interface WireManifestPackageEntry {
+  readonly packageName: string;
+  readonly kind: PackageKind;
+  readonly hasAndroid: boolean;
+  readonly hasIos: boolean;
+  readonly nativePlatforms: readonly TargetPlatform[];
+  readonly hasJavaSources: boolean;
+  readonly hasResources: boolean;
+  readonly hasIncludeGradle: boolean;
+  readonly aarFiles: readonly string[];
+  readonly layoutBackends: readonly string[];
+  readonly widgetPlugins: readonly string[];
+  readonly serviceProviders: Readonly<Record<string, readonly string[]>>;
+}
+
+export interface WireManifest {
+  readonly targetPlatform: TargetPlatform;
+  readonly backends: readonly WireManifestBackendEntry[];
+  readonly widgetPlugins: readonly WireManifestWidgetPluginEntry[];
+  readonly packages: readonly WireManifestPackageEntry[];
 }

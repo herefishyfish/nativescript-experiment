@@ -16,6 +16,10 @@ export {
   type RuntimeMode,
   type TargetPlatform,
   type WidgetRegistryEntry,
+  type WireManifest,
+  type WireManifestBackendEntry,
+  type WireManifestPackageEntry,
+  type WireManifestWidgetPluginEntry,
 } from './types.js';
 
 export {
@@ -46,9 +50,16 @@ export {
 } from './aot-analyzer.js';
 
 export {
+  LAYOUT_BACKEND_SPI,
   PlatformMismatchError,
+  RESOLVED_VIRTUAL_WIRE_MANIFEST_ID,
+  VIRTUAL_WIRE_MANIFEST_ID,
+  WIDGET_PLUGIN_SPI,
+  buildWireManifest,
+  buildWireManifestFromPackages,
   classifyPackageKind,
   discoverNativePlatformPackages,
+  generateWireManifestModuleCode,
   inferPlatformsFromExports,
   inferPlatformsFromPlatformDirs,
   inferPlatformsFromSuffixedFiles,
