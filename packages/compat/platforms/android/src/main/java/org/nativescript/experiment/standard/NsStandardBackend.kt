@@ -332,6 +332,7 @@ class NsStandardBackend :
         var inputKeyboardType: Int = 0
         var inputSecure: Boolean = false
         var savedKeyListener: KeyListener? = null
+        var textWatcher: TextWatcher? = null
         var switchOnColor: Int = 0xFF009688.toInt()
         var switchOffColor: Int = 0xFF9E9E9E.toInt()
         var hasSwitchOnColor: Boolean = false
@@ -539,10 +540,31 @@ class NsStandardBackend :
             return
         }
         rec.dirtyFlags = 0
-        val parent = rec.view.parent
-        if (parent is ViewGroup) {
-            parent.removeView(rec.view)
+        rec.suppressEvents = true
+        val view = rec.view
+        if (rec.tapEnabled && view !is android.widget.AdapterView<*>) {
+            view.setOnClickListener(null)
+            rec.tapEnabled = false
         }
+        if (rec.scrollListenerEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            view.setOnScrollChangeListener(null)
+            rec.scrollListenerEnabled = false
+        }
+        when (view) {
+            is EditText -> {
+                rec.textWatcher?.let { view.removeTextChangedListener(it) }
+                view.setOnEditorActionListener(null)
+            }
+            is SwitchCompat -> view.setOnCheckedChangeListener(null)
+            is SeekBar -> view.setOnSeekBarChangeListener(null)
+            is SearchView -> view.setOnQueryTextListener(null)
+            is ImageView -> NsHttpHelper.cancelImageLoad(view)
+        }
+        val parent = view.parent
+        if (parent is ViewGroup) {
+            parent.removeView(view)
+        }
+        rec.textWatcher = null
         rec.adoptedView = null
         rec.placeholderView = null
         rec.cachedSearchTextView = null
@@ -715,7 +737,7 @@ class NsStandardBackend :
             OP_TEXT_FIELD -> {
                 val et = rec.view as? EditText ?: return
                 rec.savedKeyListener = et.keyListener
-                et.addTextChangedListener(object : TextWatcher {
+                val watcher = object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                     override fun afterTextChanged(s: Editable?) {
@@ -726,8 +748,11 @@ class NsStandardBackend :
                             host.emitNodeValueEvent(rec.nodeId, "textChange", next)
                         }
                     }
-                })
+                }
+                rec.textWatcher = watcher
+                et.addTextChangedListener(watcher)
                 et.setOnEditorActionListener { _, actionId, event ->
+                    if (rec.suppressEvents) return@setOnEditorActionListener false
                     val isImeAction = actionId == EditorInfo.IME_ACTION_DONE ||
                         actionId == EditorInfo.IME_ACTION_NEXT ||
                         actionId == EditorInfo.IME_ACTION_PREVIOUS ||
@@ -746,7 +771,7 @@ class NsStandardBackend :
             OP_TEXT_VIEW -> {
                 val et = rec.view as? EditText ?: return
                 rec.savedKeyListener = et.keyListener
-                et.addTextChangedListener(object : TextWatcher {
+                val watcher = object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                     override fun afterTextChanged(s: Editable?) {
@@ -757,7 +782,9 @@ class NsStandardBackend :
                             host.emitNodeValueEvent(rec.nodeId, "textChange", next)
                         }
                     }
-                })
+                }
+                rec.textWatcher = watcher
+                et.addTextChangedListener(watcher)
             }
             OP_SWITCH -> {
                 val sw = rec.view as? SwitchCompat ?: return
@@ -801,6 +828,7 @@ class NsStandardBackend :
                 val sv = rec.view as? SearchView ?: return
                 sv.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
                     override fun onQueryTextSubmit(query: String?): Boolean {
+                        if (rec.suppressEvents) return true
                         host.emitNodeValueEvent(rec.nodeId, "submit", query ?: "")
                         return true
                     }
@@ -1964,7 +1992,7 @@ class NsStandardBackend :
                             rec.suppressEvents = true
                             try {
                                 v.setText(value)
-                                v.setSelection(value.length)
+                                v.setSelection(v.text?.length ?: 0)
                             } finally {
                                 rec.suppressEvents = false
                             }
@@ -1990,15 +2018,25 @@ class NsStandardBackend :
                 rec.rawText = value
                 val tv = rec.view as? TextView
                 if (tv != null) {
-                    tv.text = value
-                    tv.transformationMethod = NsCompatHelpers.IDENTITY_TRANSFORMATION_METHOD
+                    rec.suppressEvents = true
+                    try {
+                        tv.text = value
+                        tv.transformationMethod = NsCompatHelpers.IDENTITY_TRANSFORMATION_METHOD
+                    } finally {
+                        rec.suppressEvents = false
+                    }
                 }
             }
             WPROP_FORMATTED_SPANS_JSON -> {
                 val tv = rec.view as? TextView
                 if (tv != null) {
-                    NsCompatHelpers.applyFormattedSpans(tv, value)
-                    rec.rawText = tv.text?.toString()
+                    rec.suppressEvents = true
+                    try {
+                        NsCompatHelpers.applyFormattedSpans(tv, value)
+                        rec.rawText = tv.text?.toString()
+                    } finally {
+                        rec.suppressEvents = false
+                    }
                 }
             }
             WPROP_HINT -> {
@@ -2028,9 +2066,15 @@ class NsStandardBackend :
     private fun applyImageSrc(img: ImageView, src: String) {
         val trimmed = src.trim()
         if (trimmed.isEmpty()) {
+            NsHttpHelper.cancelImageLoad(img)
             img.setImageDrawable(null)
             return
         }
+        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            NsHttpHelper.loadImageInto(img, trimmed)
+            return
+        }
+        NsHttpHelper.cancelImageLoad(img)
         if (trimmed.startsWith("res://")) {
             val resName = trimmed.removePrefix("res://")
             val ctx = img.context
@@ -2050,10 +2094,6 @@ class NsStandardBackend :
             } else {
                 img.setImageDrawable(null)
             }
-            return
-        }
-        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-            NsHttpHelper.loadImageInto(img, trimmed)
             return
         }
         if (trimmed.startsWith("data:")) {

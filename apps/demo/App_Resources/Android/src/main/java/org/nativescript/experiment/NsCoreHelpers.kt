@@ -511,6 +511,7 @@ object NsImageHelper {
 
     @JvmStatic
     fun loadResourceInto(view: ImageView, resName: String): Boolean {
+        NsHttpHelper.cancelImageLoad(view)
         val ctx = view.context ?: return false
         val id = resolveDrawableId(ctx, resName)
         if (id == 0) return false

@@ -51,8 +51,8 @@ interface NsHttpDirectCallback {
 }
 
 /**
- * Minimal pure-Kotlin `HttpURLConnection` background-thread fetcher + Glide image loader
- * used when `globalThis.fetch` is unavailable on Android V8.
+ * Minimal pure-Kotlin `HttpURLConnection` background-thread fetcher and LRU-cached bitmap
+ * image loader (zero third-party image dependencies) used on Android V8.
  */
 object NsHttpHelper {
     private val executor = Executors.newCachedThreadPool()
@@ -65,6 +65,11 @@ object NsHttpHelper {
     }
     private val activeImageUrls: MutableMap<ImageView, String> =
         Collections.synchronizedMap(WeakHashMap())
+
+    @JvmStatic
+    fun cancelImageLoad(view: ImageView) {
+        activeImageUrls.remove(view)
+    }
 
     private fun isContextDestroyed(view: ImageView): Boolean {
         var unwrapped = view.context ?: return true
