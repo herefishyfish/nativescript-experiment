@@ -36,6 +36,7 @@ export default defineConfig({
     ngJitMode: 'false',
   },
   resolve: {
+    dedupe: ['@angular/core', '@angular/common', '@angular/router', 'rxjs'],
     alias: {
       '@nativescript/angular': path.resolve(__dirname, '../../packages/angular/src/index.ts'),
       '@ns-experiment/angular': path.resolve(__dirname, '../../packages/angular/src/index.ts'),

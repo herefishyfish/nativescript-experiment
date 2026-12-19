@@ -35,6 +35,7 @@ export default defineConfig({
     'process.env.NODE_ENV': '"production"',
   },
   resolve: {
+    dedupe: ['react', 'react-reconciler'],
     alias: {
       '@ns-experiment/core': path.resolve(__dirname, '../../packages/core/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/kernel/src/index.ts'),
