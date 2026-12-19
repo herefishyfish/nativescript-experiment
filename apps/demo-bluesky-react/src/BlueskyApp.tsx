@@ -1,0 +1,1459 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Image, Scroll, Switch, Text, TextField, View, useNsReactHost } from '@ns-experiment/react';
+import type {
+  CollectionItemActionEvent,
+  CollectionItemTapEvent,
+} from '@ns-experiment/widget-collection-view';
+import {
+  NativeCollectionView,
+  type NativeCollectionViewHandle,
+} from './components/NativeCollectionView.js';
+import {
+  ActionSheetOverlay,
+  LightboxOverlay,
+  SnackbarOverlay,
+  buildRepostSheetActions,
+  type SheetAction,
+  type ToastState,
+} from './components/Overlays.js';
+import {
+  buildNotifTemplates,
+  buildPostTemplates,
+  buildSearchTemplates,
+  toActorCvItem,
+  toFeedCvItem,
+  toNotifCvItem,
+  toPostCvItem,
+  type NotifCvItem,
+  type PostCvItem,
+  type SearchCvItem,
+} from './components/collection-templates.js';
+import {
+  DEFAULT_FEEDS,
+  type BskyAuthor,
+  type BskyFeedGenerator,
+  type BskyImageEmbed,
+  type BskyNotification,
+  type BskyPost,
+  type FeedTabDef,
+  type ThemeMode,
+} from './models/bluesky.js';
+import { ComposeScreen } from './screens/ComposeScreen.js';
+import { ProfileView } from './screens/ProfileView.js';
+import { ThreadScreen } from './screens/ThreadScreen.js';
+import {
+  fetchFeed,
+  fetchNotifications,
+  fetchSuggestedFeeds,
+  fetchTimeline,
+  searchActors,
+  searchPosts,
+  signInWithAppPassword,
+  toggleLikeRemote,
+  toggleRepostRemote,
+} from './services/atproto.js';
+import {
+  buildFallbackFeed,
+  getFallbackAuthors,
+  getFallbackFeeds,
+  getFallbackNotifications,
+} from './services/fixtures.js';
+import { appStore } from './services/store.js';
+import { avatarColorForHandle, getPalette, safeInitial } from './services/theme.js';
+
+type TabKey = 'home' | 'search' | 'alerts' | 'profile' | 'settings';
+type SearchMode = 'posts' | 'people' | 'feeds';
+
+type SearchRowItem =
+  | { kind: 'post'; post: BskyPost; loadRemoteImages: boolean }
+  | { kind: 'actor'; actor: BskyAuthor }
+  | { kind: 'feed'; feed: BskyFeedGenerator };
+
+type StackRoute =
+  | { kind: 'thread'; key: string; post: BskyPost }
+  | { kind: 'profile'; key: string; actor: string }
+  | { kind: 'compose'; key: string; replyTo?: BskyPost; quoteTo?: BskyPost };
+
+const TRENDING_TOPICS = ['#nativescript', '#android', '#react', 'science', 'art', 'bsky.app'];
+const THEME_MODES: readonly { mode: ThemeMode; label: string }[] = [
+  { mode: 'light', label: 'Light' },
+  { mode: 'dim', label: 'Dim' },
+  { mode: 'dark', label: 'Dark' },
+];
+const BOTTOM_TABS: readonly { key: TabKey; label: string; icon: string }[] = [
+  { key: 'home', label: 'Home', icon: 'res://ic_home' },
+  { key: 'search', label: 'Search', icon: 'res://ic_search' },
+  { key: 'alerts', label: 'Alerts', icon: 'res://ic_bell' },
+  { key: 'profile', label: 'Profile', icon: 'res://ic_person' },
+  { key: 'settings', label: 'Settings', icon: 'res://ic_settings' },
+];
+
+export function App() {
+  const host = useNsReactHost();
+
+  // Global app state
+  const [themeMode, setThemeMode] = useState<ThemeMode>(appStore.theme);
+  const [compact, setCompact] = useState<boolean>(appStore.compactMode);
+  const [sessionHandle, setSessionHandle] = useState<string | null>(appStore.session?.handle ?? null);
+  const [activeTab, setActiveTab] = useState<TabKey>('home');
+  const [stack, setStack] = useState<readonly StackRoute[]>([]);
+
+  // Overlays
+  const [sheet, setSheet] = useState<{
+    title: string;
+    subtitle?: string;
+    actions: readonly SheetAction[];
+  } | null>(null);
+  const [lightbox, setLightbox] = useState<{
+    images: readonly BskyImageEmbed[];
+    index: number;
+  } | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const palette = useMemo(() => getPalette(themeMode), [themeMode]);
+
+  const showToast = useCallback((message: string, actionText?: string, onAction?: () => void) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ message, actionText, onAction });
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+    }, 3000);
+  }, []);
+
+  // Home feed state
+  const feedCvRef = useRef<NativeCollectionViewHandle<PostCvItem>>(null);
+  const loadedPostsRef = useRef<BskyPost[]>([]);
+  const visibleFeedRef = useRef<BskyPost[]>([]);
+  const cursorRef = useRef<string | undefined>(undefined);
+  const loadingMoreRef = useRef(false);
+  const feedOfflineRef = useRef(false);
+  const [activeFeed, setActiveFeed] = useState<FeedTabDef>(DEFAULT_FEEDS[0]!);
+  const [feedLoading, setFeedLoading] = useState(true);
+  const [feedBanner, setFeedBanner] = useState<string>('');
+
+  // Search state
+  const searchCvRef = useRef<NativeCollectionViewHandle<SearchCvItem>>(null);
+  const searchRowsRef = useRef<SearchRowItem[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchMode, setSearchMode] = useState<SearchMode>('posts');
+  const [searchStatus, setSearchStatus] = useState('Tap a trending topic or search Bluesky');
+  const [searchLoading, setSearchLoading] = useState(false);
+
+  // Alerts state
+  const notifCvRef = useRef<NativeCollectionViewHandle<NotifCvItem>>(null);
+  const notifRowsRef = useRef<BskyNotification[]>([]);
+  const notifLoadedRef = useRef(false);
+  const [unreadCount, setUnreadCount] = useState<number>(
+    () => getFallbackNotifications().filter((n) => !n.isRead).length,
+  );
+
+  // Own profile state
+  const myProfileCvRef = useRef<NativeCollectionViewHandle<PostCvItem>>(null);
+  const [profileTabMounted, setProfileTabMounted] = useState(false);
+
+  // Settings sign-in form state
+  const [loginService, setLoginService] = useState('https://bsky.social');
+  const [loginHandle, setLoginHandle] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [signingIn, setSigningIn] = useState(false);
+
+  // Native templates (compiled ONCE per theme/compact mode change)
+  const postTemplates = useMemo(() => buildPostTemplates(palette, compact), [palette, compact]);
+  const searchTemplates = useMemo(() => buildSearchTemplates(palette, compact), [palette, compact]);
+  const notifTemplates = useMemo(() => buildNotifTemplates(palette), [palette]);
+
+  // Navigation helpers
+  const pushThread = useCallback((post: BskyPost) => {
+    setStack((prev) => [...prev, { kind: 'thread', key: `t-${post.uri}-${Date.now()}`, post }]);
+  }, []);
+
+  const pushProfile = useCallback((actor: string) => {
+    setStack((prev) => [...prev, { kind: 'profile', key: `p-${actor}-${Date.now()}`, actor }]);
+  }, []);
+
+  const pushCompose = useCallback((opts: { replyTo?: BskyPost; quoteTo?: BskyPost } = {}) => {
+    setStack((prev) => [...prev, { kind: 'compose', key: `c-${Date.now()}`, ...opts }]);
+  }, []);
+
+  const popRoute = useCallback(() => {
+    setStack((prev) => (prev.length > 0 ? prev.slice(0, -1) : prev));
+  }, []);
+
+  // Android 13-16 predictive back wiring via host.setBackHandler
+  useEffect(() => {
+    if (!host) return;
+    const hasCustomBack =
+      lightbox !== null || sheet !== null || stack.length > 0 || activeTab !== 'home';
+    if (!hasCustomBack) {
+      host.setBackHandler(null);
+      return;
+    }
+    host.setBackHandler(() => {
+      if (lightbox) {
+        setLightbox(null);
+      } else if (sheet) {
+        setSheet(null);
+      } else if (stack.length > 0) {
+        setStack((prev) => prev.slice(0, -1));
+      } else if (activeTab !== 'home') {
+        setActiveTab('home');
+      }
+    });
+    return () => {
+      host.setBackHandler(null);
+    };
+  }, [host, lightbox, sheet, stack.length, activeTab]);
+
+  // Feed helpers
+  const toFeedItem = useCallback(
+    (p: BskyPost) => toPostCvItem(p, palette, { loadRemoteImages: !feedOfflineRef.current }),
+    [palette],
+  );
+
+  const syncFeedList = useCallback(() => {
+    const visible = loadedPostsRef.current.filter((p) => !appStore.isHidden(p.uri));
+    visibleFeedRef.current = visible;
+    feedCvRef.current?.setItems(visible.map(toFeedItem));
+  }, [toFeedItem]);
+
+  const loadFeed = useCallback(
+    async (feed: FeedTabDef, append: boolean) => {
+      if (append && (loadingMoreRef.current || !cursorRef.current)) return;
+      loadingMoreRef.current = append;
+      if (!append) {
+        cursorRef.current = undefined;
+        setFeedLoading(true);
+        setFeedBanner('');
+      }
+      let fetched: BskyPost[] = [];
+      let nextCursor: string | undefined;
+      let offline = false;
+      try {
+        if (feed.requiresAuth) {
+          if (appStore.session) {
+            const res = await fetchTimeline(appStore.session, 25, append ? cursorRef.current : undefined);
+            fetched = res.posts;
+            nextCursor = res.cursor;
+          } else {
+            const res = await fetchFeed(DEFAULT_FEEDS[0]!.feedUri!, 25, append ? cursorRef.current : undefined);
+            fetched = res.posts;
+            nextCursor = res.cursor;
+          }
+        } else if (feed.feedUri) {
+          const res = await fetchFeed(feed.feedUri, 25, append ? cursorRef.current : undefined);
+          fetched = res.posts;
+          nextCursor = res.cursor;
+        }
+      } catch {
+        offline = true;
+        fetched = buildFallbackFeed(25);
+        nextCursor = undefined;
+      } finally {
+        loadingMoreRef.current = false;
+        setFeedLoading(false);
+      }
+
+      feedOfflineRef.current = offline;
+      cursorRef.current = nextCursor;
+
+      if (append) {
+        const seen = new Set(loadedPostsRef.current.map((p) => p.uri));
+        const unique = fetched.filter((p) => !seen.has(p.uri));
+        if (unique.length > 0) {
+          loadedPostsRef.current = [...loadedPostsRef.current, ...unique];
+          const visNew = unique.filter((p) => !appStore.isHidden(p.uri));
+          if (visNew.length > 0) {
+            visibleFeedRef.current = [...visibleFeedRef.current, ...visNew];
+            feedCvRef.current?.appendItems(visNew.map(toFeedItem));
+          }
+        }
+      } else {
+        const drafts = appStore.getLocalPosts();
+        loadedPostsRef.current = [...drafts, ...fetched];
+        syncFeedList();
+      }
+
+      if (offline) {
+        setFeedBanner('Offline mode — showing sample Bluesky posts');
+      } else if (feed.requiresAuth && !appStore.session) {
+        setFeedBanner('Sign in under Settings for your Following feed (showing Discover)');
+      } else {
+        setFeedBanner('');
+      }
+    },
+    [syncFeedList, toFeedItem],
+  );
+
+  useEffect(() => {
+    void loadFeed(activeFeed, false);
+  }, [activeFeed, loadFeed]);
+
+  // Re-skin existing list rows when theme changes
+  useEffect(() => {
+    if (visibleFeedRef.current.length > 0) {
+      feedCvRef.current?.setItems(visibleFeedRef.current.map(toFeedItem));
+    }
+    if (notifRowsRef.current.length > 0) {
+      notifCvRef.current?.setItems(notifRowsRef.current.map((n) => toNotifCvItem(n, palette)));
+    }
+  }, [palette, toFeedItem]);
+
+  // Shared sheet openers
+  const openRepostSheet = useCallback(
+    (post: BskyPost, onToggleRepost: () => void) => {
+      setSheet({
+        title: 'Repost or Quote',
+        subtitle: `@${post.author.handle}`,
+        actions: buildRepostSheetActions(post, palette, {
+          onRepost: onToggleRepost,
+          onQuote: () => pushCompose({ quoteTo: post }),
+        }),
+      });
+    },
+    [palette, pushCompose],
+  );
+
+  const openMoreSheet = useCallback(
+    (post: BskyPost, onToggleBookmark: () => void, allowHide = false) => {
+      const actions: SheetAction[] = [
+        {
+          label: 'View Thread',
+          icon: 'res://ic_reply',
+          onPress: () => pushThread(post),
+        },
+        {
+          label: `View @${post.author.handle}`,
+          icon: 'res://ic_person',
+          onPress: () => pushProfile(post.author.handle || post.author.did),
+        },
+        {
+          label: post.bookmarked ? 'Remove Bookmark' : 'Save Bookmark',
+          icon: post.bookmarked ? 'res://ic_bookmark_filled' : 'res://ic_bookmark',
+          tint: palette.accent,
+          onPress: onToggleBookmark,
+        },
+      ];
+      if (allowHide) {
+        actions.push({
+          label: 'Hide Post',
+          icon: 'res://ic_eye_off',
+          tint: palette.danger,
+          onPress: () => {
+            appStore.hidePost(post.uri);
+            syncFeedList();
+            showToast('Post hidden from feed', 'Undo', () => {
+              appStore.unhidePost(post.uri);
+              syncFeedList();
+            });
+          },
+        });
+      }
+      setSheet({
+        title: post.author.displayName || post.author.handle,
+        subtitle: `@${post.author.handle}`,
+        actions,
+      });
+    },
+    [palette, pushProfile, pushThread, showToast, syncFeedList],
+  );
+
+  const handlePostAction = useCallback(
+    (post: BskyPost, action: string, patch: () => void, allowHide: boolean) => {
+      switch (action) {
+        case 'profile':
+          pushProfile(post.author.handle || post.author.did);
+          return;
+        case 'photo0':
+        case 'photo1':
+        case 'photo2':
+        case 'photo3': {
+          const photoIdx = Number(action.slice(5)) || 0;
+          const imgs = post.embed?.images;
+          if (imgs && imgs.length > photoIdx) {
+            setLightbox({ images: imgs, index: photoIdx });
+          } else {
+            pushThread(post);
+          }
+          return;
+        }
+        case 'reply':
+          pushCompose({ replyTo: post });
+          return;
+        case 'like': {
+          const next = !post.liked;
+          post.liked = next;
+          post.likeCount = Math.max(0, post.likeCount + (next ? 1 : -1));
+          appStore.recordLike(post.uri, next);
+          patch();
+          if (appStore.session) {
+            void toggleLikeRemote(appStore.session, post, next)
+              .then((uri) => {
+                post.likeUri = uri;
+              })
+              .catch(() => {});
+          }
+          return;
+        }
+        case 'repost': {
+          const doRepost = () => {
+            const next = !post.reposted;
+            post.reposted = next;
+            post.repostCount = Math.max(0, post.repostCount + (next ? 1 : -1));
+            appStore.recordRepost(post.uri, next);
+            patch();
+            showToast(next ? 'Reposted to your feed' : 'Removed repost');
+            if (appStore.session) {
+              void toggleRepostRemote(appStore.session, post, next)
+                .then((uri) => {
+                  post.repostUri = uri;
+                })
+                .catch(() => {});
+            }
+          };
+          openRepostSheet(post, doRepost);
+          return;
+        }
+        case 'bookmark': {
+          const saved = appStore.toggleBookmark(post.uri);
+          post.bookmarked = saved;
+          patch();
+          showToast(saved ? 'Saved to bookmarks' : 'Removed bookmark');
+          return;
+        }
+        case 'more': {
+          openMoreSheet(
+            post,
+            () => {
+              const saved = appStore.toggleBookmark(post.uri);
+              post.bookmarked = saved;
+              patch();
+              showToast(saved ? 'Saved to bookmarks' : 'Removed bookmark');
+            },
+            allowHide,
+          );
+          return;
+        }
+      }
+    },
+    [openMoreSheet, openRepostSheet, pushCompose, pushProfile, pushThread, showToast],
+  );
+
+  // Home CollectionView handlers
+  const handleFeedTap = useCallback(
+    (ev: CollectionItemTapEvent<PostCvItem>) => {
+      const post = visibleFeedRef.current[ev.index];
+      if (post) pushThread(post);
+    },
+    [pushThread],
+  );
+
+  const handleFeedAction = useCallback(
+    (ev: CollectionItemActionEvent<PostCvItem>) => {
+      const post = visibleFeedRef.current[ev.index];
+      if (!post) return;
+      const idx = ev.index;
+      handlePostAction(
+        post,
+        ev.action,
+        () => feedCvRef.current?.updateItem(idx, toFeedItem(post)),
+        true,
+      );
+    },
+    [handlePostAction, toFeedItem],
+  );
+
+  const handleLoadMore = useCallback(() => {
+    void loadFeed(activeFeed, true);
+  }, [activeFeed, loadFeed]);
+
+  // Search execution
+  const runSearch = useCallback(
+    async (queryOverride?: string, modeOverride?: SearchMode) => {
+      const q = (queryOverride ?? searchQuery).trim();
+      const mode = modeOverride ?? searchMode;
+
+      if (mode === 'feeds') {
+        setSearchLoading(true);
+        setSearchStatus('Loading suggested Bluesky feeds...');
+        let feeds: BskyFeedGenerator[] = [];
+        try {
+          feeds = await fetchSuggestedFeeds(20);
+        } catch {
+          feeds = getFallbackFeeds();
+        } finally {
+          setSearchLoading(false);
+        }
+        if (q) {
+          const ql = q.toLowerCase();
+          feeds = feeds.filter(
+            (f) => f.displayName.toLowerCase().includes(ql) || (f.description || '').toLowerCase().includes(ql),
+          );
+        }
+        searchRowsRef.current = feeds.map((feed) => ({ kind: 'feed', feed }));
+        searchCvRef.current?.setItems(feeds.map(toFeedCvItem));
+        setSearchStatus(`${feeds.length} Bluesky feed(s) — tap any feed to open`);
+        return;
+      }
+
+      if (!q) {
+        setSearchStatus('Tap a trending topic above or enter a search query');
+        return;
+      }
+
+      setSearchLoading(true);
+      setSearchStatus(`Searching ${mode} for "${q}"...`);
+
+      if (mode === 'people') {
+        let actors: BskyAuthor[] = [];
+        try {
+          actors = await searchActors(q, 20);
+        } catch {
+          actors = getFallbackAuthors();
+        } finally {
+          setSearchLoading(false);
+        }
+        searchRowsRef.current = actors.map((actor) => ({ kind: 'actor', actor }));
+        searchCvRef.current?.setItems(actors.map(toActorCvItem));
+        setSearchStatus(`${actors.length} account(s) found`);
+        return;
+      }
+
+      let posts: BskyPost[] = [];
+      let offline = false;
+      try {
+        const res = await searchPosts(q, 'top', 25);
+        posts = res.posts;
+      } catch {
+        offline = true;
+        posts = buildFallbackFeed(12);
+      } finally {
+        setSearchLoading(false);
+      }
+      searchRowsRef.current = posts.map((post) => ({ kind: 'post', post, loadRemoteImages: !offline }));
+      searchCvRef.current?.setItems(
+        posts.map((post) => toPostCvItem(post, palette, { loadRemoteImages: !offline })),
+      );
+      setSearchStatus(`${posts.length} post(s) for "${q}"`);
+    },
+    [palette, searchMode, searchQuery],
+  );
+
+  const handleSearchTap = useCallback(
+    (ev: CollectionItemTapEvent<SearchCvItem>) => {
+      const row = searchRowsRef.current[ev.index];
+      if (!row) return;
+      if (row.kind === 'post') pushThread(row.post);
+      else if (row.kind === 'actor') pushProfile(row.actor.handle || row.actor.did);
+      else {
+        setActiveFeed({ id: row.feed.uri, label: row.feed.displayName, feedUri: row.feed.uri });
+        setActiveTab('home');
+        showToast(`Switched to ${row.feed.displayName}`);
+      }
+    },
+    [pushProfile, pushThread, showToast],
+  );
+
+  const handleSearchAction = useCallback(
+    (ev: CollectionItemActionEvent<SearchCvItem>) => {
+      const row = searchRowsRef.current[ev.index];
+      if (!row || row.kind !== 'post') return;
+      const idx = ev.index;
+      handlePostAction(
+        row.post,
+        ev.action,
+        () =>
+          searchCvRef.current?.updateItem(
+            idx,
+            toPostCvItem(row.post, palette, { loadRemoteImages: row.loadRemoteImages }),
+          ),
+        false,
+      );
+    },
+    [handlePostAction, palette],
+  );
+
+  // Alerts loader
+  const loadAlerts = useCallback(async () => {
+    let list: BskyNotification[] = [];
+    if (appStore.session) {
+      try {
+        list = await fetchNotifications(appStore.session, 25);
+      } catch {
+        list = getFallbackNotifications();
+      }
+    } else {
+      list = getFallbackNotifications();
+    }
+    notifRowsRef.current = list;
+    notifCvRef.current?.setItems(list.map((n) => toNotifCvItem(n, palette)));
+  }, [palette]);
+
+  const handleTabPress = useCallback(
+    (tab: TabKey) => {
+      if (tab === activeTab) {
+        if (tab === 'home') feedCvRef.current?.scrollToIndex(0, true);
+        else if (tab === 'search') searchCvRef.current?.scrollToIndex(0, true);
+        else if (tab === 'alerts') notifCvRef.current?.scrollToIndex(0, true);
+        else if (tab === 'profile') myProfileCvRef.current?.scrollToIndex(0, true);
+        return;
+      }
+      setActiveTab(tab);
+      if (tab === 'alerts') {
+        setUnreadCount(0);
+        if (!notifLoadedRef.current) {
+          notifLoadedRef.current = true;
+          void loadAlerts();
+        }
+      } else if (tab === 'profile' && !profileTabMounted) {
+        setProfileTabMounted(true);
+      }
+    },
+    [activeTab, loadAlerts, profileTabMounted],
+  );
+
+  // Auth handlers
+  const handleSignIn = useCallback(async () => {
+    if (!loginHandle.trim() || !loginPassword || signingIn) {
+      showToast('Enter handle and App Password');
+      return;
+    }
+    setSigningIn(true);
+    try {
+      const sess = await signInWithAppPassword(loginHandle, loginPassword, loginService);
+      appStore.setSession(sess);
+      setSessionHandle(sess.handle);
+      setLoginPassword('');
+      notifLoadedRef.current = false;
+      showToast(`Signed in as @${sess.handle}`);
+    } catch (err) {
+      showToast(`Sign-in failed: ${String((err as Error)?.message ?? err)}`);
+    } finally {
+      setSigningIn(false);
+    }
+  }, [loginHandle, loginPassword, loginService, showToast, signingIn]);
+
+  const handleSignOut = useCallback(() => {
+    appStore.setSession(null);
+    setSessionHandle(null);
+    notifLoadedRef.current = false;
+    showToast('Signed out of Bluesky');
+  }, [showToast]);
+
+  const currentActorHandle = sessionHandle || 'bsky.app';
+  const topRoute = stack.length > 0 ? stack[stack.length - 1] : null;
+  const tabTitleMap: Record<TabKey, string> = {
+    home: 'Bluesky',
+    search: 'Search',
+    alerts: 'Notifications',
+    profile: 'Profile',
+    settings: 'Settings',
+  };
+
+  return (
+    <View style={{ flex: 1, width: '100%', height: '100%', backgroundColor: palette.bg }}>
+      {/* Main 5-Tab Shell (always mounted so feed scroll position survives thread navigation!) */}
+      <View
+        style={{
+          flex: 1,
+          width: '100%',
+          flexDirection: 'column',
+          display: topRoute ? 'none' : 'flex',
+        }}
+      >
+        {/* Top Header */}
+        <View
+          style={{
+            flexShrink: 0,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            height: 52,
+            paddingLeft: 14,
+            paddingRight: 14,
+            backgroundColor: palette.bg,
+          }}
+        >
+          {activeTab === 'home' ? (
+            <>
+              <View
+                onTap={() => handleTabPress('profile')}
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: 15,
+                  backgroundColor: avatarColorForHandle(currentActorHandle),
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Text
+                  text={safeInitial(currentActorHandle, currentActorHandle)}
+                  style={{ fontSize: 13, fontWeight: 'bold', color: '#FFFFFF' }}
+                />
+              </View>
+              <View
+                onTap={() => feedCvRef.current?.scrollToIndex(0, true)}
+                style={{ padding: 6 }}
+              >
+                <Image src="res://ic_bluesky" stretch="aspectFit" style={{ width: 28, height: 28 }} />
+              </View>
+              <View
+                onTap={() => {
+                  setSearchMode('feeds');
+                  setActiveTab('search');
+                  void runSearch('', 'feeds');
+                }}
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 17,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Image
+                  src="res://ic_hash"
+                  stretch="aspectFit"
+                  tintColor={palette.textSecondary}
+                  style={{ width: 20, height: 20 }}
+                />
+              </View>
+            </>
+          ) : (
+            <Text
+              text={tabTitleMap[activeTab]}
+              style={{ fontSize: 20, fontWeight: 'bold', color: palette.textPrimary }}
+            />
+          )}
+        </View>
+
+        {/* TAB 1: HOME */}
+        <View
+          style={{
+            flexGrow: 1,
+            flexShrink: 1,
+            flexBasis: 0,
+            height: 0,
+            width: '100%',
+            flexDirection: 'column',
+            display: activeTab === 'home' ? 'flex' : 'none',
+          }}
+        >
+          {/* Horizontal Feed Tabs */}
+          <View style={{ flexShrink: 0, width: '100%', height: 42, backgroundColor: palette.bg }}>
+            <Scroll orientation="horizontal" style={{ width: '100%', height: 42 }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  paddingLeft: 8,
+                  paddingRight: 8,
+                  height: 42,
+                }}
+              >
+                {DEFAULT_FEEDS.map((feed) => {
+                  const isActive = feed.id === activeFeed.id;
+                  return (
+                    <View
+                      key={feed.id}
+                      onTap={() => {
+                        if (feed.id === activeFeed.id) {
+                          void loadFeed(feed, false);
+                        } else {
+                          setActiveFeed(feed);
+                        }
+                      }}
+                      style={{
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        paddingLeft: 14,
+                        paddingRight: 14,
+                        height: 42,
+                      }}
+                    >
+                      <Text
+                        text={feed.label}
+                        style={{
+                          fontSize: 15,
+                          fontWeight: 'bold',
+                          color: isActive ? palette.textPrimary : palette.textSecondary,
+                        }}
+                      />
+                      <View
+                        style={{
+                          width: '100%',
+                          height: 3,
+                          marginTop: 5,
+                          borderRadius: 2,
+                          backgroundColor: isActive ? palette.accent : 'transparent',
+                        }}
+                      />
+                    </View>
+                  );
+                })}
+              </View>
+            </Scroll>
+          </View>
+          <View style={{ flexShrink: 0, width: '100%', height: 1, backgroundColor: palette.border }} />
+
+          {feedBanner ? (
+            <View
+              style={{
+                flexShrink: 0,
+                paddingTop: 6,
+                paddingBottom: 6,
+                paddingLeft: 14,
+                paddingRight: 14,
+                backgroundColor: palette.surface,
+              }}
+            >
+              <Text
+                text={feedBanner}
+                style={{ fontSize: 12, color: palette.textSecondary, textAlign: 'center' }}
+              />
+            </View>
+          ) : null}
+
+          <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, height: 0, width: '100%' }}>
+            <NativeCollectionView
+              ref={feedCvRef}
+              templates={postTemplates}
+              backgroundColor={palette.bg}
+              loadMoreThreshold={4}
+              recyclePoolSize={24}
+              onItemTap={handleFeedTap}
+              onItemAction={handleFeedAction}
+              onLoadMore={handleLoadMore}
+            />
+
+            {feedLoading ? (
+              <View style={{ position: 'absolute', left: 0, top: 20, right: 0, alignItems: 'center' }}>
+                <View
+                  style={{
+                    backgroundColor: palette.surface,
+                    borderRadius: 16,
+                    borderWidth: 1,
+                    borderColor: palette.border,
+                    paddingTop: 6,
+                    paddingBottom: 6,
+                    paddingLeft: 14,
+                    paddingRight: 14,
+                  }}
+                >
+                  <Text text="Loading feed..." style={{ fontSize: 13, color: palette.textSecondary }} />
+                </View>
+              </View>
+            ) : null}
+
+            {/* Floating Compose FAB */}
+            <View
+              onTap={() => pushCompose()}
+              style={{
+                position: 'absolute',
+                right: 18,
+                bottom: 18,
+                width: 56,
+                height: 56,
+                borderRadius: 28,
+                backgroundColor: palette.accent,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Image
+                src="res://ic_compose"
+                stretch="aspectFit"
+                tintColor="#FFFFFF"
+                style={{ width: 24, height: 24 }}
+              />
+            </View>
+          </View>
+        </View>
+
+        {/* TAB 2: SEARCH */}
+        <View
+          style={{
+            flexGrow: 1,
+            flexShrink: 1,
+            flexBasis: 0,
+            height: 0,
+            width: '100%',
+            flexDirection: 'column',
+            display: activeTab === 'search' ? 'flex' : 'none',
+          }}
+        >
+          <View
+            style={{
+              flexShrink: 0,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+              paddingTop: 4,
+              paddingBottom: 8,
+              paddingLeft: 14,
+              paddingRight: 14,
+            }}
+          >
+            <TextField
+              text={searchQuery}
+              hint="Search posts, people, or feeds"
+              hintColor={palette.textMuted}
+              onTextChange={(ev) => setSearchQuery(String(ev.value ?? ''))}
+              onReturnPress={() => {
+                void runSearch();
+              }}
+              style={{
+                flex: 1,
+                height: 40,
+                backgroundColor: palette.surface,
+                color: palette.textPrimary,
+                borderRadius: 20,
+                borderWidth: 1,
+                borderColor: palette.border,
+                paddingLeft: 14,
+                paddingRight: 14,
+                fontSize: 14,
+              }}
+            />
+            <View
+              onTap={() => {
+                void runSearch();
+              }}
+              style={{
+                backgroundColor: palette.accent,
+                borderRadius: 18,
+                paddingTop: 9,
+                paddingBottom: 9,
+                paddingLeft: 16,
+                paddingRight: 16,
+              }}
+            >
+              <Text text="Search" style={{ fontSize: 13, fontWeight: 'bold', color: '#FFFFFF' }} />
+            </View>
+          </View>
+
+          <View style={{ flexShrink: 0, width: '100%', height: 36 }}>
+            <Scroll orientation="horizontal" style={{ width: '100%', height: 36 }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 8,
+                  paddingLeft: 14,
+                  paddingRight: 14,
+                  height: 36,
+                }}
+              >
+                {TRENDING_TOPICS.map((topic) => (
+                  <View
+                    key={topic}
+                    onTap={() => {
+                      setSearchQuery(topic);
+                      setSearchMode('posts');
+                      void runSearch(topic, 'posts');
+                    }}
+                    style={{
+                      backgroundColor: palette.surface,
+                      borderColor: palette.border,
+                      borderWidth: 1,
+                      borderRadius: 15,
+                      paddingTop: 5,
+                      paddingBottom: 5,
+                      paddingLeft: 12,
+                      paddingRight: 12,
+                    }}
+                  >
+                    <Text text={topic} style={{ fontSize: 12, fontWeight: 'bold', color: palette.textPrimary }} />
+                  </View>
+                ))}
+              </View>
+            </Scroll>
+          </View>
+
+          <View
+            style={{
+              flexShrink: 0,
+              flexDirection: 'row',
+              gap: 6,
+              paddingTop: 6,
+              paddingBottom: 8,
+              paddingLeft: 14,
+              paddingRight: 14,
+            }}
+          >
+            {(['posts', 'people', 'feeds'] as const).map((m) => {
+              const active = m === searchMode;
+              return (
+                <View
+                  key={m}
+                  onTap={() => {
+                    setSearchMode(m);
+                    void runSearch(searchQuery, m);
+                  }}
+                  style={{
+                    flex: 1,
+                    alignItems: 'center',
+                    paddingTop: 7,
+                    paddingBottom: 7,
+                    borderRadius: 16,
+                    backgroundColor: active ? palette.accent : palette.surface,
+                  }}
+                >
+                  <Text
+                    text={m === 'posts' ? 'Posts' : m === 'people' ? 'People' : 'Feeds'}
+                    style={{ fontSize: 13, fontWeight: 'bold', color: active ? '#FFFFFF' : palette.textSecondary }}
+                  />
+                </View>
+              );
+            })}
+          </View>
+
+          <Text
+            text={searchLoading ? 'Searching...' : searchStatus}
+            style={{ flexShrink: 0, fontSize: 12, color: palette.textSecondary, textAlign: 'center', paddingBottom: 6 }}
+          />
+          <View style={{ flexShrink: 0, width: '100%', height: 1, backgroundColor: palette.border }} />
+
+          <NativeCollectionView
+            ref={searchCvRef}
+            templates={searchTemplates}
+            backgroundColor={palette.bg}
+            recyclePoolSize={20}
+            onItemTap={handleSearchTap}
+            onItemAction={handleSearchAction}
+          />
+        </View>
+
+        {/* TAB 3: ALERTS */}
+        <View
+          style={{
+            flexGrow: 1,
+            flexShrink: 1,
+            flexBasis: 0,
+            height: 0,
+            width: '100%',
+            flexDirection: 'column',
+            display: activeTab === 'alerts' ? 'flex' : 'none',
+          }}
+        >
+          <View
+            style={{
+              flexShrink: 0,
+              margin: 12,
+              padding: 14,
+              borderRadius: 12,
+              backgroundColor: palette.surface,
+              borderWidth: 1,
+              borderColor: palette.border,
+            }}
+          >
+            <Text text="Activity & Alerts" style={{ fontSize: 15, fontWeight: 'bold', color: palette.textPrimary }} />
+            <Text
+              text={
+                sessionHandle
+                  ? `Showing live activity for @${sessionHandle}`
+                  : 'Sign in with a Bluesky App Password in Settings for live notifications, or preview activity below.'
+              }
+              style={{ fontSize: 12, color: palette.textSecondary, marginTop: 4, textWrap: true }}
+            />
+          </View>
+          <View style={{ width: '100%', height: 1, backgroundColor: palette.border }} />
+          <NativeCollectionView
+            ref={notifCvRef}
+            templates={notifTemplates}
+            backgroundColor={palette.bg}
+            recyclePoolSize={16}
+            onItemTap={(ev) => {
+              const n = notifRowsRef.current[ev.index];
+              if (n) pushProfile(n.author.handle || n.author.did);
+            }}
+          />
+        </View>
+
+        {/* TAB 4: OWN PROFILE */}
+        <View
+          style={{
+            flexGrow: 1,
+            flexShrink: 1,
+            flexBasis: 0,
+            height: 0,
+            width: '100%',
+            display: activeTab === 'profile' ? 'flex' : 'none',
+          }}
+        >
+          {profileTabMounted ? (
+            <ProfileView
+              actor={currentActorHandle}
+              palette={palette}
+              compact={compact}
+              collectionRef={myProfileCvRef}
+              onOpenThread={pushThread}
+              onOpenLightbox={(images, index) => setLightbox({ images, index })}
+              onOpenCompose={pushCompose}
+              onOpenRepostSheet={openRepostSheet}
+              onOpenMoreSheet={(post, toggleBm) => openMoreSheet(post, toggleBm, false)}
+              onToast={(msg) => showToast(msg)}
+            />
+          ) : null}
+        </View>
+
+        {/* TAB 5: SETTINGS */}
+        <View
+          style={{
+            flexGrow: 1,
+            flexShrink: 1,
+            flexBasis: 0,
+            height: 0,
+            width: '100%',
+            display: activeTab === 'settings' ? 'flex' : 'none',
+          }}
+        >
+          <Scroll orientation="vertical" style={{ flex: 1, width: '100%' }}>
+            <View style={{ padding: 14, gap: 14 }}>
+              {/* Account Card */}
+              <Text text="ACCOUNT" style={{ fontSize: 12, fontWeight: 'bold', color: palette.textMuted }} />
+              <View
+                style={{
+                  padding: 16,
+                  borderRadius: 14,
+                  backgroundColor: palette.surface,
+                  borderWidth: 1,
+                  borderColor: palette.border,
+                  gap: 10,
+                }}
+              >
+                <Text text="Bluesky Sign In" style={{ fontSize: 16, fontWeight: 'bold', color: palette.textPrimary }} />
+                <Text
+                  text={
+                    sessionHandle
+                      ? `Signed in as @${sessionHandle}`
+                      : 'Not signed in (browsing public.api.bsky.app)'
+                  }
+                  style={{ fontSize: 13, color: palette.textSecondary }}
+                />
+                <TextField
+                  text={loginService}
+                  hint="PDS Service URL"
+                  hintColor={palette.textMuted}
+                  onTextChange={(ev) => setLoginService(String(ev.value ?? ''))}
+                  style={{
+                    height: 42,
+                    backgroundColor: palette.bg,
+                    color: palette.textPrimary,
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: palette.border,
+                    paddingLeft: 12,
+                    paddingRight: 12,
+                    fontSize: 14,
+                  }}
+                />
+                <TextField
+                  text={loginHandle}
+                  hint="Handle (e.g. alice.bsky.social)"
+                  hintColor={palette.textMuted}
+                  onTextChange={(ev) => setLoginHandle(String(ev.value ?? ''))}
+                  style={{
+                    height: 42,
+                    backgroundColor: palette.bg,
+                    color: palette.textPrimary,
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: palette.border,
+                    paddingLeft: 12,
+                    paddingRight: 12,
+                    fontSize: 14,
+                  }}
+                />
+                <TextField
+                  text={loginPassword}
+                  hint="App Password"
+                  hintColor={palette.textMuted}
+                  secure={true}
+                  onTextChange={(ev) => setLoginPassword(String(ev.value ?? ''))}
+                  style={{
+                    height: 42,
+                    backgroundColor: palette.bg,
+                    color: palette.textPrimary,
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: palette.border,
+                    paddingLeft: 12,
+                    paddingRight: 12,
+                    fontSize: 14,
+                  }}
+                />
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <View
+                    onTap={() => {
+                      void handleSignIn();
+                    }}
+                    style={{
+                      flex: 1,
+                      alignItems: 'center',
+                      paddingTop: 10,
+                      paddingBottom: 10,
+                      borderRadius: 10,
+                      backgroundColor: palette.accent,
+                    }}
+                  >
+                    <Text text={signingIn ? '...' : 'Sign In'} style={{ fontSize: 14, fontWeight: 'bold', color: '#FFFFFF' }} />
+                  </View>
+                  <View
+                    onTap={handleSignOut}
+                    style={{
+                      flex: 1,
+                      alignItems: 'center',
+                      paddingTop: 10,
+                      paddingBottom: 10,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: palette.border,
+                    }}
+                  >
+                    <Text text="Sign Out" style={{ fontSize: 14, fontWeight: 'bold', color: palette.textPrimary }} />
+                  </View>
+                </View>
+              </View>
+
+              {/* Appearance Card */}
+              <Text text="APPEARANCE" style={{ fontSize: 12, fontWeight: 'bold', color: palette.textMuted }} />
+              <View
+                style={{
+                  padding: 16,
+                  borderRadius: 14,
+                  backgroundColor: palette.surface,
+                  borderWidth: 1,
+                  borderColor: palette.border,
+                  gap: 12,
+                }}
+              >
+                <Text text="Color Mode" style={{ fontSize: 15, fontWeight: 'bold', color: palette.textPrimary }} />
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {THEME_MODES.map((m) => {
+                    const active = m.mode === themeMode;
+                    return (
+                      <View
+                        key={m.mode}
+                        onTap={() => {
+                          appStore.setTheme(m.mode);
+                          setThemeMode(m.mode);
+                        }}
+                        style={{
+                          flex: 1,
+                          alignItems: 'center',
+                          paddingTop: 9,
+                          paddingBottom: 9,
+                          borderRadius: 10,
+                          backgroundColor: active ? palette.accent : palette.bg,
+                          borderWidth: 1,
+                          borderColor: active ? palette.accent : palette.border,
+                        }}
+                      >
+                        <Text
+                          text={m.label}
+                          style={{ fontSize: 13, fontWeight: 'bold', color: active ? '#FFFFFF' : palette.textPrimary }}
+                        />
+                      </View>
+                    );
+                  })}
+                </View>
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
+                  <View style={{ flex: 1, paddingRight: 12 }}>
+                    <Text text="Compact Post Density" style={{ fontSize: 15, fontWeight: 'bold', color: palette.textPrimary }} />
+                    <Text text="Tighter spacing for faster scanning" style={{ fontSize: 12, color: palette.textSecondary, marginTop: 2 }} />
+                  </View>
+                  <Switch
+                    checked={compact}
+                    color={palette.accent}
+                    onCheckedChange={(ev) => {
+                      const next = Boolean(ev.value);
+                      appStore.setCompactMode(next);
+                      setCompact(next);
+                    }}
+                  />
+                </View>
+              </View>
+
+              {/* Runtime Diagnostics */}
+              <Text text="ENGINE" style={{ fontSize: 12, fontWeight: 'bold', color: palette.textMuted }} />
+              <View
+                style={{
+                  padding: 16,
+                  borderRadius: 14,
+                  backgroundColor: palette.surface,
+                  borderWidth: 1,
+                  borderColor: palette.border,
+                  gap: 6,
+                }}
+              >
+                <Text text="React 19 Direct-to-SAB" style={{ fontSize: 15, fontWeight: 'bold', color: palette.textPrimary }} />
+                <Text
+                  text={`Renderer: @ns-experiment/react (React 19 + C11 SAB)\nBackend: NsStandardBackend (pure Kotlin views, 0 compat layer)\nList engine: ns/CollectionView (0 JS/JNI on scroll)\nN-API UI: ${host?.isNativeNapiBackend ? 'active' : 'fallback'} · Active nodes: ${host?.activeNodeCount ?? 0}`}
+                  style={{ fontSize: 12, color: palette.textSecondary, textWrap: true }}
+                />
+              </View>
+            </View>
+          </Scroll>
+        </View>
+
+        {/* Bottom Navigation Bar */}
+        <View style={{ flexShrink: 0, width: '100%', height: 1, backgroundColor: palette.border }} />
+        <View
+          style={{
+            flexShrink: 0,
+            flexDirection: 'row',
+            alignItems: 'center',
+            height: 60,
+            backgroundColor: palette.bg,
+            paddingLeft: 4,
+            paddingRight: 4,
+          }}
+        >
+          {BOTTOM_TABS.map((t) => {
+            const active = t.key === activeTab;
+            const tint = active ? palette.accent : palette.textSecondary;
+            return (
+              <View
+                key={t.key}
+                onTap={() => handleTabPress(t.key)}
+                style={{
+                  flex: 1,
+                  height: 60,
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 2,
+                }}
+              >
+                <View
+                  style={{
+                    width: 48,
+                    height: 28,
+                    borderRadius: 14,
+                    backgroundColor: active ? palette.accentSoft : 'transparent',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Image src={t.icon} stretch="aspectFit" tintColor={tint} style={{ width: 20, height: 20 }} />
+                  {t.key === 'alerts' && unreadCount > 0 ? (
+                    <View
+                      style={{
+                        position: 'absolute',
+                        right: 6,
+                        top: 2,
+                        minWidth: 15,
+                        height: 15,
+                        borderRadius: 8,
+                        backgroundColor: palette.accent,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        paddingLeft: 4,
+                        paddingRight: 4,
+                      }}
+                    >
+                      <Text text={String(unreadCount)} style={{ fontSize: 9, fontWeight: 'bold', color: '#FFFFFF' }} />
+                    </View>
+                  ) : null}
+                </View>
+                <Text
+                  text={t.label}
+                  style={{
+                    fontSize: 11,
+                    fontWeight: active ? 'bold' : 'normal',
+                    color: tint,
+                  }}
+                />
+              </View>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* Active Navigation Stack Screen (Thread / Profile / Compose) */}
+      {topRoute?.kind === 'thread' ? (
+        <ThreadScreen
+          key={topRoute.key}
+          post={topRoute.post}
+          palette={palette}
+          compact={compact}
+          onBack={popRoute}
+          onOpenThread={pushThread}
+          onOpenProfile={pushProfile}
+          onOpenLightbox={(images, index) => setLightbox({ images, index })}
+          onOpenCompose={pushCompose}
+          onOpenRepostSheet={openRepostSheet}
+          onOpenMoreSheet={(post, toggleBm) => openMoreSheet(post, toggleBm, false)}
+          onToast={(msg) => showToast(msg)}
+        />
+      ) : null}
+
+      {topRoute?.kind === 'profile' ? (
+        <ProfileView
+          key={topRoute.key}
+          actor={topRoute.actor}
+          palette={palette}
+          compact={compact}
+          showBackHeader={true}
+          onBack={popRoute}
+          onOpenThread={pushThread}
+          onOpenLightbox={(images, index) => setLightbox({ images, index })}
+          onOpenCompose={pushCompose}
+          onOpenRepostSheet={openRepostSheet}
+          onOpenMoreSheet={(post, toggleBm) => openMoreSheet(post, toggleBm, false)}
+          onToast={(msg) => showToast(msg)}
+        />
+      ) : null}
+
+      {topRoute?.kind === 'compose' ? (
+        <ComposeScreen
+          key={topRoute.key}
+          palette={palette}
+          replyTo={topRoute.replyTo}
+          quoteTo={topRoute.quoteTo}
+          onCancel={popRoute}
+          onPublished={(_post, remote) => {
+            popRoute();
+            const drafts = appStore.getLocalPosts();
+            const seen = new Set(loadedPostsRef.current.map((p) => p.uri));
+            const fresh = drafts.filter((d) => !seen.has(d.uri));
+            if (fresh.length > 0) {
+              loadedPostsRef.current = [...fresh, ...loadedPostsRef.current];
+              syncFeedList();
+            }
+            showToast(remote ? 'Posted to Bluesky' : 'Added preview post to feed');
+          }}
+          onToast={(msg) => showToast(msg)}
+        />
+      ) : null}
+
+      {/* Overlays */}
+      {sheet ? (
+        <ActionSheetOverlay
+          title={sheet.title}
+          subtitle={sheet.subtitle}
+          actions={sheet.actions}
+          palette={palette}
+          onClose={() => setSheet(null)}
+        />
+      ) : null}
+
+      {lightbox ? (
+        <LightboxOverlay
+          images={lightbox.images}
+          index={lightbox.index}
+          onChangeIndex={(next) => setLightbox((cur) => (cur ? { ...cur, index: next } : null))}
+          onClose={() => setLightbox(null)}
+        />
+      ) : null}
+
+      {toast ? (
+        <SnackbarOverlay toast={toast} palette={palette} onDismiss={() => setToast(null)} />
+      ) : null}
+    </View>
+  );
+}

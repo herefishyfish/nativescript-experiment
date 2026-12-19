@@ -264,6 +264,14 @@ export interface NsReactHostContext {
   triggerBack(): boolean;
   registerAfterFlush(hook: (drained: number) => void): () => void;
   registerViewportListener(hook: (width: number, height: number) => void): () => void;
+  /**
+   * Registers a direct listener for native `NsUiEventListener.onNodeValueEvent` callbacks
+   * targeting a dynamic widget `nodeId` (e.g. `ns/CollectionView` `itemTap` / `itemAction` / `loadMoreItems`).
+   */
+  registerNodeValueListener(
+    nodeId: NodeId | number,
+    listener: (eventName: string, rawValue: string) => void,
+  ): () => void;
   runLayoutBenchmark(nodeCount: number): NsLayoutBenchmarkResult;
   destroy(): void;
 }
@@ -335,6 +343,7 @@ export function createNsReactHostContext(
   const viewport = { width: Math.round(initialWidth), height: Math.round(initialHeight) };
   const afterFlushHooks = new Set<(drained: number) => void>();
   const viewportHooks = new Set<(width: number, height: number) => void>();
+  const nodeValueListeners = new Map<number, (eventName: string, rawValue: string) => void>();
 
   const shouldUseNativeUi =
     !options.kernel &&
@@ -522,6 +531,19 @@ export function createNsReactHostContext(
       };
     },
 
+    registerNodeValueListener(
+      nodeId: NodeId | number,
+      listener: (eventName: string, rawValue: string) => void,
+    ): () => void {
+      const key = Number(nodeId);
+      nodeValueListeners.set(key, listener);
+      return () => {
+        if (nodeValueListeners.get(key) === listener) {
+          nodeValueListeners.delete(key);
+        }
+      };
+    },
+
     runLayoutBenchmark(nodeCount: number): NsLayoutBenchmarkResult {
       const now = (): number =>
         typeof performance !== 'undefined' && typeof performance.now === 'function'
@@ -622,6 +644,7 @@ export function createNsReactHostContext(
       androidRuntime?.setViewportListener?.(null);
       afterFlushHooks.clear();
       viewportHooks.clear();
+      nodeValueListeners.clear();
       reactRoot.unmount();
       hostConfig.detachDeletedInstance(root);
       flush(kernel);
@@ -644,6 +667,14 @@ export function createNsReactHostContext(
         context.dispatchNodeEvent(toNodeId(nodeId), eventName);
       },
       onNodeValueEvent(nodeId: number, eventName: string, rawValue: string): void {
+        const direct = nodeValueListeners.get(Number(nodeId));
+        if (direct) {
+          reactRoot.flushSync(() => {
+            direct(eventName, rawValue);
+          });
+          reactRoot.flush();
+          return;
+        }
         const parsedValue: string | number | boolean =
           eventName === 'checkedChange'
             ? rawValue === 'true'
