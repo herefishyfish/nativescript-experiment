@@ -13,7 +13,11 @@ import {
   detectLegacyCompatUsage,
 } from './compat-alias.js';
 import {
+  RESOLVED_VIRTUAL_WIRE_MANIFEST_ID,
+  VIRTUAL_WIRE_MANIFEST_ID,
+  buildWireManifest,
   discoverNativePlatformPackages,
+  generateWireManifestModuleCode,
   resolvePlatformSuffixedFile,
   resolveProjectDependencies,
   validatePlatformSupport,
@@ -32,6 +36,7 @@ import type {
   NsExperimentPluginOptions,
   RegistrySnapshot,
   ResolvedPackageInfo,
+  WireManifest,
 } from './types.js';
 
 export interface NsExperimentPluginInstance extends Plugin {
@@ -41,6 +46,8 @@ export interface NsExperimentPluginInstance extends Plugin {
   getResolvedDependencies(): ReadonlyMap<string, ResolvedPackageInfo>;
   /** Discovers all packages in the dependency graph providing `platforms/<platform>/`. */
   getNativePlatformPackages(): readonly NativePlatformPackageInfo[];
+  /** Builds the deterministic wire manifest exposed by `virtual:ns-experiment/wire-manifest`. */
+  getWireManifest(): WireManifest;
   /** Returns whether `@nativescript/core` -> `@ns-experiment/compat` auto-aliasing is enabled. */
   isCompatAliasEnabled(): boolean;
   /** Exposes the detailed legacy compat detection result. */
@@ -125,6 +132,17 @@ export function nsExperimentPlugin(
     });
   }
 
+  function computeWireManifest(): WireManifest {
+    return buildWireManifest(projectRoot, targetPlatform, {
+      ...(options.widgetPackages
+        ? { widgetPackages: options.widgetPackages }
+        : {}),
+      ...(options.layoutPackages
+        ? { layoutPackages: options.layoutPackages }
+        : {}),
+    });
+  }
+
   const plugin: NsExperimentPluginInstance = {
     name: '@ns-experiment/vite-plugin',
     enforce: 'pre',
@@ -199,6 +217,9 @@ export function nsExperimentPlugin(
       if (source === VIRTUAL_REGISTRY_ID) {
         return RESOLVED_VIRTUAL_REGISTRY_ID;
       }
+      if (source === VIRTUAL_WIRE_MANIFEST_ID) {
+        return RESOLVED_VIRTUAL_WIRE_MANIFEST_ID;
+      }
 
       // Track package imports
       const pkgName = extractPackageNameFromSpecifier(source);
@@ -259,11 +280,14 @@ export function nsExperimentPlugin(
     },
 
     load(id: string): string | null {
-      if (id !== RESOLVED_VIRTUAL_REGISTRY_ID) {
-        return null;
+      if (id === RESOLVED_VIRTUAL_REGISTRY_ID) {
+        const snapshot = computeSnapshot();
+        return generateRegistryModuleCode(snapshot);
       }
-      const snapshot = computeSnapshot();
-      return generateRegistryModuleCode(snapshot);
+      if (id === RESOLVED_VIRTUAL_WIRE_MANIFEST_ID) {
+        return generateWireManifestModuleCode(computeWireManifest());
+      }
+      return null;
     },
 
     getRegistrySnapshot(): RegistrySnapshot {
@@ -284,6 +308,10 @@ export function nsExperimentPlugin(
           ? { layoutPackages: options.layoutPackages }
           : {}),
       });
+    },
+
+    getWireManifest(): WireManifest {
+      return computeWireManifest();
     },
 
     isCompatAliasEnabled(): boolean {

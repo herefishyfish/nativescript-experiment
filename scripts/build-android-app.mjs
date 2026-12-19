@@ -12,7 +12,7 @@
  *
  * Usage:
  *   node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label>
- *     [--abis=x86_64] [--backend=standard|mason|hybrid|none | --backends=<pkg1,pkg2|none>] [--clean] [--release | --non-debuggable]
+ *     [--abis=x86_64] [--backend=standard|mason|hybrid|none | --backends=<pkg1,pkg2|none>] [--clean] [--release | --non-debuggable] [--dry-run-discovery]
  */
 
 import {
@@ -21,6 +21,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -33,6 +34,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 const frameworkDir = path.join(repoRoot, 'node_modules', '@nativescript', 'android', 'framework');
 const templateAppResDir = path.join(repoRoot, 'apps', 'demo', 'App_Resources', 'Android');
+
+export const LAYOUT_BACKEND_SPI = 'org.nativescript.experiment.NsLayoutBackend';
+export const WIDGET_PLUGIN_SPI = 'org.nativescript.experiment.NsWidgetPlugin';
 
 const BACKEND_PRESETS = Object.freeze({
   standard: 'compat',
@@ -54,7 +58,7 @@ export function resolveBackendPreset(preset) {
 
 function usage(exitCode = 1) {
   console.error(
-    'Usage: node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label> [--abis=x86_64] [--backend=standard|mason|hybrid|none | --backends=<pkg1,pkg2|none>] [--clean] [--release | --non-debuggable]',
+    'Usage: node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label> [--abis=x86_64] [--backend=standard|mason|hybrid|none | --backends=<pkg1,pkg2|none>] [--clean] [--release | --non-debuggable] [--dry-run-discovery]',
   );
   process.exit(exitCode);
 }
@@ -69,6 +73,7 @@ export function parseArgs(argv) {
   let clean = false;
   let release = false;
   let nonDebuggable = false;
+  let dryRunDiscovery = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -80,6 +85,8 @@ export function parseArgs(argv) {
       release = true;
     } else if (arg === '--non-debuggable') {
       nonDebuggable = true;
+    } else if (arg === '--dry-run-discovery') {
+      dryRunDiscovery = true;
     } else if (arg.startsWith('--app-id=')) {
       appId = arg.slice('--app-id='.length);
     } else if (arg === '--app-id' && i + 1 < argv.length) {
@@ -156,7 +163,17 @@ export function parseArgs(argv) {
     appName = baseName;
   }
 
-  return { appDir, appId, appName, abis, backendsOverride, clean, release, nonDebuggable };
+  return {
+    appDir,
+    appId,
+    appName,
+    abis,
+    backendsOverride,
+    clean,
+    release,
+    nonDebuggable,
+    dryRunDiscovery,
+  };
 }
 
 function escapeXml(value) {
@@ -185,43 +202,96 @@ function findJavaHome() {
  * Generic Zero-Manifest `platforms/android/` Discovery & Staging
  * ============================================================================ */
 
-function indexWorkspacePackages(rootDir) {
+function compareAscii(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function safeRealpath(targetPath) {
+  try {
+    return realpathSync(targetPath);
+  } catch {
+    return path.resolve(targetPath);
+  }
+}
+
+function indexPackagesDir(packagesDir, workspaceCache) {
+  const cached = workspaceCache.get(packagesDir);
+  if (cached) return cached;
+
   const map = new Map();
-  const packagesDir = path.join(rootDir, 'packages');
-  if (!existsSync(packagesDir)) return map;
-  for (const entry of readdirSync(packagesDir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
+  if (!existsSync(packagesDir)) {
+    workspaceCache.set(packagesDir, map);
+    return map;
+  }
+  let entries = [];
+  try {
+    entries = readdirSync(packagesDir, { withFileTypes: true });
+  } catch {
+    workspaceCache.set(packagesDir, map);
+    return map;
+  }
+  entries.sort((a, b) => compareAscii(a.name, b.name));
+  for (const entry of entries) {
+    if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
     const pkgDir = path.join(packagesDir, entry.name);
     const pkgJsonPath = path.join(pkgDir, 'package.json');
     if (!existsSync(pkgJsonPath)) continue;
     try {
       const parsed = JSON.parse(readFileSync(pkgJsonPath, 'utf8'));
-      if (typeof parsed?.name === 'string' && parsed.name.length > 0) {
+      if (typeof parsed?.name === 'string' && parsed.name.length > 0 && !map.has(parsed.name)) {
         map.set(parsed.name, pkgDir);
       }
     } catch {
       // Ignore malformed package.json
     }
   }
+  workspaceCache.set(packagesDir, map);
   return map;
 }
 
-function resolvePackageDirectory(pkgName, fromDir, workspacePackages) {
-  const wsDir = workspacePackages.get(pkgName);
-  if (wsDir && existsSync(path.join(wsDir, 'package.json'))) {
-    return wsDir;
-  }
-  let cur = path.resolve(fromDir);
-  while (true) {
-    const candidate = path.join(cur, 'node_modules', ...pkgName.split('/'));
-    if (existsSync(path.join(candidate, 'package.json'))) {
-      return candidate;
+function resolvePackageDirectory(pkgName, fromDir, appDir, workspaceCache) {
+  const pkgSegments = pkgName.split('/');
+
+  const walkUp = (startDir) => {
+    let cur = path.resolve(startDir);
+    while (true) {
+      // Check monorepo workspace `packages/*` at this ancestor first so live workspace packages
+      // take precedence over any hoisted symlink at the same level, while local `node_modules`
+      // in closer directories always win before reaching the workspace root.
+      const packagesDir = path.join(cur, 'packages');
+      if (existsSync(packagesDir)) {
+        const wsDir = indexPackagesDir(packagesDir, workspaceCache).get(pkgName);
+        if (wsDir && existsSync(path.join(wsDir, 'package.json'))) {
+          return wsDir;
+        }
+      }
+
+      const candidate = path.join(cur, 'node_modules', ...pkgSegments);
+      if (existsSync(path.join(candidate, 'package.json'))) {
+        return candidate;
+      }
+
+      const parent = path.dirname(cur);
+      if (parent === cur) break;
+      cur = parent;
     }
-    if (cur === repoRoot) break;
-    const parent = path.dirname(cur);
-    if (parent === cur) break;
-    cur = parent;
+    return null;
+  };
+
+  const direct = walkUp(fromDir);
+  if (direct) return direct;
+
+  const realFromDir = safeRealpath(fromDir);
+  if (realFromDir !== path.resolve(fromDir)) {
+    const fromReal = walkUp(realFromDir);
+    if (fromReal) return fromReal;
   }
+
+  if (appDir && path.resolve(appDir) !== path.resolve(fromDir)) {
+    const fromApp = walkUp(appDir);
+    if (fromApp) return fromApp;
+  }
+
   return null;
 }
 
@@ -229,54 +299,205 @@ function readPackageDepNames(pkgJsonPath, includeDev) {
   if (!existsSync(pkgJsonPath)) return [];
   try {
     const parsed = JSON.parse(readFileSync(pkgJsonPath, 'utf8'));
-    const out = [];
+    const out = new Set();
     const fields = includeDev
       ? [parsed.dependencies, parsed.optionalDependencies, parsed.devDependencies]
       : [parsed.dependencies, parsed.optionalDependencies];
     for (const field of fields) {
       if (field && typeof field === 'object' && !Array.isArray(field)) {
         for (const name of Object.keys(field)) {
-          out.push(name);
+          out.add(name);
         }
       }
     }
-    return out;
+    return [...out].sort(compareAscii);
   } catch {
     return [];
   }
 }
 
-/**
- * Recursively walks the app's `package.json` dependency graph (or `--backends=` override)
- * and returns every discovered package that ships a `platforms/android/` directory.
- * Strictly zero custom manifests and zero hardcoded backend/engine names.
- */
-export function discoverAndroidPlatformPackages(appDir, backendsOverride) {
-  const workspacePackages = indexWorkspacePackages(repoRoot);
-  const discovered = new Map();
+function parseServiceLines(content) {
+  return String(content ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith('#'));
+}
 
-  const registerIfHasAndroid = (pkgName, pkgDir) => {
-    const androidDir = path.join(pkgDir, 'platforms', 'android');
-    if (existsSync(androidDir) && statSync(androidDir).isDirectory()) {
-      discovered.set(pkgName, { name: pkgName, dir: pkgDir, androidDir });
+export function mergeServiceFileContent(existingContent, incomingContent) {
+  const merged = [
+    ...new Set([
+      ...parseServiceLines(existingContent),
+      ...parseServiceLines(incomingContent),
+    ]),
+  ].sort(compareAscii);
+  return merged.length > 0 ? `${merged.join('\n')}\n` : '';
+}
+
+function discoverServiceProviders(androidDir) {
+  const servicesDir = path.join(androidDir, 'src', 'main', 'resources', 'META-INF', 'services');
+  const providers = {};
+  if (!existsSync(servicesDir)) return providers;
+  let entries = [];
+  try {
+    entries = readdirSync(servicesDir, { withFileTypes: true });
+  } catch {
+    return providers;
+  }
+  entries.sort((a, b) => compareAscii(a.name, b.name));
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    try {
+      const lines = [...new Set(parseServiceLines(readFileSync(path.join(servicesDir, entry.name), 'utf8')))].sort(
+        compareAscii,
+      );
+      if (lines.length > 0) {
+        providers[entry.name] = lines;
+      }
+    } catch {
+      // Ignore unreadable SPI file
+    }
+  }
+  return providers;
+}
+
+function inspectAndroidPackage(pkgName, pkgDir) {
+  const androidDir = path.join(pkgDir, 'platforms', 'android');
+  if (!existsSync(androidDir)) return null;
+  try {
+    if (!statSync(androidDir).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+
+  const hasJavaSources =
+    existsSync(path.join(androidDir, 'src', 'main', 'java')) ||
+    existsSync(path.join(androidDir, 'java'));
+  const hasResources = existsSync(path.join(androidDir, 'src', 'main', 'resources'));
+  const hasIncludeGradle = existsSync(path.join(androidDir, 'include.gradle'));
+  const aarFiles = collectAarFiles(androidDir).map((p) => path.basename(p));
+  const serviceProviders = discoverServiceProviders(androidDir);
+  const layoutBackends = serviceProviders[LAYOUT_BACKEND_SPI] ?? [];
+  const widgetPlugins = serviceProviders[WIDGET_PLUGIN_SPI] ?? [];
+
+  const hasAndroidPayload =
+    hasJavaSources ||
+    hasResources ||
+    hasIncludeGradle ||
+    aarFiles.length > 0 ||
+    Object.keys(serviceProviders).length > 0;
+
+  if (!hasAndroidPayload) return null;
+
+  return {
+    name: pkgName,
+    dir: pkgDir,
+    realDir: safeRealpath(pkgDir),
+    androidDir,
+    hasJavaSources,
+    hasResources,
+    hasIncludeGradle,
+    aarFiles,
+    serviceProviders,
+    layoutBackends,
+    widgetPlugins,
+  };
+}
+
+function isLayoutBackendPackage(pkg) {
+  return (
+    pkg.layoutBackends.length > 0 ||
+    pkg.name === '@ns-experiment/compat' ||
+    pkg.name.startsWith('@ns-experiment/layout-')
+  );
+}
+
+function discoverAllAndroidPackages(appDir, workspaceCache) {
+  const resolvedAppDir = path.resolve(appDir);
+  const visitedRealDirs = new Set([safeRealpath(resolvedAppDir)]);
+  const queuedPairs = new Set();
+  const discoveredByRealDir = new Map();
+  const discoveredNames = new Set();
+  const queue = [];
+
+  const enqueueDeps = (pkgJsonPath, fromDir, includeDev) => {
+    for (const dep of readPackageDepNames(pkgJsonPath, includeDev)) {
+      const pairKey = `${fromDir}\0${dep}`;
+      if (!queuedPairs.has(pairKey)) {
+        queuedPairs.add(pairKey);
+        queue.push({ name: dep, fromDir });
+      }
     }
   };
 
-  if (backendsOverride !== null) {
-    const tokens = backendsOverride
+  enqueueDeps(path.join(resolvedAppDir, 'package.json'), resolvedAppDir, true);
+
+  while (queue.length > 0) {
+    const { name, fromDir } = queue.shift();
+    const pkgDir = resolvePackageDirectory(name, fromDir, resolvedAppDir, workspaceCache);
+    if (!pkgDir) continue;
+
+    const realDir = safeRealpath(pkgDir);
+    if (visitedRealDirs.has(realDir)) continue;
+    visitedRealDirs.add(realDir);
+
+    const inspected = inspectAndroidPackage(name, pkgDir);
+    if (inspected && !discoveredNames.has(inspected.name)) {
+      discoveredByRealDir.set(realDir, inspected);
+      discoveredNames.add(inspected.name);
+    }
+
+    // Transitively walk runtime dependencies of workspace/installed packages
+    enqueueDeps(path.join(pkgDir, 'package.json'), pkgDir, false);
+  }
+
+  return [...discoveredByRealDir.values()].sort((a, b) => compareAscii(a.name, b.name));
+}
+
+/**
+ * Recursively walks the app's `package.json` dependency graph across BOTH workspace
+ * `packages/*` AND `node_modules/**` (symlink-safe, cycle-safe, deterministic) and returns
+ * every discovered package that ships a native `platforms/android/` payload.
+ *
+ * When `backendsOverride` is provided (e.g. `--backend=standard` or `--backends=...`),
+ * it selects the specified layout backend package(s) while preserving all auto-discovered
+ * non-layout-backend native packages (such as `NsWidgetPlugin` plugins) from `package.json`.
+ * Passing `--backend=none` / `--backends=none` returns an empty list.
+ *
+ * Strictly zero custom manifests and zero hardcoded third-party plugin lists.
+ */
+export function discoverAndroidPlatformPackages(appDir, backendsOverride = null) {
+  const resolvedAppDir = path.resolve(appDir);
+  const workspaceCache = new Map();
+  const override = backendsOverride ?? null;
+
+  if (override !== null) {
+    const tokens = override
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
     if (tokens.length === 1 && tokens[0].toLowerCase() === 'none') {
       return [];
     }
+
+    const selectedByRealDir = new Map();
+    const selectedNames = new Set();
+
     for (const tok of tokens) {
       const candidates = [tok, `@ns-experiment/${tok}`, `@ns-experiment/layout-${tok}`];
       let matched = false;
       for (const candidate of candidates) {
-        const pkgDir = resolvePackageDirectory(candidate, appDir, workspacePackages);
+        const pkgDir = resolvePackageDirectory(
+          candidate,
+          resolvedAppDir,
+          resolvedAppDir,
+          workspaceCache,
+        );
         if (pkgDir) {
-          registerIfHasAndroid(candidate, pkgDir);
+          const inspected = inspectAndroidPackage(candidate, pkgDir);
+          if (inspected && !selectedByRealDir.has(inspected.realDir)) {
+            selectedByRealDir.set(inspected.realDir, inspected);
+            selectedNames.add(inspected.name);
+          }
           matched = true;
           break;
         }
@@ -285,46 +506,61 @@ export function discoverAndroidPlatformPackages(appDir, backendsOverride) {
         console.warn(`[build-android-app] Warning: --backends entry "${tok}" could not be resolved.`);
       }
     }
-    return [...discovered.values()].sort((a, b) => a.name.localeCompare(b.name));
-  }
 
-  const visited = new Set();
-  const queue = [];
-
-  for (const dep of readPackageDepNames(path.join(appDir, 'package.json'), true)) {
-    queue.push({ name: dep, fromDir: appDir });
-  }
-
-  while (queue.length > 0) {
-    const { name, fromDir } = queue.shift();
-    if (visited.has(name)) continue;
-    visited.add(name);
-
-    const pkgDir = resolvePackageDirectory(name, fromDir, workspacePackages);
-    if (!pkgDir) continue;
-
-    registerIfHasAndroid(name, pkgDir);
-
-    // Transitively walk runtime dependencies of workspace/installed packages
-    for (const transitiveDep of readPackageDepNames(path.join(pkgDir, 'package.json'), false)) {
-      if (!visited.has(transitiveDep)) {
-        queue.push({ name: transitiveDep, fromDir: pkgDir });
+    // Preserve auto-discovered non-layout-backend native packages (e.g. third-party
+    // NsWidgetPlugin packages or widget hosts) installed in the app's dependency graph,
+    // while excluding unselected layout backends (e.g. @ns-experiment/layout-mason when
+    // --backend=standard is specified).
+    for (const pkg of discoverAllAndroidPackages(resolvedAppDir, workspaceCache)) {
+      if (isLayoutBackendPackage(pkg)) continue;
+      if (!selectedByRealDir.has(pkg.realDir) && !selectedNames.has(pkg.name)) {
+        selectedByRealDir.set(pkg.realDir, pkg);
+        selectedNames.add(pkg.name);
       }
     }
+
+    return [...selectedByRealDir.values()].sort((a, b) => compareAscii(a.name, b.name));
   }
 
-  return [...discovered.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return discoverAllAndroidPackages(resolvedAppDir, workspaceCache);
+}
+
+export function formatDiscoverySummary(discoveredAndroidPackages) {
+  if (discoveredAndroidPackages.length === 0) {
+    return '[build-android-app] Auto-discovered native Android packages: (none)';
+  }
+  const items = discoveredAndroidPackages.map((pkg) => {
+    const tags = [];
+    if (pkg.layoutBackends.length > 0) {
+      tags.push(`layoutBackend=${pkg.layoutBackends.join('+')}`);
+    }
+    if (pkg.widgetPlugins.length > 0) {
+      tags.push(`widgetPlugin=${pkg.widgetPlugins.join('+')}`);
+    }
+    if (pkg.aarFiles.length > 0) {
+      tags.push(`aar=${pkg.aarFiles.join('+')}`);
+    }
+    if (pkg.hasIncludeGradle) {
+      tags.push('include.gradle');
+    }
+    return tags.length > 0 ? `${pkg.name} [${tags.join(', ')}]` : pkg.name;
+  });
+  return `[build-android-app] Auto-discovered native Android packages (${discoveredAndroidPackages.length}): ${items.join('; ')}`;
 }
 
 /**
- * Recursively copies `srcResourcesDir` into `dstResourcesDir`, merging any
- * `META-INF/services/<service>` files line-by-line (deduplicated) so multiple
- * coexisting backends register cleanly with `java.util.ServiceLoader`.
+ * Recursively copies `srcResourcesDir` into `dstResourcesDir`, merging ANY
+ * `META-INF/services/<service>` files line-by-line (deduplicated + deterministically sorted)
+ * so multiple coexisting `NsLayoutBackend`, `NsWidgetPlugin`, and future SPI implementations
+ * register cleanly with `java.util.ServiceLoader`.
  */
-function mergeResourcesDir(srcResourcesDir, dstResourcesDir) {
+export function mergeResourcesDir(srcResourcesDir, dstResourcesDir) {
   if (!existsSync(srcResourcesDir)) return;
   const walk = (srcDir, relPath) => {
-    for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+    const entries = readdirSync(srcDir, { withFileTypes: true }).sort((a, b) =>
+      compareAscii(a.name, b.name),
+    );
+    for (const entry of entries) {
       const srcPath = path.join(srcDir, entry.name);
       const childRel = relPath ? path.join(relPath, entry.name) : entry.name;
       const dstPath = path.join(dstResourcesDir, childRel);
@@ -334,17 +570,11 @@ function mergeResourcesDir(srcResourcesDir, dstResourcesDir) {
       } else if (entry.isFile()) {
         mkdirSync(path.dirname(dstPath), { recursive: true });
         const normalizedRel = childRel.replace(/\\/g, '/');
-        if (normalizedRel.startsWith('META-INF/services/') && existsSync(dstPath)) {
-          const existingLines = readFileSync(dstPath, 'utf8')
-            .split(/\r?\n/)
-            .map((l) => l.trim())
-            .filter(Boolean);
-          const incomingLines = readFileSync(srcPath, 'utf8')
-            .split(/\r?\n/)
-            .map((l) => l.trim())
-            .filter(Boolean);
-          const merged = [...new Set([...existingLines, ...incomingLines])];
-          writeFileSync(dstPath, `${merged.join('\n')}\n`, 'utf8');
+        if (normalizedRel.startsWith('META-INF/services/')) {
+          const existingContent = existsSync(dstPath) ? readFileSync(dstPath, 'utf8') : '';
+          const incomingContent = readFileSync(srcPath, 'utf8');
+          const merged = mergeServiceFileContent(existingContent, incomingContent);
+          writeFileSync(dstPath, merged, 'utf8');
         } else {
           cpSync(srcPath, dstPath);
         }
@@ -364,7 +594,7 @@ function collectAarFiles(androidDir) {
       }
     }
   }
-  return aars.sort();
+  return aars.sort(compareAscii);
 }
 
 function generateAppGradle(
@@ -463,7 +693,22 @@ function main() {
     clean,
     release,
     nonDebuggable,
+    dryRunDiscovery,
   } = parseArgs(process.argv.slice(2));
+
+  if (dryRunDiscovery) {
+    const discoveredAndroidPackages = discoverAndroidPlatformPackages(appDir, backendsOverride);
+    console.log(formatDiscoverySummary(discoveredAndroidPackages));
+    for (const pkg of discoveredAndroidPackages) {
+      const services = Object.entries(pkg.serviceProviders)
+        .map(([spi, impls]) => `${spi}=${impls.join(',')}`)
+        .join('; ');
+      console.log(
+        `[build-android-app]   - ${pkg.name} (${pkg.dir})${services ? ` services=[${services}]` : ''}`,
+      );
+    }
+    return;
+  }
 
 const variant = release ? 'Release' : 'Debug';
 const platformAndroidDir = path.join(appDir, 'platforms', 'android');
@@ -559,6 +804,7 @@ cpSync(
 
 // Generic zero-manifest auto-discovery of all `platforms/android/` packages in the app's dep graph
 const discoveredAndroidPackages = discoverAndroidPlatformPackages(appDir, backendsOverride);
+console.log(formatDiscoverySummary(discoveredAndroidPackages));
 const includeGradles = [];
 mkdirSync(stagedResourcesAndroidDir, { recursive: true });
 
