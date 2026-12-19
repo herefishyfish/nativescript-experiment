@@ -16,8 +16,8 @@ All live device numbers below run normal JavaScript inside the **V8 engine** (`@
 - **Android `@nativescript/core` test parity (100% of applicable suites):**
   - **25/25 live Pixel 7 suites (510/510 tests)** passing with `sabActive = true` and **zero MasonKit** compiled into the APK ([`.ai/PIXEL_ANDROID_PARITY_REPORT.md`](.ai/PIXEL_ANDROID_PARITY_REPORT.md)).
   - **54/70 headless runnable suites (1,340/1,416 tests, 0 load-blocked)** passing in Vitest ([`.ai/LEGACY_PARITY_REPORT.md`](.ai/LEGACY_PARITY_REPORT.md)).
-- **Monorepo verification (`scripts/verify-parity.mjs`):** **683/683** Vitest tests (97 suites across 38 projects), **19/19** C11 kernel CTest tests, **3/3** desktop N-API Worker addon tests.
-- **Dynamic Wire Registry & zero-config `node_modules` plugins:** New widgets and plugins register by name (`defineNativeWidget` + `NsWidgetPlugin` SPI) with **0 hardcoded opcode numbers** (up to **65,535 widgets × 65,535 props** inside the same 16-byte SAB slot, resolved once via 1-call boot handshake for V8/OTA/prebuilt AARs or deterministically at compile time for AOT), and `build-android-app.mjs` / `@ns-experiment/vite-plugin` automatically pick up native backends & widget plugins from any installed `node_modules` package.
+- **Monorepo verification (`scripts/verify-parity.mjs`):** **714/714** Vitest tests (100 suites across 39 projects), **19/19** C11 kernel CTest tests, **3/3** desktop N-API Worker addon tests.
+- **Dynamic Wire Registry & zero-config `node_modules` plugins:** New widgets and plugins register by name (`defineNativeWidget` + `NsWidgetPlugin` SPI) with **0 hardcoded opcode numbers** (up to **65,535 widgets × 65,535 props** inside the same 16-byte SAB slot, resolved once via 1-call boot handshake for V8/OTA/prebuilt AARs or deterministically at compile time for AOT). Proven live on Pixel 7 with zero-opcode `ListPicker`/`DatePicker`/`TimePicker` and standalone [`@ns-experiment/widget-collection-view`](packages/widget-collection-view) (native `RecyclerView` with pre-compiled native templates, 0 JS/JNI calls per scroll frame, multi-column grids, and incremental diffs — auto-staged only when installed).
 - **All 5 frameworks run on zero-Mason `standard` (or `mason`, or hybrid):** `demo-angular`, `demo-vue`, `demo-react`, and `demo-xml` all boot live on Pixel 7 on `NsStandardBackend` (`--backend=standard`) with **0** MasonKit entries in ZIP or DEX, per-element `backend="standard" | "mason"` mixing, and distinct Android Adaptive Vector flavour icons.
 - **Modular Android backends verified across 4 APK compositions:**
   - **Standard-only** (`@ns-experiment/compat`): **29.56 MB** (`arm64-v8a` release), **0** `libmasonnative.so` / `masonkit` / `NsMasonBackend` / Glide entries in ZIP or DEX.
@@ -160,7 +160,7 @@ packages/
   vite-plugin/            Zero-manifest platform & native backend resolver, deterministic opcodes, conditional compat alias
   aot/, router-hybrid/    Typed AOT IR/emitters & Hybrid OTA router (Vitest prototype)
   web-core/, web-{fetch,streams,crypto,observable}/   Tiered WinterTC Web APIs
-  widget-{view,text,image,scroll,input,list,canvas,navigation,gestures,animations}/
+  widget-{view,text,image,scroll,input,list,collection-view,canvas,navigation,gestures,animations}/
   host-{macos,windows,linux}/                         Desktop host prototypes
 apps/
   demo/                   Minimal kernel demo + engine-agnostic Android N-API bridge & NsAndroidRuntime.kt
