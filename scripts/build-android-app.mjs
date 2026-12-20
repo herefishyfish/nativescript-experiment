@@ -32,7 +32,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
-const frameworkDir = path.join(repoRoot, 'node_modules', '@nativescript', 'android', 'framework');
+const defaultAndroidRuntimeDir = path.join(repoRoot, 'node_modules', '@nativescript', 'android');
 const templateAppResDir = path.join(repoRoot, 'apps', 'demo', 'App_Resources', 'Android');
 
 export const LAYOUT_BACKEND_SPI = 'org.nativescript.experiment.NsLayoutBackend';
@@ -58,7 +58,7 @@ export function resolveBackendPreset(preset) {
 
 function usage(exitCode = 1) {
   console.error(
-    'Usage: node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label> [--abis=x86_64] [--backend=standard|mason|hybrid|none | --backends=<pkg1,pkg2|none>] [--clean] [--release | --non-debuggable] [--dry-run-discovery]',
+    'Usage: node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label> [--android-runtime=<dir>] [--abis=x86_64] [--backend=standard|mason|hybrid|none | --backends=<pkg1,pkg2|none>] [--clean] [--release | --non-debuggable] [--dry-run-discovery]',
   );
   process.exit(exitCode);
 }
@@ -70,6 +70,7 @@ export function parseArgs(argv) {
   let abis = 'x86_64';
   let backendPreset = null;
   let backendsOverride = null;
+  let androidRuntimeArg = null;
   let clean = false;
   let release = false;
   let nonDebuggable = false;
@@ -107,6 +108,10 @@ export function parseArgs(argv) {
       backendsOverride = arg.slice('--backends='.length);
     } else if (arg === '--backends' && i + 1 < argv.length) {
       backendsOverride = argv[++i];
+    } else if (arg.startsWith('--android-runtime=')) {
+      androidRuntimeArg = arg.slice('--android-runtime='.length);
+    } else if (arg === '--android-runtime' && i + 1 < argv.length) {
+      androidRuntimeArg = argv[++i];
     } else if (!arg.startsWith('-') && !appDirArg) {
       appDirArg = arg;
     } else {
@@ -163,12 +168,17 @@ export function parseArgs(argv) {
     appName = baseName;
   }
 
+  const androidRuntimeDir = androidRuntimeArg
+    ? path.resolve(process.cwd(), androidRuntimeArg)
+    : defaultAndroidRuntimeDir;
+
   return {
     appDir,
     appId,
     appName,
     abis,
     backendsOverride,
+    androidRuntimeDir,
     clean,
     release,
     nonDebuggable,
@@ -690,6 +700,7 @@ function main() {
     appName,
     abis,
     backendsOverride,
+    androidRuntimeDir,
     clean,
     release,
     nonDebuggable,
@@ -716,6 +727,12 @@ const appMainDir = path.join(platformAndroidDir, 'app', 'src', 'main');
 const assetsAppDir = path.join(appMainDir, 'assets', 'app');
 const stagedResourcesRoot = path.join(platformAndroidDir, '.ns-experiment-app-resources');
 const stagedResourcesAndroidDir = path.join(stagedResourcesRoot, 'Android');
+
+const frameworkDir = path.join(androidRuntimeDir, 'framework');
+const runtimePkgPath = path.join(androidRuntimeDir, 'package.json');
+const runtimeVersion = existsSync(runtimePkgPath)
+  ? JSON.parse(readFileSync(runtimePkgPath, 'utf8'))?.version ?? 'unknown'
+  : 'unknown';
 
 if (!existsSync(frameworkDir)) {
   throw new Error(`@nativescript/android framework not found at ${frameworkDir}. Run yarn install first.`);
@@ -762,7 +779,7 @@ if (clean && existsSync(platformAndroidDir)) {
 }
 
 if (!existsSync(path.join(platformAndroidDir, 'build.gradle'))) {
-  console.log('[build-android-app] 2. Staging @nativescript/android@9.1.3 Gradle project...');
+  console.log(`[build-android-app] 2. Staging @nativescript/android@${runtimeVersion} Gradle project...`);
   mkdirSync(platformAndroidDir, { recursive: true });
   cpSync(frameworkDir, platformAndroidDir, { recursive: true });
 
