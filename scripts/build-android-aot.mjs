@@ -15,12 +15,13 @@
  *   --verify-trace           Pass --verify-trace to ns-compiled
  *   --allow-core-mismatch    Pass --allow-core-mismatch to ns-compiled
  *   --widgets <aar>          Override path to widgets-release.aar
+ *   --kit <stock|experiment> Select Android kit: stock (@nstudio) or experiment (packages/aot-kit-android)
  *   --doctor                 Run ns-compiled-doctor for Android instead of compiling
  *   --audit                  Audit the built release APK (size, .so, bundle.js, DEX, icons)
  *   --help, -h               Show usage
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,6 +45,7 @@ function usage(exitCode = 1) {
       '  --verify-trace           Enable NS_VERIFY_EVENT trace output',
       '  --allow-core-mismatch    Allow @nativescript/core version mismatch',
       '  --widgets <aar>          Explicit path to widgets-release.aar',
+      '  --kit <stock|experiment> Android kit implementation (default: stock)',
       '  --doctor                 Run ns-compiled-doctor --platform android',
       '  --audit                  Inspect resulting release APK (size, .so, bundle.js, DEX)',
       '  --help, -h               Show this help',
@@ -63,6 +65,7 @@ export function parseArgs(argv) {
     verifyTrace: false,
     allowCoreMismatch: false,
     widgets: undefined,
+    kit: 'stock',
     doctor: false,
     audit: false,
   };
@@ -102,6 +105,10 @@ export function parseArgs(argv) {
       opts.widgets = argv[++i];
     } else if (arg.startsWith('--widgets=')) {
       opts.widgets = arg.slice('--widgets='.length);
+    } else if (arg === '--kit' && i + 1 < argv.length) {
+      opts.kit = argv[++i];
+    } else if (arg.startsWith('--kit=')) {
+      opts.kit = arg.slice('--kit='.length);
     } else if (!arg.startsWith('-') && !positionalApp) {
       opts.appDir = arg;
       positionalApp = true;
@@ -109,6 +116,11 @@ export function parseArgs(argv) {
       console.error(`[build-android-aot] Unknown argument: ${arg}`);
       usage(1);
     }
+  }
+
+  if (opts.kit !== 'stock' && opts.kit !== 'experiment') {
+    console.error(`[build-android-aot] Invalid --kit value "${opts.kit}". Expected "stock" or "experiment".`);
+    usage(1);
   }
 
   return opts;
@@ -143,6 +155,94 @@ export function resolveNstudioBin(appDir, binFile = 'ns-compiled.js') {
     );
   }
   return found;
+}
+
+export function resolveNstudioKitAndroidDir(appDir) {
+  const found = findInNodeModules(
+    appDir,
+    path.join('@nstudio', 'nativescript-compiler', 'kit-android'),
+  );
+  if (!found) {
+    throw new Error(
+      `Could not find @nstudio/nativescript-compiler/kit-android from ${appDir} or workspace root. Run yarn install first.`,
+    );
+  }
+  return found;
+}
+
+export function resolveExperimentKitDir() {
+  const dir = path.join(repoRoot, 'packages', 'aot-kit-android');
+  if (!existsSync(path.join(dir, 'build.gradle.kts'))) {
+    throw new Error(`Experimental AOT kit not found at ${dir}`);
+  }
+  return dir;
+}
+
+function toGradleSlash(p) {
+  return p.replace(/\\/g, '/');
+}
+
+function kotlinStringLiteral(s) {
+  return JSON.stringify(s);
+}
+
+/**
+ * Rewires a generated Android project's `:kit` projectDir to `packages/aot-kit-android`
+ * and injects `nstudioKitDir` in `gradle.properties` without touching `node_modules`.
+ */
+export function applyExperimentKitHook(outDir, nstudioKitDir, experimentKitDir = resolveExperimentKitDir()) {
+  const settingsPath = path.join(outDir, 'settings.gradle.kts');
+  if (!existsSync(settingsPath)) {
+    throw new Error(`Expected generated settings.gradle.kts at ${settingsPath}`);
+  }
+  const relKitDir = toGradleSlash(path.relative(realpathSync(outDir), realpathSync(experimentKitDir)));
+  const settingsText = readFileSync(settingsPath, 'utf8');
+  const projectDirRe = /^project\(":kit"\)\.projectDir\s*=\s*file\([^)]*\)\s*$/m;
+  if (!projectDirRe.test(settingsText)) {
+    throw new Error(`Could not find project(":kit").projectDir in ${settingsPath}`);
+  }
+  const nextSettings = settingsText.replace(
+    projectDirRe,
+    `project(":kit").projectDir = file(${kotlinStringLiteral(relKitDir)})`,
+  );
+  if (nextSettings !== settingsText) {
+    writeFileSync(settingsPath, nextSettings, 'utf8');
+  }
+
+  const propsPath = path.join(outDir, 'gradle.properties');
+  const propsText = existsSync(propsPath) ? readFileSync(propsPath, 'utf8') : '';
+  const propLine = `nstudioKitDir=${toGradleSlash(realpathSync(nstudioKitDir))}`;
+  const propRe = /^nstudioKitDir=.*$/m;
+  const nextProps = propRe.test(propsText)
+    ? propsText.replace(propRe, propLine)
+    : `${propsText.endsWith('\n') || propsText.length === 0 ? propsText : `${propsText}\n`}${propLine}\n`;
+  if (nextProps !== propsText) {
+    writeFileSync(propsPath, nextProps, 'utf8');
+  }
+}
+
+function runGradleReleaseBuild(outDir, nstudioKitDir) {
+  const isWin = process.platform === 'win32';
+  const gradlew = path.join(nstudioKitDir, isWin ? 'gradlew.bat' : 'gradlew');
+  if (!existsSync(gradlew)) {
+    throw new Error(`Gradle wrapper not found at ${gradlew}`);
+  }
+  const gradleArgs = [
+    '-p',
+    outDir,
+    ':assembleRelease',
+    `-PnstudioKitDir=${toGradleSlash(realpathSync(nstudioKitDir))}`,
+    '--quiet',
+  ];
+  console.log(`[build-android-aot] Building release APK with experimental kit (@ns-experiment/aot-kit-android)...`);
+  const res = isWin
+    ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/c', gradlew, ...gradleArgs], {
+        stdio: 'inherit',
+      })
+    : spawnSync(gradlew, gradleArgs, { stdio: 'inherit' });
+  if (res.status !== 0) {
+    process.exit(res.status ?? 1);
+  }
 }
 
 export function resolveWidgetsAar(appDir) {
@@ -388,19 +488,34 @@ function main() {
 
   const bundleId = opts.bundle ?? resolveAppBundleId(appDir);
 
+  const isExperimentKit = opts.kit === 'experiment';
   const args = [compilerBin, appDir, '--platform', 'android', '--out', outDir];
   if (opts.name) args.push('--name', opts.name);
   if (bundleId) args.push('--bundle', bundleId);
-  if (opts.build) args.push('--build');
+  if (opts.build && !isExperimentKit) args.push('--build');
   if (widgetsAar) args.push('--widgets', widgetsAar);
   if (opts.profileStartup) args.push('--profile-startup');
   if (opts.verifyTrace) args.push('--verify-trace');
   if (opts.allowCoreMismatch) args.push('--allow-core-mismatch');
 
-  console.log(`[build-android-aot] Delegating to @nstudio/nativescript-compiler (${path.basename(compilerBin)})`);
+  console.log(
+    `[build-android-aot] Delegating to @nstudio/nativescript-compiler (${path.basename(compilerBin)}, kit=${opts.kit})`,
+  );
   const res = spawnSync(process.execPath, args, { stdio: 'inherit' });
   if (res.status !== 0) {
     process.exit(res.status ?? 1);
+  }
+
+  if (isExperimentKit) {
+    const nstudioKitDir = resolveNstudioKitAndroidDir(appDir);
+    const experimentKitDir = resolveExperimentKitDir();
+    applyExperimentKitHook(outDir, nstudioKitDir, experimentKitDir);
+    console.log(
+      `[build-android-aot] Hooked :kit -> ${path.relative(repoRoot, experimentKitDir)} (base=${path.relative(repoRoot, nstudioKitDir)})`,
+    );
+    if (opts.build) {
+      runGradleReleaseBuild(outDir, nstudioKitDir);
+    }
   }
 
   if (opts.audit) {

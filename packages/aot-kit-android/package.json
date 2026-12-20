@@ -1,0 +1,6 @@
+{
+  "name": "@ns-experiment/aot-kit-android",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Modular experimental Android AOT kit overlay for @nstudio/nativescript-compiler (--kit=experiment)"
+}

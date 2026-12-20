@@ -1,9 +1,15 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { buildNstudioCompileArgs, resolveNstudioCompiler } from '../src/index.js';
+import {
+  applyExperimentKitHook,
+  parseArgs,
+  resolveExperimentKitDir,
+  resolveNstudioKitAndroidDir,
+} from '../../../scripts/build-android-aot.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../../..');
@@ -85,5 +91,58 @@ describe('@nstudio/nativescript-compiler integration helper', () => {
       '--xml-strict',
       '--skip-toolchain-check',
     ]);
+  });
+});
+
+describe('build-android-aot --kit=experiment hook', () => {
+  it('defaults --kit to stock and parses --kit=experiment and --kit experiment', () => {
+    expect(parseArgs(['apps/demo-aot']).kit).toBe('stock');
+    expect(parseArgs(['apps/demo-aot', '--kit=stock']).kit).toBe('stock');
+    expect(parseArgs(['apps/demo-aot', '--kit=experiment']).kit).toBe('experiment');
+    expect(parseArgs(['apps/demo-aot', '--kit', 'experiment']).kit).toBe('experiment');
+  });
+
+  it('resolves both @nstudio/nativescript-compiler kit-android and packages/aot-kit-android', () => {
+    const stockKit = resolveNstudioKitAndroidDir(path.join(repoRoot, 'apps', 'demo-aot'));
+    const experimentKit = resolveExperimentKitDir();
+
+    expect(existsSync(path.join(stockKit, 'build.gradle.kts'))).toBe(true);
+    expect(existsSync(path.join(experimentKit, 'build.gradle.kts'))).toBe(true);
+    expect(experimentKit).toBe(path.join(repoRoot, 'packages', 'aot-kit-android'));
+  });
+
+  it('rewrites generated settings.gradle.kts and gradle.properties to mount packages/aot-kit-android', () => {
+    const tempOut = mkdtempSync(path.join(tmpdir(), 'ns-aot-kit-hook-'));
+    try {
+      const settingsPath = path.join(tempOut, 'settings.gradle.kts');
+      const propsPath = path.join(tempOut, 'gradle.properties');
+      writeFileSync(
+        settingsPath,
+        [
+          'rootProject.name = "DemoAot"',
+          'include(":kit")',
+          'project(":kit").projectDir = file("../../../node_modules/@nstudio/nativescript-compiler/kit-android")',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+      writeFileSync(propsPath, 'android.useAndroidX=true\n', 'utf8');
+
+      const stockKit = resolveNstudioKitAndroidDir(path.join(repoRoot, 'apps', 'demo-aot'));
+      const experimentKit = resolveExperimentKitDir();
+
+      applyExperimentKitHook(tempOut, stockKit, experimentKit);
+
+      const rewrittenSettings = readFileSync(settingsPath, 'utf8');
+      const rewrittenProps = readFileSync(propsPath, 'utf8');
+
+      expect(rewrittenSettings).toContain('project(":kit").projectDir = file(');
+      expect(rewrittenSettings).toContain('packages/aot-kit-android');
+      expect(rewrittenSettings).not.toContain('node_modules/@nstudio/nativescript-compiler/kit-android');
+      expect(rewrittenProps).toContain('android.useAndroidX=true');
+      expect(rewrittenProps).toMatch(/^nstudioKitDir=.*kit-android$/m);
+    } finally {
+      rmSync(tempOut, { recursive: true, force: true });
+    }
   });
 });

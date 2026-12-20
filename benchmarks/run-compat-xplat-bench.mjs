@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /**
  * Interleaved Pixel 7 release benchmark comparing:
- *   1. `bench-compat-legacy` — `@ns-experiment/compat` + pure-Kotlin `NsLegacyLayouts.kt` (ZERO MasonKit)
- *   2. `ns-core`             — `@nativescript/core` (plain layouts) from `D:\Code\NativeScript\xplat-benchmarks`
- *   3. `native-android`      — Pure Kotlin Android Views baseline from `D:\Code\NativeScript\xplat-benchmarks`
+ *   1. `bench-compat-legacy` — `@ns-experiment/compat` + pure-Kotlin `NsStandardBackend` (ZERO MasonKit)
+ *   2. `bench-aot-xplat`     — `@nstudio/nativescript-compiler@9.2.0-alpha.57` (Pure Kotlin AOT, 0 .so, 0 JS)
+ *   3. `ns-core-compiled`    — `@nstudio/nativescript-compiler@9.2.0-alpha.42` reference from `xplat-benchmarks`
+ *   4. `ns-core`             — `@nativescript/core` (V8 + plain layouts) from `xplat-benchmarks`
+ *   5. `native-android`      — Pure Kotlin Android Views baseline from `xplat-benchmarks`
  *
  * Uses the exact `xplat-benchmarks` HTTP protocol (`adb reverse tcp:9797`, `xplatbench://run?...`)
  * and verifies every case's FNV-1a fixture hash against `xplat-benchmarks/scenarios/fixtures/manifest.json`.
@@ -41,6 +43,34 @@ const APP_DEFS = {
       'release',
       'app-release.apk',
     ),
+  },
+  'bench-aot-xplat': {
+    id: 'bench-aot-xplat',
+    title: '@nstudio/nativescript-compiler 9.2.0-alpha.57 (Pure Kotlin AOT)',
+    shortTitle: 'aot-alpha57',
+    pkg: 'org.nativescript.benchaotxplat',
+    activity: 'com.tns.NativeScriptActivity',
+    apk: path.join(
+      repoRoot,
+      'benchmarks',
+      'bench-aot-xplat',
+      'platforms',
+      'compiled',
+      'android',
+      'build',
+      'outputs',
+      'apk',
+      'release',
+      'BenchAotXplat-release.apk',
+    ),
+  },
+  'ns-core-compiled': {
+    id: 'ns-core-compiled',
+    title: '@nstudio/nativescript-compiler 9.2.0-alpha.42 (xplat-benchmarks)',
+    shortTitle: 'aot-alpha42',
+    pkg: 'org.xplatbench.nscorecompiled',
+    activity: 'com.tns.NativeScriptActivity',
+    apk: path.join(XPLAT_ROOT, 'build', 'android', 'ns-core-compiled.apk'),
   },
   'ns-core': {
     id: 'ns-core',
@@ -357,13 +387,60 @@ async function verifyCompatApp(serial, manifest) {
   };
 }
 
+async function measureColdStarts(serial, appIds, runs) {
+  log(`Measuring cold-start TotalTime (${runs} interleaved runs + 1 warmup per app)...`);
+  const samples = Object.fromEntries(appIds.map((id) => [id, { totalTimeMs: [], waitTimeMs: [] }]));
+
+  // 1 warmup launch per app to equalize ART / filesystem page cache
+  for (const appId of appIds) {
+    const def = APP_DEFS[appId];
+    adb(serial, ['shell', 'am', 'force-stop', def.pkg], { allowFail: true });
+    await sleep(300);
+    adb(serial, ['shell', 'am', 'start', '-W', '-n', shq(`${def.pkg}/${def.activity}`)], { allowFail: true });
+    await sleep(800);
+    adb(serial, ['shell', 'am', 'force-stop', def.pkg], { allowFail: true });
+    await sleep(300);
+  }
+
+  for (let i = 0; i < runs; i++) {
+    const order = appIds.map((_, idx) => appIds[(idx + i) % appIds.length]);
+    for (const appId of order) {
+      const def = APP_DEFS[appId];
+      adb(serial, ['shell', 'am', 'force-stop', def.pkg], { allowFail: true });
+      await sleep(400);
+      const out = adb(serial, ['shell', 'am', 'start', '-W', '-n', shq(`${def.pkg}/${def.activity}`)]);
+      const totalMatch = /TotalTime:\s*(\d+)/.exec(out);
+      const waitMatch = /WaitTime:\s*(\d+)/.exec(out);
+      if (totalMatch) samples[appId].totalTimeMs.push(Number(totalMatch[1]));
+      if (waitMatch) samples[appId].waitTimeMs.push(Number(waitMatch[1]));
+      await sleep(600);
+      adb(serial, ['shell', 'am', 'force-stop', def.pkg], { allowFail: true });
+      await sleep(400);
+    }
+  }
+
+  const summary = {};
+  for (const appId of appIds) {
+    summary[appId] = {
+      totalTimeMs: summarizeSamples(samples[appId].totalTimeMs),
+      waitTimeMs: summarizeSamples(samples[appId].waitTimeMs),
+      rawTotalTimeMs: samples[appId].totalTimeMs,
+    };
+    const med = summary[appId].totalTimeMs?.median ?? '-';
+    const p90 = summary[appId].totalTimeMs?.p90 ?? '-';
+    log(`  cold-start [${appId}]: median=${med}ms p90=${p90}ms (${samples[appId].totalTimeMs.join(', ')})`);
+  }
+  return { runs, summary };
+}
+
 function buildMarkdownReport(report) {
   const lines = [];
   const apps = report.apps;
   const sizes = report.config.sizes;
   const scenarios = report.config.scenarios;
 
-  lines.push('# Pixel 7 Release Benchmark: `@ns-experiment/compat` (Zero-Mason SAB `NsStandardBackend`) vs `@nativescript/core` vs Native Android Views');
+  const titleLabel = apps.map((a) => `\`${APP_DEFS[a].shortTitle}\``).join(' vs ');
+  lines.push(`# Pixel 7 Release Benchmark: ${titleLabel}`);
   lines.push('');
   lines.push(`- **Date:** ${report.generatedAt}`);
   lines.push(`- **Device:** ${report.device.manufacturer} ${report.device.model}, Android ${report.device.osVersion} (API ${report.device.sdk}), ABI \`${report.device.abi}\``);
@@ -381,6 +458,22 @@ function buildMarkdownReport(report) {
     lines.push(`| \`${appId}\` | ${meta.title} | ${meta.apkMB.toFixed(2)} | ${pss} |`);
   }
   lines.push('');
+
+  if (report.coldStart?.summary) {
+    lines.push(`## Cold Start Latency (\`am start -W\` TotalTime, ${report.coldStart.runs} runs, ms)`);
+    lines.push('');
+    lines.push('| App | Median (ms) | p90 (ms) | Min (ms) | Max (ms) |');
+    lines.push('|---|---:|---:|---:|---:|');
+    for (const appId of apps) {
+      const st = report.coldStart.summary[appId]?.totalTimeMs;
+      if (st) {
+        lines.push(`| \`${APP_DEFS[appId].shortTitle}\` | ${st.median.toFixed(1)} | ${st.p90.toFixed(1)} | ${st.min.toFixed(1)} | ${st.max.toFixed(1)} |`);
+      } else {
+        lines.push(`| \`${APP_DEFS[appId].shortTitle}\` | - | - | - | - |`);
+      }
+    }
+    lines.push('');
+  }
 
   lines.push('## Integrity Verification (Hashes, Geometry & Zero-MasonKit)');
   lines.push('');
@@ -406,10 +499,17 @@ function buildMarkdownReport(report) {
     lines.push('');
   }
 
+  const ratioPairs = [
+    ['bench-compat-legacy', 'bench-aot-xplat', '`compat` vs `aot`'],
+    ['bench-compat-legacy', 'ns-core', '`compat` vs `ns-core`'],
+    ['bench-aot-xplat', 'native-android', '`aot` vs `native`'],
+    ['bench-compat-legacy', 'native-android', '`compat` vs `native`'],
+  ].filter(([a, b]) => apps.includes(a) && apps.includes(b));
+
   for (const size of sizes) {
     lines.push(`## Mount Latency — Size ${size} (Median ms, Painted)`);
     lines.push('');
-    const header = ['Scenario', ...apps.map((a) => `\`${APP_DEFS[a].shortTitle}\` (ms)`), ...(apps.includes('bench-compat-legacy') && apps.includes('ns-core') ? ['`compat` vs `ns-core`'] : []), ...(apps.includes('bench-compat-legacy') && apps.includes('native-android') ? ['`compat` vs `native`'] : [])];
+    const header = ['Scenario', ...apps.map((a) => `\`${APP_DEFS[a].shortTitle}\` (ms)`), ...ratioPairs.map(([, , label]) => label)];
     lines.push(`| ${header.join(' | ')} |`);
     lines.push(`|${header.map((_, i) => (i === 0 ? '---' : '---:')).join('|')}|`);
 
@@ -422,12 +522,8 @@ function buildMarkdownReport(report) {
         meds[a] = st?.median ?? null;
         row.push(st ? `${st.median.toFixed(1)} (p90 ${st.p90.toFixed(1)})` : 'ERR');
       }
-      if (apps.includes('bench-compat-legacy') && apps.includes('ns-core')) {
-        const r = meds['bench-compat-legacy'] && meds['ns-core'] ? meds['bench-compat-legacy'] / meds['ns-core'] : null;
-        row.push(r ? `${r.toFixed(2)}x` : '-');
-      }
-      if (apps.includes('bench-compat-legacy') && apps.includes('native-android')) {
-        const r = meds['bench-compat-legacy'] && meds['native-android'] ? meds['bench-compat-legacy'] / meds['native-android'] : null;
+      for (const [num, den] of ratioPairs) {
+        const r = meds[num] && meds[den] ? meds[num] / meds[den] : null;
         row.push(r ? `${r.toFixed(2)}x` : '-');
       }
       lines.push(`| ${row.join(' | ')} |`);
@@ -440,7 +536,7 @@ function buildMarkdownReport(report) {
     if (!mutScenarios.length) continue;
     lines.push(`## Relayout / Mutation Latency — Size ${size} (Median ms, Painted)`);
     lines.push('');
-    const header = ['Scenario / Mutation', ...apps.map((a) => `\`${APP_DEFS[a].shortTitle}\` (ms)`), ...(apps.includes('bench-compat-legacy') && apps.includes('ns-core') ? ['`compat` vs `ns-core`'] : []), ...(apps.includes('bench-compat-legacy') && apps.includes('native-android') ? ['`compat` vs `native`'] : [])];
+    const header = ['Scenario / Mutation', ...apps.map((a) => `\`${APP_DEFS[a].shortTitle}\` (ms)`), ...ratioPairs.map(([, , label]) => label)];
     lines.push(`| ${header.join(' | ')} |`);
     lines.push(`|${header.map((_, i) => (i === 0 ? '---' : '---:')).join('|')}|`);
 
@@ -453,12 +549,8 @@ function buildMarkdownReport(report) {
           meds[a] = st?.median ?? null;
           row.push(st ? `${st.median.toFixed(1)} (p90 ${st.p90.toFixed(1)})` : 'ERR');
         }
-        if (apps.includes('bench-compat-legacy') && apps.includes('ns-core')) {
-          const r = meds['bench-compat-legacy'] && meds['ns-core'] ? meds['bench-compat-legacy'] / meds['ns-core'] : null;
-          row.push(r ? `${r.toFixed(2)}x` : '-');
-        }
-        if (apps.includes('bench-compat-legacy') && apps.includes('native-android')) {
-          const r = meds['bench-compat-legacy'] && meds['native-android'] ? meds['bench-compat-legacy'] / meds['native-android'] : null;
+        for (const [num, den] of ratioPairs) {
+          const r = meds[num] && meds[den] ? meds[num] / meds[den] : null;
           row.push(r ? `${r.toFixed(2)}x` : '-');
         }
         lines.push(`| ${row.join(' | ')} |`);
@@ -467,12 +559,12 @@ function buildMarkdownReport(report) {
     lines.push('');
   }
 
-  lines.push('## Phase Breakdown (`compat-legacy` vs `ns-core` vs `native-android`, Size M Mount Median ms)');
+  const phaseSize = sizes.includes('M') ? 'M' : sizes[0];
+  lines.push(`## Phase Breakdown (${titleLabel}, Size ${phaseSize} Mount Median ms)`);
   lines.push('');
   lines.push('| Scenario | App | JS/Build (`built`) | Attach (`attached`) | Layout (`layout`) | Painted Total |');
   lines.push('|---|---|---:|---:|---:|---:|');
   const mountScenarios = scenarios.filter((s) => SCENARIO_MUTATIONS[s].length === 0);
-  const phaseSize = sizes.includes('M') ? 'M' : sizes[0];
   for (const sc of mountScenarios) {
     for (const a of apps) {
       const agg = report.aggregated[a]?.[`${sc}/${phaseSize}`];
@@ -486,9 +578,16 @@ function buildMarkdownReport(report) {
 
   lines.push('## Notes & Methodology');
   lines.push('');
-  lines.push('- All three apps are release builds compiled ahead-of-time on device via `adb shell cmd package compile -m speed -f <pkg>` prior to measurement.');
-  lines.push('- **APK size note:** `bench-compat-legacy` is a stripped single-ABI (`arm64-v8a`) APK with zero MasonKit (`0 libmasonnative.so`, `0 masonkit`, `0 NsMasonBackend`). The prebuilt `ns-core.apk` (94.42 MB) from `xplat-benchmarks` bundles 4 ABIs (`~27.60 MB` equivalent single-ABI `arm64-v8a`).');
-  lines.push('- `bench-compat-legacy` boots via `mountAndroidStandardRoot()` into the modular `NsStandardBackend` (`BACKEND_STANDARD = 1`, discovered via `META-INF/services/org.nativescript.experiment.NsLayoutBackend`) over the 1-N-API + 1-JNI-call SharedArrayBuffer (`ns_kernel_flush` -> `executeBatch`) pipeline with lazy `nativeView` proxy materialization (zero V8 Java proxies for built-in views; only `styled-cards` variant 2 linear-gradient card uses `initNativeView`).');
+  lines.push(`- All ${apps.length} apps are release builds compiled ahead-of-time on device via \`adb shell cmd package compile -m speed -f <pkg>\` prior to measurement.`);
+  if (apps.includes('bench-aot-xplat')) {
+    lines.push('- **`bench-aot-xplat`:** Pure Kotlin/DEX release APK built with `@nstudio/nativescript-compiler@9.2.0-alpha.57` + `@nativescript/core@9.2.0-next.20` (`release.narrowKitKeeps: true`, `0` native `.so` libraries, `0` JS bundles). Runs the exact `xplat-benchmarks` `ns-core-compiled` TypeScript source compiled to Kotlin.');
+  }
+  if (apps.includes('bench-compat-legacy')) {
+    lines.push('- **`bench-compat-legacy`:** Stripped single-ABI (`arm64-v8a`) APK with zero MasonKit (`0 libmasonnative.so`, `0 masonkit`, `0 NsMasonBackend`). Boots via `mountAndroidStandardRoot()` into the modular `NsStandardBackend` (`BACKEND_STANDARD = 1`, discovered via `META-INF/services/org.nativescript.experiment.NsLayoutBackend`) over the 1-N-API + 1-JNI-call SharedArrayBuffer (`ns_kernel_flush` -> `executeBatch`) pipeline with lazy `nativeView` proxy materialization.');
+  }
+  if (apps.includes('ns-core')) {
+    lines.push('- **`ns-core`:** Prebuilt `ns-core.apk` (94.42 MB) from `xplat-benchmarks` bundles 4 ABIs (`~27.60 MB` equivalent single-ABI `arm64-v8a`).');
+  }
   lines.push('');
 
   return lines.join('\n');
@@ -510,6 +609,8 @@ async function main() {
       port: { type: 'string', default: '9797' },
       install: { type: 'boolean', default: false },
       verify: { type: 'boolean', default: false },
+      'cold-start': { type: 'boolean', default: false },
+      'cold-start-runs': { type: 'string', default: '5' },
       'out-json': { type: 'string', default: path.join(repoRoot, 'benchmarks', 'results', 'compat-legacy-xplat-pixel7.json') },
       'out-md': { type: 'string', default: path.join(repoRoot, 'benchmarks', 'results', 'compat-legacy-xplat-pixel7.md') },
     },
@@ -548,7 +649,10 @@ async function main() {
   }
   const manifest = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8'));
 
-  // Wake screen & keep awake while plugged in
+  // Wake screen & temporarily raise screen_off_timeout to 30m (works on battery + wireless ADB)
+  const prevScreenTimeout = adb(serial, ['shell', 'settings', 'get', 'system', 'screen_off_timeout'], { allowFail: true }).trim();
+  adb(serial, ['shell', 'settings', 'put', 'system', 'screen_off_timeout', '1800000'], { allowFail: true });
+  adb(serial, ['shell', 'svc', 'power', 'stayon', 'true'], { allowFail: true });
   adb(serial, ['shell', 'input', 'keyevent', 'KEYCODE_WAKEUP'], { allowFail: true });
   adb(serial, ['shell', 'wm', 'dismiss-keyguard'], { allowFail: true });
 
@@ -574,6 +678,11 @@ async function main() {
     }
   }
 
+  let coldStart = null;
+  if (values['cold-start']) {
+    coldStart = await measureColdStarts(serial, appIds, Number(values['cold-start-runs']));
+  }
+
   const cases = [];
   for (const scenario of scenarios) {
     for (const size of sizes) {
@@ -594,6 +703,8 @@ async function main() {
       log(`=== Round ${r + 1}/${rounds}: ${order.join(' -> ')} ===`);
       for (const appId of order) {
         const def = APP_DEFS[appId];
+        adb(serial, ['shell', 'input', 'keyevent', 'KEYCODE_WAKEUP'], { allowFail: true });
+        adb(serial, ['shell', 'wm', 'dismiss-keyguard'], { allowFail: true });
         adb(serial, ['reverse', `tcp:${server.port}`, `tcp:${server.port}`]);
         adb(serial, ['shell', 'am', 'force-stop', def.pkg], { allowFail: true });
         await sleep(500);
@@ -644,6 +755,10 @@ async function main() {
     }
   } finally {
     await server.close();
+    adb(serial, ['shell', 'svc', 'power', 'stayon', 'false'], { allowFail: true });
+    if (/^\d+$/.test(prevScreenTimeout)) {
+      adb(serial, ['shell', 'settings', 'put', 'system', 'screen_off_timeout', prevScreenTimeout], { allowFail: true });
+    }
   }
 
   // Aggregate samples & audit hashes
@@ -723,14 +838,20 @@ async function main() {
   };
 
   const geomeans = {};
-  if (appIds.includes('bench-compat-legacy') && appIds.includes('ns-core')) {
-    geomeans['compat-legacy / ns-core'] = computePairGeomeans('bench-compat-legacy', 'ns-core');
-  }
-  if (appIds.includes('bench-compat-legacy') && appIds.includes('native-android')) {
-    geomeans['compat-legacy / native-android'] = computePairGeomeans('bench-compat-legacy', 'native-android');
-  }
-  if (appIds.includes('ns-core') && appIds.includes('native-android')) {
-    geomeans['ns-core / native-android'] = computePairGeomeans('ns-core', 'native-android');
+  const geomeanPairs = [
+    ['compat-standard / aot-alpha57', 'bench-compat-legacy', 'bench-aot-xplat'],
+    ['compat-standard / ns-core', 'bench-compat-legacy', 'ns-core'],
+    ['compat-standard / native-android', 'bench-compat-legacy', 'native-android'],
+    ['aot-alpha57 / ns-core', 'bench-aot-xplat', 'ns-core'],
+    ['aot-alpha57 / native-android', 'bench-aot-xplat', 'native-android'],
+    ['aot-alpha57 / aot-alpha42', 'bench-aot-xplat', 'ns-core-compiled'],
+    ['aot-alpha42 / native-android', 'ns-core-compiled', 'native-android'],
+    ['ns-core / native-android', 'ns-core', 'native-android'],
+  ];
+  for (const [label, numApp, denApp] of geomeanPairs) {
+    if (appIds.includes(numApp) && appIds.includes(denApp)) {
+      geomeans[label] = computePairGeomeans(numApp, denApp);
+    }
   }
 
   const appMeta = {};
@@ -760,9 +881,10 @@ async function main() {
   const report = {
     generatedAt: new Date().toISOString(),
     device,
-    config: { rounds, warmup, iterations, cooldownMs, appCooldownSec, scenarios, sizes },
+    config: { rounds, warmup, iterations, cooldownMs, appCooldownSec, scenarios, sizes, coldStart: Boolean(values['cold-start']) },
     apps: appIds,
     appMeta,
+    coldStart,
     verification,
     hashAudit,
     geomeans,
