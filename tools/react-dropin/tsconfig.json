@@ -1,0 +1,16 @@
+{
+  "extends": "../../packages/react/tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "jsx": "react-jsx",
+    "paths": {
+      "@nativescript/core": ["../../dist/core-dropin/pkg/index.d.ts"],
+      "@nativescript/core/ns-kernel": ["../../dist/core-dropin/pkg/ns-kernel.d.ts"],
+      "@ns-experiment/react": ["../../packages/react/src/index.ts"],
+      "@ns-experiment/kernel": ["../../packages/kernel/src/index.ts"],
+      "@ns-experiment/core": ["../../packages/core/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
+}

@@ -15,11 +15,13 @@ import {
   createKernel,
   decodeSlabUtf8,
   flush,
+  getActiveWireRegistry,
   getDefaultLayoutBackendId,
   setDefaultLayoutBackend,
   setStyleF32,
   setStyleI32,
   setWidgetStringProp,
+  syncWireRegistry,
   toNodeId,
   type HostAdapter,
   type Kernel,
@@ -84,6 +86,7 @@ export interface AndroidRuntimeBridge {
   getDensity?: () => number;
   getViewportWidthDp?: () => number;
   getViewportHeightDp?: () => number;
+  updateViewportSizeDp?: (widthDp: number, heightDp: number) => void;
   setViewportListener?: (listener: unknown) => void;
   setUiEventListener?: (listener: unknown) => void;
   setNodeClickable?: (nodeId: number, clickable: boolean) => void;
@@ -737,6 +740,8 @@ function verifyNativeNapiFlush(nativeAddon: NativeKernelAddon | null): boolean {
 export interface RunNativeScriptReactAppOptions {
   /** Optional default layout backend (`'standard'`, `'mason'`, `'yoga'`, or numeric ID). */
   backend?: LayoutBackendSpec | undefined;
+  /** Optional stock Android Activity (e.g. `com.tns.NativeScriptActivity`) to attach the root container onto. */
+  activity?: unknown;
   /** Optional explicit Android runtime override (primarily for tests). */
   androidRuntime?: AndroidRuntimeBridge | null | undefined;
   /** Optional explicit N-API addon override (primarily for tests). */
@@ -747,6 +752,75 @@ export interface RunNativeScriptReactAppOptions {
   headless?: boolean | undefined;
   /** Explicitly opt into or out of the single-call native C11 N-API UI backend. */
   useNativeUiBackend?: boolean | undefined;
+}
+
+export function attachActivityRootContainer(
+  runtime: AndroidRuntimeBridge,
+  activity: unknown,
+): void {
+  const container = runtime.attachRootContainer(activity) as
+    | {
+        setFitsSystemWindows?: (fits: boolean) => void;
+        addOnLayoutChangeListener?: (listener: unknown) => void;
+        getWidth?: () => number;
+        getHeight?: () => number;
+        getPaddingLeft?: () => number;
+        getPaddingRight?: () => number;
+        getPaddingTop?: () => number;
+        getPaddingBottom?: () => number;
+        _nsViewportListener?: unknown;
+      }
+    | null
+    | undefined;
+  if (!container) return;
+  try {
+    container.setFitsSystemWindows?.(true);
+  } catch {
+    // Ignore on headless mocks.
+  }
+  const updateViewportFromView = (v: any): void => {
+    try {
+      const w = Number(v?.getWidth?.() ?? v?.width ?? 0);
+      const h = Number(v?.getHeight?.() ?? v?.height ?? 0);
+      const pl = Number(v?.getPaddingLeft?.() ?? v?.paddingLeft ?? 0);
+      const pr = Number(v?.getPaddingRight?.() ?? v?.paddingRight ?? 0);
+      const pt = Number(v?.getPaddingTop?.() ?? v?.paddingTop ?? 0);
+      const pb = Number(v?.getPaddingBottom?.() ?? v?.paddingBottom ?? 0);
+      const usableW = w - pl - pr;
+      const usableH = h - pt - pb;
+      if (usableW > 0 && usableH > 0) {
+        const density = Math.max(1, Number(runtime.getDensity?.() ?? 1));
+        runtime.updateViewportSizeDp?.(usableW / density, usableH / density);
+      }
+    } catch {
+      // Ignore layout measurement failures on mocked hosts.
+    }
+  };
+  try {
+    const g = globalThis as unknown as {
+      android?: {
+        view?: {
+          View?: {
+            OnLayoutChangeListener?: new (impl: {
+              onLayoutChange(v: unknown): void;
+            }) => unknown;
+          };
+        };
+      };
+    };
+    const ListenerCtor = g.android?.view?.View?.OnLayoutChangeListener;
+    if (typeof container.addOnLayoutChangeListener === 'function' && typeof ListenerCtor === 'function') {
+      const listener = new ListenerCtor({
+        onLayoutChange(v: unknown) {
+          updateViewportFromView(v);
+        },
+      });
+      container._nsViewportListener = listener;
+      container.addOnLayoutChangeListener(listener);
+    }
+  } catch {
+    // Ignore when View.OnLayoutChangeListener proxy is unavailable.
+  }
 }
 
 /**
@@ -761,10 +835,14 @@ export function runNativeScriptReactApp(
 
   let androidRuntime: AndroidRuntimeBridge | null = options.androidRuntime ?? null;
   if (!androidRuntime) {
-    const nsApp = g.com?.tns?.NativeScriptApplication?.getInstance();
     const runtimeFactory = g.org?.nativescript?.experiment?.NsAndroidRuntime;
-    if (nsApp && runtimeFactory) {
-      androidRuntime = runtimeFactory.getInstance(nsApp);
+    const act = options.activity as { getApplicationContext?: () => unknown } | undefined;
+    const ctx =
+      act && typeof act.getApplicationContext === 'function'
+        ? act.getApplicationContext()
+        : (options.activity ?? g.com?.tns?.NativeScriptApplication?.getInstance());
+    if (ctx && runtimeFactory) {
+      androidRuntime = runtimeFactory.getInstance(ctx);
     }
   }
 
@@ -779,7 +857,13 @@ export function runNativeScriptReactApp(
 
   const registeredBackends = readRegisteredBackendNames(androidRuntime);
   if (androidRuntime) {
+    if (options.activity) {
+      attachActivityRootContainer(androidRuntime, options.activity);
+    }
     const napiOk = androidRuntime.installNapiBindings();
+    if (getActiveWireRegistry() === null) {
+      syncWireRegistry();
+    }
     const defaultBackendId = androidRuntime.getDefaultBackendId?.() ?? getDefaultLayoutBackendId();
     logVerify(
       `BOOT napi_installed=${napiOk} backends=[${registeredBackends.join(',')}] defaultBackend=${defaultBackendId}`,

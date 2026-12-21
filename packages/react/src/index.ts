@@ -65,6 +65,7 @@ export {
   SWITCH_WIDGET_PROPS,
   VERIFY_TAG,
   NsReactHostProvider,
+  attachActivityRootContainer,
   createAndroidHostBindings,
   createNsReactHostContext,
   getActiveNsReactHostContext,

@@ -36,21 +36,30 @@ export default defineConfig({
         repoRoot,
         'packages/widget-collection-view/src/index.ts',
       ),
+      '@ns-experiment/image-cache': path.resolve(repoRoot, 'packages/image-cache/src/index.ts'),
     },
   },
   build: {
     target: 'es2022',
-    outDir: path.resolve(repoRoot, 'dist/core-dropin/pkg'),
+    outDir: process.env.NS_CORE_DROPIN_PKG_DIR
+      ? path.resolve(process.env.NS_CORE_DROPIN_PKG_DIR)
+      : path.resolve(repoRoot, 'dist/core-dropin/pkg'),
     emptyOutDir: false,
     minify: false,
     sourcemap: false,
     lib: {
-      entry: path.resolve(__dirname, 'src/index.ts'),
+      entry: {
+        index: path.resolve(__dirname, 'src/index.ts'),
+        'ns-kernel': path.resolve(__dirname, 'src/ns-kernel.ts'),
+      },
       formats: ['es'],
-      fileName: () => 'index.js',
     },
     rollupOptions: {
       external: [],
+      output: {
+        entryFileNames: '[name].js',
+        chunkFileNames: 'chunks/[name]-[hash].js',
+      },
     },
   },
 });

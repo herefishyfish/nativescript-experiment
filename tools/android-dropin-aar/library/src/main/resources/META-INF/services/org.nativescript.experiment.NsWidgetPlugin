@@ -1,3 +1,4 @@
 org.nativescript.experiment.standard.NsStandardWidgetPlugin
 org.nativescript.experiment.standard.NsPickerWidgetPlugin
 org.nativescript.experiment.collectionview.NsCollectionViewPlugin
+org.nativescript.experiment.imagecache.NsImageCacheWidgetPlugin

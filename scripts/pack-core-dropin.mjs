@@ -144,7 +144,7 @@ function buildAndroidAar(abis) {
 function buildDtsDeclarations(pkgDir) {
   console.log('[pack-core-dropin] 2. Emitting TypeScript declarations (.d.ts)...');
   const tscBin = path.join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
-  for (const pkgName of ['kernel', 'core', 'compat', 'widget-collection-view']) {
+  for (const pkgName of ['kernel', 'core', 'compat', 'widget-collection-view', 'image-cache']) {
     const pkgRoot = path.join(repoRoot, 'packages', pkgName);
     execFileSync(process.execPath, [tscBin, '-p', path.join(pkgRoot, 'tsconfig.json')], {
       cwd: pkgRoot,
@@ -158,6 +158,14 @@ function buildDtsDeclarations(pkgDir) {
     path.join(repoRoot, 'packages', 'widget-collection-view', 'dist'),
     path.join(typesDir, 'widget-collection-view'),
     [[/from ['"]@ns-experiment\/kernel['"]/g, "from '../kernel/index.js'"]],
+  );
+  copyDtsTree(
+    path.join(repoRoot, 'packages', 'image-cache', 'dist'),
+    path.join(typesDir, 'image-cache'),
+    [
+      [/from ['"]@ns-experiment\/kernel['"]/g, "from '../kernel/index.js'"],
+      [/from ['"]@ns-experiment\/core['"]/g, "from '../core/index.js'"],
+    ],
   );
   copyDtsTree(path.join(repoRoot, 'packages', 'core', 'dist'), path.join(typesDir, 'core'), [
     [
@@ -195,6 +203,7 @@ function buildDtsDeclarations(pkgDir) {
       "export * from './types/core/index.js';",
       "export * from './types/compat/index.js';",
       "export * from './types/widget-collection-view/index.js';",
+      "export * from './types/image-cache/index.js';",
       "export { getRegisteredModules, registerModule } from './types/compat/index.js';",
       "import type { View, ObservableArray } from './types/compat/index.js';",
       "import type { CollectionViewController, CollectionTemplateDefinition, CollectionTemplateMap, CollectionViewOrientationInput, CollectionPatchOp } from './types/widget-collection-view/index.js';",
@@ -256,12 +265,13 @@ function buildDtsDeclarations(pkgDir) {
   );
 }
 
-function buildJsBundle() {
+function buildJsBundle(pkgDir) {
   console.log('[pack-core-dropin] 3. Bundling drop-in JS with Vite...');
   const viteBin = path.join(repoRoot, 'node_modules', 'vite', 'bin', 'vite.js');
   const viteConfig = path.join(repoRoot, 'tools', 'core-dropin', 'vite.config.ts');
   execFileSync(process.execPath, [viteBin, 'build', '--config', viteConfig], {
     cwd: repoRoot,
+    env: { ...process.env, NS_CORE_DROPIN_PKG_DIR: pkgDir },
     stdio: 'inherit',
   });
 }
@@ -281,6 +291,10 @@ function stagePackageFiles(pkgDir, { version, builtAar }) {
   // Required `@nativescript/webpack` entries
   writeForwarder(pkgDir, 'globals/index.js');
   writeForwarder(pkgDir, 'globals.js');
+  writeForwarder(pkgDir, 'ns-kernel/index.js', 'ns-kernel.js');
+  writeFileSync(path.join(pkgDir, 'ns-kernel.d.ts'), "export * from './types/kernel/index.js';\n", 'utf8');
+  mkdirSync(path.join(pkgDir, 'ns-kernel'), { recursive: true });
+  writeFileSync(path.join(pkgDir, 'ns-kernel', 'index.d.ts'), "export * from '../types/kernel/index.js';\n", 'utf8');
   cpSync(path.join(srcDir, 'bundle-entry-points.js'), path.join(pkgDir, 'bundle-entry-points.js'));
   cpSync(path.join(srcDir, 'inspector_modules.js'), path.join(pkgDir, 'inspector_modules.js'));
 
@@ -409,7 +423,7 @@ function stagePackageFiles(pkgDir, { version, builtAar }) {
 
   const includeGradle = `dependencies {
     implementation 'com.google.code.gson:gson:2.10'
-    implementation 'com.github.bumptech.glide:glide:4.14.2'
+    implementation 'com.github.bumptech.glide:glide:4.16.0'
     implementation 'org.nativescript:fontmanager:1.0.8'
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
 }
@@ -494,6 +508,6 @@ if (!skipAar || !existsSync(builtAar)) {
 }
 
 buildDtsDeclarations(pkgDir);
-buildJsBundle();
+buildJsBundle(pkgDir);
 stagePackageFiles(pkgDir, { version, builtAar });
 packTarball(pkgDir, outDir);

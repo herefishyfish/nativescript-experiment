@@ -34,6 +34,7 @@ import { NsCollectionView } from './collection-view-view.js';
 export * from '@ns-experiment/core';
 export * from '@ns-experiment/compat';
 export * from '@ns-experiment/widget-collection-view';
+export * from '@ns-experiment/image-cache';
 export {
   NsCollectionView,
   type NsCollectionItemActionEventData,
