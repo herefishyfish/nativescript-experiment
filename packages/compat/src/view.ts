@@ -71,6 +71,11 @@ import {
   markSabBuiltin,
   type StandardSabSession,
 } from './sab-android.js';
+import {
+  getActiveIosStandardSabSession,
+  isIosSabSession,
+  isIosStandardSabActive,
+} from './sab-ios.js';
 import { Observable, WrappedValue, type EventData, type PropertyChangeData } from './observable.js';
 import {
   CoercibleProperty,
@@ -882,13 +887,20 @@ export class ViewBase extends Observable implements PropertyHost {
   }
 
   get android(): any {
+    if (nativeViewBridge?.platform === 'ios' || isIosSabSession(this._sabSession)) {
+      return undefined;
+    }
     return nativeViewBridge?.platform === 'android' || this._sabSession !== null
       ? this.nativeViewProtected
       : undefined;
   }
 
   get ios(): any {
-    return nativeViewBridge?.platform === 'ios' ? this.nativeViewProtected : undefined;
+    return nativeViewBridge?.platform === 'ios' ||
+      isIosSabSession(this._sabSession) ||
+      (this._sabSession === null && isIosStandardSabActive())
+      ? this.nativeViewProtected
+      : undefined;
   }
 
   /**
@@ -1204,7 +1216,9 @@ export class ViewBase extends Observable implements PropertyHost {
     }
 
     const sabSession =
-      host === null ? (this.parent?._sabSession ?? getActiveStandardSabSession()) : null;
+      host === null
+        ? (this.parent?._sabSession ?? getActiveStandardSabSession() ?? getActiveIosStandardSabSession())
+        : null;
 
     const isTopLevelSetup = activeSetupDepth === 0;
     activeSetupDepth++;

@@ -32,6 +32,23 @@ export {
 } from './android-bridge.js';
 
 export {
+  createIosNativeViewBridge,
+  createIosStandardSabSession,
+  flushIosStandardSab,
+  getActiveIosStandardSabSession,
+  getIosStandardRuntime,
+  installIosStandardSabSession,
+  isIosSabSession,
+  isIosStandardSabActive,
+  mountIosStandardRoot,
+  syncIosWireRegistry,
+  type CreateIosStandardSabSessionOptions,
+  type IosNativeViewBridge,
+  type IosStandardRuntimeBridge,
+  type MountIosStandardRootOptions,
+} from './sab-ios.js';
+
+export {
   BACKEND_DEFAULT,
   BACKEND_MASON,
   BACKEND_STANDARD,

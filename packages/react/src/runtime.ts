@@ -64,6 +64,7 @@ export {
 };
 
 export const VERIFY_TAG = 'NS_EXPERIMENT_REACT_ANDROID';
+export const VERIFY_TAG_IOS = 'NS_EXPERIMENT_REACT_IOS';
 
 /** Structural surface of Kotlin `org.nativescript.experiment.NsAndroidRuntime`. */
 export interface AndroidRuntimeBridge {
@@ -98,6 +99,53 @@ export interface AndroidRuntimeBridge {
   hasBackend?: (backendId: number) => boolean;
 }
 
+/** Structural surface of Swift/ObjC `@objc` `NsIosRuntime.shared`. */
+export interface IosRuntimeBridge {
+  installNapiBindings(): boolean;
+  attachRootContainer(viewController: unknown): unknown;
+  setRootNodeId(nodeId: number): void;
+  getNativeView(nodeId: number): unknown;
+  registerHostedView(view: unknown): number;
+  releaseHostedView(handle: number): void;
+  wireManifestJson(): string;
+  getScale(): number;
+  getViewportWidthPt(): number;
+  getViewportHeightPt(): number;
+  setUiEventListener(listener: unknown): void;
+  setViewportListener(listener: unknown): void;
+  setDefaultBackend(id: number): void;
+  getRegisteredBackendNames(): readonly string[] | ArrayLike<string>;
+  verifyRenderedTree(): boolean;
+  snapshotStateJson(): string;
+  emitVerificationLog(tag?: string): void;
+  // Optional JS-fallback / parity helpers
+  createView?: (nodeId: number, widgetOpcode: number, flags: number) => void;
+  destroyView?: (nodeId: number) => void;
+  attachChild?: (parentId: number, childId: number, index: number) => void;
+  detachChild?: (parentId: number, childId: number) => void;
+  applyFrame?: (nodeId: number, x: number, y: number, width: number, height: number) => void;
+  dispatchHostOp?: (opcode: number, propId: number, nodeId: number, arg0: number, arg1: number) => void;
+  dispatchHostOpStr?: (opcode: number, propId: number, nodeId: number, value: string) => void;
+  onWidgetProp?: (opcode: number, nodeId: number, propId: number, arg0: number, arg1: number) => void;
+  onWidgetStringPropStr?: (opcode: number, nodeId: number, propId: number, value: string) => void;
+  getDefaultBackendId?: () => number;
+  hasBackend?: (backendId: number) => boolean;
+  setNodeClickable?: (nodeId: number, clickable: boolean) => void;
+}
+
+interface IosGlobalBindings {
+  NsIosRuntime?: {
+    shared?: IosRuntimeBridge | (() => IosRuntimeBridge | null | undefined);
+  };
+  NsIosUiEventListener?: new (impl: {
+    onNodeEvent(nodeId: number, eventName: string): void;
+    onNodeValueEvent(nodeId: number, eventName: string, value: string): void;
+  }) => unknown;
+  NsIosViewportListener?: new (impl: {
+    onViewportChanged(widthPt: number, heightPt: number): void;
+  }) => unknown;
+}
+
 interface AndroidGlobalBindings {
   __nsExperimentNativeKernel?: NativeKernelAddon & { ns_kernel_abi_version?: () => number };
   android?: {
@@ -129,7 +177,9 @@ interface AndroidGlobalBindings {
   };
 }
 
-function readRegisteredBackendNames(runtime: AndroidRuntimeBridge | null): string[] {
+function readRegisteredBackendNames(
+  runtime: Pick<AndroidRuntimeBridge, 'getRegisteredBackendNames'> | null,
+): string[] {
   if (!runtime?.getRegisteredBackendNames) return [];
   try {
     const raw = runtime.getRegisteredBackendNames();
@@ -146,15 +196,37 @@ function readRegisteredBackendNames(runtime: AndroidRuntimeBridge | null): strin
   }
 }
 
-function logVerify(message: string, isError = false): void {
-  const line = `[${VERIFY_TAG}] ${message}`;
+function resolveGlobalIosRuntime(g: IosGlobalBindings): IosRuntimeBridge | null {
+  const raw = g.NsIosRuntime?.shared;
+  if (typeof raw === 'function') {
+    const resolved = raw();
+    return resolved ?? null;
+  }
+  return raw ?? null;
+}
+
+function syncIosWireManifest(runtime: IosRuntimeBridge): void {
+  if (getActiveWireRegistry() !== null || typeof runtime.wireManifestJson !== 'function') {
+    return;
+  }
+  const raw = runtime.wireManifestJson();
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed !== '' && trimmed !== '{}') {
+      syncWireRegistry(trimmed);
+    }
+  }
+}
+
+function logVerify(message: string, isError = false, tag = VERIFY_TAG): void {
+  const line = `[${tag}] ${message}`;
   const g = globalThis as unknown as AndroidGlobalBindings;
   const androidLog = g.android?.util?.Log;
-  if (androidLog) {
+  if (androidLog && tag === VERIFY_TAG) {
     if (isError) {
-      androidLog.e(VERIFY_TAG, line);
+      androidLog.e(tag, line);
     } else {
-      androidLog.i(VERIFY_TAG, line);
+      androidLog.i(tag, line);
     }
   }
   if (isError) {
@@ -227,6 +299,69 @@ export function createAndroidHostBindings(runtime: AndroidRuntimeBridge): {
   };
 }
 
+/**
+ * Adapts Swift/ObjC `NsIosRuntime.shared` to `@ns-experiment/kernel`'s
+ * `HostAdapter` + `WidgetHandler` contracts for View (`0xA0`), Text (`0xA1`),
+ * Image (`0xA2`), Scroll (`0xA3`), Input (`0xA4`), Button (`0xAA`), Switch (`0xAB`),
+ * and Slider (`0xAC`).
+ *
+ * Used only as the headless / JS fallback when the native C11 N-API UI kernel
+ * (`ns_kernel_create_ui` / `ns_kernel_flush`) is not active.
+ */
+export function createIosHostBindings(runtime: IosRuntimeBridge): {
+  host: HostAdapter;
+  widgets: Record<number, WidgetHandler>;
+} {
+  const host: HostAdapter = {
+    createView(nodeId, widgetOpcode, flags) {
+      runtime.createView?.(nodeId, widgetOpcode, flags);
+    },
+    destroyView(nodeId) {
+      runtime.destroyView?.(nodeId);
+    },
+    attachChild(parentId, childId, index) {
+      runtime.attachChild?.(parentId, childId, index);
+    },
+    detachChild(parentId, childId) {
+      runtime.detachChild?.(parentId, childId);
+    },
+    applyFrame(nodeId, rect) {
+      runtime.applyFrame?.(nodeId, rect.x, rect.y, rect.width, rect.height);
+    },
+    dispatchOp(opcode, nodeId, propId, arg0, arg1, slabBytes) {
+      if (slabBytes !== undefined) {
+        runtime.dispatchHostOpStr?.(opcode, propId, nodeId, decodeSlabUtf8(slabBytes));
+      } else {
+        runtime.dispatchHostOp?.(opcode, propId, nodeId, arg0, arg1);
+      }
+    },
+  };
+
+  const makeWidgetHandler = (opcode: number): WidgetHandler => {
+    return (nodeId, propId, arg0, arg1, slabBytes) => {
+      if (slabBytes !== undefined) {
+        runtime.onWidgetStringPropStr?.(opcode, nodeId, propId, decodeSlabUtf8(slabBytes));
+      } else {
+        runtime.onWidgetProp?.(opcode, nodeId, propId, arg0, arg1);
+      }
+    };
+  };
+
+  return {
+    host,
+    widgets: {
+      [WidgetOpcode.VIEW]: makeWidgetHandler(WidgetOpcode.VIEW),
+      [WidgetOpcode.TEXT]: makeWidgetHandler(WidgetOpcode.TEXT),
+      [WidgetOpcode.IMAGE]: makeWidgetHandler(WidgetOpcode.IMAGE),
+      [OP_WIDGET_SCROLL]: makeWidgetHandler(OP_WIDGET_SCROLL),
+      [OP_WIDGET_INPUT]: makeWidgetHandler(OP_WIDGET_INPUT),
+      [OP_WIDGET_BUTTON]: makeWidgetHandler(OP_WIDGET_BUTTON),
+      [OP_WIDGET_SWITCH]: makeWidgetHandler(OP_WIDGET_SWITCH),
+      [OP_WIDGET_SLIDER]: makeWidgetHandler(OP_WIDGET_SLIDER),
+    },
+  };
+}
+
 export interface NsLayoutBenchmarkResult {
   readonly nodeCount: number;
   readonly sabCommands: number;
@@ -248,6 +383,7 @@ export interface NsReactHostContext {
   readonly hostConfig: NsReactHostConfig;
   readonly root: NsReactInstance;
   readonly androidRuntime: AndroidRuntimeBridge | null;
+  readonly iosRuntime: IosRuntimeBridge | null;
   readonly nativeAddon: NativeKernelAddon | null;
   /** True when UI frames flush in ONE single C11 N-API `ns_kernel_flush()` call. */
   readonly isNativeNapiBackend: boolean;
@@ -297,6 +433,7 @@ export function useNsReactHost(): NsReactHostContext | null {
 export interface CreateNsReactHostContextOptions extends NsReactHostConfigOptions {
   viewport?: { width: number; height: number } | undefined;
   androidRuntime?: AndroidRuntimeBridge | null | undefined;
+  iosRuntime?: IosRuntimeBridge | null | undefined;
   nativeAddon?: NativeKernelAddon | null | undefined;
   kernel?: Kernel | undefined;
   /** Optional custom headless JS layout engine (DIP override; defaults to kernel headless layout). */
@@ -324,24 +461,32 @@ export function getActiveNsReactHostContext(): NsReactHostContext | null {
 export function createNsReactHostContext(
   options: CreateNsReactHostContextOptions = {},
 ): NsReactHostContext {
-  const g = globalThis as unknown as AndroidGlobalBindings;
+  const g = globalThis as unknown as AndroidGlobalBindings & IosGlobalBindings;
   const androidRuntime = options.androidRuntime ?? null;
+  const iosRuntime = androidRuntime ? null : (options.iosRuntime ?? null);
   const nativeAddon = options.nativeAddon ?? g.__nsExperimentNativeKernel ?? null;
 
   if (options.backend !== undefined) {
-    setDefaultLayoutBackend(options.backend, androidRuntime);
+    const resolvedBackendId = setDefaultLayoutBackend(options.backend, androidRuntime);
+    if (iosRuntime && typeof iosRuntime.setDefaultBackend === 'function') {
+      iosRuntime.setDefaultBackend(resolvedBackendId);
+    }
   }
 
   const initialWidth =
     options.viewport?.width ??
     (androidRuntime?.getViewportWidthDp && androidRuntime.getViewportWidthDp() > 0
       ? androidRuntime.getViewportWidthDp()
-      : 393);
+      : iosRuntime && iosRuntime.getViewportWidthPt() > 0
+        ? iosRuntime.getViewportWidthPt()
+        : 393);
   const initialHeight =
     options.viewport?.height ??
     (androidRuntime?.getViewportHeightDp && androidRuntime.getViewportHeightDp() > 0
       ? androidRuntime.getViewportHeightDp()
-      : 800);
+      : iosRuntime && iosRuntime.getViewportHeightPt() > 0
+        ? iosRuntime.getViewportHeightPt()
+        : 800);
 
   const viewport = { width: Math.round(initialWidth), height: Math.round(initialHeight) };
   const afterFlushHooks = new Set<(drained: number) => void>();
@@ -352,7 +497,9 @@ export function createNsReactHostContext(
     !options.kernel &&
     nativeAddon !== null &&
     (options.useNativeUiBackend ??
-      (typeof nativeAddon.ns_kernel_create_ui === 'function' || androidRuntime !== null));
+      (typeof nativeAddon.ns_kernel_create_ui === 'function' ||
+        androidRuntime !== null ||
+        iosRuntime !== null));
 
   let kernel: Kernel;
   if (options.kernel) {
@@ -365,7 +512,11 @@ export function createNsReactHostContext(
       slabCapacity: 256 * 1024,
     });
   } else {
-    const bindings = androidRuntime ? createAndroidHostBindings(androidRuntime) : null;
+    const bindings = androidRuntime
+      ? createAndroidHostBindings(androidRuntime)
+      : iosRuntime
+        ? createIosHostBindings(iosRuntime)
+        : null;
     kernel = createKernel({
       layout: options.layout !== undefined ? options.layout : createDefaultLayoutEngine(),
       host: bindings?.host,
@@ -383,6 +534,7 @@ export function createNsReactHostContext(
     customTags: options.customTags,
     onNodeClickableChange: (nodeId, clickable) => {
       androidRuntime?.setNodeClickable?.(nodeId, clickable);
+      iosRuntime?.setNodeClickable?.(nodeId, clickable);
       options.onNodeClickableChange?.(nodeId, clickable);
     },
     onAfterFlush: (drained) => {
@@ -407,6 +559,8 @@ export function createNsReactHostContext(
 
   if (androidRuntime && !isNativeNapiBackend) {
     androidRuntime.setRootNodeId(root.id);
+  } else if (iosRuntime) {
+    iosRuntime.setRootNodeId(root.id);
   }
 
   let currentBackHandler: (() => void) | null = null;
@@ -418,6 +572,7 @@ export function createNsReactHostContext(
     hostConfig,
     root,
     androidRuntime,
+    iosRuntime,
     nativeAddon,
     isNativeNapiBackend,
     viewport,
@@ -645,6 +800,8 @@ export function createNsReactHostContext(
       androidRuntime?.setBackPressListener?.(null);
       androidRuntime?.setUiEventListener?.(null);
       androidRuntime?.setViewportListener?.(null);
+      iosRuntime?.setUiEventListener(null);
+      iosRuntime?.setViewportListener(null);
       afterFlushHooks.clear();
       viewportHooks.clear();
       nodeValueListeners.clear();
@@ -663,8 +820,8 @@ export function createNsReactHostContext(
     },
   };
 
-  if (androidRuntime) {
-    // Wire Android UI & form control events -> React handlers + immediate flushSync commit
+  if (androidRuntime || iosRuntime) {
+    // Wire native UI & form control events -> React handlers + immediate flushSync commit
     const uiImpl = {
       onNodeEvent(nodeId: number, eventName: string): void {
         context.dispatchNodeEvent(toNodeId(nodeId), eventName);
@@ -693,19 +850,25 @@ export function createNsReactHostContext(
         });
       },
     };
-    const UiListenerCtor = g.org?.nativescript?.experiment?.NsUiEventListener;
-    androidRuntime.setUiEventListener?.(UiListenerCtor ? new UiListenerCtor(uiImpl) : uiImpl);
-
-    // Wire Android safe-area viewport changes -> MasonKit root resize + flush
     const vpImpl = {
-      onViewportChanged(widthDp: number, heightDp: number): void {
-        if (widthDp > 0 && heightDp > 0) {
-          context.setViewport(widthDp, heightDp);
+      onViewportChanged(width: number, height: number): void {
+        if (width > 0 && height > 0) {
+          context.setViewport(width, height);
         }
       },
     };
-    const VpListenerCtor = g.org?.nativescript?.experiment?.NsViewportListener;
-    androidRuntime.setViewportListener?.(VpListenerCtor ? new VpListenerCtor(vpImpl) : vpImpl);
+
+    if (androidRuntime) {
+      const UiListenerCtor = g.org?.nativescript?.experiment?.NsUiEventListener;
+      androidRuntime.setUiEventListener?.(UiListenerCtor ? new UiListenerCtor(uiImpl) : uiImpl);
+      const VpListenerCtor = g.org?.nativescript?.experiment?.NsViewportListener;
+      androidRuntime.setViewportListener?.(VpListenerCtor ? new VpListenerCtor(vpImpl) : vpImpl);
+    } else if (iosRuntime) {
+      const IosUiListenerCtor = g.NsIosUiEventListener;
+      iosRuntime.setUiEventListener(IosUiListenerCtor ? new IosUiListenerCtor(uiImpl) : uiImpl);
+      const IosVpListenerCtor = g.NsIosViewportListener;
+      iosRuntime.setViewportListener(IosVpListenerCtor ? new IosVpListenerCtor(vpImpl) : vpImpl);
+    }
   }
 
   lastActiveReactHostContext = context;
@@ -742,8 +905,12 @@ export interface RunNativeScriptReactAppOptions {
   backend?: LayoutBackendSpec | undefined;
   /** Optional stock Android Activity (e.g. `com.tns.NativeScriptActivity`) to attach the root container onto. */
   activity?: unknown;
+  /** Optional iOS `UIViewController` to attach the root container onto. */
+  viewController?: unknown;
   /** Optional explicit Android runtime override (primarily for tests). */
   androidRuntime?: AndroidRuntimeBridge | null | undefined;
+  /** Optional explicit iOS runtime override (primarily for tests). */
+  iosRuntime?: IosRuntimeBridge | null | undefined;
   /** Optional explicit N-API addon override (primarily for tests). */
   nativeAddon?: NativeKernelAddon | null | undefined;
   /** Optional explicit viewport override. */
@@ -831,10 +998,10 @@ export function runNativeScriptReactApp(
   RootComponent: ComponentType,
   options: RunNativeScriptReactAppOptions = {},
 ): NsReactHostContext | null {
-  const g = globalThis as unknown as AndroidGlobalBindings;
+  const g = globalThis as unknown as AndroidGlobalBindings & IosGlobalBindings;
 
   let androidRuntime: AndroidRuntimeBridge | null = options.androidRuntime ?? null;
-  if (!androidRuntime) {
+  if (!androidRuntime && !options.iosRuntime) {
     const runtimeFactory = g.org?.nativescript?.experiment?.NsAndroidRuntime;
     const act = options.activity as { getApplicationContext?: () => unknown } | undefined;
     const ctx =
@@ -846,16 +1013,25 @@ export function runNativeScriptReactApp(
     }
   }
 
-  if (!androidRuntime && !options.headless) {
-    // Non-Android module import (e.g. Vitest or build-time inspection): do not auto-boot.
+  let iosRuntime: IosRuntimeBridge | null = null;
+  if (!androidRuntime) {
+    iosRuntime = options.iosRuntime ?? resolveGlobalIosRuntime(g);
+  }
+
+  if (!androidRuntime && !iosRuntime && !options.headless) {
+    // Non-native module import (e.g. Vitest or build-time inspection): do not auto-boot.
     return null;
   }
 
+  const verifyTag = iosRuntime ? VERIFY_TAG_IOS : VERIFY_TAG;
   if (options.backend !== undefined) {
-    setDefaultLayoutBackend(options.backend, androidRuntime);
+    const resolvedBackendId = setDefaultLayoutBackend(options.backend, androidRuntime);
+    if (iosRuntime && typeof iosRuntime.setDefaultBackend === 'function') {
+      iosRuntime.setDefaultBackend(resolvedBackendId);
+    }
   }
 
-  const registeredBackends = readRegisteredBackendNames(androidRuntime);
+  const registeredBackends = readRegisteredBackendNames(androidRuntime ?? iosRuntime);
   if (androidRuntime) {
     if (options.activity) {
       attachActivityRootContainer(androidRuntime, options.activity);
@@ -867,11 +1043,26 @@ export function runNativeScriptReactApp(
     const defaultBackendId = androidRuntime.getDefaultBackendId?.() ?? getDefaultLayoutBackendId();
     logVerify(
       `BOOT napi_installed=${napiOk} backends=[${registeredBackends.join(',')}] defaultBackend=${defaultBackendId}`,
+      false,
+      verifyTag,
+    );
+  } else if (iosRuntime) {
+    if (options.viewController !== undefined) {
+      iosRuntime.attachRootContainer(options.viewController);
+    }
+    const napiOk = iosRuntime.installNapiBindings();
+    syncIosWireManifest(iosRuntime);
+    const defaultBackendId = iosRuntime.getDefaultBackendId?.() ?? getDefaultLayoutBackendId();
+    logVerify(
+      `BOOT napi_installed=${napiOk} backends=[${registeredBackends.join(',')}] defaultBackend=${defaultBackendId}`,
+      false,
+      verifyTag,
     );
   }
 
   const hostContext = createNsReactHostContext({
     androidRuntime,
+    iosRuntime,
     nativeAddon: options.nativeAddon,
     viewport: options.viewport,
     useNativeUiBackend: options.useNativeUiBackend,
@@ -880,10 +1071,11 @@ export function runNativeScriptReactApp(
   try {
     hostContext.render(createElement(RootComponent));
 
-    if (androidRuntime) {
+    const activeRuntime = androidRuntime ?? iosRuntime;
+    if (activeRuntime) {
       const rootRect = hostContext.getRect(hostContext.root.id);
       const nodeCount = hostContext.activeNodeCount;
-      const mountRenderOk = androidRuntime.verifyRenderedTree();
+      const mountRenderOk = activeRuntime.verifyRenderedTree();
       const mountOk = rootRect.width > 0 && rootRect.height > 0 && nodeCount > 1 && mountRenderOk;
 
       const backendLabel = hostContext.isNativeNapiBackend
@@ -898,6 +1090,7 @@ export function runNativeScriptReactApp(
           `nodes=${nodeCount} drained=${hostContext.totalFlushed} ` +
           `flushUs=${hostContext.lastFlushUs}`,
         !mountOk,
+        verifyTag,
       );
 
       hostContext.flush();
@@ -908,12 +1101,13 @@ export function runNativeScriptReactApp(
           `flushCount=${hostContext.hostConfig.flushCount} totalDrained=${hostContext.totalFlushed} ` +
           `flushUs=${hostContext.lastFlushUs}`,
         !flushOk,
+        verifyTag,
       );
 
       const napiAvailable = hostContext.nativeAddon !== null;
       const napiFlushOk = verifyNativeNapiFlush(hostContext.nativeAddon);
-      const nativeRenderVerified = androidRuntime.verifyRenderedTree();
-      androidRuntime.emitVerificationLog(VERIFY_TAG);
+      const nativeRenderVerified = activeRuntime.verifyRenderedTree();
+      activeRuntime.emitVerificationLog(verifyTag);
       const nativeTreeOk = nativeRenderVerified && napiFlushOk;
 
       logVerify(
@@ -921,10 +1115,11 @@ export function runNativeScriptReactApp(
           `nodes=${nodeCount} backends=[${registeredBackends.join(',')}] ` +
           `napi=${napiAvailable} napi_ui=${hostContext.isNativeNapiBackend} napi_flush=${napiFlushOk}`,
         !nativeTreeOk,
+        verifyTag,
       );
 
       const passed = mountOk && flushOk && nativeTreeOk;
-      logVerify(`${passed ? 'PASS' : 'FAIL'} ALL_CHECKS_COMPLETE`, !passed);
+      logVerify(`${passed ? 'PASS' : 'FAIL'} ALL_CHECKS_COMPLETE`, !passed, verifyTag);
     }
 
     return hostContext;
@@ -932,6 +1127,7 @@ export function runNativeScriptReactApp(
     logVerify(
       `FAIL bootstrap_error ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
       true,
+      verifyTag,
     );
     throw err;
   }
