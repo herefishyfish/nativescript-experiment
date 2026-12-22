@@ -596,6 +596,98 @@ function discoverAarFilesInPlatformDir(platformDir: string): string[] {
   return [...found].sort(compareAscii);
 }
 
+interface IosPlatformPayload {
+  readonly hasSwiftSources: boolean;
+  readonly swiftFiles: string[];
+  readonly objcFiles: string[];
+  readonly headerFiles: string[];
+  readonly podspecFiles: string[];
+  readonly hasPodfile: boolean;
+  readonly xcframeworks: string[];
+  readonly hasModuleMap: boolean;
+}
+
+const EMPTY_IOS_PAYLOAD: IosPlatformPayload = {
+  hasSwiftSources: false,
+  swiftFiles: [],
+  objcFiles: [],
+  headerFiles: [],
+  podspecFiles: [],
+  hasPodfile: false,
+  xcframeworks: [],
+  hasModuleMap: false,
+};
+
+function discoverIosPayloadInPlatformDir(iosDir: string): IosPlatformPayload {
+  const swiftFiles: string[] = [];
+  const objcFiles: string[] = [];
+  const headerFiles: string[] = [];
+  const podspecFiles: string[] = [];
+  const xcframeworks: string[] = [];
+  let hasPodfile = false;
+  let hasModuleMap = false;
+
+  const walk = (dir: string, relPrefix: string): void => {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+        compareAscii(a.name, b.name),
+      );
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue;
+      const fullPath = join(dir, entry.name);
+      const relPosix = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      const lower = entry.name.toLowerCase();
+
+      if (entry.isDirectory()) {
+        if (lower.endsWith('.xcframework')) {
+          xcframeworks.push(relPosix);
+          continue;
+        }
+        walk(fullPath, relPosix);
+      } else if (entry.isFile()) {
+        if (lower.endsWith('.swift')) {
+          swiftFiles.push(relPosix);
+        } else if (
+          relPosix.startsWith('objc/') &&
+          (lower.endsWith('.m') || lower.endsWith('.mm') || lower.endsWith('.h'))
+        ) {
+          objcFiles.push(relPosix);
+        } else if (relPosix.startsWith('include/') && lower.endsWith('.h')) {
+          headerFiles.push(relPosix);
+        } else if (lower.endsWith('.podspec')) {
+          podspecFiles.push(relPosix);
+        } else if (entry.name === 'Podfile' && relPrefix === '') {
+          hasPodfile = true;
+        } else if (entry.name === 'module.modulemap') {
+          hasModuleMap = true;
+        }
+      }
+    }
+  };
+
+  walk(iosDir, '');
+  swiftFiles.sort(compareAscii);
+  objcFiles.sort(compareAscii);
+  headerFiles.sort(compareAscii);
+  podspecFiles.sort(compareAscii);
+  xcframeworks.sort(compareAscii);
+
+  return {
+    hasSwiftSources: swiftFiles.length > 0,
+    swiftFiles,
+    objcFiles,
+    headerFiles,
+    podspecFiles,
+    hasPodfile,
+    xcframeworks,
+    hasModuleMap,
+  };
+}
+
 /**
  * Zero-manifest recursive discovery of packages in the app's dependency graph across
  * BOTH workspace `packages/*` AND `node_modules/**` that ship native platform code
@@ -677,6 +769,9 @@ export function discoverNativePlatformPackages(
         : {};
       const layoutBackends = serviceProviders[LAYOUT_BACKEND_SPI] ?? [];
       const widgetPlugins = serviceProviders[WIDGET_PLUGIN_SPI] ?? [];
+      const iosPayload = hasIos
+        ? discoverIosPayloadInPlatformDir(join(pkgDir, 'platforms', 'ios'))
+        : EMPTY_IOS_PAYLOAD;
 
       let kind = classifyPackageKind(name, extraWidgets, extraLayouts);
       if (kind === 'library') {
@@ -703,6 +798,14 @@ export function discoverNativePlatformPackages(
           serviceProviders,
           layoutBackends,
           widgetPlugins,
+          hasSwiftSources: iosPayload.hasSwiftSources,
+          swiftFiles: iosPayload.swiftFiles,
+          objcFiles: iosPayload.objcFiles,
+          headerFiles: iosPayload.headerFiles,
+          podspecFiles: iosPayload.podspecFiles,
+          hasPodfile: iosPayload.hasPodfile,
+          xcframeworks: iosPayload.xcframeworks,
+          hasModuleMap: iosPayload.hasModuleMap,
         });
         discoveredNames.add(name);
       }
@@ -762,6 +865,14 @@ export function buildWireManifestFromPackages(
       layoutBackends: [...pkg.layoutBackends],
       widgetPlugins: [...pkg.widgetPlugins],
       serviceProviders: pkg.serviceProviders,
+      hasSwiftSources: pkg.hasSwiftSources,
+      swiftFiles: [...pkg.swiftFiles],
+      objcFiles: [...pkg.objcFiles],
+      headerFiles: [...pkg.headerFiles],
+      podspecFiles: [...pkg.podspecFiles],
+      hasPodfile: pkg.hasPodfile,
+      xcframeworks: [...pkg.xcframeworks],
+      hasModuleMap: pkg.hasModuleMap,
     });
   }
 

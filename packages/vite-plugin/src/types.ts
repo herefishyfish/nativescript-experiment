@@ -139,6 +139,22 @@ export interface NativePlatformPackageInfo {
   readonly layoutBackends: readonly string[];
   /** Widget plugin SPI classes (`org.nativescript.experiment.NsWidgetPlugin`), sorted & deduplicated. */
   readonly widgetPlugins: readonly string[];
+  /** Whether `platforms/ios/` contains Swift source files (under `src/` or anywhere outside `.xcframework`). */
+  readonly hasSwiftSources: boolean;
+  /** Relative POSIX paths of discovered Swift source files under `platforms/ios/`. */
+  readonly swiftFiles: readonly string[];
+  /** Relative POSIX paths of discovered ObjC/ObjC++ source and header files under `platforms/ios/objc/`. */
+  readonly objcFiles: readonly string[];
+  /** Relative POSIX paths of discovered C/ObjC header files under `platforms/ios/include/`. */
+  readonly headerFiles: readonly string[];
+  /** Relative POSIX paths of discovered `.podspec` files under `platforms/ios/`. */
+  readonly podspecFiles: readonly string[];
+  /** Whether `platforms/ios/Podfile` exists. */
+  readonly hasPodfile: boolean;
+  /** Relative POSIX paths of discovered `.xcframework` bundles under `platforms/ios/`. */
+  readonly xcframeworks: readonly string[];
+  /** Whether any `module.modulemap` exists under `platforms/ios/`. */
+  readonly hasModuleMap: boolean;
 }
 
 export interface WireManifestBackendEntry {
@@ -168,6 +184,14 @@ export interface WireManifestPackageEntry {
   readonly layoutBackends: readonly string[];
   readonly widgetPlugins: readonly string[];
   readonly serviceProviders: Readonly<Record<string, readonly string[]>>;
+  readonly hasSwiftSources: boolean;
+  readonly swiftFiles: readonly string[];
+  readonly objcFiles: readonly string[];
+  readonly headerFiles: readonly string[];
+  readonly podspecFiles: readonly string[];
+  readonly hasPodfile: boolean;
+  readonly xcframeworks: readonly string[];
+  readonly hasModuleMap: boolean;
 }
 
 export interface WireManifest {
