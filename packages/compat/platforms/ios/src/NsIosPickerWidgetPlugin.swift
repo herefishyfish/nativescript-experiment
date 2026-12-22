@@ -25,7 +25,7 @@ public final class NsIosPickerWidgetPlugin: NSObject, NsIosWidgetPlugin {
         super.init()
     }
 
-    public func register(registry: NsIosWireRegistry) {
+    public func register(into registry: NsIosWireRegistry) {
         registerListPicker(registry)
         registerDatePicker(registry)
         registerTimePicker(registry)
@@ -68,7 +68,7 @@ public final class NsIosPickerWidgetPlugin: NSObject, NsIosWidgetPlugin {
                 let ctrl = ListPickerController()
                 ctrl.emitSelection = { [weak picker] row in
                     guard picker != nil else { return }
-                    builder.emitValueEvent(nodeId, "selectedIndexChange", String(row))
+                    builder.emitValueEvent(nodeId: nodeId, eventName: "selectedIndexChange", value: String(row))
                 }
                 picker.dataSource = ctrl
                 picker.delegate = ctrl
@@ -194,7 +194,7 @@ public final class NsIosPickerWidgetPlugin: NSObject, NsIosWidgetPlugin {
                 )
                 ctrl.emitDate = { [weak picker] value in
                     guard picker != nil else { return }
-                    builder.emitValueEvent(nodeId, "dateChange", value)
+                    builder.emitValueEvent(nodeId: nodeId, eventName: "dateChange", value: value)
                 }
                 picker.addTarget(ctrl, action: #selector(DatePickerController.handleValueChanged(_:)), for: .valueChanged)
                 objc_setAssociatedObject(picker, &datePickerStateKey, ctrl, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
@@ -363,7 +363,7 @@ public final class NsIosPickerWidgetPlugin: NSObject, NsIosWidgetPlugin {
                 let ctrl = TimePickerController(hour: nowComps.hour ?? 0, minute: nowComps.minute ?? 0)
                 ctrl.emitTime = { [weak picker] value in
                     guard picker != nil else { return }
-                    builder.emitValueEvent(nodeId, "timeChange", value)
+                    builder.emitValueEvent(nodeId: nodeId, eventName: "timeChange", value: value)
                 }
                 picker.addTarget(ctrl, action: #selector(TimePickerController.handleValueChanged(_:)), for: .valueChanged)
                 objc_setAssociatedObject(picker, &timePickerStateKey, ctrl, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)

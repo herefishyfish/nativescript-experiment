@@ -21,7 +21,7 @@ public final class NsIosCollectionViewPlugin: NSObject, NsIosWidgetPlugin {
         objc_getAssociatedObject(view, &collectionViewControllerKey) as? NsIosCollectionViewController
     }
 
-    public func register(registry: NsIosWireRegistry) {
+    public func register(into registry: NsIosWireRegistry) {
         registry.registerWidget(Self.widgetCollectionView) { builder in
             builder.create { nodeId, _ in
                 let layout = NsIosCvFlowLayout()
@@ -33,7 +33,7 @@ public final class NsIosCollectionViewPlugin: NSObject, NsIosWidgetPlugin {
                     layout: layout,
                     nodeId: nodeId,
                     emitValueEvent: { eventName, value in
-                        builder.emitValueEvent(nodeId, eventName, value)
+                        builder.emitValueEvent(nodeId: nodeId, eventName: eventName, value: value)
                     }
                 )
                 objc_setAssociatedObject(cv, &collectionViewControllerKey, ctrl, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
@@ -121,7 +121,7 @@ public final class NsIosCollectionViewRegistration: NSObject {
         }
         didRegister = true
         lock.unlock()
-        NsIosRuntime.registerWidgetPlugin(NsIosCollectionViewPlugin())
+        NsIosRuntime.shared.registerWidgetPlugin(NsIosCollectionViewPlugin())
     }
 }
 #endif

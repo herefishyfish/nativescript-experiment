@@ -8,7 +8,15 @@ import NsExperimentIosRuntime
 /// with ZERO Mason dependency. Handles all `0xB0..0xC2` compat opcodes and delegates
 /// `0xA0..0xAC` universal framework widgets to `NsIosStandardUniversalAdapter`.
 @objc(NsIosStandardBackend)
-public final class NsIosStandardBackend: NSObject, NsIosLayoutBackend, NsIosDirectRectBackend {
+public final class NsIosStandardBackend:
+    NSObject,
+    NsIosLayoutBackend,
+    NsIosHostStylingBackend,
+    NsIosWidgetDispatchBackend,
+    NsIosLayoutEngineBackend,
+    NsIosDirectRectBackend,
+    NsIosRootLayoutBackend
+{
     // Compat widget opcodes (0xB0..0xC2)
     public static let opContentView: Int32 = 0xB0
     public static let opStackLayout: Int32 = 0xB1
@@ -442,9 +450,9 @@ public final class NsIosStandardBackend: NSObject, NsIosLayoutBackend, NsIosDire
 
     // MARK: - View Creation / Destruction / Parenting
 
-    public func createView(nodeId: Int32, widgetOpcode: Int32, flags: Int32, inBatch: Bool) -> UIView? {
+    public func createView(nodeId: Int32, widgetOpcode: UInt8, flags: Int32, inBatch: Bool) -> UIView? {
         guard nodeId != 0 else { return nil }
-        let op = widgetOpcode & 0xFF
+        let op = Int32(widgetOpcode)
         if op >= NsIosStandardUniversalAdapter.universalMin && op <= NsIosStandardUniversalAdapter.universalMax {
             return universal?.createView(nodeId: nodeId, opcode: op, flags: flags, inBatch: inBatch)
         }
@@ -648,7 +656,7 @@ public final class NsIosStandardBackend: NSObject, NsIosLayoutBackend, NsIosDire
 
     // MARK: - Accessibility & Events
 
-    public func onVoiceOverStatusChanged(enabled: Bool) {
+    public func onVoiceOverChanged(enabled: Bool) {
         guard enabled, let h = host else { return }
         for rec in nodes.values {
             h.applyAccessibilityIfNeeded(nodeId: rec.nodeId, view: rec.view)
@@ -734,8 +742,8 @@ public final class NsIosStandardBackend: NSObject, NsIosLayoutBackend, NsIosDire
 
     // MARK: - Host Ops (0x60..0x66)
 
-    public func dispatchHostOp(opcode: Int32, propId: Int32, nodeId: Int32, arg0: Int32, arg1: Int32, inBatch: Bool) {
-        let op = opcode & 0xFF
+    public func dispatchHostOp(opcode: UInt8, propId: Int32, nodeId: Int32, arg0: Int32, arg1: Int32, inBatch: Bool) {
+        let op = Int32(opcode)
         guard let rec = nodes[nodeId] else {
             if let u = universal, u.hasNodes, u.dispatchHostOp(opcode: op, propId: propId, nodeId: nodeId, arg0: arg0, arg1: arg1, inBatch: inBatch) {
                 return
@@ -810,7 +818,7 @@ public final class NsIosStandardBackend: NSObject, NsIosLayoutBackend, NsIosDire
 
     private func toPt(_ value: Float, unit: Int32) -> CGFloat {
         guard value.isFinite else { return 0 }
-        let s = max(1, host?.scale ?? UIScreen.main.scale)
+        let s = max(1, CGFloat(host?.scale ?? Float(UIScreen.main.scale)))
         return unit == Self.unitPx ? CGFloat(value) / s : CGFloat(value)
     }
 
@@ -1103,9 +1111,9 @@ public final class NsIosStandardBackend: NSObject, NsIosLayoutBackend, NsIosDire
 
     // MARK: - Widget Dispatch (0xB0..0xC2)
 
-    public func dispatchWidgetProp(opcode: Int32, nodeId: Int32, propId: Int32, arg0: Int32, arg1: Int32, inBatch: Bool) {
+    public func dispatchWidgetProp(opcode: UInt8, nodeId: Int32, propId: Int32, arg0: Int32, arg1: Int32, inBatch: Bool) {
         guard let rec = nodes[nodeId] else {
-            _ = universal?.dispatchWidgetProp(opcode: opcode, nodeId: nodeId, propId: propId, arg0: arg0, arg1: arg1, inBatch: inBatch)
+            _ = universal?.dispatchWidgetProp(opcode: Int32(opcode), nodeId: nodeId, propId: propId, arg0: arg0, arg1: arg1, inBatch: inBatch)
             return
         }
         switch propId {
@@ -1334,9 +1342,9 @@ public final class NsIosStandardBackend: NSObject, NsIosLayoutBackend, NsIosDire
         }
     }
 
-    public func dispatchWidgetStr(opcode: Int32, nodeId: Int32, propId: Int32, value: String, inBatch: Bool) {
+    public func dispatchWidgetStr(opcode: UInt8, nodeId: Int32, propId: Int32, value: String, inBatch: Bool) {
         guard let rec = nodes[nodeId] else {
-            _ = universal?.dispatchWidgetStr(opcode: opcode, nodeId: nodeId, propId: propId, value: value, inBatch: inBatch)
+            _ = universal?.dispatchWidgetStr(opcode: Int32(opcode), nodeId: nodeId, propId: propId, value: value, inBatch: inBatch)
             return
         }
         switch propId {
@@ -1606,7 +1614,10 @@ public final class NsIosStandardBackend: NSObject, NsIosLayoutBackend, NsIosDire
         if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") {
             let hintW = rec.width > 0 ? rec.width : img.bounds.width
             let hintH = rec.height > 0 ? rec.height : img.bounds.height
-            NsIosHttpHelper.shared.loadImage(url: trimmed, into: img, targetWidthPt: hintW, targetHeightPt: hintH)
+            let scale = max(1, host?.scale ?? Float(UIScreen.main.scale))
+            let hintWPx = hintW > 0 ? Int32((Float(hintW) * scale).rounded()) : 0
+            let hintHPx = hintH > 0 ? Int32((Float(hintH) * scale).rounded()) : 0
+            NsIosHttpHelper.shared.loadImage(into: img, url: trimmed, hintWidthPx: hintWPx, hintHeightPx: hintHPx)
             return
         }
         NsIosHttpHelper.shared.cancelLoad(for: img)
@@ -1669,13 +1680,13 @@ public final class NsIosStandardBackend: NSObject, NsIosLayoutBackend, NsIosDire
         return NsBackendVerifyResult(valid: true, hasView: hasView, hasText: hasText, anyImage: anyImage, hasImage: hasImage)
     }
 
-    public func collectNodeSnapshots(_ out: inout [NsNodeSnapshot]) {
+    public func collectNodeSnapshots(into out: inout [NsNodeSnapshot]) {
         for rec in nodes.values {
             let f = rec.view.frame
             out.append(NsNodeSnapshot(
                 nodeId: rec.nodeId,
                 backendName: backendName,
-                widgetOpcode: rec.widgetOpcode,
+                widgetOpcode: UInt8(truncatingIfNeeded: rec.widgetOpcode),
                 view: rec.view,
                 rect: NsRect(x: Float(f.origin.x), y: Float(f.origin.y), width: Float(f.size.width), height: Float(f.size.height)),
                 text: rec.rawText,

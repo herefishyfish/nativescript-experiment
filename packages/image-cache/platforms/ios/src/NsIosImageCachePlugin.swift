@@ -100,14 +100,14 @@ public final class NsIosImageCachePlugin: NSObject, NsIosWidgetPlugin {
         return str
     }
 
-    public func register(registry: NsIosWireRegistry) {
+    public func register(into registry: NsIosWireRegistry) {
         registry.registerWidget(Self.widgetImageCacheIt) { builder in
             builder.create { nodeId, _ in
                 let img = UIImageView()
                 img.contentMode = .scaleAspectFill
                 img.clipsToBounds = true
                 let state = CachedImageState(nodeId: nodeId) { eventName, value in
-                    builder.emitValueEvent(nodeId, eventName, value)
+                    builder.emitValueEvent(nodeId: nodeId, eventName: eventName, value: value)
                 }
                 objc_setAssociatedObject(img, &imageCacheStateKey, state, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
                 return img
@@ -223,8 +223,8 @@ public final class NsIosImageCacheRegistration: NSObject {
         didRegister = true
         lock.unlock()
 
-        NsIosRuntime.registerImageLoader(NsIosDiskImageLoader.shared)
-        NsIosRuntime.registerWidgetPlugin(NsIosImageCachePlugin())
+        NsIosRuntime.shared.registerImageLoader(NsIosDiskImageLoader.shared)
+        NsIosRuntime.shared.registerWidgetPlugin(NsIosImageCachePlugin())
     }
 }
 #endif

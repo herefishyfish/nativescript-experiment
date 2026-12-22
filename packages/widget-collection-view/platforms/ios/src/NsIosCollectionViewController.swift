@@ -651,7 +651,10 @@ private final class NsIosCvCell: UICollectionViewCell {
             NsIosHttpHelper.shared.cancelLoad(for: img)
             img.image = UIImage(named: String(url.dropFirst(6)))
         } else {
-            NsIosHttpHelper.shared.loadImage(url: url, into: img, targetWidthPt: hintW, targetHeightPt: hintH)
+            let scale = max(1, Float(img.window?.screen.scale ?? UIScreen.main.scale))
+            let hintWPx = hintW > 0 ? Int32((Float(hintW) * scale).rounded()) : 0
+            let hintHPx = hintH > 0 ? Int32((Float(hintH) * scale).rounded()) : 0
+            NsIosHttpHelper.shared.loadImage(into: img, url: url, hintWidthPx: hintWPx, hintHeightPx: hintHPx)
         }
     }
 

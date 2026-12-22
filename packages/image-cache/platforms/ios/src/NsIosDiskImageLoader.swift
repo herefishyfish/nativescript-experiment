@@ -60,11 +60,15 @@ public final class NsIosDiskImageLoader: NSObject, NsIosImageLoader {
     // MARK: - NsIosImageLoader Protocol
 
     public func loadImage(
-        url: String,
         into imageView: UIImageView,
-        targetWidthPt: CGFloat,
-        targetHeightPt: CGFloat
+        url: String,
+        hintWidthPx: Int32,
+        hintHeightPx: Int32,
+        completion: ((UIImage?, Error?) -> Void)?
     ) {
+        let scale = max(1, imageView.window?.screen.scale ?? UIScreen.main.scale)
+        let targetWidthPt = hintWidthPx > 0 ? CGFloat(hintWidthPx) / scale : 0
+        let targetHeightPt = hintHeightPx > 0 ? CGFloat(hintHeightPx) / scale : 0
         loadDetailed(
             src: url,
             into: imageView,
@@ -75,8 +79,14 @@ public final class NsIosDiskImageLoader: NSObject, NsIosImageLoader {
             fallback: nil,
             transition: defaultTransition,
             onStart: nil,
-            onSuccess: nil,
-            onError: nil
+            onSuccess: completion.map { cb in
+                { [weak imageView] _ in cb(imageView?.image, nil) }
+            },
+            onError: completion.map { cb in
+                { message in
+                    cb(nil, NSError(domain: "NsIosDiskImageLoader", code: -1, userInfo: [NSLocalizedDescriptionKey: message]))
+                }
+            }
         )
     }
 

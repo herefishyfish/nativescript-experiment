@@ -279,6 +279,8 @@ public final class NsIosRuntime: NSObject, NsIosBackendHost {
     return json
   }
 
+  public func wireManifestJson() -> String { getWireRegistryJson() }
+
   public func setDefaultBackend(_ backendId: Int32) -> Bool {
     lock.lock()
     defer { lock.unlock() }
@@ -380,6 +382,7 @@ public final class NsIosRuntime: NSObject, NsIosBackendHost {
   }
 
   public func getDensity() -> Float { scale }
+  public func getScale() -> Float { scale }
 
   public var viewportWidthPt: Float {
     if viewportWidthPtValue > 0 { return viewportWidthPtValue }
@@ -392,6 +395,7 @@ public final class NsIosRuntime: NSObject, NsIosBackendHost {
   }
 
   public func getViewportWidthDp() -> Float { viewportWidthPt }
+  public func getViewportWidthPt() -> Float { viewportWidthPt }
 
   public var viewportHeightPt: Float {
     if viewportHeightPtValue > 0 { return viewportHeightPtValue }
@@ -404,6 +408,7 @@ public final class NsIosRuntime: NSObject, NsIosBackendHost {
   }
 
   public func getViewportHeightDp() -> Float { viewportHeightPt }
+  public func getViewportHeightPt() -> Float { viewportHeightPt }
 
   #if canImport(UIKit)
   public var hostViewController: UIViewController? {
@@ -1471,7 +1476,11 @@ public final class NsIosRuntime: NSObject, NsIosBackendHost {
     return json
   }
 
-  public func emitVerificationLog(_ tag: String = NsIosRuntime.verifyTag) {
+  public func emitVerificationLog() {
+    emitVerificationLog(Self.verifyTag)
+  }
+
+  public func emitVerificationLog(_ tag: String) {
     let ok = verifyRenderedTree()
     let snapshot = snapshotStateJson()
     logLine(tag, "[\(tag)] SNAPSHOT \(snapshot)")

@@ -19,9 +19,9 @@ public final class NsIosStandardRegistration: NSObject {
         didRegister = true
         lock.unlock()
 
-        NsIosRuntime.registerBackend(NsIosStandardBackend())
-        NsIosRuntime.registerWidgetPlugin(NsIosStandardWidgetPlugin())
-        NsIosRuntime.registerWidgetPlugin(NsIosPickerWidgetPlugin())
+        NsIosRuntime.shared.registerBackend(NsIosStandardBackend())
+        NsIosRuntime.shared.registerWidgetPlugin(NsIosStandardWidgetPlugin())
+        NsIosRuntime.shared.registerWidgetPlugin(NsIosPickerWidgetPlugin())
     }
 }
 #endif

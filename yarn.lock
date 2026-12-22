@@ -1055,6 +1055,12 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@ns-experiment/aot-kit-android@workspace:packages/aot-kit-android":
+  version: 0.0.0-use.local
+  resolution: "@ns-experiment/aot-kit-android@workspace:packages/aot-kit-android"
+  languageName: unknown
+  linkType: soft
+
 "@ns-experiment/aot@workspace:*, @ns-experiment/aot@workspace:packages/aot":
   version: 0.0.0-use.local
   resolution: "@ns-experiment/aot@workspace:packages/aot"
@@ -1294,6 +1300,12 @@ __metadata:
     "@ns-experiment/kernel": "workspace:*"
     typescript: "npm:^5.9.3"
     vitest: "npm:^5.1.2"
+  languageName: unknown
+  linkType: soft
+
+"@ns-experiment/ios-runtime@workspace:packages/ios-runtime":
+  version: 0.0.0-use.local
+  resolution: "@ns-experiment/ios-runtime@workspace:packages/ios-runtime"
   languageName: unknown
   linkType: soft
 

@@ -15,7 +15,7 @@ public final class NsIosStandardWidgetPlugin: NSObject, NsIosWidgetPlugin {
     private static let defaultCornerRadiusPt: CGFloat = 12
     private static let defaultFontSizePt: CGFloat = 12
 
-    private final class BadgeState {
+    private final class BadgeState: NSObject {
         var hasExplicitText = false
         var count: Int32 = 0
         var tapGesture: UITapGestureRecognizer?
@@ -53,7 +53,7 @@ public final class NsIosStandardWidgetPlugin: NSObject, NsIosWidgetPlugin {
         objc_getAssociatedObject(view, &badgeStateKey) as? BadgeState
     }
 
-    public func register(registry: NsIosWireRegistry) {
+    public func register(into registry: NsIosWireRegistry) {
         registry.registerWidget(Self.widgetBadge) { builder in
             builder.create { nodeId, _ in
                 let label = BadgeLabel()
@@ -70,7 +70,7 @@ public final class NsIosStandardWidgetPlugin: NSObject, NsIosWidgetPlugin {
                 state.owner = label
                 state.emitTap = { [weak label] in
                     guard label != nil else { return }
-                    builder.emitEvent(nodeId, "tap")
+                    builder.emitEvent(nodeId: nodeId, eventName: "tap")
                 }
                 objc_setAssociatedObject(label, &badgeStateKey, state, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
                 return label

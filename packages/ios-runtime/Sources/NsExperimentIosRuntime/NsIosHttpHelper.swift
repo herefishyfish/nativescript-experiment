@@ -253,13 +253,13 @@ public final class NsIosHttpHelper: NSObject {
   ) {
     let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else {
-      cancelImageLoad(imageView)
+      cancelLoad(for: imageView)
       imageView.image = nil
       return
     }
 
     if trimmed.hasPrefix("res://") {
-      cancelImageLoad(imageView)
+      cancelLoad(for: imageView)
       let name = String(trimmed.dropFirst(6))
       imageView.image = name.isEmpty ? nil : UIImage(named: name)
       return
@@ -344,7 +344,7 @@ public final class NsIosHttpHelper: NSObject {
     }.resume()
   }
 
-  public func cancelImageLoad(_ imageView: UIImageView) {
+  public func cancelLoad(for imageView: UIImageView) {
     lock.lock()
     activeImageKeys.removeObject(forKey: imageView)
     lock.unlock()

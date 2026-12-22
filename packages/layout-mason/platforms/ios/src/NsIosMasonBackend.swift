@@ -10,7 +10,14 @@ import Mason
 /// Compiled against `Mason` when the XCFramework is linked; degrades safely to a stub
 /// fallback otherwise so apps without Mason never fail to link or crash at runtime.
 @objc(NsIosMasonBackend)
-public final class NsIosMasonBackend: NSObject, NsIosLayoutBackend {
+public final class NsIosMasonBackend:
+    NSObject,
+    NsIosLayoutBackend,
+    NsIosHostStylingBackend,
+    NsIosWidgetDispatchBackend,
+    NsIosLayoutEngineBackend,
+    NsIosRootLayoutBackend
+{
     public var backendId: Int32 { NsBackendIds.backendMason }
     public var backendName: String { "mason" }
     public var defaultPriority: Int { 60 }
@@ -49,7 +56,7 @@ public final class NsIosMasonBackend: NSObject, NsIosLayoutBackend {
     public func getNodeCount() -> Int { nodes.count }
     public func getNativeView(nodeId: Int32) -> UIView? { nodes[nodeId] }
 
-    public func createView(nodeId: Int32, widgetOpcode: Int32, flags: Int32, inBatch: Bool) -> UIView? {
+    public func createView(nodeId: Int32, widgetOpcode: UInt8, flags: Int32, inBatch: Bool) -> UIView? {
         _ = widgetOpcode; _ = flags; _ = inBatch
         guard nodeId != 0 else { return nil }
         if let existing = nodes[nodeId] { return existing }
@@ -103,7 +110,7 @@ public final class NsIosMasonBackend: NSObject, NsIosLayoutBackend {
         layoutDirty = true
     }
 
-    public func onVoiceOverStatusChanged(enabled: Bool) {
+    public func onVoiceOverChanged(enabled: Bool) {
         guard enabled, let h = host else { return }
         for (id, view) in nodes {
             h.applyAccessibilityIfNeeded(nodeId: id, view: view)
@@ -114,10 +121,10 @@ public final class NsIosMasonBackend: NSObject, NsIosLayoutBackend {
         _ = nodeId; _ = clickable
     }
 
-    public func dispatchHostOp(opcode: Int32, propId: Int32, nodeId: Int32, arg0: Int32, arg1: Int32, inBatch: Bool) {
+    public func dispatchHostOp(opcode: UInt8, propId: Int32, nodeId: Int32, arg0: Int32, arg1: Int32, inBatch: Bool) {
         _ = propId; _ = arg1; _ = inBatch
         guard let v = nodes[nodeId] else { return }
-        switch opcode & 0xFF {
+        switch opcode {
         case 0x60: v.backgroundColor = NsIosColor.fromRgba(UInt32(bitPattern: arg0))
         case 0x61: v.alpha = min(1, max(0, CGFloat(Float(bitPattern: UInt32(bitPattern: arg0)))))
         case 0x62: v.isHidden = (arg0 != 0)
@@ -131,11 +138,11 @@ public final class NsIosMasonBackend: NSObject, NsIosLayoutBackend {
         }
     }
 
-    public func dispatchWidgetProp(opcode: Int32, nodeId: Int32, propId: Int32, arg0: Int32, arg1: Int32, inBatch: Bool) {
+    public func dispatchWidgetProp(opcode: UInt8, nodeId: Int32, propId: Int32, arg0: Int32, arg1: Int32, inBatch: Bool) {
         _ = opcode; _ = nodeId; _ = propId; _ = arg0; _ = arg1; _ = inBatch
     }
 
-    public func dispatchWidgetStr(opcode: Int32, nodeId: Int32, propId: Int32, value: String, inBatch: Bool) {
+    public func dispatchWidgetStr(opcode: UInt8, nodeId: Int32, propId: Int32, value: String, inBatch: Bool) {
         _ = opcode; _ = nodeId; _ = propId; _ = value; _ = inBatch
     }
 
@@ -177,7 +184,7 @@ public final class NsIosMasonBackend: NSObject, NsIosLayoutBackend {
         NsBackendVerifyResult(valid: true, hasView: !nodes.isEmpty, hasText: false, anyImage: false, hasImage: false)
     }
 
-    public func collectNodeSnapshots(_ out: inout [NsNodeSnapshot]) {
+    public func collectNodeSnapshots(into out: inout [NsNodeSnapshot]) {
         for (id, v) in nodes {
             let f = v.frame
             out.append(NsNodeSnapshot(
@@ -207,7 +214,7 @@ public final class NsIosMasonRegistration: NSObject {
         didRegister = true
         lock.unlock()
         #if canImport(Mason)
-        NsIosRuntime.registerBackend(NsIosMasonBackend())
+        NsIosRuntime.shared.registerBackend(NsIosMasonBackend())
         #endif
     }
 }

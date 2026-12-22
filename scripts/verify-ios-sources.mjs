@@ -144,13 +144,21 @@ function parseSwiftNumericConstants(swiftPath) {
     }
 
     const constMatch =
-      /\b(?:public\s+|internal\s+)?(?:static\s+)?let\s+([A-Za-z0-9_]+)(?:\s*:\s*[A-Za-z0-9_]+)?\s*=\s*(0x[0-9a-fA-F_]+|\d+(?:\s*<<\s*\d+)?)/.exec(
+      /\b(?:public\s+|internal\s+)?(?:static\s+)?let\s+([A-Za-z0-9_]+)(?:\s*:\s*[A-Za-z0-9_]+)?\s*=\s*(.+)$/.exec(
         raw,
       );
     if (constMatch) {
-      const val = parseIntLiteral(constMatch[2]);
+      const scope = scopeStack[scopeStack.length - 1] ?? '';
+      const expr = constMatch[2].trim();
+      let val = parseIntLiteral(expr);
+      if (val === null && expr.includes('|')) {
+        const scopeMap = byScope.get(scope);
+        const parts = expr.split('|').map((p) => p.trim());
+        if (scopeMap && parts.every((p) => scopeMap.has(p))) {
+          val = parts.reduce((acc, p) => acc | scopeMap.get(p).value, 0);
+        }
+      }
       if (val !== null) {
-        const scope = scopeStack[scopeStack.length - 1] ?? '';
         const entry = { value: val, line: i + 1, scope };
         if (!byScope.has(scope)) byScope.set(scope, new Map());
         byScope.get(scope).set(constMatch[1], entry);
@@ -194,13 +202,15 @@ function toCamelCase(screamingSnake) {
     .join('');
 }
 
-function findSwiftConstValue(parsed, candidateNames) {
+function findSwiftConstValue(parsed, candidateNames, scopeName) {
   const normalized = candidateNames.map((n) => n.replace(/[^a-zA-Z0-9]/g, '').toLowerCase());
-  for (const [key, entry] of parsed.flat.entries()) {
-    const bare = key.split('.').pop() ?? '';
+  const sourceMap = scopeName ? parsed.byScope.get(scopeName) : parsed.flat;
+  if (!sourceMap) return null;
+  for (const [key, entry] of sourceMap.entries()) {
+    const bare = scopeName ? key : (key.split('.').pop() ?? '');
     const normBare = bare.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
     if (normalized.includes(normBare)) {
-      return { name: key, ...entry };
+      return { name: scopeName ? `${scopeName}.${bare}` : key, ...entry };
     }
   }
   return null;
@@ -239,13 +249,14 @@ function verifyOpcodeParity() {
   const sab = parseSabAndroidConstants(sabAndroidPath);
   const swift = parseSwiftNumericConstants(swiftOpcodesPath);
 
-  const checkConst = (label, expected, candidates) => {
-    const found = findSwiftConstValue(swift, candidates);
+  const checkConst = (label, expected, candidates, scopeName) => {
+    const found = findSwiftConstValue(swift, candidates, scopeName);
     if (!found) {
+      const where = scopeName ? ` in ${scopeName}` : '';
       addError(
         swiftOpcodesPath,
         1,
-        `Missing Swift constant for ${label} (expected 0x${expected.toString(16)}, looked for ${candidates.join(' | ')})`,
+        `Missing Swift constant for ${label}${where} (expected 0x${expected.toString(16)}, looked for ${candidates.join(' | ')})`,
       );
       return;
     }
@@ -258,42 +269,60 @@ function verifyOpcodeParity() {
     }
   };
 
-  // 1. Kernel/layout/host/universal opcodes from ns_kernel.h
+  // 1. Kernel/layout/host/universal/a11y/visibility constants from ns_kernel.h (strictly scoped)
   for (const [cName, value] of kernelConsts.entries()) {
-    const stripped = cName.replace(/^NS_OP_/, '').replace(/^NS_/, '');
+    let scopeName = 'NsKernelOpcode';
+    let stripped = cName.replace(/^NS_OP_/, '');
+    if (cName.startsWith('NS_OP_HOST_')) {
+      scopeName = 'NsHostOpcode';
+      stripped = cName.replace(/^NS_OP_HOST_/, '');
+    } else if (cName.startsWith('NS_OP_WIDGET_')) {
+      scopeName = 'NsUniversalOpcode';
+      stripped = cName.replace(/^NS_OP_WIDGET_/, '');
+    } else if (cName.startsWith('NS_A11Y_PROP_')) {
+      scopeName = 'NsA11yProp';
+      stripped = cName.replace(/^NS_A11Y_PROP_/, '');
+    } else if (cName.startsWith('NS_VISIBILITY_')) {
+      scopeName = 'NsVisibility';
+      stripped = cName.replace(/^NS_VISIBILITY_/, '');
+    }
     const candidates = [
       cName,
       stripped,
       toCamelCase(stripped),
       toCamelCase(cName),
     ];
-    checkConst(cName, value, candidates);
+    checkConst(cName, value, candidates, scopeName);
   }
 
   // 2. Backend IDs
   for (const [name, value] of sab.backends.entries()) {
     const short = name.replace(/^BACKEND_/, '');
-    checkConst(`NsBackendIds.${short}`, value, [name, short, toCamelCase(short)]);
+    checkConst(`NsBackendIds.${short}`, value, [name, short, toCamelCase(name), toCamelCase(short)], 'NsBackendIds');
   }
 
   // 3. Standard widget opcodes (0xB0..0xC2)
   for (const [name, value] of sab.standardWidgets.entries()) {
     const short = name.replace(/^STANDARD_/, '');
-    checkConst(name, value, [name, short, toCamelCase(name), toCamelCase(short)]);
+    const candidates = [name, short, toCamelCase(name), toCamelCase(short)];
+    if (short === 'SWITCH') {
+      candidates.push('switchControl');
+    }
+    checkConst(name, value, candidates, 'NsStandardOpcode');
   }
 
   // 4. Layout F32/I32, WidgetProp, EdgeMask, LayoutUnit, A11yProp
   const tables = [
-    ['StandardLayoutUnit', sab.layoutUnits],
-    ['StandardLayoutF32Prop', sab.layoutF32Props],
-    ['StandardLayoutI32Prop', sab.layoutI32Props],
-    ['StandardEdgeMask', sab.edgeMasks],
-    ['StandardWidgetProp', sab.widgetProps],
-    ['StandardA11yProp', sab.a11yProps],
+    ['StandardLayoutUnit', sab.layoutUnits, 'NsStandardLayoutUnit'],
+    ['StandardLayoutF32Prop', sab.layoutF32Props, 'NsStandardLayoutF32Prop'],
+    ['StandardLayoutI32Prop', sab.layoutI32Props, 'NsStandardLayoutI32Prop'],
+    ['StandardEdgeMask', sab.edgeMasks, 'NsStandardEdgeMask'],
+    ['StandardWidgetProp', sab.widgetProps, 'NsStandardProp'],
+    ['StandardA11yProp', sab.a11yProps, 'NsA11yProp'],
   ];
-  for (const [tableName, table] of tables) {
+  for (const [tableName, table, scopeName] of tables) {
     for (const [name, value] of table.entries()) {
-      checkConst(`${tableName}.${name}`, value, [name, toCamelCase(name)]);
+      checkConst(`${tableName}.${name}`, value, [name, toCamelCase(name)], scopeName);
     }
   }
 }
@@ -586,11 +615,17 @@ function parseSwiftDynamicWidgets(swiftFiles) {
   const widgets = new Map();
   for (const filePath of swiftFiles) {
     const text = readFileSync(filePath, 'utf8');
-    const regRe = /register(?:Widget)?\(\s*(?:name\s*:\s*)?"([^"]+)"[\s\S]*?\{/g;
+    const consts = new Map();
+    const constRe = /\bstatic\s+let\s+([A-Za-z0-9_]+)(?:\s*:\s*String)?\s*=\s*"([^"]+)"/g;
+    let cm;
+    while ((cm = constRe.exec(text)) !== null) {
+      consts.set(cm[1], cm[2]);
+    }
+    const regRe = /register(?:Widget)?\(\s*(?:name\s*:\s*)?(?:"([^"]+)"|(?:Self\.)?([A-Za-z0-9_]+))[\s\S]*?\{/g;
     let m;
     while ((m = regRe.exec(text)) !== null) {
-      const name = m[1];
-      if (!name.includes('/')) continue;
+      const name = m[1] ?? consts.get(m[2]);
+      if (!name || !name.includes('/')) continue;
       let depth = 1;
       let end = m.index + m[0].length;
       while (end < text.length && depth > 0) {

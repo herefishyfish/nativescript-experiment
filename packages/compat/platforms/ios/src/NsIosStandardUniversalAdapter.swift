@@ -1008,8 +1008,8 @@ internal final class NsIosStandardUniversalAdapter {
     func computeLayout(rootId: Int32, availableWidth: Float, availableHeight: Float) -> Bool {
         guard let rec = nodes[rootId] else { return false }
         flushAllDirty()
-        let w = (availableWidth.isFinite && availableWidth > 0) ? CGFloat(availableWidth) : host.viewportWidthPt
-        let h = (availableHeight.isFinite && availableHeight > 0) ? CGFloat(availableHeight) : host.viewportHeightPt
+        let w = (availableWidth.isFinite && availableWidth > 0) ? CGFloat(availableWidth) : CGFloat(host.viewportWidthPt)
+        let h = (availableHeight.isFinite && availableHeight > 0) ? CGFloat(availableHeight) : CGFloat(host.viewportHeightPt)
         if !layoutDirty && rec.hasNativeLayout && lastRootWidth == w && lastRootHeight == h {
             return true
         }
@@ -1390,7 +1390,10 @@ internal final class NsIosStandardUniversalAdapter {
         if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") {
             let hintW = rec.width > 0 ? rec.width : img.bounds.width
             let hintH = rec.height > 0 ? rec.height : img.bounds.height
-            NsIosHttpHelper.shared.loadImage(url: trimmed, into: img, targetWidthPt: hintW, targetHeightPt: hintH)
+            let scale = max(1, host.scale)
+            let hintWPx = hintW > 0 ? Int32((Float(hintW) * scale).rounded()) : 0
+            let hintHPx = hintH > 0 ? Int32((Float(hintH) * scale).rounded()) : 0
+            NsIosHttpHelper.shared.loadImage(into: img, url: trimmed, hintWidthPx: hintWPx, hintHeightPx: hintHPx)
         }
     }
 
@@ -1635,7 +1638,7 @@ internal final class NsIosStandardUniversalAdapter {
             out.append(NsNodeSnapshot(
                 nodeId: rec.nodeId,
                 backendName: backendName,
-                widgetOpcode: rec.widgetOpcode,
+                widgetOpcode: UInt8(truncatingIfNeeded: rec.widgetOpcode),
                 view: rec.view,
                 rect: NsRect(x: Float(f.origin.x), y: Float(f.origin.y), width: Float(f.size.width), height: Float(f.size.height)),
                 text: rec.lastText,
