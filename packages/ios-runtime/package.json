@@ -1,0 +1,11 @@
+{
+  "name": "@ns-experiment/ios-runtime",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Engine-agnostic iOS Swift runtime and Node-API v8 batch bridge for @ns-experiment",
+  "files": [
+    "Sources",
+    "Tests",
+    "NsExperimentIosRuntime.podspec"
+  ]
+}

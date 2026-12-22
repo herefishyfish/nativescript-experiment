@@ -1,0 +1,4 @@
+module CNsIosBridge {
+  header "NsIosBridge.h"
+  export *
+}
