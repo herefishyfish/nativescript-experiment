@@ -275,6 +275,13 @@ export interface NsReactHostContext {
     nodeId: NodeId | number,
     listener: (eventName: string, rawValue: string) => void,
   ): () => void;
+  /**
+   * Registers a listener for native UI-thread animation lifecycle callbacks
+   * (`anim:start`, `anim:finish`, `anim:cancel`) emitted by `NsAnimationEngine`.
+   */
+  registerAnimationEventListener(
+    listener: (animId: number, event: 'start' | 'finish' | 'cancel', nodeId: number) => void,
+  ): () => void;
   runLayoutBenchmark(nodeCount: number): NsLayoutBenchmarkResult;
   destroy(): void;
 }
@@ -347,6 +354,9 @@ export function createNsReactHostContext(
   const afterFlushHooks = new Set<(drained: number) => void>();
   const viewportHooks = new Set<(width: number, height: number) => void>();
   const nodeValueListeners = new Map<number, (eventName: string, rawValue: string) => void>();
+  const animEventListeners = new Set<
+    (animId: number, event: 'start' | 'finish' | 'cancel', nodeId: number) => void
+  >();
 
   const shouldUseNativeUi =
     !options.kernel &&
@@ -547,6 +557,15 @@ export function createNsReactHostContext(
       };
     },
 
+    registerAnimationEventListener(
+      listener: (animId: number, event: 'start' | 'finish' | 'cancel', nodeId: number) => void,
+    ): () => void {
+      animEventListeners.add(listener);
+      return () => {
+        animEventListeners.delete(listener);
+      };
+    },
+
     runLayoutBenchmark(nodeCount: number): NsLayoutBenchmarkResult {
       const now = (): number =>
         typeof performance !== 'undefined' && typeof performance.now === 'function'
@@ -648,6 +667,7 @@ export function createNsReactHostContext(
       afterFlushHooks.clear();
       viewportHooks.clear();
       nodeValueListeners.clear();
+      animEventListeners.clear();
       reactRoot.unmount();
       hostConfig.detachDeletedInstance(root);
       flush(kernel);
@@ -670,6 +690,25 @@ export function createNsReactHostContext(
         context.dispatchNodeEvent(toNodeId(nodeId), eventName);
       },
       onNodeValueEvent(nodeId: number, eventName: string, rawValue: string): void {
+        if (
+          eventName === 'anim:finish' ||
+          eventName === 'anim:cancel' ||
+          eventName === 'anim:start'
+        ) {
+          const animId = Number(rawValue);
+          if (Number.isInteger(animId) && animId > 0 && animEventListeners.size > 0) {
+            const ev: 'start' | 'finish' | 'cancel' =
+              eventName === 'anim:finish'
+                ? 'finish'
+                : eventName === 'anim:cancel'
+                  ? 'cancel'
+                  : 'start';
+            for (const fn of [...animEventListeners]) {
+              fn(animId, ev, Number(nodeId));
+            }
+          }
+          return;
+        }
         const direct = nodeValueListeners.get(Number(nodeId));
         if (direct) {
           reactRoot.flushSync(() => {
