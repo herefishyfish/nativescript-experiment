@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Text, View, useNsReactHost, type NsReactInstance } from '@ns-experiment/react';
-import { SPRING_BOUNCY, SPRING_SCREEN, animateInstance } from '../services/animations.js';
+import {
+  SPRING_BOUNCY,
+  SPRING_SCREEN,
+  SPRING_SHEET,
+  animateBatch,
+  animateInstance,
+} from '../services/animations.js';
 import type {
   CollectionItemActionEvent,
   CollectionItemTapEvent,
+  CollectionScrollEvent,
 } from '@ns-experiment/widget-collection-view';
 import {
   NativeCollectionView,
@@ -54,6 +61,20 @@ export interface ProfileViewProps {
   readonly collectionRef?: React.RefObject<NativeCollectionViewHandle<PostCvItem> | null>;
 }
 
+const BANNER_EXPANDED_H = 104;
+const BANNER_COLLAPSED_H = 58;
+const COLLAPSE_SCROLL_THRESHOLD_DP = 52;
+const EXPAND_SCROLL_THRESHOLD_DP = 12;
+const COLLAPSE_TOGGLE_COOLDOWN_MS = 320;
+
+function estimateExpandedBioHeight(description: string | undefined): number {
+  const text = description?.trim() ?? '';
+  if (!text) return 128;
+  const lineBreaks = (text.match(/\n/g) ?? []).length;
+  const estLines = Math.min(3, Math.max(1, Math.ceil(text.length / 44) + lineBreaks));
+  return 128 + 8 + estLines * 20;
+}
+
 export function ProfileView({
   actor,
   palette,
@@ -70,9 +91,16 @@ export function ProfileView({
 }: ProfileViewProps) {
   const host = useNsReactHost();
   const rootRef = useRef<NsReactInstance | null>(null);
+  const bannerRef = useRef<NsReactInstance | null>(null);
+  const bannerImgRef = useRef<NsReactInstance | null>(null);
+  const bannerScrimRef = useRef<NsReactInstance | null>(null);
+  const compactBarRef = useRef<NsReactInstance | null>(null);
+  const bioRef = useRef<NsReactInstance | null>(null);
   const avatarRingRef = useRef<NsReactInstance | null>(null);
   const followBtnRef = useRef<NsReactInstance | null>(null);
   const closingRef = useRef(false);
+  const headerCollapsedRef = useRef(false);
+  const lastHeaderToggleMsRef = useRef(0);
   const internalRef = useRef<NativeCollectionViewHandle<PostCvItem>>(null);
   const cvRef = collectionRef ?? internalRef;
   const postsRef = useRef<BskyPost[]>([]);
@@ -82,6 +110,116 @@ export function ProfileView({
   const [filter, setFilter] = useState<ProfileFilter>('posts_no_replies');
   const [following, setFollowing] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  const expandedBioHeight = useMemo(
+    () => estimateExpandedBioHeight(profile?.description),
+    [profile?.description],
+  );
+  const expandedBioHeightRef = useRef(expandedBioHeight);
+  expandedBioHeightRef.current = expandedBioHeight;
+
+  const setHeaderCollapsed = useCallback(
+    (nextCollapsed: boolean, force = false) => {
+      if (!force && headerCollapsedRef.current === nextCollapsed) return;
+      headerCollapsedRef.current = nextCollapsed;
+      lastHeaderToggleMsRef.current = Date.now();
+      if (!host) return;
+
+      const targetBioH = nextCollapsed ? 0 : expandedBioHeightRef.current;
+      animateBatch(host, [
+        {
+          instance: bannerRef.current,
+          spec: {
+            ...SPRING_SHEET,
+            fill: 'forwards',
+            to: { height: nextCollapsed ? BANNER_COLLAPSED_H : BANNER_EXPANDED_H },
+          },
+        },
+        {
+          instance: bannerImgRef.current,
+          spec: {
+            ...SPRING_SHEET,
+            fill: 'forwards',
+            to: {
+              scaleX: nextCollapsed ? 1.12 : 1,
+              scaleY: nextCollapsed ? 1.12 : 1,
+              translateY: nextCollapsed ? -12 : 0,
+            },
+          },
+        },
+        {
+          instance: bannerScrimRef.current,
+          spec: {
+            kind: 'timing',
+            durationMs: nextCollapsed ? 220 : 180,
+            curve: 'easeOut',
+            fill: 'forwards',
+            to: { opacity: nextCollapsed ? 0.62 : 0 },
+          },
+        },
+        {
+          instance: compactBarRef.current,
+          spec: {
+            ...SPRING_SHEET,
+            delayMs: nextCollapsed ? 50 : 0,
+            fill: 'forwards',
+            to: {
+              opacity: nextCollapsed ? 1 : 0,
+              translateY: nextCollapsed ? 0 : 12,
+            },
+          },
+        },
+        {
+          instance: bioRef.current,
+          spec: {
+            ...SPRING_SHEET,
+            fill: 'forwards',
+            to: {
+              height: targetBioH,
+              opacity: nextCollapsed ? 0 : 1,
+              translateY: nextCollapsed ? -16 : 0,
+            },
+          },
+        },
+        {
+          instance: avatarRingRef.current,
+          spec: {
+            ...SPRING_SHEET,
+            fill: 'forwards',
+            to: {
+              scaleX: nextCollapsed ? 0.48 : 1,
+              scaleY: nextCollapsed ? 0.48 : 1,
+              translateX: nextCollapsed ? -22 : 0,
+              translateY: nextCollapsed ? -76 : 0,
+            },
+          },
+        },
+      ]);
+    },
+    [host],
+  );
+
+  const handleFeedScroll = useCallback(
+    (ev: CollectionScrollEvent) => {
+      const now = Date.now();
+      if (now - lastHeaderToggleMsRef.current < COLLAPSE_TOGGLE_COOLDOWN_MS) return;
+      if (!headerCollapsedRef.current && ev.offsetY >= COLLAPSE_SCROLL_THRESHOLD_DP) {
+        // Avoid collapsing on very short lists where enlarging the viewport immediately resets offsetY to 0.
+        if (postsRef.current.length >= 4 || ev.offsetY >= 120) {
+          setHeaderCollapsed(true);
+        }
+      } else if (headerCollapsedRef.current && ev.offsetY <= EXPAND_SCROLL_THRESHOLD_DP) {
+        setHeaderCollapsed(false);
+      }
+    },
+    [setHeaderCollapsed],
+  );
+
+  const handleCompactHeaderTap = useCallback(() => {
+    if (!headerCollapsedRef.current) return;
+    cvRef.current?.scrollToIndex(0, true);
+    setHeaderCollapsed(false);
+  }, [cvRef, setHeaderCollapsed]);
 
   useEffect(() => {
     if (!host) return;
@@ -93,12 +231,14 @@ export function ProfileView({
         to: { translateX: 0, scaleX: 1, scaleY: 1, opacity: 1 },
       });
     }
+    // Reset header to expanded when switching actors
+    headerCollapsedRef.current = false;
     animateInstance(host, avatarRingRef.current, {
       ...SPRING_BOUNCY,
       delayMs: showBackHeader ? 70 : 0,
       fill: 'both',
-      from: { scaleX: 0.55, scaleY: 0.55, opacity: 0 },
-      to: { scaleX: 1, scaleY: 1, opacity: 1 },
+      from: { scaleX: 0.55, scaleY: 0.55, translateX: 0, translateY: 0, opacity: 0 },
+      to: { scaleX: 1, scaleY: 1, translateX: 0, translateY: 0, opacity: 1 },
     });
   }, [host, showBackHeader, actor]);
 
@@ -295,73 +435,167 @@ export function ProfileView({
         </>
       ) : null}
 
-      {/* Hero Banner + Overlapping Avatar */}
+      {/* Collapsible Hero Banner + Bio + Overlapping Avatar */}
       <View style={{ flexShrink: 0, width: '100%', backgroundColor: palette.bg }}>
-        <View style={{ width: '100%', height: 104, backgroundColor: '#0F2D4F' }}>
-          {profile?.banner ? (
-            <Image src={profile.banner} stretch="aspectFill" style={{ width: '100%', height: 104 }} />
-          ) : null}
-        </View>
-
+        {/* Banner shrinks smoothly 104dp -> 58dp on scroll */}
         <View
+          ref={bannerRef}
+          onTap={handleCompactHeaderTap}
           style={{
-            flexDirection: 'row',
-            justifyContent: 'flex-end',
-            paddingTop: 8,
-            paddingRight: 16,
-            paddingLeft: 104,
-            minHeight: 42,
+            width: '100%',
+            height: BANNER_EXPANDED_H,
+            backgroundColor: '#0F2D4F',
+            overflow: 'hidden',
           }}
         >
-          {showBackHeader ? (
-            <View
-              ref={followBtnRef}
-              onTap={() => {
-                animateInstance(host, followBtnRef.current, {
-                  kind: 'keyframes',
-                  durationMs: 280,
-                  fill: 'forwards',
-                  keyframes: [
-                    { offset: 0, scaleX: 1, scaleY: 1 },
-                    { offset: 0.35, scaleX: 0.85, scaleY: 0.85 },
-                    { offset: 0.72, scaleX: 1.12, scaleY: 1.12 },
-                    { offset: 1, scaleX: 1, scaleY: 1 },
-                  ],
-                });
-                handleToggleFollow();
-              }}
-              style={{
-                backgroundColor: following ? palette.surfaceElevated : palette.accent,
-                borderRadius: 18,
-                paddingTop: 7,
-                paddingBottom: 7,
-                paddingLeft: 18,
-                paddingRight: 18,
-              }}
-            >
-              <Text
-                text={following ? 'Following ✓' : 'Follow'}
-                style={{ fontSize: 13, fontWeight: 'bold', color: following ? palette.textPrimary : '#FFFFFF' }}
-              />
-            </View>
-          ) : null}
-        </View>
-
-        <View style={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 10 }}>
-          <Text text={displayName} style={{ fontSize: 20, fontWeight: 'bold', color: palette.textPrimary }} />
-          <Text text={`@${handle}`} style={{ fontSize: 14, color: palette.textSecondary, marginTop: 2 }} />
-          {profile?.description ? (
-            <Text
-              text={profile.description}
-              style={{ fontSize: 13, color: palette.textPrimary, marginTop: 6, textWrap: true, maxLines: 3 }}
+          {profile?.banner ? (
+            <Image
+              ref={bannerImgRef}
+              src={profile.banner}
+              stretch="aspectFill"
+              style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }}
             />
           ) : null}
-          <Text text={statsText} style={{ fontSize: 13, fontWeight: 'bold', color: palette.textSecondary, marginTop: 6 }} />
+
+          {/* Dark contrast scrim that fades in as banner collapses */}
+          <View
+            ref={bannerScrimRef}
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              right: 0,
+              bottom: 0,
+              backgroundColor: '#0B1220',
+              opacity: 0,
+            }}
+          />
+
+          {/* Compact sticky profile bar that slides in next to the docked circular avatar */}
+          <View
+            ref={compactBarRef}
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              right: 0,
+              bottom: 0,
+              flexDirection: 'row',
+              alignItems: 'center',
+              paddingLeft: 62,
+              paddingRight: 14,
+              opacity: 0,
+            }}
+          >
+            <View style={{ flex: 1, flexDirection: 'column' }}>
+              <Text
+                text={displayName}
+                style={{ fontSize: 15, fontWeight: 'bold', color: '#FFFFFF', maxLines: 1 }}
+              />
+              <Text
+                text={`@${handle}  ·  ${formatCount(profile?.followersCount ?? 0) || '0'} followers`}
+                style={{ fontSize: 12, color: '#CBD5E1', marginTop: 1, maxLines: 1 }}
+              />
+            </View>
+            {showBackHeader ? (
+              <View
+                onTap={() => {
+                  if (!headerCollapsedRef.current) return;
+                  handleToggleFollow();
+                }}
+                style={{
+                  backgroundColor: following ? palette.surfaceElevated : palette.accent,
+                  borderRadius: 14,
+                  paddingTop: 5,
+                  paddingBottom: 5,
+                  paddingLeft: 12,
+                  paddingRight: 12,
+                  marginLeft: 8,
+                }}
+              >
+                <Text
+                  text={following ? 'Following ✓' : 'Follow'}
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 'bold',
+                    color: following ? palette.textPrimary : '#FFFFFF',
+                  }}
+                />
+              </View>
+            ) : null}
+          </View>
         </View>
 
-        {/* Overlapping Circular Avatar Ring */}
+        {/* Collapsible Bio + Stats Block (springs height -> 0 on scroll) */}
+        <View
+          ref={bioRef}
+          style={{
+            width: '100%',
+            height: expandedBioHeight,
+            overflow: 'hidden',
+          }}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              justifyContent: 'flex-end',
+              paddingTop: 8,
+              paddingRight: 16,
+              paddingLeft: 104,
+              minHeight: 42,
+            }}
+          >
+            {showBackHeader ? (
+              <View
+                ref={followBtnRef}
+                onTap={() => {
+                  animateInstance(host, followBtnRef.current, {
+                    kind: 'keyframes',
+                    durationMs: 280,
+                    fill: 'forwards',
+                    keyframes: [
+                      { offset: 0, scaleX: 1, scaleY: 1 },
+                      { offset: 0.35, scaleX: 0.85, scaleY: 0.85 },
+                      { offset: 0.72, scaleX: 1.12, scaleY: 1.12 },
+                      { offset: 1, scaleX: 1, scaleY: 1 },
+                    ],
+                  });
+                  handleToggleFollow();
+                }}
+                style={{
+                  backgroundColor: following ? palette.surfaceElevated : palette.accent,
+                  borderRadius: 18,
+                  paddingTop: 7,
+                  paddingBottom: 7,
+                  paddingLeft: 18,
+                  paddingRight: 18,
+                }}
+              >
+                <Text
+                  text={following ? 'Following ✓' : 'Follow'}
+                  style={{ fontSize: 13, fontWeight: 'bold', color: following ? palette.textPrimary : '#FFFFFF' }}
+                />
+              </View>
+            ) : null}
+          </View>
+
+          <View style={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 10 }}>
+            <Text text={displayName} style={{ fontSize: 20, fontWeight: 'bold', color: palette.textPrimary, maxLines: 1 }} />
+            <Text text={`@${handle}`} style={{ fontSize: 14, color: palette.textSecondary, marginTop: 2, maxLines: 1 }} />
+            {profile?.description ? (
+              <Text
+                text={profile.description}
+                style={{ fontSize: 13, color: palette.textPrimary, marginTop: 6, textWrap: true, maxLines: 3 }}
+              />
+            ) : null}
+            <Text text={statsText} style={{ fontSize: 13, fontWeight: 'bold', color: palette.textSecondary, marginTop: 6, maxLines: 1 }} />
+          </View>
+        </View>
+
+        {/* Overlapping Circular Avatar Ring (scales 1 -> 0.48 and docks inside shrunk 58dp banner) */}
         <View
           ref={avatarRingRef}
+          onTap={handleCompactHeaderTap}
           style={{
             position: 'absolute',
             left: 16,
@@ -420,7 +654,13 @@ export function ProfileView({
           return (
             <View
               key={t.key}
-              onTap={() => setFilter(t.key)}
+              onTap={() => {
+                if (t.key !== filter) {
+                  setFilter(t.key);
+                  cvRef.current?.scrollToIndex(0, false);
+                  setHeaderCollapsed(false);
+                }
+              }}
               style={{
                 flex: 1,
                 alignItems: 'center',
@@ -447,8 +687,10 @@ export function ProfileView({
           templates={templates}
           backgroundColor={palette.bg}
           recyclePoolSize={18}
+          scrollThrottleMs={24}
           onItemTap={handleItemTap}
           onItemAction={handleItemAction}
+          onScroll={handleFeedScroll}
         />
         {loading ? (
           <View style={{ position: 'absolute', left: 0, top: 20, right: 0, alignItems: 'center' }}>
