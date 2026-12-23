@@ -107,6 +107,23 @@ export const PositionType = {
   ABSOLUTE: 1,
 } as const;
 
+/** Transform property IDs matching `ns_transform_prop_t` (`Opcode.HOST_SET_TRANSFORM`). */
+export const TransformProp = {
+  TRANSLATE_X: 1,
+  TRANSLATE_Y: 2,
+  SCALE_X: 3,
+  SCALE_Y: 4,
+  ROTATE: 5,
+  ROTATE_X: 6,
+  ROTATE_Y: 7,
+  ORIGIN_X: 8,
+  ORIGIN_Y: 9,
+  RESET: 10,
+} as const;
+
+export type TransformPropValue =
+  (typeof TransformProp)[keyof typeof TransformProp];
+
 /** Instruction op kinds stored in word 0 of each 4-word `StyleSlab` record. */
 export const SlabOpKind = {
   STYLE_F32: 1,
@@ -116,6 +133,7 @@ export const SlabOpKind = {
   HOST_OPACITY: 5,
   HOST_VISIBILITY: 6,
   HOST_CLIP: 7,
+  HOST_TRANSFORM: 8,
 } as const;
 
 export type SlabOpKindValue = (typeof SlabOpKind)[keyof typeof SlabOpKind];
@@ -145,6 +163,12 @@ export interface StyleCommandSink<TNode extends number = number> {
   setHostOpacity(nodeId: TNode, opacity: number): void;
   setHostVisibility(nodeId: TNode, visibility: number): void;
   setHostClip(nodeId: TNode, clip: boolean): void;
+  setHostTransform?(
+    nodeId: TNode,
+    propId: number,
+    value: number,
+    unit?: number,
+  ): void;
 }
 
 const f32Scratch = new Float32Array(1);
@@ -296,6 +320,19 @@ class SlabBuilder {
 
   pushHostClip(clip: boolean): void {
     this.buffer.push(SlabOpKind.HOST_CLIP, 0, clip ? 1 : 0, 0);
+  }
+
+  pushHostTransform(
+    propId: number,
+    value: number,
+    unit: number = 0,
+  ): void {
+    this.buffer.push(
+      SlabOpKind.HOST_TRANSFORM,
+      propId >>> 0,
+      f32ToU32(value),
+      unit >>> 0,
+    );
   }
 
   build(): StyleSlab {
@@ -494,8 +531,120 @@ function compileDeclaration(
       if (val === 'hidden' || val === 'clip') builder.pushHostClip(true);
       else if (val === 'visible') builder.pushHostClip(false);
       return;
+    case 'transform':
+      compileCssTransform(builder, val);
+      return;
     default:
       return;
+  }
+}
+
+function parseAngleDegrees(raw: string): number | null {
+  const s = raw.trim().toLowerCase();
+  if (s.endsWith('deg')) {
+    const n = Number(s.slice(0, -3));
+    return Number.isFinite(n) ? n : null;
+  }
+  if (s.endsWith('rad')) {
+    const n = Number(s.slice(0, -3));
+    return Number.isFinite(n) ? (n * 180) / Math.PI : null;
+  }
+  if (s.endsWith('turn')) {
+    const n = Number(s.slice(0, -4));
+    return Number.isFinite(n) ? n * 360 : null;
+  }
+  if (s.endsWith('grad')) {
+    const n = Number(s.slice(0, -4));
+    return Number.isFinite(n) ? n * 0.9 : null;
+  }
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+function compileCssTransform(builder: SlabBuilder, raw: string): void {
+  const s = raw.trim().toLowerCase();
+  if (!s || s === 'none') {
+    builder.pushHostTransform(TransformProp.RESET, 0, 0);
+    return;
+  }
+
+  const fnRe = /([a-z0-9]+)\(([^()]*)\)/g;
+  for (const match of s.matchAll(fnRe)) {
+    const name = match[1];
+    const argsRaw = match[2] ?? '';
+    const args = argsRaw
+      .split(',')
+      .map((a) => a.trim())
+      .filter(Boolean);
+
+    switch (name) {
+      case 'translatex': {
+        const d = args[0] ? parseDimension(args[0]) : null;
+        if (d) builder.pushHostTransform(TransformProp.TRANSLATE_X, d.value, d.unit);
+        break;
+      }
+      case 'translatey': {
+        const d = args[0] ? parseDimension(args[0]) : null;
+        if (d) builder.pushHostTransform(TransformProp.TRANSLATE_Y, d.value, d.unit);
+        break;
+      }
+      case 'translate': {
+        const dx = args[0] ? parseDimension(args[0]) : null;
+        if (dx) builder.pushHostTransform(TransformProp.TRANSLATE_X, dx.value, dx.unit);
+        if (args[1]) {
+          const dy = parseDimension(args[1]);
+          if (dy) builder.pushHostTransform(TransformProp.TRANSLATE_Y, dy.value, dy.unit);
+        }
+        break;
+      }
+      case 'scale': {
+        const sx = args[0] !== undefined ? Number(args[0]) : Number.NaN;
+        if (Number.isFinite(sx)) {
+          const sy = args[1] !== undefined ? Number(args[1]) : sx;
+          builder.pushHostTransform(TransformProp.SCALE_X, sx, 0);
+          if (Number.isFinite(sy)) {
+            builder.pushHostTransform(TransformProp.SCALE_Y, sy, 0);
+          }
+        }
+        break;
+      }
+      case 'scalex': {
+        const sx = args[0] !== undefined ? Number(args[0]) : Number.NaN;
+        if (Number.isFinite(sx)) {
+          builder.pushHostTransform(TransformProp.SCALE_X, sx, 0);
+        }
+        break;
+      }
+      case 'scaley': {
+        const sy = args[0] !== undefined ? Number(args[0]) : Number.NaN;
+        if (Number.isFinite(sy)) {
+          builder.pushHostTransform(TransformProp.SCALE_Y, sy, 0);
+        }
+        break;
+      }
+      case 'rotate':
+      case 'rotatez': {
+        const deg = args[0] ? parseAngleDegrees(args[0]) : null;
+        if (deg !== null) {
+          builder.pushHostTransform(TransformProp.ROTATE, deg, 0);
+        }
+        break;
+      }
+      case 'rotatex': {
+        const deg = args[0] ? parseAngleDegrees(args[0]) : null;
+        if (deg !== null) {
+          builder.pushHostTransform(TransformProp.ROTATE_X, deg, 0);
+        }
+        break;
+      }
+      case 'rotatey': {
+        const deg = args[0] ? parseAngleDegrees(args[0]) : null;
+        if (deg !== null) {
+          builder.pushHostTransform(TransformProp.ROTATE_Y, deg, 0);
+        }
+        break;
+      }
+    }
   }
 }
 
@@ -775,9 +924,427 @@ export function compileTailwindClasses(classNames: string): StyleSlab {
       }
       continue;
     }
+
+    // Transform utilities: translate-x-*, translate-y-*, scale-*, rotate-* (and negated forms)
+    const isNegative = token.startsWith('-');
+    const bare = isNegative ? token.slice(1) : token;
+    const sign = isNegative ? -1 : 1;
+
+    if (bare.startsWith('translate-x-')) {
+      const parsed = parseTailwindTransformOffset(bare.slice('translate-x-'.length));
+      if (parsed) {
+        builder.pushHostTransform(TransformProp.TRANSLATE_X, parsed.value * sign, parsed.unit);
+      }
+      continue;
+    }
+    if (bare.startsWith('translate-y-')) {
+      const parsed = parseTailwindTransformOffset(bare.slice('translate-y-'.length));
+      if (parsed) {
+        builder.pushHostTransform(TransformProp.TRANSLATE_Y, parsed.value * sign, parsed.unit);
+      }
+      continue;
+    }
+    if (bare.startsWith('scale-x-')) {
+      const val = parseTailwindScaleFactor(bare.slice('scale-x-'.length));
+      if (val !== null) {
+        builder.pushHostTransform(TransformProp.SCALE_X, val * sign, 0);
+      }
+      continue;
+    }
+    if (bare.startsWith('scale-y-')) {
+      const val = parseTailwindScaleFactor(bare.slice('scale-y-'.length));
+      if (val !== null) {
+        builder.pushHostTransform(TransformProp.SCALE_Y, val * sign, 0);
+      }
+      continue;
+    }
+    if (bare.startsWith('scale-')) {
+      const val = parseTailwindScaleFactor(bare.slice('scale-'.length));
+      if (val !== null) {
+        const s = val * sign;
+        builder.pushHostTransform(TransformProp.SCALE_X, s, 0);
+        builder.pushHostTransform(TransformProp.SCALE_Y, s, 0);
+      }
+      continue;
+    }
+    if (bare.startsWith('rotate-')) {
+      const rawDeg = bare.slice('rotate-'.length);
+      const unwrapped =
+        rawDeg.startsWith('[') && rawDeg.endsWith(']')
+          ? rawDeg.slice(1, -1)
+          : rawDeg;
+      const deg = parseAngleDegrees(unwrapped);
+      if (deg !== null) {
+        builder.pushHostTransform(TransformProp.ROTATE, deg * sign, 0);
+      }
+      continue;
+    }
   }
 
   return builder.build();
+}
+
+function parseTailwindTransformOffset(
+  token: string,
+): { value: number; unit: number } | null {
+  if (token === 'px') return { value: 1, unit: StyleUnit.POINTS };
+  return parseTailwindScale(token);
+}
+
+function parseTailwindScaleFactor(token: string): number | null {
+  if (token.startsWith('[') && token.endsWith(']')) {
+    const n = Number(token.slice(1, -1));
+    return Number.isFinite(n) ? n : null;
+  }
+  const pct = Number(token);
+  return Number.isFinite(pct) ? pct / 100 : null;
+}
+
+export type TransitionTimingCurve =
+  | 'linear'
+  | 'ease'
+  | 'easeIn'
+  | 'easeOut'
+  | 'easeInOut'
+  | {
+      readonly kind: 'cubicBezier';
+      readonly x1: number;
+      readonly y1: number;
+      readonly x2: number;
+      readonly y2: number;
+    }
+  | {
+      readonly kind: 'steps';
+      readonly count: number;
+      readonly jumpEnd: boolean;
+    };
+
+export interface CompiledTransitionSpec {
+  readonly properties: readonly string[];
+  readonly durationMs: number;
+  readonly delayMs: number;
+  readonly curve: TransitionTimingCurve;
+}
+
+function parseCssTimeMs(raw: string): number | null {
+  const s = raw.trim().toLowerCase();
+  if (s.endsWith('ms')) {
+    const n = Number(s.slice(0, -2));
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  }
+  if (s.endsWith('s')) {
+    const n = Number(s.slice(0, -1));
+    return Number.isFinite(n) && n >= 0 ? n * 1000 : null;
+  }
+  const n = Number(s);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+function parseCssTimingFunction(raw: string): TransitionTimingCurve | null {
+  const s = raw.trim().toLowerCase();
+  switch (s) {
+    case 'linear':
+      return 'linear';
+    case 'ease':
+      return 'ease';
+    case 'ease-in':
+      return 'easeIn';
+    case 'ease-out':
+      return 'easeOut';
+    case 'ease-in-out':
+      return 'easeInOut';
+  }
+  const bezierMatch = s.match(
+    /^cubic-bezier\(\s*(-?\d*\.?\d+)\s*,\s*(-?\d*\.?\d+)\s*,\s*(-?\d*\.?\d+)\s*,\s*(-?\d*\.?\d+)\s*\)$/,
+  );
+  if (bezierMatch) {
+    const x1 = Number(bezierMatch[1]);
+    const y1 = Number(bezierMatch[2]);
+    const x2 = Number(bezierMatch[3]);
+    const y2 = Number(bezierMatch[4]);
+    if (
+      Number.isFinite(x1) &&
+      Number.isFinite(y1) &&
+      Number.isFinite(x2) &&
+      Number.isFinite(y2)
+    ) {
+      return { kind: 'cubicBezier', x1, y1, x2, y2 };
+    }
+    return null;
+  }
+  const stepsMatch = s.match(
+    /^steps\(\s*(\d+)(?:\s*,\s*(start|end|jump-start|jump-end))?\s*\)$/,
+  );
+  if (stepsMatch) {
+    const count = Math.max(1, Number.parseInt(stepsMatch[1]!, 10));
+    const pos = stepsMatch[2] ?? 'end';
+    const jumpEnd = pos === 'end' || pos === 'jump-end';
+    return { kind: 'steps', count, jumpEnd };
+  }
+  return null;
+}
+
+/** Splits a CSS value by top-level commas, preserving commas inside `(...)`. */
+function splitTopLevelCommas(raw: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    else if (ch === ',' && depth === 0) {
+      const slice = raw.slice(start, i).trim();
+      if (slice) parts.push(slice);
+      start = i + 1;
+    }
+  }
+  const tail = raw.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+/** Splits a CSS shorthand item by top-level whitespace, preserving spaces inside `(...)`. */
+function splitTopLevelTokens(raw: string): string[] {
+  const tokens: string[] = [];
+  let depth = 0;
+  let start = -1;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]!;
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    if (depth === 0 && /\s/.test(ch)) {
+      if (start !== -1) {
+        tokens.push(raw.slice(start, i));
+        start = -1;
+      }
+    } else if (start === -1) {
+      start = i;
+    }
+  }
+  if (start !== -1) tokens.push(raw.slice(start));
+  return tokens;
+}
+
+const DEFAULT_TRANSITION_DURATION_MS = 150;
+
+/**
+ * Build-time Tailwind transition class parser.
+ * Supports `transition`, `transition-all`, `transition-opacity`, `transition-transform`,
+ * `transition-colors`, `transition-none`, `duration-*`, `delay-*`, and `ease-*`.
+ */
+export function compileTransitionClasses(
+  classNames: string,
+): CompiledTransitionSpec[] {
+  const tokens = classNames.trim().split(/\s+/).filter(Boolean);
+  let properties: string[] | null = null;
+  let disabled = false;
+  let durationMs = DEFAULT_TRANSITION_DURATION_MS;
+  let delayMs = 0;
+  let curve: TransitionTimingCurve = 'easeInOut';
+
+  for (const token of tokens) {
+    if (token === 'transition-none') {
+      disabled = true;
+      continue;
+    }
+    if (token === 'transition' || token === 'transition-all') {
+      properties = ['all'];
+      disabled = false;
+      continue;
+    }
+    if (token === 'transition-opacity') {
+      properties = ['opacity'];
+      disabled = false;
+      continue;
+    }
+    if (token === 'transition-transform') {
+      properties = ['transform'];
+      disabled = false;
+      continue;
+    }
+    if (token === 'transition-colors') {
+      properties = ['background-color', 'color', 'border-color'];
+      disabled = false;
+      continue;
+    }
+    if (token.startsWith('duration-')) {
+      const raw = token.slice('duration-'.length);
+      const unwrapped =
+        raw.startsWith('[') && raw.endsWith(']') ? raw.slice(1, -1) : raw;
+      const parsed = parseCssTimeMs(unwrapped);
+      if (parsed !== null) durationMs = parsed;
+      continue;
+    }
+    if (token.startsWith('delay-')) {
+      const raw = token.slice('delay-'.length);
+      const unwrapped =
+        raw.startsWith('[') && raw.endsWith(']') ? raw.slice(1, -1) : raw;
+      const parsed = parseCssTimeMs(unwrapped);
+      if (parsed !== null) delayMs = parsed;
+      continue;
+    }
+    if (token === 'ease-linear') {
+      curve = 'linear';
+      continue;
+    }
+    if (token === 'ease-in') {
+      curve = 'easeIn';
+      continue;
+    }
+    if (token === 'ease-out') {
+      curve = 'easeOut';
+      continue;
+    }
+    if (token === 'ease-in-out') {
+      curve = 'easeInOut';
+      continue;
+    }
+    if (token.startsWith('ease-[' ) && token.endsWith(']')) {
+      const parsed = parseCssTimingFunction(token.slice(6, -1).replace(/_/g, ' '));
+      if (parsed !== null) curve = parsed;
+    }
+  }
+
+  if (disabled || properties === null) {
+    return [];
+  }
+  return [{ properties, durationMs, delayMs, curve }];
+}
+
+function parseCssTransitionBlock(body: string): CompiledTransitionSpec[] {
+  const specs: CompiledTransitionSpec[] = [];
+  let propList: string[] | null = null;
+  let durationList: number[] | null = null;
+  let delayList: number[] | null = null;
+  let curveList: TransitionTimingCurve[] | null = null;
+
+  for (const decl of body.split(';')) {
+    const colon = decl.indexOf(':');
+    if (colon === -1) continue;
+    const prop = decl.slice(0, colon).trim().toLowerCase();
+    const val = decl.slice(colon + 1).trim();
+    if (!val) continue;
+
+    if (prop === 'transition') {
+      for (const item of splitTopLevelCommas(val)) {
+        const tokens = splitTopLevelTokens(item);
+        const times: number[] = [];
+        let itemCurve: TransitionTimingCurve = 'ease';
+        let itemProp = 'all';
+        let isNone = false;
+
+        for (const tok of tokens) {
+          const lower = tok.toLowerCase();
+          if (lower === 'none') {
+            isNone = true;
+            break;
+          }
+          const time = parseCssTimeMs(lower);
+          if (time !== null && (lower.endsWith('ms') || lower.endsWith('s'))) {
+            times.push(time);
+            continue;
+          }
+          const parsedCurve = parseCssTimingFunction(lower);
+          if (parsedCurve !== null) {
+            itemCurve = parsedCurve;
+            continue;
+          }
+          itemProp = lower;
+        }
+        if (!isNone) {
+          specs.push({
+            properties: [itemProp],
+            durationMs: times[0] ?? 0,
+            delayMs: times[1] ?? 0,
+            curve: itemCurve,
+          });
+        }
+      }
+      continue;
+    }
+
+    if (prop === 'transition-property') {
+      propList = splitTopLevelCommas(val).map((p) => p.toLowerCase());
+      continue;
+    }
+    if (prop === 'transition-duration') {
+      durationList = splitTopLevelCommas(val)
+        .map((t) => parseCssTimeMs(t))
+        .filter((t): t is number => t !== null);
+      continue;
+    }
+    if (prop === 'transition-delay') {
+      delayList = splitTopLevelCommas(val)
+        .map((t) => parseCssTimeMs(t))
+        .filter((t): t is number => t !== null);
+      continue;
+    }
+    if (prop === 'transition-timing-function') {
+      curveList = splitTopLevelCommas(val)
+        .map((c) => parseCssTimingFunction(c))
+        .filter((c): c is TransitionTimingCurve => c !== null);
+    }
+  }
+
+  if (propList !== null) {
+    const filteredProps = propList.filter((p) => p !== 'none');
+    if (filteredProps.length > 0) {
+      for (let i = 0; i < filteredProps.length; i += 1) {
+        const property = filteredProps[i]!;
+        specs.push({
+          properties: [property],
+          durationMs:
+            durationList && durationList.length > 0
+              ? durationList[i % durationList.length]!
+              : 0,
+          delayMs:
+            delayList && delayList.length > 0
+              ? delayList[i % delayList.length]!
+              : 0,
+          curve:
+            curveList && curveList.length > 0
+              ? curveList[i % curveList.length]!
+              : 'ease',
+        });
+      }
+    }
+  } else if (durationList !== null || delayList !== null || curveList !== null) {
+    specs.push({
+      properties: ['all'],
+      durationMs: durationList?.[0] ?? 0,
+      delayMs: delayList?.[0] ?? 0,
+      curve: curveList?.[0] ?? 'ease',
+    });
+  }
+
+  return specs;
+}
+
+/**
+ * Build-time CSS transition metadata extractor.
+ * Parses `transition*` declarations from CSS rules with zero runtime parsing.
+ */
+export function compileCssTransitionMetadata(
+  css: string,
+): Record<string, CompiledTransitionSpec[]> {
+  const result: Record<string, CompiledTransitionSpec[]> = {};
+  const clean = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const ruleRe = /([^{}]+)\{([^{}]*)\}/g;
+  for (const match of clean.matchAll(ruleRe)) {
+    const selectorList = match[1]?.trim();
+    const body = match[2] ?? '';
+    if (!selectorList) continue;
+    const specs = parseCssTransitionBlock(body);
+    if (specs.length === 0) continue;
+    for (const sel of selectorList.split(',')) {
+      const trimmed = sel.trim();
+      if (trimmed) {
+        result[trimmed] = specs;
+      }
+    }
+  }
+  return result;
 }
 
 /**
@@ -817,6 +1384,9 @@ export function applyStyleSlab<TNode extends number>(
         break;
       case SlabOpKind.HOST_CLIP:
         sink.setHostClip(nodeId, arg0 !== 0);
+        break;
+      case SlabOpKind.HOST_TRANSFORM:
+        sink.setHostTransform?.(nodeId, propId, u32ToF32(arg0), arg1);
         break;
     }
   }
