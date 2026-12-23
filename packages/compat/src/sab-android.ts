@@ -134,6 +134,86 @@ export const StandardKernelOpcode = {
   HOST_SET_A11Y_I32: 0x64,
   HOST_SET_A11Y_STR: 0x65,
   HOST_ADOPT_VIEW: 0x66,
+  HOST_SET_TRANSFORM: 0x67,
+  HOST_ANIM_SUBMIT: 0x68,
+  HOST_ANIM_CONTROL: 0x69,
+} as const;
+
+/** Magic tag `"NSA1"` and version matching `native/kernel/include/ns_kernel.h`. */
+export const ANIM_PROGRAM_MAGIC = 0x4e534131 as const;
+export const ANIM_PROGRAM_VERSION = 1 as const;
+
+/** Transform property IDs matching `ns_transform_prop_t` (`HOST_SET_TRANSFORM = 0x67`). */
+export const TransformProp = {
+  TRANSLATE_X: 1,
+  TRANSLATE_Y: 2,
+  SCALE_X: 3,
+  SCALE_Y: 4,
+  ROTATE: 5,
+  ROTATE_X: 6,
+  ROTATE_Y: 7,
+  ORIGIN_X: 8,
+  ORIGIN_Y: 9,
+  RESET: 10,
+} as const;
+
+/** Animation program kind matching `ns_anim_kind_t` (`HOST_ANIM_SUBMIT = 0x68`). */
+export const AnimKind = {
+  TIMING: 1,
+  SPRING: 2,
+  KEYFRAMES: 3,
+  SHARED_ELEMENT: 4,
+} as const;
+
+/** Animation control opcodes matching `ns_anim_control_t` (`HOST_ANIM_CONTROL = 0x69`). */
+export const AnimControlOp = {
+  CANCEL: 1,
+  PAUSE: 2,
+  RESUME: 3,
+  FINISH: 4,
+  SEEK: 5,
+  CANCEL_NODE: 6,
+  SET_PLAYBACK_RATE: 7,
+} as const;
+
+/** Animation track property IDs matching `ns_anim_track_prop_t`. */
+export const AnimTrackProp = {
+  TRANSLATE_X: 1,
+  TRANSLATE_Y: 2,
+  SCALE_X: 3,
+  SCALE_Y: 4,
+  ROTATE: 5,
+  ROTATE_X: 6,
+  ROTATE_Y: 7,
+  OPACITY: 8,
+  BACKGROUND_COLOR: 9,
+  WIDTH: 10,
+  HEIGHT: 11,
+  BORDER_RADIUS: 12,
+  ELEVATION: 13,
+} as const;
+
+/** Animation curve kind matching `ns_anim_curve_kind_t`. */
+export const AnimCurveKind = {
+  LINEAR: 0,
+  EASE: 1,
+  EASE_IN: 2,
+  EASE_OUT: 3,
+  EASE_IN_OUT: 4,
+  CUBIC_BEZIER: 5,
+  SPRING: 6,
+  STEPS: 7,
+} as const;
+
+/** Animation program bitflags matching `ns_anim_flag_t`. */
+export const AnimFlag = {
+  NONE: 0x00,
+  FILL_FORWARDS: 0x01,
+  FILL_BACKWARDS: 0x02,
+  DIRECTION_REVERSE: 0x04,
+  DIRECTION_ALTERNATE: 0x08,
+  COMMIT_ON_CANCEL: 0x10,
+  INTERRUPT_EXISTING: 0x20,
 } as const;
 
 /** Standard built-in widget opcodes (`0xB0..0xC2`) dispatched to `NsStandardBackend`. */
@@ -399,6 +479,13 @@ export interface StandardSabEventTarget {
   _emitTap?(): void;
 }
 
+export type StandardSabAnimEventName = 'anim:start' | 'anim:finish' | 'anim:cancel';
+
+export type StandardSabAnimListener = (
+  eventName: StandardSabAnimEventName,
+  value?: string,
+) => void;
+
 /** Structural ring interface allowing either `StandardSabRing` or `@ns-experiment/kernel`'s `CommandRingBuffer`. */
 export interface StandardSabRingLike {
   readonly buffer: SharedArrayBuffer | ArrayBuffer;
@@ -417,6 +504,13 @@ export interface StandardSabRingLike {
     nodeId: number,
     propId: number,
     value: string,
+    extraFlags?: number,
+  ): boolean;
+  pushBytes?(
+    opcode: number,
+    nodeId: number,
+    propId: number,
+    bytes: Uint8Array,
     extraFlags?: number,
   ): boolean;
 }
@@ -648,6 +742,70 @@ export class StandardSabRing implements StandardSabRingLike {
       Atomics.store(header, RingWord.SLAB_WRITE_POS, pos >>> 0);
     } else {
       header[RingWord.SLAB_WRITE_POS] = pos >>> 0;
+    }
+
+    const slotBase = (writeIdx & this.mask) * SAB_RING_SLOT_WORDS;
+    const slots = this.slots;
+    slots[slotBase] = packWord0(opcode, extraFlags | CMD_FLAG_SLAB_PAYLOAD, propId);
+    slots[slotBase + 1] = nodeId >>> 0;
+    slots[slotBase + 2] = slabPos >>> 0;
+    slots[slotBase + 3] = byteLen >>> 0;
+
+    const nextWrite = (writeIdx + 1) >>> 0;
+    if (this.isShared) {
+      Atomics.store(header, RingWord.WRITE_IDX, nextWrite);
+    } else {
+      header[RingWord.WRITE_IDX] = nextWrite;
+    }
+    return true;
+  }
+
+  /**
+   * Copy raw binary bytes (e.g. an `"NSA1"` animation program) directly into the trailing
+   * SAB slab without UTF-8 encoding.
+   */
+  pushBytes(
+    opcode: number,
+    nodeId: number,
+    propId: number,
+    bytes: Uint8Array,
+    extraFlags = CMD_FLAG_NONE,
+  ): boolean {
+    const header = this.header;
+    const writeIdx = this.isShared
+      ? Atomics.load(header, RingWord.WRITE_IDX)
+      : (header[RingWord.WRITE_IDX] ?? 0);
+    const readIdx = this.isShared
+      ? Atomics.load(header, RingWord.READ_IDX)
+      : (header[RingWord.READ_IDX] ?? 0);
+    if (((writeIdx - readIdx) >>> 0) >= this.capacity) {
+      if (this.isShared) {
+        Atomics.add(header, RingWord.DROPPED_COUNT, 1);
+        Atomics.or(header, RingWord.FLAGS, RING_FLAG_OVERFLOW);
+      } else {
+        header[RingWord.DROPPED_COUNT] = ((header[RingWord.DROPPED_COUNT] ?? 0) + 1) >>> 0;
+        header[RingWord.FLAGS] = ((header[RingWord.FLAGS] ?? 0) | RING_FLAG_OVERFLOW) >>> 0;
+      }
+      return false;
+    }
+
+    const slabPos = this.isShared
+      ? Atomics.load(header, RingWord.SLAB_WRITE_POS)
+      : (header[RingWord.SLAB_WRITE_POS] ?? 0);
+    const byteLen = bytes.byteLength;
+    const nextPos = slabPos + byteLen;
+    if (nextPos > this.slabCapacity) {
+      this._markSlabOverflow();
+      return false;
+    }
+
+    if (byteLen > 0) {
+      this.slab.set(bytes, slabPos);
+    }
+    if (this.isShared) {
+      Atomics.store(header, RingWord.SLAB_WRITE_POS, nextPos >>> 0);
+    } else {
+      header[RingWord.SLAB_WRITE_POS] = nextPos >>> 0;
     }
 
     const slotBase = (writeIdx & this.mask) * SAB_RING_SLOT_WORDS;
@@ -1134,6 +1292,7 @@ export class StandardSabSession {
   private _destroyed = false;
   private _uiListenerInstalled = false;
   private _eventTargets: Map<number, StandardSabEventTarget> | null = null;
+  private _animListeners: Map<number, StandardSabAnimListener> | null = null;
   private _pendingLayoutRequests: Set<number> | null = null;
   private _flushCount = 0;
   private _totalFlushedOps = 0;
@@ -1371,8 +1530,51 @@ export class StandardSabSession {
     this._eventTargets?.delete(nodeId);
   }
 
-  /** Dispatch a native UI event back to the JS target registered for `nodeId`. */
+  /** Register a lifecycle listener for native animation events (`anim:start`, `anim:finish`, `anim:cancel`). */
+  registerAnimationListener(animId: number, listener: StandardSabAnimListener): void {
+    if (animId === 0 || this._destroyed) {
+      return;
+    }
+    if (this._animListeners === null) {
+      this._animListeners = new Map<number, StandardSabAnimListener>();
+    }
+    this._animListeners.set(animId >>> 0, listener);
+    this._ensureUiEventListenerInstalled();
+  }
+
+  unregisterAnimationListener(animId: number): void {
+    this._animListeners?.delete(animId >>> 0);
+  }
+
+  /** Dispatch a native UI event back to the JS target or animation listener registered for `nodeId`/`animId`. */
   dispatchUiEvent(nodeId: number, eventName: string, value?: string): void {
+    if (
+      eventName === 'anim:start' ||
+      eventName === 'anim:finish' ||
+      eventName === 'anim:cancel'
+    ) {
+      const listeners = this._animListeners;
+      if (listeners && listeners.size > 0) {
+        let animKey = 0;
+        if (value !== undefined && value.length > 0) {
+          const parsed = Number.parseInt(value, 10);
+          if (Number.isInteger(parsed) && parsed > 0 && listeners.has(parsed >>> 0)) {
+            animKey = parsed >>> 0;
+          }
+        }
+        if (animKey === 0 && listeners.has(nodeId >>> 0)) {
+          animKey = nodeId >>> 0;
+        }
+        if (animKey !== 0) {
+          const listener = listeners.get(animKey);
+          if (eventName === 'anim:finish' || eventName === 'anim:cancel') {
+            listeners.delete(animKey);
+          }
+          listener?.(eventName, value);
+          return;
+        }
+      }
+    }
     const target = this._eventTargets?.get(nodeId);
     if (!target) {
       return;
@@ -1433,6 +1635,17 @@ export class StandardSabSession {
     if (!this.ring.pushString(opcode, nodeId, propId, value, CMD_FLAG_NONE)) {
       this.flush();
       this.ring.pushString(opcode, nodeId, propId, value, CMD_FLAG_NONE);
+    }
+    if (this._batchDepth === 0 && !this._flushScheduled) {
+      this.scheduleFlush();
+    }
+  }
+
+  private _pushBytes(opcode: number, nodeId: number, propId: number, bytes: Uint8Array): void {
+    if (this._destroyed || typeof this.ring.pushBytes !== 'function') return;
+    if (!this.ring.pushBytes(opcode, nodeId, propId, bytes, CMD_FLAG_NONE)) {
+      this.flush();
+      this.ring.pushBytes(opcode, nodeId, propId, bytes, CMD_FLAG_NONE);
     }
     if (this._batchDepth === 0 && !this._flushScheduled) {
       this.scheduleFlush();
@@ -1614,6 +1827,32 @@ export class StandardSabSession {
     this._pushString(StandardKernelOpcode.HOST_SET_A11Y_STR, nodeId, propId, value);
   }
 
+  /* ---- High-level Host Transform & Animation Commands (`0x67..0x69`) ---- */
+
+  setHostTransform(nodeId: number, propId: number, value: number, unit = 0): void {
+    this._push(
+      StandardKernelOpcode.HOST_SET_TRANSFORM,
+      nodeId,
+      compatF32ToU32(value),
+      unit >>> 0,
+      propId & 0xffff,
+    );
+  }
+
+  submitHostAnimation(nodeId: number, kind: number, programBytes: Uint8Array): void {
+    this._pushBytes(StandardKernelOpcode.HOST_ANIM_SUBMIT, nodeId, kind & 0xffff, programBytes);
+  }
+
+  controlHostAnimation(nodeId: number, action: number, animId: number, arg1 = 0): void {
+    this._push(
+      StandardKernelOpcode.HOST_ANIM_CONTROL,
+      nodeId,
+      animId >>> 0,
+      arg1 >>> 0,
+      action & 0xffff,
+    );
+  }
+
   /* ---- High-level Widget Commands (`0xB0..0xBB`) ---- */
 
   setWidgetProp(
@@ -1668,6 +1907,7 @@ export class StandardSabSession {
     }
     this._destroyed = true;
     this._eventTargets?.clear();
+    this._animListeners?.clear();
     this._pendingLayoutRequests?.clear();
     this.transport.destroy?.();
   }

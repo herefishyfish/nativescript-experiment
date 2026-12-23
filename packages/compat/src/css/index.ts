@@ -69,12 +69,20 @@ export {
   transformConverter,
   type CssAnimationPropertyOptions,
   type Keyframe,
+  type KeyframeDirection,
+  type KeyframeFillMode,
   type KeyframePlaybackHooks,
   type Keyframes,
   type Pair,
   type Rotate3D,
   type TransformFunctionsInfo,
 } from './keyframe-animation.js';
+
+export {
+  CssTransitionManager,
+  parseTransitionDeclarations,
+  type CssTransitionSpec,
+} from './transition.js';
 
 export {
   CssScope,

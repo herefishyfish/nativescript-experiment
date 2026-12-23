@@ -31,9 +31,15 @@ import {
   CssAnimationProperty,
   KeyframeAnimation,
   KeyframeAnimationInfo,
+  transformConverter,
   type KeyframePlaybackHooks,
   type Keyframes,
 } from './keyframe-animation.js';
+import {
+  CssTransitionManager,
+  parseTransitionDeclarations,
+  type CssTransitionSpec,
+} from './transition.js';
 import {
   _evaluateCssCalcExpression,
   isCssCalcExpression,
@@ -865,6 +871,36 @@ export function applyCssPropertyValue(
     return { cssName, descriptor: null, targetKey: 'className' };
   }
 
+  // Expand CSS `transform` shorthand onto individual transform CssProperties under the given origin
+  if (cssName === 'transform' && origin === 'css') {
+    const isReset = rawValue === unsetValue || rawValue === undefined || isPropertyKeyword(rawValue);
+    const t = isReset ? null : transformConverter(String(rawValue));
+    const pairs: Array<[string, number | UnsetValue]> = t
+      ? [
+          ['translate-x', t.translate.x],
+          ['translate-y', t.translate.y],
+          ['scale-x', t.scale.x],
+          ['scale-y', t.scale.y],
+          ['rotate', t.rotate.z],
+          ['rotate-x', t.rotate.x],
+          ['rotate-y', t.rotate.y],
+        ]
+      : [
+          ['translate-x', unsetValue],
+          ['translate-y', unsetValue],
+          ['scale-x', unsetValue],
+          ['scale-y', unsetValue],
+          ['rotate', unsetValue],
+          ['rotate-x', unsetValue],
+          ['rotate-y', unsetValue],
+        ];
+    for (let i = 0; i < pairs.length; i++) {
+      const [subName, subVal] = pairs[i]!;
+      applyCssPropertyValue(view, subName, subVal, 'css');
+    }
+    return { cssName, descriptor: null, targetKey: 'transform', onStyle: true };
+  }
+
   const found = findPropertyDescriptor(view, cssName);
   const descriptor = found?.descriptor ?? null;
   const onStyle = found?.onStyle ?? false;
@@ -1068,6 +1104,10 @@ function applyCssKeyword(
 
 function unsetAppliedRecord(view: ViewBase, record: AppliedCssRecord): void {
   const { descriptor, targetKey, onStyle, cssName } = record;
+  if (cssName === 'transform') {
+    applyCssPropertyValue(view, 'transform', unsetValue, 'css');
+    return;
+  }
   const target: any = onStyle ? (view as unknown as { style: any }).style : view;
   syncPercentMarginEdges(view, cssName, unsetValue);
   try {
@@ -1110,6 +1150,7 @@ export function resetCssValues(view: ViewBase, recursive = true): void {
     }
     viewActiveAnimations.delete(view);
   }
+  CssTransitionManager.cancelTransitions(view);
 
   if (recursive) {
     if (typeof view.eachChild === 'function') {
@@ -1439,10 +1480,18 @@ export class CssScope {
     const varDecls = new Map<string, string>();
     const normalDecls = new Map<string, string>();
     const importantDecls = new Map<string, string>();
+    let transitionDecls: Map<string, string> | null = null;
 
     for (const sel of selectors) {
       for (const decl of sel.ruleset.declarations) {
         if (decl.property.startsWith('animation')) {
+          continue;
+        }
+        if (decl.property.startsWith('transition')) {
+          if (transitionDecls === null) {
+            transitionDecls = new Map<string, string>();
+          }
+          transitionDecls.set(decl.property, decl.value);
           continue;
         }
         if (isCssVariable(decl.property)) {
@@ -1459,6 +1508,19 @@ export class CssScope {
     for (const [prop, val] of importantDecls) {
       normalDecls.set(prop, val);
     }
+
+    const transitionSpecs: CssTransitionSpec[] =
+      transitionDecls !== null ? parseTransitionDeclarations(transitionDecls) : [];
+    const shouldCheckTransitions =
+      transitionSpecs.length > 0 || CssTransitionManager.hasActiveTransitions(view);
+    const prevApplied = viewAppliedCss.get(view);
+    const transitionBefore = shouldCheckTransitions
+      ? CssTransitionManager.snapshot(
+          view,
+          transitionSpecs,
+          prevApplied ? new Set(prevApplied.keys()) : new Set(),
+        )
+      : null;
 
     // Update scoped CSS variables first so expressions can read them
     resetScopedCssVariables(view);
@@ -1516,6 +1578,10 @@ export class CssScope {
       batchable._batchUpdate(applyBatch);
     } else {
       applyBatch();
+    }
+
+    if (transitionBefore !== null) {
+      CssTransitionManager.trigger(view, transitionSpecs, transitionBefore);
     }
 
     // Optionally play matched keyframe animations

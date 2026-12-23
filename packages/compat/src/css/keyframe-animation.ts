@@ -6,6 +6,20 @@
  * Zero MasonKit dependency and zero import side effects (100% tree-shakeable).
  */
 
+import {
+  allocateAnimId,
+  encodeAnimProgram,
+  materializeColorArgb,
+  parseColorArgb,
+  parseLengthNumber,
+  resolveCurveSpec,
+  sampleTrackStops,
+  scheduleAnimationTask,
+  type AnimTrack,
+  type AnimTrackStop,
+  type EvaluatedStop,
+  type ResolvedCurve,
+} from '../animation-math.js';
 import { CoreTypes, CubicBezierAnimationCurve } from '../core-types.js';
 import type { PropertyChangeData, PropertyChangeOrigin } from '../observable.js';
 import {
@@ -16,6 +30,14 @@ import {
   type PropertyHost,
   type UnsetValue,
 } from '../properties.js';
+import {
+  AnimControlOp,
+  AnimCurveKind,
+  AnimFlag,
+  AnimKind,
+  AnimTrackProp,
+  type StandardSabSession,
+} from '../sab-android.js';
 import type { ViewBase } from '../view.js';
 import { cleanupImportantFlags } from './parser.js';
 import { hasExternalColorConstructor, parseCssColorValue } from './style.js';
@@ -557,6 +579,9 @@ export class KeyframeInfo {
   curve?: string | CubicBezierAnimationCurve | undefined;
 }
 
+export type KeyframeDirection = 'normal' | 'reverse' | 'alternate' | 'alternate-reverse';
+export type KeyframeFillMode = 'none' | 'forwards' | 'backwards' | 'both';
+
 export class KeyframeAnimationInfo {
   keyframes: KeyframeInfo[] | null = null;
   name = '';
@@ -564,6 +589,8 @@ export class KeyframeAnimationInfo {
   delay = 0;
   iterations = 1;
   curve: string | CubicBezierAnimationCurve = CoreTypes.AnimationCurve.ease;
+  direction: KeyframeDirection = 'normal';
+  fillMode: KeyframeFillMode = 'none';
   isForwards = false;
   isReverse = false;
 }
@@ -618,10 +645,25 @@ const ANIMATION_PROPERTY_HANDLERS: Readonly<
         : Number.parseFloat(value);
   },
   'animation-direction': (info, value) => {
-    info.isReverse = value.trim().toLowerCase() === 'reverse';
+    const normalized = value.trim().toLowerCase();
+    if (
+      normalized === 'reverse' ||
+      normalized === 'alternate' ||
+      normalized === 'alternate-reverse'
+    ) {
+      info.direction = normalized;
+    } else {
+      info.direction = 'normal';
+    }
+    info.isReverse = normalized === 'reverse' || normalized === 'alternate-reverse';
   },
   'animation-fill-mode': (info, value) => {
     const normalized = value.trim().toLowerCase();
+    if (normalized === 'forwards' || normalized === 'backwards' || normalized === 'both') {
+      info.fillMode = normalized;
+    } else {
+      info.fillMode = 'none';
+    }
     info.isForwards = normalized === 'forwards' || normalized === 'both';
   },
 });
@@ -647,6 +689,10 @@ const BUILTIN_KEYFRAME_PROPERTIES: Readonly<
   rotateX: { name: 'rotateX', convert: parseAngleDeg },
   'rotate-y': { name: 'rotateY', convert: parseAngleDeg },
   rotateY: { name: 'rotateY', convert: parseAngleDeg },
+  'border-radius': { name: 'borderRadius', convert: (v) => Number.parseFloat(v) },
+  borderRadius: { name: 'borderRadius', convert: (v) => Number.parseFloat(v) },
+  'android-elevation': { name: 'androidElevation', convert: (v) => Number.parseFloat(v) },
+  androidElevation: { name: 'androidElevation', convert: (v) => Number.parseFloat(v) },
 });
 
 const VALUE_SPLIT_RE = /\s+(?![^(]*\))/;
@@ -855,27 +901,40 @@ export class CssAnimationParser {
  * KeyframeAnimation Runtime & Playback Hooks
  * ============================================================================ */
 
-function applyKeyframePropertiesToView(view: ViewBase, keyframe: Keyframe): void {
+function writeKeyframePropValue(
+  view: ViewBase,
+  byName: ReadonlyMap<string, PropertyDescriptorLike>,
+  propName: string,
+  value: unknown,
+): void {
+  const animProp = CssAnimationProperty._getByCssName(propName);
+  if (animProp) {
+    animProp.setKeyframeValue(view, value);
+    return;
+  }
+  const reg = byName.get(propName);
+  if (reg instanceof CssProperty) {
+    reg.setCssValue(view, value);
+    return;
+  }
+  if (propName in view) {
+    (view as unknown as Record<string, unknown>)[propName] = value;
+  }
+}
+
+function buildPropDescriptorMap(view: ViewBase): Map<string, PropertyDescriptorLike> {
   const registered = getRegisteredProperties(view);
   const byName = new Map<string, PropertyDescriptorLike>();
   for (const prop of registered) {
     byName.set(prop.name, prop);
   }
+  return byName;
+}
 
+function applyKeyframePropertiesToView(view: ViewBase, keyframe: Keyframe): void {
+  const byName = buildPropDescriptorMap(view);
   const writeProp = (propName: string, value: unknown): void => {
-    const animProp = CssAnimationProperty._getByCssName(propName);
-    if (animProp) {
-      animProp.setKeyframeValue(view, value);
-      return;
-    }
-    const reg = byName.get(propName);
-    if (reg instanceof CssProperty) {
-      reg.setCssValue(view, value);
-      return;
-    }
-    if (propName in view) {
-      (view as unknown as Record<string, unknown>)[propName] = value;
-    }
+    writeKeyframePropValue(view, byName, propName, value);
   };
 
   if ('backgroundColor' in keyframe) {
@@ -951,6 +1010,154 @@ function resetKeyframePropertiesOnView(view: ViewBase, keyframe: Keyframe): void
   }
 }
 
+interface InterpolatedKeyframeTrack {
+  readonly propName: string;
+  readonly trackProp: (typeof AnimTrackProp)[keyof typeof AnimTrackProp] | 0;
+  readonly isColor: boolean;
+  readonly defaultValue: number;
+  readonly stops: EvaluatedStop[];
+}
+
+const KEYFRAME_TRACK_META: Readonly<
+  Record<
+    string,
+    { trackProp: (typeof AnimTrackProp)[keyof typeof AnimTrackProp]; isColor: boolean; defaultValue: number }
+  >
+> = Object.freeze({
+  opacity: { trackProp: AnimTrackProp.OPACITY, isColor: false, defaultValue: 1 },
+  backgroundColor: {
+    trackProp: AnimTrackProp.BACKGROUND_COLOR,
+    isColor: true,
+    defaultValue: 0x00000000,
+  },
+  translateX: { trackProp: AnimTrackProp.TRANSLATE_X, isColor: false, defaultValue: 0 },
+  translateY: { trackProp: AnimTrackProp.TRANSLATE_Y, isColor: false, defaultValue: 0 },
+  scaleX: { trackProp: AnimTrackProp.SCALE_X, isColor: false, defaultValue: 1 },
+  scaleY: { trackProp: AnimTrackProp.SCALE_Y, isColor: false, defaultValue: 1 },
+  rotate: { trackProp: AnimTrackProp.ROTATE, isColor: false, defaultValue: 0 },
+  rotateX: { trackProp: AnimTrackProp.ROTATE_X, isColor: false, defaultValue: 0 },
+  rotateY: { trackProp: AnimTrackProp.ROTATE_Y, isColor: false, defaultValue: 0 },
+  width: { trackProp: AnimTrackProp.WIDTH, isColor: false, defaultValue: 0 },
+  height: { trackProp: AnimTrackProp.HEIGHT, isColor: false, defaultValue: 0 },
+  borderRadius: { trackProp: AnimTrackProp.BORDER_RADIUS, isColor: false, defaultValue: 0 },
+  androidElevation: { trackProp: AnimTrackProp.ELEVATION, isColor: false, defaultValue: 0 },
+});
+
+function readKeyframeNumericValue(
+  raw: unknown,
+  meta: { isColor: boolean; defaultValue: number },
+): number {
+  if (meta.isColor) {
+    return parseColorArgb(raw) ?? meta.defaultValue;
+  }
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return raw;
+  }
+  const len = parseLengthNumber(raw);
+  return len !== null ? len : meta.defaultValue;
+}
+
+function buildKeyframeTracks(
+  stops: readonly KeyframeInfo[],
+  defaultCurve: ResolvedCurve,
+  view: ViewBase,
+): InterpolatedKeyframeTrack[] {
+  const byProp = new Map<string, EvaluatedStop[]>();
+  let pendingCurve: ResolvedCurve | undefined;
+
+  for (let i = 0; i < stops.length; i++) {
+    const stop = stops[i]!;
+    const segCurve = pendingCurve ?? defaultCurve;
+    pendingCurve = stop.curve !== undefined ? resolveCurveSpec(stop.curve) : undefined;
+
+    const recordValue = (propName: string, rawVal: unknown): void => {
+      let meta: {
+        trackProp: (typeof AnimTrackProp)[keyof typeof AnimTrackProp] | 0;
+        isColor: boolean;
+        defaultValue: number;
+      } | undefined = KEYFRAME_TRACK_META[propName];
+      if (!meta) {
+        const customAnimProp = CssAnimationProperty._getByCssName(propName);
+        if (!customAnimProp || typeof rawVal !== 'number' || !Number.isFinite(rawVal)) {
+          return;
+        }
+        meta = {
+          trackProp: 0,
+          isColor: false,
+          defaultValue:
+            typeof customAnimProp.defaultValue === 'number' && Number.isFinite(customAnimProp.defaultValue)
+              ? customAnimProp.defaultValue
+              : 0,
+        };
+      }
+      const numeric = readKeyframeNumericValue(rawVal, meta);
+      let list = byProp.get(propName);
+      if (!list) {
+        list = [];
+        byProp.set(propName, list);
+      }
+      list.push({ offset: stop.duration, value: numeric, curve: segCurve });
+    };
+
+    for (const decl of stop.declarations) {
+      if (decl.property === 'translate' && decl.value && typeof decl.value === 'object') {
+        const pair = decl.value as Pair;
+        recordValue('translateX', pair.x);
+        recordValue('translateY', pair.y);
+      } else if (decl.property === 'scale' && decl.value && typeof decl.value === 'object') {
+        const pair = decl.value as Pair;
+        recordValue('scaleX', pair.x);
+        recordValue('scaleY', pair.y);
+      } else if (decl.property === 'rotate' && decl.value && typeof decl.value === 'object') {
+        const rot = decl.value as Rotate3D;
+        recordValue('rotateX', rot.x);
+        recordValue('rotateY', rot.y);
+        recordValue('rotate', rot.z);
+      } else {
+        recordValue(decl.property, decl.value);
+      }
+    }
+  }
+
+  const tracks: InterpolatedKeyframeTrack[] = [];
+  for (const [propName, list] of byProp) {
+    const builtinMeta = KEYFRAME_TRACK_META[propName];
+    const customAnimProp = builtinMeta ? undefined : CssAnimationProperty._getByCssName(propName);
+    const meta = builtinMeta ?? {
+      trackProp: 0 as const,
+      isColor: false,
+      defaultValue:
+        customAnimProp && typeof customAnimProp.defaultValue === 'number' && Number.isFinite(customAnimProp.defaultValue)
+          ? customAnimProp.defaultValue
+          : 0,
+    };
+    list.sort((a, b) => a.offset - b.offset);
+    const currentViewVal = readKeyframeNumericValue(
+      (view as unknown as Record<string, unknown>)[propName],
+      meta,
+    );
+    if (list[0]!.offset > 0) {
+      list.unshift({ offset: 0, value: currentViewVal, curve: defaultCurve });
+    }
+    const last = list[list.length - 1]!;
+    if (last.offset < 1) {
+      list.push({ offset: 1, value: currentViewVal, curve: defaultCurve });
+    }
+    tracks.push({
+      propName,
+      trackProp: meta.trackProp,
+      isColor: meta.isColor,
+      defaultValue: meta.defaultValue,
+      stops: list,
+    });
+  }
+  return tracks;
+}
+
+function isSabView(view: ViewBase): view is ViewBase & { _sabSession: StandardSabSession } {
+  return view._sabNodeId !== 0 && view._sabSession !== null && !view._sabHosted;
+}
+
 export class KeyframeAnimation {
   animations: Keyframe[] = [];
   delay = 0;
@@ -958,10 +1165,16 @@ export class KeyframeAnimation {
 
   private _isPlaying = false;
   private _isForwards = false;
+  private _direction: KeyframeDirection = 'normal';
+  private _fillMode: KeyframeFillMode = 'none';
+  private _totalDurationMs = 0;
+  private _defaultCurve: ResolvedCurve = resolveCurveSpec(CoreTypes.AnimationCurve.ease);
+  private _rawStops: KeyframeInfo[] = [];
   private _target: ViewBase | null = null;
   private _resolve: (() => void) | null = null;
-  private _timerId: ReturnType<typeof setTimeout> | null = null;
+  private _cancelDriver: (() => void) | null = null;
   private _hooks: KeyframePlaybackHooks | undefined;
+  private _savedValues: Array<{ propName: string; value: unknown; isAnimProp: boolean }> = [];
 
   static keyframeAnimationFromInfo(info: KeyframeAnimationInfo | null | undefined): KeyframeAnimation | null {
     if (!info?.keyframes?.length) {
@@ -1020,6 +1233,13 @@ export class KeyframeAnimation {
     animation.iterations = info.iterations;
     animation.animations = animations;
     animation._isForwards = info.isForwards;
+    animation._direction =
+      info.direction !== 'normal' ? info.direction : info.isReverse ? 'reverse' : 'normal';
+    animation._fillMode =
+      info.fillMode !== 'none' ? info.fillMode : info.isForwards ? 'forwards' : 'none';
+    animation._totalDurationMs = Math.max(0, info.duration);
+    animation._defaultCurve = resolveCurveSpec(info.curve);
+    animation._rawStops = keyframes;
     return animation;
   }
 
@@ -1057,6 +1277,14 @@ export class KeyframeAnimation {
     return this._isForwards;
   }
 
+  get direction(): KeyframeDirection {
+    return this._direction;
+  }
+
+  get fillMode(): KeyframeFillMode {
+    return this._fillMode;
+  }
+
   play(view: ViewBase, hooks?: KeyframePlaybackHooks): Promise<void> {
     if (this._isPlaying) {
       return Promise.resolve();
@@ -1085,31 +1313,222 @@ export class KeyframeAnimation {
       return Promise.resolve();
     }
 
+    const byName = buildPropDescriptorMap(view);
+    const tracks = buildKeyframeTracks(this._rawStops, this._defaultCurve, view);
+    this._savedValues = tracks.map((track) => ({
+      propName: track.propName,
+      value: (view as unknown as Record<string, unknown>)[track.propName],
+      isAnimProp: CssAnimationProperty._getByCssName(track.propName) !== undefined,
+    }));
+
+    const isReverseInit =
+      this._direction === 'reverse' || this._direction === 'alternate-reverse';
+    const isForwardsFill =
+      this._isForwards || this._fillMode === 'forwards' || this._fillMode === 'both';
+    const isBackwardsFill = this._fillMode === 'backwards' || this._fillMode === 'both';
+
+    const applySample = (localProgress: number): void => {
+      for (let i = 0; i < tracks.length; i++) {
+        const track = tracks[i]!;
+        const sampled = sampleTrackStops(
+          track.stops,
+          localProgress,
+          track.isColor,
+          this._defaultCurve,
+          this._totalDurationMs,
+        );
+        const value = track.isColor ? materializeColorArgb(sampled) : sampled;
+        writeKeyframePropValue(view, byName, track.propName, value);
+      }
+    };
+
+    const getFinalProgress = (): number => {
+      const loops = Number.isFinite(this.iterations) ? Math.max(1, Math.ceil(this.iterations)) : 1;
+      const lastIter = loops - 1;
+      const rev =
+        this._direction === 'reverse' ||
+        (this._direction === 'alternate' && lastIter % 2 === 1) ||
+        (this._direction === 'alternate-reverse' && lastIter % 2 === 0);
+      return rev ? 0 : 1;
+    };
+
+    if (isBackwardsFill) {
+      applySample(isReverseInit ? 1 : 0);
+    }
+
     return new Promise<void>((resolve) => {
       this._resolve = resolve;
-      const start = () => this._step(view, 0, this.iterations);
-      if (this.delay > 0) {
-        this._timerId = setTimeout(start, this.delay);
-      } else {
-        start();
+
+      const finishComplete = (): void => {
+        if (!this._isPlaying) {
+          return;
+        }
+        if (isForwardsFill) {
+          applySample(getFinalProgress());
+        } else {
+          this._restoreProperties(view, byName);
+        }
+        this._isPlaying = false;
+        this._cancelDriver = null;
+        this._target = null;
+        this._hooks?.onComplete?.(view, this);
+        const done = this._resolve;
+        this._resolve = null;
+        done?.();
+      };
+
+      // Native SAB "NSA1" offload when view is SAB-backed
+      if (isSabView(view)) {
+        const session = view._sabSession;
+        const nodeId = view._sabNodeId;
+        const animId = allocateAnimId();
+        const flags =
+          AnimFlag.INTERRUPT_EXISTING |
+          (isForwardsFill ? AnimFlag.FILL_FORWARDS : 0) |
+          (isBackwardsFill ? AnimFlag.FILL_BACKWARDS : 0) |
+          (this._direction === 'reverse' || this._direction === 'alternate-reverse'
+            ? AnimFlag.DIRECTION_REVERSE
+            : 0) |
+          (this._direction === 'alternate' || this._direction === 'alternate-reverse'
+            ? AnimFlag.DIRECTION_ALTERNATE
+            : 0);
+
+        const sabTracks: AnimTrack[] = tracks
+          .filter((track): track is InterpolatedKeyframeTrack & { trackProp: (typeof AnimTrackProp)[keyof typeof AnimTrackProp] } => track.trackProp !== 0)
+          .map((track) => {
+            const stops: AnimTrackStop[] = track.stops.map((s) => ({
+              offset: s.offset,
+              value: s.value,
+              segCurve: s.curve?.kind ?? this._defaultCurve.kind,
+            }));
+            return { propId: track.trackProp, stops };
+          });
+
+        const programBytes = encodeAnimProgram({
+          animId,
+          kind: AnimKind.KEYFRAMES,
+          flags,
+          durationMs: this._totalDurationMs,
+          delayMs: this.delay,
+          iterations: this.iterations,
+          curve: this._defaultCurve,
+          tracks: sabTracks,
+        });
+
+        session.registerAnimationListener(animId, (eventName) => {
+          if (eventName === 'anim:start') return;
+          if (eventName === 'anim:finish') {
+            finishComplete();
+            return;
+          }
+          if (eventName === 'anim:cancel') {
+            this._finishCancel(byName);
+          }
+        });
+        session.submitHostAnimation(nodeId, AnimKind.KEYFRAMES, programBytes);
+
+        this._cancelDriver = () => {
+          session.unregisterAnimationListener(animId);
+          session.controlHostAnimation(nodeId, AnimControlOp.CANCEL, animId, 0);
+        };
+        return;
       }
+
+      // Headless / non-SAB deterministic frame interpolation
+      const durationMs = this._totalDurationMs;
+      const delayMs = Math.max(0, this.delay);
+      const iterations = this.iterations;
+      const totalActiveMs = Number.isFinite(iterations)
+        ? delayMs + durationMs * Math.max(0, iterations)
+        : Number.POSITIVE_INFINITY;
+      let elapsedMs = 0;
+      let lastKeyframeIter = -1;
+      let lastKeyframeIdx = -1;
+
+      const cancelTask = scheduleAnimationTask((deltaMs) => {
+        if (!this._isPlaying) {
+          return false;
+        }
+        elapsedMs += deltaMs;
+
+        if (elapsedMs < delayMs) {
+          return true;
+        }
+
+        if (elapsedMs >= totalActiveMs || (durationMs <= 0 && Number.isFinite(iterations))) {
+          for (let i = 0; i < this.animations.length; i++) {
+            this._hooks?.onKeyframe?.(view, this.animations[i]!, i);
+          }
+          finishComplete();
+          return false;
+        }
+
+        const activeMs = elapsedMs - delayMs;
+        const iterIdx = durationMs > 0 ? Math.floor(activeMs / durationMs) : 0;
+        const iterT = durationMs > 0 ? (activeMs % durationMs) / durationMs : 1;
+        const reverse =
+          this._direction === 'reverse' ||
+          (this._direction === 'alternate' && iterIdx % 2 === 1) ||
+          (this._direction === 'alternate-reverse' && iterIdx % 2 === 0);
+        const localProgress = reverse ? 1 - iterT : iterT;
+
+        applySample(localProgress);
+
+        if (this._hooks?.onKeyframe) {
+          if (iterIdx !== lastKeyframeIter) {
+            lastKeyframeIter = iterIdx;
+            lastKeyframeIdx = -1;
+          }
+          for (let i = lastKeyframeIdx + 1; i < this._rawStops.length; i++) {
+            if (iterT >= this._rawStops[i]!.duration) {
+              lastKeyframeIdx = i;
+              const frame = this.animations[Math.min(i, this.animations.length - 1)];
+              if (frame) {
+                this._hooks.onKeyframe(view, frame, i);
+              }
+            }
+          }
+        }
+        return true;
+      });
+
+      this._cancelDriver = cancelTask;
     });
   }
 
-  cancel(): void {
+  private _restoreProperties(
+    view: ViewBase,
+    byName: ReadonlyMap<string, PropertyDescriptorLike>,
+  ): void {
+    for (let i = 0; i < this._savedValues.length; i++) {
+      const saved = this._savedValues[i]!;
+      if (saved.isAnimProp) {
+        const animProp = CssAnimationProperty._getByCssName(saved.propName);
+        animProp?.setKeyframeValue(view, unsetValue);
+      } else {
+        const reg = byName.get(saved.propName);
+        if (reg instanceof CssProperty && saved.value === undefined) {
+          reg.setCssValue(view, unsetValue);
+        } else if (saved.propName in view) {
+          (view as unknown as Record<string, unknown>)[saved.propName] = saved.value;
+        }
+      }
+    }
+    this._savedValues = [];
+    for (const frame of this.animations) {
+      resetKeyframePropertiesOnView(view, frame);
+    }
+  }
+
+  private _finishCancel(byName: ReadonlyMap<string, PropertyDescriptorLike>): void {
     if (!this._isPlaying) {
       return;
     }
     this._isPlaying = false;
-    if (this._timerId !== null) {
-      clearTimeout(this._timerId);
-      this._timerId = null;
-    }
+    this._cancelDriver = null;
     const view = this._target;
     if (view && this.animations.length > 0) {
-      for (const frame of this.animations) {
-        resetKeyframePropertiesOnView(view, frame);
-      }
+      this._restoreProperties(view, byName);
       this._hooks?.onCancel?.(view, this);
     }
     const resolve = this._resolve;
@@ -1118,37 +1537,15 @@ export class KeyframeAnimation {
     resolve?.();
   }
 
-  private _step(view: ViewBase, index: number, remainingIterations: number): void {
+  cancel(): void {
     if (!this._isPlaying) {
       return;
     }
-
-    if (index >= this.animations.length) {
-      const nextIterations = remainingIterations - 1;
-      if (nextIterations > 0) {
-        this._step(view, 0, nextIterations);
-        return;
-      }
-      if (!this._isForwards && this.animations.length > 0) {
-        resetKeyframePropertiesOnView(view, this.animations[this.animations.length - 1]!);
-      }
-      this._isPlaying = false;
-      this._target = null;
-      this._timerId = null;
-      this._hooks?.onComplete?.(view, this);
-      const resolve = this._resolve;
-      this._resolve = null;
-      resolve?.();
-      return;
-    }
-
-    const frame = this.animations[index]!;
-    applyKeyframePropertiesToView(view, frame);
-    this._hooks?.onKeyframe?.(view, frame, index);
-
-    const stepMs = Math.max(0, Math.round(frame.duration ?? 0));
-    this._timerId = setTimeout(() => {
-      this._step(view, index + 1, remainingIterations);
-    }, stepMs);
+    const driver = this._cancelDriver;
+    this._cancelDriver = null;
+    driver?.();
+    const view = this._target;
+    const byName = view ? buildPropDescriptorMap(view) : new Map<string, PropertyDescriptorLike>();
+    this._finishCancel(byName);
   }
 }
