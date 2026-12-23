@@ -226,9 +226,9 @@ export function parseTransitionDeclarations(
 }
 
 interface ActivePropTransition {
-  currentValue: number;
-  targetValue: number;
-  cancel(): void;
+  readonly targetValue: number;
+  getCurrentValue(): number;
+  cancel(commit?: boolean): void;
 }
 
 const activeTransitionsByView = new WeakMap<ViewBase, Map<string, ActivePropTransition>>();
@@ -341,7 +341,7 @@ export class CssTransitionManager {
       if (!inflight && appliedKeys !== undefined && !isPropertyPreviouslyApplied(view, meta, appliedKeys)) {
         continue;
       }
-      snap.set(meta.viewProp, inflight ? inflight.currentValue : getPropValueNumeric(view, meta));
+      snap.set(meta.viewProp, inflight ? inflight.getCurrentValue() : getPropValueNumeric(view, meta));
     }
     return snap;
   }
@@ -363,29 +363,33 @@ export class CssTransitionManager {
         continue;
       }
       const toVal = getPropValueNumeric(view, meta);
-      if (fromVal === toVal) {
+      const existing = activeMap?.get(meta.viewProp);
+      if (!existing && fromVal === toVal) {
+        continue;
+      }
+      if (existing && existing.targetValue === toVal) {
+        writePropValueNumeric(view, meta, existing.getCurrentValue());
         continue;
       }
 
       const spec = findMatchingSpec(specs, meta);
       if (!spec) {
-        const existing = activeMap?.get(meta.viewProp);
         if (existing) {
-          existing.cancel();
+          existing.cancel(false);
           activeMap!.delete(meta.viewProp);
         }
         continue;
       }
 
       // Retarget any in-flight transition cleanly from its current interpolated value
-      const existing = activeMap?.get(meta.viewProp);
-      const startVal = existing ? existing.currentValue : fromVal;
+      const startVal = existing ? existing.getCurrentValue() : fromVal;
       if (existing) {
-        existing.cancel();
+        existing.cancel(true);
         activeMap!.delete(meta.viewProp);
       }
 
       if (startVal === toVal) {
+        writePropValueNumeric(view, meta, toVal);
         continue;
       }
 
@@ -433,11 +437,12 @@ function startSinglePropertyTransition(
   onDone: () => void,
 ): ActivePropTransition {
   const isColor = meta.kind === 'color';
-  const entry: ActivePropTransition = {
-    currentValue: startVal,
-    targetValue: endVal,
-    cancel() {},
-  };
+  const stops = [
+    { offset: 0, value: startVal, curve: spec.curve },
+    { offset: 1, value: endVal, curve: spec.curve },
+  ];
+  let currentValue = startVal;
+  const startedAtMs = Date.now();
 
   if (isSabView(view)) {
     const session = view._sabSession;
@@ -469,30 +474,35 @@ function startSinglePropertyTransition(
       if (done) return;
       done = true;
       if (eventName === 'anim:finish') {
-        entry.currentValue = endVal;
+        currentValue = endVal;
         writePropValueNumeric(view, meta, endVal);
       }
       onDone();
     });
     session.submitHostAnimation(nodeId, kind, programBytes);
 
-    entry.cancel = (): void => {
-      if (done) return;
-      done = true;
-      session.unregisterAnimationListener(animId);
-      session.controlHostAnimation(nodeId, AnimControlOp.CANCEL, animId, 0);
-      onDone();
+    return {
+      targetValue: endVal,
+      getCurrentValue(): number {
+        if (done) return currentValue;
+        const elapsed = Date.now() - startedAtMs;
+        if (elapsed <= spec.delayMs) return startVal;
+        const p = spec.durationMs > 0 ? Math.min(1, (elapsed - spec.delayMs) / spec.durationMs) : 1;
+        return sampleTrackStops(stops, p, isColor, spec.curve, spec.durationMs);
+      },
+      cancel(commit = false): void {
+        if (done) return;
+        done = true;
+        session.unregisterAnimationListener(animId);
+        session.controlHostAnimation(nodeId, AnimControlOp.CANCEL, animId, commit ? 1 : 0);
+        onDone();
+      },
     };
-    return entry;
   }
 
   let elapsedMs = 0;
   let done = false;
   const totalMs = spec.delayMs + spec.durationMs;
-  const stops = [
-    { offset: 0, value: startVal, curve: spec.curve },
-    { offset: 1, value: endVal, curve: spec.curve },
-  ];
 
   const cancelTask = scheduleAnimationTask((deltaMs) => {
     if (done) return false;
@@ -502,23 +512,28 @@ function startSinglePropertyTransition(
     }
     if (elapsedMs >= totalMs) {
       done = true;
-      entry.currentValue = endVal;
+      currentValue = endVal;
       writePropValueNumeric(view, meta, endVal);
       onDone();
       return false;
     }
     const progress = spec.durationMs > 0 ? (elapsedMs - spec.delayMs) / spec.durationMs : 1;
     const sampled = sampleTrackStops(stops, progress, isColor, spec.curve, spec.durationMs);
-    entry.currentValue = sampled;
+    currentValue = sampled;
     writePropValueNumeric(view, meta, sampled);
     return true;
   });
 
-  entry.cancel = (): void => {
-    if (done) return;
-    done = true;
-    cancelTask();
-    onDone();
+  return {
+    targetValue: endVal,
+    getCurrentValue(): number {
+      return currentValue;
+    },
+    cancel(): void {
+      if (done) return;
+      done = true;
+      cancelTask();
+      onDone();
+    },
   };
-  return entry;
 }
