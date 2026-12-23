@@ -23,6 +23,7 @@ import {
   mountAndroidLegacyRoot,
   type AndroidHostedViewRuntime,
 } from '@ns-experiment/compat';
+import { runAnimationEngineVerify } from './animation-verify.js';
 import { runDynamicWireVerify, type DynamicWireVerifyRuntime } from './dynamic-wire-verify.js';
 
 declare const android: any;
@@ -814,8 +815,10 @@ function bootstrap(): void {
         log(`LAYOUT_RESULT ${JSON.stringify(summary)}`);
         log(ok ? 'PASS' : `FAIL ${JSON.stringify(mismatches)}`);
 
-        // Run Wave 12 zero-opcode Dynamic Wire Registry E2E verification without perturbing 7-layout checks
-        runDynamicWireVerify(runtime, pluginStack.nativeViewProtected);
+        // Run Wave 12 zero-opcode Dynamic Wire Registry E2E verification, then live Animation Engine verification
+        runDynamicWireVerify(runtime, pluginStack.nativeViewProtected, () => {
+          void runAnimationEngineVerify(runtime, mainStack, pluginStack.nativeViewProtected);
+        });
       },
     }),
   );

@@ -99,6 +99,7 @@ function readTimePickerMinute(picker: any): number {
 export function runDynamicWireVerify(
   runtime: DynamicWireVerifyRuntime,
   hostViewGroup: any,
+  onComplete?: () => void,
 ): void {
   const logBadge = (msg: string) => android.util.Log.i(TAG_BADGE, msg);
   const logPickers = (msg: string) => android.util.Log.i(TAG_PICKERS, msg);
@@ -860,6 +861,7 @@ export function runDynamicWireVerify(
                 } else {
                   logCollection(`FAIL failures=${JSON.stringify(cvFailures)}`);
                 }
+                onComplete?.();
               },
             }),
           );
@@ -871,5 +873,6 @@ export function runDynamicWireVerify(
     logBadge(`FAIL exception=${message}`);
     logPickers(`FAIL exception=${message}`);
     logCollection(`FAIL exception=${message}`);
+    onComplete?.();
   }
 }

@@ -31,6 +31,10 @@ export default defineConfig({
     alias: {
       '@ns-experiment/kernel': path.resolve(repoRoot, 'packages/kernel/src/index.ts'),
       '@ns-experiment/compat': path.resolve(repoRoot, 'packages/compat/src/index.ts'),
+      '@ns-experiment/widget-animations': path.resolve(
+        repoRoot,
+        'packages/widget-animations/src/index.ts',
+      ),
       '@ns-experiment/widget-collection-view': path.resolve(
         repoRoot,
         'packages/widget-collection-view/src/index.ts',
