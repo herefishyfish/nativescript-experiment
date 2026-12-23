@@ -10,6 +10,7 @@ import {
 import { createKernel, type NativeKernelAddon } from '@ns-experiment/kernel';
 import { AnimationEngine } from '@ns-experiment/widget-animations';
 import type { AndroidAnimRuntime } from './android-helpers.js';
+import { runAnimationBenchmarks } from './benchmark.js';
 import { buildAnimationPlayground } from './playground.js';
 import { ANIM_DEMO_TAG, runFullAnimationTestSuite } from './test-suite.js';
 
@@ -44,9 +45,10 @@ function bootstrap(): void {
 
   let nativeEventCount = 0;
   let suiteRunning = false;
+  let benchRunning = false;
 
   const triggerSuite = (handles: ReturnType<typeof buildAnimationPlayground>) => {
-    if (suiteRunning) return;
+    if (suiteRunning || benchRunning) return;
     suiteRunning = true;
     handles.onSuiteStart();
     void runFullAnimationTestSuite(
@@ -63,6 +65,41 @@ function bootstrap(): void {
     ).then(({ passed, failed, totalMs }) => {
       handles.onSuiteComplete(passed, failed, totalMs);
       suiteRunning = false;
+    });
+  };
+
+  const triggerBenchmark = (handles: ReturnType<typeof buildAnimationPlayground>) => {
+    if (benchRunning || suiteRunning) return;
+    benchRunning = true;
+    handles.selectTab('benchmark');
+    handles.onBenchStart();
+    // Create a native FrameLayout overlay inside benchmarkArenaHost so animated grid items have free (x,y) coordinates
+    const hostGroup = handles.benchmarkArenaHost.nativeViewProtected as any;
+    hostGroup.removeAllViews();
+    const frame = new android.widget.FrameLayout(runtime.getHostContext());
+    const flp = new android.widget.LinearLayout.LayoutParams(
+      android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+      android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+    );
+    hostGroup.addView(frame, flp);
+
+    void runAnimationBenchmarks({
+      runtime,
+      density: Number(runtime.getDensity()),
+      kernel,
+      engine,
+      arena: frame,
+      onProgress: (line) => {
+        if (!line.startsWith('JSON ')) handles.onBenchLine(line);
+      },
+    }).then((report) => {
+      const totalErrors = Number(report.totalErrors ?? 0);
+      handles.onBenchComplete(
+        totalErrors === 0
+          ? 'Benchmark complete (0 errors) — see NS_ANIM_BENCH JSON & logs below'
+          : `Benchmark complete with ${totalErrors} errors`,
+      );
+      benchRunning = false;
     });
   };
 
@@ -95,6 +132,7 @@ function bootstrap(): void {
       getActiveStandardSabSession()?.flush();
     },
     () => triggerSuite(handles),
+    () => triggerBenchmark(handles),
   );
   mountAndroidStandardRoot(handles.root, runtime);
 
@@ -131,11 +169,27 @@ function bootstrap(): void {
     typeof ListenerCtor === 'function' ? new ListenerCtor(listenerImpl) : listenerImpl,
   );
 
-  // Start the 30-test live Choreographer suite after the first frame is laid out
+  // Check if launched with `--ez ns_bench true` to run the clean benchmark mode directly
   runtime.afterNextFrame(
     new java.lang.Runnable({
       run() {
-        triggerSuite(handles);
+        let benchMode = false;
+        try {
+          const ctx = runtime.getHostContext() as any;
+          if (ctx && typeof ctx.getIntent === 'function') {
+            const intent = ctx.getIntent();
+            if (intent && typeof intent.getBooleanExtra === 'function') {
+              benchMode = Boolean(intent.getBooleanExtra('ns_bench', false));
+            }
+          }
+        } catch {
+          benchMode = false;
+        }
+        if (benchMode) {
+          triggerBenchmark(handles);
+        } else {
+          triggerSuite(handles);
+        }
       },
     }),
   );

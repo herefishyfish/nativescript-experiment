@@ -25,19 +25,25 @@ export interface PlaygroundHandles {
   readonly root: ContentView;
   readonly compatSandbox: StackLayout;
   readonly nativeSandboxHost: StackLayout;
+  readonly benchmarkArenaHost: StackLayout;
+  readonly selectTab: (tab: 'showcase' | 'tests' | 'benchmark') => void;
   readonly onSuiteStart: () => void;
   readonly onTestResult: (res: TestCaseResult, done: number, total: number) => void;
   readonly onSuiteComplete: (passed: number, failed: number, totalMs: number) => void;
+  readonly onBenchStart: () => void;
+  readonly onBenchLine: (line: string) => void;
+  readonly onBenchComplete: (summaryText: string) => void;
 }
 
 export function buildAnimationPlayground(
   deckEngine: AnimationEngine<number>,
   flushDeck: () => void,
   onRerunSuite: () => void,
+  onRunBenchmark: () => void,
 ): PlaygroundHandles {
   const root = new ContentView();
   root.backgroundColor = '#090f1d';
-  root.paddingTop = 40;
+  root.paddingTop = 12;
   root.paddingLeft = 14;
   root.paddingRight = 14;
   root.paddingBottom = 10;
@@ -91,28 +97,37 @@ export function buildAnimationPlayground(
   const showcasePane = new StackLayout();
   const testsPane = new StackLayout();
   testsPane.visibility = 'collapse';
+  const benchPane = new StackLayout();
+  benchPane.visibility = 'collapse';
 
   let tabShowcase!: Button;
   let tabTests!: Button;
+  let tabBench!: Button;
 
-  const setActiveTab = (tab: 'showcase' | 'tests') => {
-    const isShowcase = tab === 'showcase';
-    showcasePane.visibility = isShowcase ? 'visible' : 'collapse';
-    testsPane.visibility = isShowcase ? 'collapse' : 'visible';
-    tabShowcase.backgroundColor = isShowcase ? '#2563eb' : '#1e293b';
-    tabTests.backgroundColor = isShowcase ? '#1e293b' : '#2563eb';
+  const setActiveTab = (tab: 'showcase' | 'tests' | 'benchmark') => {
+    showcasePane.visibility = tab === 'showcase' ? 'visible' : 'collapse';
+    testsPane.visibility = tab === 'tests' ? 'visible' : 'collapse';
+    benchPane.visibility = tab === 'benchmark' ? 'visible' : 'collapse';
+    tabShowcase.backgroundColor = tab === 'showcase' ? '#2563eb' : '#1e293b';
+    tabTests.backgroundColor = tab === 'tests' ? '#2563eb' : '#1e293b';
+    tabBench.backgroundColor = tab === 'benchmark' ? '#2563eb' : '#1e293b';
     getActiveStandardSabSession()?.flush();
   };
 
-  tabShowcase = makeModeTab('Showcase (10)', () => setActiveTab('showcase'));
-  tabShowcase.marginRight = 8;
+  tabShowcase = makeModeTab('Showcase', () => setActiveTab('showcase'));
+  tabShowcase.marginRight = 6;
   tabShowcase.backgroundColor = '#2563eb';
 
-  tabTests = makeModeTab(`Live Tests (${TOTAL_ANIMATION_TESTS})`, () => setActiveTab('tests'));
+  tabTests = makeModeTab(`Tests (${TOTAL_ANIMATION_TESTS})`, () => setActiveTab('tests'));
+  tabTests.marginRight = 6;
   tabTests.backgroundColor = '#1e293b';
+
+  tabBench = makeModeTab('Bench', () => setActiveTab('benchmark'));
+  tabBench.backgroundColor = '#1e293b';
 
   tabRow.addChild(tabShowcase);
   tabRow.addChild(tabTests);
+  tabRow.addChild(tabBench);
   main.addChild(tabRow);
 
   /* ---- 3. Spacious 10-Demo Real-World Showcase Pane ---- */
@@ -133,7 +148,35 @@ export function buildAnimationPlayground(
   testsPane.addChild(resultsList);
   main.addChild(testsPane);
 
-  /* ---- 5. Attached Live Test Sandboxes (below fold, minimal footprint) ---- */
+  /* ---- 5. Visible Benchmark Arena & Results Pane ---- */
+  const benchHeader = new FlexboxLayout();
+  benchHeader.alignItems = 'center';
+  benchHeader.marginBottom = 10;
+  benchHeader.addChild(makeActionButton('Run 90Hz Benchmark Suite', '#0891b2', onRunBenchmark));
+  benchPane.addChild(benchHeader);
+
+  const benchStatus = new Label();
+  benchStatus.text = 'Tap "Run 90Hz Benchmark Suite" to measure Native NSA1 vs JS-SAB vs JS-JNI on live visible views.';
+  benchStatus.color = '#94a3b8';
+  benchStatus.fontSize = 12;
+  benchStatus.textWrap = true;
+  benchStatus.marginBottom = 10;
+  benchPane.addChild(benchStatus);
+
+  const benchmarkArenaHost = new StackLayout();
+  benchmarkArenaHost.backgroundColor = '#0b1120';
+  benchmarkArenaHost.borderRadius = 16;
+  benchmarkArenaHost.borderWidth = 1;
+  benchmarkArenaHost.borderColor = '#1e293b';
+  benchmarkArenaHost.height = 220;
+  benchmarkArenaHost.marginBottom = 12;
+  benchPane.addChild(benchmarkArenaHost);
+
+  const benchLogList = new StackLayout();
+  benchPane.addChild(benchLogList);
+  main.addChild(benchPane);
+
+  /* ---- 6. Attached Live Test Sandboxes (below fold, minimal footprint) ---- */
   const nativeSandboxHost = new StackLayout();
   nativeSandboxHost.height = 48;
   nativeSandboxHost.opacity = 0.02;
@@ -148,6 +191,8 @@ export function buildAnimationPlayground(
     root,
     compatSandbox,
     nativeSandboxHost,
+    benchmarkArenaHost,
+    selectTab: setActiveTab,
     onSuiteStart() {
       banner.backgroundColor = '#1d4ed8';
       bannerStatus.text = `Running 0/${TOTAL_ANIMATION_TESTS} live Choreographer tests...`;
@@ -172,9 +217,35 @@ export function buildAnimationPlayground(
       banner.backgroundColor = failed === 0 ? '#15803d' : '#b91c1c';
       bannerStatus.text =
         failed === 0
-          ? `PASS ${passed}/${TOTAL_ANIMATION_TESTS} live tests in ${totalMs}ms (tap Live Tests tab for report)`
+          ? `PASS ${passed}/${TOTAL_ANIMATION_TESTS} live tests in ${totalMs}ms`
           : `FAIL ${failed} failed, ${passed}/${TOTAL_ANIMATION_TESTS} passed (${totalMs}ms)`;
-      tabTests.text = failed === 0 ? `Tests (${passed}/${TOTAL_ANIMATION_TESTS} OK)` : `Tests (${failed} FAIL)`;
+      tabTests.text = failed === 0 ? `Tests (${passed}/${TOTAL_ANIMATION_TESTS})` : `Tests (${failed} FAIL)`;
+      getActiveStandardSabSession()?.flush();
+    },
+    onBenchStart() {
+      banner.backgroundColor = '#0e7490';
+      bannerStatus.text = 'Running live 90Hz Pixel 7 animation benchmarks...';
+      benchStatus.text = 'Running alternating warmup + A/B/C trials (B1 Submit, B2 Playback, B3 Scaling)...';
+      benchLogList.removeChildren();
+      getActiveStandardSabSession()?.flush();
+    },
+    onBenchLine(line) {
+      const row = new Label();
+      row.text = line.length > 260 ? `${line.slice(0, 260)}...` : line;
+      row.color = '#e0f2fe';
+      row.backgroundColor = '#151e30';
+      row.fontSize = 11;
+      row.textWrap = true;
+      row.padding = 8;
+      row.borderRadius = 8;
+      row.marginBottom = 6;
+      benchLogList.addChild(row);
+      getActiveStandardSabSession()?.flush();
+    },
+    onBenchComplete(summaryText) {
+      banner.backgroundColor = '#15803d';
+      bannerStatus.text = summaryText;
+      benchStatus.text = summaryText;
       getActiveStandardSabSession()?.flush();
     },
   };

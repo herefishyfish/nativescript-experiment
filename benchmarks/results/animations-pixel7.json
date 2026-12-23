@@ -1,0 +1,361 @@
+{
+  "timestamp": "2026-12-23T02:09:50.951Z",
+  "device": "Android_LBODZFRA.local:39725",
+  "buildMode": "non-debuggable-arm64-v8a",
+  "telemetryBefore": {
+    "model": "Pixel 7",
+    "androidVer": "17",
+    "abi": "arm64-v8a",
+    "loadavg": "3.09 2.71 2.40 14/8824 13484",
+    "batteryTempC": 33.4,
+    "displayFps": 60
+  },
+  "telemetryAfter": {
+    "model": "Pixel 7",
+    "androidVer": "17",
+    "abi": "arm64-v8a",
+    "loadavg": "7.04 4.22 2.95 38/8604 14188",
+    "batteryTempC": 33.4,
+    "displayFps": 60
+  },
+  "gfxInfo": {
+    "totalFrames": 3759,
+    "jankyFrames": 23,
+    "jankyPct": 0.61,
+    "p50Ms": 5,
+    "p90Ms": 7,
+    "p95Ms": 8,
+    "p99Ms": 13
+  },
+  "results": {
+    "density": 2.625,
+    "b1": {
+      "name": "B1_submit_100x4",
+      "nodes": 100,
+      "rounds": 7,
+      "errors": 0,
+      "sabBatchedMs": {
+        "n": 7,
+        "median": 4.303,
+        "min": 3.044,
+        "max": 5.43
+      },
+      "sabUnbatchedMs": {
+        "n": 7,
+        "median": 8.061,
+        "min": 4.642,
+        "max": 9.657
+      },
+      "directJniMs": {
+        "n": 7,
+        "median": 0.25,
+        "min": 0.213,
+        "max": 0.331
+      }
+    },
+    "b2": {
+      "name": "B2_playback_60x4",
+      "nodes": 60,
+      "durationMs": 800,
+      "rounds": 5,
+      "errors": 0,
+      "nativeNsa1": {
+        "fps": {
+          "n": 5,
+          "median": 90.5,
+          "min": 90.4,
+          "max": 90.5
+        },
+        "p50Ms": {
+          "n": 5,
+          "median": 11.05,
+          "min": 11.05,
+          "max": 11.05
+        },
+        "p95Ms": {
+          "n": 5,
+          "median": 11.07,
+          "min": 11.07,
+          "max": 11.08
+        },
+        "p99Ms": {
+          "n": 5,
+          "median": 11.09,
+          "min": 11.08,
+          "max": 11.09
+        },
+        "jankPct": {
+          "n": 5,
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "jsCallbackAvgMs": {
+          "n": 5,
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "jsCallbackP95Ms": {
+          "n": 5,
+          "median": 0,
+          "min": 0,
+          "max": 0
+        }
+      },
+      "jsPerFrameSab": {
+        "fps": {
+          "n": 5,
+          "median": 90.5,
+          "min": 90.4,
+          "max": 90.5
+        },
+        "p50Ms": {
+          "n": 5,
+          "median": 11.05,
+          "min": 11.05,
+          "max": 11.06
+        },
+        "p95Ms": {
+          "n": 5,
+          "median": 11.07,
+          "min": 11.06,
+          "max": 11.08
+        },
+        "p99Ms": {
+          "n": 5,
+          "median": 11.09,
+          "min": 11.07,
+          "max": 11.11
+        },
+        "jankPct": {
+          "n": 5,
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "jsCallbackAvgMs": {
+          "n": 5,
+          "median": 1.277,
+          "min": 0.869,
+          "max": 1.707
+        },
+        "jsCallbackP95Ms": {
+          "n": 5,
+          "median": 1.853,
+          "min": 1.398,
+          "max": 2.823
+        }
+      },
+      "jsPerFrameJni": {
+        "fps": {
+          "n": 5,
+          "median": 90.4,
+          "min": 90.4,
+          "max": 90.5
+        },
+        "p50Ms": {
+          "n": 5,
+          "median": 11.05,
+          "min": 11.05,
+          "max": 11.06
+        },
+        "p95Ms": {
+          "n": 5,
+          "median": 11.07,
+          "min": 11.07,
+          "max": 11.09
+        },
+        "p99Ms": {
+          "n": 5,
+          "median": 11.1,
+          "min": 11.09,
+          "max": 11.13
+        },
+        "jankPct": {
+          "n": 5,
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "jsCallbackAvgMs": {
+          "n": 5,
+          "median": 1.089,
+          "min": 0.579,
+          "max": 1.524
+        },
+        "jsCallbackP95Ms": {
+          "n": 5,
+          "median": 1.838,
+          "min": 0.922,
+          "max": 2.801
+        }
+      }
+    },
+    "b3": {
+      "name": "B3_concurrency_scaling",
+      "durationMs": 750,
+      "rounds": 4,
+      "errors": 0,
+      "levels": [
+        {
+          "nodes": 20,
+          "submitMs": {
+            "n": 4,
+            "median": 1.577,
+            "min": 1.305,
+            "max": 2.545
+          },
+          "fps": {
+            "n": 4,
+            "median": 90.5,
+            "min": 90.4,
+            "max": 90.5
+          },
+          "p50Ms": {
+            "n": 4,
+            "median": 11.05,
+            "min": 11.05,
+            "max": 11.06
+          },
+          "p95Ms": {
+            "n": 4,
+            "median": 11.07,
+            "min": 11.07,
+            "max": 11.09
+          },
+          "p99Ms": {
+            "n": 4,
+            "median": 11.105,
+            "min": 11.09,
+            "max": 11.12
+          },
+          "jankPct": {
+            "n": 4,
+            "median": 0,
+            "min": 0,
+            "max": 0
+          }
+        },
+        {
+          "nodes": 60,
+          "submitMs": {
+            "n": 4,
+            "median": 6.365,
+            "min": 4.914,
+            "max": 7.181
+          },
+          "fps": {
+            "n": 4,
+            "median": 90.5,
+            "min": 90.4,
+            "max": 90.5
+          },
+          "p50Ms": {
+            "n": 4,
+            "median": 11.05,
+            "min": 11.05,
+            "max": 11.06
+          },
+          "p95Ms": {
+            "n": 4,
+            "median": 11.07,
+            "min": 11.07,
+            "max": 11.08
+          },
+          "p99Ms": {
+            "n": 4,
+            "median": 11.105,
+            "min": 11.1,
+            "max": 11.31
+          },
+          "jankPct": {
+            "n": 4,
+            "median": 0,
+            "min": 0,
+            "max": 0
+          }
+        },
+        {
+          "nodes": 120,
+          "submitMs": {
+            "n": 4,
+            "median": 12.524,
+            "min": 8.374,
+            "max": 16.094
+          },
+          "fps": {
+            "n": 4,
+            "median": 90.5,
+            "min": 90.5,
+            "max": 90.5
+          },
+          "p50Ms": {
+            "n": 4,
+            "median": 11.05,
+            "min": 11.05,
+            "max": 11.05
+          },
+          "p95Ms": {
+            "n": 4,
+            "median": 11.07,
+            "min": 11.07,
+            "max": 11.08
+          },
+          "p99Ms": {
+            "n": 4,
+            "median": 11.085,
+            "min": 11.08,
+            "max": 11.1
+          },
+          "jankPct": {
+            "n": 4,
+            "median": 0,
+            "min": 0,
+            "max": 0
+          }
+        },
+        {
+          "nodes": 200,
+          "submitMs": {
+            "n": 4,
+            "median": 17.147,
+            "min": 10.43,
+            "max": 20.807
+          },
+          "fps": {
+            "n": 4,
+            "median": 90.5,
+            "min": 90.4,
+            "max": 90.5
+          },
+          "p50Ms": {
+            "n": 4,
+            "median": 11.05,
+            "min": 11.05,
+            "max": 11.05
+          },
+          "p95Ms": {
+            "n": 4,
+            "median": 11.08,
+            "min": 11.07,
+            "max": 11.1
+          },
+          "p99Ms": {
+            "n": 4,
+            "median": 11.115,
+            "min": 11.09,
+            "max": 11.17
+          },
+          "jankPct": {
+            "n": 4,
+            "median": 0,
+            "min": 0,
+            "max": 0
+          }
+        }
+      ]
+    },
+    "totalErrors": 0
+  }
+}
