@@ -167,6 +167,10 @@ typedef struct mock_host_state {
   uint32_t apply_frame_count;
   uint32_t dispatch_op_count;
   uint8_t last_op;
+  uint16_t last_prop_id;
+  ns_node_id_t last_node_id;
+  uint32_t last_arg0;
+  uint32_t last_arg1;
   uint32_t last_bg_color;
   float last_opacity;
   uint32_t last_visibility;
@@ -178,6 +182,10 @@ typedef struct mock_host_state {
   uint32_t slab_op_count;
   uint8_t last_slab_opcode;
   uint16_t last_slab_prop;
+  ns_node_id_t last_slab_node_id;
+  const uint8_t *last_slab_ptr;
+  uint32_t last_slab_len;
+  uint8_t last_slab_bytes[128];
   char last_slab_text[128];
 } mock_host_state_t;
 
@@ -238,11 +246,12 @@ static void mock_host_dispatch_op(void *ctx, uint8_t opcode, uint16_t prop_id,
                                   ns_node_id_t node_id, uint32_t arg0,
                                   uint32_t arg1) {
   mock_host_state_t *st = (mock_host_state_t *)ctx;
-  (void)prop_id;
-  (void)node_id;
-  (void)arg1;
   st->dispatch_op_count++;
   st->last_op = opcode;
+  st->last_prop_id = prop_id;
+  st->last_node_id = node_id;
+  st->last_arg0 = arg0;
+  st->last_arg1 = arg1;
   if (opcode == NS_OP_HOST_SET_BG_COLOR) {
     st->last_bg_color = arg0;
   } else if (opcode == NS_OP_HOST_SET_OPACITY) {
@@ -263,11 +272,14 @@ static void mock_host_dispatch_op_slab(void *ctx, uint8_t opcode,
                                        const uint8_t *slab_data,
                                        uint32_t slab_len) {
   mock_host_state_t *st = (mock_host_state_t *)ctx;
-  (void)node_id;
   st->slab_op_count++;
   st->last_slab_opcode = opcode;
   st->last_slab_prop = prop_id;
+  st->last_slab_node_id = node_id;
+  st->last_slab_ptr = slab_data;
+  st->last_slab_len = slab_len;
   if (slab_data != NULL && slab_len < sizeof(st->last_slab_text)) {
+    memcpy(st->last_slab_bytes, slab_data, (size_t)slab_len);
     memcpy(st->last_slab_text, slab_data, (size_t)slab_len);
     st->last_slab_text[slab_len] = '\0';
   }
@@ -854,6 +866,94 @@ static void test_dynamic_wire_create_and_widget_dispatch(void) {
   free(buf);
 }
 
+static void test_host_transform_and_animation_dispatch(void) {
+  mock_host_state_t host_st;
+  memset(&host_st, 0, sizeof(host_st));
+
+  /* Verify opcode values, subsystem classification, and NSA1 header constants */
+  NS_ASSERT_EQ_U32(0x67u, (uint32_t)NS_OP_HOST_SET_TRANSFORM);
+  NS_ASSERT_EQ_U32(0x68u, (uint32_t)NS_OP_HOST_ANIM_SUBMIT);
+  NS_ASSERT_EQ_U32(0x69u, (uint32_t)NS_OP_HOST_ANIM_CONTROL);
+  NS_ASSERT_EQ_INT(NS_SUBSYSTEM_HOST,
+                   ns_opcode_subsystem(NS_OP_HOST_SET_TRANSFORM));
+  NS_ASSERT_EQ_INT(NS_SUBSYSTEM_HOST,
+                   ns_opcode_subsystem(NS_OP_HOST_ANIM_SUBMIT));
+  NS_ASSERT_EQ_INT(NS_SUBSYSTEM_HOST,
+                   ns_opcode_subsystem(NS_OP_HOST_ANIM_CONTROL));
+  NS_ASSERT_EQ_U32(0x4E534131u, NS_ANIM_PROGRAM_MAGIC);
+  NS_ASSERT_EQ_U32(1u, NS_ANIM_PROGRAM_VERSION);
+
+  ns_kernel_config_t cfg = {0};
+  cfg.host_vtable = &MOCK_HOST_VTABLE;
+  cfg.host_ctx = &host_st;
+
+  ns_kernel_t *k = ns_kernel_create(&cfg);
+  NS_ASSERT_TRUE(k != NULL);
+
+  size_t bytes = ns_cmd_ring_required_bytes(16u, 256u);
+  void *buf = calloc(1u, bytes);
+  NS_ASSERT_TRUE(buf != NULL);
+
+  ns_cmd_ring_t ring;
+  NS_ASSERT_EQ_INT(NS_OK, ns_cmd_ring_init(&ring, buf, bytes, 16u, 256u));
+
+  NS_ASSERT_EQ_INT(NS_OK,
+                   ns_cmd_ring_push(&ring, NS_OP_CREATE_NODE, 0u, 0u, 1u,
+                                    NS_OP_WIDGET_VIEW, 0u));
+
+  /* NS_OP_HOST_SET_TRANSFORM: f32 bits, prop_id, and unit */
+  const uint32_t tx_bits = ns_f32_to_bits(-42.5f);
+  NS_ASSERT_EQ_INT(NS_OK,
+                   ns_cmd_ring_push(&ring, NS_OP_HOST_SET_TRANSFORM, 0u,
+                                    NS_TRANSFORM_TRANSLATE_X, 1u, tx_bits, 2u));
+  NS_ASSERT_EQ_U32(2u, ns_kernel_flush(k, &ring));
+  NS_ASSERT_EQ_U32(1u, host_st.dispatch_op_count);
+  NS_ASSERT_EQ_U32(NS_OP_HOST_SET_TRANSFORM, host_st.last_op);
+  NS_ASSERT_EQ_U32(NS_TRANSFORM_TRANSLATE_X, host_st.last_prop_id);
+  NS_ASSERT_EQ_U32(1u, host_st.last_node_id);
+  NS_ASSERT_EQ_U32(tx_bits, host_st.last_arg0);
+  NS_ASSERT_EQ_F32(-42.5f, ns_bits_to_f32(host_st.last_arg0), 0.0001f);
+  NS_ASSERT_EQ_U32(2u, host_st.last_arg1);
+
+  /* NS_OP_HOST_ANIM_SUBMIT: zero-copy binary "NSA1" slab payload */
+  const uint8_t nsa1_payload[16] = {
+      0x31u, 0x41u, 0x53u, 0x4Eu, /* magic "NSA1" LE (0x4E534131) */
+      0x01u, 0x00u, 0x00u, 0x00u, /* version = 1 LE */
+      0x02u, 0x00u, 0x00u, 0x00u, /* kind = NS_ANIM_KIND_SPRING */
+      0x31u, 0x00u, 0x00u, 0x00u  /* flags = FILL_FORWARDS | INTERRUPT_EXISTING */
+  };
+  NS_ASSERT_EQ_INT(NS_OK,
+                   ns_cmd_ring_push_slab(&ring, NS_OP_HOST_ANIM_SUBMIT, 0u,
+                                         NS_ANIM_KIND_SPRING, 1u, nsa1_payload,
+                                         (uint32_t)sizeof(nsa1_payload)));
+  NS_ASSERT_EQ_U32(1u, ns_kernel_flush(k, &ring));
+  NS_ASSERT_EQ_U32(1u, host_st.slab_op_count);
+  NS_ASSERT_EQ_U32(NS_OP_HOST_ANIM_SUBMIT, host_st.last_slab_opcode);
+  NS_ASSERT_EQ_U32(NS_ANIM_KIND_SPRING, host_st.last_slab_prop);
+  NS_ASSERT_EQ_U32(1u, host_st.last_slab_node_id);
+  NS_ASSERT_TRUE(host_st.last_slab_ptr == ring.slab);
+  NS_ASSERT_EQ_U32((uint32_t)sizeof(nsa1_payload), host_st.last_slab_len);
+  NS_ASSERT_EQ_BYTES(nsa1_payload, host_st.last_slab_bytes,
+                     sizeof(nsa1_payload));
+
+  /* NS_OP_HOST_ANIM_CONTROL: action, anim_id, and arg1 */
+  const uint32_t seek_bits = ns_f32_to_bits(0.5f);
+  NS_ASSERT_EQ_INT(NS_OK,
+                   ns_cmd_ring_push(&ring, NS_OP_HOST_ANIM_CONTROL, 0u,
+                                    NS_ANIM_CTRL_SEEK, 1u, 99u, seek_bits));
+  NS_ASSERT_EQ_U32(1u, ns_kernel_flush(k, &ring));
+  NS_ASSERT_EQ_U32(2u, host_st.dispatch_op_count);
+  NS_ASSERT_EQ_U32(NS_OP_HOST_ANIM_CONTROL, host_st.last_op);
+  NS_ASSERT_EQ_U32(NS_ANIM_CTRL_SEEK, host_st.last_prop_id);
+  NS_ASSERT_EQ_U32(1u, host_st.last_node_id);
+  NS_ASSERT_EQ_U32(99u, host_st.last_arg0);
+  NS_ASSERT_EQ_U32(seek_bits, host_st.last_arg1);
+  NS_ASSERT_EQ_F32(0.5f, ns_bits_to_f32(host_st.last_arg1), 0.0001f);
+
+  ns_kernel_destroy(k);
+  free(buf);
+}
+
 int main(void) {
   NS_RUN_TEST(test_zero_layout_zero_host_zero_widget_boot);
   NS_RUN_TEST(test_full_vtable_and_widget_flush_pipeline);
@@ -861,5 +961,6 @@ int main(void) {
   NS_RUN_TEST(test_runtime_vtable_swap_and_auto_alloc_create);
   NS_RUN_TEST(test_host_a11y_numeric_and_slab_dispatch);
   NS_RUN_TEST(test_dynamic_wire_create_and_widget_dispatch);
+  NS_RUN_TEST(test_host_transform_and_animation_dispatch);
   NS_TEST_SUMMARY();
 }

@@ -21,6 +21,9 @@ extern "C" {
 #define NS_CMD_SLOT_BYTES        16u
 #define NS_WIDGET_OPCODE_COUNT   96u /* 0xA0 .. 0xFF inclusive */
 
+#define NS_ANIM_PROGRAM_MAGIC    0x4E534131u /* "NSA1" */
+#define NS_ANIM_PROGRAM_VERSION  1u
+
 typedef uint32_t ns_node_id_t;
 
 enum {
@@ -93,6 +96,12 @@ typedef enum ns_opcode {
   NS_OP_HOST_SET_A11Y_STR    = 0x65,
   /* arg0 = platform handle of a native view created outside the kernel (0 releases it). */
   NS_OP_HOST_ADOPT_VIEW      = 0x66,
+  /* prop_id = ns_transform_prop_t, arg0 = f32 bits, arg1 = unit */
+  NS_OP_HOST_SET_TRANSFORM   = 0x67,
+  /* prop_id = ns_anim_kind_t, slab = binary "NSA1" animation program */
+  NS_OP_HOST_ANIM_SUBMIT     = 0x68,
+  /* prop_id = ns_anim_control_t, arg0 = anim_id, arg1 = control payload */
+  NS_OP_HOST_ANIM_CONTROL    = 0x69,
 
   /* Built-in widget opcodes: 0xA0 - 0xFF */
   NS_OP_WIDGET_VIEW          = 0xA0,
@@ -143,6 +152,73 @@ typedef enum ns_host_visibility {
   NS_VISIBILITY_HIDDEN    = 1,
   NS_VISIBILITY_COLLAPSED = 2
 } ns_host_visibility_t;
+
+typedef enum ns_transform_prop {
+  NS_TRANSFORM_TRANSLATE_X = 1,
+  NS_TRANSFORM_TRANSLATE_Y = 2,
+  NS_TRANSFORM_SCALE_X     = 3,
+  NS_TRANSFORM_SCALE_Y     = 4,
+  NS_TRANSFORM_ROTATE      = 5,
+  NS_TRANSFORM_ROTATE_X    = 6,
+  NS_TRANSFORM_ROTATE_Y    = 7,
+  NS_TRANSFORM_ORIGIN_X    = 8,
+  NS_TRANSFORM_ORIGIN_Y    = 9,
+  NS_TRANSFORM_RESET       = 10
+} ns_transform_prop_t;
+
+typedef enum ns_anim_kind {
+  NS_ANIM_KIND_TIMING         = 1,
+  NS_ANIM_KIND_SPRING         = 2,
+  NS_ANIM_KIND_KEYFRAMES      = 3,
+  NS_ANIM_KIND_SHARED_ELEMENT = 4
+} ns_anim_kind_t;
+
+typedef enum ns_anim_control {
+  NS_ANIM_CTRL_CANCEL            = 1,
+  NS_ANIM_CTRL_PAUSE             = 2,
+  NS_ANIM_CTRL_RESUME            = 3,
+  NS_ANIM_CTRL_FINISH            = 4,
+  NS_ANIM_CTRL_SEEK              = 5,
+  NS_ANIM_CTRL_CANCEL_NODE       = 6,
+  NS_ANIM_CTRL_SET_PLAYBACK_RATE = 7
+} ns_anim_control_t;
+
+typedef enum ns_anim_track_prop {
+  NS_ANIM_PROP_TRANSLATE_X      = 1,
+  NS_ANIM_PROP_TRANSLATE_Y      = 2,
+  NS_ANIM_PROP_SCALE_X          = 3,
+  NS_ANIM_PROP_SCALE_Y          = 4,
+  NS_ANIM_PROP_ROTATE           = 5,
+  NS_ANIM_PROP_ROTATE_X         = 6,
+  NS_ANIM_PROP_ROTATE_Y         = 7,
+  NS_ANIM_PROP_OPACITY          = 8,
+  NS_ANIM_PROP_BACKGROUND_COLOR = 9,
+  NS_ANIM_PROP_WIDTH            = 10,
+  NS_ANIM_PROP_HEIGHT           = 11,
+  NS_ANIM_PROP_BORDER_RADIUS    = 12,
+  NS_ANIM_PROP_ELEVATION        = 13
+} ns_anim_track_prop_t;
+
+typedef enum ns_anim_curve_kind {
+  NS_ANIM_CURVE_LINEAR       = 0,
+  NS_ANIM_CURVE_EASE         = 1,
+  NS_ANIM_CURVE_EASE_IN      = 2,
+  NS_ANIM_CURVE_EASE_OUT     = 3,
+  NS_ANIM_CURVE_EASE_IN_OUT  = 4,
+  NS_ANIM_CURVE_CUBIC_BEZIER = 5,
+  NS_ANIM_CURVE_SPRING       = 6,
+  NS_ANIM_CURVE_STEPS        = 7
+} ns_anim_curve_kind_t;
+
+typedef enum ns_anim_flag {
+  NS_ANIM_FLAG_NONE                = 0x00,
+  NS_ANIM_FLAG_FILL_FORWARDS       = 0x01,
+  NS_ANIM_FLAG_FILL_BACKWARDS      = 0x02,
+  NS_ANIM_FLAG_DIRECTION_REVERSE   = 0x04,
+  NS_ANIM_FLAG_DIRECTION_ALTERNATE = 0x08,
+  NS_ANIM_FLAG_COMMIT_ON_CANCEL    = 0x10,
+  NS_ANIM_FLAG_INTERRUPT_EXISTING  = 0x20
+} ns_anim_flag_t;
 
 typedef struct ns_rect {
   float x;

@@ -52,6 +52,9 @@ export interface CommandSink<TNode extends number = NodeId> {
   setHostA11yI32?(nodeId: TNode, propId: number, value: number): void;
   setHostA11yStr?(nodeId: TNode, propId: number, value: string): void;
   setHostAdoptView?(nodeId: TNode, handle: number): void;
+  setHostTransform?(nodeId: TNode, propId: number, value: number, unit?: number): void;
+  submitHostAnimation?(nodeId: TNode, kind: number, programBytes: Uint8Array): void;
+  controlHostAnimation?(nodeId: TNode, action: number, animId: number, arg1?: number): void;
   setWidgetProp(
     nodeId: TNode,
     widgetOpcode: number,
@@ -329,6 +332,35 @@ export class CommandProducer implements CommandSink<NodeId> {
    */
   setHostAdoptView(nodeId: NodeId, handle: number): void {
     this.push(Opcode.HOST_ADOPT_VIEW, nodeId, handle >>> 0, 0);
+  }
+
+  /** Set a host view transform property (`TransformProp`) with an IEEE-754 f32 value and optional unit. */
+  setHostTransform(nodeId: NodeId, propId: number, value: number, unit: number = 0): void {
+    this.push(
+      Opcode.HOST_SET_TRANSFORM,
+      nodeId,
+      f32ToU32(value),
+      unit >>> 0,
+      propId & 0xffff,
+      CommandFlag.NONE,
+    );
+  }
+
+  /** Submit a binary `"NSA1"` animation program slab for `nodeId`. */
+  submitHostAnimation(nodeId: NodeId, kind: number, programBytes: Uint8Array): void {
+    this.pushBytes(Opcode.HOST_ANIM_SUBMIT, nodeId, kind & 0xffff, programBytes);
+  }
+
+  /** Send a lifecycle control command (`AnimControlOp`) for an animation on `nodeId`. */
+  controlHostAnimation(nodeId: NodeId, action: number, animId: number, arg1: number = 0): void {
+    this.push(
+      Opcode.HOST_ANIM_CONTROL,
+      nodeId,
+      animId >>> 0,
+      arg1 >>> 0,
+      action & 0xffff,
+      CommandFlag.NONE,
+    );
   }
 
   setWidgetProp(
@@ -624,6 +656,35 @@ export function setHostAdoptView<TNode extends number>(
   handle: number,
 ): void {
   sink.setHostAdoptView?.(nodeId, handle);
+}
+
+export function setHostTransform<TNode extends number>(
+  sink: CommandSink<TNode>,
+  nodeId: TNode,
+  propId: number,
+  value: number,
+  unit: number = 0,
+): void {
+  sink.setHostTransform?.(nodeId, propId, value, unit);
+}
+
+export function submitHostAnimation<TNode extends number>(
+  sink: CommandSink<TNode>,
+  nodeId: TNode,
+  kind: number,
+  programBytes: Uint8Array,
+): void {
+  sink.submitHostAnimation?.(nodeId, kind, programBytes);
+}
+
+export function controlHostAnimation<TNode extends number>(
+  sink: CommandSink<TNode>,
+  nodeId: TNode,
+  action: number,
+  animId: number,
+  arg1: number = 0,
+): void {
+  sink.controlHostAnimation?.(nodeId, action, animId, arg1);
 }
 
 export function setWidgetProp<TNode extends number>(
