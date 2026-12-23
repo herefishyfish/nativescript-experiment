@@ -1399,7 +1399,10 @@ export class KeyframeAnimation {
             const stops: AnimTrackStop[] = track.stops.map((s) => ({
               offset: s.offset,
               value: s.value,
-              segCurve: s.curve?.kind ?? this._defaultCurve.kind,
+              segCurve:
+                s.curve && s.curve.kind !== this._defaultCurve.kind
+                  ? s.curve.kind
+                  : undefined,
             }));
             return { propId: track.trackProp, stops };
           });

@@ -444,8 +444,8 @@ function runDefinition(def: AnimationDefinition, onDone: () => void): ActiveDefi
     const tracks: AnimTrack[] = plans.map((plan, idx) => ({
       propId: plan.propId,
       stops: [
-        { offset: 0, value: startValues[idx]!, segCurve: curve.kind },
-        { offset: 1, value: plan.targetNumeric, segCurve: curve.kind },
+        { offset: 0, value: startValues[idx]! },
+        { offset: 1, value: plan.targetNumeric },
       ],
     }));
 

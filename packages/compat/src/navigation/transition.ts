@@ -821,8 +821,8 @@ function runTrackSet(
     const sabTracks: AnimTrack[] = viewTracks.map((tr) => ({
       propId: tr.trackProp,
       stops: [
-        { offset: 0, value: tr.from, segCurve: curve.kind },
-        { offset: 1, value: tr.to, segCurve: curve.kind },
+        { offset: 0, value: tr.from },
+        { offset: 1, value: tr.to },
       ],
     }));
     const bytes = encodeAnimProgram({

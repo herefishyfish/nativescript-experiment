@@ -426,8 +426,10 @@ describe('View.animate(), Animation, and SAB "NSA1" wire format', () => {
     expect(decoded.p3).toBeCloseTo(0.9, 4);
     expect(decoded.trackCount).toBe(3);
     const colorTrack = decoded.tracks.find((t) => t.propId === AnimTrackProp.BACKGROUND_COLOR)!;
-    expect(colorTrack.stops[0]!.value).toBe(0xffff0000);
-    expect(colorTrack.stops[1]!.value).toBe(0xff0000ff);
+    // Canonical NSA1 wire format packs colors as 0xRRGGBBAA (red = 0xFF0000FF, blue = 0x0000FFFF)
+    expect(colorTrack.stops[0]!.value).toBe(0xff0000ff);
+    expect(colorTrack.stops[1]!.value).toBe(0x0000ffff);
+    expect(colorTrack.stops[0]!.segCurve).toBe(0xffffffff);
 
     // Native anim:start -> anim:finish commits JS properties
     session.dispatchUiEvent(box._sabNodeId, 'anim:start', String(decoded.animId));

@@ -456,8 +456,8 @@ function startSinglePropertyTransition(
         {
           propId: meta.trackProp,
           stops: [
-            { offset: 0, value: startVal, segCurve: spec.curve.kind },
-            { offset: 1, value: endVal, segCurve: spec.curve.kind },
+            { offset: 0, value: startVal },
+            { offset: 1, value: endVal },
           ],
         },
       ],

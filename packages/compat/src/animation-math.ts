@@ -140,11 +140,18 @@ export function encodeAnimProgram(program: AnimProgram): Uint8Array {
       const stop = track.stops[s]!;
       view.setFloat32(offset, stop.offset, true);
       if (isColor) {
-        view.setUint32(offset + 4, stop.value >>> 0, true);
+        const argb = stop.value >>> 0;
+        const rgba = (((argb & 0x00ffffff) << 8) | ((argb >>> 24) & 0xff)) >>> 0;
+        view.setUint32(offset + 4, rgba, true);
       } else {
         view.setFloat32(offset + 4, stop.value, true);
       }
-      view.setUint32(offset + 8, (stop.segCurve ?? program.curve.kind) >>> 0, true);
+      const rawSeg = stop.segCurve;
+      const wireSeg =
+        rawSeg !== undefined && rawSeg >= AnimCurveKind.LINEAR && rawSeg <= AnimCurveKind.CUBIC_BEZIER
+          ? rawSeg
+          : 0xffffffff;
+      view.setUint32(offset + 8, wireSeg >>> 0, true);
       view.setUint32(offset + 12, (stop.stopFlags ?? 0) >>> 0, true);
       offset += NSA1_STOP_BYTES;
     }
