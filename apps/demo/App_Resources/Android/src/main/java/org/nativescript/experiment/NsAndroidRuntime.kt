@@ -517,10 +517,12 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     private var uiEventListener: NsUiEventListener? = null
 
     private val animationEngine = NsAnimationEngine(
-        viewLookup = { nodeId -> getNativeView(nodeId) },
-        densityProvider = { getDensity() },
-        eventEmitter = { nodeId, eventName, value ->
-            uiEventListener?.onNodeValueEvent(nodeId, eventName, value)
+        host = object : NsAnimationHost {
+            override fun getNativeView(nodeId: Int): View? = this@NsAndroidRuntime.getNativeView(nodeId)
+            override fun getDisplayDensity(): Float = this@NsAndroidRuntime.getDensity()
+            override fun emitAnimationEvent(nodeId: Int, eventName: String, animId: String) {
+                uiEventListener?.onNodeValueEvent(nodeId, eventName, animId)
+            }
         },
     )
 
@@ -1136,7 +1138,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                             OP_HOST_SET_TRANSFORM -> {
                                 val view = getNativeView(nodeId)
                                 if (view != null) {
-                                    animationEngine.applyTransform(view, a1, Float.fromBits(a3), a4, getDensity())
+                                    animationEngine.applyTransform(view, a1, Float.fromBits(a3), a4)
                                 }
                             }
                             OP_HOST_ANIM_CONTROL -> {
@@ -1675,7 +1677,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                 OP_HOST_SET_TRANSFORM -> {
                     val view = getNativeView(nodeId)
                     if (view != null) {
-                        animationEngine.applyTransform(view, propId, Float.fromBits(arg0), arg1, getDensity())
+                        animationEngine.applyTransform(view, propId, Float.fromBits(arg0), arg1)
                     }
                 }
                 else -> hostBackends[bid]?.dispatchHostOp(op, propId, nodeId, arg0, arg1, inBatch = inFlushBatch)
