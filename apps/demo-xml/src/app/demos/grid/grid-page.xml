@@ -6,6 +6,8 @@
       <section class="block">
         <Label class="section-label" text="INTERACTIVE CSS GRID (RUST TAFFY)" />
         <Repeater
+          id="grid-stage"
+          testId="grid-stage"
           class="grid-stage"
           items="{{ cells }}"
           gridTemplateColumns="{{ template }}"

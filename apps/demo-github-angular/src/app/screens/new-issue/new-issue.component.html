@@ -1,0 +1,177 @@
+<Scroll
+  #screenEl
+  class="page"
+  [style.backgroundColor]="theme.palette().canvas"
+>
+  <main class="page-body" [formGroup]="issueForm">
+    <section
+      class="card"
+      [style.backgroundColor]="theme.palette().surface"
+      [style.borderColor]="theme.palette().border"
+    >
+      <div class="row-between">
+        <div class="row" style="gap: 6;">
+          <Image
+            src="res://ic_issue_open"
+            stretch="aspectFit"
+            [tintColor]="theme.palette().openGreenBright"
+            style="width: 15; height: 15;"
+          ></Image>
+          <span class="section-label" [style.color]="theme.palette().textMuted">
+            NEW ISSUE · {{ owner() }}/{{ repo() }}
+          </span>
+        </div>
+        <span class="composer-status" [style.color]="theme.palette().accent" testId="new-issue-form-status">
+          {{ formStatusSummary() }}
+        </span>
+      </div>
+
+      <div class="field-group">
+        <span class="field-label" [style.color]="theme.palette().textSecondary">Title *</span>
+        <TextField
+          class="field-input"
+          hint="Concise issue summary (min 5 chars)..."
+          formControlName="title"
+          [style.backgroundColor]="theme.palette().inputBg"
+          [style.color]="theme.palette().textPrimary"
+          aria-label="Issue title"
+          testId="new-issue-title"
+        ></TextField>
+        @if (issueForm.controls.title.touched && issueForm.controls.title.errors) {
+          <span class="field-error" testId="new-issue-title-error">
+            @if (issueForm.controls.title.errors['required']) {
+              Title is required.
+            } @else if (issueForm.controls.title.errors['minlength']) {
+              Title must be at least 5 characters.
+            } @else {
+              Title must be 120 characters or fewer.
+            }
+          </span>
+        }
+      </div>
+
+      <div class="field-group">
+        <span class="field-label" [style.color]="theme.palette().textSecondary">Description *</span>
+        <TextField
+          class="field-input body-input"
+          hint="Repro steps, expected vs actual behavior (min 10 chars)..."
+          formControlName="body"
+          [style.backgroundColor]="theme.palette().inputBg"
+          [style.color]="theme.palette().textPrimary"
+          aria-label="Issue description"
+          testId="new-issue-body"
+        ></TextField>
+        @if (issueForm.controls.body.touched && issueForm.controls.body.errors) {
+          <span class="field-error" testId="new-issue-body-error">
+            Description must be at least 10 characters.
+          </span>
+        }
+      </div>
+
+      <div class="field-group">
+        <span class="field-label" [style.color]="theme.palette().textSecondary">
+          Labels (comma separated)
+        </span>
+        <TextField
+          class="field-input"
+          hint="bug, angular, router..."
+          formControlName="labels"
+          [style.backgroundColor]="theme.palette().inputBg"
+          [style.color]="theme.palette().textPrimary"
+          aria-label="Issue labels"
+          testId="new-issue-labels"
+        ></TextField>
+
+        <div class="preset-row">
+          @for (preset of labelPresets; track preset.name) {
+            <div
+              class="preset-chip"
+              [style.backgroundColor]="hasLabel(preset.name) ? preset.color : theme.palette().chipBg"
+              [style.borderColor]="hasLabel(preset.name) ? preset.color : theme.palette().border"
+              (tap)="toggleLabelPreset(preset.name)"
+              role="button"
+            >
+              <div
+                class="preset-dot"
+                [style.backgroundColor]="hasLabel(preset.name) ? '#0D1117' : preset.color"
+              ></div>
+              <span
+                class="preset-text"
+                [style.color]="hasLabel(preset.name) ? '#0D1117' : theme.palette().textSecondary"
+              >
+                {{ preset.name }}
+              </span>
+            </div>
+          }
+        </div>
+      </div>
+
+      <div class="switch-row">
+        <div class="switch-copy">
+          <span class="row-title" [style.color]="theme.palette().textPrimary">
+            High Priority Escalation
+          </span>
+          <span class="row-sub" [style.color]="theme.palette().textMuted">
+            Adds priority:high badge on triage board
+          </span>
+        </div>
+        <Switch
+          formControlName="isHighPriority"
+          color="#F59E0B"
+          aria-label="High priority switch"
+          testId="new-issue-priority-switch"
+        ></Switch>
+      </div>
+
+      <div class="field-group">
+        <div class="row-between">
+          <span class="field-label" [style.color]="theme.palette().textSecondary">
+            Priority & Severity
+          </span>
+          <span
+            class="composer-status"
+            [style.color]="theme.palette().warning"
+            testId="new-issue-severity-readout"
+          >
+            {{ severityLabel() }}
+          </span>
+        </div>
+        <Slider
+          class="native-slider"
+          formControlName="severity"
+          [minValue]="1"
+          [maxValue]="5"
+          [step]="1"
+          color="#F59E0B"
+          aria-label="Severity slider"
+          testId="new-issue-severity-slider"
+        ></Slider>
+      </div>
+
+      <div class="action-row">
+        <button
+          class="btn"
+          [style.backgroundColor]="theme.palette().surfaceElevated"
+          [style.borderColor]="theme.palette().border"
+          [style.color]="theme.palette().textSecondary"
+          (tap)="resetDraft()"
+          testId="new-issue-reset"
+        >
+          Reset
+        </button>
+        <button
+          class="btn submit-btn"
+          [class.btn-disabled]="issueForm.invalid || submitting()"
+          [disabled]="issueForm.invalid || submitting()"
+          [style.backgroundColor]="theme.palette().openGreen"
+          [style.borderColor]="theme.palette().openGreenBright"
+          [style.color]="'#FFFFFF'"
+          (tap)="submitIssue()"
+          testId="new-issue-submit"
+        >
+          Create Issue
+        </button>
+      </div>
+    </section>
+  </main>
+</Scroll>

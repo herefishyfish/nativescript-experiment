@@ -1,0 +1,129 @@
+<div
+  #screenEl
+  class="page-fixed"
+  [style.backgroundColor]="theme.palette().canvas"
+>
+  <header
+    class="topbar"
+    [style.backgroundColor]="theme.palette().surface"
+    [style.borderColor]="theme.palette().border"
+  >
+    <div
+      class="icon-btn"
+      [style.backgroundColor]="theme.palette().surfaceElevated"
+      [nsRouterLink]="'/home'"
+      role="button"
+      aria-label="Back to Home"
+      testId="back-to-repos"
+    >
+      <Image
+        src="res://ic_back"
+        stretch="aspectFit"
+        [tintColor]="theme.palette().textPrimary"
+        style="width: 20; height: 20;"
+      ></Image>
+    </div>
+
+    <Image
+      [src]="avatarUrl()"
+      stretch="aspectFill"
+      clip="true"
+      class="repo-avatar"
+      [style.backgroundColor]="theme.palette().surfaceElevated"
+    ></Image>
+
+    <div class="topbar-title-group">
+      <span class="topbar-title" [style.color]="theme.palette().textPrimary">
+        {{ fullName() }}
+      </span>
+      <span class="topbar-subtitle" [style.color]="theme.palette().textMuted">
+        {{ repoSummary() }}
+      </span>
+    </div>
+
+    <div
+      class="icon-btn"
+      [style.backgroundColor]="theme.palette().surfaceElevated"
+      [nsRouterLink]="'/settings'"
+      role="button"
+      aria-label="Settings"
+    >
+      <Image
+        src="res://ic_settings"
+        stretch="aspectFit"
+        [tintColor]="theme.palette().textSecondary"
+        style="width: 19; height: 19;"
+      ></Image>
+    </div>
+  </header>
+
+  <nav
+    class="repo-tabs"
+    [style.backgroundColor]="theme.palette().surface"
+    [style.borderColor]="theme.palette().border"
+  >
+    <div
+      class="repo-tab-pill"
+      [style.backgroundColor]="
+        isTabActive('issues') && !isTabActive('new-issue')
+          ? theme.palette().accent
+          : theme.palette().chipBg
+      "
+      [nsRouterLink]="['issues']"
+      role="button"
+      testId="tab-issues"
+    >
+      <Image
+        src="res://ic_issue_open"
+        stretch="aspectFit"
+        [tintColor]="
+          isTabActive('issues') && !isTabActive('new-issue')
+            ? '#FFFFFF'
+            : theme.palette().openGreenBright
+        "
+        style="width: 16; height: 16;"
+      ></Image>
+      <span
+        class="repo-tab-label"
+        [style.color]="
+          isTabActive('issues') && !isTabActive('new-issue')
+            ? '#FFFFFF'
+            : theme.palette().textSecondary
+        "
+      >
+        Issues
+      </span>
+    </div>
+
+    <div
+      class="repo-tab-pill"
+      [style.backgroundColor]="
+        isTabActive('new-issue') ? theme.palette().openGreen : theme.palette().chipBg
+      "
+      [nsRouterLink]="['new-issue']"
+      role="button"
+      testId="tab-new-issue"
+    >
+      <Image
+        src="res://ic_plus"
+        stretch="aspectFit"
+        [tintColor]="
+          isTabActive('new-issue') ? '#FFFFFF' : theme.palette().textSecondary
+        "
+        style="width: 16; height: 16;"
+      ></Image>
+      <span
+        class="repo-tab-label"
+        [style.color]="
+          isTabActive('new-issue') ? '#FFFFFF' : theme.palette().textSecondary
+        "
+      >
+        New Issue
+      </span>
+    </div>
+  </nav>
+
+  <div class="shell-outlet">
+    <router-outlet></router-outlet>
+  </div>
+</div>

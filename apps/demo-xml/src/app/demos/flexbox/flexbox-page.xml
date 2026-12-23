@@ -6,6 +6,8 @@
       <section class="block">
         <Label class="section-label" text="INTERACTIVE STAGE" />
         <Repeater
+          id="flexbox-stage"
+          testId="flexbox-stage"
           class="stage flex-stage"
           items="{{ boxes }}"
           flexDirection="{{ direction }}"

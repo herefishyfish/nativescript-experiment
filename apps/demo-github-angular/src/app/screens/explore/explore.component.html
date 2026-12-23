@@ -1,0 +1,193 @@
+<div
+  #screenEl
+  class="page-fixed"
+  [style.backgroundColor]="theme.palette().canvas"
+>
+  <header
+    class="topbar"
+    [style.backgroundColor]="theme.palette().surface"
+    [style.borderColor]="theme.palette().border"
+  >
+    <div class="topbar-title-group">
+      <span class="topbar-title" [style.color]="theme.palette().textPrimary">Explore</span>
+      <span class="topbar-subtitle" [style.color]="theme.palette().textMuted">
+        {{ statusLine() }}
+      </span>
+    </div>
+  </header>
+
+  <div
+    class="search-header"
+    [style.backgroundColor]="theme.palette().surface"
+    [style.borderColor]="theme.palette().border"
+  >
+    <div
+      class="search-box"
+      [style.backgroundColor]="theme.palette().inputBg"
+      [style.borderColor]="theme.palette().border"
+    >
+      <Image
+        src="res://ic_search"
+        stretch="aspectFit"
+        [tintColor]="theme.palette().textMuted"
+        style="width: 18; height: 18; flex-shrink: 0;"
+      ></Image>
+      <TextField
+        class="search-input"
+        hint="Search GitHub repositories..."
+        [formControl]="searchControl"
+        [style.color]="theme.palette().textPrimary"
+        aria-label="Search repositories"
+        testId="explore-search-input"
+      ></TextField>
+      @if (searchControl.value.length > 0) {
+        <div (tap)="clearSearch()" class="clear-btn" testId="explore-clear-btn">
+          <Image
+            src="res://ic_close"
+            stretch="aspectFit"
+            [tintColor]="theme.palette().textMuted"
+            style="width: 16; height: 16;"
+          ></Image>
+        </div>
+      }
+    </div>
+
+    <Scroll orientation="horizontal" class="topic-scroll">
+      <div class="topic-strip">
+        @for (topic of topics; track topic) {
+          <div
+            class="topic-pill"
+            [style.backgroundColor]="
+              activeTopic() === topic ? theme.palette().accent : theme.palette().chipBg
+            "
+            [style.borderColor]="
+              activeTopic() === topic ? theme.palette().accent : theme.palette().border
+            "
+            (tap)="selectTopic(topic)"
+            role="button"
+            [attr.testId]="'topic-' + topic"
+          >
+            <span
+              class="topic-label"
+              [style.color]="
+                activeTopic() === topic ? '#FFFFFF' : theme.palette().textSecondary
+              "
+            >
+              {{ topic }}
+            </span>
+          </div>
+        }
+      </div>
+    </Scroll>
+  </div>
+
+  <Scroll class="page" [style.backgroundColor]="theme.palette().canvas">
+    <main class="page-body">
+      @if (loading()) {
+        <div
+          #skeletonEl
+          class="skeleton-repo"
+          [style.backgroundColor]="theme.palette().skeleton"
+        ></div>
+        <div
+          #skeletonEl
+          class="skeleton-repo"
+          [style.backgroundColor]="theme.palette().skeleton"
+        ></div>
+        <div
+          #skeletonEl
+          class="skeleton-repo"
+          [style.backgroundColor]="theme.palette().skeleton"
+        ></div>
+      } @else {
+        @for (repo of results(); track repo.full_name) {
+          <section
+            #resultCardEl
+            class="card repo-result-card"
+            [style.backgroundColor]="theme.palette().surface"
+            [style.borderColor]="theme.palette().border"
+            (tap)="openRepo(repo)"
+            role="button"
+            [attr.aria-label]="'Open ' + repo.full_name"
+          >
+            <div class="row" style="gap: 10;">
+              <Image
+                [src]="repo.owner.avatar_url"
+                stretch="aspectFill"
+                clip="true"
+                class="avatar-md"
+                [style.backgroundColor]="theme.palette().surfaceElevated"
+              ></Image>
+              <div class="repo-meta-col">
+                <span class="repo-full-name" [style.color]="theme.palette().accent">
+                  {{ repo.full_name }}
+                </span>
+                <span class="repo-desc" [style.color]="theme.palette().textSecondary" [maxLines]="2">
+                  {{ repo.description }}
+                </span>
+              </div>
+            </div>
+
+            <div class="repo-footer">
+              <div class="metric-item">
+                <div class="lang-dot" [style.backgroundColor]="langColor(repo.language)"></div>
+                <span class="metric-text" [style.color]="theme.palette().textMuted">
+                  {{ repo.language }}
+                </span>
+              </div>
+
+              <div class="metric-item">
+                <Image
+                  src="res://ic_star"
+                  stretch="aspectFit"
+                  tintColor="#F59E0B"
+                  style="width: 14; height: 14;"
+                ></Image>
+                <span class="metric-text" [style.color]="theme.palette().textSecondary">
+                  {{ formatCount(repo.stargazers_count) }}
+                </span>
+              </div>
+
+              <div class="metric-item">
+                <Image
+                  src="res://ic_fork"
+                  stretch="aspectFit"
+                  [tintColor]="theme.palette().textMuted"
+                  style="width: 14; height: 14;"
+                ></Image>
+                <span class="metric-text" [style.color]="theme.palette().textMuted">
+                  {{ formatCount(repo.forks_count) }}
+                </span>
+              </div>
+
+              <div class="metric-item">
+                <Image
+                  src="res://ic_issue_open"
+                  stretch="aspectFit"
+                  [tintColor]="theme.palette().openGreenBright"
+                  style="width: 14; height: 14;"
+                ></Image>
+                <span class="metric-text" [style.color]="theme.palette().openGreenBright">
+                  {{ formatCount(repo.open_issues_count) }}
+                </span>
+              </div>
+            </div>
+          </section>
+        } @empty {
+          <section
+            class="card"
+            [style.backgroundColor]="theme.palette().surface"
+            [style.borderColor]="theme.palette().border"
+          >
+            <span class="repo-full-name" [style.color]="theme.palette().textPrimary">
+              No repositories found
+            </span>
+            <span class="muted-line" [style.color]="theme.palette().textMuted">
+              Try a different keyword or tap one of the trending topics above.
+            </span>
+          </section>
+        }
+      }
+    </main>
+  </Scroll>
+</div>

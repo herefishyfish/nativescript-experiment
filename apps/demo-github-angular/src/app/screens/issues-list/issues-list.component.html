@@ -1,0 +1,237 @@
+<div class="issues-root" [style.backgroundColor]="theme.palette().canvas">
+  <section
+    class="filter-panel"
+    [formGroup]="filterForm"
+    [style.backgroundColor]="theme.palette().surface"
+    [style.borderColor]="theme.palette().border"
+  >
+    <div class="chip-row">
+      <div
+        class="state-chip"
+        [style.backgroundColor]="
+          stateFilter() === 'open' ? theme.palette().openGreen : theme.palette().chipBg
+        "
+        [style.borderColor]="
+          stateFilter() === 'open' ? theme.palette().openGreenBright : theme.palette().border
+        "
+        (tap)="setStateFilter('open')"
+        role="button"
+        testId="filter-state-open"
+      >
+        <Image
+          src="res://ic_issue_open"
+          stretch="aspectFit"
+          [tintColor]="stateFilter() === 'open' ? '#FFFFFF' : theme.palette().openGreenBright"
+          style="width: 14; height: 14;"
+        ></Image>
+        <span
+          class="chip-text"
+          [style.color]="stateFilter() === 'open' ? '#FFFFFF' : theme.palette().textSecondary"
+        >
+          Open
+        </span>
+      </div>
+
+      <div
+        class="state-chip"
+        [style.backgroundColor]="
+          stateFilter() === 'closed' ? theme.palette().closedPurple : theme.palette().chipBg
+        "
+        [style.borderColor]="
+          stateFilter() === 'closed' ? theme.palette().closedPurpleBright : theme.palette().border
+        "
+        (tap)="setStateFilter('closed')"
+        role="button"
+        testId="filter-state-closed"
+      >
+        <Image
+          src="res://ic_issue_closed"
+          stretch="aspectFit"
+          [tintColor]="stateFilter() === 'closed' ? '#FFFFFF' : theme.palette().closedPurpleBright"
+          style="width: 14; height: 14;"
+        ></Image>
+        <span
+          class="chip-text"
+          [style.color]="stateFilter() === 'closed' ? '#FFFFFF' : theme.palette().textSecondary"
+        >
+          Closed
+        </span>
+      </div>
+
+      <div
+        class="state-chip"
+        [style.backgroundColor]="
+          stateFilter() === 'all' ? theme.palette().accent : theme.palette().chipBg
+        "
+        [style.borderColor]="
+          stateFilter() === 'all' ? theme.palette().accent : theme.palette().border
+        "
+        (tap)="setStateFilter('all')"
+        role="button"
+        testId="filter-state-all"
+      >
+        <span
+          class="chip-text"
+          [style.color]="stateFilter() === 'all' ? '#FFFFFF' : theme.palette().textSecondary"
+        >
+          All
+        </span>
+      </div>
+
+      <div
+        class="filter-icon-btn"
+        [style.backgroundColor]="theme.palette().surfaceElevated"
+        [style.borderColor]="theme.palette().border"
+        (tap)="openFilterSheet()"
+        role="button"
+        aria-label="Open filter action sheet"
+        testId="issues-filter-sheet-btn"
+      >
+        <Image
+          src="res://ic_filter"
+          stretch="aspectFit"
+          [tintColor]="theme.palette().accent"
+          style="width: 17; height: 17;"
+        ></Image>
+      </div>
+    </div>
+
+    <div class="filter-controls-row">
+      <div
+        class="search-input-wrap"
+        [style.backgroundColor]="theme.palette().inputBg"
+        [style.borderColor]="theme.palette().border"
+      >
+        <Image
+          src="res://ic_search"
+          stretch="aspectFit"
+          [tintColor]="theme.palette().textMuted"
+          style="width: 16; height: 16;"
+        ></Image>
+        <TextField
+          class="filter-search"
+          hint="Filter issues by title, #number, or label..."
+          formControlName="query"
+          [style.color]="theme.palette().textPrimary"
+          aria-label="Search issues"
+          testId="issues-search-input"
+        ></TextField>
+      </div>
+
+      <div
+        class="filter-icon-btn"
+        [style.backgroundColor]="
+          showAdvancedFilters() ? theme.palette().accentSoft : theme.palette().surfaceElevated
+        "
+        [style.borderColor]="theme.palette().border"
+        (tap)="toggleAdvanced()"
+        role="button"
+        aria-label="Toggle filter controls"
+        testId="issues-advanced-toggle"
+      >
+        <Image
+          src="res://ic_label"
+          stretch="aspectFit"
+          [tintColor]="theme.palette().accent"
+          style="width: 16; height: 16;"
+        ></Image>
+      </div>
+    </div>
+
+    <div class="compact-controls" [style.display]="showAdvancedFilters() ? 'flex' : 'none'">
+      <div class="switch-row compact-switch">
+        <span class="row-sub" [style.color]="theme.palette().textSecondary">
+          Include Closed Issues
+        </span>
+        <Switch
+          formControlName="includeClosed"
+          color="#58A6FF"
+          aria-label="Include closed issues"
+          testId="issues-include-closed-switch"
+        ></Switch>
+      </div>
+
+      <div class="slider-compact">
+        <div class="row-between">
+          <span class="row-sub" [style.color]="theme.palette().textSecondary">
+            Max Items Per Page
+          </span>
+          <span class="limit-pill" [style.color]="theme.palette().accent">
+            {{ filterForm.controls.maxResults.value }}
+          </span>
+        </div>
+        <Slider
+          class="native-slider"
+          formControlName="maxResults"
+          [minValue]="5"
+          [maxValue]="50"
+          [step]="5"
+          color="#58A6FF"
+          aria-label="Maximum issues to display"
+          testId="issues-limit-slider"
+        ></Slider>
+      </div>
+    </div>
+
+    @if (availableLabels().length > 0) {
+      <Scroll orientation="horizontal" class="label-scroll">
+        <div class="label-strip">
+          @for (lbl of availableLabels().slice(0, 6); track lbl) {
+            <div
+              class="label-chip"
+              [style.backgroundColor]="
+                labelFilter() === lbl ? theme.palette().accent : theme.palette().chipBg
+              "
+              [style.borderColor]="
+                labelFilter() === lbl ? theme.palette().accent : theme.palette().border
+              "
+              (tap)="toggleLabelFilter(lbl)"
+              role="button"
+            >
+              <span
+                class="label-chip-text"
+                [style.color]="labelFilter() === lbl ? '#FFFFFF' : theme.palette().textSecondary"
+              >
+                {{ lbl }}
+              </span>
+            </div>
+          }
+        </div>
+      </Scroll>
+    }
+
+    <span class="muted-line" [style.color]="theme.palette().textMuted" aria-live="polite">
+      {{ headerStatus() }}
+    </span>
+  </section>
+
+  <div class="list-host">
+    <ns-collection-view
+      #issueList
+      [templates]="templates"
+      [items]="listItems()"
+      [itemSpacing]="10"
+      [backgroundColor]="theme.palette().canvas"
+      (itemTap)="onIssueTap($event)"
+      (itemAction)="onIssueAction($event)"
+    ></ns-collection-view>
+  </div>
+
+  <div
+    #fabEl
+    class="issues-fab"
+    [style.backgroundColor]="theme.palette().openGreen"
+    [style.borderColor]="theme.palette().openGreenBright"
+    (tap)="onFabTap()"
+    role="button"
+    aria-label="Compose new issue"
+    testId="issues-fab"
+  >
+    <Image
+      src="res://ic_plus"
+      stretch="aspectFit"
+      tintColor="#FFFFFF"
+      style="width: 24; height: 24;"
+    ></Image>
+  </div>
+</div>

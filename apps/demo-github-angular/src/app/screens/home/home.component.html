@@ -1,0 +1,253 @@
+<div
+  #screenEl
+  class="page-fixed"
+  [style.backgroundColor]="theme.palette().canvas"
+>
+  <header
+    class="topbar"
+    [style.backgroundColor]="theme.palette().surface"
+    [style.borderColor]="theme.palette().border"
+  >
+    <div class="row" style="gap: 10; flex-grow: 1;">
+      <div
+        class="brand-badge"
+        [style.backgroundColor]="theme.palette().surfaceElevated"
+        [style.borderColor]="theme.palette().border"
+      >
+        <Image
+          src="res://ic_github_mark"
+          stretch="aspectFit"
+          [tintColor]="theme.palette().textPrimary"
+          style="width: 22; height: 22;"
+        ></Image>
+      </div>
+      <div class="topbar-title-group">
+        <span class="topbar-title" [style.color]="theme.palette().textPrimary">GitHub</span>
+        <span class="topbar-subtitle" [style.color]="theme.palette().textMuted">
+          {{ sourceBadge() }} · {{ rateLimit.remaining() }}/{{ rateLimit.limit() }} quota
+        </span>
+      </div>
+    </div>
+
+    <div
+      class="icon-btn"
+      [style.backgroundColor]="theme.palette().surfaceElevated"
+      (tap)="openQuickActions()"
+      role="button"
+      aria-label="Quick actions"
+      testId="home-quick-actions"
+    >
+      <Image
+        src="res://ic_plus"
+        stretch="aspectFit"
+        [tintColor]="theme.palette().accent"
+        style="width: 20; height: 20;"
+      ></Image>
+    </div>
+  </header>
+
+  <Scroll class="page" [style.backgroundColor]="theme.palette().canvas">
+    <main class="page-body">
+      <div class="row-between">
+        <span class="section-heading" [style.color]="theme.palette().textPrimary">
+          Pinned Repositories
+        </span>
+        <span class="section-meta" [style.color]="theme.palette().accent" [nsRouterLink]="'/explore'">
+          Explore all
+        </span>
+      </div>
+
+      @if (loading() && repos().length === 0) {
+        <div class="skeleton-row">
+          <div
+            #skeletonEl
+            class="skeleton-card"
+            [style.backgroundColor]="theme.palette().skeleton"
+          ></div>
+          <div
+            #skeletonEl
+            class="skeleton-card"
+            [style.backgroundColor]="theme.palette().skeleton"
+          ></div>
+        </div>
+      } @else {
+        <Scroll orientation="horizontal" class="pinned-carousel">
+          <div class="pinned-strip">
+            @for (repo of repos(); track repo.full_name) {
+              <section
+                class="pinned-card"
+                [style.backgroundColor]="theme.palette().surface"
+                [style.borderColor]="theme.palette().border"
+                (tap)="openRepo(repo)"
+                role="button"
+                [attr.aria-label]="'Open ' + repo.full_name"
+                [attr.testId]="'pinned-repo-' + repo.name.toLowerCase()"
+              >
+                <div class="row" style="gap: 10;">
+                  <Image
+                    [src]="repo.owner.avatar_url"
+                    stretch="aspectFill"
+                    clip="true"
+                    class="avatar-md"
+                    [style.backgroundColor]="theme.palette().surfaceElevated"
+                  ></Image>
+                  <div class="repo-header-text">
+                    <span class="owner-name" [style.color]="theme.palette().textMuted">
+                      {{ repo.owner.login }}
+                    </span>
+                    <span class="repo-title" [style.color]="theme.palette().textPrimary">
+                      {{ repo.name }}
+                    </span>
+                  </div>
+                </div>
+
+                <span class="pinned-desc" [style.color]="theme.palette().textSecondary" [maxLines]="2">
+                  {{ repo.description }}
+                </span>
+
+                <div class="pinned-footer">
+                  <div class="metric-item">
+                    <div
+                      class="lang-dot"
+                      [style.backgroundColor]="langColor(repo.language)"
+                    ></div>
+                    <span class="metric-text" [style.color]="theme.palette().textMuted">
+                      {{ repo.language }}
+                    </span>
+                  </div>
+
+                  <div class="metric-item">
+                    <Image
+                      src="res://ic_star"
+                      stretch="aspectFit"
+                      tintColor="#F59E0B"
+                      style="width: 14; height: 14;"
+                    ></Image>
+                    <span class="metric-text" [style.color]="theme.palette().textSecondary">
+                      {{ formatCount(repo.stargazers_count) }}
+                    </span>
+                  </div>
+
+                  <div class="metric-item">
+                    <Image
+                      src="res://ic_fork"
+                      stretch="aspectFit"
+                      [tintColor]="theme.palette().textMuted"
+                      style="width: 14; height: 14;"
+                    ></Image>
+                    <span class="metric-text" [style.color]="theme.palette().textMuted">
+                      {{ formatCount(repo.forks_count) }}
+                    </span>
+                  </div>
+                </div>
+
+                <div
+                  class="open-issues-pill"
+                  [style.backgroundColor]="theme.palette().openGreenSoft"
+                >
+                  <Image
+                    src="res://ic_issue_open"
+                    stretch="aspectFit"
+                    [tintColor]="theme.palette().openGreenBright"
+                    style="width: 14; height: 14;"
+                  ></Image>
+                  <span
+                    class="pill-text"
+                    [style.color]="theme.palette().openGreenBright"
+                  >
+                    {{ formatCount(repo.open_issues_count) }} open issues
+                  </span>
+                </div>
+              </section>
+            }
+          </div>
+        </Scroll>
+      }
+
+      <div class="row-between" style="margin-top: 4;">
+        <span class="section-heading" [style.color]="theme.palette().textPrimary">
+          My Triage Queue
+        </span>
+        <span class="section-meta" [style.color]="theme.palette().textMuted">
+          {{ etagCache.cacheHits304() }} ETag hits
+        </span>
+      </div>
+
+      @if (loading()) {
+        <div
+          #skeletonEl
+          class="skeleton-queue-card"
+          [style.backgroundColor]="theme.palette().skeleton"
+        ></div>
+      }
+
+      @for (item of triageQueue(); track item.id) {
+        <section
+          #queueCardEl
+          class="card queue-card"
+          [style.backgroundColor]="theme.palette().surface"
+          [style.borderColor]="theme.palette().border"
+          (tap)="openIssue(item.owner, item.repo, item.number)"
+          role="button"
+          [attr.testId]="'queue-issue-' + item.number"
+        >
+          <div class="row-between">
+            <div class="row" style="gap: 8;">
+              <Image
+                src="res://ic_issue_open"
+                stretch="aspectFit"
+                [tintColor]="theme.palette().openGreenBright"
+                style="width: 16; height: 16;"
+              ></Image>
+              <span class="queue-repo" [style.color]="theme.palette().textMuted">
+                {{ item.owner }}/{{ item.repo }} #{{ item.number }}
+              </span>
+            </div>
+            <span class="queue-time" [style.color]="theme.palette().textMuted">
+              {{ formatTime(item.updated_at) }}
+            </span>
+          </div>
+
+          <span class="queue-title" [style.color]="theme.palette().textPrimary" [maxLines]="2">
+            {{ item.title }}
+          </span>
+
+          <div class="row-between">
+            <div class="row" style="gap: 6;">
+              <Image
+                [src]="item.user.avatar_url"
+                stretch="aspectFill"
+                clip="true"
+                class="avatar-sm"
+                [style.backgroundColor]="theme.palette().surfaceElevated"
+              ></Image>
+              <span class="metric-text" [style.color]="theme.palette().textMuted">
+                {{ item.user.login }}
+              </span>
+              @if (item.labels[0]; as lbl) {
+                <span
+                  class="mini-label"
+                  [style.backgroundColor]="'#' + lbl.color"
+                >
+                  {{ lbl.name }}
+                </span>
+              }
+            </div>
+
+            <div class="metric-item">
+              <Image
+                src="res://ic_comment"
+                stretch="aspectFit"
+                [tintColor]="theme.palette().textMuted"
+                style="width: 14; height: 14;"
+              ></Image>
+              <span class="metric-text" [style.color]="theme.palette().textMuted">
+                {{ item.comments }}
+              </span>
+            </div>
+          </div>
+        </section>
+      }
+    </main>
+  </Scroll>
+</div>

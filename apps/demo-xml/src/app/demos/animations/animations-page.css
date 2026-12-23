@@ -1,0 +1,98 @@
+.anim-stage {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-evenly;
+  height: 152;
+  padding: 14;
+  gap: 12;
+  border-color: #e84393;
+}
+
+.anim-box {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  width: 78;
+  height: 78;
+  flex-shrink: 0;
+  border-radius: 14;
+}
+
+.box-a {
+  background-color: #6c5ce7;
+}
+
+.box-b {
+  background-color: #e84393;
+}
+
+.box-c {
+  background-color: #00b894;
+}
+
+.anim-box-label {
+  width: 44;
+  height: 26;
+  font-size: 18;
+  font-weight: bold;
+  color: #f8fafc;
+  text-align: center;
+}
+
+.anim-label-dark {
+  color: #0f172a;
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8;
+  flex-shrink: 0;
+}
+
+.anim-btn {
+  flex-grow: 1;
+  height: 40;
+  font-size: 12;
+  font-weight: bold;
+  text-align: center;
+  color: #f8fafc;
+  background-color: #1e293b;
+  border-radius: 10;
+  border-width: 1.5;
+  border-color: #334155;
+}
+
+.btn-purple {
+  background-color: #6c5ce7;
+  border-color: #6c5ce7;
+}
+
+.btn-pink {
+  background-color: #e84393;
+  border-color: #e84393;
+}
+
+.btn-cyan {
+  background-color: #38bdf8;
+  border-color: #38bdf8;
+  color: #0f172a;
+}
+
+.btn-emerald {
+  background-color: #00b894;
+  border-color: #00b894;
+  color: #0f172a;
+}
+
+.readout-card {
+  height: 112;
+  gap: 4;
+}
+
+.track-line {
+  height: 18;
+  font-size: 11;
+  color: #cbd5e1;
+}

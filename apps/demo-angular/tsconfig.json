@@ -6,9 +6,12 @@
     "types": ["node"],
     "experimentalDecorators": true,
     "paths": {
+      "@nativescript/angular/forms": ["../../packages/angular/src/forms.ts"],
       "@nativescript/angular": ["../../packages/angular/src/index.ts"],
+      "@ns-experiment/angular/forms": ["../../packages/angular/src/forms.ts"],
       "@ns-experiment/angular": ["../../packages/angular/src/index.ts"],
       "@ns-experiment/core": ["../../packages/core/src/index.ts"],
+      "@ns-experiment/host": ["../../packages/host/src/index.ts"],
       "@ns-experiment/kernel": ["../../packages/kernel/src/index.ts"],
       "@triniwiz/nativescript-masonkit/angular": ["../../packages/layout-mason/src/angular.ts"],
       "@ns-experiment/layout-mason/angular": ["../../packages/layout-mason/src/angular.ts"],

@@ -5,6 +5,11 @@ export type DemoPath =
   | 'spacing'
   | 'display'
   | 'typography'
+  | 'image'
+  | 'scroll'
+  | 'collection-view'
+  | 'animations'
+  | 'accessibility'
   | 'bindings'
   | 'controls'
   | 'hn'
@@ -41,6 +46,8 @@ export const THEME = {
   gold: '#FDCB6E',
   orange: '#FF6600',
   cyan: '#38BDF8',
+  violet: '#A29BFE',
+  coral: '#FF6B6B',
 } as const;
 
 export const demoGroups: readonly DemoGroup[] = [
@@ -78,6 +85,56 @@ export const demoGroups: readonly DemoGroup[] = [
         icon: 'D',
         color: THEME.pink,
         iconTextColor: THEME.textPrimary,
+      },
+    ],
+  },
+  {
+    title: 'VIEWS & MEDIA',
+    items: [
+      {
+        path: 'image',
+        title: 'Image & Stretch',
+        desc: 'Stretch modes, tintColor, radius & aspect boxes',
+        icon: 'I',
+        color: THEME.cyan,
+        iconTextColor: THEME.textDark,
+      },
+      {
+        path: 'scroll',
+        title: 'Scroll & Carousels',
+        desc: 'Vertical, horizontal carousel & nested scroll',
+        icon: 'V',
+        color: THEME.blue,
+        iconTextColor: THEME.textPrimary,
+      },
+      {
+        path: 'collection-view',
+        title: 'CollectionView',
+        desc: 'Multi-template virtualized list & diff patches',
+        icon: 'L',
+        color: THEME.emerald,
+        iconTextColor: THEME.textDark,
+      },
+    ],
+  },
+  {
+    title: 'MOTION & SEMANTICS',
+    items: [
+      {
+        path: 'animations',
+        title: 'Animations',
+        desc: 'Spring, timing, scale, opacity & choreo batches',
+        icon: 'M',
+        color: THEME.pink,
+        iconTextColor: THEME.textPrimary,
+      },
+      {
+        path: 'accessibility',
+        title: 'Accessibility',
+        desc: 'Roles, labels, hints, states, live regions & testIDs',
+        icon: 'A',
+        color: THEME.gold,
+        iconTextColor: THEME.textDark,
       },
     ],
   },

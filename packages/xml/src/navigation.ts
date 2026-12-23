@@ -1,4 +1,4 @@
-import type { NodeId, Rect } from '@ns-experiment/kernel';
+import type { Kernel, NodeId, Rect } from '@ns-experiment/kernel';
 import type { XmlElementNode } from './parser.js';
 import {
   getCompiledModuleAssets,
@@ -17,6 +17,7 @@ import type {
 } from './renderer.js';
 
 export interface XmlHostController {
+  readonly kernel?: Kernel | undefined;
   readonly viewport?: { readonly width: number; readonly height: number } | undefined;
   readonly isNativeNapiBackend?: boolean | undefined;
   readonly lastFlushMs?: number | undefined;
@@ -30,6 +31,13 @@ export interface XmlHostController {
   getRect?(nodeId: NodeId): Rect;
   registerAfterFlush?(hook: (drained: number) => void): () => void;
   registerViewportListener?(hook: (width: number, height: number) => void): () => void;
+  registerNodeValueListener?(
+    nodeId: NodeId | number,
+    listener: (eventName: string, rawValue: string) => void,
+  ): () => void;
+  registerAnimationEventListener?(
+    listener: (animId: number, event: 'start' | 'finish' | 'cancel', nodeId: number) => void,
+  ): () => void;
   runLayoutBenchmark?(nodeCount: number): {
     readonly nodeCount: number;
     readonly sabCommands: number;

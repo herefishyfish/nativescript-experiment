@@ -1,0 +1,154 @@
+.issues-root {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0;
+  min-height: 0;
+  position: relative;
+}
+
+.filter-panel {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  padding: 10 14;
+  gap: 8;
+  border-width: 1;
+}
+
+.state-chip {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  flex-grow: 1;
+  gap: 5;
+  height: 34;
+  border-radius: 10;
+  border-width: 1;
+}
+
+.chip-text {
+  height: 18;
+  font-size: 12;
+  font-weight: bold;
+}
+
+.filter-icon-btn {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  width: 36;
+  height: 34;
+  border-radius: 10;
+  border-width: 1;
+  flex-shrink: 0;
+}
+
+.filter-controls-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8;
+}
+
+.search-input-wrap {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-grow: 1;
+  height: 38;
+  padding: 0 10;
+  gap: 6;
+  border-radius: 10;
+  border-width: 1;
+}
+
+.filter-search {
+  flex-grow: 1;
+  height: 36;
+  font-size: 13;
+}
+
+.compact-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 4;
+}
+
+.compact-switch {
+  height: 34;
+}
+
+.slider-compact {
+  display: flex;
+  flex-direction: column;
+  gap: 2;
+}
+
+.limit-pill {
+  height: 18;
+  font-size: 12;
+  font-weight: bold;
+}
+
+.label-scroll {
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  min-width: 0;
+  height: 30;
+  flex-shrink: 0;
+  overflow-x: scroll;
+  overflow-y: hidden;
+}
+
+.label-strip {
+  display: flex;
+  flex-direction: row;
+  flex-shrink: 0;
+  height: 28;
+  gap: 6;
+}
+
+.label-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 28;
+  padding: 0 12;
+  border-radius: 14;
+  border-width: 1;
+  flex-shrink: 0;
+}
+
+.label-chip-text {
+  height: 16;
+  font-size: 11;
+  font-weight: bold;
+}
+
+.list-host {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0;
+  min-height: 0;
+  padding: 10 14;
+}
+
+.issues-fab {
+  position: absolute;
+  right: 18;
+  bottom: 18;
+  width: 54;
+  height: 54;
+  border-radius: 27;
+  border-width: 1.5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

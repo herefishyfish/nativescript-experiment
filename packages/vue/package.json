@@ -8,11 +8,17 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./router": {
+      "types": "./dist/router.d.ts",
+      "default": "./dist/router.js"
     }
   },
   "dependencies": {
     "@ns-experiment/core": "workspace:*",
-    "@ns-experiment/kernel": "workspace:*"
+    "@ns-experiment/host": "workspace:*",
+    "@ns-experiment/kernel": "workspace:*",
+    "@ns-experiment/widget-navigation": "workspace:*"
   },
   "devDependencies": {
     "@ns-experiment/layout-mason": "workspace:*"
@@ -24,13 +30,21 @@
   },
   "peerDependencies": {
     "@vue/runtime-core": "^3.4.0",
-    "vitest": "^5.0.0"
+    "vitest": "^5.0.0",
+    "vue": "^3.4.0",
+    "vue-router": ">=4.0.0"
   },
   "peerDependenciesMeta": {
     "@vue/runtime-core": {
       "optional": true
     },
     "vitest": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    },
+    "vue-router": {
       "optional": true
     }
   }

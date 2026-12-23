@@ -12,6 +12,7 @@ export {
   dispatchNsVueEvent,
   type NsVueApp,
   type NsVueAppOptions,
+  type NsVueClassList,
   type NsVueElement,
   type NsVueEventListener,
   type NsVueNode,
@@ -28,7 +29,26 @@ export {
   formatLegacyGridPlacement,
   getLegacyLayoutKind,
 } from './legacy.js';
-
+export {
+  clearVueStyles,
+  compileVueStylesheet,
+  getRegisteredVueStylesheets,
+  matchVueElementStyles,
+  onVueStylesRegistered,
+  registerGlobalStyles,
+  registerVueStyles,
+  type CompiledVueCssRule,
+  type CompiledVueStylesheet,
+  type VueSelectorPart,
+  type VueStyledElementLike,
+} from './styles.js';
+export {
+  NS_VUE_BUILTIN_COMPONENTS,
+  NsTransition,
+  Slider,
+  Switch,
+  TextField,
+} from './components.js';
 export {
   INPUT_WIDGET_PROPS,
   MASON_VIEW_STYLE_PROPS,
@@ -52,7 +72,6 @@ export {
   type NsVueHostContext,
   type RunNativeScriptVueAppOptions,
 } from './runtime.js';
-
 export {
   Dialogs,
   action,

@@ -367,7 +367,12 @@ export function nsAngularPlugin(
     config(): UserConfig {
       const extra: Record<string, unknown> = {
         optimizeDeps: {
-          exclude: ['@angular/core', '@angular/common', '@angular/router'],
+          exclude: [
+            '@angular/core',
+            '@angular/common',
+            '@angular/forms',
+            '@angular/router',
+          ],
         },
         ssr: {
           noExternal: [/^@angular\//],

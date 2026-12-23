@@ -9,9 +9,11 @@ import {
   setStyleF32,
   setStyleI32,
   setWidgetProp,
+  setWidgetStringProp,
   type Kernel,
   type NodeId,
 } from '@ns-experiment/kernel';
+import { MASON_VIEW_STYLE_PROPS } from './constants.js';
 
 /** Canonical legacy NativeScript container layout kinds. */
 export enum LegacyLayoutKind {
@@ -244,13 +246,19 @@ export function applyLegacyOrientation(
     setStyleI32(kernel, nodeId, StyleProp.FLEX_DIRECTION, FlexDirection.ROW);
     if (opcode === WidgetOpcode.SCROLL) {
       setWidgetProp(kernel, nodeId, WidgetOpcode.SCROLL, 1, 1);
+      setWidgetStringProp(kernel, nodeId, WidgetOpcode.VIEW, MASON_VIEW_STYLE_PROPS.OVERFLOW_X, 'scroll');
+      setWidgetStringProp(kernel, nodeId, WidgetOpcode.VIEW, MASON_VIEW_STYLE_PROPS.OVERFLOW_Y, 'hidden');
     }
   } else if (dir === 'vertical' || dir === 'column') {
     setStyleI32(kernel, nodeId, StyleProp.FLEX_DIRECTION, FlexDirection.COLUMN);
     if (opcode === WidgetOpcode.SCROLL) {
       setWidgetProp(kernel, nodeId, WidgetOpcode.SCROLL, 1, 0);
+      setWidgetStringProp(kernel, nodeId, WidgetOpcode.VIEW, MASON_VIEW_STYLE_PROPS.OVERFLOW_X, 'hidden');
+      setWidgetStringProp(kernel, nodeId, WidgetOpcode.VIEW, MASON_VIEW_STYLE_PROPS.OVERFLOW_Y, 'scroll');
     }
   } else if (dir === 'both' && opcode === WidgetOpcode.SCROLL) {
     setWidgetProp(kernel, nodeId, WidgetOpcode.SCROLL, 1, 2);
+    setWidgetStringProp(kernel, nodeId, WidgetOpcode.VIEW, MASON_VIEW_STYLE_PROPS.OVERFLOW_X, 'scroll');
+    setWidgetStringProp(kernel, nodeId, WidgetOpcode.VIEW, MASON_VIEW_STYLE_PROPS.OVERFLOW_Y, 'scroll');
   }
 }

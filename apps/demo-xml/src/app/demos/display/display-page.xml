@@ -3,16 +3,16 @@
 
   <Scroll class="page">
     <main class="page-body stack">
-      <section class="stage display-stage">
-        <div class="demo-box box-a" opacity="{{ boxAOpacity }}">
+      <section id="display-stage" testId="display-stage" class="stage display-stage">
+        <div id="box-a" testId="display-box-a" class="demo-box box-a" opacity="{{ boxAOpacity }}">
           <Label class="box-text" maxLines="2" text="Box A α={{ boxAOpacity }}" />
         </div>
 
-        <div class="demo-box box-b" display="{{ boxBDisplay }}">
+        <div id="box-b" testId="display-box-b" class="demo-box box-b" display="{{ boxBDisplay }}">
           <Label class="box-text" maxLines="2" text="Box B {{ boxBDisplay }}" />
         </div>
 
-        <div class="demo-box box-c" visibility="{{ boxCVisibility }}">
+        <div id="box-c" testId="display-box-c" class="demo-box box-c" visibility="{{ boxCVisibility }}">
           <Label class="box-text box-text-dark" maxLines="2" text="Box C {{ boxCVisibility }}" />
         </div>
       </section>

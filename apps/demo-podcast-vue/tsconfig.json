@@ -1,0 +1,29 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2022", "DOM"],
+    "types": ["node"],
+    "exactOptionalPropertyTypes": false,
+    "paths": {
+      "@ns-experiment/core": ["../../packages/core/src/index.ts"],
+      "@ns-experiment/host": ["../../packages/host/src/index.ts"],
+      "@ns-experiment/image-cache": ["../../packages/image-cache/src/index.ts"],
+      "@ns-experiment/kernel": ["../../packages/kernel/src/index.ts"],
+      "@ns-experiment/layout-mason": ["../../packages/layout-mason/src/index.ts"],
+      "@ns-experiment/vue/router": ["../../packages/vue/src/router.ts"],
+      "@ns-experiment/vue": ["../../packages/vue/src/index.ts"],
+      "@ns-experiment/widget-animations": ["../../packages/widget-animations/src/index.ts"],
+      "@ns-experiment/widget-collection-view": ["../../packages/widget-collection-view/src/index.ts"],
+      "@ns-experiment/vite-plugin": ["../../packages/vite-plugin/src/index.ts"]
+    }
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.d.ts",
+    "src/**/*.vue",
+    "tests/**/*.ts",
+    "vite.config.ts",
+    "vitest.config.ts"
+  ]
+}

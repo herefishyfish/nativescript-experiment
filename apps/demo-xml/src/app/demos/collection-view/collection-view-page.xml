@@ -1,0 +1,71 @@
+<Page xmlns:shared="../../shared" navigatingTo="onNavigatingTo" unloaded="onUnloaded">
+  <shared:demo-topbar title="CollectionView" icon="L" color="#00B894" iconTextColor="#0F172A" backTap="onBack" />
+
+  <Scroll class="page">
+    <main class="page-body stack">
+      <section class="block">
+        <Label class="section-label" text="VIRTUALIZED MULTI-TEMPLATE HOST (ns/CollectionView)" />
+        <div id="cv-host" testId="collection-view-host" class="cv-host" />
+        <Label class="summary" maxLines="2" text="{{ summary }}" />
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="LAYOUT MODE" />
+        <Repeater class="chip-row" items="{{ layoutOptions }}">
+          <Repeater.itemTemplate>
+            <div
+              class="chip chip-emerald {{ value === $parent.layoutMode ? 'active' : '' }}"
+              role="button"
+              testId="{{ 'cv-layout-' + value }}"
+              tap="setLayoutMode(value)"
+            >
+              <Label class="chip-label" text="{{ label }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="INCREMENTAL DIFF PATCHES (ZERO-REBIND)" />
+        <div class="patch-grid">
+          <Button class="patch-btn btn-emerald" testId="cv-append" tap="appendBatch" text="+ Append 5" />
+          <Button class="patch-btn btn-cyan" testId="cv-update" tap="updateFeatured" text="Update #1" />
+          <Button class="patch-btn btn-purple" testId="cv-move" tap="moveTopCard" text="Move 1 → 3" />
+          <Button class="patch-btn btn-pink" testId="cv-remove" tap="removeLast" text="Remove Last" />
+        </div>
+        <div class="chip-row">
+          <Button class="patch-btn" testId="cv-scroll" tap="scrollToTenth" text="Scroll to #10" />
+          <Button class="patch-btn" testId="cv-sim-tap" tap="simulateItemTap" text="Sim Item Tap" />
+          <Button class="patch-btn" testId="cv-reset" tap="resetItems" text="Reset" />
+        </div>
+      </section>
+
+      <section class="metric-row">
+        <div class="metric-card">
+          <Label class="metric-label" text="Items / Templates" />
+          <Label class="metric-val cyan" text="{{ itemsCountText }}" />
+        </div>
+        <div class="metric-card">
+          <Label class="metric-label" text="Recycle Pool / Patches" />
+          <Label class="metric-val purple" text="{{ poolPatchesText }}" />
+        </div>
+      </section>
+
+      <section class="card preview-card" testId="cv-window-preview">
+        <Label class="section-label" text="VISIBLE WINDOW MIRROR (FIRST 4 ITEMS)" />
+        <Repeater class="preview-list" items="{{ previewItems }}">
+          <Repeater.itemTemplate>
+            <div class="preview-row">
+              <div class="tpl-pill" backgroundColor="{{ badgeColor }}">
+                <Label class="tpl-pill-text" text="{{ template }}" />
+              </div>
+              <Label class="preview-title" maxLines="1" text="{{ title }}" />
+              <Label class="preview-tag" text="{{ badge }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+        <Label class="event-readout" aria-live="polite" text="{{ lastEvent }}" />
+      </section>
+    </main>
+  </Scroll>
+</Page>

@@ -1,0 +1,123 @@
+.search-header {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  padding: 10 14 12 14;
+  gap: 10;
+  border-width: 1;
+}
+
+.search-box {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 44;
+  padding: 0 12;
+  gap: 8;
+  border-radius: 12;
+  border-width: 1;
+}
+
+.search-input {
+  flex-grow: 1;
+  height: 40;
+  font-size: 14;
+}
+
+.clear-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28;
+  height: 28;
+}
+
+.topic-scroll {
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  min-width: 0;
+  height: 34;
+  flex-shrink: 0;
+  overflow-x: scroll;
+  overflow-y: hidden;
+}
+
+.topic-strip {
+  display: flex;
+  flex-direction: row;
+  flex-shrink: 0;
+  gap: 8;
+  height: 32;
+}
+
+.topic-pill {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 30;
+  padding: 0 14;
+  border-radius: 15;
+  border-width: 1;
+  flex-shrink: 0;
+}
+
+.topic-label {
+  height: 18;
+  font-size: 12;
+  font-weight: bold;
+}
+
+.skeleton-repo {
+  height: 108;
+  border-radius: 14;
+}
+
+.repo-result-card {
+  gap: 10;
+}
+
+.repo-meta-col {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  gap: 3;
+}
+
+.repo-full-name {
+  height: 20;
+  font-size: 15;
+  font-weight: bold;
+}
+
+.repo-desc {
+  height: 34;
+  font-size: 12;
+}
+
+.repo-footer {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 14;
+  height: 20;
+}
+
+.metric-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4;
+}
+
+.lang-dot {
+  width: 10;
+  height: 10;
+  border-radius: 5;
+}
+
+.metric-text {
+  height: 18;
+  font-size: 12;
+}

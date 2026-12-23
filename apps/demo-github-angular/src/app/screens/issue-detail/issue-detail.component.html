@@ -1,0 +1,253 @@
+<Scroll
+  #screenEl
+  class="page"
+  [style.backgroundColor]="theme.palette().canvas"
+>
+  <main class="page-body">
+    <div class="row-between">
+      <div
+        class="back-pill"
+        [style.backgroundColor]="theme.palette().surfaceElevated"
+        [style.borderColor]="theme.palette().border"
+        [nsRouterLink]="['/repos', owner(), repo(), 'issues']"
+        role="button"
+        testId="detail-back-issues"
+      >
+        <Image
+          src="res://ic_back"
+          stretch="aspectFit"
+          [tintColor]="theme.palette().textPrimary"
+          style="width: 15; height: 15;"
+        ></Image>
+        <span class="back-pill-text" [style.color]="theme.palette().textPrimary">Issues</span>
+      </div>
+
+      @if (issue()) {
+        <div
+          class="state-action-btn"
+          [style.backgroundColor]="
+            isOpen() ? theme.palette().closedPurpleSoft : theme.palette().openGreenSoft
+          "
+          [style.borderColor]="
+            isOpen() ? theme.palette().closedPurpleBright : theme.palette().openGreenBright
+          "
+          (tap)="toggleState()"
+          role="button"
+          testId="detail-toggle-state"
+        >
+          <Image
+            [src]="isOpen() ? 'res://ic_issue_closed' : 'res://ic_issue_open'"
+            stretch="aspectFit"
+            [tintColor]="
+              isOpen() ? theme.palette().closedPurpleBright : theme.palette().openGreenBright
+            "
+            style="width: 15; height: 15;"
+          ></Image>
+          <span
+            class="state-action-text"
+            [style.color]="
+              isOpen() ? theme.palette().closedPurpleBright : theme.palette().openGreenBright
+            "
+          >
+            {{ toggleButtonLabel() }}
+          </span>
+        </div>
+      }
+    </div>
+
+    @if (issue(); as item) {
+      <section
+        class="card hero-card"
+        [style.backgroundColor]="theme.palette().surface"
+        [style.borderColor]="theme.palette().border"
+      >
+        <div class="row" style="gap: 8;">
+          <div
+            class="state-badge"
+            [style.backgroundColor]="
+              isOpen() ? theme.palette().openGreen : theme.palette().closedPurple
+            "
+          >
+            <Image
+              [src]="isOpen() ? 'res://ic_issue_open' : 'res://ic_issue_closed'"
+              stretch="aspectFit"
+              tintColor="#FFFFFF"
+              style="width: 14; height: 14;"
+            ></Image>
+            <span class="state-badge-text">{{ stateLabel() }}</span>
+          </div>
+          <span class="issue-num" [style.color]="theme.palette().textMuted">
+            #{{ item.number }}
+          </span>
+          <span class="muted-line" [style.color]="theme.palette().textMuted">
+            {{ formatTime(item.updated_at) }}
+          </span>
+        </div>
+
+        <span class="detail-title" [style.color]="theme.palette().textPrimary">
+          {{ item.title }}
+        </span>
+
+        <div class="row" style="gap: 8;">
+          <Image
+            [src]="item.user.avatar_url"
+            stretch="aspectFill"
+            clip="true"
+            class="avatar-sm"
+            [style.backgroundColor]="theme.palette().surfaceElevated"
+          ></Image>
+          <span class="author-handle" [style.color]="theme.palette().textSecondary">
+            {{ item.user.login }} opened this issue
+          </span>
+        </div>
+
+        @if (item.labels.length > 0) {
+          <div class="labels-row">
+            @for (lbl of item.labels; track lbl.name) {
+              <span
+                class="label-pill"
+                [style.backgroundColor]="'#' + lbl.color"
+              >
+                {{ lbl.name }}
+              </span>
+            }
+          </div>
+        }
+
+        <span class="detail-body" [style.color]="theme.palette().textSecondary">
+          {{ item.body }}
+        </span>
+
+        <div class="reaction-bar">
+          @for (opt of reactionOptions; track opt.kind) {
+            <div
+              #reactionPillEl
+              class="reaction-pill"
+              [style.backgroundColor]="
+                isReacted(opt.kind) ? theme.palette().accentSoft : theme.palette().surfaceElevated
+              "
+              [style.borderColor]="
+                isReacted(opt.kind) ? opt.activeColor : theme.palette().border
+              "
+              (tap)="onReactionTap(opt.kind, $index)"
+              role="button"
+              [attr.testId]="'reaction-' + opt.kind"
+            >
+              <Image
+                [src]="opt.icon"
+                stretch="aspectFit"
+                [tintColor]="isReacted(opt.kind) ? opt.activeColor : theme.palette().textSecondary"
+                style="width: 15; height: 15;"
+              ></Image>
+              <span
+                class="reaction-count"
+                [style.color]="isReacted(opt.kind) ? opt.activeColor : theme.palette().textPrimary"
+              >
+                {{ reactionCount(opt.kind) }}
+              </span>
+            </div>
+          }
+        </div>
+      </section>
+
+      <section
+        class="card"
+        [style.backgroundColor]="theme.palette().surface"
+        [style.borderColor]="theme.palette().border"
+      >
+        <div class="row" style="gap: 6;">
+          <Image
+            src="res://ic_comment"
+            stretch="aspectFit"
+            [tintColor]="theme.palette().textMuted"
+            style="width: 14; height: 14;"
+          ></Image>
+          <span class="section-label" [style.color]="theme.palette().textMuted">
+            TIMELINE ({{ comments().length }} REPLIES)
+          </span>
+        </div>
+
+        @for (c of comments(); track c.id) {
+          <div
+            class="comment-box"
+            [style.backgroundColor]="theme.palette().canvas"
+            [style.borderColor]="theme.palette().border"
+          >
+            <div class="row-between">
+              <div class="row" style="gap: 6;">
+                <Image
+                  [src]="c.user.avatar_url"
+                  stretch="aspectFill"
+                  clip="true"
+                  class="avatar-sm"
+                  [style.backgroundColor]="theme.palette().surfaceElevated"
+                ></Image>
+                <span class="comment-author" [style.color]="theme.palette().accent">
+                  {{ c.user.login }}
+                </span>
+              </div>
+              <span class="muted-line" [style.color]="theme.palette().textMuted">
+                {{ formatTime(c.created_at) }}
+              </span>
+            </div>
+            <span class="comment-body" [style.color]="theme.palette().textSecondary">
+              {{ c.body }}
+            </span>
+          </div>
+        } @empty {
+          <span class="muted-line" [style.color]="theme.palette().textMuted">
+            No comments yet. Add the first triage note below.
+          </span>
+        }
+      </section>
+
+      <section
+        class="card"
+        [style.backgroundColor]="theme.palette().surface"
+        [style.borderColor]="theme.palette().border"
+      >
+        <span class="section-label" [style.color]="theme.palette().textMuted">
+          ADD TRIAGE COMMENT
+        </span>
+        <TextField
+          class="field-input"
+          hint="Write a reply (min 3 chars)..."
+          [formControl]="commentControl"
+          [style.backgroundColor]="theme.palette().inputBg"
+          [style.color]="theme.palette().textPrimary"
+          [style.borderColor]="theme.palette().border"
+          aria-label="New comment"
+          testId="detail-comment-input"
+        ></TextField>
+        @if (commentControl.touched && commentControl.invalid) {
+          <span class="field-error">Comment must be at least 3 characters.</span>
+        }
+        <button
+          class="btn"
+          [class.btn-disabled]="commentControl.invalid"
+          [disabled]="commentControl.invalid"
+          [style.backgroundColor]="theme.palette().openGreen"
+          [style.borderColor]="theme.palette().openGreenBright"
+          [style.color]="'#FFFFFF'"
+          (tap)="submitComment()"
+          testId="detail-comment-submit"
+        >
+          Post Comment
+        </button>
+      </section>
+    } @else {
+      <section
+        class="card"
+        [style.backgroundColor]="theme.palette().surface"
+        [style.borderColor]="theme.palette().border"
+      >
+        <span class="detail-title" [style.color]="theme.palette().textPrimary">
+          Issue #{{ issueNumber() }} not found
+        </span>
+        <span class="muted-line" [style.color]="theme.palette().textMuted">
+          Return to the issues list to select another issue.
+        </span>
+      </section>
+    }
+  </main>
+</Scroll>

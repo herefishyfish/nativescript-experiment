@@ -1,0 +1,15 @@
+:root {
+  --bg-app: #0a0b0f;
+  --bg-surface: #11141e;
+  --bg-card: #141824;
+  --bg-card-elevated: #1c2233;
+  --border-subtle: #232a3e;
+  --text-primary: #f8fafc;
+  --text-secondary: #9ca3af;
+  --text-muted: #6b7280;
+  --accent-primary: #38bdf8;
+  --accent-purple: #a855f7;
+  --accent-emerald: #10b981;
+  --accent-live: #f43f5e;
+  --accent-amber: #f59e0b;
+}

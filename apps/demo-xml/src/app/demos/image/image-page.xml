@@ -1,0 +1,206 @@
+<Page xmlns:shared="../../shared" navigatingTo="onNavigatingTo">
+  <shared:demo-topbar title="Image &amp; Stretch" icon="I" color="#38BDF8" iconTextColor="#0F172A" backTap="onBack" />
+
+  <Scroll class="page">
+    <main class="page-body stack">
+      <section class="block">
+        <Label class="section-label" text="INTERACTIVE IMAGE STAGE (0xA2)" />
+        <div class="stage image-hero-stage" testId="image-hero-stage">
+          <div class="hero-frame" borderRadius="{{ borderRadius }}" clip="true">
+            <Image
+              id="hero-image"
+              testId="hero-image"
+              class="hero-image"
+              src="res://ns_experiment_logo"
+              stretch="{{ stretch }}"
+              tintColor="{{ tintColor }}"
+              borderRadius="{{ borderRadius }}"
+              clip="true"
+              aria-label="Interactive NativeScript logo image"
+            />
+          </div>
+          <Label class="summary" maxLines="2" text="{{ summary }}" />
+        </div>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="STRETCH MODE" />
+        <Repeater class="chip-row" items="{{ stretchOptions }}">
+          <Repeater.itemTemplate>
+            <div
+              class="chip chip-cyan {{ value === $parent.stretch ? 'active' : '' }}"
+              role="button"
+              testId="{{ 'stretch-' + value }}"
+              tap="setStretch(value)"
+            >
+              <Label class="chip-label" text="{{ label }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="TINT COLOR" />
+        <Repeater class="swatch-row" items="{{ tintOptions }}">
+          <Repeater.itemTemplate>
+            <div
+              class="swatch {{ value === $parent.tintColor ? 'swatch-selected' : '' }}"
+              role="button"
+              testId="{{ 'tint-' + id }}"
+              backgroundColor="{{ preview }}"
+              tap="setTint(value, label)"
+            >
+              <Label
+                class="swatch-label"
+                color="{{ darkText ? '#0F172A' : '#F8FAFC' }}"
+                text="{{ label }}"
+              />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="CORNER RADIUS" />
+        <Repeater class="chip-row" items="{{ radiusOptions }}">
+          <Repeater.itemTemplate>
+            <div
+              class="chip chip-cyan {{ $value === $parent.borderRadius ? 'active' : '' }}"
+              role="button"
+              testId="{{ 'radius-' + $value }}"
+              tap="setRadius($value)"
+            >
+              <Label class="chip-label" text="{{ $value + ' dp' }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="ALL 4 STRETCH MODES SIDE-BY-SIDE" />
+        <div class="stretch-grid" testId="image-stretch-grid">
+          <div class="stretch-tile">
+            <Image
+              class="tile-image"
+              testId="img-stretch-none"
+              src="res://ns_experiment_logo"
+              stretch="none"
+              aria-label="Stretch none specimen"
+            />
+            <Label class="tile-caption" text="none (0)" />
+          </div>
+          <div class="stretch-tile">
+            <Image
+              class="tile-image"
+              testId="img-stretch-aspectFit"
+              src="res://ns_experiment_logo"
+              stretch="aspectFit"
+              aria-label="Stretch aspectFit specimen"
+            />
+            <Label class="tile-caption" text="aspectFit (1)" />
+          </div>
+          <div class="stretch-tile">
+            <Image
+              class="tile-image"
+              testId="img-stretch-aspectFill"
+              src="res://ns_experiment_logo"
+              stretch="aspectFill"
+              clip="true"
+              aria-label="Stretch aspectFill specimen"
+            />
+            <Label class="tile-caption" text="aspectFill (2)" />
+          </div>
+          <div class="stretch-tile">
+            <Image
+              class="tile-image"
+              testId="img-stretch-fill"
+              src="res://ns_experiment_logo"
+              stretch="fill"
+              aria-label="Stretch fill specimen"
+            />
+            <Label class="tile-caption" text="fill (3)" />
+          </div>
+        </div>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="ROUNDED CORNERS &amp; CLIPPING" />
+        <div class="specimen-row" testId="image-radius-row">
+          <div class="radius-item">
+            <Image
+              class="radius-img radius-0"
+              testId="img-radius-0"
+              src="res://ns_experiment_logo"
+              stretch="aspectFill"
+              borderRadius="0"
+              clip="true"
+            />
+            <Label class="tile-caption" text="0 dp" />
+          </div>
+          <div class="radius-item">
+            <Image
+              class="radius-img radius-16"
+              testId="img-radius-16"
+              src="res://ns_experiment_logo"
+              stretch="aspectFill"
+              borderRadius="16"
+              clip="true"
+            />
+            <Label class="tile-caption" text="16 dp" />
+          </div>
+          <div class="radius-item">
+            <Image
+              class="radius-img radius-circle"
+              testId="img-radius-circle"
+              src="res://ns_experiment_logo"
+              stretch="aspectFill"
+              borderRadius="36"
+              clip="true"
+            />
+            <Label class="tile-caption" text="Circle 36dp" />
+          </div>
+        </div>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="ASPECT-RATIO BOXES (1:1 · 16:9 · 3:4)" />
+        <div class="aspect-row" testId="image-aspect-row">
+          <div class="aspect-item">
+            <Image
+              id="aspect-1-1"
+              testId="img-aspect-1-1"
+              class="aspect-box aspect-1-1"
+              src="res://ns_experiment_logo"
+              stretch="aspectFit"
+              aspectRatio="1"
+            />
+            <Label class="tile-caption" text="1:1 (84×84)" />
+          </div>
+          <div class="aspect-item">
+            <Image
+              id="aspect-16-9"
+              testId="img-aspect-16-9"
+              class="aspect-box aspect-16-9"
+              src="res://ns_experiment_logo"
+              stretch="aspectFill"
+              aspectRatio="1.777"
+              clip="true"
+            />
+            <Label class="tile-caption" text="16:9 (96×54)" />
+          </div>
+          <div class="aspect-item">
+            <Image
+              id="aspect-3-4"
+              testId="img-aspect-3-4"
+              class="aspect-box aspect-3-4"
+              src="res://ns_experiment_logo"
+              stretch="aspectFit"
+              aspectRatio="0.75"
+            />
+            <Label class="tile-caption" text="3:4 (72×96)" />
+          </div>
+        </div>
+      </section>
+    </main>
+  </Scroll>
+</Page>

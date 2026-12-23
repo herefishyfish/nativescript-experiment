@@ -1,0 +1,72 @@
+<Page xmlns:shared="../../shared" navigatingTo="onNavigatingTo" unloaded="onUnloaded">
+  <shared:demo-topbar title="Animations" icon="M" color="#E84393" iconTextColor="#F8FAFC" backTap="onBack" />
+
+  <Scroll class="page">
+    <main class="page-body stack">
+      <section class="block">
+        <Label class="section-label" text="ANIMATION STAGE (HOST_SET_TRANSFORM / OPACITY / NSA1)" />
+        <div id="anim-stage" testId="anim-stage" class="stage anim-stage">
+          <div id="anim-box-a" testId="anim-target-a" class="anim-box box-a">
+            <Label class="anim-box-label" text="A" />
+          </div>
+          <div id="anim-box-b" testId="anim-target-b" class="anim-box box-b">
+            <Label class="anim-box-label" text="B" />
+          </div>
+          <div id="anim-box-c" testId="anim-target-c" class="anim-box box-c">
+            <Label class="anim-box-label anim-label-dark" text="C" />
+          </div>
+        </div>
+        <Label class="summary" maxLines="2" text="{{ summary }}" />
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="EXECUTION ENGINE MODE" />
+        <Repeater class="chip-row" items="{{ modeOptions }}">
+          <Repeater.itemTemplate>
+            <div
+              class="chip {{ value === $parent.engineMode ? 'active' : '' }}"
+              role="button"
+              testId="{{ 'anim-mode-' + value }}"
+              tap="setEngineMode(value)"
+            >
+              <Label class="chip-label" text="{{ label }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="ANIMATION PRESETS &amp; CHOREOGRAPHY" />
+        <div class="preset-grid">
+          <Button class="anim-btn btn-purple" testId="anim-spring" tap="runSpring" text="Spring Scale + X" />
+          <Button class="anim-btn btn-pink" testId="anim-timing" tap="runTiming" text="Timing Fade + Rot" />
+          <Button class="anim-btn btn-cyan" testId="anim-stagger" tap="runStagger" text="Stagger Batch A→C" />
+          <Button class="anim-btn btn-emerald" testId="anim-parallel" tap="runParallel" text="Parallel Choreo" />
+        </div>
+        <div class="chip-row">
+          <Button class="anim-btn" testId="anim-step" tap="stepTimeline" text="Step +100ms" />
+          <Button class="anim-btn" testId="anim-finish" tap="finishAll" text="Finish Active" />
+          <Button class="anim-btn" testId="anim-reset" tap="resetTargets" text="Reset" />
+        </div>
+      </section>
+
+      <section class="metric-row">
+        <div class="metric-card">
+          <Label class="metric-label" text="Active / Runs" />
+          <Label class="metric-val cyan" text="{{ activeRunsText }}" />
+        </div>
+        <div class="metric-card">
+          <Label class="metric-label" text="Timeline Clock" />
+          <Label class="metric-val purple" text="{{ clockText }}" />
+        </div>
+      </section>
+
+      <section class="card readout-card" testId="anim-readout">
+        <Label class="section-label" text="LIVE ANIMATED TRACK VALUES" />
+        <Label class="track-line" text="{{ boxATracks }}" />
+        <Label class="track-line" text="{{ boxBTracks }}" />
+        <Label class="track-line" text="{{ boxCTracks }}" />
+      </section>
+    </main>
+  </Scroll>
+</Page>

@@ -1,0 +1,68 @@
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.app-content {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.bottom-bar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-around;
+  flex-shrink: 0;
+  height: 68;
+  padding: 6 8 10 8;
+  border-width: 1;
+}
+
+.tab-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-grow: 1;
+  gap: 3;
+  height: 52;
+}
+
+.tab-pill {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  width: 54;
+  height: 30;
+  border-radius: 15;
+  position: relative;
+}
+
+.tab-badge-dot {
+  position: absolute;
+  top: 4;
+  right: 12;
+  width: 8;
+  height: 8;
+  border-radius: 4;
+}
+
+.tab-label {
+  height: 15;
+  font-size: 11;
+  font-weight: bold;
+  text-align: center;
+}

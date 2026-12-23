@@ -1,20 +1,20 @@
 import {
-  DisplayMode,
-  FlexDirection,
-  StyleProp,
-  StyleUnit,
-  WidgetOpcode,
+  createKernelHostRuntime,
+  logVerify as hostLogVerify,
+  nowMs,
+  readRegisteredBackendNames,
+  resolveAndroidRuntime,
+  verifyNativeNapiFlush,
+  type AnimationEventListener,
+  type NodeValueEventListener,
+  type NsLayoutBenchmarkResult,
+} from '@ns-experiment/host';
+import {
   computeLayout,
-  createDefaultLayoutEngine,
-  createKernel,
   flush,
   getDefaultLayoutBackendId,
   setDefaultLayoutBackend,
   setRoot,
-  setStyleF32,
-  setStyleI32,
-  setWidgetStringProp,
-  toNodeId,
   type Kernel,
   type LayoutEngine,
   type NativeKernelAddon,
@@ -24,8 +24,14 @@ import {
 import {
   INPUT_WIDGET_PROPS,
   MASON_VIEW_STYLE_PROPS,
+  OP_WIDGET_ANIMATIONS,
   OP_WIDGET_BUTTON,
+  OP_WIDGET_CANVAS,
+  OP_WIDGET_DYNAMIC,
+  OP_WIDGET_GESTURES,
   OP_WIDGET_INPUT,
+  OP_WIDGET_LIST,
+  OP_WIDGET_NAVIGATION,
   OP_WIDGET_SCROLL,
   OP_WIDGET_SLIDER,
   OP_WIDGET_SWITCH,
@@ -52,8 +58,14 @@ import {
 export {
   INPUT_WIDGET_PROPS,
   MASON_VIEW_STYLE_PROPS,
+  OP_WIDGET_ANIMATIONS,
   OP_WIDGET_BUTTON,
+  OP_WIDGET_CANVAS,
+  OP_WIDGET_DYNAMIC,
+  OP_WIDGET_GESTURES,
   OP_WIDGET_INPUT,
+  OP_WIDGET_LIST,
+  OP_WIDGET_NAVIGATION,
   OP_WIDGET_SCROLL,
   OP_WIDGET_SLIDER,
   OP_WIDGET_SWITCH,
@@ -61,90 +73,13 @@ export {
   SWITCH_WIDGET_PROPS,
   createAndroidHostBindings,
   type AndroidRuntimeBridge,
+  type NsLayoutBenchmarkResult,
 };
 
 export const VERIFY_TAG = 'NS_EXPERIMENT_XML_ANDROID';
 
-interface AndroidGlobalBindings {
-  __nsExperimentNativeKernel?: NativeKernelAddon & { ns_kernel_abi_version?: () => number };
-  android?: {
-    util?: { Log?: { i(tag: string, msg: string): number; e(tag: string, msg: string): number } };
-  };
-  com?: {
-    tns?: {
-      NativeScriptApplication?: { getInstance(): unknown };
-    };
-  };
-  java?: {
-    lang?: {
-      Runnable?: new (impl: { run(): void }) => unknown;
-    };
-  };
-  org?: {
-    nativescript?: {
-      experiment?: {
-        NsAndroidRuntime?: { getInstance(context: unknown): AndroidRuntimeBridge };
-        NsUiEventListener?: new (impl: {
-          onNodeEvent(nodeId: number, eventName: string): void;
-          onNodeValueEvent(nodeId: number, eventName: string, value: string): void;
-        }) => unknown;
-        NsViewportListener?: new (impl: {
-          onViewportChanged(widthDp: number, heightDp: number): void;
-        }) => unknown;
-      };
-    };
-  };
-}
-
-function nowMs(): number {
-  return typeof performance !== 'undefined' && typeof performance.now === 'function'
-    ? performance.now()
-    : Date.now();
-}
-
-function readRegisteredBackendNames(runtime: AndroidRuntimeBridge | null): string[] {
-  if (!runtime?.getRegisteredBackendNames) return [];
-  try {
-    const raw = runtime.getRegisteredBackendNames();
-    const out: string[] = [];
-    if (raw && typeof raw.length === 'number') {
-      for (let i = 0; i < raw.length; i++) {
-        const name = raw[i];
-        if (typeof name === 'string' && name.length > 0) out.push(name);
-      }
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-
 function logVerify(message: string, isError = false): void {
-  const line = `[${VERIFY_TAG}] ${message}`;
-  const g = globalThis as unknown as AndroidGlobalBindings;
-  const androidLog = g.android?.util?.Log;
-  if (androidLog) {
-    if (isError) {
-      androidLog.e(VERIFY_TAG, line);
-    } else {
-      androidLog.i(VERIFY_TAG, line);
-    }
-  }
-  if (isError) {
-    console.error(line);
-  } else {
-    console.log(line);
-  }
-}
-
-export interface NsLayoutBenchmarkResult {
-  readonly nodeCount: number;
-  readonly sabCommands: number;
-  readonly jsElapsedMs: number;
-  readonly cmdsPerMs: number;
-  readonly napiElapsedMs: number | null;
-  readonly napiDrained: number;
-  readonly isNativeUiBackend: boolean;
+  hostLogVerify(VERIFY_TAG, message, isError);
 }
 
 export type NsXmlAppEntry =
@@ -188,6 +123,8 @@ export interface NsXmlHostContext {
   triggerBack(): boolean;
   registerAfterFlush(hook: (drained: number) => void): () => void;
   registerViewportListener(hook: (width: number, height: number) => void): () => void;
+  registerNodeValueListener(nodeId: NodeId | number, listener: NodeValueEventListener): () => void;
+  registerAnimationEventListener(listener: AnimationEventListener): () => void;
   runLayoutBenchmark(nodeCount: number): NsLayoutBenchmarkResult;
   destroy(): void;
 }
@@ -206,71 +143,30 @@ export interface CreateNsXmlHostContextOptions extends NsXmlRendererConfig {
 
 /**
  * Creates a self-contained `@ns-experiment/kernel` + MasonKit + XML host context.
- *
- * On Android when `globalThis.__nsExperimentNativeKernel` is installed, drives the native
- * Rust MasonKit Android View tree through ONE single C11 N-API `ns_kernel_flush()`
- * call per frame (`useNativeUiBackend: true`). Falls back to `JsKernelBackend` in headless
- * Node/Vitest tests when the native addon is absent.
  */
 export function createNsXmlHostContext(
   options: CreateNsXmlHostContextOptions = {},
 ): NsXmlHostContext {
-  const g = globalThis as unknown as AndroidGlobalBindings;
-  const androidRuntime = options.androidRuntime ?? null;
-  const nativeAddon = options.nativeAddon ?? g.__nsExperimentNativeKernel ?? null;
-
-  if (options.backend !== undefined) {
-    setDefaultLayoutBackend(options.backend, androidRuntime);
-  }
-
-  const initialWidth =
-    options.viewport?.width ??
-    (androidRuntime?.getViewportWidthDp && androidRuntime.getViewportWidthDp() > 0
-      ? androidRuntime.getViewportWidthDp()
-      : 393);
-  const initialHeight =
-    options.viewport?.height ??
-    (androidRuntime?.getViewportHeightDp && androidRuntime.getViewportHeightDp() > 0
-      ? androidRuntime.getViewportHeightDp()
-      : 800);
-
-  const viewport = { width: Math.round(initialWidth), height: Math.round(initialHeight) };
-  const afterFlushHooks = new Set<(drained: number) => void>();
-  const viewportHooks = new Set<(width: number, height: number) => void>();
   const autoFlush = options.autoFlush ?? true;
+  let context!: NsXmlHostContext;
 
-  const shouldUseNativeUi =
-    !options.kernel &&
-    nativeAddon !== null &&
-    (options.useNativeUiBackend ??
-      (typeof nativeAddon.ns_kernel_create_ui === 'function' || androidRuntime !== null));
+  const hostRuntime = createKernelHostRuntime({
+    backend: options.backend,
+    viewport: options.viewport,
+    androidRuntime: options.androidRuntime,
+    nativeAddon: options.nativeAddon,
+    kernel: options.kernel,
+    layout: options.layout,
+    useNativeUiBackend: options.useNativeUiBackend,
+    onAfterFlush: options.onAfterFlush,
+    onNodeEvent: (nodeId, eventName, event) => context.dispatchNodeEvent(nodeId, eventName, event),
+    onViewportResize: () => context.flush(),
+  });
 
-  let kernel: Kernel;
-  if (options.kernel) {
-    kernel = options.kernel;
-  } else if (shouldUseNativeUi && nativeAddon) {
-    kernel = createKernel({
-      nativeAddon,
-      useNativeUiBackend: true,
-      capacity: 8192,
-      slabCapacity: 256 * 1024,
-    });
-  } else {
-    const bindings = androidRuntime ? createAndroidHostBindings(androidRuntime) : null;
-    kernel = createKernel({
-      layout: options.layout !== undefined ? options.layout : createDefaultLayoutEngine(),
-      host: bindings?.host,
-      widgets: bindings?.widgets,
-      capacity: 8192,
-      slabCapacity: 256 * 1024,
-    });
-  }
-
-  const isNativeNapiBackend = kernel.backend.kind === 'napi';
+  const { kernel, androidRuntime, nativeAddon, isNativeNapiBackend, viewport } = hostRuntime;
 
   let mountedFrame: NsXmlFrame | null = null;
   let mountedTree: MountedXmlTree | null = null;
-  let currentBackHandler: (() => void) | null = null;
   let destroyed = false;
   let dirty = false;
   let flushScheduled = false;
@@ -281,22 +177,13 @@ export function createNsXmlHostContext(
   let _totalFlushed = 0;
   let _flushCount = 0;
 
-  const notifyAfterFlush = (drained: number): void => {
-    for (const hook of [...afterFlushHooks]) {
-      hook(drained);
-    }
-    options.onAfterFlush?.(drained);
-  };
-
   const scheduleAutoFlush = (): void => {
     dirty = true;
     if (!mountedActive || !autoFlush || flushScheduled || destroyed) return;
     flushScheduled = true;
     queueMicrotask(() => {
       flushScheduled = false;
-      if (mountedActive && dirty && !destroyed) {
-        context.flush();
-      }
+      if (mountedActive && dirty && !destroyed) context.flush();
     });
   };
 
@@ -317,27 +204,13 @@ export function createNsXmlHostContext(
           host: context,
           autoFlush,
         });
-        if (defaultPage) {
-          mountedFrame.navigate(defaultPage);
-        }
+        if (defaultPage) mountedFrame.navigate(defaultPage);
       }
     },
   });
 
   const root = renderer.createElement('view');
-  setRoot(kernel, root.id);
-  setStyleI32(kernel, root.id, StyleProp.DISPLAY, DisplayMode.FLEX);
-  setStyleI32(kernel, root.id, StyleProp.FLEX_DIRECTION, FlexDirection.COLUMN);
-  setStyleF32(kernel, root.id, StyleProp.WIDTH, viewport.width, StyleUnit.POINTS);
-  setStyleF32(kernel, root.id, StyleProp.HEIGHT, viewport.height, StyleUnit.POINTS);
-  setStyleF32(kernel, root.id, StyleProp.MIN_WIDTH, 0, StyleUnit.POINTS);
-  setStyleF32(kernel, root.id, StyleProp.MIN_HEIGHT, 0, StyleUnit.POINTS);
-  setWidgetStringProp(kernel, root.id, WidgetOpcode.VIEW, MASON_VIEW_STYLE_PROPS.OVERFLOW_X, 'hidden');
-  setWidgetStringProp(kernel, root.id, WidgetOpcode.VIEW, MASON_VIEW_STYLE_PROPS.OVERFLOW_Y, 'hidden');
-
-  if (androidRuntime && !isNativeNapiBackend) {
-    androidRuntime.setRootNodeId(root.id);
-  }
+  hostRuntime.attachRoot(root.id);
 
   const cleanupMounted = (): void => {
     mountedActive = false;
@@ -351,7 +224,7 @@ export function createNsXmlHostContext(
     }
   };
 
-  const context: NsXmlHostContext = {
+  context = {
     kernel,
     renderer,
     root,
@@ -372,19 +245,15 @@ export function createNsXmlHostContext(
     get lastFlushMs(): number {
       return _lastFlushMs;
     },
-
     get lastFlushUs(): number {
       return Math.round(_lastFlushMs * 1000);
     },
-
     get lastFlushed(): number {
       return _lastFlushed;
     },
-
     get totalFlushed(): number {
       return _totalFlushed;
     },
-
     get flushCount(): number {
       return _flushCount;
     },
@@ -394,21 +263,14 @@ export function createNsXmlHostContext(
     },
 
     mount(entry: NsXmlAppEntry): NsXmlHostContext {
-      if (destroyed) {
-        throw new Error('Cannot mount onto a destroyed NsXmlHostContext');
-      }
+      if (destroyed) throw new Error('Cannot mount onto a destroyed NsXmlHostContext');
       cleanupMounted();
 
       if (typeof entry === 'string') {
-        const trimmed = entry.trimStart();
-        if (trimmed.startsWith('<')) {
-          return context.mount({ xml: entry });
-        }
+        if (entry.trimStart().startsWith('<')) return context.mount({ xml: entry });
         const normalized = normalizeXmlModuleName(entry);
         const mod = resolveXmlModule(normalized);
-        if (!mod) {
-          throw new Error(`XML module "${entry}" is not registered`);
-        }
+        if (!mod) throw new Error(`XML module "${entry}" is not registered`);
         const assets = getCompiledModuleAssets(mod, normalized);
         if (assets.ast && assets.ast.tag.toLowerCase() === 'frame') {
           mountedTree = renderer.mountAst(assets.ast, {
@@ -418,20 +280,13 @@ export function createNsXmlHostContext(
             moduleName: normalized,
           });
         } else {
-          const frame = new NsXmlFrame(renderer, {
-            parentElement: root,
-            host: context,
-            autoFlush,
-          });
-          mountedFrame = frame;
-          frame.navigate(normalized);
+          mountedFrame = new NsXmlFrame(renderer, { parentElement: root, host: context, autoFlush });
+          mountedFrame.navigate(normalized);
         }
       } else if ('moduleName' in entry) {
         const normalized = normalizeXmlModuleName(entry.moduleName);
         const mod = resolveXmlModule(normalized);
-        if (!mod) {
-          throw new Error(`XML module "${entry.moduleName}" is not registered`);
-        }
+        if (!mod) throw new Error(`XML module "${entry.moduleName}" is not registered`);
         const assets = getCompiledModuleAssets(mod, normalized);
         if (assets.ast && assets.ast.tag.toLowerCase() === 'frame') {
           mountedTree = renderer.mountAst(assets.ast, {
@@ -441,32 +296,15 @@ export function createNsXmlHostContext(
             moduleName: normalized,
           });
         } else {
-          const frame = new NsXmlFrame(renderer, {
-            parentElement: root,
-            host: context,
-            autoFlush,
-          });
-          mountedFrame = frame;
-          frame.navigate(entry);
+          mountedFrame = new NsXmlFrame(renderer, { parentElement: root, host: context, autoFlush });
+          mountedFrame.navigate(entry);
         }
       } else {
         const ast = parseXml(entry.xml, '<entry>');
         const lowerTag = ast.tag.toLowerCase();
-        if (lowerTag === 'frame') {
-          mountedTree = renderer.mountAst(ast, {
-            parentElement: root,
-            css: entry.css,
-            codeBehind: entry.codeBehind,
-            bindingContext: entry.bindingContext,
-          });
-        } else if (lowerTag === 'page') {
-          const frame = new NsXmlFrame(renderer, {
-            parentElement: root,
-            host: context,
-            autoFlush,
-          });
-          mountedFrame = frame;
-          frame.navigate({
+        if (lowerTag === 'page') {
+          mountedFrame = new NsXmlFrame(renderer, { parentElement: root, host: context, autoFlush });
+          mountedFrame.navigate({
             xml: entry.xml,
             css: entry.css,
             codeBehind: entry.codeBehind,
@@ -504,27 +342,16 @@ export function createNsXmlHostContext(
       _totalFlushed += drained;
       _flushCount++;
       dirty = false;
-      notifyAfterFlush(drained);
+      hostRuntime.notifyAfterFlush(drained);
       return drained;
     },
 
     getRect(nodeId: NodeId): Rect {
-      return kernel.getBoundingClientRect(nodeId);
+      return hostRuntime.getRect(nodeId);
     },
 
     setViewport(width: number, height: number): number {
-      if (destroyed) return 0;
-      const w = Math.max(1, Math.round(width));
-      const h = Math.max(1, Math.round(height));
-      if (w === viewport.width && h === viewport.height) return 0;
-      viewport.width = w;
-      viewport.height = h;
-      setStyleF32(kernel, root.id, StyleProp.WIDTH, w, StyleUnit.POINTS);
-      setStyleF32(kernel, root.id, StyleProp.HEIGHT, h, StyleUnit.POINTS);
-      for (const hook of [...viewportHooks]) {
-        hook(w, h);
-      }
-      return context.flush();
+      return hostRuntime.setViewport(width, height);
     },
 
     dispatchNodeEvent(
@@ -537,182 +364,45 @@ export function createNsXmlHostContext(
     },
 
     setBackHandler(handler: (() => void) | null): void {
-      currentBackHandler = handler;
-      if (!androidRuntime?.setBackPressListener) return;
-      if (!handler) {
-        androidRuntime.setBackPressListener(null);
-        return;
-      }
-      const invokeBack = (): void => {
-        const fn = currentBackHandler;
-        if (!fn) return;
-        fn();
-      };
-      const JavaRunnable = g.java?.lang?.Runnable;
-      const runnable = JavaRunnable
-        ? new JavaRunnable({ run: invokeBack })
-        : { run: invokeBack };
-      androidRuntime.setBackPressListener(runnable);
+      hostRuntime.setBackHandler(handler);
     },
 
     triggerBack(): boolean {
-      if (!currentBackHandler) return false;
-      currentBackHandler();
-      return true;
+      return hostRuntime.triggerBack();
     },
 
     registerAfterFlush(hook: (drained: number) => void): () => void {
-      afterFlushHooks.add(hook);
-      return () => {
-        afterFlushHooks.delete(hook);
-      };
+      return hostRuntime.registerAfterFlush(hook);
     },
 
     registerViewportListener(hook: (width: number, height: number) => void): () => void {
-      viewportHooks.add(hook);
-      return () => {
-        viewportHooks.delete(hook);
-      };
+      return hostRuntime.registerViewportListener(hook);
+    },
+
+    registerNodeValueListener(
+      nodeId: NodeId | number,
+      listener: NodeValueEventListener,
+    ): () => void {
+      return hostRuntime.registerNodeValueListener(nodeId, listener);
+    },
+
+    registerAnimationEventListener(listener: AnimationEventListener): () => void {
+      return hostRuntime.registerAnimationEventListener(listener);
     },
 
     runLayoutBenchmark(nodeCount: number): NsLayoutBenchmarkResult {
-      const width = Math.max(320, viewport.width);
-      const height = Math.max(640, viewport.height);
-
-      const populateAndFlush = (targetKernel: Kernel): number => {
-        let total = 0;
-        const bRoot = targetKernel.createNode(WidgetOpcode.VIEW);
-        targetKernel.setStyleF32(bRoot, StyleProp.WIDTH, width, StyleUnit.POINTS);
-        targetKernel.setStyleF32(bRoot, StyleProp.HEIGHT, height, StyleUnit.POINTS);
-        targetKernel.setStyleF32(bRoot, StyleProp.GAP, 6, StyleUnit.POINTS);
-        targetKernel.setRoot(bRoot);
-
-        const rows = Math.max(1, Math.floor(nodeCount / 5));
-        let created = 1;
-        for (let r = 0; r < rows && created < nodeCount; r++) {
-          const row = targetKernel.createNode(WidgetOpcode.VIEW);
-          created++;
-          targetKernel.setStyleI32(row, StyleProp.FLEX_DIRECTION, FlexDirection.ROW);
-          targetKernel.setStyleF32(row, StyleProp.HEIGHT, 32, StyleUnit.POINTS);
-          targetKernel.setStyleF32(row, StyleProp.GAP, 4, StyleUnit.POINTS);
-          targetKernel.appendChild(bRoot, row);
-
-          const cols = Math.min(4, nodeCount - created);
-          for (let c = 0; c < cols; c++) {
-            const cell = targetKernel.createNode(
-              c % 2 === 0 ? WidgetOpcode.VIEW : WidgetOpcode.TEXT,
-            );
-            created++;
-            targetKernel.setStyleF32(cell, StyleProp.FLEX_GROW, 1, StyleUnit.POINTS);
-            targetKernel.setStyleF32(cell, StyleProp.HEIGHT, 28, StyleUnit.POINTS);
-            targetKernel.appendChild(row, cell);
-          }
-          if (r > 0 && r % 60 === 0) {
-            total += targetKernel.flush();
-          }
-        }
-        targetKernel.computeLayout(bRoot, width, height);
-        total += targetKernel.flush();
-        return total;
-      };
-
-      const benchKernel = createKernel({
-        layout: options.layout !== undefined ? options.layout : createDefaultLayoutEngine(),
-        capacity: 8192,
-        initialNodeId: 100000,
-      });
-
-      const t0 = nowMs();
-      let sabCommands = 0;
-      try {
-        sabCommands = populateAndFlush(benchKernel);
-      } finally {
-        benchKernel.destroy();
-      }
-      const jsElapsedMs = Math.max(0.01, nowMs() - t0);
-      const cmdsPerMs = Math.round(sabCommands / jsElapsedMs);
-
-      let napiElapsedMs: number | null = null;
-      let napiDrained = 0;
-      if (nativeAddon) {
-        const napiKernel = createKernel({
-          nativeAddon,
-          useNativeUiBackend: false,
-          capacity: 8192,
-          initialNodeId: 200000,
-        });
-        const n0 = nowMs();
-        try {
-          napiDrained = populateAndFlush(napiKernel);
-        } finally {
-          napiKernel.destroy();
-        }
-        napiElapsedMs = Math.max(0.01, nowMs() - n0);
-      }
-
-      return {
-        nodeCount,
-        sabCommands,
-        jsElapsedMs,
-        cmdsPerMs,
-        napiElapsedMs,
-        napiDrained,
-        isNativeUiBackend: isNativeNapiBackend,
-      };
+      return hostRuntime.runLayoutBenchmark(nodeCount);
     },
 
     destroy(): void {
       if (destroyed) return;
       destroyed = true;
-      currentBackHandler = null;
-      androidRuntime?.setBackPressListener?.(null);
-      androidRuntime?.setUiEventListener?.(null);
-      androidRuntime?.setViewportListener?.(null);
-      afterFlushHooks.clear();
-      viewportHooks.clear();
       cleanupMounted();
       renderer.destroyElement(root);
       flush(kernel);
-      if (!options.kernel) {
-        kernel.destroy();
-      }
+      hostRuntime.destroy();
     },
   };
-
-  if (androidRuntime) {
-    const uiImpl = {
-      onNodeEvent(nodeId: number, eventName: string): void {
-        context.dispatchNodeEvent(toNodeId(nodeId), eventName);
-      },
-      onNodeValueEvent(nodeId: number, eventName: string, rawValue: string): void {
-        const parsedValue: string | number | boolean =
-          eventName === 'checkedChange'
-            ? rawValue === 'true'
-            : eventName === 'valueChange'
-              ? Number(rawValue)
-              : rawValue;
-        context.dispatchNodeEvent(toNodeId(nodeId), eventName, {
-          nodeId,
-          eventName,
-          value: parsedValue,
-          text: rawValue,
-          target: { value: parsedValue },
-        });
-      },
-    };
-    const UiListenerCtor = g.org?.nativescript?.experiment?.NsUiEventListener;
-    androidRuntime.setUiEventListener?.(UiListenerCtor ? new UiListenerCtor(uiImpl) : uiImpl);
-
-    const vpImpl = {
-      onViewportChanged(widthDp: number, heightDp: number): void {
-        if (widthDp > 0 && heightDp > 0) {
-          context.setViewport(widthDp, heightDp);
-        }
-      },
-    };
-    const VpListenerCtor = g.org?.nativescript?.experiment?.NsViewportListener;
-    androidRuntime.setViewportListener?.(VpListenerCtor ? new VpListenerCtor(vpImpl) : vpImpl);
-  }
 
   return context;
 }
@@ -722,31 +412,6 @@ let lastBootstrappedContext: NsXmlHostContext | null = null;
 /** Returns the most recently mounted `NsXmlHostContext`. */
 export function getActiveNsXmlHostContext(): NsXmlHostContext | null {
   return lastBootstrappedContext;
-}
-
-function verifyNativeNapiFlush(nativeAddon: NativeKernelAddon | null): boolean {
-  if (!nativeAddon) return true;
-  const nativeKernel = createKernel({
-    nativeAddon,
-    useNativeUiBackend: false,
-    initialNodeId: 50000,
-  });
-  try {
-    const root = nativeKernel.createNode(WidgetOpcode.VIEW);
-    nativeKernel.setStyleF32(root, StyleProp.WIDTH, 360, StyleUnit.POINTS);
-    nativeKernel.setStyleF32(root, StyleProp.HEIGHT, 640, StyleUnit.POINTS);
-    nativeKernel.setRoot(root);
-    nativeKernel.computeLayout(root, 360, 640);
-    const drained = nativeKernel.flush();
-    const rect = nativeKernel.getBoundingClientRect(root);
-    return (
-      drained === 5 &&
-      Math.round(rect.width) === 360 &&
-      Math.round(rect.height) === 640
-    );
-  } finally {
-    nativeKernel.destroy();
-  }
 }
 
 export interface RunNativeScriptXmlAppOptions extends CreateNsXmlHostContextOptions {
@@ -762,17 +427,8 @@ export function runNativeScriptXmlApp(
   entry: NsXmlAppEntry,
   options: RunNativeScriptXmlAppOptions = {},
 ): NsXmlHostContext | null {
-  const g = globalThis as unknown as AndroidGlobalBindings;
-
-  let androidRuntime: AndroidRuntimeBridge | null =
-    options.hostContext?.androidRuntime ?? options.androidRuntime ?? null;
-  if (!androidRuntime) {
-    const nsApp = g.com?.tns?.NativeScriptApplication?.getInstance();
-    const runtimeFactory = g.org?.nativescript?.experiment?.NsAndroidRuntime;
-    if (nsApp && runtimeFactory) {
-      androidRuntime = runtimeFactory.getInstance(nsApp);
-    }
-  }
+  const androidRuntime =
+    options.hostContext?.androidRuntime ?? resolveAndroidRuntime(options.androidRuntime);
 
   if (!androidRuntime && !options.headless && !options.hostContext) {
     return null;
