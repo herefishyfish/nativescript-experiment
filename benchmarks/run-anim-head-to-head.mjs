@@ -29,6 +29,7 @@ if (!DEVICE) {
 const SIDES = {
   core: {
     label: '@nativescript/core 9.1',
+    expectedEngine: 'core-9.1',
     pkg: 'org.nativescript.benchanimcore',
     activity: 'org.nativescript.benchanimcore/com.tns.NativeScriptActivity',
     apk: path.join(
@@ -47,6 +48,7 @@ const SIDES = {
   },
   next: {
     label: '@ns-experiment (NSA1 SAB)',
+    expectedEngine: 'ns-experiment-nsa1',
     pkg: 'org.nativescript.experiment.benchanimnext',
     activity: 'org.nativescript.experiment.benchanimnext/org.nativescript.experiment.NsExperimentMainActivity',
     apk: path.join(
@@ -147,13 +149,22 @@ for (const [key, s] of Object.entries(SIDES)) {
 const telemetryBefore = readTelemetry();
 console.log('[h2h] Device telemetry (before):', JSON.stringify(telemetryBefore));
 
+// Keep screen awake during benchmark rounds so Pixel 7 never auto-sleeps mid-run
+adb(['shell', 'input', 'keyevent', 'KEYCODE_WAKEUP'], true);
+adb(['shell', 'wm', 'dismiss-keyguard'], true);
+adb(['shell', 'svc', 'power', 'stayon', 'true'], true);
+
 const runs = { core: [], next: [] };
 
+try {
 for (let round = 0; round < LAUNCHES; round++) {
+  adb(['shell', 'input', 'keyevent', 'KEYCODE_WAKEUP'], true);
   const order = round % 2 === 0 ? ['core', 'next'] : ['next', 'core'];
   for (const sideKey of order) {
     const s = SIDES[sideKey];
-    adb(['shell', 'am', 'force-stop', s.pkg], true);
+    for (const other of Object.values(SIDES)) {
+      adb(['shell', 'am', 'force-stop', other.pkg], true);
+    }
     sleepMs(400);
     adb(['shell', 'dumpsys', 'gfxinfo', s.pkg, 'reset'], true);
     adb(['logcat', '-c'], true);
@@ -168,11 +179,15 @@ for (let round = 0; round < LAUNCHES; round++) {
     while (Date.now() < deadline) {
       sleepMs(500);
       const logs = adb(['logcat', '-d', '-s', 'NS_ANIM_H2H:I', 'AndroidRuntime:E', 'JS:E'], true);
-      const m = /NS_ANIM_H2H:\s*JSON\s+(\{.*\})/.exec(logs);
-      if (m) {
-        payload = JSON.parse(m[1]);
-        break;
+      const matches = [...logs.matchAll(/NS_ANIM_H2H:\s*JSON\s+(\{.*\})/g)];
+      for (const m of matches) {
+        const parsed = JSON.parse(m[1]);
+        if (parsed.engine === s.expectedEngine) {
+          payload = parsed;
+          break;
+        }
       }
+      if (payload) break;
       const em = /NS_ANIM_H2H:\s*ERROR\s+(.*)/.exec(logs) || /FATAL EXCEPTION[\s\S]{0,400}/.exec(logs);
       if (em) {
         errLine = em[0];
@@ -190,6 +205,9 @@ for (let round = 0; round < LAUNCHES; round++) {
     );
     runs[sideKey].push({ coldStartMs, payload, gfx });
   }
+}
+} finally {
+  adb(['shell', 'svc', 'power', 'stayon', 'false'], true);
 }
 
 const telemetryAfter = readTelemetry();
