@@ -18,6 +18,7 @@ import {
   DEFAULT_ANIM_DURATION_MS,
   allocateAnimId,
   encodeAnimProgram,
+  encodeAnimProgramScratch,
   estimateSpringDurationMs,
   isSpringCurveConfig,
   materializeColorArgb,
@@ -449,7 +450,7 @@ function runDefinition(def: AnimationDefinition, onDone: () => void): ActiveDefi
       ],
     }));
 
-    const programBytes = encodeAnimProgram({
+    const programBytes = encodeAnimProgramScratch({
       animId,
       kind,
       flags,

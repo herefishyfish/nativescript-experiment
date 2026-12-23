@@ -102,15 +102,20 @@ const NSA1_STOP_BYTES = 16;
  *   propId (u32), stopCount (u32),
  *   stopCount * (offset f32, value f32/u32, segCurve u32, stopFlags u32)
  */
-export function encodeAnimProgram(program: AnimProgram): Uint8Array {
-  let totalBytes = NSA1_HEADER_BYTES;
-  for (let i = 0; i < program.tracks.length; i++) {
-    totalBytes += NSA1_TRACK_HEADER_BYTES + program.tracks[i]!.stops.length * NSA1_STOP_BYTES;
-  }
+let compatScratchBuf = new ArrayBuffer(2048);
+let compatScratchU8 = new Uint8Array(compatScratchBuf);
+let compatScratchView = new DataView(compatScratchBuf);
 
-  const out = new Uint8Array(totalBytes);
-  const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+function ensureCompatScratch(bytes: number): void {
+  if (bytes <= compatScratchBuf.byteLength) return;
+  let nextSize = compatScratchBuf.byteLength;
+  while (nextSize < bytes) nextSize *= 2;
+  compatScratchBuf = new ArrayBuffer(nextSize);
+  compatScratchU8 = new Uint8Array(compatScratchBuf);
+  compatScratchView = new DataView(compatScratchBuf);
+}
 
+function writeCompatAnimProgram(program: AnimProgram, view: DataView): void {
   view.setUint32(0, ANIM_PROGRAM_MAGIC, true);
   view.setUint32(4, ANIM_PROGRAM_VERSION, true);
   view.setUint32(8, program.animId >>> 0, true);
@@ -156,7 +161,27 @@ export function encodeAnimProgram(program: AnimProgram): Uint8Array {
       offset += NSA1_STOP_BYTES;
     }
   }
+}
 
+/** Zero-allocation scratch-backed `"NSA1"` encoder for immediate SAB slab copy. */
+export function encodeAnimProgramScratch(program: AnimProgram): Uint8Array {
+  let totalBytes = NSA1_HEADER_BYTES;
+  for (let i = 0; i < program.tracks.length; i++) {
+    totalBytes += NSA1_TRACK_HEADER_BYTES + program.tracks[i]!.stops.length * NSA1_STOP_BYTES;
+  }
+  ensureCompatScratch(totalBytes);
+  writeCompatAnimProgram(program, compatScratchView);
+  return compatScratchU8.subarray(0, totalBytes);
+}
+
+export function encodeAnimProgram(program: AnimProgram): Uint8Array {
+  let totalBytes = NSA1_HEADER_BYTES;
+  for (let i = 0; i < program.tracks.length; i++) {
+    totalBytes += NSA1_TRACK_HEADER_BYTES + program.tracks[i]!.stops.length * NSA1_STOP_BYTES;
+  }
+  const out = new Uint8Array(totalBytes);
+  const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  writeCompatAnimProgram(program, view);
   return out;
 }
 

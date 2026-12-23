@@ -237,10 +237,74 @@ function encodeRestWord(
   return (d16 | (s16 << 16)) >>> 0;
 }
 
-/** Encodes a typed animation program into a little-endian `"NSA1"` binary payload. */
-export function encodeAnimationProgram(
+let scratchBuf = new ArrayBuffer(4096);
+let scratchU8 = new Uint8Array(scratchBuf);
+let scratchView = new DataView(scratchBuf);
+
+function ensureScratch(bytes: number): void {
+  if (bytes <= scratchBuf.byteLength) return;
+  let nextSize = scratchBuf.byteLength;
+  while (nextSize < bytes) nextSize *= 2;
+  scratchBuf = new ArrayBuffer(nextSize);
+  scratchU8 = new Uint8Array(scratchBuf);
+  scratchView = new DataView(scratchBuf);
+}
+
+function writeProgramIntoView(
   program: EncodedAnimationProgram,
-): Uint8Array {
+  delayMs: number,
+  iterations: number,
+  view: DataView,
+): void {
+  view.setUint32(0, ANIM_PROGRAM_MAGIC, true);
+  view.setUint32(4, ANIM_PROGRAM_VERSION, true);
+  view.setUint32(8, program.animId >>> 0, true);
+  view.setUint32(12, program.kind >>> 0, true);
+  view.setUint32(16, (program.flags ?? AnimFlag.NONE) >>> 0, true);
+  view.setFloat32(20, program.durationMs, true);
+  view.setFloat32(24, delayMs, true);
+  if (iterations === Number.POSITIVE_INFINITY) {
+    view.setUint32(28, ANIM_ITERATIONS_INFINITE_BITS, true);
+  } else {
+    view.setFloat32(28, iterations, true);
+  }
+  view.setUint32(32, program.curveKind >>> 0, true);
+  view.setFloat32(36, program.p0 ?? 0, true);
+  view.setFloat32(40, program.p1 ?? 0, true);
+  view.setFloat32(44, program.p2 ?? 0, true);
+  view.setFloat32(48, program.p3 ?? 0, true);
+  view.setUint32(52, encodeRestWord(program.restDelta, program.restSpeed), true);
+  view.setUint32(56, program.tracks.length >>> 0, true);
+  view.setUint32(60, (program.auxNodeId ?? 0) >>> 0, true);
+
+  let cursor = ANIM_PROGRAM_HEADER_BYTES;
+  for (let t = 0; t < program.tracks.length; t++) {
+    const track = program.tracks[t]!;
+    view.setUint32(cursor, track.propId >>> 0, true);
+    view.setUint32(cursor + 4, track.stops.length >>> 0, true);
+    cursor += ANIM_TRACK_HEADER_BYTES;
+
+    const isColor = track.propId === AnimTrackProp.BACKGROUND_COLOR;
+    for (let s = 0; s < track.stops.length; s++) {
+      const stop = track.stops[s]!;
+      view.setFloat32(cursor, stop.offset, true);
+      if (isColor) {
+        view.setUint32(cursor + 4, stop.value >>> 0, true);
+      } else {
+        view.setFloat32(cursor + 4, stop.value, true);
+      }
+      view.setUint32(cursor + 8, (stop.segCurve ?? ANIM_SEG_CURVE_INHERIT) >>> 0, true);
+      view.setUint32(cursor + 12, (stop.flags ?? 0) >>> 0, true);
+      cursor += ANIM_STOP_BYTES;
+    }
+  }
+}
+
+function validateAndMeasureProgram(program: EncodedAnimationProgram): {
+  totalBytes: number;
+  delayMs: number;
+  iterations: number;
+} {
   if (
     !Number.isInteger(program.animId) ||
     program.animId <= 0 ||
@@ -273,7 +337,8 @@ export function encodeAnimationProgram(
   }
 
   let totalBytes = ANIM_PROGRAM_HEADER_BYTES;
-  for (const track of program.tracks) {
+  for (let t = 0; t < program.tracks.length; t++) {
+    const track = program.tracks[t]!;
     if (!isAnimTrackProp(track.propId)) {
       throw new RangeError(`Invalid AnimTrackProp: ${track.propId}`);
     }
@@ -282,7 +347,8 @@ export function encodeAnimationProgram(
         `Track prop ${track.propId} must contain at least 2 stops, got ${track.stops.length}`,
       );
     }
-    for (const stop of track.stops) {
+    for (let s = 0; s < track.stops.length; s++) {
+      const stop = track.stops[s]!;
       if (!Number.isFinite(stop.offset) || stop.offset < 0 || stop.offset > 1) {
         throw new RangeError(`Stop offset must be in [0, 1], got ${stop.offset}`);
       }
@@ -293,52 +359,30 @@ export function encodeAnimationProgram(
     }
     totalBytes += ANIM_TRACK_HEADER_BYTES + track.stops.length * ANIM_STOP_BYTES;
   }
+  return { totalBytes, delayMs, iterations };
+}
 
-  const out = new Uint8Array(totalBytes);
-  const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+/**
+ * Zero-allocation scratch-backed `"NSA1"` encoder returning a transient view valid until
+ * the next `encodeAnimationProgramScratch` call. Use when immediately copying into a SAB slab.
+ */
+export function encodeAnimationProgramScratch(
+  program: EncodedAnimationProgram,
+): Uint8Array {
+  const { totalBytes, delayMs, iterations } = validateAndMeasureProgram(program);
+  ensureScratch(totalBytes);
+  writeProgramIntoView(program, delayMs, iterations, scratchView);
+  return scratchU8.subarray(0, totalBytes);
+}
 
-  view.setUint32(0, ANIM_PROGRAM_MAGIC, true);
-  view.setUint32(4, ANIM_PROGRAM_VERSION, true);
-  view.setUint32(8, program.animId >>> 0, true);
-  view.setUint32(12, program.kind >>> 0, true);
-  view.setUint32(16, (program.flags ?? AnimFlag.NONE) >>> 0, true);
-  view.setFloat32(20, program.durationMs, true);
-  view.setFloat32(24, delayMs, true);
-  if (iterations === Number.POSITIVE_INFINITY) {
-    view.setUint32(28, ANIM_ITERATIONS_INFINITE_BITS, true);
-  } else {
-    view.setFloat32(28, iterations, true);
-  }
-  view.setUint32(32, program.curveKind >>> 0, true);
-  view.setFloat32(36, program.p0 ?? 0, true);
-  view.setFloat32(40, program.p1 ?? 0, true);
-  view.setFloat32(44, program.p2 ?? 0, true);
-  view.setFloat32(48, program.p3 ?? 0, true);
-  view.setUint32(52, encodeRestWord(program.restDelta, program.restSpeed), true);
-  view.setUint32(56, program.tracks.length >>> 0, true);
-  view.setUint32(60, (program.auxNodeId ?? 0) >>> 0, true);
-
-  let cursor = ANIM_PROGRAM_HEADER_BYTES;
-  for (const track of program.tracks) {
-    view.setUint32(cursor, track.propId >>> 0, true);
-    view.setUint32(cursor + 4, track.stops.length >>> 0, true);
-    cursor += ANIM_TRACK_HEADER_BYTES;
-
-    const isColor = track.propId === AnimTrackProp.BACKGROUND_COLOR;
-    for (const stop of track.stops) {
-      view.setFloat32(cursor, stop.offset, true);
-      if (isColor) {
-        view.setUint32(cursor + 4, stop.value >>> 0, true);
-      } else {
-        view.setFloat32(cursor + 4, stop.value, true);
-      }
-      view.setUint32(cursor + 8, (stop.segCurve ?? ANIM_SEG_CURVE_INHERIT) >>> 0, true);
-      view.setUint32(cursor + 12, (stop.flags ?? 0) >>> 0, true);
-      cursor += ANIM_STOP_BYTES;
-    }
-  }
-
-  return out;
+/** Encodes a typed animation program into an owned little-endian `"NSA1"` binary payload. */
+export function encodeAnimationProgram(
+  program: EncodedAnimationProgram,
+): Uint8Array {
+  const { totalBytes, delayMs, iterations } = validateAndMeasureProgram(program);
+  ensureScratch(totalBytes);
+  writeProgramIntoView(program, delayMs, iterations, scratchView);
+  return scratchU8.slice(0, totalBytes);
 }
 
 /** Strictly parses and validates a little-endian `"NSA1"` binary animation program. */

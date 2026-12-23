@@ -1025,6 +1025,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
             for (k in active.indices) {
                 active[k].onBatchBegin()
             }
+            animationEngine.beginBatch()
 
             val delegate = customLayoutDelegate
             var cachedId = 0
@@ -1317,6 +1318,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
             for (k in active.indices) {
                 active[k].onBatchEnd(isUiRoot, rootNodeId)
             }
+            animationEngine.endBatch()
             if (prof) {
                 val end = System.nanoTime()
                 phaseNs[18] += end - tTailFlush

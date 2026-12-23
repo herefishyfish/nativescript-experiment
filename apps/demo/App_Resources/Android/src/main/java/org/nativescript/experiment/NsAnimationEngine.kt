@@ -53,16 +53,70 @@ internal class NsAnimationEngine(
         var paused: Boolean = false
     }
 
-    private val active = ArrayList<ActiveAnim>(8)
-    private val pendingEventNodeIds = ArrayList<Int>(4)
-    private val pendingEventNames = ArrayList<String>(4)
-    private val pendingEventValues = ArrayList<String>(4)
+    private val active = ArrayList<ActiveAnim>(16)
+    private val byNode = HashMap<Int, ArrayList<ActiveAnim>>(16)
+    private val pendingEventNodeIds = ArrayList<Int>(8)
+    private val pendingEventNames = ArrayList<String>(8)
+    private val pendingEventValues = ArrayList<String>(8)
+    private var pendingEventHead = 0
     private var flushingEvents = false
+    private var batchDepth = 0
     private val springScratch = FloatArray(2)
     private var choreographer: Choreographer? = null
     private var callbackScheduled = false
     private var lastFrameNanos = 0L
     private val frameCallback = Choreographer.FrameCallback { frameTimeNanos -> onFrame(frameTimeNanos) }
+
+    /** Defers frame callback sync and event flushes until the matching [endBatch] call. */
+    fun beginBatch() {
+        batchDepth++
+    }
+
+    /** Completes a batch started with [beginBatch], syncing Choreographer and flushing events once. */
+    fun endBatch() {
+        if (batchDepth > 0) batchDepth--
+        if (batchDepth == 0) {
+            syncFrameCallback()
+            flushPendingEvents()
+        }
+    }
+
+    private fun addActive(anim: ActiveAnim) {
+        active.add(anim)
+        var list = byNode[anim.nodeId]
+        if (list == null) {
+            list = ArrayList(2)
+            byNode[anim.nodeId] = list
+        }
+        list.add(anim)
+    }
+
+    private fun removeFromNodeIndex(anim: ActiveAnim) {
+        val list = byNode[anim.nodeId] ?: return
+        for (k in list.size - 1 downTo 0) {
+            if (list[k] === anim) {
+                list.removeAt(k)
+                break
+            }
+        }
+        if (list.isEmpty()) byNode.remove(anim.nodeId)
+    }
+
+    private fun removeActiveAt(index: Int): ActiveAnim {
+        val anim = active.removeAt(index)
+        removeFromNodeIndex(anim)
+        return anim
+    }
+
+    private fun removeActiveRef(anim: ActiveAnim) {
+        for (i in active.size - 1 downTo 0) {
+            if (active[i] === anim) {
+                active.removeAt(i)
+                break
+            }
+        }
+        removeFromNodeIndex(anim)
+    }
 
     /** Applies an immediate transform property (`OP_HOST_SET_TRANSFORM = 0x67`) to [view]. */
     fun applyTransform(view: View, propId: Int, value: Float, unit: Int) {
@@ -75,15 +129,15 @@ internal class NsAnimationEngine(
         val program = NsAnimProgramDecoder.decode(slab, offset, length) ?: return false
         val view = host.getNativeView(nodeId) ?: return false
         val density = host.getDisplayDensity().coerceAtLeast(1f)
+        val existingForNode = if (program.interruptExisting) byNode[nodeId] else null
         val tracks = ArrayList<ActiveTrack>(program.tracks.size)
         for (t in 0 until program.tracks.size) {
             val track = ActiveTrack(program.tracks[t])
             var inheritedSpringVel = false
             var priorSpringVel = 0f
-            if (program.interruptExisting) {
-                for (i in active.size - 1 downTo 0) {
-                    val existing = active[i]
-                    if (existing.nodeId != nodeId) continue
+            if (existingForNode != null && existingForNode.isNotEmpty()) {
+                for (i in existingForNode.size - 1 downTo 0) {
+                    val existing = existingForNode[i]
                     for (j in existing.tracks.size - 1 downTo 0) {
                         val et = existing.tracks[j]
                         if (et.propId != track.propId) continue
@@ -94,7 +148,7 @@ internal class NsAnimationEngine(
                         existing.tracks.removeAt(j)
                     }
                     if (existing.tracks.isEmpty()) {
-                        active.removeAt(i)
+                        removeActiveRef(existing)
                         queueEvent(existing.nodeId, EVENT_CANCEL, existing.animId.toString())
                     }
                 }
@@ -108,22 +162,26 @@ internal class NsAnimationEngine(
         }
 
         val anim = ActiveAnim(nodeId, program, tracks)
-        active.add(anim)
-        queueEvent(nodeId, EVENT_START, program.animId.toString())
+        addActive(anim)
         if (program.delayMs <= 0f) {
             when {
                 program.isSpring -> applySpringFrame(view, anim, 0f, density)
                 program.durationMs <= 0f -> {
-                    active.removeAt(active.size - 1)
+                    removeActiveAt(active.size - 1)
                     finalizeAnim(view, anim, density)
                 }
                 else -> applyTimedTracks(view, anim, if (program.reverse) 1f else 0f, density)
             }
-        } else if (program.fillBackwards) {
-            applyTimedTracks(view, anim, if (program.reverse) 1f else 0f, density)
+        } else {
+            queueEvent(nodeId, EVENT_START, program.animId.toString())
+            if (program.fillBackwards) {
+                applyTimedTracks(view, anim, if (program.reverse) 1f else 0f, density)
+            }
         }
-        syncFrameCallback()
-        flushPendingEvents()
+        if (batchDepth == 0) {
+            syncFrameCallback()
+            flushPendingEvents()
+        }
         return true
     }
 
@@ -139,7 +197,7 @@ internal class NsAnimationEngine(
                 for (i in active.size - 1 downTo 0) {
                     val anim = active[i]
                     if (!matchesControl(anim, nodeId, animId)) continue
-                    active.removeAt(i)
+                    removeActiveAt(i)
                     finalizeAnim(host.getNativeView(anim.nodeId), anim, density)
                 }
             }
@@ -164,21 +222,29 @@ internal class NsAnimationEngine(
                 if (rate.isFinite() && rate >= 0f) forEachMatching(nodeId, animId) { it.playbackRate = rate }
             }
         }
-        syncFrameCallback()
-        flushPendingEvents()
+        if (batchDepth == 0) {
+            syncFrameCallback()
+            flushPendingEvents()
+        }
     }
 
     /** Cancels and drops all animations targeting a destroyed node without touching its View. */
     fun onNodeDestroyed(nodeId: Int) {
-        for (i in active.size - 1 downTo 0) {
-            val anim = active[i]
-            if (anim.nodeId == nodeId) {
-                active.removeAt(i)
-                queueEvent(nodeId, EVENT_CANCEL, anim.animId.toString())
+        val list = byNode.remove(nodeId) ?: return
+        for (i in list.size - 1 downTo 0) {
+            val anim = list[i]
+            for (j in active.size - 1 downTo 0) {
+                if (active[j] === anim) {
+                    active.removeAt(j)
+                    break
+                }
             }
+            queueEvent(nodeId, EVENT_CANCEL, anim.animId.toString())
         }
-        syncFrameCallback()
-        flushPendingEvents()
+        if (batchDepth == 0) {
+            syncFrameCallback()
+            flushPendingEvents()
+        }
     }
 
     fun getActiveCount(): Int = active.size
@@ -187,6 +253,14 @@ internal class NsAnimationEngine(
         anim.animId == animId && (nodeId == 0 || anim.nodeId == nodeId)
 
     private inline fun forEachMatching(nodeId: Int, animId: Int, action: (ActiveAnim) -> Unit) {
+        if (nodeId != 0) {
+            val list = byNode[nodeId] ?: return
+            for (i in 0 until list.size) {
+                val anim = list[i]
+                if (anim.animId == animId) action(anim)
+            }
+            return
+        }
         for (i in 0 until active.size) {
             val anim = active[i]
             if (matchesControl(anim, nodeId, animId)) action(anim)
@@ -197,7 +271,7 @@ internal class NsAnimationEngine(
         for (i in active.size - 1 downTo 0) {
             val anim = active[i]
             if (!predicate(anim)) continue
-            active.removeAt(i)
+            removeActiveAt(i)
             val commit = (arg1 and 1) != 0 || anim.program.commitOnCancel
             if (!commit) host.getNativeView(anim.nodeId)?.let { revertAnim(it, anim, density) }
             queueEvent(anim.nodeId, EVENT_CANCEL, anim.animId.toString())
@@ -252,7 +326,7 @@ internal class NsAnimationEngine(
             if (anim.paused) continue
             val view = host.getNativeView(anim.nodeId)
             if (view == null) {
-                active.removeAt(i)
+                removeActiveAt(i)
                 queueEvent(anim.nodeId, EVENT_CANCEL, anim.animId.toString())
                 continue
             }
@@ -268,13 +342,13 @@ internal class NsAnimationEngine(
             }
             if (anim.isSpring) {
                 if (applySpringFrame(view, anim, dtSec * anim.playbackRate, density)) {
-                    active.removeAt(i)
+                    removeActiveAt(i)
                     finalizeAnim(view, anim, density)
                 }
             } else {
                 val total = if (program.iterations == Float.POSITIVE_INFINITY) Float.POSITIVE_INFINITY else program.durationMs * program.iterations
                 if (program.durationMs <= 0f || activeElapsed >= total) {
-                    active.removeAt(i)
+                    removeActiveAt(i)
                     finalizeAnim(view, anim, density)
                 } else {
                     val directedT = NsAnimMath.computeDirectedT(activeElapsed, program.durationMs, program.reverse, program.alternate)
@@ -389,16 +463,23 @@ internal class NsAnimationEngine(
     }
 
     private fun flushPendingEvents() {
-        if (flushingEvents) return
+        if (flushingEvents || pendingEventHead >= pendingEventNodeIds.size) return
         flushingEvents = true
         try {
-            while (pendingEventNodeIds.isNotEmpty()) {
-                val nodeId = pendingEventNodeIds.removeAt(0)
-                val eventName = pendingEventNames.removeAt(0)
-                val value = pendingEventValues.removeAt(0)
+            while (pendingEventHead < pendingEventNodeIds.size) {
+                val idx = pendingEventHead++
+                val nodeId = pendingEventNodeIds[idx]
+                val eventName = pendingEventNames[idx]
+                val value = pendingEventValues[idx]
                 host.emitAnimationEvent(nodeId, eventName, value)
             }
         } finally {
+            if (pendingEventHead >= pendingEventNodeIds.size) {
+                pendingEventNodeIds.clear()
+                pendingEventNames.clear()
+                pendingEventValues.clear()
+                pendingEventHead = 0
+            }
             flushingEvents = false
         }
     }

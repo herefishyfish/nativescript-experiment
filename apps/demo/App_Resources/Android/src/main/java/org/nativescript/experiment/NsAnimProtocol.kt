@@ -1,6 +1,7 @@
 package org.nativescript.experiment
 
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /**
  * Canonical `"NSA1"` binary animation protocol constants matching
@@ -105,7 +106,7 @@ internal class DecodedAnimProgram(
     val p3: Float,
     val restDelta: Float,
     val restSpeed: Float,
-    val tracks: List<DecodedAnimTrack>,
+    val tracks: Array<DecodedAnimTrack>,
 ) {
     val isSpring: Boolean = kind == NsAnimProtocol.KIND_SPRING || curveKind == NsAnimProtocol.CURVE_SPRING
     val reverse: Boolean = (flags and NsAnimProtocol.FLAG_DIRECTION_REVERSE) != 0
@@ -121,48 +122,52 @@ internal class DecodedAnimProgram(
  * without mutating the buffer's position or byte order.
  */
 internal object NsAnimProgramDecoder {
+    private val EMPTY_FLOAT_ARRAY = FloatArray(0)
+    private val EMPTY_INT_ARRAY = IntArray(0)
+
     fun decode(slab: ByteBuffer, offset: Int, length: Int): DecodedAnimProgram? {
         val limit = slab.limit()
         if (offset < 0 || length < NsAnimProtocol.HEADER_BYTES || offset > limit - length) {
             return null
         }
         val end = offset + length
+        val isLE = slab.order() == ByteOrder.LITTLE_ENDIAN
 
-        if (readIntLE(slab, offset) != NsAnimProtocol.MAGIC) return null
-        if (readIntLE(slab, offset + 4) != NsAnimProtocol.VERSION) return null
+        if (readIntLE(slab, offset, isLE) != NsAnimProtocol.MAGIC) return null
+        if (readIntLE(slab, offset + 4, isLE) != NsAnimProtocol.VERSION) return null
 
-        val animId = readIntLE(slab, offset + 8)
-        val kind = readIntLE(slab, offset + 12)
+        val animId = readIntLE(slab, offset + 8, isLE)
+        val kind = readIntLE(slab, offset + 12, isLE)
         if (kind !in NsAnimProtocol.KIND_TIMING..NsAnimProtocol.KIND_SHARED_ELEMENT) return null
 
-        val flags = readIntLE(slab, offset + 16)
-        val durationMs = nonNegativeFiniteOrZero(Float.fromBits(readIntLE(slab, offset + 20)))
-        val delayMs = nonNegativeFiniteOrZero(Float.fromBits(readIntLE(slab, offset + 24)))
-        val rawIterations = Float.fromBits(readIntLE(slab, offset + 28))
+        val flags = readIntLE(slab, offset + 16, isLE)
+        val durationMs = nonNegativeFiniteOrZero(Float.fromBits(readIntLE(slab, offset + 20, isLE)))
+        val delayMs = nonNegativeFiniteOrZero(Float.fromBits(readIntLE(slab, offset + 24, isLE)))
+        val rawIterations = Float.fromBits(readIntLE(slab, offset + 28, isLE))
         val iterations = when {
             rawIterations.isNaN() || rawIterations <= 0f -> 1f
             rawIterations == Float.POSITIVE_INFINITY -> Float.POSITIVE_INFINITY
             else -> rawIterations
         }
-        val curveKind = readIntLE(slab, offset + 32)
-        val p0 = finiteOr(Float.fromBits(readIntLE(slab, offset + 36)), 0f)
-        val p1 = finiteOr(Float.fromBits(readIntLE(slab, offset + 40)), 0f)
-        val p2 = finiteOr(Float.fromBits(readIntLE(slab, offset + 44)), 0f)
-        val p3 = finiteOr(Float.fromBits(readIntLE(slab, offset + 48)), 0f)
-        val restPacked = readIntLE(slab, offset + 52)
+        val curveKind = readIntLE(slab, offset + 32, isLE)
+        val p0 = finiteOr(Float.fromBits(readIntLE(slab, offset + 36, isLE)), 0f)
+        val p1 = finiteOr(Float.fromBits(readIntLE(slab, offset + 40, isLE)), 0f)
+        val p2 = finiteOr(Float.fromBits(readIntLE(slab, offset + 44, isLE)), 0f)
+        val p3 = finiteOr(Float.fromBits(readIntLE(slab, offset + 48, isLE)), 0f)
+        val restPacked = readIntLE(slab, offset + 52, isLE)
         val restDeltaRaw = restPacked and 0xFFFF
         val restSpeedRaw = (restPacked ushr 16) and 0xFFFF
         val restDelta = if (restDeltaRaw == 0) NsAnimProtocol.DEFAULT_SPRING_REST else restDeltaRaw / 10000f
         val restSpeed = if (restSpeedRaw == 0) NsAnimProtocol.DEFAULT_SPRING_REST else restSpeedRaw / 10000f
-        val trackCount = readIntLE(slab, offset + 56)
-        val auxNodeId = readIntLE(slab, offset + 60)
+        val trackCount = readIntLE(slab, offset + 56, isLE)
+        val auxNodeId = readIntLE(slab, offset + 60, isLE)
         if (trackCount <= 0) return null
 
         // Pass 1: validate every track and stop span before allocating.
         var scan = offset + NsAnimProtocol.HEADER_BYTES
         for (t in 0 until trackCount) {
             if (scan > end - NsAnimProtocol.TRACK_HEADER_BYTES) return null
-            val stopCount = readIntLE(slab, scan + 4)
+            val stopCount = readIntLE(slab, scan + 4, isLE)
             if (stopCount < 2) return null
             scan += NsAnimProtocol.TRACK_HEADER_BYTES
             if (stopCount > (end - scan) / NsAnimProtocol.STOP_BYTES) return null
@@ -170,34 +175,33 @@ internal object NsAnimProgramDecoder {
         }
 
         // Pass 2: build immutable primitive-backed tracks directly from the slab.
-        val tracks = ArrayList<DecodedAnimTrack>(trackCount)
         var pos = offset + NsAnimProtocol.HEADER_BYTES
-        for (t in 0 until trackCount) {
-            val propId = readIntLE(slab, pos)
-            val stopCount = readIntLE(slab, pos + 4)
+        val tracks = Array(trackCount) {
+            val propId = readIntLE(slab, pos, isLE)
+            val stopCount = readIntLE(slab, pos + 4, isLE)
             pos += NsAnimProtocol.TRACK_HEADER_BYTES
 
             val isColor = propId == NsAnimProtocol.PROP_BACKGROUND_COLOR
             val offsets = FloatArray(stopCount)
-            val values = FloatArray(if (isColor) 0 else stopCount)
-            val colorValues = IntArray(if (isColor) stopCount else 0)
+            val values = if (isColor) EMPTY_FLOAT_ARRAY else FloatArray(stopCount)
+            val colorValues = if (isColor) IntArray(stopCount) else EMPTY_INT_ARRAY
             val segCurves = IntArray(stopCount)
             val stopFlags = IntArray(stopCount)
 
             for (s in 0 until stopCount) {
-                offsets[s] = finiteOr(Float.fromBits(readIntLE(slab, pos)), 0f).coerceIn(0f, 1f)
-                val rawVal = readIntLE(slab, pos + 4)
+                offsets[s] = finiteOr(Float.fromBits(readIntLE(slab, pos, isLE)), 0f).coerceIn(0f, 1f)
+                val rawVal = readIntLE(slab, pos + 4, isLE)
                 if (isColor) {
                     colorValues[s] = rawVal
                 } else {
                     values[s] = finiteOr(Float.fromBits(rawVal), 0f)
                 }
-                segCurves[s] = readIntLE(slab, pos + 8)
-                stopFlags[s] = readIntLE(slab, pos + 12)
+                segCurves[s] = readIntLE(slab, pos + 8, isLE)
+                stopFlags[s] = readIntLE(slab, pos + 12, isLE)
                 pos += NsAnimProtocol.STOP_BYTES
             }
 
-            tracks.add(DecodedAnimTrack(propId, offsets, values, colorValues, segCurves, stopFlags))
+            DecodedAnimTrack(propId, offsets, values, colorValues, segCurves, stopFlags)
         }
 
         return DecodedAnimProgram(
@@ -225,11 +229,8 @@ internal object NsAnimProgramDecoder {
     private fun nonNegativeFiniteOrZero(value: Float): Float =
         if (value.isFinite() && value >= 0f) value else 0f
 
-    private fun readIntLE(buf: ByteBuffer, pos: Int): Int {
-        val b0 = buf.get(pos).toInt() and 0xFF
-        val b1 = buf.get(pos + 1).toInt() and 0xFF
-        val b2 = buf.get(pos + 2).toInt() and 0xFF
-        val b3 = buf.get(pos + 3).toInt() and 0xFF
-        return b0 or (b1 shl 8) or (b2 shl 16) or (b3 shl 24)
+    private fun readIntLE(buf: ByteBuffer, pos: Int, isLE: Boolean): Int {
+        val raw = buf.getInt(pos)
+        return if (isLE) raw else Integer.reverseBytes(raw)
     }
 }
