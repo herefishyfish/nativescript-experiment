@@ -2355,7 +2355,9 @@ class NsStandardBackend :
             }
             if (hasRadius) {
                 view.outlineProvider = ViewOutlineProvider.BACKGROUND
-                view.clipToOutline = true
+                if (view is ImageView) {
+                    view.clipToOutline = true
+                }
             }
             rec.hasBgApplied = true
             return
@@ -2406,7 +2408,9 @@ class NsStandardBackend :
             }
             if (hasRadius) {
                 view.outlineProvider = ViewOutlineProvider.BACKGROUND
-                view.clipToOutline = true
+                if (view is ImageView) {
+                    view.clipToOutline = true
+                }
             }
             rec.hasLayerBorder = true
             rec.hasBgApplied = true
@@ -2471,7 +2475,9 @@ class NsStandardBackend :
         view.background = layerDrawable
         if (hasRadius) {
             view.outlineProvider = ViewOutlineProvider.BACKGROUND
-            view.clipToOutline = true
+            if (view is ImageView) {
+                view.clipToOutline = true
+            }
         }
     }
 
