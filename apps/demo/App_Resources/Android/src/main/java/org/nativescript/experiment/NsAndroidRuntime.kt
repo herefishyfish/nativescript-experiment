@@ -150,6 +150,9 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         const val OP_HOST_SET_A11Y_I32 = 0x64
         const val OP_HOST_SET_A11Y_STR = 0x65
         const val OP_HOST_ADOPT_VIEW = 0x66
+        const val OP_HOST_SET_TRANSFORM = 0x67
+        const val OP_HOST_ANIM_SUBMIT = 0x68
+        const val OP_HOST_ANIM_CONTROL = 0x69
 
         // Lazy native a11y property IDs matching ns_a11y_prop_t / A11yProp
         private const val A11Y_PROP_ENABLED = 1
@@ -512,6 +515,14 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
 
     @Volatile
     private var uiEventListener: NsUiEventListener? = null
+
+    private val animationEngine = NsAnimationEngine(
+        viewLookup = { nodeId -> getNativeView(nodeId) },
+        densityProvider = { getDensity() },
+        eventEmitter = { nodeId, eventName, value ->
+            uiEventListener?.onNodeValueEvent(nodeId, eventName, value)
+        },
+    )
 
     @Volatile
     private var backPressListener: Runnable? = null
@@ -1068,6 +1079,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                             cachedId = 0
                             cachedBid = 0
                         }
+                        animationEngine.onNodeDestroyed(nodeId)
                         clickableNodes.remove(nodeId)
                         a11yMeta.remove(nodeId)
                         a11yDelegatedNodes.remove(nodeId)
@@ -1115,18 +1127,30 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                         val opcode = a0 and 0xFF
                         val nodeId = a2
                         val bid = lookupBid(nodeId)
-                        if (opcode == OP_HOST_SET_A11Y_I32) {
-                            if (bid != 0) {
-                                applyA11yI32Internal(nodeId, bid, a1, a3)
+                        when (opcode) {
+                            OP_HOST_SET_A11Y_I32 -> {
+                                if (bid != 0) {
+                                    applyA11yI32Internal(nodeId, bid, a1, a3)
+                                }
                             }
-                        } else if (bid != 0) {
-                            hostBackends[bid]?.dispatchHostOp(opcode, a1, nodeId, a3, a4, inBatch = true)
-                            if (opcode == OP_HOST_ADOPT_VIEW) {
-                                cachedId = 0
-                                cachedBid = 0
+                            OP_HOST_SET_TRANSFORM -> {
+                                val view = getNativeView(nodeId)
+                                if (view != null) {
+                                    animationEngine.applyTransform(view, a1, Float.fromBits(a3), a4, getDensity())
+                                }
                             }
-                        } else if (opcode == OP_HOST_ADOPT_VIEW && a3 != 0) {
-                            unregisterHostedView(a3)
+                            OP_HOST_ANIM_CONTROL -> {
+                                animationEngine.control(nodeId, a1, a3, a4)
+                            }
+                            else -> if (bid != 0) {
+                                hostBackends[bid]?.dispatchHostOp(opcode, a1, nodeId, a3, a4, inBatch = true)
+                                if (opcode == OP_HOST_ADOPT_VIEW) {
+                                    cachedId = 0
+                                    cachedBid = 0
+                                }
+                            } else if (opcode == OP_HOST_ADOPT_VIEW && a3 != 0) {
+                                unregisterHostedView(a3)
+                            }
                         }
                     }
 
@@ -1134,7 +1158,11 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                         val opcode = a0 and 0xFF
                         val nodeId = a2
                         val bid = lookupBid(nodeId)
-                        if (bid != 0) {
+                        if (opcode == OP_HOST_ANIM_SUBMIT) {
+                            if (bid != 0) {
+                                animationEngine.submitBinary(nodeId, slabView, a3, a4)
+                            }
+                        } else if (bid != 0) {
                             val str = decodeSlabSlice(slabView, a3, a4)
                             if (opcode == OP_HOST_SET_A11Y_STR) {
                                 applyA11yStrInternal(nodeId, bid, a1, str)
@@ -1574,9 +1602,9 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         a11yMeta.remove(nodeId)
         a11yDelegatedNodes.remove(nodeId)
         val bid = nodeBackend.remove(nodeId)
-        if (bid == 0) return
-        val backend = backends[bid]
+        val backend = if (bid != 0) backends[bid] else null
         runOnUiThreadSync {
+            animationEngine.onNodeDestroyed(nodeId)
             backend?.destroyView(nodeId)
         }
         if (rootNodeId == nodeId) {
@@ -1627,8 +1655,14 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     }
 
     fun dispatchHostOp(opcode: Int, propId: Int, nodeId: Int, arg0: Int, arg1: Int) {
-        val bid = nodeBackend[nodeId]
         val op = opcode and 0xFF
+        if (op == OP_HOST_ANIM_CONTROL) {
+            runOnUiThreadSync {
+                animationEngine.control(nodeId, propId, arg0, arg1)
+            }
+            return
+        }
+        val bid = nodeBackend[nodeId]
         if (bid == 0) {
             if (op == OP_HOST_ADOPT_VIEW && arg0 != 0) {
                 unregisterHostedView(arg0)
@@ -1636,16 +1670,29 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
             return
         }
         runOnUiThreadSync {
-            if (op == OP_HOST_SET_A11Y_I32) {
-                applyA11yI32Internal(nodeId, bid, propId, arg0)
-            } else {
-                hostBackends[bid]?.dispatchHostOp(op, propId, nodeId, arg0, arg1, inBatch = inFlushBatch)
+            when (op) {
+                OP_HOST_SET_A11Y_I32 -> applyA11yI32Internal(nodeId, bid, propId, arg0)
+                OP_HOST_SET_TRANSFORM -> {
+                    val view = getNativeView(nodeId)
+                    if (view != null) {
+                        animationEngine.applyTransform(view, propId, Float.fromBits(arg0), arg1, getDensity())
+                    }
+                }
+                else -> hostBackends[bid]?.dispatchHostOp(op, propId, nodeId, arg0, arg1, inBatch = inFlushBatch)
             }
         }
     }
 
-    /** Called from C11 JNI with zero-copy UTF-8 bytes from the SAB slab for host ops. */
+    /** Called from C11 JNI with zero-copy UTF-8 or binary `"NSA1"` bytes from the SAB slab for host ops. */
     fun dispatchHostOpSlab(opcode: Int, propId: Int, nodeId: Int, utf8Bytes: ByteArray) {
+        if ((opcode and 0xFF) == OP_HOST_ANIM_SUBMIT) {
+            if (nodeBackend[nodeId] == 0) return
+            val buf = ByteBuffer.wrap(utf8Bytes)
+            runOnUiThreadSync {
+                animationEngine.submitBinary(nodeId, buf, 0, utf8Bytes.size)
+            }
+            return
+        }
         val decoded = String(utf8Bytes, StandardCharsets.UTF_8)
         dispatchHostOpStr(opcode, propId, nodeId, decoded)
     }

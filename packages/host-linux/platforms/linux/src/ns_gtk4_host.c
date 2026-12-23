@@ -8,6 +8,7 @@
 
 #include "ns_gtk4_host.h"
 
+#include <math.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,6 +26,15 @@ typedef struct ns_gtk4_slot {
   float opacity;
   uint32_t visibility;
   bool clip_overflow;
+  float translate_x;
+  float translate_y;
+  float scale_x;
+  float scale_y;
+  float rotate_z;
+  float rotate_x;
+  float rotate_y;
+  float origin_x;
+  float origin_y;
 #ifdef NS_HAS_GTK4
   GtkWidget *widget;
 #endif
@@ -80,6 +90,10 @@ static void gtk4_create_view(void *ctx, ns_node_id_t node_id,
   slot->widget_opcode = widget_opcode;
   slot->opacity = 1.0f;
   slot->visibility = NS_VISIBILITY_VISIBLE;
+  slot->scale_x = 1.0f;
+  slot->scale_y = 1.0f;
+  slot->origin_x = 0.5f;
+  slot->origin_y = 0.5f;
 
 #ifdef NS_HAS_GTK4
   if (widget_opcode == NS_OP_WIDGET_TEXT) {
@@ -173,7 +187,6 @@ static void gtk4_apply_frame(void *ctx, ns_node_id_t node_id, const ns_rect_t *r
 
 static void gtk4_dispatch_op(void *ctx, uint8_t opcode, uint16_t prop_id,
                              ns_node_id_t node_id, uint32_t arg0, uint32_t arg1) {
-  (void)prop_id;
   (void)arg1;
   ns_gtk4_host_t *host = (ns_gtk4_host_t *)ctx;
   ns_gtk4_slot_t *slot = gtk4_get_slot(host, node_id);
@@ -211,6 +224,37 @@ static void gtk4_dispatch_op(void *ctx, uint8_t opcode, uint16_t prop_id,
       }
 #endif
       break;
+    case NS_OP_HOST_SET_TRANSFORM: {
+      const float val = ns_bits_to_f32(arg0);
+      if (prop_id != NS_TRANSFORM_RESET && !isfinite(val)) {
+        break;
+      }
+      switch (prop_id) {
+        case NS_TRANSFORM_TRANSLATE_X: slot->translate_x = val; break;
+        case NS_TRANSFORM_TRANSLATE_Y: slot->translate_y = val; break;
+        case NS_TRANSFORM_SCALE_X:     slot->scale_x = val; break;
+        case NS_TRANSFORM_SCALE_Y:     slot->scale_y = val; break;
+        case NS_TRANSFORM_ROTATE:      slot->rotate_z = val; break;
+        case NS_TRANSFORM_ROTATE_X:    slot->rotate_x = val; break;
+        case NS_TRANSFORM_ROTATE_Y:    slot->rotate_y = val; break;
+        case NS_TRANSFORM_ORIGIN_X:    slot->origin_x = val; break;
+        case NS_TRANSFORM_ORIGIN_Y:    slot->origin_y = val; break;
+        case NS_TRANSFORM_RESET:
+          slot->translate_x = 0.0f;
+          slot->translate_y = 0.0f;
+          slot->scale_x = 1.0f;
+          slot->scale_y = 1.0f;
+          slot->rotate_z = 0.0f;
+          slot->rotate_x = 0.0f;
+          slot->rotate_y = 0.0f;
+          slot->origin_x = 0.5f;
+          slot->origin_y = 0.5f;
+          break;
+        default:
+          break;
+      }
+      break;
+    }
     default:
       break;
   }
@@ -222,7 +266,9 @@ static const ns_host_vtable_t g_gtk4_vtable = {
   gtk4_attach_child,
   gtk4_detach_child,
   gtk4_apply_frame,
-  gtk4_dispatch_op
+  gtk4_dispatch_op,
+  NULL,
+  NULL
 };
 
 ns_gtk4_host_t *ns_gtk4_host_create(void *root_fixed_widget, uint32_t initial_capacity) {
