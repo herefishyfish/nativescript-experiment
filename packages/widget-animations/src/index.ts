@@ -80,15 +80,33 @@ export {
 
 export {
   ANIMATIONS_WIDGET_OPCODE,
-  AnimationEngine,
   AnimationProp,
-  animateSharedElements,
   applyAnimatedValues,
-  computeFlipTransform,
+  emitTrackValue,
+  type AnimationPropId,
+} from './sink-adapter.js';
+
+export {
   createColorInterpolator,
   createInterpolator,
+} from './interpolator.js';
+
+export {
+  animateSharedElements,
+  computeFlipTransform,
+  type SharedElementAnimator,
+} from './shared-element.js';
+
+export {
+  createParallelTimeline,
+  createSequenceTimeline,
+  createStaggerTimeline,
+  type TimelineHost,
+} from './timeline.js';
+
+export {
+  AnimationEngine,
   type AnimationEngineOptions,
-  type AnimationPropId,
 } from './engine.js';
 
 import {
@@ -101,7 +119,7 @@ import {
   ANIMATIONS_WIDGET_OPCODE,
   AnimationProp,
   applyAnimatedValues,
-} from './engine.js';
+} from './sink-adapter.js';
 import type {
   AnimatableValues,
   AnimationCommandSink,

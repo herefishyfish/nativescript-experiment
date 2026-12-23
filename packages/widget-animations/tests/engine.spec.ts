@@ -28,6 +28,9 @@ import {
   steps,
   u32ToF32,
   type AnimationCommandSink,
+  type AnimationHandle,
+  type AnimationSpec,
+  type SharedElementAnimator,
 } from '../src/index.js';
 
 function createJsSink() {
@@ -755,5 +758,54 @@ describe('timelines, interpolators, and FLIP shared elements', () => {
     expect(engine.getLiveValue(12, 'translateY')).toBe(0);
     expect(engine.getLiveValue(12, 'scaleX')).toBe(1);
     expect(engine.getLiveValue(12, 'scaleY')).toBe(1);
+  });
+
+  it('drives animateSharedElements through a minimal SharedElementAnimator mock', async () => {
+    const calls: Array<{ nodeId: number; spec: AnimationSpec }> = [];
+    const mockAnimator: SharedElementAnimator<number> = {
+      animate(nodeId, spec): AnimationHandle<number> {
+        calls.push({ nodeId, spec });
+        return {
+          id: createAnimationId(calls.length),
+          nodeId,
+          state: 'finished',
+          progress: 1,
+          currentTimeMs: 0,
+          playbackRate: 1,
+          finished: Promise.resolve('finished'),
+          pause: vi.fn(),
+          resume: vi.fn(),
+          cancel: vi.fn(),
+          finish: vi.fn(),
+          seek: vi.fn(),
+          setPlaybackRate: vi.fn(),
+          retarget: vi.fn(),
+        };
+      },
+    };
+
+    const tl = animateSharedElements(
+      mockAnimator,
+      [
+        {
+          key: 'card',
+          targetNodeId: 42,
+          fromRect: { x: 0, y: 0, width: 100, height: 50 },
+          toRect: { x: 50, y: 25, width: 200, height: 100 },
+        },
+      ],
+      { kind: 'timing', durationMs: 150, curve: 'linear' },
+    );
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.nodeId).toBe(42);
+    expect(calls[0]!.spec).toMatchObject({
+      kind: 'timing',
+      durationMs: 150,
+      curve: 'linear',
+      from: { translateX: -50, translateY: -25, scaleX: 0.5, scaleY: 0.5 },
+      to: { translateX: 0, translateY: 0, scaleX: 1, scaleY: 1 },
+    });
+    expect(await tl.finished).toEqual(['finished']);
   });
 });
