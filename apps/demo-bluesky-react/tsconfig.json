@@ -10,6 +10,7 @@
       "@ns-experiment/image-cache": ["../../packages/image-cache/src/index.ts"],
       "@ns-experiment/kernel": ["../../packages/kernel/src/index.ts"],
       "@ns-experiment/react": ["../../packages/react/src/index.ts"],
+      "@ns-experiment/widget-animations": ["../../packages/widget-animations/src/index.ts"],
       "@ns-experiment/widget-collection-view": ["../../packages/widget-collection-view/src/index.ts"]
     }
   },

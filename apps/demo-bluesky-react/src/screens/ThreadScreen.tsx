@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Text, TextField, View } from '@ns-experiment/react';
+import { Image, Text, TextField, View, useNsReactHost, type NsReactInstance } from '@ns-experiment/react';
+import { SPRING_SCREEN, animateInstance, useNativePulse } from '../services/animations.js';
 import type {
   CollectionItemActionEvent,
   CollectionItemTapEvent,
@@ -57,12 +58,50 @@ export function ThreadScreen({
   onOpenMoreSheet,
   onToast,
 }: ThreadScreenProps) {
+  const host = useNsReactHost();
+  const rootRef = useRef<NsReactInstance | null>(null);
+  const loadingPillRef = useRef<NsReactInstance | null>(null);
+  const closingRef = useRef(false);
   const cvRef = useRef<NativeCollectionViewHandle<ThreadCvItem>>(null);
   const rowsRef = useRef<ThreadRow[]>([]);
   const offlineRef = useRef(false);
   const [loading, setLoading] = useState(true);
   const [replyText, setReplyText] = useState('');
   const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    if (!host) return;
+    const h = animateInstance(host, rootRef.current, {
+      ...SPRING_SCREEN,
+      fill: 'forwards',
+      from: { translateX: 140, scaleX: 0.96, scaleY: 0.96, opacity: 0 },
+      to: { translateX: 0, scaleX: 1, scaleY: 1, opacity: 1 },
+    });
+    return () => {
+      h?.cancel({ commit: true });
+      host.kernel.flush();
+    };
+  }, [host]);
+
+  useNativePulse(loadingPillRef, loading, 0.45, 1.0, 620);
+
+  const handleAnimatedBack = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    if (!host) {
+      onBack();
+      return;
+    }
+    animateInstance(host, rootRef.current, {
+      kind: 'timing',
+      durationMs: 150,
+      curve: 'easeIn',
+      fill: 'forwards',
+      from: { translateX: 0, opacity: 1 },
+      to: { translateX: 160, opacity: 0 },
+    });
+    setTimeout(onBack, 155);
+  }, [host, onBack]);
 
   const templates = useMemo(() => buildThreadTemplates(palette, compact), [palette, compact]);
 
@@ -255,7 +294,7 @@ export function ThreadScreen({
   }, [anchorPost, onToast, replyText, rowToCvItem, sending]);
 
   return (
-    <View style={{ flex: 1, width: '100%', flexDirection: 'column', backgroundColor: palette.bg }}>
+    <View ref={rootRef} style={{ flex: 1, width: '100%', flexDirection: 'column', backgroundColor: palette.bg }}>
       {/* Header */}
       <View
         style={{
@@ -272,7 +311,7 @@ export function ThreadScreen({
         }}
       >
         <View
-          onTap={onBack}
+          onTap={handleAnimatedBack}
           style={{ width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 19 }}
         >
           <Image src="res://ic_back" stretch="aspectFit" tintColor={palette.textPrimary} style={{ width: 22, height: 22 }} />
@@ -318,6 +357,7 @@ export function ThreadScreen({
             }}
           >
             <View
+              ref={loadingPillRef}
               style={{
                 backgroundColor: palette.surface,
                 borderRadius: 16,

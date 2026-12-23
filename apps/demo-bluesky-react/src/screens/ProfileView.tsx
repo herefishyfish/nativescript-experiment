@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Text, View } from '@ns-experiment/react';
+import { Image, Text, View, useNsReactHost, type NsReactInstance } from '@ns-experiment/react';
+import { SPRING_BOUNCY, SPRING_SCREEN, animateInstance } from '../services/animations.js';
 import type {
   CollectionItemActionEvent,
   CollectionItemTapEvent,
@@ -67,6 +68,11 @@ export function ProfileView({
   onToast,
   collectionRef,
 }: ProfileViewProps) {
+  const host = useNsReactHost();
+  const rootRef = useRef<NsReactInstance | null>(null);
+  const avatarRingRef = useRef<NsReactInstance | null>(null);
+  const followBtnRef = useRef<NsReactInstance | null>(null);
+  const closingRef = useRef(false);
   const internalRef = useRef<NativeCollectionViewHandle<PostCvItem>>(null);
   const cvRef = collectionRef ?? internalRef;
   const postsRef = useRef<BskyPost[]>([]);
@@ -76,6 +82,43 @@ export function ProfileView({
   const [filter, setFilter] = useState<ProfileFilter>('posts_no_replies');
   const [following, setFollowing] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!host) return;
+    if (showBackHeader) {
+      animateInstance(host, rootRef.current, {
+        ...SPRING_SCREEN,
+        fill: 'forwards',
+        from: { translateX: 140, scaleX: 0.96, scaleY: 0.96, opacity: 0 },
+        to: { translateX: 0, scaleX: 1, scaleY: 1, opacity: 1 },
+      });
+    }
+    animateInstance(host, avatarRingRef.current, {
+      ...SPRING_BOUNCY,
+      delayMs: showBackHeader ? 70 : 0,
+      fill: 'both',
+      from: { scaleX: 0.55, scaleY: 0.55, opacity: 0 },
+      to: { scaleX: 1, scaleY: 1, opacity: 1 },
+    });
+  }, [host, showBackHeader, actor]);
+
+  const handleAnimatedBack = useCallback(() => {
+    if (!onBack || closingRef.current) return;
+    closingRef.current = true;
+    if (!host) {
+      onBack();
+      return;
+    }
+    animateInstance(host, rootRef.current, {
+      kind: 'timing',
+      durationMs: 150,
+      curve: 'easeIn',
+      fill: 'forwards',
+      from: { translateX: 0, opacity: 1 },
+      to: { translateX: 160, opacity: 0 },
+    });
+    setTimeout(onBack, 155);
+  }, [host, onBack]);
 
   const templates = useMemo(() => buildPostTemplates(palette, compact), [palette, compact]);
 
@@ -221,7 +264,7 @@ export function ProfileView({
   const statsText = `${formatCount(profile?.followersCount ?? 0) || '0'} followers  ·  ${formatCount(profile?.followsCount ?? 0) || '0'} following  ·  ${formatCount(profile?.postsCount ?? 0) || '0'} posts`;
 
   return (
-    <View style={{ flex: 1, width: '100%', flexDirection: 'column', backgroundColor: palette.bg }}>
+    <View ref={rootRef} style={{ flex: 1, width: '100%', flexDirection: 'column', backgroundColor: palette.bg }}>
       {showBackHeader ? (
         <>
           <View
@@ -238,7 +281,7 @@ export function ProfileView({
             }}
           >
             <View
-              onTap={onBack}
+              onTap={handleAnimatedBack}
               style={{ width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 19 }}
             >
               <Image src="res://ic_back" stretch="aspectFit" tintColor={palette.textPrimary} style={{ width: 22, height: 22 }} />
@@ -272,7 +315,21 @@ export function ProfileView({
         >
           {showBackHeader ? (
             <View
-              onTap={handleToggleFollow}
+              ref={followBtnRef}
+              onTap={() => {
+                animateInstance(host, followBtnRef.current, {
+                  kind: 'keyframes',
+                  durationMs: 280,
+                  fill: 'forwards',
+                  keyframes: [
+                    { offset: 0, scaleX: 1, scaleY: 1 },
+                    { offset: 0.35, scaleX: 0.85, scaleY: 0.85 },
+                    { offset: 0.72, scaleX: 1.12, scaleY: 1.12 },
+                    { offset: 1, scaleX: 1, scaleY: 1 },
+                  ],
+                });
+                handleToggleFollow();
+              }}
               style={{
                 backgroundColor: following ? palette.surfaceElevated : palette.accent,
                 borderRadius: 18,
@@ -304,6 +361,7 @@ export function ProfileView({
 
         {/* Overlapping Circular Avatar Ring */}
         <View
+          ref={avatarRingRef}
           style={{
             position: 'absolute',
             left: 16,

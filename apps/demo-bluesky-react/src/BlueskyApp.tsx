@@ -1,5 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Scroll, Switch, Text, TextField, View, useNsReactHost } from '@ns-experiment/react';
+import {
+  Image,
+  Scroll,
+  Switch,
+  Text,
+  TextField,
+  View,
+  useNsReactHost,
+  type NsReactInstance,
+} from '@ns-experiment/react';
+import { CelebrationFx, type CelebrationBurst } from './components/CelebrationFx.js';
+import {
+  SPRING_BOUNCY,
+  SPRING_SNAPPY,
+  animateBatch,
+  animateInstance,
+  useNativePulse,
+} from './services/animations.js';
 import {
   ImageCacheIt,
   formatCacheBytes,
@@ -116,6 +133,23 @@ export function App() {
   } | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [burst, setBurst] = useState<CelebrationBurst | null>(null);
+  const burstSeqRef = useRef(0);
+
+  // Native Choreographer animation refs
+  const logoRef = useRef<NsReactInstance | null>(null);
+  const fabRef = useRef<NsReactInstance | null>(null);
+  const feedListWrapRef = useRef<NsReactInstance | null>(null);
+  const feedLoadingRef = useRef<NsReactInstance | null>(null);
+  const feedUnderlineRefs = useRef<Record<string, NsReactInstance | null>>({});
+  const tabPillRefs = useRef<Record<string, NsReactInstance | null>>({});
+  const tabPaneRefs = useRef<Record<string, NsReactInstance | null>>({});
+  const unreadBadgeRef = useRef<NsReactInstance | null>(null);
+
+  const triggerBurst = useCallback((kind: 'like' | 'repost') => {
+    burstSeqRef.current += 1;
+    setBurst({ id: burstSeqRef.current, kind });
+  }, []);
 
   const palette = useMemo(() => getPalette(themeMode), [themeMode]);
 
@@ -317,6 +351,71 @@ export function App() {
     void loadFeed(activeFeed, false);
   }, [activeFeed, loadFeed]);
 
+  // Animate Compose FAB pop-in whenever returning to Home tab
+  useEffect(() => {
+    if (!host || activeTab !== 'home' || stack.length > 0) return;
+    animateInstance(host, fabRef.current, {
+      ...SPRING_BOUNCY,
+      delayMs: 60,
+      fill: 'both',
+      from: { scaleX: 0.45, scaleY: 0.45, rotate: -45, opacity: 0 },
+      to: { scaleX: 1, scaleY: 1, rotate: 0, opacity: 1 },
+    });
+  }, [host, activeTab, stack.length]);
+
+  // Animate feed tab active underline + subtle feed glide on feed switch
+  useEffect(() => {
+    if (!host || activeTab !== 'home') return;
+    animateBatch(host, [
+      {
+        instance: feedUnderlineRefs.current[activeFeed.id],
+        spec: {
+          ...SPRING_BOUNCY,
+          fill: 'forwards',
+          from: { scaleX: 0.15, opacity: 0.3 },
+          to: { scaleX: 1, opacity: 1 },
+        },
+      },
+      {
+        instance: feedListWrapRef.current,
+        spec: {
+          ...SPRING_SNAPPY,
+          fill: 'forwards',
+          from: { translateY: 14, opacity: 0.5 },
+          to: { translateY: 0, opacity: 1 },
+        },
+      },
+    ]);
+  }, [host, activeFeed.id, activeTab]);
+
+  // Animate bottom nav active pill spring & active tab pane entrance
+  useEffect(() => {
+    if (!host) return;
+    animateBatch(host, [
+      {
+        instance: tabPillRefs.current[activeTab],
+        spec: {
+          ...SPRING_BOUNCY,
+          fill: 'forwards',
+          from: { scaleX: 0.65, scaleY: 0.78, translateY: 3 },
+          to: { scaleX: 1, scaleY: 1, translateY: 0 },
+        },
+      },
+      {
+        instance: tabPaneRefs.current[activeTab],
+        spec: {
+          ...SPRING_SNAPPY,
+          fill: 'forwards',
+          from: { translateY: 12, opacity: 0.45 },
+          to: { translateY: 0, opacity: 1 },
+        },
+      },
+    ]);
+  }, [host, activeTab]);
+
+  useNativePulse(feedLoadingRef, feedLoading, 0.45, 1.0, 620);
+  useNativePulse(unreadBadgeRef, unreadCount > 0, 0.6, 1.0, 850);
+
   // Re-skin existing list rows when theme changes
   useEffect(() => {
     if (visibleFeedRef.current.length > 0) {
@@ -414,6 +513,7 @@ export function App() {
           post.likeCount = Math.max(0, post.likeCount + (next ? 1 : -1));
           appStore.recordLike(post.uri, next);
           patch();
+          if (next) triggerBurst('like');
           if (appStore.session) {
             void toggleLikeRemote(appStore.session, post, next)
               .then((uri) => {
@@ -430,6 +530,7 @@ export function App() {
             post.repostCount = Math.max(0, post.repostCount + (next ? 1 : -1));
             appStore.recordRepost(post.uri, next);
             patch();
+            if (next) triggerBurst('repost');
             showToast(next ? 'Reposted to your feed' : 'Removed repost');
             if (appStore.session) {
               void toggleRepostRemote(appStore.session, post, next)
@@ -464,7 +565,7 @@ export function App() {
         }
       }
     },
-    [openMoreSheet, openRepostSheet, pushCompose, pushProfile, pushThread, showToast],
+    [openMoreSheet, openRepostSheet, pushCompose, pushProfile, pushThread, showToast, triggerBurst],
   );
 
   // Home CollectionView handlers
@@ -722,7 +823,20 @@ export function App() {
                 />
               </View>
               <View
-                onTap={() => feedCvRef.current?.scrollToIndex(0, true)}
+                ref={logoRef}
+                onTap={() => {
+                  animateInstance(host, logoRef.current, {
+                    kind: 'keyframes',
+                    durationMs: 460,
+                    fill: 'forwards',
+                    keyframes: [
+                      { offset: 0, rotate: 0, scaleX: 1, scaleY: 1 },
+                      { offset: 0.4, rotate: 180, scaleX: 1.28, scaleY: 1.28 },
+                      { offset: 1, rotate: 360, scaleX: 1, scaleY: 1 },
+                    ],
+                  });
+                  feedCvRef.current?.scrollToIndex(0, true);
+                }}
                 style={{ padding: 6 }}
               >
                 <Image src="res://ic_bluesky" stretch="aspectFit" style={{ width: 28, height: 28 }} />
@@ -759,6 +873,9 @@ export function App() {
 
         {/* TAB 1: HOME */}
         <View
+          ref={(el) => {
+            tabPaneRefs.current.home = el;
+          }}
           style={{
             flexGrow: 1,
             flexShrink: 1,
@@ -811,6 +928,9 @@ export function App() {
                         }}
                       />
                       <View
+                        ref={(el) => {
+                          feedUnderlineRefs.current[feed.id] = el;
+                        }}
                         style={{
                           width: '100%',
                           height: 3,
@@ -845,7 +965,7 @@ export function App() {
             </View>
           ) : null}
 
-          <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, height: 0, width: '100%' }}>
+          <View ref={feedListWrapRef} style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, height: 0, width: '100%' }}>
             <NativeCollectionView
               ref={feedCvRef}
               templates={postTemplates}
@@ -860,6 +980,7 @@ export function App() {
             {feedLoading ? (
               <View style={{ position: 'absolute', left: 0, top: 20, right: 0, alignItems: 'center' }}>
                 <View
+                  ref={feedLoadingRef}
                   style={{
                     backgroundColor: palette.surface,
                     borderRadius: 16,
@@ -878,7 +999,20 @@ export function App() {
 
             {/* Floating Compose FAB */}
             <View
-              onTap={() => pushCompose()}
+              ref={fabRef}
+              onTap={() => {
+                animateInstance(host, fabRef.current, {
+                  kind: 'keyframes',
+                  durationMs: 260,
+                  fill: 'forwards',
+                  keyframes: [
+                    { offset: 0, scaleX: 1, scaleY: 1, rotate: 0 },
+                    { offset: 0.4, scaleX: 0.82, scaleY: 0.82, rotate: -18 },
+                    { offset: 1, scaleX: 1.08, scaleY: 1.08, rotate: 0 },
+                  ],
+                });
+                pushCompose();
+              }}
               style={{
                 position: 'absolute',
                 right: 18,
@@ -903,6 +1037,9 @@ export function App() {
 
         {/* TAB 2: SEARCH */}
         <View
+          ref={(el) => {
+            tabPaneRefs.current.search = el;
+          }}
           style={{
             flexGrow: 1,
             flexShrink: 1,
@@ -1057,6 +1194,9 @@ export function App() {
 
         {/* TAB 3: ALERTS */}
         <View
+          ref={(el) => {
+            tabPaneRefs.current.alerts = el;
+          }}
           style={{
             flexGrow: 1,
             flexShrink: 1,
@@ -1103,6 +1243,9 @@ export function App() {
 
         {/* TAB 4: OWN PROFILE */}
         <View
+          ref={(el) => {
+            tabPaneRefs.current.profile = el;
+          }}
           style={{
             flexGrow: 1,
             flexShrink: 1,
@@ -1130,6 +1273,9 @@ export function App() {
 
         {/* TAB 5: SETTINGS */}
         <View
+          ref={(el) => {
+            tabPaneRefs.current.settings = el;
+          }}
           style={{
             flexGrow: 1,
             flexShrink: 1,
@@ -1439,6 +1585,9 @@ export function App() {
                 }}
               >
                 <View
+                  ref={(el) => {
+                    tabPillRefs.current[t.key] = el;
+                  }}
                   style={{
                     width: 48,
                     height: 28,
@@ -1451,6 +1600,7 @@ export function App() {
                   <Image src={t.icon} stretch="aspectFit" tintColor={tint} style={{ width: 20, height: 20 }} />
                   {t.key === 'alerts' && unreadCount > 0 ? (
                     <View
+                      ref={unreadBadgeRef}
                       style={{
                         position: 'absolute',
                         right: 6,
@@ -1562,6 +1712,14 @@ export function App() {
 
       {toast ? (
         <SnackbarOverlay toast={toast} palette={palette} onDismiss={() => setToast(null)} />
+      ) : null}
+
+      {burst ? (
+        <CelebrationFx
+          key={burst.id}
+          burst={burst}
+          onDone={(id) => setBurst((cur) => (cur && cur.id === id ? null : cur))}
+        />
       ) : null}
     </View>
   );

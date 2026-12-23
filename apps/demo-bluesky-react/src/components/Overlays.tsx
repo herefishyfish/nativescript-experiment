@@ -1,5 +1,13 @@
-import { Image, Text, View } from '@ns-experiment/react';
+import { useCallback, useEffect, useRef } from 'react';
+import { Image, Text, View, useNsReactHost, type NsReactInstance } from '@ns-experiment/react';
 import type { BskyImageEmbed, BskyPost } from '../models/bluesky.js';
+import {
+  SPRING_BOUNCY,
+  SPRING_SHEET,
+  SPRING_SNAPPY,
+  animateBatch,
+  animateInstance,
+} from '../services/animations.js';
 import type { ThemePalette } from '../services/theme.js';
 
 export interface SheetAction {
@@ -22,9 +30,100 @@ export function ActionSheetOverlay({
   readonly palette: ThemePalette;
   readonly onClose: () => void;
 }) {
+  const host = useNsReactHost();
+  const backdropRef = useRef<NsReactInstance | null>(null);
+  const sheetRef = useRef<NsReactInstance | null>(null);
+  const rowRefs = useRef<(NsReactInstance | null)[]>([]);
+  const closingRef = useRef(false);
+
+  useEffect(() => {
+    if (!host) return;
+    const entries: { instance: NsReactInstance | null | undefined; spec: any }[] = [
+      {
+        instance: backdropRef.current,
+        spec: {
+          kind: 'timing',
+          durationMs: 180,
+          curve: 'easeOut',
+          fill: 'forwards',
+          from: { opacity: 0 },
+          to: { opacity: 1 },
+        },
+      },
+      {
+        instance: sheetRef.current,
+        spec: {
+          ...SPRING_SHEET,
+          fill: 'forwards',
+          from: { translateY: 280, scaleX: 0.96, scaleY: 0.96 },
+          to: { translateY: 0, scaleX: 1, scaleY: 1 },
+        },
+      },
+    ];
+    for (let i = 0; i < actions.length; i++) {
+      entries.push({
+        instance: rowRefs.current[i],
+        spec: {
+          ...SPRING_SNAPPY,
+          delayMs: 40 + i * 38,
+          fill: 'both',
+          from: { translateY: 22, opacity: 0 },
+          to: { translateY: 0, opacity: 1 },
+        },
+      });
+    }
+    const handles = animateBatch(host, entries);
+    return () => {
+      for (const h of handles) h.cancel({ commit: true });
+      host.kernel.flush();
+    };
+  }, [host, actions.length]);
+
+  const dismiss = useCallback(
+    (after?: () => void) => {
+      if (closingRef.current) return;
+      closingRef.current = true;
+      if (!host) {
+        onClose();
+        after?.();
+        return;
+      }
+      animateBatch(host, [
+        {
+          instance: backdropRef.current,
+          spec: {
+            kind: 'timing',
+            durationMs: 155,
+            curve: 'easeIn',
+            fill: 'forwards',
+            from: { opacity: 1 },
+            to: { opacity: 0 },
+          },
+        },
+        {
+          instance: sheetRef.current,
+          spec: {
+            kind: 'timing',
+            durationMs: 155,
+            curve: 'easeIn',
+            fill: 'forwards',
+            from: { translateY: 0 },
+            to: { translateY: 280 },
+          },
+        },
+      ]);
+      setTimeout(() => {
+        onClose();
+        after?.();
+      }, 160);
+    },
+    [host, onClose],
+  );
+
   return (
     <View
-      onTap={onClose}
+      ref={backdropRef}
+      onTap={() => dismiss()}
       style={{
         position: 'absolute',
         left: 0,
@@ -36,6 +135,7 @@ export function ActionSheetOverlay({
       }}
     >
       <View
+        ref={sheetRef}
         onTap={() => {}}
         style={{
           width: '100%',
@@ -70,13 +170,13 @@ export function ActionSheetOverlay({
             style={{ fontSize: 13, color: palette.textSecondary, marginBottom: 4 }}
           />
         ) : null}
-        {actions.map((act) => (
+        {actions.map((act, idx) => (
           <View
             key={act.label}
-            onTap={() => {
-              onClose();
-              act.onPress();
+            ref={(el) => {
+              rowRefs.current[idx] = el;
             }}
+            onTap={() => dismiss(act.onPress)}
             style={{
               flexDirection: 'row',
               alignItems: 'center',
@@ -102,7 +202,7 @@ export function ActionSheetOverlay({
           </View>
         ))}
         <View
-          onTap={onClose}
+          onTap={() => dismiss()}
           style={{
             alignItems: 'center',
             paddingTop: 11,
@@ -131,11 +231,94 @@ export function LightboxOverlay({
   readonly onChangeIndex: (next: number) => void;
   readonly onClose: () => void;
 }) {
+  const host = useNsReactHost();
+  const backdropRef = useRef<NsReactInstance | null>(null);
+  const photoRef = useRef<NsReactInstance | null>(null);
+  const prevIdxRef = useRef<number>(index);
+  const closingRef = useRef(false);
+
+  useEffect(() => {
+    if (!host) return;
+    const handles = animateBatch(host, [
+      {
+        instance: backdropRef.current,
+        spec: {
+          kind: 'timing',
+          durationMs: 180,
+          curve: 'easeOut',
+          fill: 'forwards',
+          from: { opacity: 0 },
+          to: { opacity: 1 },
+        },
+      },
+      {
+        instance: photoRef.current,
+        spec: {
+          ...SPRING_SNAPPY,
+          fill: 'forwards',
+          from: { scaleX: 0.72, scaleY: 0.72, opacity: 0 },
+          to: { scaleX: 1, scaleY: 1, opacity: 1 },
+        },
+      },
+    ]);
+    return () => {
+      for (const h of handles) h.cancel({ commit: true });
+      host.kernel.flush();
+    };
+  }, [host]);
+
+  useEffect(() => {
+    if (!host || prevIdxRef.current === index) return;
+    const dir = index > prevIdxRef.current ? 1 : -1;
+    prevIdxRef.current = index;
+    animateInstance(host, photoRef.current, {
+      ...SPRING_SNAPPY,
+      fill: 'forwards',
+      from: { translateX: dir * 64, scaleX: 0.93, scaleY: 0.93, opacity: 0.2 },
+      to: { translateX: 0, scaleX: 1, scaleY: 1, opacity: 1 },
+    });
+  }, [host, index]);
+
+  const dismiss = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    if (!host) {
+      onClose();
+      return;
+    }
+    animateBatch(host, [
+      {
+        instance: backdropRef.current,
+        spec: {
+          kind: 'timing',
+          durationMs: 150,
+          curve: 'easeIn',
+          fill: 'forwards',
+          from: { opacity: 1 },
+          to: { opacity: 0 },
+        },
+      },
+      {
+        instance: photoRef.current,
+        spec: {
+          kind: 'timing',
+          durationMs: 150,
+          curve: 'easeIn',
+          fill: 'forwards',
+          from: { scaleX: 1, scaleY: 1, opacity: 1 },
+          to: { scaleX: 0.78, scaleY: 0.78, opacity: 0 },
+        },
+      },
+    ]);
+    setTimeout(onClose, 155);
+  }, [host, onClose]);
+
   const current = images[index] ?? images[0];
   if (!current) return null;
 
   return (
     <View
+      ref={backdropRef}
       style={{
         position: 'absolute',
         left: 0,
@@ -162,7 +345,7 @@ export function LightboxOverlay({
           style={{ fontSize: 15, fontWeight: 'bold', color: '#FFFFFF' }}
         />
         <View
-          onTap={onClose}
+          onTap={dismiss}
           style={{
             width: 36,
             height: 36,
@@ -176,7 +359,7 @@ export function LightboxOverlay({
         </View>
       </View>
 
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 8 }}>
+      <View ref={photoRef} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 8 }}>
         <Image
           src={current.fullsize || current.thumb}
           stretch="aspectFit"
@@ -258,8 +441,26 @@ export function SnackbarOverlay({
   readonly palette: ThemePalette;
   readonly onDismiss: () => void;
 }) {
+  const host = useNsReactHost();
+  const barRef = useRef<NsReactInstance | null>(null);
+
+  useEffect(() => {
+    if (!host) return;
+    const handle = animateInstance(host, barRef.current, {
+      ...SPRING_BOUNCY,
+      fill: 'forwards',
+      from: { translateY: 68, scaleX: 0.9, scaleY: 0.9, opacity: 0 },
+      to: { translateY: 0, scaleX: 1, scaleY: 1, opacity: 1 },
+    });
+    return () => {
+      handle?.cancel({ commit: true });
+      host.kernel.flush();
+    };
+  }, [host, toast.message]);
+
   return (
     <View
+      ref={barRef}
       style={{
         position: 'absolute',
         left: 16,
@@ -268,7 +469,7 @@ export function SnackbarOverlay({
         backgroundColor: palette.surfaceElevated,
         borderColor: palette.border,
         borderWidth: 1,
-        borderRadius: 12,
+        borderRadius: 14,
         paddingTop: 12,
         paddingBottom: 12,
         paddingLeft: 16,

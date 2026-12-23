@@ -37,6 +37,10 @@ export default defineConfig({
       '@ns-experiment/image-cache': path.resolve(__dirname, '../../packages/image-cache/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/kernel/src/index.ts'),
       '@ns-experiment/react': path.resolve(__dirname, '../../packages/react/src/index.ts'),
+      '@ns-experiment/widget-animations': path.resolve(
+        __dirname,
+        '../../packages/widget-animations/src/index.ts',
+      ),
       '@ns-experiment/widget-collection-view': path.resolve(
         __dirname,
         '../../packages/widget-collection-view/src/index.ts',
