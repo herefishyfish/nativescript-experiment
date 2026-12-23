@@ -57,6 +57,7 @@ internal class NsAnimationEngine(
     private val pendingEventNodeIds = ArrayList<Int>(4)
     private val pendingEventNames = ArrayList<String>(4)
     private val pendingEventValues = ArrayList<String>(4)
+    private var flushingEvents = false
     private val springScratch = FloatArray(2)
     private var choreographer: Choreographer? = null
     private var callbackScheduled = false
@@ -229,12 +230,13 @@ internal class NsAnimationEngine(
         val shouldRun = hasRunnableAnimation()
         if (shouldRun && !callbackScheduled) {
             val ch = choreographer ?: Choreographer.getInstance().also { choreographer = it }
-            lastFrameNanos = 0L
             callbackScheduled = true
             ch.postFrameCallback(frameCallback)
-        } else if (!shouldRun && callbackScheduled) {
-            choreographer?.removeFrameCallback(frameCallback)
-            callbackScheduled = false
+        } else if (!shouldRun) {
+            if (callbackScheduled) {
+                choreographer?.removeFrameCallback(frameCallback)
+                callbackScheduled = false
+            }
             lastFrameNanos = 0L
         }
     }
@@ -387,20 +389,17 @@ internal class NsAnimationEngine(
     }
 
     private fun flushPendingEvents() {
-        val count = pendingEventNodeIds.size
-        if (count == 0) return
-        for (idx in 0 until count) {
-            host.emitAnimationEvent(pendingEventNodeIds[idx], pendingEventNames[idx], pendingEventValues[idx])
-        }
-        // Clear only the drained prefix in case a callback queued more events.
-        if (pendingEventNodeIds.size == count) {
-            pendingEventNodeIds.clear()
-            pendingEventNames.clear()
-            pendingEventValues.clear()
-        } else {
-            pendingEventNodeIds.subList(0, count).clear()
-            pendingEventNames.subList(0, count).clear()
-            pendingEventValues.subList(0, count).clear()
+        if (flushingEvents) return
+        flushingEvents = true
+        try {
+            while (pendingEventNodeIds.isNotEmpty()) {
+                val nodeId = pendingEventNodeIds.removeAt(0)
+                val eventName = pendingEventNames.removeAt(0)
+                val value = pendingEventValues.removeAt(0)
+                host.emitAnimationEvent(nodeId, eventName, value)
+            }
+        } finally {
+            flushingEvents = false
         }
     }
 }

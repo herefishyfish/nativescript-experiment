@@ -33,7 +33,7 @@ import {
 } from './animation-math.js';
 import { AnimationCurve, CubicBezierAnimationCurve } from './core-types.js';
 import type { CssColorLike } from './css/style.js';
-import { CssProperty, unsetValue } from './properties.js';
+import { unsetValue } from './properties.js';
 import {
   ANIM_PROGRAM_MAGIC,
   ANIM_PROGRAM_VERSION,
@@ -45,7 +45,7 @@ import {
   TransformProp,
   type StandardSabSession,
 } from './sab-android.js';
-import { View } from './view.js';
+import type { View } from './view.js';
 import { scheduleAnimationTask } from './animation-math.js';
 
 export {
@@ -683,111 +683,16 @@ export class Animation {
 }
 
 /* ============================================================================
- * View Transform Origin Properties & View.prototype Augmentation
+ * Compatibility Hook (`View` defines originX/Y, createAnimation, animate directly)
  * ============================================================================ */
 
-function parseOrigin(raw: string | number): number {
-  const n = typeof raw === 'number' ? raw : Number.parseFloat(raw);
-  return Number.isFinite(n) ? n : 0.5;
-}
-
-export const originXProperty = new CssProperty<View, number>({
-  name: 'originX',
-  cssName: 'origin-x',
-  defaultValue: 0.5,
-  valueConverter: parseOrigin,
-});
-
-export const originYProperty = new CssProperty<View, number>({
-  name: 'originY',
-  cssName: 'origin-y',
-  defaultValue: 0.5,
-  valueConverter: parseOrigin,
-});
-
-let viewAnimationSupportInstalled = false;
-
 /**
- * Idempotently attaches `originX`, `originY`, `createAnimation()`, and `animate()`
- * onto `View.prototype` (mirroring `ensureViewGestureSupport()`).
+ * Kept as an idempotent compatibility hook; `originX`, `originY`, `createAnimation()`,
+ * and `animate()` are now defined directly on `View` so bundlers with `"sideEffects": false`
+ * never tree-shake them away.
  */
 export function ensureViewAnimationSupport(): void {
-  if (viewAnimationSupportInstalled) {
-    return;
-  }
-  viewAnimationSupportInstalled = true;
-
-  const proto = View.prototype as unknown as Record<string | symbol, unknown>;
-
-  if (!('originX' in proto)) {
-    originXProperty.register(View);
-  }
-  if (!('originY' in proto)) {
-    originYProperty.register(View);
-  }
-
-  if (typeof proto[originXProperty.setNative] !== 'function') {
-    proto[originXProperty.setNative] = function viewSetNativeOriginX(this: View, value: number): void {
-      if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
-        this._sabSession.setHostTransform(this._sabNodeId, TransformProp.ORIGIN_X, value, 0);
-        return;
-      }
-      const native = this._nativeView as
-        | { setPivotX?: (x: number) => void; getWidth?: () => number }
-        | undefined;
-      if (native && typeof native.setPivotX === 'function') {
-        const w = typeof native.getWidth === 'function' ? Number(native.getWidth()) || 0 : this.getActualSize().width;
-        native.setPivotX(value * w);
-      }
-    };
-  }
-
-  if (typeof proto[originYProperty.setNative] !== 'function') {
-    proto[originYProperty.setNative] = function viewSetNativeOriginY(this: View, value: number): void {
-      if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
-        this._sabSession.setHostTransform(this._sabNodeId, TransformProp.ORIGIN_Y, value, 0);
-        return;
-      }
-      const native = this._nativeView as
-        | { setPivotY?: (y: number) => void; getHeight?: () => number }
-        | undefined;
-      if (native && typeof native.setPivotY === 'function') {
-        const h = typeof native.getHeight === 'function' ? Number(native.getHeight()) || 0 : this.getActualSize().height;
-        native.setPivotY(value * h);
-      }
-    };
-  }
-
-  if (typeof proto['createAnimation'] !== 'function') {
-    proto['createAnimation'] = function viewCreateAnimation(
-      this: View,
-      animationDefinition: AnimationDefinition,
-    ): Animation {
-      const def: AnimationDefinition = { ...animationDefinition, target: this };
-      return new Animation([def]);
-    };
-  }
-
-  if (typeof proto['animate'] !== 'function') {
-    proto['animate'] = function viewAnimate(
-      this: View,
-      animationDefinition: AnimationDefinition,
-    ): AnimationPromise {
-      const animation = this.createAnimation(animationDefinition);
-      return animation.play();
-    };
-  }
+  // No-op: View defines originX, originY, createAnimation(), and animate() directly.
 }
-
-ensureViewAnimationSupport();
 
 export { unsetValue };
-
-declare module './view.js' {
-  interface View {
-    originX: number;
-    originY: number;
-    createAnimation(animationDefinition: AnimationDefinition): Animation;
-    animate(animationDefinition: AnimationDefinition): AnimationPromise;
-  }
-}

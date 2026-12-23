@@ -7,6 +7,12 @@
  * inside `@ns-experiment/kernel` + `@ns-experiment/layout-mason`.
  */
 
+import {
+  Animation,
+  TransformProp,
+  type AnimationDefinition,
+  type AnimationPromise,
+} from './animation.js';
 import { CoreTypes, Length, PercentLength } from './core-types.js';
 import {
   CssScope,
@@ -3291,6 +3297,26 @@ export const rotateYProperty = new CssProperty<View, number>({
   valueConverter: (v) => Number.parseFloat(v) || 0,
 });
 
+export const originXProperty = new CssProperty<View, number>({
+  name: 'originX',
+  cssName: 'origin-x',
+  defaultValue: 0.5,
+  valueConverter: (v) => {
+    const n = Number.parseFloat(v);
+    return Number.isFinite(n) ? n : 0.5;
+  },
+});
+
+export const originYProperty = new CssProperty<View, number>({
+  name: 'originY',
+  cssName: 'origin-y',
+  defaultValue: 0.5,
+  valueConverter: (v) => {
+    const n = Number.parseFloat(v);
+    return Number.isFinite(n) ? n : 0.5;
+  },
+});
+
 export const androidElevationProperty = new CssProperty<View, number>({
   name: 'androidElevation',
   cssName: 'android-elevation',
@@ -3426,6 +3452,7 @@ export const topProperty = new CssProperty<View, number>({
 });
 
 export class View extends ViewBase {
+  [key: symbol]: any;
   declare width: LengthValue;
   declare height: LengthValue;
   declare minWidth: LengthValue;
@@ -6011,6 +6038,47 @@ export class View extends ViewBase {
     }
   }
 
+  declare originX: number;
+  declare originY: number;
+
+  [originXProperty.setNative](value: number): void {
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setHostTransform(this._sabNodeId, TransformProp.ORIGIN_X, value, 0);
+      return;
+    }
+    const native = this._nativeView as
+      | { setPivotX?: (x: number) => void; getWidth?: () => number }
+      | undefined;
+    if (native && typeof native.setPivotX === 'function') {
+      const w =
+        typeof native.getWidth === 'function' ? Number(native.getWidth()) || 0 : this.getActualSize().width;
+      native.setPivotX(value * w);
+    }
+  }
+
+  [originYProperty.setNative](value: number): void {
+    if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
+      this._sabSession.setHostTransform(this._sabNodeId, TransformProp.ORIGIN_Y, value, 0);
+      return;
+    }
+    const native = this._nativeView as
+      | { setPivotY?: (y: number) => void; getHeight?: () => number }
+      | undefined;
+    if (native && typeof native.setPivotY === 'function') {
+      const h =
+        typeof native.getHeight === 'function' ? Number(native.getHeight()) || 0 : this.getActualSize().height;
+      native.setPivotY(value * h);
+    }
+  }
+
+  createAnimation(animationDefinition: AnimationDefinition): Animation {
+    return new Animation([{ ...animationDefinition, target: this }]);
+  }
+
+  animate(animationDefinition: AnimationDefinition): AnimationPromise {
+    return this.createAnimation(animationDefinition).play();
+  }
+
   [androidElevationProperty.setNative](value: number): void {
     if (this.kernelHost === null && this._sabNodeId !== 0 && this._sabSession !== null && !this._sabHosted) {
       this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.ELEVATION, value);
@@ -6269,6 +6337,8 @@ scaleYProperty.register(View);
 rotateProperty.register(View);
 rotateXProperty.register(View);
 rotateYProperty.register(View);
+originXProperty.register(View);
+originYProperty.register(View);
 androidElevationProperty.register(View);
 clipToOutlineProperty.register(View);
 isEnabledProperty.register(View);
