@@ -8,6 +8,7 @@
 import {
   AbsoluteLayout,
   AnimationPromise,
+  Application,
   Color,
   CoreTypes,
   EventData,
@@ -17,12 +18,29 @@ import {
 } from '@nativescript/core';
 
 const TAG = 'NS_ANIM_H2H';
+const COLOR_TAG = 'NS_COLOR_WALL';
 const COLORS = [new Color('#38BDF8'), new Color('#A855F7'), new Color('#10B981')];
 const TARGET_BG = new Color('#EC4899');
+const WALL_PALETTE_A = [
+  new Color('#0EA5E9'),
+  new Color('#6366F1'),
+  new Color('#8B5CF6'),
+  new Color('#EC4899'),
+  new Color('#F43F5E'),
+  new Color('#F97316'),
+];
+const WALL_PALETTE_B = [
+  new Color('#10B981'),
+  new Color('#14B8A6'),
+  new Color('#06B6D4'),
+  new Color('#3B82F6'),
+  new Color('#A855F7'),
+  new Color('#F59E0B'),
+];
 const handler = new android.os.Handler(android.os.Looper.getMainLooper());
 
-function log(msg: string): void {
-  android.util.Log.i(TAG, msg);
+function log(msg: string, tag = TAG): void {
+  android.util.Log.i(tag, msg);
 }
 function nowNs(): number {
   return Number(java.lang.System.nanoTime());
@@ -151,6 +169,95 @@ function settleAll(promises: AnimationPromise[]): Promise<void> {
   return Promise.all(promises.map((p) => p.catch(() => {}))).then(() => undefined);
 }
 
+function buildTileWall(stage: AbsoluteLayout, cols: number, rows: number, radius: number): Label[] {
+  stage.removeChildren();
+  const stageW = 360;
+  const stageH = 560;
+  const tileW = Math.floor(stageW / cols);
+  const tileH = Math.floor(stageH / rows);
+  const gap = radius > 0 ? 2 : 0;
+  const count = cols * rows;
+  const items: Label[] = new Array(count);
+  for (let i = 0; i < count; i++) {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const lbl = new Label();
+    lbl.width = Math.max(4, tileW - gap);
+    lbl.height = Math.max(4, tileH - gap);
+    if (radius > 0) lbl.borderRadius = radius;
+    lbl.backgroundColor = WALL_PALETTE_A[(col + row) % WALL_PALETTE_A.length];
+    AbsoluteLayout.setLeft(lbl, col * tileW);
+    AbsoluteLayout.setTop(lbl, row * tileH);
+    stage.addChild(lbl);
+    items[i] = lbl;
+  }
+  return items;
+}
+
+function readNativeBgArgb(lbl: Label): number {
+  const nv = lbl.android as any;
+  const bg = nv?.getBackground?.();
+  if (bg) {
+    if (typeof bg.getBackgroundColor === 'function') return Number(bg.getBackgroundColor()) >>> 0;
+    if (typeof bg.getColor === 'function') {
+      const c = bg.getColor();
+      if (typeof c === 'number') return c >>> 0;
+      if (c && typeof c.getDefaultColor === 'function') return Number(c.getDefaultColor()) >>> 0;
+    }
+  }
+  const jsColor = lbl.backgroundColor as Color | undefined;
+  if (jsColor && typeof jsColor.argb === 'number') return jsColor.argb >>> 0;
+  return 0;
+}
+
+async function runColorWallSuite(stage: AbsoluteLayout, statusLbl: Label, density: number): Promise<void> {
+  let errors = 0;
+  const runCase = async (label: string, cols: number, rows: number, radius: number, durationMs: number) => {
+    statusLbl.text = `Core 9.1: ${label} (${cols}x${rows})...`;
+    const tiles = buildTileWall(stage, cols, rows, radius);
+    await afterNextFrame();
+    const t0 = nowNs();
+    const ps = tiles.map((v, i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      return v.animate({
+        backgroundColor: WALL_PALETTE_B[(col + row) % WALL_PALETTE_B.length],
+        duration: durationMs,
+        curve: CoreTypes.AnimationCurve.easeInOut,
+      });
+    });
+    const kickoffMs = Number(((nowNs() - t0) / 1e6).toFixed(3));
+    const stats = await measureWindow(durationMs);
+    await settleAll(ps);
+    const expected0 = WALL_PALETTE_B[0].argb >>> 0;
+    const actual0 = readNativeBgArgb(tiles[0]);
+    if (actual0 !== expected0) errors++;
+    const lastIdx = tiles.length - 1;
+    const expectedLast = WALL_PALETTE_B[((lastIdx % cols) + Math.floor(lastIdx / cols)) % WALL_PALETTE_B.length].argb >>> 0;
+    const actualLast = readNativeBgArgb(tiles[lastIdx]);
+    if (actualLast !== expectedLast) errors++;
+    stage.removeChildren();
+    await afterNextFrame();
+    return { tiles: tiles.length, cols, rows, radius, durationMs, kickoffMs, ...stats };
+  };
+
+  // Warmup (untimed 4x4)
+  {
+    const w = buildTileWall(stage, 4, 4, 0);
+    await afterNextFrame();
+    await settleAll(w.map((v) => v.animate({ backgroundColor: WALL_PALETTE_B[0], duration: 180 })));
+    stage.removeChildren();
+    await afterNextFrame();
+  }
+
+  const c1 = await runCase('C1_square_120', 10, 12, 0, 800);
+  const c2 = await runCase('C2_square_240', 12, 20, 0, 900);
+  const c3 = await runCase('C3_rounded_384', 16, 24, 4, 900);
+
+  statusLbl.text = `Core 9.1 Color Wall DONE (errors=${errors})`;
+  log(`JSON ${JSON.stringify({ engine: 'core-9.1', density, errors, c1, c2, c3 })}`, COLOR_TAG);
+}
+
 let started = false;
 
 export function onLoaded(args: EventData): void {
@@ -165,6 +272,18 @@ export function onLoaded(args: EventData): void {
     try {
       await afterNextFrame();
       await delayMs(150);
+
+      let colorWallMode = false;
+      try {
+        const act = Application.android.foregroundActivity || Application.android.startActivity;
+        colorWallMode = Boolean(act?.getIntent?.()?.getBooleanExtra?.('color_wall', false));
+      } catch {
+        colorWallMode = false;
+      }
+      if (colorWallMode) {
+        await runColorWallSuite(stage, statusLbl, density);
+        return;
+      }
 
       let errors = 0;
       const checkView = (lbl: Label, expectedTxDp: number, expectedAlpha: number, tolPx = 5) => {
