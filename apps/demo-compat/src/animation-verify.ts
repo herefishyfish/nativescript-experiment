@@ -165,7 +165,7 @@ export async function runAnimationEngineVerify(
     const timingHandle = engine.animate(engineNode, {
       kind: 'timing',
       durationMs: 180,
-      easing: 'easeInOut',
+      curve: 'easeInOut',
       from: { opacity: 1, translateX: 0, backgroundColor: 0xff0000ff },
       to: { opacity: 0.3, translateX: 50, backgroundColor: 0x00ff00ff },
     });
@@ -205,7 +205,7 @@ export async function runAnimationEngineVerify(
     const retargetHandle = engine.animate(engineNode, {
       kind: 'timing',
       durationMs: 120,
-      easing: 'easeOut',
+      curve: 'easeOut',
       to: { translateX: 18 },
     });
     kernel.flush();
