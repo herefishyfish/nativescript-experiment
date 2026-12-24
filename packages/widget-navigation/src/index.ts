@@ -1,3 +1,66 @@
+export {
+  ACTION_BAR_EVENTS,
+  ACTION_BAR_WIDGET_NAME,
+  ActionBarController,
+  ActionBarWidget,
+  dispatchActionBarEvent,
+  type ActionBarActionItem,
+  type ActionBarEventName,
+  type ActionBarOptions,
+} from './action-bar.js';
+
+export {
+  FRAGMENT_HOST_EVENTS,
+  FRAGMENT_HOST_WIDGET_NAME,
+  FragmentHostController,
+  FragmentHostWidget,
+  dispatchFragmentHostEvent,
+  isNativeFragmentHostAvailable,
+  type FragmentActiveEvent,
+  type FragmentDestroyedEvent,
+  type FragmentHostCommand,
+  type FragmentHostEventName,
+  type FragmentHostOptions,
+  type FragmentHostSupportProbe,
+  type FragmentPopEvent,
+} from './fragment-host.js';
+
+export {
+  DEFAULT_FADE_DURATION_MS,
+  DEFAULT_SLIDE_BG_OPACITY,
+  DEFAULT_SLIDE_PARALLAX,
+  DEFAULT_STACK_VIEWPORT,
+  M3_EMPHASIZED_ACCELERATE,
+  M3_EMPHASIZED_DECELERATE,
+  NavBackCoordinator,
+  NavigationStackController,
+  SPRING_SCREEN,
+  SPRING_SHEET,
+  animateStackTransition,
+  getStackAnimationEngine,
+  transitionToWireCode,
+  type NavBackAttachStackOptions,
+  type NavBackHost,
+  type NavBackInterceptor,
+  type NavBackRegistrationOptions,
+  type NavClearHistoryOptions,
+  type NavEntryState,
+  type NavHostAdapter,
+  type NavInitialEntry,
+  type NavPopOptions,
+  type NavPushOptions,
+  type NavReplaceOptions,
+  type NavStackAnimationOptions,
+  type NavStackEntry,
+  type NavStackListener,
+  type NavTransitionContext,
+  type NavTransitionDirection,
+  type NavTransitionType,
+  type NavigationStackControllerOptions,
+  type StackTransitionHandle,
+  type StackTransitionOptions,
+} from './stack-controller.js';
+
 /** Canonical 8-bit widget opcode for Navigation (0xA7). */
 export const NAVIGATION_WIDGET_OPCODE = 0xa7 as const;
 
