@@ -54,6 +54,8 @@ export interface NsHostContext {
   ): () => void;
   setBackHandler(handler: (() => void) | null): void;
   triggerBack(): boolean;
+  getFragmentHostSupport(): boolean;
+  layoutSubtreeRoot(nodeId: NodeId, widthDp: number, heightDp: number): void;
   registerAfterFlush(hook: (drained: number) => void): () => void;
   registerViewportListener(hook: (width: number, height: number) => void): () => void;
   runLayoutBenchmark(nodeCount: number): NsLayoutBenchmarkResult;

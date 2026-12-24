@@ -155,6 +155,14 @@ export class NsPlatformLocation extends PlatformLocation {
     this.historyGo(-1);
   }
 
+  clearHistory(): void {
+    const active = this.current;
+    this.stack.length = 0;
+    this.stack.push(active);
+    this.index = 0;
+    this.syncBackHandler();
+  }
+
   override historyGo(relativePosition = 0): void {
     const nextIndex = this.index + relativePosition;
     if (nextIndex < 0 || nextIndex >= this.stack.length) {
@@ -288,6 +296,12 @@ export class NsRouterLink {
     standalone: true,
   });
 }
+
+export {
+  PageRouterOutlet,
+  RouterExtensions,
+  type NsNavigationExtras,
+} from './page-router-outlet.js';
 
 /**
  * Provides real `@angular/router` (`provideRouter`) backed by a zero-DOM

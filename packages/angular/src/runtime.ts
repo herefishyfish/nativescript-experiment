@@ -91,6 +91,9 @@ export function createNsHostContext(options: CreateNsHostContextOptions = {}): N
     registerAnimationEventListener: (fn) => hostRuntime.registerAnimationEventListener(fn),
     setBackHandler: (handler) => hostRuntime.setBackHandler(handler),
     triggerBack: () => hostRuntime.triggerBack(),
+    getFragmentHostSupport: () => hostRuntime.getFragmentHostSupport(),
+    layoutSubtreeRoot: (nodeId, widthDp, heightDp) =>
+      hostRuntime.layoutSubtreeRoot(nodeId, widthDp, heightDp),
     registerAfterFlush: (hook) => hostRuntime.registerAfterFlush(hook),
     registerViewportListener: (hook) => hostRuntime.registerViewportListener(hook),
     runLayoutBenchmark: (nodeCount) => hostRuntime.runLayoutBenchmark(nodeCount),

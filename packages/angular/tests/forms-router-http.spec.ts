@@ -572,4 +572,165 @@ describe('@ns-experiment/angular Forms, Router Back/Guard, HTTP & Dynamic Host E
 
     host.destroy();
   });
+
+  it('uses Android V8 NsHttpHelper.requestDirect zero-copy UTF-8 transport when globalThis.fetch is unavailable', async () => {
+    const g = globalThis as Record<string, unknown>;
+    const origOrg = g['org'];
+    const capturedCalls: Array<{
+      method: string;
+      url: string;
+      headers: Record<string, string>;
+      bodyText: string;
+      decodeUtf8: boolean;
+    }> = [];
+
+    class FakeDirectCallback {
+      readonly impl: {
+        onResponse(
+          statusCode: number,
+          headersJson: string | null,
+          bodyBuf: unknown,
+          bodyUtf8: string | null,
+          error: string | null,
+        ): void;
+      };
+      constructor(impl: FakeDirectCallback['impl']) {
+        this.impl = impl;
+      }
+    }
+
+    (globalThis as { fetch?: unknown }).fetch = undefined;
+    g['org'] = {
+      nativescript: {
+        experiment: {
+          NsHttpDirectCallback: FakeDirectCallback,
+          NsHttpHelper: {
+            requestDirect(
+              method: string,
+              url: string,
+              headersJson: string | null,
+              bodyBuf: Uint8Array | null,
+              bodyLen: number,
+              _timeoutMs: number,
+              _followRedirects: boolean,
+              decodeUtf8: boolean,
+              cb: FakeDirectCallback,
+            ) {
+              const headers = headersJson
+                ? (JSON.parse(headersJson) as Record<string, string>)
+                : {};
+              const bodyText =
+                bodyBuf && bodyLen > 0
+                  ? new TextDecoder().decode(bodyBuf.subarray(0, bodyLen))
+                  : '';
+              capturedCalls.push({ method, url, headers, bodyText, decodeUtf8 });
+
+              if (url.includes('/not-modified')) {
+                cb.impl.onResponse(
+                  304,
+                  JSON.stringify({ etag: 'W/"ns-v8-1"', 'x-ratelimit-remaining': '57' }),
+                  null,
+                  '',
+                  null,
+                );
+                return;
+              }
+              if (url.includes('/network-err')) {
+                cb.impl.onResponse(0, null, null, null, 'UnknownHostException');
+                return;
+              }
+              if (method === 'POST') {
+                cb.impl.onResponse(
+                  201,
+                  JSON.stringify({ 'content-type': 'application/json' }),
+                  null,
+                  JSON.stringify({ created: true, echo: JSON.parse(bodyText) }),
+                  null,
+                );
+                return;
+              }
+              cb.impl.onResponse(
+                200,
+                JSON.stringify({
+                  etag: 'W/"ns-v8-1"',
+                  'x-ratelimit-limit': '60',
+                  'x-ratelimit-remaining': '58',
+                }),
+                null,
+                JSON.stringify([{ number: 10924, title: 'Real NativeScript Issue' }]),
+                null,
+              );
+            },
+          },
+        },
+      },
+    };
+
+    try {
+      @Component({
+        selector: 'test-android-http-root',
+        standalone: true,
+        schemas: [NO_ERRORS_SCHEMA],
+        template: `<view></view>`,
+      })
+      class AndroidHttpRoot {}
+
+      const host = createNsHostContext({ viewport: { width: 320, height: 480 } });
+      const appRef = await bootstrapApplication(AndroidHttpRoot, {
+        hostContext: host,
+        providers: [provideNativeScriptHttpClient(), provideZonelessChangeDetection()],
+      });
+      const http = appRef.injector.get(HttpClient);
+
+      // 1. GET JSON with response headers
+      const res = await firstValueFrom(
+        http.get<Array<{ number: number; title: string }>>(
+          'https://api.github.com/repos/NativeScript/NativeScript/issues?state=open&per_page=20',
+          { observe: 'response', headers: { 'User-Agent': 'NativeScript-GitHub-Angular/1.0' } },
+        ),
+      );
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual([{ number: 10924, title: 'Real NativeScript Issue' }]);
+      expect(res.headers.get('x-ratelimit-remaining')).toBe('58');
+      expect(res.headers.get('etag')).toBe('W/"ns-v8-1"');
+      expect(capturedCalls[0]!.decodeUtf8).toBe(true);
+      expect(capturedCalls[0]!.headers['User-Agent']).toBe('NativeScript-GitHub-Angular/1.0');
+
+      // 2. POST JSON encodes UTF-8 DirectByteBuffer payload and sets Content-Type
+      const postRes = await firstValueFrom(
+        http.post<{ created: boolean; echo: { title: string } }>(
+          'https://api.github.com/repos/NativeScript/NativeScript/issues',
+          { title: 'Android V8 Native POST' },
+        ),
+      );
+      expect(postRes).toEqual({ created: true, echo: { title: 'Android V8 Native POST' } });
+      expect(capturedCalls[1]!.headers['Content-Type']).toBe('application/json');
+
+      // 3. 304 Not Modified propagates as HttpErrorResponse with headers (for ETag interceptor)
+      let err304: HttpErrorResponse | null = null;
+      try {
+        await firstValueFrom(http.get('https://api.github.com/not-modified'));
+      } catch (e) {
+        err304 = e as HttpErrorResponse;
+      }
+      expect(err304).toBeInstanceOf(HttpErrorResponse);
+      expect(err304?.status).toBe(304);
+      expect(err304?.headers.get('x-ratelimit-remaining')).toBe('57');
+
+      // 4. Native transport error propagates as status 0 HttpErrorResponse
+      let netErr: HttpErrorResponse | null = null;
+      try {
+        await firstValueFrom(http.get('https://api.github.com/network-err'));
+      } catch (e) {
+        netErr = e as HttpErrorResponse;
+      }
+      expect(netErr).toBeInstanceOf(HttpErrorResponse);
+      expect(netErr?.status).toBe(0);
+      expect(netErr?.statusText).toContain('UnknownHostException');
+
+      host.destroy();
+    } finally {
+      g['org'] = origOrg;
+    }
+  });
 });

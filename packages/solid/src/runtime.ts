@@ -91,6 +91,8 @@ export interface NsSolidHostContext {
   registerAfterFlush(hook: (drained: number) => void): () => void;
   registerViewportListener(hook: (width: number, height: number) => void): () => void;
   registerAnimationEventListener(listener: AnimationEventListener): () => void;
+  getFragmentHostSupport(): boolean;
+  layoutSubtreeRoot(nodeId: NodeId, widthDp: number, heightDp: number): void;
   runLayoutBenchmark(nodeCount: number): NsLayoutBenchmarkResult;
   destroy(): void;
 }
@@ -275,6 +277,8 @@ export function createNsSolidHostContext(
     registerAfterFlush: (hook) => hostRuntime.registerAfterFlush(hook),
     registerViewportListener: (hook) => hostRuntime.registerViewportListener((w, h) => withNsSolidRenderer(renderer, () => hook(w, h))),
     registerAnimationEventListener: (listener) => hostRuntime.registerAnimationEventListener(listener),
+    getFragmentHostSupport: () => hostRuntime.getFragmentHostSupport(),
+    layoutSubtreeRoot: (nodeId, widthDp, heightDp) => hostRuntime.layoutSubtreeRoot(nodeId, widthDp, heightDp),
     runLayoutBenchmark: (nodeCount) => hostRuntime.runLayoutBenchmark(nodeCount),
 
     destroy(): void {

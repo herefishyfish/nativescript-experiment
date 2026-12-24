@@ -110,8 +110,13 @@ export interface NsReactHostContext {
   getRect(nodeId: NodeId): Rect;
   setViewport(width: number, height: number): number;
   dispatchNodeEvent(nodeId: NodeId, eventName: string, event?: unknown): boolean;
+  dispatchNodeValueEvent(nodeId: NodeId | number, eventName: string, rawValue: string): boolean;
   setBackHandler(handler: (() => void) | null): void;
   triggerBack(): boolean;
+  /** Returns true when running on Android with native `"ns/FragmentHost"` support. */
+  getFragmentHostSupport(): boolean;
+  /** Computes and applies layout for a Fragment-hosted page subtree root at `(widthDp, heightDp)`. */
+  layoutSubtreeRoot(nodeId: NodeId | number, widthDp: number, heightDp: number): void;
   registerAfterFlush(hook: (drained: number) => void): () => void;
   registerViewportListener(hook: (width: number, height: number) => void): () => void;
   /**
@@ -279,6 +284,15 @@ export function createNsReactHostContext(
       return handled;
     },
 
+    dispatchNodeValueEvent(
+      nodeId: NodeId | number,
+      eventName: string,
+      rawValue: string,
+    ): boolean {
+      if (destroyed) return false;
+      return hostRuntime.dispatchNodeValueEvent(nodeId, eventName, rawValue);
+    },
+
     setBackHandler(handler: (() => void) | null): void {
       hostRuntime.setBackHandler(
         handler
@@ -293,6 +307,14 @@ export function createNsReactHostContext(
 
     triggerBack(): boolean {
       return hostRuntime.triggerBack();
+    },
+
+    getFragmentHostSupport(): boolean {
+      return hostRuntime.getFragmentHostSupport();
+    },
+
+    layoutSubtreeRoot(nodeId: NodeId | number, widthDp: number, heightDp: number): void {
+      hostRuntime.layoutSubtreeRoot(nodeId, widthDp, heightDp);
     },
 
     registerAfterFlush(hook: (drained: number) => void): () => void {

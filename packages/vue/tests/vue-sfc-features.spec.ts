@@ -5,7 +5,10 @@ import {
   WidgetOpcode,
   createKernel,
   decodeSlabUtf8,
+  resetWireRegistry,
+  syncWireRegistry,
   u32ToF32,
+  type HostAdapter,
   type NodeId,
 } from '@ns-experiment/kernel';
 import { createMasonLayoutEngine } from '@ns-experiment/layout-mason';
@@ -25,10 +28,17 @@ import {
   type NsVueElement,
 } from '../src/index.js';
 import {
+  FRAGMENT_HOST_WIDGET_NAME,
   NS_VUE_BACK_CONTROLLER_KEY,
+  NsStackRouterView,
+  StackRouterView,
   createNativeScriptVueRouter,
+  createNsVueStackRouter,
+  dispatchFragmentHostEvent,
   useNativeScriptBack,
-} from '../src/router.js';
+  useStackRoute,
+  useStackRouter,
+} from '../src/index.js';
 
 function findByTag(root: NsVueElement, tag: string): NsVueElement | null {
   const lower = tag.toLowerCase();
@@ -931,5 +941,467 @@ describe('@ns-experiment/vue SFC scoped styles, v-model, Teleport, KeepAlive, Tr
 
     unregB();
     host.destroy();
+  });
+
+  it('supports <NsStackRouterView> + useStackRouter() preserving mounted screens and composing LIFO back interceptors', async () => {
+    const host = createNsVueHostContext({
+      viewport: { width: 393, height: 800 },
+      layout: createMasonLayoutEngine(),
+    });
+    const backend = host.kernel.backend as JsKernelBackend;
+
+    let homeMounts = 0;
+    let homeCounterRef = ref(0);
+    const modalOpen = ref(false);
+
+    const HomeScreen = defineComponent({
+      name: 'StackHomeScreen',
+      setup() {
+        homeMounts += 1;
+        const count = ref(0);
+        homeCounterRef = count;
+        const stack = useStackRouter();
+        return () =>
+          h('view', { id: 'stack-home', width: '100%', height: '100%' }, [
+            h('label', { id: 'stack-home-count' }, `Count:${count.value}`),
+            h(
+              'button',
+              {
+                id: 'stack-push-detail',
+                onTap: () => stack.push('/show/show-42'),
+              },
+              'Open Show',
+            ),
+          ]);
+      },
+    });
+
+    const DetailScreen = defineComponent({
+      name: 'StackDetailScreen',
+      setup() {
+        const stackRoute = useStackRoute();
+        useNativeScriptBack(() => {
+          if (modalOpen.value) {
+            modalOpen.value = false;
+            return true;
+          }
+          return false;
+        });
+        return () =>
+          h('view', { id: 'stack-detail', width: '100%', height: '100%' }, [
+            h(
+              'label',
+              { id: 'stack-detail-id' },
+              `Show:${String(stackRoute?.value.params.id ?? '')}`,
+            ),
+          ]);
+      },
+    });
+
+    const stackRouter = createNsVueStackRouter({
+      hostContext: host,
+      initialEntry: { route: '/' },
+      routes: [
+        { name: 'home', path: '/', component: HomeScreen },
+        { name: 'show', path: '/show/:id', component: DetailScreen },
+      ],
+    });
+
+    const Shell = defineComponent({
+      setup() {
+        return () =>
+          h('view', { id: 'stack-shell', width: 393, height: 800 }, [
+            h(NsStackRouterView, { id: 'main-stack-deck' }),
+          ]);
+      },
+    });
+
+    host.mount(Shell, undefined, (app) => {
+      app.use(stackRouter);
+    });
+    await nextTick();
+    host.flush();
+
+    expect(homeMounts).toBe(1);
+    const homeBefore = findById(host.root, 'stack-home')!;
+    const homeNodeId = homeBefore.id;
+    expect(stackRouter.canGoBack.value).toBe(false);
+    expect(host.triggerBack()).toBe(false);
+
+    // Mutate HomeScreen local state, then push DetailScreen on top
+    homeCounterRef.value = 19;
+    await nextTick();
+    dispatchNsVueEvent(findById(host.root, 'stack-push-detail')!, 'tap');
+    await nextTick();
+    host.flush();
+
+    expect(stackRouter.depth.value).toBe(2);
+    expect(stackRouter.canGoBack.value).toBe(true);
+    expect(findById(host.root, 'stack-detail')).not.toBeNull();
+    expect(findById(host.root, 'stack-detail-id')!.text).toBe('Show:show-42');
+    // Underlying HomeScreen stays mounted with identical NodeId and state!
+    expect(backend.hasNode(homeNodeId)).toBe(true);
+    expect(findById(host.root, 'stack-home')!.id).toBe(homeNodeId);
+
+    // Open overlay modal -> hardware Back closes modal FIRST without popping DetailScreen
+    modalOpen.value = true;
+    expect(host.triggerBack()).toBe(true);
+    await nextTick();
+    expect(modalOpen.value).toBe(false);
+    expect(stackRouter.depth.value).toBe(2);
+
+    // Next hardware Back pops DetailScreen, revealing exact same HomeScreen & state
+    expect(host.triggerBack()).toBe(true);
+    await nextTick();
+    host.flush();
+    expect(stackRouter.depth.value).toBe(1);
+    expect(findById(host.root, 'stack-detail')).toBeNull();
+    expect(findById(host.root, 'stack-home')!.id).toBe(homeNodeId);
+    expect(homeMounts).toBe(1);
+    expect(homeCounterRef.value).toBe(19);
+
+    // Hardware Back at root returns false (Android exits cleanly)
+    expect(host.triggerBack()).toBe(false);
+
+    stackRouter.dispose();
+    host.destroy();
+  });
+
+  it('emits 90Hz NSA1 slide + parallax animations on push/pop and defers exiting screen unmount until transition settles', async () => {
+    const submittedAnims: Array<{ nodeId: NodeId; magic: number }> = [];
+    const hostAdapter: HostAdapter = {
+      createView: () => {},
+      destroyView: () => {},
+      attachChild: () => {},
+      detachChild: () => {},
+      applyFrame: () => {},
+      dispatchOp(opcode, nodeId, _propId, _arg0, _arg1, slabBytes) {
+        if (opcode === 0x68 && slabBytes && slabBytes.byteLength >= 4) {
+          const magic = new DataView(
+            slabBytes.buffer,
+            slabBytes.byteOffset,
+            4,
+          ).getUint32(0, true);
+          submittedAnims.push({ nodeId, magic });
+        }
+      },
+    };
+
+    const kernel = createKernel({
+      layout: createMasonLayoutEngine(),
+      host: hostAdapter,
+    });
+    const host = createNsVueHostContext({
+      kernel,
+      viewport: { width: 393, height: 800 },
+    });
+
+    const unmountedRoutes: string[] = [];
+    const RootView = defineComponent({
+      setup() {
+        return () => h('view', { id: 'anim-root-screen', width: '100%', height: '100%' });
+      },
+    });
+    const PushedView = defineComponent({
+      setup() {
+        return () => h('view', { id: 'anim-pushed-screen', width: '100%', height: '100%' });
+      },
+    });
+
+    const stackRouter = createNsVueStackRouter({
+      hostContext: host,
+      initialEntry: { route: '/root' },
+      routes: [
+        { path: '/root', component: RootView },
+        { path: '/pushed', component: PushedView },
+      ],
+      animation: {
+        host,
+        flush: () => {
+          host.flush();
+        },
+        immediate: false,
+        fallbackTimeoutMs: 5000,
+      },
+      onEntryUnmount: (entry) => unmountedRoutes.push(entry.route),
+    });
+
+    const Shell = defineComponent({
+      setup() {
+        return () =>
+          h('view', { id: 'anim-shell', width: 393, height: 800 }, [
+            h(NsStackRouterView, { id: 'anim-stack-deck' }),
+          ]);
+      },
+    });
+
+    host.mount(Shell, undefined, (app) => {
+      app.use(stackRouter);
+    });
+    await nextTick();
+    host.flush();
+
+    const animsBeforePush = submittedAnims.length;
+    const pushedEntry = stackRouter.push('/pushed');
+    await nextTick();
+    host.flush();
+
+    // Slide push emits NSA1 slabs for entering layer AND underlying parallax layer
+    expect(stackRouter.isTransitioning.value).toBe(true);
+    expect(pushedEntry.state).toBe('entering');
+    expect(submittedAnims.length - animsBeforePush).toBeGreaterThanOrEqual(2);
+    expect(submittedAnims.every((a) => a.magic === 0x4e534131)).toBe(true);
+
+    // Complete push transition
+    stackRouter.completeTransition(pushedEntry.key);
+    await nextTick();
+    expect(stackRouter.isTransitioning.value).toBe(false);
+
+    // Pop -> exiting screen stays mounted while exit slide + parallax runs
+    const animsBeforePop = submittedAnims.length;
+    stackRouter.pop();
+    await nextTick();
+    host.flush();
+
+    expect(stackRouter.isTransitioning.value).toBe(true);
+    expect(findById(host.root, 'anim-pushed-screen')).not.toBeNull();
+    expect(unmountedRoutes).toEqual([]);
+    expect(submittedAnims.length - animsBeforePop).toBeGreaterThanOrEqual(2);
+
+    // Finish exit transition -> exiting screen unmounts cleanly
+    stackRouter.completeTransition(pushedEntry.key);
+    await nextTick();
+    host.flush();
+
+    expect(findById(host.root, 'anim-pushed-screen')).toBeNull();
+    expect(unmountedRoutes).toEqual(['/pushed']);
+    expect(stackRouter.depth.value).toBe(1);
+
+    stackRouter.dispose();
+    host.destroy();
+  });
+
+  it('auto-attaches native Android "ns/FragmentHost" in <StackRouterView>, dispatches FragmentTransaction commands, handles OS fragmentPop/fragmentDestroyed, and yields Back for OS Predictive Back', async () => {
+    syncWireRegistry({
+      version: 1,
+      backends: {},
+      widgets: {
+        [FRAGMENT_HOST_WIDGET_NAME]: {
+          id: 77,
+          props: {
+            commandJson: 1,
+            backgroundColor: 2,
+          },
+        },
+      },
+    });
+
+    const dispatchedCommands: Array<{ nodeId: NodeId; cmd: Record<string, unknown> }> = [];
+    let fragmentHostNodeId: NodeId | null = null;
+    const kernel = createKernel({
+      layout: createMasonLayoutEngine(),
+      widgets: {
+        [WidgetOpcode.DYNAMIC]: (nodeId, propId, _a0, _a1, slab) => {
+          if (propId === 1 && slab) {
+            const raw = decodeSlabUtf8(slab);
+            fragmentHostNodeId = nodeId;
+            dispatchedCommands.push({
+              nodeId,
+              cmd: JSON.parse(raw) as Record<string, unknown>,
+            });
+          }
+        },
+      },
+    });
+
+    const host = createNsVueHostContext({
+      kernel,
+      viewport: { width: 393, height: 800 },
+      androidRuntime: {
+        executeBatch: () => {},
+        setRootNodeId: () => {},
+        setNodeClickable: () => {},
+        hasFragmentHostSupport: () => true,
+      },
+    });
+
+    try {
+      expect(host.getFragmentHostSupport()).toBe(true);
+
+      const overlayOpen = ref(false);
+      const unmounted: string[] = [];
+
+      const TabHome = defineComponent({
+        setup() {
+          useNativeScriptBack(
+            () => {
+              if (overlayOpen.value) {
+                overlayOpen.value = false;
+                return true;
+              }
+              return false;
+            },
+            { isActive: () => overlayOpen.value },
+          );
+          return () => h('view', { id: 'frag-tab-home' });
+        },
+      });
+      const TabLibrary = defineComponent({
+        setup() {
+          return () => h('view', { id: 'frag-tab-lib' });
+        },
+      });
+      const ShowPage = defineComponent({
+        setup() {
+          const stackRoute = useStackRoute();
+          return () =>
+            h('view', { id: 'frag-show-page' }, [
+              h('label', { id: 'frag-show-label' }, String(stackRoute?.value.params.id ?? '')),
+            ]);
+        },
+      });
+      const EpPage = defineComponent({
+        setup() {
+          const stackRoute = useStackRoute();
+          return () =>
+            h('view', { id: 'frag-ep-page' }, [
+              h('label', { id: 'frag-ep-label' }, String(stackRoute?.value.params.epId ?? '')),
+            ]);
+        },
+      });
+
+      const routerBundle = createNativeScriptVueRouter({
+        hostContext: host,
+        rootPath: '/',
+        routes: [
+          { path: '/', component: TabHome },
+          { path: '/library', component: TabLibrary },
+        ],
+      });
+
+      const stackRouter = createNsVueStackRouter({
+        hostContext: host,
+        backController: routerBundle.backController,
+        allowEmpty: true,
+        defaultTransition: 'shared-axis-x',
+        routes: [
+          { path: '/show/:id', component: ShowPage },
+          { path: '/ep/:epId', component: EpPage },
+        ],
+        onEntryUnmount: (entry) => unmounted.push(entry.route),
+      });
+
+      const Shell = defineComponent({
+        setup() {
+          return () =>
+            h('view', { id: 'frag-shell', width: 393, height: 800 }, [
+              h(TabHome),
+              h(StackRouterView, { id: 'frag-stack-deck', overlay: true }),
+            ]);
+        },
+      });
+
+      host.mount(Shell, undefined, (app) => {
+        app.use(routerBundle);
+        app.use(stackRouter);
+      });
+      await routerBundle.router.push('/');
+      await routerBundle.router.isReady();
+      await nextTick();
+      host.flush();
+
+      // Empty overlay renders nothing
+      expect(findById(host.root, 'frag-stack-deck')).toBeNull();
+      expect(stackRouter.isFragmentBacked.value).toBe(false);
+
+      // Push ShowPage -> auto-mounts "ns/FragmentHost" and dispatches push command with shared-axis-x
+      const showEntry = stackRouter.push('/show/show-darknet');
+      await nextTick();
+      host.flush();
+
+      expect(stackRouter.isFragmentBacked.value).toBe(true);
+      expect(fragmentHostNodeId).not.toBeNull();
+      expect(dispatchedCommands).toHaveLength(1);
+      expect(dispatchedCommands[0]!.cmd).toMatchObject({
+        op: 'push',
+        key: showEntry.key,
+        transition: 'shared-axis-x',
+        addToBackStack: true,
+      });
+
+      // On root tab with no overlay open, Fragment-backed stack YIELDS Back (setBackHandler(null))
+      // so AndroidX FragmentManager 1.8+ runs native OS Predictive Back!
+      expect(host.triggerBack()).toBe(false);
+
+      // Opening an overlay sheet installs Back handler so overlay closes BEFORE OS Fragment pop
+      overlayOpen.value = true;
+      routerBundle.backController.sync();
+      expect(host.triggerBack()).toBe(true);
+      await nextTick();
+      expect(overlayOpen.value).toBe(false);
+      // Once overlay closes, yields Back back to AndroidX FragmentManager
+      expect(host.triggerBack()).toBe(false);
+
+      // Push EpPage on top of ShowPage
+      const epEntry = stackRouter.push('/ep/ep-154');
+      await nextTick();
+      host.flush();
+      expect(dispatchedCommands).toHaveLength(2);
+      expect(dispatchedCommands[1]!.cmd).toMatchObject({
+        op: 'push',
+        key: epEntry.key,
+        transition: 'shared-axis-x',
+        addToBackStack: true,
+      });
+
+      // Simulate native AndroidX FragmentManager popping EpPage via OS Predictive Back
+      expect(
+        dispatchFragmentHostEvent(
+          fragmentHostNodeId!,
+          'fragmentPop',
+          JSON.stringify({
+            key: epEntry.key,
+            nodeId: epEntry.nodeId ?? 0,
+            remainingKeys: [showEntry.key],
+            backStackCount: 1,
+          }),
+        ),
+      ).toBe(true);
+      await nextTick();
+      expect(stackRouter.depth.value).toBe(1);
+
+      expect(
+        dispatchFragmentHostEvent(
+          fragmentHostNodeId!,
+          'fragmentDestroyed',
+          JSON.stringify({
+            key: epEntry.key,
+            nodeId: epEntry.nodeId ?? 0,
+          }),
+        ),
+      ).toBe(true);
+      await nextTick();
+      expect(unmounted).toEqual(['/ep/ep-154']);
+      expect(findById(host.root, 'frag-ep-page')).toBeNull();
+
+      // If vue-router ALSO has tab history (/library), Back pops the Fragment stack BEFORE popping /library
+      await routerBundle.router.push('/library');
+      await nextTick();
+      const cmdsBeforeTabBack = dispatchedCommands.length;
+      expect(host.triggerBack()).toBe(true);
+      await nextTick();
+      expect(dispatchedCommands.length).toBe(cmdsBeforeTabBack + 1);
+      expect(dispatchedCommands[dispatchedCommands.length - 1]!.cmd).toMatchObject({
+        op: 'pop',
+        count: 1,
+      });
+      expect(routerBundle.router.currentRoute.value.path).toBe('/library');
+
+      stackRouter.dispose();
+      routerBundle.backController.dispose();
+    } finally {
+      resetWireRegistry({ keepSchemas: true });
+      host.destroy();
+    }
   });
 });

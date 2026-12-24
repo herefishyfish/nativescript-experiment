@@ -44,6 +44,8 @@ export interface NsVueHostContext {
   dispatchNodeEvent(nodeId: NodeId, eventName: string, event?: unknown): boolean;
   registerNodeValueListener(nodeId: NodeId | number, listener: (eventName: string, rawValue: string) => void): () => void;
   registerAnimationEventListener(listener: (animId: number, event: 'start' | 'finish' | 'cancel', nodeId: number) => void): () => void;
+  getFragmentHostSupport(): boolean;
+  layoutSubtreeRoot(nodeId: NodeId, widthDp: number, heightDp: number): void;
   setBackHandler(handler: (() => void) | null): void;
   triggerBack(): boolean;
   registerAfterFlush(hook: (drained: number) => void): () => void;
@@ -170,6 +172,9 @@ export function createNsVueHostContext(options: CreateNsVueHostContextOptions = 
     },
     registerNodeValueListener: (id, fn) => hostRuntime.registerNodeValueListener(id, fn),
     registerAnimationEventListener: (fn) => hostRuntime.registerAnimationEventListener(fn),
+    getFragmentHostSupport: () => hostRuntime.getFragmentHostSupport(),
+    layoutSubtreeRoot: (nodeId, widthDp, heightDp) =>
+      hostRuntime.layoutSubtreeRoot(nodeId, widthDp, heightDp),
     setBackHandler: (handler) => hostRuntime.setBackHandler(handler),
     triggerBack: () => hostRuntime.triggerBack(),
     registerAfterFlush: (hook) => hostRuntime.registerAfterFlush(hook),

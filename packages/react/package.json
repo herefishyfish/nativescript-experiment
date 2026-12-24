@@ -15,7 +15,8 @@
   "dependencies": {
     "@ns-experiment/core": "workspace:*",
     "@ns-experiment/host": "workspace:*",
-    "@ns-experiment/kernel": "workspace:*"
+    "@ns-experiment/kernel": "workspace:*",
+    "@ns-experiment/widget-navigation": "workspace:*"
   },
   "devDependencies": {
     "@ns-experiment/layout-mason": "workspace:*"

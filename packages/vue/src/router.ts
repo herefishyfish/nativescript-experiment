@@ -22,9 +22,21 @@ import type { NsVueHostContext } from './runtime.js';
  */
 export type NsVueBackInterceptor = () => boolean | Promise<boolean>;
 
+export interface NsVueBackInterceptorOptions {
+  /** Higher priority runs first; equal priorities run in LIFO order. Default: `0`. */
+  readonly priority?: number | undefined;
+  /** Optional predicate indicating whether this interceptor is currently eligible to consume Back. */
+  readonly isActive?: (() => boolean) | undefined;
+}
+
 export interface NsVueBackController {
-  /** Registers a LIFO back-press interceptor (highest priority runs first). Returns an unregister fn. */
-  pushInterceptor(interceptor: NsVueBackInterceptor): () => void;
+  /** Registers a priority/LIFO back-press interceptor (higher priority, then LIFO runs first). Returns an unregister fn. */
+  pushInterceptor(
+    interceptor: NsVueBackInterceptor,
+    options?: NsVueBackInterceptorOptions,
+  ): () => void;
+  /** Returns whether the bound `vue-router` itself has back history or is off `rootPath`. */
+  canRouterGoBack?(): boolean;
   /** Manually synchronizes `NsVueHostContext.setBackHandler` with router + interceptor state. */
   sync(): void;
   /** Unregisters router hooks and clears the Android Back handler. */
@@ -125,35 +137,63 @@ export function bindNativeScriptRouterBack(
   options: BindNativeScriptRouterBackOptions = {},
 ): NsVueBackController {
   const rootPath = options.rootPath ?? '/';
-  const interceptors: NsVueBackInterceptor[] = [];
+  interface RegisteredInterceptor {
+    readonly order: number;
+    readonly priority: number;
+    readonly fn: NsVueBackInterceptor;
+    readonly isActive: (() => boolean) | undefined;
+  }
+  const interceptors: RegisteredInterceptor[] = [];
+  let nextOrder = 1;
   if (options.beforeBack) {
-    interceptors.push(options.beforeBack);
+    interceptors.push({
+      order: nextOrder++,
+      priority: 0,
+      fn: options.beforeBack,
+      isActive: undefined,
+    });
   }
 
   const historyTracker = trackRouterHistoryDepth(router.options?.history, rootPath);
   let disposed = false;
   let inFlight = false;
 
-  const canHandleBack = (): boolean => {
-    if (interceptors.length > 0) return true;
+  const hasActiveInterceptor = (): boolean => {
+    for (let i = 0; i < interceptors.length; i += 1) {
+      const entry = interceptors[i]!;
+      if (!entry.isActive || entry.isActive()) return true;
+    }
+    return false;
+  };
+
+  const canRouterGoBack = (): boolean => {
     if (historyTracker.canGoBack()) return true;
     const currentPath = router.currentRoute?.value?.path ?? rootPath;
     return currentPath !== rootPath;
+  };
+
+  const canHandleBack = (): boolean => {
+    if (hasActiveInterceptor()) return true;
+    return canRouterGoBack();
   };
 
   const handleBackPress = async (): Promise<void> => {
     if (disposed || inFlight) return;
     inFlight = true;
     try {
-      // 1. Run LIFO interceptors on a snapshot (e.g. dismiss Teleport full-screen player sheet first)
-      const snapshot = [...interceptors];
-      for (let i = snapshot.length - 1; i >= 0; i--) {
+      // 1. Run interceptors in priority-descending, then LIFO order
+      //    (e.g. dismiss Teleport full-screen player sheet first, then pop stack router)
+      const snapshot = [...interceptors].sort(
+        (a, b) => b.priority - a.priority || b.order - a.order,
+      );
+      for (let i = 0; i < snapshot.length; i += 1) {
         if (disposed) return;
-        const fn = snapshot[i];
-        if (!fn) continue;
+        const entry = snapshot[i]!;
+        if (!interceptors.includes(entry)) continue;
+        if (entry.isActive && !entry.isActive()) continue;
         let consumed = false;
         try {
-          consumed = Boolean(await fn());
+          consumed = Boolean(await entry.fn());
         } catch (err) {
           console.error('[NsVueBackController] Back interceptor error:', err);
           consumed = false;
@@ -204,17 +244,27 @@ export function bindNativeScriptRouterBack(
   sync();
 
   return {
-    pushInterceptor(interceptor: NsVueBackInterceptor): () => void {
-      interceptors.push(interceptor);
+    pushInterceptor(
+      interceptor: NsVueBackInterceptor,
+      interceptorOptions?: NsVueBackInterceptorOptions,
+    ): () => void {
+      const entry: RegisteredInterceptor = {
+        order: nextOrder++,
+        priority: interceptorOptions?.priority ?? 0,
+        fn: interceptor,
+        isActive: interceptorOptions?.isActive,
+      };
+      interceptors.push(entry);
       sync();
       return () => {
-        const idx = interceptors.indexOf(interceptor);
+        const idx = interceptors.indexOf(entry);
         if (idx !== -1) {
           interceptors.splice(idx, 1);
           sync();
         }
       };
     },
+    canRouterGoBack,
     sync,
     dispose(): void {
       if (disposed) return;
@@ -293,12 +343,68 @@ export function createNativeScriptVueRouter(
  * Vue composable for screens/overlays to register a scoped Android hardware Back
  * interceptor (automatically unregistered on unmount).
  */
-export function useNativeScriptBack(interceptor: NsVueBackInterceptor): () => void {
+export function useNativeScriptBack(
+  interceptor: NsVueBackInterceptor,
+  options?: NsVueBackInterceptorOptions,
+): () => void {
   const controller = inject(NS_VUE_BACK_CONTROLLER_KEY, null);
   if (!controller) {
     return () => {};
   }
-  const unregister = controller.pushInterceptor(interceptor);
+  const unregister = controller.pushInterceptor(interceptor, options);
   onUnmounted(unregister);
   return unregister;
 }
+
+export {
+  ACTION_BAR_EVENTS,
+  ACTION_BAR_WIDGET_NAME,
+  ActionBarController,
+  ActionBarWidget,
+  FRAGMENT_HOST_EVENTS,
+  FRAGMENT_HOST_WIDGET_NAME,
+  FragmentHostController,
+  FragmentHostWidget,
+  M3_EMPHASIZED_ACCELERATE,
+  M3_EMPHASIZED_DECELERATE,
+  NS_VUE_STACK_ENTRY_KEY,
+  NS_VUE_STACK_ROUTER_KEY,
+  NavBackCoordinator,
+  NavigationStackController,
+  NsStackRouterView,
+  SPRING_SCREEN,
+  SPRING_SHEET,
+  StackRouterView,
+  animateStackTransition,
+  createNsVueStackRouter,
+  dispatchActionBarEvent,
+  dispatchFragmentHostEvent,
+  getStackAnimationEngine,
+  isNativeFragmentHostAvailable,
+  matchStackRoute,
+  transitionToWireCode,
+  useOptionalStackRouter,
+  useStackRoute,
+  useStackRouter,
+  type ActionBarActionItem,
+  type ActionBarOptions,
+  type CreateNsVueStackRouterOptions,
+  type FragmentActiveEvent,
+  type FragmentDestroyedEvent,
+  type FragmentHostCommand,
+  type FragmentHostOptions,
+  type FragmentPopEvent,
+  type NavClearHistoryOptions,
+  type NavInitialEntry,
+  type NavPopOptions,
+  type NavPushOptions,
+  type NavReplaceOptions,
+  type NavStackAnimationOptions,
+  type NavStackEntry,
+  type NavTransitionContext,
+  type NavTransitionType,
+  type NsStackParams,
+  type NsStackRouteMatch,
+  type NsStackRouteRecord,
+  type NsVueStackRouter,
+} from './stack-router.js';

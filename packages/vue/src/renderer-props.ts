@@ -7,6 +7,11 @@ import {
   type NodeId,
 } from '@ns-experiment/kernel';
 import {
+  FORMATTED_STRING_PROP_ID,
+  encodeFormattedSpans,
+  type FormattedSpanInput,
+} from '@ns-experiment/core';
+import {
   MASON_VIEW_STYLE_PROPS,
   applyPropToKernel,
   collectStyleEntries,
@@ -323,6 +328,17 @@ export function applyVueProp(
 
   const norm = normalizeStyleKey(key);
   if (norm === 'modelValue') return;
+
+  if (norm === 'formattedText' && el.opcode === WidgetOpcode.TEXT) {
+    const encoded =
+      typeof value === 'string'
+        ? value
+        : Array.isArray(value)
+          ? encodeFormattedSpans(value as readonly FormattedSpanInput[])
+          : '[]';
+    setWidgetStringProp(kernel, el.id, WidgetOpcode.TEXT, FORMATTED_STRING_PROP_ID, encoded);
+    return;
+  }
 
   if (value === undefined || value === null) {
     const cssFallback = el.appliedCssProps.get(norm);

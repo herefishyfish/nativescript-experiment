@@ -59,7 +59,10 @@ export {
 export {
   NsPlatformLocation,
   NsRouterLink,
+  PageRouterOutlet,
+  RouterExtensions,
   provideNativeScriptRouter,
+  type NsNavigationExtras,
 } from './router.js';
 export {
   NS_FORMS_DIRECTIVES,
