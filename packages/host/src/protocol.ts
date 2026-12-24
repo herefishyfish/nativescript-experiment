@@ -310,6 +310,16 @@ export interface AndroidRuntimeBridge {
   setNodeClickable?: (nodeId: number, clickable: boolean) => void;
   setBackPressListener?: (listener: unknown) => void;
   dispatchBackPressed?: () => boolean;
+  getActivity?: () => unknown | null;
+  getFragmentActivity?: () => unknown | null;
+  getNativeView?: (nodeId: number) => unknown | null;
+  detachNativeViewFromParent?: (nodeId: number) => unknown | null;
+  layoutSubtreeRoot?: (nodeId: number, widthDp: number, heightDp: number) => void;
+  registerSubtreeRoot?: (nodeId: number) => void;
+  unregisterSubtreeRoot?: (nodeId: number) => void;
+  hasFragmentHostSupport?: () => boolean;
+  getFragmentBackStackCount?: () => number;
+  emitNodeValueEvent?: (nodeId: number, eventName: string, value: string) => void;
   setDefaultBackend?: (backendId: number) => void;
   getDefaultBackendId?: () => number;
   getRegisteredBackendNames?: () => readonly string[] | ArrayLike<string>;

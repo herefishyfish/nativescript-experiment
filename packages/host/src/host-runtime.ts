@@ -93,6 +93,10 @@ export interface KernelHostRuntime {
   registerAnimationEventListener(listener: AnimationEventListener): () => void;
   setBackHandler(handler: (() => void) | null): void;
   triggerBack(): boolean;
+  /** Returns true when running on Android with native `"ns/FragmentHost"` support. */
+  getFragmentHostSupport(): boolean;
+  /** Computes and applies layout for a Fragment-hosted page subtree root at `(widthDp, heightDp)`. */
+  layoutSubtreeRoot(nodeId: NodeId | number, widthDp: number, heightDp: number): void;
   registerAfterFlush(hook: (drained: number) => void): () => void;
   notifyAfterFlush(drained: number): void;
   registerViewportListener(hook: (width: number, height: number) => void): () => void;
@@ -105,6 +109,23 @@ function parseAnimEventKind(eventName: string): AnimationLifecycleEvent | null {
   if (eventName === 'anim:finish') return 'finish';
   if (eventName === 'anim:cancel') return 'cancel';
   return null;
+}
+
+/**
+ * Returns `true` when the given host runtime or `AndroidRuntimeBridge` supports native
+ * AndroidX Fragment navigation (`"ns/FragmentHost"`).
+ */
+export function getFragmentHostSupport(
+  runtime: Pick<KernelHostRuntime, 'getFragmentHostSupport'> | AndroidRuntimeBridge | null | undefined,
+): boolean {
+  if (!runtime) return false;
+  if ('getFragmentHostSupport' in runtime && typeof runtime.getFragmentHostSupport === 'function') {
+    return runtime.getFragmentHostSupport();
+  }
+  if ('hasFragmentHostSupport' in runtime && typeof runtime.hasFragmentHostSupport === 'function') {
+    return Boolean(runtime.hasFragmentHostSupport());
+  }
+  return false;
 }
 
 /**
@@ -310,6 +331,19 @@ export function createKernelHostRuntime(
       currentBackHandler();
       options.onAfterBack?.();
       return true;
+    },
+
+    getFragmentHostSupport(): boolean {
+      if (destroyed || !androidRuntime) return false;
+      if (typeof androidRuntime.hasFragmentHostSupport === 'function') {
+        return Boolean(androidRuntime.hasFragmentHostSupport());
+      }
+      return false;
+    },
+
+    layoutSubtreeRoot(nodeId: NodeId | number, widthDp: number, heightDp: number): void {
+      if (destroyed) return;
+      androidRuntime?.layoutSubtreeRoot?.(Number(nodeId), widthDp, heightDp);
     },
 
     registerAfterFlush(hook: (drained: number) => void): () => void {

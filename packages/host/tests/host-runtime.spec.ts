@@ -7,6 +7,7 @@ import {
 } from '@ns-experiment/kernel';
 import {
   createKernelHostRuntime,
+  getFragmentHostSupport,
   logVerify,
   verifyNativeNapiFlush,
   type AndroidRuntimeBridge,
@@ -47,6 +48,8 @@ function createMockAndroidBridge(): AndroidRuntimeBridge & {
     setBackPressListener: vi.fn((l: unknown) => {
       bridge.backListener = l as typeof bridge.backListener;
     }),
+    hasFragmentHostSupport: vi.fn(() => true),
+    layoutSubtreeRoot: vi.fn(),
   };
   return bridge;
 }
@@ -200,5 +203,42 @@ describe('@ns-experiment/host host-runtime', () => {
     const node = extKernel.createNode(WidgetOpcode.VIEW);
     expect(node).toBeGreaterThan(0);
     extKernel.destroy();
+  });
+
+  it('exposes Fragment host support, layoutSubtreeRoot, and Fragment node value events', () => {
+    const headless = createKernelHostRuntime();
+    expect(headless.getFragmentHostSupport()).toBe(false);
+    expect(getFragmentHostSupport(headless)).toBe(false);
+    expect(getFragmentHostSupport(null)).toBe(false);
+    headless.layoutSubtreeRoot(toNodeId(10), 412, 915);
+    headless.destroy();
+
+    const bridge = createMockAndroidBridge();
+    const rt = createKernelHostRuntime({ androidRuntime: bridge });
+    expect(rt.getFragmentHostSupport()).toBe(true);
+    expect(getFragmentHostSupport(rt)).toBe(true);
+    expect(getFragmentHostSupport(bridge)).toBe(true);
+
+    const hostNodeId = toNodeId(42);
+    const pageNodeId = toNodeId(43);
+    rt.layoutSubtreeRoot(pageNodeId, 412, 820);
+    expect(bridge.layoutSubtreeRoot).toHaveBeenCalledWith(43, 412, 820);
+
+    const fragEvents: Array<[string, string]> = [];
+    const unsub = rt.registerNodeValueListener(hostNodeId, (eventName, value) => {
+      fragEvents.push([eventName, value]);
+    });
+    bridge.uiListener?.onNodeValueEvent(hostNodeId, 'fragmentPop', '{"key":"nav-entry-2"}');
+    bridge.uiListener?.onNodeValueEvent(hostNodeId, 'fragmentActive', '{"key":"nav-entry-1"}');
+    expect(fragEvents).toEqual([
+      ['fragmentPop', '{"key":"nav-entry-2"}'],
+      ['fragmentActive', '{"key":"nav-entry-1"}'],
+    ]);
+    unsub();
+
+    rt.destroy();
+    expect(rt.getFragmentHostSupport()).toBe(false);
+    rt.layoutSubtreeRoot(pageNodeId, 412, 820);
+    expect(bridge.layoutSubtreeRoot).toHaveBeenCalledTimes(1);
   });
 });

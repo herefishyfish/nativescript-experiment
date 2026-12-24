@@ -1,28 +1,45 @@
 import {
   EMPTY_STYLESHEET,
+  compareHostCascadeOrder,
   compareSpecificity,
   compileStylesheet,
+  computeHostLayerRanks,
+  hostLayerPathKey,
+  matchHostMediaQuery,
   resolveCssVarsWithGlobal,
+  resolveHostMediaContextKey,
   splitDeclarations,
   type CompileStylesheetOptions,
   type CompiledCssRule,
   type CompiledStylesheet,
+  type HostMediaQueryContext,
+  type RootVariableEntry,
   type SelectorPart,
   type StyledElementLike,
 } from './css-parser.js';
 
 export {
+  clearHostMediaQueryCache,
   clearStylesheetCache,
+  compareHostCascadeOrder,
   compareSpecificity,
   compileStylesheet,
+  computeHostLayerRanks,
   findMatchingParen,
+  getHostMediaQueryCacheStats,
+  hostLayerPathKey,
+  matchHostMediaQuery,
+  resolveHostMediaContextKey,
   splitDeclarations,
   splitTopLevelComma,
   splitTopLevelCommas,
+  type CascadeSortableRule,
   type CompileStylesheetOptions,
   type CompiledCssRule,
   type CompiledStylesheet,
   type CssSpecificity,
+  type HostMediaQueryContext,
+  type RootVariableEntry,
   type SelectorPart,
   type StyledElementLike,
 } from './css-parser.js';
@@ -43,10 +60,17 @@ export interface StyleRegistry {
   matchElementStyles(
     el: StyledElementLike,
     componentSheet?: CompiledStylesheet | null,
+    mediaContext?: HostMediaQueryContext,
   ): Map<string, string>;
+  getStyleMatchCacheStats(): { hits: number; misses: number };
+  clearStyleMatchCache(): void;
 }
 
 function matchesPart(el: StyledElementLike, part: SelectorPart): boolean {
+  if (part.isRoot) {
+    const isRoot = el.isRoot ?? el.parent === null;
+    if (!isRoot) return false;
+  }
   if (part.isHost && !el.isComponentHost) return false;
   if (part.scopeAttrs.length > 0) {
     if (!el.scopeIds) return false;
@@ -101,6 +125,104 @@ function matchesChain(el: StyledElementLike, chain: readonly SelectorPart[]): bo
   return true;
 }
 
+const sheetObjectIds = new WeakMap<CompiledStylesheet, number>();
+let nextSheetObjectId = 1;
+
+function getSheetId(sheet: CompiledStylesheet | null): number {
+  if (!sheet) return 0;
+  let id = sheetObjectIds.get(sheet);
+  if (id === undefined) {
+    id = nextSheetObjectId++;
+    sheetObjectIds.set(sheet, id);
+  }
+  return id;
+}
+
+function computeHostElementSignature(el: StyledElementLike): string {
+  const id = el.elementId ?? el.idAttr ?? '';
+  const classes = el.classes.size > 0 ? Array.from(el.classes).sort().join(' ') : '';
+  const scopes = el.scopeIds && el.scopeIds.size > 0 ? Array.from(el.scopeIds).sort().join(' ') : '';
+  const hostFlag = el.isComponentHost ? '1' : '0';
+  const rootFlag = (el.isRoot ?? el.parent === null) ? '1' : '0';
+  return `${el.tag.toLowerCase()}|${id}|${classes}|${scopes}|${hostFlag}${rootFlag}`;
+}
+
+function computeHostMatchCacheKey(
+  el: StyledElementLike,
+  globalVersion: number,
+  componentSheet: CompiledStylesheet | null,
+  mediaKey: string,
+  includeAncestors: boolean,
+): string {
+  let key = `${globalVersion}\u0000${getSheetId(componentSheet)}\u0000${mediaKey}\u0000${computeHostElementSignature(el)}`;
+  if (includeAncestors) {
+    let cur = el.parent;
+    while (cur !== null) {
+      key += `\u001e${computeHostElementSignature(cur)}`;
+      cur = cur.parent;
+    }
+  }
+  return key;
+}
+
+function resolveRootVarsCascade(
+  sheets: readonly { sheet: CompiledStylesheet; sheetRank: number }[],
+  layerRanks: ReadonlyMap<string, number> | null,
+  mediaContext?: HostMediaQueryContext,
+): Map<string, string> {
+  const candidates: Array<{
+    entry: RootVariableEntry;
+    sheetRank: number;
+    layerRank: number;
+  }> = [];
+
+  for (const { sheet, sheetRank } of sheets) {
+    const entries = sheet.rootVariableEntries;
+    if (entries && entries.length > 0) {
+      for (const entry of entries) {
+        if (entry.mediaQueries && !matchHostMediaQuery(entry.mediaQueries, mediaContext)) {
+          continue;
+        }
+        const layerRank =
+          entry.layer && entry.layer.length > 0 && layerRanks
+            ? (layerRanks.get(hostLayerPathKey(entry.layer)) ?? Number.POSITIVE_INFINITY)
+            : entry.layerOrder;
+        candidates.push({ entry, sheetRank, layerRank });
+      }
+    } else if (sheet.rootVariables.size > 0) {
+      let idx = 0;
+      for (const [name, value] of sheet.rootVariables) {
+        candidates.push({
+          entry: { name, value, important: false, layerOrder: Number.POSITIVE_INFINITY, order: idx++ },
+          sheetRank,
+          layerRank: Number.POSITIVE_INFINITY,
+        });
+      }
+    }
+  }
+
+  const out = new Map<string, string>();
+  const normal = candidates
+    .filter((c) => !c.entry.important)
+    .sort((a, b) => {
+      if (a.layerRank !== b.layerRank) return a.layerRank < b.layerRank ? -1 : 1;
+      if (a.sheetRank !== b.sheetRank) return a.sheetRank - b.sheetRank;
+      return a.entry.order - b.entry.order;
+    });
+  for (const { entry } of normal) out.set(entry.name, entry.value);
+
+  const important = candidates
+    .filter((c) => c.entry.important)
+    .sort((a, b) => {
+      if (a.layerRank !== b.layerRank) return a.layerRank > b.layerRank ? -1 : 1;
+      if (a.sheetRank !== b.sheetRank) return a.sheetRank - b.sheetRank;
+      return a.entry.order - b.entry.order;
+    });
+  for (const { entry } of important) out.set(entry.name, entry.value);
+
+  return out;
+}
+
 /** Creates an isolated CSS stylesheet registry. */
 export function createStyleRegistry(): StyleRegistry {
   const globalStylesheets: CompiledStylesheet[] = [];
@@ -108,6 +230,39 @@ export function createStyleRegistry(): StyleRegistry {
   const globalVariables = new Map<string, string>();
   const styleChangeListeners = new Set<() => void>();
   let globalHasDescendantRules = false;
+  let globalHasLayers = false;
+  let globalHasMediaQueries = false;
+  let globalVersion = 0;
+
+  let matchCache = new WeakMap<StyledElementLike, { key: string; styles: Map<string, string> }>();
+  let cacheHits = 0;
+  let cacheMisses = 0;
+
+  const rebuildGlobalVariables = (): void => {
+    globalVariables.clear();
+    if (globalStylesheets.length === 0) return;
+
+    const allLayerDecls: (readonly string[])[] = [];
+    if (globalHasLayers) {
+      for (const sheet of globalStylesheets) {
+        if (sheet.layerDeclarations) {
+          for (const decl of sheet.layerDeclarations) allLayerDecls.push(decl);
+        }
+      }
+    }
+    const layerRanks = allLayerDecls.length > 0 ? computeHostLayerRanks(allLayerDecls) : null;
+    const unconditionalSheets = globalStylesheets.map((sheet, idx) => ({
+      sheet: {
+        ...sheet,
+        rootVariableEntries: sheet.rootVariableEntries?.filter(
+          (e) => !e.mediaQueries || e.mediaQueries.length === 0,
+        ),
+      },
+      sheetRank: idx,
+    }));
+    const resolved = resolveRootVarsCascade(unconditionalSheets, layerRanks);
+    for (const [k, v] of resolved) globalVariables.set(k, v);
+  };
 
   const resolveCssVarsImpl = (
     rawValue: string,
@@ -132,10 +287,12 @@ export function createStyleRegistry(): StyleRegistry {
       const compiled = compileStylesheet(trimmed, options);
       if (dedupeKey !== null) registeredBySource.set(dedupeKey, compiled);
 
-      // Promote ONLY :root custom properties into globalVariables
-      for (const [k, v] of compiled.rootVariables) globalVariables.set(k, v);
       if (compiled.hasDescendantRules) globalHasDescendantRules = true;
+      if (compiled.hasLayers) globalHasLayers = true;
+      if (compiled.hasMediaQueries) globalHasMediaQueries = true;
       globalStylesheets.push(compiled);
+      globalVersion++;
+      rebuildGlobalVariables();
 
       for (const listener of [...styleChangeListeners]) listener();
       return compiled;
@@ -146,6 +303,12 @@ export function createStyleRegistry(): StyleRegistry {
       registeredBySource.clear();
       globalVariables.clear();
       globalHasDescendantRules = false;
+      globalHasLayers = false;
+      globalHasMediaQueries = false;
+      globalVersion++;
+      matchCache = new WeakMap<StyledElementLike, { key: string; styles: Map<string, string> }>();
+      cacheHits = 0;
+      cacheMisses = 0;
     },
 
     getGlobalStylesheets(): readonly CompiledStylesheet[] {
@@ -180,59 +343,159 @@ export function createStyleRegistry(): StyleRegistry {
       return out;
     },
 
+    getStyleMatchCacheStats(): { hits: number; misses: number } {
+      return { hits: cacheHits, misses: cacheMisses };
+    },
+
+    clearStyleMatchCache(): void {
+      matchCache = new WeakMap<StyledElementLike, { key: string; styles: Map<string, string> }>();
+      cacheHits = 0;
+      cacheMisses = 0;
+    },
+
     matchElementStyles(
       el: StyledElementLike,
       componentSheet: CompiledStylesheet | null = null,
+      mediaContext?: HostMediaQueryContext,
     ): Map<string, string> {
+      const anyMedia = globalHasMediaQueries || Boolean(componentSheet?.hasMediaQueries);
+      const anyDescendant = globalHasDescendantRules || Boolean(componentSheet?.hasDescendantRules);
+      const mediaKey = anyMedia ? resolveHostMediaContextKey(mediaContext) : '';
+      const cacheKey = computeHostMatchCacheKey(
+        el,
+        globalVersion,
+        componentSheet,
+        mediaKey,
+        anyDescendant,
+      );
+
+      const cached = matchCache.get(el);
+      if (cached && cached.key === cacheKey) {
+        cacheHits++;
+        return new Map(cached.styles);
+      }
+
+      cacheMisses++;
+      const anyLayers = globalHasLayers || Boolean(componentSheet?.hasLayers);
+      let mergedLayerRanks: Map<string, number> | null = null;
+      if (anyLayers) {
+        const allDecls: (readonly string[])[] = [];
+        for (const sheet of globalStylesheets) {
+          if (sheet.layerDeclarations) {
+            for (const d of sheet.layerDeclarations) allDecls.push(d);
+          }
+        }
+        if (componentSheet?.layerDeclarations) {
+          for (const d of componentSheet.layerDeclarations) allDecls.push(d);
+        }
+        if (allDecls.length > 0) {
+          mergedLayerRanks = computeHostLayerRanks(allDecls);
+        }
+      }
+
+      const resolveRuleLayerRank = (rule: CompiledCssRule): number => {
+        if (!rule.layer || rule.layer.length === 0) return Number.POSITIVE_INFINITY;
+        if (mergedLayerRanks) {
+          return mergedLayerRanks.get(hostLayerPathKey(rule.layer)) ?? Number.POSITIVE_INFINITY;
+        }
+        return rule.layerOrder ?? Number.POSITIVE_INFINITY;
+      };
+
+      const activeSheets: Array<{ sheet: CompiledStylesheet; sheetRank: number }> = [];
+      for (let sIdx = 0; sIdx < globalStylesheets.length; sIdx++) {
+        activeSheets.push({ sheet: globalStylesheets[sIdx]!, sheetRank: sIdx });
+      }
+      if (componentSheet) {
+        activeSheets.push({ sheet: componentSheet, sheetRank: globalStylesheets.length + 1 });
+      }
+
+      const effectiveRootVars =
+        anyMedia || anyLayers || componentSheet !== null
+          ? resolveRootVarsCascade(activeSheets, mergedLayerRanks, mediaContext)
+          : globalVariables;
+
       const matched: Array<{
         rule: CompiledCssRule;
         sheetRank: number;
-        sheetVars: ReadonlyMap<string, string>;
+        layerRank: number;
+        specificity: CompiledCssRule['specificity'];
+        order: number;
       }> = [];
 
-      for (let sIdx = 0; sIdx < globalStylesheets.length; sIdx++) {
-        const sheet = globalStylesheets[sIdx]!;
+      for (const { sheet, sheetRank } of activeSheets) {
         for (const rule of sheet.rules) {
+          if (rule.mediaQueries && !matchHostMediaQuery(rule.mediaQueries, mediaContext)) {
+            continue;
+          }
           if (matchesChain(el, rule.chain)) {
-            matched.push({ rule, sheetRank: sIdx, sheetVars: sheet.rootVariables });
+            matched.push({
+              rule,
+              sheetRank,
+              layerRank: resolveRuleLayerRank(rule),
+              specificity: rule.specificity,
+              order: rule.order,
+            });
           }
         }
       }
 
-      if (componentSheet) {
-        const compRank = globalStylesheets.length + 1;
-        for (const rule of componentSheet.rules) {
-          if (matchesChain(el, rule.chain)) {
-            matched.push({ rule, sheetRank: compRank, sheetVars: componentSheet.rootVariables });
-          }
-        }
+      if (matched.length === 0) {
+        const empty = new Map<string, string>();
+        matchCache.set(el, { key: cacheKey, styles: empty });
+        return new Map();
       }
 
-      if (matched.length === 0) return new Map();
-
-      matched.sort((a, b) => {
-        const specDiff = compareSpecificity(a.rule.specificity, b.rule.specificity);
-        if (specDiff !== 0) return specDiff;
-        if (a.sheetRank !== b.sheetRank) return a.sheetRank - b.sheetRank;
-        return a.rule.order - b.rule.order;
-      });
+      // Normal cascade order (ascending: earlier layers < later layers < unlayered)
+      matched.sort((a, b) => compareHostCascadeOrder(a, b, false));
 
       let elementVars: Map<string, string> | undefined;
-      for (const { rule } of matched) {
+      const importantCustomCandidates: typeof matched = [];
+      const importantDeclCandidates: typeof matched = [];
+
+      for (const item of matched) {
+        const { rule } = item;
         if (rule.customProperties.length > 0) {
           elementVars ??= new Map<string, string>();
           for (const [k, v] of rule.customProperties) elementVars.set(k, v);
         }
+        if (rule.importantCustomProperties && rule.importantCustomProperties.length > 0) {
+          importantCustomCandidates.push(item);
+        }
+        if (rule.importantDeclarations && rule.importantDeclarations.length > 0) {
+          importantDeclCandidates.push(item);
+        }
+      }
+
+      // Reversed cascade layer order for `!important` custom properties
+      if (importantCustomCandidates.length > 0) {
+        importantCustomCandidates.sort((a, b) => compareHostCascadeOrder(a, b, true));
+        elementVars ??= new Map<string, string>();
+        for (const { rule } of importantCustomCandidates) {
+          for (const [k, v] of rule.importantCustomProperties!) elementVars.set(k, v);
+        }
       }
 
       const resolved = new Map<string, string>();
-      for (const { rule, sheetVars } of matched) {
+      for (const { rule } of matched) {
         for (const [prop, rawVal] of rule.declarations) {
-          const val = resolveCssVarsImpl(rawVal, sheetVars, elementVars);
+          const val = resolveCssVarsWithGlobal(rawVal, effectiveRootVars, undefined, elementVars);
           if (val) resolved.set(prop, val);
         }
       }
-      return resolved;
+
+      // Reversed cascade layer order for `!important` declarations
+      if (importantDeclCandidates.length > 0) {
+        importantDeclCandidates.sort((a, b) => compareHostCascadeOrder(a, b, true));
+        for (const { rule } of importantDeclCandidates) {
+          for (const [prop, rawVal] of rule.importantDeclarations!) {
+            const val = resolveCssVarsWithGlobal(rawVal, effectiveRootVars, undefined, elementVars);
+            if (val) resolved.set(prop, val);
+          }
+        }
+      }
+
+      matchCache.set(el, { key: cacheKey, styles: resolved });
+      return new Map(resolved);
     },
   };
 }
@@ -284,6 +547,15 @@ export function parseInlineStyle(
 export function matchElementStyles(
   el: StyledElementLike,
   componentSheet: CompiledStylesheet | null = null,
+  mediaContext?: HostMediaQueryContext,
 ): Map<string, string> {
-  return defaultRegistry.matchElementStyles(el, componentSheet);
+  return defaultRegistry.matchElementStyles(el, componentSheet, mediaContext);
+}
+
+export function getStyleMatchCacheStats(): { hits: number; misses: number } {
+  return defaultRegistry.getStyleMatchCacheStats();
+}
+
+export function clearStyleMatchCache(): void {
+  defaultRegistry.clearStyleMatchCache();
 }

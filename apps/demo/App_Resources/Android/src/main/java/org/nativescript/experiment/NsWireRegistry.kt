@@ -320,6 +320,25 @@ class NsWireRegistry(
 }
 
 /**
+ * Lightweight CSS flex/positioning metadata attached via [NsDynamicWidgetBackend.TAG_KEY_DYNAMIC_LAYOUT_META]
+ * onto dynamic widget views (e.g. `"ns/FragmentHost"`, `"ns/ActionBar"`, `"ns/CollectionView"`) so
+ * parent layout backends (`NsStandardBackend`/`NsFlexboxLayout` and `NsMasonBackend`/`NsHostedViewBox`)
+ * honor `position: absolute`, `left`/`top`/`right`/`bottom` insets, `flexGrow`, and `flexShrink`
+ * without coupling `NsWireRegistry` to any concrete layout backend.
+ */
+class NsDynamicLayoutMeta {
+    var positionAbsolute: Boolean = false
+    var insetLeftPx: Int = Int.MIN_VALUE
+    var insetTopPx: Int = Int.MIN_VALUE
+    var insetRightPx: Int = Int.MIN_VALUE
+    var insetBottomPx: Int = Int.MIN_VALUE
+    var hasFlexItem: Boolean = false
+    var flexGrow: Float = 0f
+    var flexShrink: Float = 1f
+    var version: Int = 0
+}
+
+/**
  * O(1) dynamic widget backend (`BACKEND_DYNAMIC = 15`) executing `NS_BATCH_CREATE_DYNAMIC`
  * and `OP_WIDGET_DYNAMIC (0xFF)` props with zero `HashMap` or `String` lookups on the hot path.
  *
@@ -341,14 +360,24 @@ class NsDynamicWidgetBackend(
         const val BACKEND_NAME = "dynamic"
         const val OP_WIDGET_DYNAMIC = 0xFF
 
+        /** Positive app-namespace View tag key holding optional [NsDynamicLayoutMeta]. */
+        const val TAG_KEY_DYNAMIC_LAYOUT_META = 0x7F0D1A70
+
         // Universal StyleProp IDs matching packages/kernel/src/abi.ts
         private const val STYLE_DISPLAY = 1
+        private const val STYLE_POSITION_TYPE = 7
         private const val STYLE_WIDTH = 10
         private const val STYLE_HEIGHT = 11
         private const val STYLE_MIN_WIDTH = 12
         private const val STYLE_MIN_HEIGHT = 13
+        private const val STYLE_FLEX_GROW = 16
+        private const val STYLE_FLEX_SHRINK = 17
         private const val STYLE_MARGIN = 30
         private const val STYLE_PADDING = 31
+        private const val STYLE_INSET = 33
+
+        // Universal PositionType.ABSOLUTE matching packages/kernel/src/abi.ts
+        private const val POSITION_ABSOLUTE = 1
 
         // Universal StyleUnit matching packages/kernel/src/abi.ts
         private const val UNIT_AUTO = 0
@@ -396,6 +425,15 @@ class NsDynamicWidgetBackend(
         var hostVisibility: Int = View.VISIBLE
         var displayNone: Boolean = false
         var tapManagedByRuntime: Boolean = false
+        var layoutMeta: NsDynamicLayoutMeta? = null
+    }
+
+    private fun ensureLayoutMeta(rec: DynamicNodeRecord): NsDynamicLayoutMeta {
+        rec.layoutMeta?.let { return it }
+        val meta = NsDynamicLayoutMeta()
+        rec.layoutMeta = meta
+        rec.view.setTag(TAG_KEY_DYNAMIC_LAYOUT_META, meta)
+        return meta
     }
 
     override val backendId: Int = BACKEND_ID
@@ -490,6 +528,10 @@ class NsDynamicWidgetBackend(
         if (rec.tapManagedByRuntime) {
             view.setOnClickListener(null)
             rec.tapManagedByRuntime = false
+        }
+        if (rec.layoutMeta != null) {
+            view.setTag(TAG_KEY_DYNAMIC_LAYOUT_META, null)
+            rec.layoutMeta = null
         }
         val parent = view.parent
         if (parent is ViewGroup) {
@@ -710,6 +752,22 @@ class NsDynamicWidgetBackend(
                 rec.minHeightPx = if (unit == UNIT_AUTO || !value.isFinite()) 0 else (value * d).roundToInt().coerceAtLeast(0)
                 markDirty(rec, DIRTY_LP, inBatch)
             }
+            STYLE_FLEX_GROW -> {
+                rec.hasCustomLp = true
+                val meta = ensureLayoutMeta(rec)
+                meta.hasFlexItem = true
+                meta.flexGrow = if (value.isFinite() && value >= 0f) value else 0f
+                meta.version++
+                markDirty(rec, DIRTY_LP, inBatch)
+            }
+            STYLE_FLEX_SHRINK -> {
+                rec.hasCustomLp = true
+                val meta = ensureLayoutMeta(rec)
+                meta.hasFlexItem = true
+                meta.flexShrink = if (value.isFinite() && value >= 0f) value else 1f
+                meta.version++
+                markDirty(rec, DIRTY_LP, inBatch)
+            }
             COMPAT_WIDTH -> {
                 rec.hasCustomLp = true
                 rec.widthPx = compatDimensionToPx(value, unit, d)
@@ -739,9 +797,18 @@ class NsDynamicWidgetBackend(
 
     override fun setStyleI32(nodeId: Int, propId: Int, value: Int, inBatch: Boolean) {
         val rec = lookup(nodeId) ?: return
-        if (propId == STYLE_DISPLAY) {
-            rec.displayNone = (value == DISPLAY_NONE)
-            rec.view.visibility = if (rec.displayNone) View.GONE else rec.hostVisibility
+        when (propId) {
+            STYLE_DISPLAY -> {
+                rec.displayNone = (value == DISPLAY_NONE)
+                rec.view.visibility = if (rec.displayNone) View.GONE else rec.hostVisibility
+            }
+            STYLE_POSITION_TYPE -> {
+                rec.hasCustomLp = true
+                val meta = ensureLayoutMeta(rec)
+                meta.positionAbsolute = (value == POSITION_ABSOLUTE)
+                meta.version++
+                markDirty(rec, DIRTY_LP, inBatch)
+            }
         }
     }
 
@@ -773,6 +840,18 @@ class NsDynamicWidgetBackend(
                 if ((mask and 4) != 0) rec.padBottomPx = px
                 if ((mask and 8) != 0) rec.padLeftPx = px
                 markDirty(rec, DIRTY_PADDING, inBatch)
+            }
+            STYLE_INSET -> {
+                // Universal EdgeMask: bit0=TOP, bit1=RIGHT, bit2=BOTTOM, bit3=LEFT
+                rec.hasCustomLp = true
+                val meta = ensureLayoutMeta(rec)
+                val px = if (value.isFinite()) (value * d).roundToInt() else Int.MIN_VALUE
+                if ((mask and 1) != 0) meta.insetTopPx = px
+                if ((mask and 2) != 0) meta.insetRightPx = px
+                if ((mask and 4) != 0) meta.insetBottomPx = px
+                if ((mask and 8) != 0) meta.insetLeftPx = px
+                meta.version++
+                markDirty(rec, DIRTY_LP, inBatch)
             }
             COMPAT_EDGES_MARGIN -> {
                 // Compat EdgeMask: bit0=LEFT, bit1=TOP, bit2=RIGHT, bit3=BOTTOM
@@ -812,6 +891,17 @@ class NsDynamicWidgetBackend(
         rec.padBottomPx = 0
         rec.displayNone = false
         rec.view.visibility = rec.hostVisibility
+        rec.layoutMeta?.let { meta ->
+            meta.positionAbsolute = false
+            meta.insetLeftPx = Int.MIN_VALUE
+            meta.insetTopPx = Int.MIN_VALUE
+            meta.insetRightPx = Int.MIN_VALUE
+            meta.insetBottomPx = Int.MIN_VALUE
+            meta.hasFlexItem = false
+            meta.flexGrow = 0f
+            meta.flexShrink = 1f
+            meta.version++
+        }
         markDirty(rec, DIRTY_LP or DIRTY_PADDING, inBatch)
     }
 

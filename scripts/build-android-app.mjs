@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
- * Shared multi-app Android build script for `@ns-experiment` apps on `@nativescript/android@9.1.3`.
+ * Shared multi-app Android build script for `@ns-experiment` apps on `@nativescript/android@9.2.0`.
  *
  * Zero-manifest generic native package discovery:
  *   Walks the target app's `package.json` dependency graph recursively and automatically stages
  *   every discovered package that provides a `platforms/android/` directory:
  *     - `platforms/android/src/main/java/**` and `platforms/android/java/**` -> `app/src/main/java/`
+ *     - `platforms/android/src/main/res/**` and `platforms/android/res/**` -> `app/src/main/res/`
  *     - `platforms/android/src/main/resources/**` -> `app/src/main/resources/` (merging `META-INF/services/*`)
  *     - `platforms/android/*.aar` (and `platforms/android/libs/*.aar`) -> staged `libs/`
  *     - `platforms/android/include.gradle` -> appended into generated `app.gradle`
@@ -382,6 +383,9 @@ function inspectAndroidPackage(pkgName, pkgDir) {
   const hasJavaSources =
     existsSync(path.join(androidDir, 'src', 'main', 'java')) ||
     existsSync(path.join(androidDir, 'java'));
+  const hasRes =
+    existsSync(path.join(androidDir, 'src', 'main', 'res')) ||
+    existsSync(path.join(androidDir, 'res'));
   const hasResources = existsSync(path.join(androidDir, 'src', 'main', 'resources'));
   const hasIncludeGradle = existsSync(path.join(androidDir, 'include.gradle'));
   const aarFiles = collectAarFiles(androidDir).map((p) => path.basename(p));
@@ -391,6 +395,7 @@ function inspectAndroidPackage(pkgName, pkgDir) {
 
   const hasAndroidPayload =
     hasJavaSources ||
+    hasRes ||
     hasResources ||
     hasIncludeGradle ||
     aarFiles.length > 0 ||
@@ -404,6 +409,7 @@ function inspectAndroidPackage(pkgName, pkgDir) {
     realDir: safeRealpath(pkgDir),
     androidDir,
     hasJavaSources,
+    hasRes,
     hasResources,
     hasIncludeGradle,
     aarFiles,
@@ -669,10 +675,21 @@ android {
   return text;
 }
 
-function patchManifest(manifestText, appId, { nonDebuggable = false } = {}) {
+export function patchManifest(manifestText, appId, { nonDebuggable = false } = {}) {
   let patched = manifestText.replace(/org\.nativescript\.next\.demo/g, appId);
   if (/\bpackage="[^"]*"/.test(patched)) {
     patched = patched.replace(/\bpackage="[^"]*"/, `package="${appId}"`);
+  }
+  if (/\bandroid:enableOnBackInvokedCallback\s*=\s*"[^"]*"/.test(patched)) {
+    patched = patched.replace(
+      /\bandroid:enableOnBackInvokedCallback\s*=\s*"[^"]*"/,
+      'android:enableOnBackInvokedCallback="true"',
+    );
+  } else {
+    patched = patched.replace(
+      /<application\b/,
+      '<application\n        android:enableOnBackInvokedCallback="true"',
+    );
   }
   if (nonDebuggable && !/<profileable\b/.test(patched)) {
     patched = patched.replace(/(<application\b[^>]*>)/, '$1\n        <profileable android:shell="true" />');
@@ -806,6 +823,7 @@ const hasDistinctLocalMain =
 // Clear previously staged experiment sources, SPI service files, and AAR libs so removed
 // dependencies never linger across incremental builds.
 rmSync(path.join(appMainDir, 'java', 'org', 'nativescript', 'experiment'), { recursive: true, force: true });
+rmSync(path.join(appMainDir, 'res', 'animator'), { recursive: true, force: true });
 rmSync(path.join(appMainDir, 'resources', 'META-INF', 'services'), { recursive: true, force: true });
 rmSync(path.join(stagedResourcesAndroidDir, 'libs'), { recursive: true, force: true });
 
@@ -836,6 +854,16 @@ for (const pkg of discoveredAndroidPackages) {
   if (existsSync(legacyJava)) {
     cpSync(legacyJava, path.join(appMainDir, 'java'), { recursive: true });
     details.push('java');
+  }
+  const srcMainRes = path.join(pkg.androidDir, 'src', 'main', 'res');
+  if (existsSync(srcMainRes)) {
+    cpSync(srcMainRes, path.join(appMainDir, 'res'), { recursive: true });
+    details.push('src/main/res');
+  }
+  const legacyRes = path.join(pkg.androidDir, 'res');
+  if (existsSync(legacyRes)) {
+    cpSync(legacyRes, path.join(appMainDir, 'res'), { recursive: true });
+    details.push('res');
   }
   const srcMainResources = path.join(pkg.androidDir, 'src', 'main', 'resources');
   if (existsSync(srcMainResources)) {

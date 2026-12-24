@@ -80,6 +80,7 @@ interface NsBackendHost {
     fun attachA11yDelegateIfNeeded(nodeId: Int, view: View)
     fun onNodeViewReplaced(nodeId: Int, newView: View)
     fun onRootViewReady(nodeId: Int)
+    fun isSubtreeRoot(nodeId: Int): Boolean = false
 }
 
 /**
