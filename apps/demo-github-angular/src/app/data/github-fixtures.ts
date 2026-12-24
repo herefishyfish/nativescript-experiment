@@ -27,6 +27,63 @@ export const FIXTURE_REPOS: readonly GitHubRepo[] = [
   {
     id: 1002,
     owner: {
+      login: 'NativeScript',
+      avatar_url: 'https://avatars.githubusercontent.com/u/7392261?v=4&s=96',
+    },
+    name: 'plugins',
+    full_name: 'NativeScript/plugins',
+    description:
+      'Official NativeScript plugins monorepo — camera, biometrics, animations, background HTTP, and platform integrations.',
+    language: 'TypeScript',
+    stargazers_count: 640,
+    forks_count: 490,
+    open_issues_count: 3,
+    default_branch: 'main',
+    updated_at: '2026-12-23T09:15:00Z',
+    topics: ['nativescript', 'plugins', 'android', 'ios', 'typescript'],
+  },
+  {
+    id: 1003,
+    owner: {
+      login: 'NativeScript',
+      avatar_url: 'https://avatars.githubusercontent.com/u/7392261?v=4&s=96',
+    },
+    name: 'android',
+    full_name: 'NativeScript/android',
+    description:
+      'NativeScript Android V8 runtime — C++ N-API bridge, JNI bindings, direct native Android API access, and high-performance mobile engine.',
+    language: 'C++',
+    stargazers_count: 790,
+    forks_count: 340,
+    open_issues_count: 24,
+    default_branch: 'main',
+    updated_at: '2026-12-22T22:10:00Z',
+    topics: ['nativescript', 'android', 'v8', 'cpp', 'runtime'],
+  },
+  {
+    id: 1004,
+    owner: {
+      login: 'NativeScript',
+      avatar_url: 'https://avatars.githubusercontent.com/u/7392261?v=4&s=96',
+    },
+    name: 'capacitor',
+    full_name: 'NativeScript/capacitor',
+    description:
+      'Use NativeScript directly inside Capacitor apps to access 100% of native iOS & Android APIs from JavaScript.',
+    language: 'TypeScript',
+    stargazers_count: 510,
+    forks_count: 42,
+    open_issues_count: 2,
+    default_branch: 'main',
+    updated_at: '2026-12-22T14:05:00Z',
+    topics: ['nativescript', 'capacitor', 'android', 'ios'],
+  },
+];
+
+export const EXPLORE_EXTRA_REPOS: readonly GitHubRepo[] = [
+  {
+    id: 1005,
+    owner: {
       login: 'angular',
       avatar_url: 'https://avatars.githubusercontent.com/u/139426?v=4&s=96',
     },
@@ -43,25 +100,7 @@ export const FIXTURE_REPOS: readonly GitHubRepo[] = [
     topics: ['angular', 'signals', 'zoneless', 'router', 'forms'],
   },
   {
-    id: 1003,
-    owner: {
-      login: 'vitejs',
-      avatar_url: 'https://avatars.githubusercontent.com/u/65625612?v=4&s=96',
-    },
-    name: 'vite',
-    full_name: 'vitejs/vite',
-    description:
-      'Next generation frontend tooling powered by Rolldown and an ESM-first module graph with instant HMR.',
-    language: 'TypeScript',
-    stargazers_count: 72180,
-    forks_count: 6580,
-    open_issues_count: 2,
-    default_branch: 'main',
-    updated_at: '2026-12-22T22:10:00Z',
-    topics: ['vite', 'rolldown', 'bundler', 'typescript'],
-  },
-  {
-    id: 1004,
+    id: 1006,
     owner: {
       login: 'DioxusLabs',
       avatar_url: 'https://avatars.githubusercontent.com/u/79236386?v=4&s=96',

@@ -22,6 +22,7 @@ import { GitHubEtagCacheService } from '../../services/github-etag-cache.service
 import { GitHubRateLimitService } from '../../services/github-rate-limit.service';
 import { ThemeService } from '../../services/theme.service';
 import { UiOverlayService } from '../../services/ui-overlay.service';
+import { NsActivityIndicatorComponent } from '../../shared/ns-activity-indicator.component';
 import {
   formatCompactCount,
   formatRelativeTime,
@@ -31,7 +32,7 @@ import {
 @Component({
   selector: 'gh-home',
   standalone: true,
-  imports: [NsRouterLink],
+  imports: [NsRouterLink, NsActivityIndicatorComponent],
   schemas: [NO_ERRORS_SCHEMA],
   host: {
     style:
@@ -57,10 +58,12 @@ export class HomeComponent implements OnInit, OnDestroy {
   readonly loading = signal(false);
   readonly repos = computed<readonly GitHubRepo[]>(() => this.api.pinnedRepos());
   readonly triageQueue = computed<readonly (GitHubIssue & { owner: string; repo: string })[]>(() =>
-    this.api.getTriageQueuePreview(8),
+    this.api.getTriageQueuePreview(10),
   );
-  readonly sourceBadge = computed(() =>
-    this.api.dataSource() === 'live' ? 'LIVE API' : 'OFFLINE',
+  readonly isLive = computed(() => this.api.dataSource() === 'live');
+  readonly sourceBadge = computed(() => (this.isLive() ? 'LIVE' : 'OFFLINE'));
+  readonly queueHeading = computed(() =>
+    this.isLive() ? 'NativeScript/NativeScript Issues' : 'My Triage Queue',
   );
 
   readonly formatCount = formatCompactCount;
@@ -102,14 +105,13 @@ export class HomeComponent implements OnInit, OnDestroy {
   async refreshHome(): Promise<void> {
     this.loading.set(true);
     try {
-      await this.api.loadPinnedRepos();
-      const primary = this.api.pinnedRepos()[0];
-      if (primary) {
-        await this.api.fetchIssues(primary.owner.login, primary.name, {
+      await Promise.all([
+        this.api.loadPinnedRepos(),
+        this.api.fetchIssues('NativeScript', 'NativeScript', {
           state: 'open',
-          perPage: 10,
-        });
-      }
+          perPage: 20,
+        }),
+      ]);
     } finally {
       this.loading.set(false);
       this.host?.appRef?.tick();

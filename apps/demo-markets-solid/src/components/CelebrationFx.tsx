@@ -173,6 +173,7 @@ export function CelebrationFx(props: CelebrationFxProps) {
         </For>
 
         <View
+          testID="celebration-center-badge"
           ref={(el: NsSolidNode) => (badgeNode = el)}
           style={{
             position: 'absolute',
@@ -182,6 +183,8 @@ export function CelebrationFx(props: CelebrationFxProps) {
             height: badgeSize,
             borderRadius: badgeSize / 2,
             backgroundColor: accent(),
+            borderWidth: 3,
+            borderColor: '#F8FAFC',
             alignItems: 'center',
             justifyContent: 'center',
             opacity: 0,

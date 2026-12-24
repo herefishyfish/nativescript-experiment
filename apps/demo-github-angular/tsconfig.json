@@ -19,6 +19,8 @@
       "@ns-experiment/layout-mason": ["../../packages/layout-mason/src/index.ts"],
       "@ns-experiment/widget-animations": ["../../packages/widget-animations/src/index.ts"],
       "@ns-experiment/widget-collection-view": ["../../packages/widget-collection-view/src/index.ts"],
+      "@ns-experiment/widget-gestures": ["../../packages/widget-gestures/src/index.ts"],
+      "@ns-experiment/widget-navigation": ["../../packages/widget-navigation/src/index.ts"],
       "@ns-experiment/vite-plugin": ["../../packages/vite-plugin/src/index.ts"]
     }
   },

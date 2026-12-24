@@ -10,9 +10,10 @@ import {
   type OnInit,
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
 import {
   NS_HOST_CONTEXT,
+  RouterExtensions,
   type NsAngularNode,
 } from '@nativescript/angular';
 import { NS_FORMS_DIRECTIVES } from '@ns-experiment/angular/forms';
@@ -23,6 +24,7 @@ import { GitHubApiService } from '../../services/github-api.service';
 import { RepoTriageSessionService } from '../../services/repo-triage-session.service';
 import { ThemeService } from '../../services/theme.service';
 import { UiOverlayService } from '../../services/ui-overlay.service';
+import { NsTextViewComponent } from '../../shared/ns-text-view.component';
 
 const LABEL_PRESETS: readonly { name: string; color: string }[] = [
   { name: 'bug', color: '#EF4444' },
@@ -34,7 +36,7 @@ const LABEL_PRESETS: readonly { name: string; color: string }[] = [
 @Component({
   selector: 'gh-new-issue',
   standalone: true,
-  imports: [ReactiveFormsModule, ...NS_FORMS_DIRECTIVES],
+  imports: [ReactiveFormsModule, NsTextViewComponent, ...NS_FORMS_DIRECTIVES],
   schemas: [NO_ERRORS_SCHEMA],
   host: {
     style:
@@ -45,7 +47,7 @@ const LABEL_PRESETS: readonly { name: string; color: string }[] = [
 })
 export class NewIssueComponent implements HasUnsavedDraft, OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
-  private readonly router = inject(Router);
+  private readonly routerExt = inject(RouterExtensions);
   private readonly fb = inject(FormBuilder);
   private readonly api = inject(GitHubApiService);
   private readonly host = inject(NS_HOST_CONTEXT, { optional: true });
@@ -186,7 +188,9 @@ export class NewIssueComponent implements HasUnsavedDraft, OnInit, OnDestroy {
         icon: 'res://ic_issue_open',
         tint: this.theme.palette().openGreenBright,
       });
-      await this.router.navigate(['/repos', this.owner(), this.repo(), 'issues', created.number]);
+      await this.routerExt.navigate(['/repos', this.owner(), this.repo(), 'issues', created.number], {
+        transition: 'slide',
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to create issue';
       this.overlays.showToast(msg, {

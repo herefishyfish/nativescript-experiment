@@ -1,7 +1,17 @@
 <script setup lang="ts">
-import { computed, onMounted, shallowRef } from 'vue';
+import { computed, onMounted, onUnmounted, shallowRef } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { useNsVueHost, type NsVueElement } from '@ns-experiment/vue';
+import {
+  SPAN_TAP_EVENT,
+  encodeFormattedSpans,
+  parseMarkdownToSpans,
+} from '@ns-experiment/core';
+import {
+  useNsVueHost,
+  useOptionalStackRouter,
+  useStackRoute,
+  type NsVueElement,
+} from '@ns-experiment/vue';
 import { episodeToTrack, formatDuration } from '../models/podcast.js';
 import { SPRING_SCREEN, animateElement } from '../services/animations.js';
 import { usePodcastStore } from '../services/store.js';
@@ -12,25 +22,131 @@ defineOptions({ name: 'EpisodeDetailScreen' });
 const host = useNsVueHost();
 const route = useRoute();
 const router = useRouter();
+const stackRouter = useOptionalStackRouter();
+const stackRoute = useStackRoute();
 const store = usePodcastStore();
 
 const screenRootRef = shallowRef<NsVueElement | null>(null);
+const notesLabelRef = shallowRef<NsVueElement | null>(null);
+let unsubSpanTap: (() => void) | null = null;
 const palette = computed(() => store.palette.value);
 
-const showId = computed(() => String(route.params.showId ?? ''));
-const episodeId = computed(() => String(route.params.episodeId ?? ''));
+const showId = computed(() =>
+  String(stackRoute?.value.params.showId ?? route.params.showId ?? ''),
+);
+const episodeId = computed(() =>
+  String(stackRoute?.value.params.episodeId ?? route.params.episodeId ?? ''),
+);
 const episode = computed(() => store.getEpisodeById(showId.value, episodeId.value));
 const epAccent = computed(() => episode.value?.accentColor ?? palette.value.accent);
 const favorited = computed(() => (episode.value ? store.isFavorite(episode.value.id) : false));
 
-onMounted(() => {
-  animateElement(host, screenRootRef.value, {
-    ...SPRING_SCREEN,
-    fill: 'forwards',
-    from: { translateX: 28, opacity: 0.4 },
-    to: { translateX: 0, opacity: 1 },
-  });
+interface ChapterMark {
+  readonly label: string;
+  readonly timeText: string;
+  readonly seconds: number;
+}
+
+const chapters = computed<ChapterMark[]>(() => {
+  const dur = Math.max(240, episode.value?.durationSec ?? 1800);
+  const c1 = 0;
+  const c2 = Math.min(Math.round(dur * 0.18), 360);
+  const c3 = Math.min(Math.round(dur * 0.48), 1140);
+  const c4 = Math.min(Math.round(dur * 0.78), Math.max(dur - 120, c3 + 60));
+  return [
+    { label: 'Intro & Setup', timeText: formatDuration(c1), seconds: c1 },
+    { label: 'Deep Dive', timeText: formatDuration(c2), seconds: c2 },
+    { label: 'Architecture & Tradeoffs', timeText: formatDuration(c3), seconds: c3 },
+    { label: 'Key Takeaways', timeText: formatDuration(c4), seconds: c4 },
+  ];
 });
+
+const richNotesSource = computed(() => {
+  if (!episode.value) return '';
+  const chLines = chapters.value
+    .map((ch) => `${ch.timeText} — **${ch.label}**`)
+    .join('\n');
+  return `${episode.value.description}\n\n**Chapters** (tap any timestamp to jump):\n${chLines}\n\nDiscussed on \`PulseCast HD\` · @pulsecast #podcasts`;
+});
+
+const formattedShowNotesJson = computed(() => {
+  const spans = parseMarkdownToSpans(richNotesSource.value, {
+    detectTimestamps: true,
+    detectMentions: true,
+    detectHashtags: true,
+    timestampColor: epAccent.value,
+    linkColor: epAccent.value,
+    mentionColor: epAccent.value,
+    hashtagColor: '#A855F7',
+    codeColor: palette.value.textPrimary,
+    codeBackgroundColor: palette.value.cardElevated,
+    baseColor: palette.value.textPrimary,
+  });
+  return encodeFormattedSpans(spans);
+});
+
+function jumpToChapter(seconds: number, label?: string): void {
+  if (!episode.value) return;
+  if (store.currentTrack.value?.id !== episode.value.id) {
+    store.playEpisode(episode.value, true);
+  }
+  store.seekTo(seconds);
+  store.showToast(
+    label
+      ? `Jumped to ${formatDuration(seconds)} · ${label}`
+      : `Jumped to ${formatDuration(seconds)}`,
+  );
+}
+
+function handleSpanTap(link: string): void {
+  if (link.startsWith('timestamp:')) {
+    const sec = Number.parseInt(link.slice('timestamp:'.length), 10);
+    if (Number.isFinite(sec) && sec >= 0) {
+      const ch = chapters.value.find((c) => c.seconds === sec);
+      jumpToChapter(sec, ch?.label);
+      return;
+    }
+  }
+  if (link.startsWith('mention:')) {
+    store.showToast(`Following @${link.slice('mention:'.length)}`);
+  } else if (link.startsWith('hashtag:')) {
+    store.showToast(`Topic #${link.slice('hashtag:'.length)}`);
+  }
+}
+
+onMounted(() => {
+  if (!stackRoute) {
+    animateElement(host, screenRootRef.value, {
+      ...SPRING_SCREEN,
+      fill: 'forwards',
+      from: { translateX: 28, opacity: 0.4 },
+      to: { translateX: 0, opacity: 1 },
+    });
+  }
+  if (host && notesLabelRef.value) {
+    unsubSpanTap = host.registerNodeValueListener(
+      notesLabelRef.value.id,
+      (eventName, rawValue) => {
+        if (eventName === SPAN_TAP_EVENT && rawValue) {
+          handleSpanTap(rawValue);
+        }
+      },
+    );
+  }
+});
+
+onUnmounted(() => {
+  unsubSpanTap?.();
+  unsubSpanTap = null;
+});
+
+function goBack(): void {
+  if (stackRoute && stackRouter?.canGoBack.value) {
+    stackRouter.pop();
+    return;
+  }
+  router.back();
+}
 
 function playNow(): void {
   if (!episode.value) return;
@@ -71,7 +187,7 @@ function toggleFav(): void {
         :style="{ backgroundColor: palette.cardElevated }"
         role="button"
         aria-label="Go back"
-        @tap="router.back()"
+        @tap="goBack"
       >
         <Image src="res://ic_back" stretch="aspectFit" :tintColor="palette.textPrimary" class="nav-icon" />
       </View>
@@ -156,10 +272,36 @@ function toggleFav(): void {
           class="notes-card"
           :style="{ backgroundColor: palette.card, borderColor: palette.border }"
         >
-          <Label class="notes-heading" :style="{ color: palette.textSecondary }">SHOW NOTES</Label>
-          <Label class="notes-body" :style="{ color: palette.textPrimary }">
-            {{ episode.description }}
+          <Label class="notes-heading" :style="{ color: palette.textSecondary }">
+            SHOW NOTES &amp; CHAPTERS
           </Label>
+          <Label
+            id="episode-rich-notes"
+            ref="notesLabelRef"
+            class="notes-body"
+            :formattedText="formattedShowNotesJson"
+            :style="{ color: palette.textPrimary }"
+          >
+            {{ richNotesSource }}
+          </Label>
+
+          <View class="chapter-pills">
+            <View
+              v-for="ch in chapters"
+              :id="`episode-chapter-${ch.seconds}`"
+              :key="ch.seconds"
+              class="chapter-pill"
+              :style="{
+                backgroundColor: withAlpha(epAccent, 0.14),
+                borderColor: withAlpha(epAccent, 0.35),
+              }"
+              role="button"
+              @tap="jumpToChapter(ch.seconds, ch.label)"
+            >
+              <Label class="chapter-time" :style="{ color: epAccent }">{{ ch.timeText }}</Label>
+              <Label class="chapter-name" :style="{ color: palette.textPrimary }">{{ ch.label }}</Label>
+            </View>
+          </View>
         </View>
       </View>
 
@@ -322,7 +464,35 @@ function toggleFav(): void {
   padding: 16px;
   border-radius: 16px;
   border-width: 1px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  gap: 10px;
+}
+
+.chapter-pills {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
   gap: 8px;
+  margin-top: 4px;
+}
+
+.chapter-pill {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border-width: 1px;
+  gap: 6px;
+}
+
+.chapter-time {
+  font-size: 11px;
+  font-weight: bold;
+}
+
+.chapter-name {
+  font-size: 11px;
 }
 
 .notes-heading {

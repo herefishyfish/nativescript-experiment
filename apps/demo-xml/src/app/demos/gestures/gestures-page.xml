@@ -1,0 +1,85 @@
+<Page xmlns:shared="../../shared" navigatingTo="onNavigatingTo" unloaded="onUnloaded">
+  <shared:demo-topbar title="Native Gestures" icon="P" color="#FF6B6B" iconTextColor="#F8FAFC" backTap="onBack" />
+
+  <Scroll class="page">
+    <main class="page-body stack">
+      <section class="block">
+        <Label class="section-label" text="NATIVE 0xA8 GESTURE SURFACE (GestureDetectorCompat + Scale)" />
+        <div
+          id="gesture-pad"
+          testId="gesture-pad"
+          class="stage gesture-pad"
+          accessible="true"
+          aria-label="Interactive native gesture surface"
+        >
+          <Label class="pad-title" text="{{ lastGestureTitle }}" />
+          <Label class="pad-detail" maxLines="2" text="{{ lastGestureDetail }}" />
+          <Label class="pad-count" text="Events handled: {{ eventCount }}  •  Active recognizers: {{ activeCount }}/6" />
+        </div>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="TOGGLE NATIVE 0xA8 RECOGNIZERS (ENABLE / DISABLE)" />
+        <div class="toggle-grid">
+          <Button
+            class="toggle-btn {{ tapEnabled ? 'toggle-active' : '' }}"
+            testId="toggle-tap"
+            tap="toggleRecognizer('tap')"
+            text="Tap: {{ tapEnabled ? 'ON' : 'OFF' }}"
+          />
+          <Button
+            class="toggle-btn {{ doubleTapEnabled ? 'toggle-active' : '' }}"
+            testId="toggle-doubleTap"
+            tap="toggleRecognizer('doubleTap')"
+            text="Double-Tap: {{ doubleTapEnabled ? 'ON' : 'OFF' }}"
+          />
+          <Button
+            class="toggle-btn {{ longPressEnabled ? 'toggle-active' : '' }}"
+            testId="toggle-longPress"
+            tap="toggleRecognizer('longPress')"
+            text="Long-Press: {{ longPressEnabled ? 'ON' : 'OFF' }}"
+          />
+          <Button
+            class="toggle-btn {{ panEnabled ? 'toggle-active' : '' }}"
+            testId="toggle-pan"
+            tap="toggleRecognizer('pan')"
+            text="Pan: {{ panEnabled ? 'ON' : 'OFF' }}"
+          />
+          <Button
+            class="toggle-btn {{ swipeEnabled ? 'toggle-active' : '' }}"
+            testId="toggle-swipe"
+            tap="toggleRecognizer('swipe')"
+            text="Swipe: {{ swipeEnabled ? 'ON' : 'OFF' }}"
+          />
+          <Button
+            class="toggle-btn {{ pinchEnabled ? 'toggle-active' : '' }}"
+            testId="toggle-pinch"
+            tap="toggleRecognizer('pinch')"
+            text="Pinch: {{ pinchEnabled ? 'ON' : 'OFF' }}"
+          />
+        </div>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="DETERMINISTIC NATIVE PAYLOAD SIMULATOR" />
+        <div class="sim-grid">
+          <Button class="sim-btn" testId="sim-tap" tap="simulate('tap')" text="Tap (140, 64)" />
+          <Button class="sim-btn" testId="sim-doubleTap" tap="simulate('doubleTap')" text="Double-Tap" />
+          <Button class="sim-btn" testId="sim-longPress" tap="simulate('longPress')" text="Long-Press" />
+          <Button class="sim-btn" testId="sim-pan" tap="simulate('pan')" text="Pan (+42, -18)" />
+          <Button class="sim-btn" testId="sim-swipe" tap="simulate('swipe')" text="Swipe Left" />
+          <Button class="sim-btn" testId="sim-pinch" tap="simulate('pinch')" text="Pinch 1.45x" />
+        </div>
+      </section>
+
+      <section class="card log-card" testId="gesture-event-log">
+        <Label class="section-label" text="RECENT NATIVE GESTURE LOG" />
+        <Repeater class="log-list" items="{{ eventLog }}">
+          <Repeater.itemTemplate>
+            <Label class="log-line" maxLines="1" text="{{ $value }}" />
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+    </main>
+  </Scroll>
+</Page>

@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Text, View, useNsReactHost, type NsReactInstance } from '@ns-experiment/react';
+import {
+  Image,
+  Text,
+  View,
+  useNsReactHost,
+  useOptionalNavigation,
+  type NsReactInstance,
+} from '@ns-experiment/react';
 import {
   SPRING_BOUNCY,
   SPRING_SCREEN,
@@ -16,6 +23,7 @@ import {
   NativeCollectionView,
   type NativeCollectionViewHandle,
 } from '../components/NativeCollectionView.js';
+import { NativeActivityIndicator, RichPostText } from '../components/NativeWidgets.js';
 import {
   buildPostTemplates,
   toPostCvItem,
@@ -53,6 +61,8 @@ export interface ProfileViewProps {
   readonly showBackHeader?: boolean;
   readonly onBack?: () => void;
   readonly onOpenThread: (post: BskyPost) => void;
+  readonly onOpenProfile?: (actor: string) => void;
+  readonly onOpenHashtag?: (hashtag: string) => void;
   readonly onOpenLightbox: (images: BskyImageEmbed[], index: number) => void;
   readonly onOpenCompose: (opts: { replyTo?: BskyPost; quoteTo?: BskyPost }) => void;
   readonly onOpenRepostSheet: (post: BskyPost, onToggleRepost: () => void) => void;
@@ -82,6 +92,8 @@ export function ProfileView({
   showBackHeader = false,
   onBack,
   onOpenThread,
+  onOpenProfile,
+  onOpenHashtag,
   onOpenLightbox,
   onOpenCompose,
   onOpenRepostSheet,
@@ -90,6 +102,7 @@ export function ProfileView({
   collectionRef,
 }: ProfileViewProps) {
   const host = useNsReactHost();
+  const nav = useOptionalNavigation();
   const rootRef = useRef<NsReactInstance | null>(null);
   const bannerRef = useRef<NsReactInstance | null>(null);
   const bannerImgRef = useRef<NsReactInstance | null>(null);
@@ -223,7 +236,8 @@ export function ProfileView({
 
   useEffect(() => {
     if (!host) return;
-    if (showBackHeader) {
+    // When hosted inside <NavigationStack>, native Fragment / NSA1 stack transitions own screen motion.
+    if (showBackHeader && !nav) {
       animateInstance(host, rootRef.current, {
         ...SPRING_SCREEN,
         fill: 'forwards',
@@ -240,12 +254,12 @@ export function ProfileView({
       from: { scaleX: 0.55, scaleY: 0.55, translateX: 0, translateY: 0, opacity: 0 },
       to: { scaleX: 1, scaleY: 1, translateX: 0, translateY: 0, opacity: 1 },
     });
-  }, [host, showBackHeader, actor]);
+  }, [host, nav, showBackHeader, actor]);
 
   const handleAnimatedBack = useCallback(() => {
     if (!onBack || closingRef.current) return;
     closingRef.current = true;
-    if (!host) {
+    if (!host || nav) {
       onBack();
       return;
     }
@@ -258,7 +272,7 @@ export function ProfileView({
       to: { translateX: 160, opacity: 0 },
     });
     setTimeout(onBack, 155);
-  }, [host, onBack]);
+  }, [host, nav, onBack]);
 
   const templates = useMemo(() => buildPostTemplates(palette, compact), [palette, compact]);
 
@@ -583,9 +597,13 @@ export function ProfileView({
             <Text text={displayName} style={{ fontSize: 20, fontWeight: 'bold', color: palette.textPrimary, maxLines: 1 }} />
             <Text text={`@${handle}`} style={{ fontSize: 14, color: palette.textSecondary, marginTop: 2, maxLines: 1 }} />
             {profile?.description ? (
-              <Text
+              <RichPostText
                 text={profile.description}
-                style={{ fontSize: 13, color: palette.textPrimary, marginTop: 6, textWrap: true, maxLines: 3 }}
+                palette={palette}
+                style={{ fontSize: 13, color: palette.textPrimary, marginTop: 6, maxLines: 3 }}
+                onMentionTap={(handle) => onOpenProfile?.(handle)}
+                onHashtagTap={(tag) => onOpenHashtag?.(tag)}
+                onUrlTap={(url) => onToast(`Link: ${url}`)}
               />
             ) : null}
             <Text text={statsText} style={{ fontSize: 13, fontWeight: 'bold', color: palette.textSecondary, marginTop: 6, maxLines: 1 }} />
@@ -694,7 +712,24 @@ export function ProfileView({
         />
         {loading ? (
           <View style={{ position: 'absolute', left: 0, top: 20, right: 0, alignItems: 'center' }}>
-            <Text text="Loading posts..." style={{ fontSize: 13, color: palette.textSecondary }} />
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                backgroundColor: palette.surface,
+                borderRadius: 16,
+                borderWidth: 1,
+                borderColor: palette.border,
+                paddingTop: 6,
+                paddingBottom: 6,
+                paddingLeft: 14,
+                paddingRight: 14,
+              }}
+            >
+              <NativeActivityIndicator busy={true} color={palette.accent} size={16} />
+              <Text text="Loading posts..." style={{ fontSize: 13, color: palette.textSecondary }} />
+            </View>
           </View>
         ) : null}
       </View>

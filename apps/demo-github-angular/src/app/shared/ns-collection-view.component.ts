@@ -30,7 +30,7 @@ import {
  * Clean Angular 22 standalone wrapper over `@ns-experiment/widget-collection-view`
  * (`"ns/CollectionView"`). Mounts the native virtualized `RecyclerView` directly onto
  * its host `NsAngularNode` via `mountCollectionViewOnHost`, syncs Signal inputs reactively,
- * and emits typed Angular `output()` events (`itemTap`, `itemAction`, `loadMore`, `scroll`).
+ * and emits typed Angular `output()` events (`itemTap`, `itemAction`, `loadMore`, `scrollChange`).
  */
 @Component({
   selector: 'ns-collection-view',
@@ -113,6 +113,23 @@ export class NsCollectionViewComponent<TItem = Record<string, unknown>>
     });
 
     this.initialized = true;
+  }
+
+  emitItemTap(item: TItem, index: number): void {
+    this.itemTap.emit({
+      nodeId: this.adapter?.nodeId ?? this.elementRef.nativeElement.id,
+      index,
+      item,
+    });
+  }
+
+  emitItemAction(item: TItem, index: number, action: string): void {
+    this.itemAction.emit({
+      nodeId: this.adapter?.nodeId ?? this.elementRef.nativeElement.id,
+      index,
+      action,
+      item,
+    });
   }
 
   scrollToIndex(index: number, animated = true): void {

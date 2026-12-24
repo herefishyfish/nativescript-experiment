@@ -52,15 +52,19 @@
 
       <div class="field-group">
         <span class="field-label" [style.color]="theme.palette().textSecondary">Description *</span>
-        <TextField
+        <ns-text-view
           class="field-input body-input"
           hint="Repro steps, expected vs actual behavior (min 10 chars)..."
           formControlName="body"
-          [style.backgroundColor]="theme.palette().inputBg"
-          [style.color]="theme.palette().textPrimary"
+          [minLines]="4"
+          [maxLines]="8"
+          [backgroundColor]="theme.palette().inputBg"
+          [textColor]="theme.palette().textPrimary"
+          [hintColor]="theme.palette().textMuted"
+          [cornerRadius]="10"
           aria-label="Issue description"
           testId="new-issue-body"
-        ></TextField>
+        ></ns-text-view>
         @if (issueForm.controls.body.touched && issueForm.controls.body.errors) {
           <span class="field-error" testId="new-issue-body-error">
             Description must be at least 10 characters.

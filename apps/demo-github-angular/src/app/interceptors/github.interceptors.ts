@@ -9,22 +9,46 @@ import { GitHubEtagCacheService } from '../services/github-etag-cache.service';
 import { GitHubRateLimitService } from '../services/github-rate-limit.service';
 import { GitHubSettingsService } from '../services/github-settings.service';
 
-function isAllowedGitHubApiUrl(reqUrlRaw: string, baseUrlRaw: string): boolean {
-  try {
-    const reqUrl = new URL(reqUrlRaw);
-    const base = new URL(baseUrlRaw);
-    if (reqUrl.origin !== base.origin) {
-      return false;
+function parseOriginAndPath(raw: string): { origin: string; pathname: string } | null {
+  if (typeof URL === 'function') {
+    try {
+      const parsed = new URL(raw);
+      return {
+        origin: parsed.origin.toLowerCase(),
+        pathname: parsed.pathname || '/',
+      };
+    } catch {
+      return null;
     }
-    const basePath = base.pathname.replace(/\/+$/, '') || '/';
-    return (
-      basePath === '/' ||
-      reqUrl.pathname === basePath ||
-      reqUrl.pathname.startsWith(`${basePath}/`)
-    );
-  } catch {
+  }
+
+  // Zero-DOM / bare Android V8 fallback when globalThis.URL is unavailable
+  const match = /^(https?):\/\/([^/?#@]+)(\/[^?#]*)?(?:[?#].*)?$/i.exec(raw.trim());
+  if (!match) return null;
+  const scheme = match[1]!.toLowerCase();
+  const host = match[2]!.toLowerCase();
+  const pathname = match[3] || '/';
+  if (!host || pathname.includes('/../') || pathname.endsWith('/..')) {
+    return null;
+  }
+  return { origin: `${scheme}://${host}`, pathname };
+}
+
+function isAllowedGitHubApiUrl(reqUrlRaw: string, baseUrlRaw: string): boolean {
+  const reqUrl = parseOriginAndPath(reqUrlRaw);
+  const base = parseOriginAndPath(baseUrlRaw);
+  if (!reqUrl || !base) {
     return false;
   }
+  if (reqUrl.origin !== base.origin) {
+    return false;
+  }
+  const basePath = base.pathname.replace(/\/+$/, '') || '/';
+  return (
+    basePath === '/' ||
+    reqUrl.pathname === basePath ||
+    reqUrl.pathname.startsWith(`${basePath}/`)
+  );
 }
 
 function computeAuthScope(token: string): string {
@@ -41,7 +65,8 @@ function computeAuthScope(token: string): string {
 }
 
 /**
- * Attaches GitHub REST API headers and optional PAT Bearer authorization from Settings.
+ * Attaches GitHub REST API headers (`Accept`, `User-Agent`, `X-GitHub-Api-Version`)
+ * and optional PAT Bearer authorization from Settings.
  */
 export const githubAuthInterceptor: HttpInterceptorFn = (req, next) => {
   const settings = inject(GitHubSettingsService);
@@ -53,6 +78,7 @@ export const githubAuthInterceptor: HttpInterceptorFn = (req, next) => {
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
     'X-GitHub-Api-Version': '2022-11-28',
+    'User-Agent': 'NativeScript-GitHub-Angular/1.0',
   };
 
   const pat = settings.token().trim();

@@ -1,4 +1,8 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, inject, signal, type OnDestroy } from '@angular/core';
+import { NS_HOST_CONTEXT } from '@nativescript/angular';
+import { BottomSheetController, type BottomSheetAction } from '@ns-experiment/core';
+import { appendChild, destroyNode, removeChild } from '@ns-experiment/kernel';
+import { ThemeService } from './theme.service';
 
 export type CelebrationKind =
   | 'heart'
@@ -27,6 +31,19 @@ export interface ActionSheetState {
   readonly actions: readonly SheetAction[];
 }
 
+export interface NativeBottomSheetRequest {
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly cancelText?: string;
+  readonly actions: ReadonlyArray<{
+    readonly id: string;
+    readonly title: string;
+    readonly subtitle?: string;
+    readonly destructive?: boolean;
+    readonly onPress: () => void;
+  }>;
+}
+
 export interface ToastState {
   readonly id: number;
   readonly message: string;
@@ -37,13 +54,19 @@ export interface ToastState {
 }
 
 @Injectable({ providedIn: 'root' })
-export class UiOverlayService {
+export class UiOverlayService implements OnDestroy {
+  private readonly host = inject(NS_HOST_CONTEXT, { optional: true });
+  private readonly theme = inject(ThemeService);
+
   private seq = 0;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private nativeSheet: BottomSheetController | null = null;
+  private nativeSheetHandlers = new Map<string, () => void>();
 
   readonly actionSheet = signal<ActionSheetState | null>(null);
   readonly toast = signal<ToastState | null>(null);
   readonly burst = signal<CelebrationBurst | null>(null);
+  readonly nativeBottomSheetNodeId = signal<number | null>(null);
 
   openSheet(sheet: ActionSheetState): void {
     this.actionSheet.set(sheet);
@@ -51,6 +74,61 @@ export class UiOverlayService {
 
   closeSheet(): void {
     this.actionSheet.set(null);
+  }
+
+  /**
+   * Opens a real native Android modal `Dialog` bottom sheet (`"ns/BottomSheet"` /
+   * `BottomSheetController`) with Material action rows and automatic callback routing.
+   */
+  openNativeBottomSheet(req: NativeBottomSheetRequest): void {
+    if (!this.host) return;
+    const pal = this.theme.palette();
+
+    if (!this.nativeSheet) {
+      this.nativeSheet = new BottomSheetController(this.host.kernel, {
+        registerNodeValueListener: (nodeId, cb) =>
+          this.host!.registerNodeValueListener(nodeId, cb),
+        onActionTap: (actionId) => {
+          const handler = this.nativeSheetHandlers.get(actionId);
+          handler?.();
+          this.host?.appRef?.tick();
+        },
+        onDismiss: () => {
+          this.host?.appRef?.tick();
+        },
+      });
+      if (!this.host.root.destroyed) {
+        appendChild(this.host.kernel, this.host.root.id, this.nativeSheet.nodeId);
+      }
+      this.nativeBottomSheetNodeId.set(Number(this.nativeSheet.nodeId));
+    }
+
+    this.nativeSheetHandlers.clear();
+    const wireActions: BottomSheetAction[] = req.actions.map((a) => {
+      this.nativeSheetHandlers.set(a.id, a.onPress);
+      return {
+        id: a.id,
+        title: a.title,
+        ...(a.subtitle ? { subtitle: a.subtitle } : {}),
+        ...(a.destructive ? { destructive: true } : {}),
+      };
+    });
+
+    this.nativeSheet.show({
+      title: req.title,
+      ...(req.subtitle ? { subtitle: req.subtitle } : {}),
+      cancelText: req.cancelText ?? 'Cancel',
+      backgroundColor: pal.surface,
+      textColor: pal.textPrimary,
+      cancelable: true,
+      actions: wireActions,
+    });
+    this.host.kernel.flush();
+  }
+
+  dismissNativeBottomSheet(): void {
+    this.nativeSheet?.setOpen(false);
+    this.host?.kernel.flush();
   }
 
   showToast(
@@ -100,5 +178,23 @@ export class UiOverlayService {
     if (this.burst()?.id === id) {
       this.burst.set(null);
     }
+  }
+
+  ngOnDestroy(): void {
+    if (this.toastTimer) {
+      clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
+    if (this.nativeSheet && this.host) {
+      const id = this.nativeSheet.nodeId;
+      this.nativeSheet.dispose();
+      this.nativeSheet = null;
+      if (!this.host.root.destroyed) {
+        removeChild(this.host.kernel, this.host.root.id, id);
+      }
+      destroyNode(this.host.kernel, id);
+      this.host.kernel.flush();
+    }
+    this.nativeSheetHandlers.clear();
   }
 }

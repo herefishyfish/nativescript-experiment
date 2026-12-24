@@ -1,10 +1,12 @@
 import { For, Show, createEffect, createMemo, onCleanup } from 'solid-js';
+import { attachDoubleTap } from '@ns-experiment/widget-gestures';
 import {
   Image,
   Scroll,
   Text,
   View,
   useNsSolidHost,
+  useOptionalNavigation,
   type NsSolidNode,
 } from '@ns-experiment/solid';
 import {
@@ -14,7 +16,7 @@ import {
   formatUsd,
   type ScrubReadout,
 } from '../models/market.js';
-import { SPRING_BOUNCY, SPRING_SCREEN, animateNode } from '../services/animations.js';
+import { SPRING_BOUNCY, animateNode } from '../services/animations.js';
 import { generateOrderbookSnapshot } from '../services/catalog.js';
 import type { MarketStore } from '../services/market-store.js';
 import { CoinBadge } from '../components/CoinBadge.js';
@@ -23,13 +25,14 @@ import { PriceChartView } from '../components/PriceChartView.js';
 export interface AssetDetailScreenProps {
   readonly symbol: string;
   readonly store: MarketStore;
-  readonly onBack: () => void;
+  readonly onBack?: (() => void) | undefined;
   readonly onScrubChange?: ((readout: ScrubReadout | null) => void) | undefined;
 }
 
 export function AssetDetailScreen(props: AssetDetailScreenProps) {
   const host = useNsSolidHost();
-  let screenNode: NsSolidNode | null = null;
+  const nav = useOptionalNavigation<{ symbol?: string }>();
+  let heroHeaderNode: NsSolidNode | null = null;
   let starNode: NsSolidNode | null = null;
 
   const palette = () => props.store.palette();
@@ -44,42 +47,62 @@ export function AssetDetailScreen(props: AssetDetailScreenProps) {
     return generateOrderbookSnapshot(a.symbol, a.price, a.bidDepthPct, a.tickSeq);
   });
 
-  createEffect(() => {
-    if (!host) return;
-    host.setBackHandler(() => {
-      if (props.store.orderSheet()) {
-        props.store.closeOrderSheet();
-      } else {
-        props.onBack();
+  const relatedSymbols = createMemo(() => {
+    const cur = asset();
+    const bucket = cur?.categoryBucket;
+    const peers: string[] = [];
+    for (const sym of props.store.allSymbols) {
+      if (sym === props.symbol) continue;
+      if (!bucket || props.store.assets[sym]?.categoryBucket === bucket) {
+        peers.push(sym);
+        if (peers.length >= 6) break;
       }
-    });
-    const handle = animateNode(host, screenNode, {
-      ...SPRING_SCREEN,
-      fill: 'forwards',
-      from: { translateX: 42, opacity: 0.25 },
-      to: { translateX: 0, opacity: 1 },
-    });
-    onCleanup(() => {
-      handle?.cancel({ commit: true });
-      host.setBackHandler(null);
-      host.kernel.flush();
-    });
+    }
+    return peers;
   });
 
-  const handleToggleStar = (): void => {
-    props.store.toggleStar(props.symbol);
+  const handleBack = (): void => {
+    if (nav && nav.canGoBack()) {
+      nav.pop();
+    } else {
+      props.onBack?.();
+    }
+  };
+
+  const handleToggleStar = (withCelebration = false): void => {
+    const added = props.store.toggleStar(props.symbol);
     animateNode(host, starNode, {
       ...SPRING_BOUNCY,
       fill: 'forwards',
       from: { scaleX: 0.65, scaleY: 0.65, rotate: -18 },
       to: { scaleX: 1, scaleY: 1, rotate: 0 },
     });
+    if (withCelebration) {
+      props.store.triggerCelebration(added ? 'buy' : 'sell', props.symbol);
+    }
   };
+
+  // Attach native 0xA8 Double-Tap recognizer on the hero header to toggle Star with CelebrationFx
+  createEffect(() => {
+    const hero = heroHeaderNode;
+    if (!host || !hero) return;
+    const disposeDoubleTap = attachDoubleTap(host, hero.id, () => {
+      handleToggleStar(true);
+    });
+    if (host.isNativeNapiBackend || host.androidRuntime) {
+      host.flush(false);
+    }
+    onCleanup(() => {
+      disposeDoubleTap();
+      if (host.isNativeNapiBackend || host.androidRuntime) {
+        host.flush(false);
+      }
+    });
+  });
 
   return (
     <View
       testID="asset-detail-screen"
-      ref={(el: NsSolidNode) => (screenNode = el)}
       style={{
         flexDirection: 'column',
         width: '100%',
@@ -92,8 +115,10 @@ export function AssetDetailScreen(props: AssetDetailScreenProps) {
         backgroundColor: palette().canvas,
       }}
     >
-      {/* Top Header Bar */}
+      {/* Top Header Bar (0xA8 double-tap to Star with CelebrationFx) */}
       <View
+        testID="detail-hero-header"
+        ref={(el: NsSolidNode) => (heroHeaderNode = el)}
         style={{
           flexDirection: 'row',
           justifyContent: 'space-between',
@@ -111,7 +136,7 @@ export function AssetDetailScreen(props: AssetDetailScreenProps) {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <View
             testID="detail-back-btn"
-            onTap={props.onBack}
+            onTap={handleBack}
             style={{
               width: 36,
               height: 36,
@@ -164,7 +189,7 @@ export function AssetDetailScreen(props: AssetDetailScreenProps) {
           <View
             testID="detail-star-btn"
             ref={(el: NsSolidNode) => (starNode = el)}
-            onTap={handleToggleStar}
+            onTap={() => handleToggleStar(false)}
             style={{
               width: 36,
               height: 36,
@@ -229,6 +254,7 @@ export function AssetDetailScreen(props: AssetDetailScreenProps) {
                 borderRadius: 14,
                 borderWidth: 1,
                 borderColor: palette().border,
+                boxShadow: '0 3px 10px rgba(0, 0, 0, 0.24)',
                 padding: 14,
               }}
             >
@@ -280,6 +306,7 @@ export function AssetDetailScreen(props: AssetDetailScreenProps) {
               borderRadius: 16,
               borderWidth: 1,
               borderColor: palette().border,
+              boxShadow: '0 4px 14px rgba(0, 0, 0, 0.28)',
               padding: 14,
               gap: 10,
             }}
@@ -480,6 +507,107 @@ export function AssetDetailScreen(props: AssetDetailScreenProps) {
               </Text>
             </View>
           </View>
+
+          {/* Related Pairs — Multi-Level Stack Push Drill-Down */}
+          <Show when={relatedSymbols().length > 0}>
+            <View
+              testID={`detail-related-section-${props.symbol}`}
+              style={{
+                flexDirection: 'column',
+                flexShrink: 0,
+                gap: 8,
+              }}
+            >
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Text style={{ fontSize: 13, bold: true, color: palette().textPrimary }}>
+                  {`Related ${asset()?.categoryBucket ?? 'Market'} Pairs`}
+                </Text>
+                <Show when={nav && nav.depth() > 2}>
+                  <View
+                    testID="detail-pop-root-btn"
+                    onTap={() => nav?.popToRoot()}
+                    style={{
+                      paddingLeft: 8,
+                      paddingRight: 8,
+                      paddingTop: 3,
+                      paddingBottom: 3,
+                      borderRadius: 8,
+                      backgroundColor: palette().accentSoft,
+                      borderWidth: 1,
+                      borderColor: palette().accent,
+                    }}
+                  >
+                    <Text style={{ fontSize: 10, bold: true, color: palette().accent }}>
+                      Back to Markets
+                    </Text>
+                  </View>
+                </Show>
+              </View>
+              <Scroll
+                orientation="horizontal"
+                style={{
+                  width: '100%',
+                  minWidth: 0,
+                  height: 50,
+                  flexDirection: 'row',
+                  flexShrink: 0,
+                  overflowX: 'scroll',
+                  overflowY: 'hidden',
+                }}
+              >
+                <View style={{ flexDirection: 'row', flexShrink: 0, gap: 8 }}>
+                  <For each={relatedSymbols()}>
+                    {(peerSym) => {
+                      const peer = () => props.store.assets[peerSym]!;
+                      const up = () => peer().change24hPct >= 0;
+                      return (
+                        <View
+                          testID={`related-pair-${peerSym}`}
+                          onTap={() =>
+                            nav?.push('asset-detail', { symbol: peerSym }, { transition: 'shared-axis-x' })
+                          }
+                          style={{
+                            height: 44,
+                            flexShrink: 0,
+                            paddingLeft: 8,
+                            paddingRight: 12,
+                            borderRadius: 12,
+                            backgroundColor: palette().surface,
+                            borderWidth: 1,
+                            borderColor: palette().border,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 8,
+                          }}
+                        >
+                          <CoinBadge
+                            symbol={peerSym}
+                            iconUrl={peer().iconUrl}
+                            brandColor={peer().brandColor}
+                            size={24}
+                          />
+                          <View style={{ flexDirection: 'column', gap: 1 }}>
+                            <Text style={{ fontSize: 12, bold: true, color: palette().textPrimary }}>
+                              {peerSym}
+                            </Text>
+                            <Text
+                              style={{
+                                fontSize: 10,
+                                bold: true,
+                                color: up() ? palette().bull : palette().bear,
+                              }}
+                            >
+                              {formatPct(peer().change24hPct)}
+                            </Text>
+                          </View>
+                        </View>
+                      );
+                    }}
+                  </For>
+                </View>
+              </Scroll>
+            </View>
+          </Show>
         </View>
       </Scroll>
 

@@ -560,6 +560,7 @@ export function createMarketStore(options: CreateMarketStoreOptions = {}) {
       openOrderSheet: (symbol: string, side: TradeSide) => setOrderSheet({ symbol, side }),
       closeOrderSheet: () => setOrderSheet(null),
       celebration,
+      triggerCelebration,
       clearCelebration: (id: number) => setCelebration((cur) => (cur?.id === id ? null : cur)),
       toast,
       showToast,

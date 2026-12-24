@@ -11,10 +11,10 @@ import {
   type OnInit,
 } from '@angular/core';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import {
   NS_HOST_CONTEXT,
-  NsRouterLink,
+  RouterExtensions,
   type NsAngularNode,
 } from '@nativescript/angular';
 import { NS_FORMS_DIRECTIVES } from '@ns-experiment/angular/forms';
@@ -25,6 +25,8 @@ import { GitHubApiService } from '../../services/github-api.service';
 import { RepoTriageSessionService } from '../../services/repo-triage-session.service';
 import { ThemeService } from '../../services/theme.service';
 import { UiOverlayService } from '../../services/ui-overlay.service';
+import { NsActivityIndicatorComponent } from '../../shared/ns-activity-indicator.component';
+import { NsRichTextComponent } from '../../shared/ns-rich-text.component';
 import { formatRelativeTime } from '../../utils/format';
 
 interface ReactionOption {
@@ -44,7 +46,12 @@ const REACTION_OPTIONS: readonly ReactionOption[] = [
 @Component({
   selector: 'gh-issue-detail',
   standalone: true,
-  imports: [ReactiveFormsModule, NsRouterLink, ...NS_FORMS_DIRECTIVES],
+  imports: [
+    ReactiveFormsModule,
+    NsRichTextComponent,
+    NsActivityIndicatorComponent,
+    ...NS_FORMS_DIRECTIVES,
+  ],
   schemas: [NO_ERRORS_SCHEMA],
   host: {
     style:
@@ -55,6 +62,8 @@ const REACTION_OPTIONS: readonly ReactionOption[] = [
 })
 export class IssueDetailComponent implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly routerExt = inject(RouterExtensions);
   private readonly api = inject(GitHubApiService);
   private readonly host = inject(NS_HOST_CONTEXT, { optional: true });
   private readonly anim = inject(GitHubAnimationService);
@@ -69,6 +78,7 @@ export class IssueDetailComponent implements OnInit, OnDestroy {
   readonly owner = signal('');
   readonly repo = signal('');
   readonly issueNumber = signal(0);
+  readonly loading = signal(false);
   readonly issue = signal<GitHubIssue | null>(null);
   readonly comments = signal<readonly GitHubComment[]>([]);
   readonly commentControl = new FormControl('', {
@@ -93,13 +103,20 @@ export class IssueDetailComponent implements OnInit, OnDestroy {
         const owner = parentParams.get('owner') ?? '';
         const repo = parentParams.get('repo') ?? '';
         const num = Number.parseInt(childParams.get('number') ?? '0', 10);
+        if (!owner || !repo || !Number.isFinite(num) || num <= 0) return;
+        const expectedSegment = `/repos/${owner}/${repo}/issues/${num}`.toLowerCase();
+        const nav = this.router.getCurrentNavigation();
+        const targetUrl = (
+          nav?.finalUrl?.toString() ??
+          nav?.extractedUrl?.toString() ??
+          this.router.url
+        ).toLowerCase();
+        if (!targetUrl.startsWith(expectedSegment)) return;
         this.owner.set(owner);
         this.repo.set(repo);
         this.issueNumber.set(num);
-        if (owner && repo && Number.isFinite(num) && num > 0) {
-          this.session.markViewed(num);
-          void this.loadIssue(owner, repo, num);
-        }
+        this.session.markViewed(num);
+        void this.loadIssue(owner, repo, num);
       },
     );
   }
@@ -110,14 +127,55 @@ export class IssueDetailComponent implements OnInit, OnDestroy {
 
   private async loadIssue(owner: string, repo: string, num: number): Promise<void> {
     const requestId = ++this.loadRequestSeq;
-    const [detail, comments] = await Promise.all([
-      this.api.fetchIssueDetail(owner, repo, num),
-      this.api.fetchIssueComments(owner, repo, num),
-    ]);
-    if (requestId !== this.loadRequestSeq) return;
-    this.issue.set(detail);
-    this.comments.set(comments);
-    this.host?.appRef?.tick();
+    this.loading.set(true);
+    try {
+      const [detail, comments] = await Promise.all([
+        this.api.fetchIssueDetail(owner, repo, num),
+        this.api.fetchIssueComments(owner, repo, num),
+      ]);
+      if (requestId !== this.loadRequestSeq) return;
+      this.issue.set(detail);
+      this.comments.set(comments);
+    } finally {
+      if (requestId === this.loadRequestSeq) {
+        this.loading.set(false);
+        this.host?.appRef?.tick();
+      }
+    }
+  }
+
+  openOnGitHub(customUrl?: string): void {
+    const owner = this.owner();
+    const repo = this.repo();
+    const num = this.issueNumber();
+    if (!owner || !repo || num <= 0) return;
+    void this.routerExt.navigate(['/repos', owner, repo, 'issues', num, 'web'], {
+      ...(customUrl ? { queryParams: { url: customUrl } } : {}),
+      transition: 'shared-axis-x',
+    });
+  }
+
+  onRichSpanTap(link: string): void {
+    if (link.startsWith('issue:')) {
+      const targetNum = Number.parseInt(link.slice('issue:'.length), 10);
+      if (Number.isFinite(targetNum) && targetNum > 0 && targetNum !== this.issueNumber()) {
+        void this.routerExt.navigate(
+          ['/repos', this.owner(), this.repo(), 'issues', targetNum],
+          { transition: 'shared-axis-x' },
+        );
+      }
+      return;
+    }
+    if (link.startsWith('mention:')) {
+      const handle = link.slice('mention:'.length).trim();
+      if (handle) {
+        this.openOnGitHub(`https://github.com/${encodeURIComponent(handle)}`);
+      }
+      return;
+    }
+    if (link.startsWith('https://') || link.startsWith('http://')) {
+      this.openOnGitHub(link);
+    }
   }
 
   reactionCount(kind: ReactionKind): number {
@@ -199,6 +257,14 @@ export class IssueDetailComponent implements OnInit, OnDestroy {
         tint: this.theme.palette().danger,
       });
       this.host?.appRef?.tick();
+    }
+  }
+
+  goBackToIssues(): void {
+    if (this.routerExt.canGoBack()) {
+      this.routerExt.backToPreviousPage();
+    } else {
+      void this.routerExt.navigate(['/repos', this.owner(), this.repo(), 'issues']);
     }
   }
 

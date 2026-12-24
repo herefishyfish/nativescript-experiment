@@ -7,14 +7,19 @@ import {
   createMemo,
   onCleanup,
   onMount,
+  untrack,
 } from 'solid-js';
+import type { FormattedSpan } from '@ns-experiment/core';
 import {
   Image,
+  NavBackCoordinator,
+  NavigationStack,
   Scroll,
   Text,
   TextField,
   View,
   useNsSolidHost,
+  type NavigationContextValue,
   type NsSolidNode,
   type NsSolidValueEvent,
 } from '@ns-experiment/solid';
@@ -26,6 +31,7 @@ import {
   type CategoryFilter,
   type ScrubReadout,
   type SortField,
+  type TradeSide,
 } from './models/market.js';
 import {
   SPRING_BOUNCY,
@@ -37,11 +43,18 @@ import { createMarketStore, type MarketStore } from './services/market-store.js'
 import { ALLOCATION_SEGMENT_COLORS } from './services/theme.js';
 import { CelebrationFx } from './components/CelebrationFx.js';
 import { CoinBadge } from './components/CoinBadge.js';
+import { NativeActivityIndicator } from './components/NativeActivityIndicator.js';
 import { OrderSheetOverlay } from './components/OrderSheetOverlay.js';
 import { PositionCalculator } from './components/PositionCalculator.js';
+import { RichText } from './components/RichText.js';
 import { SparklineBars } from './components/SparklineBars.js';
 import { ToastOverlay } from './components/ToastOverlay.js';
 import { AssetDetailScreen } from './screens/AssetDetailScreen.js';
+
+export interface MarketRouteParams {
+  readonly symbol?: string | undefined;
+  readonly side?: TradeSide | undefined;
+}
 
 export interface MarketsAppProps {
   /** Optional externally constructed store (used in deterministic tests). */
@@ -50,6 +63,7 @@ export interface MarketsAppProps {
   readonly autoStartFeed?: boolean | undefined;
   readonly onScrubChange?: ((readout: ScrubReadout | null) => void) | undefined;
   readonly onWatchlistContainer?: ((node: NsSolidNode) => void) | undefined;
+  readonly onNavigationReady?: ((nav: NavigationContextValue<MarketRouteParams>) => void) | undefined;
 }
 
 const SORT_COLUMNS: readonly { field: SortField; label: string }[] = [
@@ -81,9 +95,29 @@ export function MarketsApp(props: MarketsAppProps = {}) {
   const ownsStore = !props.store;
   const store = props.store ?? createMarketStore({ initialMode: 'simulator' });
   const palette = () => store.palette();
+  const backCoordinator = new NavBackCoordinator(host);
 
   let beaconNode: NsSolidNode | null = null;
+  let navRef: NavigationContextValue<MarketRouteParams> | null = null;
   const tabPillNodes: Partial<Record<AppTab, NsSolidNode>> = {};
+
+  // Bridge store.openOrderSheet / store.closeOrderSheet onto <NavigationStack> as a
+  // 100% opaque modal screen (`transition: 'modal'`) with native hardware-back dismissal.
+  createEffect(() => {
+    const sheet = store.orderSheet();
+    const nav = navRef;
+    if (!nav) return;
+    const topRoute = untrack(() => nav.activeEntry()?.route);
+    if (sheet && topRoute !== 'order-sheet') {
+      nav.push(
+        'order-sheet',
+        { symbol: sheet.symbol, side: sheet.side },
+        { transition: 'modal' },
+      );
+    } else if (!sheet && topRoute === 'order-sheet') {
+      nav.pop(1, { transition: 'modal' });
+    }
+  });
 
   onMount(() => {
     if (props.autoStartFeed !== false) {
@@ -97,6 +131,7 @@ export function MarketsApp(props: MarketsAppProps = {}) {
   });
 
   onCleanup(() => {
+    backCoordinator.dispose();
     if (ownsStore) {
       store.dispose();
     } else {
@@ -137,6 +172,72 @@ export function MarketsApp(props: MarketsAppProps = {}) {
     return segs;
   });
 
+  // Rich FormattedString (propId = 120) live trade tape / top-mover alert copy
+  const liveTapeSpans = createMemo<readonly FormattedSpan[]>(() => {
+    const p = palette();
+    const latestTrade = store.trades()[0];
+    if (latestTrade) {
+      const isBuy = latestTrade.side === 'buy';
+      return [
+        {
+          text: isBuy ? ' FILL BUY ' : ' FILL SELL ',
+          color: isBuy ? p.bull : p.bear,
+          backgroundColor: isBuy ? p.bullSoft : p.bearSoft,
+          bold: true,
+        },
+        { text: ' ', color: p.textSecondary },
+        {
+          text: `${latestTrade.quantity.toFixed(4)} `,
+          color: p.textPrimary,
+          monospace: true,
+          bold: true,
+        },
+        {
+          text: `$${latestTrade.symbol}`,
+          color: p.accent,
+          bold: true,
+          underline: true,
+          link: `asset:${latestTrade.symbol}`,
+        },
+        {
+          text: ` @ ${formatUsd(latestTrade.price)} (${formatUsd(latestTrade.notionalUsd)})`,
+          color: p.textSecondary,
+        },
+      ];
+    }
+    const topSym = store.topMovers()[0] ?? 'BTC';
+    const topAsset = store.assets[topSym];
+    const pct = topAsset?.change24hPct ?? 0;
+    const isUp = pct >= 0;
+    return [
+      {
+        text: ' PULSE ALERT ',
+        color: p.accent,
+        backgroundColor: p.accentSoft,
+        bold: true,
+      },
+      { text: ' ', color: p.textSecondary },
+      {
+        text: `$${topSym}`,
+        color: p.textPrimary,
+        bold: true,
+        underline: true,
+        link: `asset:${topSym}`,
+      },
+      { text: ' leads 24h flow ', color: p.textSecondary },
+      {
+        text: formatPct(pct),
+        color: isUp ? p.bull : p.bear,
+        bold: true,
+      },
+      {
+        text: ` · ${formatUsd(topAsset?.price ?? 0)} · Vol ${formatCompactVolume(topAsset?.volume24h ?? 0)}`,
+        color: p.textSecondary,
+        monospace: true,
+      },
+    ];
+  });
+
   return (
     <View
       testID="markets-app-root"
@@ -153,9 +254,49 @@ export function MarketsApp(props: MarketsAppProps = {}) {
         backgroundColor: palette().canvas,
       }}
     >
-      <Show
-        when={store.selectedSymbol()}
-        fallback={
+      <NavigationStack<MarketRouteParams>
+        testID="markets-nav-stack"
+        initialRoute="tabs"
+        backCoordinator={backCoordinator}
+        screenBackgroundColor={palette().canvas}
+        onChange={(active) => {
+          if (active?.route === 'order-sheet') {
+            return;
+          }
+          if (store.orderSheet()) {
+            store.closeOrderSheet();
+          }
+          const sym = active?.route === 'asset-detail' ? (active.params.symbol ?? null) : null;
+          store.selectAsset(sym);
+        }}
+        renderScreen={(entry, nav) => {
+          navRef = nav;
+          if (entry.route === 'order-sheet') {
+            return (
+              <OrderSheetOverlay
+                symbol={entry.params.symbol ?? 'BTC'}
+                side={entry.params.side ?? 'buy'}
+                store={store}
+                palette={palette()}
+                onClose={() => store.closeOrderSheet()}
+              />
+            );
+          }
+          if (entry.route === 'asset-detail') {
+            return (
+              <AssetDetailScreen
+                symbol={entry.params.symbol ?? 'BTC'}
+                store={store}
+                onBack={() => nav.pop()}
+                onScrubChange={props.onScrubChange}
+              />
+            );
+          }
+          props.onNavigationReady?.(nav);
+          const openAssetDetail = (sym: string): void => {
+            nav.push('asset-detail', { symbol: sym }, { transition: 'slide' });
+          };
+          return (
           <View
             style={{
               flexDirection: 'column',
@@ -209,19 +350,31 @@ export function MarketsApp(props: MarketsAppProps = {}) {
                     Pulse Markets
                   </Text>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                    <View
-                      testID="live-beacon-dot"
-                      ref={(el: NsSolidNode) => (beaconNode = el)}
-                      style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: 4,
-                        backgroundColor:
-                          store.feedStatus() === 'live' ? palette().bull : palette().accent,
-                      }}
-                    />
+                    <Show
+                      when={store.feedStatus() === 'connecting'}
+                      fallback={
+                        <View
+                          testID="live-beacon-dot"
+                          ref={(el: NsSolidNode) => (beaconNode = el)}
+                          style={{
+                            width: 7,
+                            height: 7,
+                            borderRadius: 4,
+                            backgroundColor:
+                              store.feedStatus() === 'live' ? palette().bull : palette().accent,
+                          }}
+                        />
+                      }
+                    >
+                      <NativeActivityIndicator
+                        testID="feed-connecting-spinner"
+                        busy={true}
+                        color={palette().accent}
+                        size={14}
+                      />
+                    </Show>
                     <Text testID="feed-status-label" style={{ fontSize: 10, color: palette().textSecondary }}>
-                      {`${store.feedStatus() === 'live' ? 'LIVE WS' : 'SIM'} · ${store.allSymbols.length} pairs · ${store.tickCount()} ticks`}
+                      {`${store.feedStatus() === 'live' ? 'LIVE WS' : store.feedStatus() === 'connecting' ? 'CONNECTING' : 'SIM'} · ${store.allSymbols.length} pairs · ${store.tickCount()} ticks`}
                     </Text>
                   </View>
                 </View>
@@ -329,6 +482,7 @@ export function MarketsApp(props: MarketsAppProps = {}) {
                           borderRadius: 16,
                           borderWidth: 1,
                           borderColor: palette().border,
+                          boxShadow: '0 4px 14px rgba(0, 0, 0, 0.28)',
                           padding: 14,
                           gap: 10,
                         }}
@@ -433,6 +587,39 @@ export function MarketsApp(props: MarketsAppProps = {}) {
                         </View>
                       </View>
 
+                      {/* Rich FormattedString Live Trade Tape & Market Alert Strip */}
+                      <View
+                        testID="live-tape-banner"
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          flexShrink: 0,
+                          backgroundColor: palette().surface,
+                          borderRadius: 12,
+                          borderWidth: 1,
+                          borderColor: palette().borderSubtle,
+                          paddingTop: 8,
+                          paddingBottom: 8,
+                          paddingLeft: 10,
+                          paddingRight: 10,
+                        }}
+                      >
+                        <RichText
+                          testID="live-tape-rich-text"
+                          spans={liveTapeSpans()}
+                          style={{
+                            flexGrow: 1,
+                            fontSize: 11,
+                            color: palette().textSecondary,
+                          }}
+                          onSpanTap={(link) => {
+                            if (link.startsWith('asset:')) {
+                              openAssetDetail(link.slice('asset:'.length));
+                            }
+                          }}
+                        />
+                      </View>
+
                       {/* Top Movers Horizontal Spotlight Strip */}
                       <View style={{ flexDirection: 'column', flexShrink: 0, gap: 8 }}>
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -466,7 +653,7 @@ export function MarketsApp(props: MarketsAppProps = {}) {
                                 return (
                                   <View
                                     testID={`mover-card-${sym}`}
-                                    onTap={() => store.selectAsset(sym)}
+                                    onTap={() => openAssetDetail(sym)}
                                     style={{
                                       width: 146,
                                       height: 108,
@@ -475,6 +662,7 @@ export function MarketsApp(props: MarketsAppProps = {}) {
                                       backgroundColor: palette().surface,
                                       borderWidth: 1,
                                       borderColor: palette().border,
+                                      boxShadow: '0 3px 10px rgba(0, 0, 0, 0.24)',
                                       padding: 10,
                                       flexDirection: 'column',
                                       justifyContent: 'space-between',
@@ -715,7 +903,7 @@ export function MarketsApp(props: MarketsAppProps = {}) {
                             return (
                               <ns-view
                                 testID={`ticker-row-${symbol}`}
-                                onTap={() => store.selectAsset(symbol)}
+                                onTap={() => openAssetDetail(symbol)}
                                 style={{
                                   flexDirection: 'row',
                                   flexShrink: 0,
@@ -852,6 +1040,7 @@ export function MarketsApp(props: MarketsAppProps = {}) {
                           borderRadius: 16,
                           borderWidth: 1,
                           borderColor: palette().border,
+                          boxShadow: '0 4px 14px rgba(0, 0, 0, 0.28)',
                           padding: 14,
                           gap: 12,
                         }}
@@ -951,7 +1140,7 @@ export function MarketsApp(props: MarketsAppProps = {}) {
                           return (
                             <View
                               testID={`holding-row-${symbol}`}
-                              onTap={() => store.selectAsset(symbol)}
+                              onTap={() => openAssetDetail(symbol)}
                               style={{
                                 flexDirection: 'row',
                                 justifyContent: 'space-between',
@@ -960,6 +1149,7 @@ export function MarketsApp(props: MarketsAppProps = {}) {
                                 borderRadius: 14,
                                 borderWidth: 1,
                                 borderColor: palette().border,
+                                boxShadow: '0 3px 10px rgba(0, 0, 0, 0.22)',
                                 padding: 12,
                               }}
                             >
@@ -1060,15 +1250,36 @@ export function MarketsApp(props: MarketsAppProps = {}) {
                                       style={{ width: 14, height: 14 }}
                                     />
                                   </View>
-                                  <Text
+                                  <RichText
+                                    testID={`trade-fill-rich-${tr.id}`}
+                                    spans={[
+                                      {
+                                        text: `${tr.side.toUpperCase()} `,
+                                        color: tr.side === 'buy' ? palette().bull : palette().bear,
+                                        bold: true,
+                                      },
+                                      {
+                                        text: `${tr.quantity.toFixed(4)} `,
+                                        color: palette().textPrimary,
+                                        monospace: true,
+                                      },
+                                      {
+                                        text: tr.symbol,
+                                        color: palette().accent,
+                                        bold: true,
+                                        link: `asset:${tr.symbol}`,
+                                      },
+                                    ]}
                                     style={{
                                       fontSize: 12,
-                                      bold: true,
-                                      color: tr.side === 'buy' ? palette().bull : palette().bear,
+                                      color: palette().textPrimary,
                                     }}
-                                  >
-                                    {`${tr.side.toUpperCase()} ${tr.quantity.toFixed(4)} ${tr.symbol}`}
-                                  </Text>
+                                    onSpanTap={(link) => {
+                                      if (link.startsWith('asset:')) {
+                                        openAssetDetail(link.slice('asset:'.length));
+                                      }
+                                    }}
+                                  />
                                 </View>
                                 <Text style={{ fontSize: 12, color: palette().textSecondary }}>
                                   {`${formatUsd(tr.notionalUsd)} @ ${formatUsd(tr.price)}`}
@@ -1284,30 +1495,9 @@ export function MarketsApp(props: MarketsAppProps = {}) {
               </For>
             </View>
           </View>
-        }
-      >
-        {(symbol) => (
-          <AssetDetailScreen
-            symbol={symbol()}
-            store={store}
-            onBack={() => store.selectAsset(null)}
-            onScrubChange={props.onScrubChange}
-          />
-        )}
-      </Show>
-
-      {/* Spring Order Sheet Overlay (SPRING_SHEET) */}
-      <Show when={store.orderSheet()}>
-        {(sheet) => (
-          <OrderSheetOverlay
-            symbol={sheet().symbol}
-            side={sheet().side}
-            store={store}
-            palette={palette()}
-            onClose={() => store.closeOrderSheet()}
-          />
-        )}
-      </Show>
+          );
+        }}
+      />
 
       {/* 90Hz Choreographer Trade-Filled Celebration Particle Burst */}
       <Show when={store.celebration()}>

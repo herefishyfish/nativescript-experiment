@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { TextField, type NsVueElement } from '@ns-experiment/vue';
+import { TextField, useOptionalStackRouter, type NsVueElement } from '@ns-experiment/vue';
+import NativeActivityIndicator from '../components/NativeActivityIndicator.vue';
 import type { PodcastShow, RadioStation } from '../models/podcast.js';
 import { useNativePulse } from '../services/animations.js';
 import { usePodcastStore } from '../services/store.js';
@@ -10,6 +11,7 @@ import { withAlpha } from '../services/theme.js';
 defineOptions({ name: 'DiscoverScreen' });
 
 const router = useRouter();
+const stackRouter = useOptionalStackRouter();
 const store = usePodcastStore();
 
 // Local state preserved across tab switches via <KeepAlive>
@@ -79,6 +81,10 @@ function clearSearch(): void {
 }
 
 function openShow(show: PodcastShow): void {
+  if (stackRouter) {
+    stackRouter.push(`/show/${show.id}`, { id: show.id });
+    return;
+  }
   void router.push(`/show/${show.id}`);
 }
 
@@ -89,7 +95,7 @@ function playHeroLatest(): void {
     store.playEpisode(eps[0], true);
     store.openPlayerSheet();
   } else {
-    void router.push(`/show/${heroShow.value.id}`);
+    openShow(heroShow.value);
   }
 }
 
@@ -122,6 +128,12 @@ function onSearchSubmit(): void {
         </View>
 
         <View class="brand-right">
+          <NativeActivityIndicator
+            id="discover-loading-indicator"
+            :busy="isLoading"
+            :color="accent"
+            :size="18"
+          />
           <View
             id="discover-source-badge"
             class="source-pill"
@@ -192,7 +204,7 @@ function onSearchSubmit(): void {
     <!-- Vertical ScrollView with Hero Spotlight + Nested Horizontal Carousels + CSS Grid -->
     <ScrollView id="discover-vertical-scroll" orientation="vertical" class="vertical-scroll">
       <View class="scroll-content">
-        <!-- Breathing Skeleton Loader during live iTunes search / startup -->
+        <!-- Breathing Skeleton Loader + Native ActivityIndicator during live iTunes search / startup -->
         <View
           v-if="isLoading"
           id="discover-skeleton-card"
@@ -200,7 +212,9 @@ function onSearchSubmit(): void {
           class="skeleton-card"
           :style="{ backgroundColor: palette.skeletonBg, borderColor: palette.border }"
         >
-          <View class="skeleton-art" :style="{ backgroundColor: palette.border }" />
+          <View class="skeleton-art" :style="{ backgroundColor: palette.border }">
+            <NativeActivityIndicator :busy="true" :color="accent" :size="24" />
+          </View>
           <View class="skeleton-lines">
             <View class="skeleton-line-lg" :style="{ backgroundColor: palette.border }" />
             <View class="skeleton-line-sm" :style="{ backgroundColor: palette.border }" />
@@ -648,6 +662,8 @@ function onSearchSubmit(): void {
   width: 64px;
   height: 64px;
   border-radius: 12px;
+  align-items: center;
+  justify-content: center;
 }
 
 .skeleton-lines {
@@ -676,6 +692,7 @@ function onSearchSubmit(): void {
   padding: 14px;
   border-radius: 18px;
   border-width: 1px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
   gap: 10px;
 }
 
@@ -849,6 +866,7 @@ function onSearchSubmit(): void {
   padding: 7px;
   border-radius: 16px;
   border-width: 1px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
   gap: 6px;
 }
 

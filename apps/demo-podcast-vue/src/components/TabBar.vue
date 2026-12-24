@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { useNsVueHost, type NsVueElement } from '@ns-experiment/vue';
+import { useNsVueHost, useOptionalStackRouter, type NsVueElement } from '@ns-experiment/vue';
 import { SPRING_BOUNCY, animateElement } from '../services/animations.js';
 import { usePodcastStore } from '../services/store.js';
 import { withAlpha } from '../services/theme.js';
@@ -11,6 +11,7 @@ defineOptions({ name: 'TabBar' });
 const host = useNsVueHost();
 const route = useRoute();
 const router = useRouter();
+const stackRouter = useOptionalStackRouter();
 const store = usePodcastStore();
 
 const tabRefs: Record<string, NsVueElement | null> = {};
@@ -59,6 +60,9 @@ function go(tabId: string, path: string): void {
     from: { scaleX: 0.86, scaleY: 0.86 },
     to: { scaleX: 1, scaleY: 1 },
   });
+  if (stackRouter && stackRouter.depth.value > 0) {
+    stackRouter.clearHistory({ keepActive: false });
+  }
   if (route.path !== path) {
     void router.push(path);
   }

@@ -1,6 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Text, TextField, View, useNsReactHost, type NsReactInstance } from '@ns-experiment/react';
-import { SPRING_SCREEN, animateInstance, useNativePulse } from '../services/animations.js';
+import {
+  Image,
+  Text,
+  TextField,
+  View,
+  useNsReactHost,
+  useOptionalNavigation,
+  type NsReactInstance,
+} from '@ns-experiment/react';
+import { attachDoubleTap } from '@ns-experiment/widget-gestures';
+import {
+  SPRING_BOUNCY,
+  SPRING_SCREEN,
+  animateInstance,
+  useNativePulse,
+} from '../services/animations.js';
 import type {
   CollectionItemActionEvent,
   CollectionItemTapEvent,
@@ -9,6 +23,7 @@ import {
   NativeCollectionView,
   type NativeCollectionViewHandle,
 } from '../components/NativeCollectionView.js';
+import { NativeActivityIndicator, RichPostText } from '../components/NativeWidgets.js';
 import {
   buildThreadTemplates,
   toAnchorStatsCvItem,
@@ -25,7 +40,13 @@ import {
 import { buildFallbackThread } from '../services/fixtures.js';
 import { prefetchPostImages } from '../services/image-prefetch.js';
 import { appStore } from '../services/store.js';
-import type { ThemePalette } from '../services/theme.js';
+import {
+  avatarColorForHandle,
+  formatCount,
+  formatRelativeTime,
+  safeInitial,
+  type ThemePalette,
+} from '../services/theme.js';
 
 type ThreadRow =
   | { kind: 'node'; node: BskyThreadNode; showThreadLine: boolean }
@@ -38,10 +59,12 @@ export interface ThreadScreenProps {
   readonly onBack: () => void;
   readonly onOpenThread: (post: BskyPost) => void;
   readonly onOpenProfile: (actor: string) => void;
+  readonly onOpenHashtag?: (hashtag: string) => void;
   readonly onOpenLightbox: (images: BskyImageEmbed[], index: number) => void;
   readonly onOpenCompose: (opts: { replyTo?: BskyPost; quoteTo?: BskyPost }) => void;
   readonly onOpenRepostSheet: (post: BskyPost, onToggleRepost: () => void) => void;
   readonly onOpenMoreSheet: (post: BskyPost, onToggleBookmark: () => void) => void;
+  readonly onTriggerBurst?: (kind: 'like' | 'repost') => void;
   readonly onToast: (msg: string) => void;
 }
 
@@ -52,14 +75,19 @@ export function ThreadScreen({
   onBack,
   onOpenThread,
   onOpenProfile,
+  onOpenHashtag,
   onOpenLightbox,
   onOpenCompose,
   onOpenRepostSheet,
   onOpenMoreSheet,
+  onTriggerBurst,
   onToast,
 }: ThreadScreenProps) {
   const host = useNsReactHost();
+  const nav = useOptionalNavigation();
   const rootRef = useRef<NsReactInstance | null>(null);
+  const anchorCardRef = useRef<NsReactInstance | null>(null);
+  const anchorLikeRef = useRef<NsReactInstance | null>(null);
   const loadingPillRef = useRef<NsReactInstance | null>(null);
   const closingRef = useRef(false);
   const cvRef = useRef<NativeCollectionViewHandle<ThreadCvItem>>(null);
@@ -68,9 +96,63 @@ export function ThreadScreen({
   const [loading, setLoading] = useState(true);
   const [replyText, setReplyText] = useState('');
   const [sending, setSending] = useState(false);
+  const [anchorLiked, setAnchorLiked] = useState(anchorPost.liked);
+  const [anchorLikeCount, setAnchorLikeCount] = useState(anchorPost.likeCount);
+  const [anchorReposted, setAnchorReposted] = useState(anchorPost.reposted);
+  const [anchorRepostCount, setAnchorRepostCount] = useState(anchorPost.repostCount);
+  const [anchorBookmarked, setAnchorBookmarked] = useState(anchorPost.bookmarked);
 
+  const toggleAnchorLike = useCallback(
+    (forceLike = false) => {
+      const nextLiked = forceLike ? true : !anchorPost.liked;
+      const changed = nextLiked !== anchorPost.liked;
+      if (changed) {
+        anchorPost.liked = nextLiked;
+        anchorPost.likeCount = Math.max(0, anchorPost.likeCount + (nextLiked ? 1 : -1));
+        appStore.recordLike(anchorPost.uri, nextLiked);
+        setAnchorLiked(nextLiked);
+        setAnchorLikeCount(anchorPost.likeCount);
+        if (appStore.session) {
+          void toggleLikeRemote(appStore.session, anchorPost, nextLiked)
+            .then((uri) => {
+              anchorPost.likeUri = uri;
+            })
+            .catch(() => {});
+        }
+      }
+      if (nextLiked) {
+        onTriggerBurst?.('like');
+        animateInstance(host, anchorLikeRef.current, {
+          ...SPRING_BOUNCY,
+          fill: 'forwards',
+          from: { scaleX: 1.45, scaleY: 1.45 },
+          to: { scaleX: 1, scaleY: 1 },
+        });
+      }
+    },
+    [anchorPost, host, onTriggerBurst],
+  );
+
+  const toggleAnchorLikeRef = useRef(toggleAnchorLike);
+  toggleAnchorLikeRef.current = toggleAnchorLike;
+
+  // Attach real native 0xA8 doubleTap gesture onto the thread anchor card -> Like + CelebrationFx burst!
   useEffect(() => {
-    if (!host) return;
+    const card = anchorCardRef.current;
+    if (!host || !card) return;
+    const dispose = attachDoubleTap(host, card.id, () => {
+      toggleAnchorLikeRef.current(true);
+    });
+    host.hostConfig.flush();
+    return () => {
+      dispose();
+      host.hostConfig.flush();
+    };
+  }, [host]);
+
+  // When hosted inside <NavigationStack>, native Fragment / NSA1 stack transitions own screen motion.
+  useEffect(() => {
+    if (!host || nav) return;
     const h = animateInstance(host, rootRef.current, {
       ...SPRING_SCREEN,
       fill: 'forwards',
@@ -81,14 +163,14 @@ export function ThreadScreen({
       h?.cancel({ commit: true });
       host.kernel.flush();
     };
-  }, [host]);
+  }, [host, nav]);
 
   useNativePulse(loadingPillRef, loading, 0.45, 1.0, 620);
 
   const handleAnimatedBack = useCallback(() => {
     if (closingRef.current) return;
     closingRef.current = true;
-    if (!host) {
+    if (!host || nav) {
       onBack();
       return;
     }
@@ -101,7 +183,7 @@ export function ThreadScreen({
       to: { translateX: 160, opacity: 0 },
     });
     setTimeout(onBack, 155);
-  }, [host, onBack]);
+  }, [host, nav, onBack]);
 
   const templates = useMemo(() => buildThreadTemplates(palette, compact), [palette, compact]);
 
@@ -138,12 +220,13 @@ export function ThreadScreen({
     const built: ThreadRow[] = [];
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i]!;
-      const nextNode = nodes[i + 1];
-      const showThreadLine = Boolean(!node.isAnchor && nextNode && nextNode.depth > node.depth);
-      built.push({ kind: 'node', node, showThreadLine });
       if (node.isAnchor) {
-        built.push({ kind: 'anchorStats', post: node.post });
+        // Anchor post is rendered directly above the list with FormattedString rich text & 0xA8 doubleTap!
+        continue;
       }
+      const nextNode = nodes[i + 1];
+      const showThreadLine = Boolean(nextNode && !nextNode.isAnchor && nextNode.depth > node.depth);
+      built.push({ kind: 'node', node, showThreadLine });
     }
     rowsRef.current = built;
     cvRef.current?.setItems(built.map(rowToCvItem));
@@ -336,7 +419,185 @@ export function ThreadScreen({
       </View>
       <View style={{ flexShrink: 0, width: '100%', height: 1, backgroundColor: palette.border }} />
 
-      {/* Thread List */}
+      {/* Anchor Post Hero Card — FormattedString rich spans + native 0xA8 doubleTap Like */}
+      <View
+        ref={anchorCardRef}
+        testID="thread-anchor-card"
+        style={{
+          flexShrink: 0,
+          width: '100%',
+          backgroundColor: palette.surface,
+          paddingTop: 12,
+          paddingBottom: 10,
+          paddingLeft: 14,
+          paddingRight: 14,
+          flexDirection: 'column',
+          gap: 8,
+        }}
+      >
+        <View
+          onTap={() => onOpenProfile(anchorPost.author.handle || anchorPost.author.did)}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
+        >
+          <View
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 20,
+              backgroundColor: avatarColorForHandle(anchorPost.author.handle),
+              alignItems: 'center',
+              justifyContent: 'center',
+              overflow: 'hidden',
+              flexShrink: 0,
+            }}
+          >
+            {anchorPost.author.avatar ? (
+              <Image
+                src={anchorPost.author.avatar}
+                stretch="aspectFill"
+                style={{ width: 40, height: 40, borderRadius: 20 }}
+              />
+            ) : (
+              <Text
+                text={safeInitial(anchorPost.author.displayName, anchorPost.author.handle)}
+                style={{ fontSize: 16, fontWeight: 'bold', color: '#FFFFFF' }}
+              />
+            )}
+          </View>
+          <View style={{ flex: 1, flexDirection: 'column' }}>
+            <Text
+              text={anchorPost.author.displayName || anchorPost.author.handle}
+              style={{ fontSize: 15, fontWeight: 'bold', color: palette.textPrimary, maxLines: 1 }}
+            />
+            <Text
+              text={`@${anchorPost.author.handle}${formatRelativeTime(anchorPost.createdAt) ? ` · ${formatRelativeTime(anchorPost.createdAt)}` : ''}`}
+              style={{ fontSize: 12, color: palette.textSecondary, maxLines: 1 }}
+            />
+          </View>
+        </View>
+
+        {anchorPost.text ? (
+          <RichPostText
+            testID="thread-anchor-rich-text"
+            text={anchorPost.text}
+            palette={palette}
+            style={{ fontSize: 16, color: palette.textPrimary, maxLines: 8 }}
+            onMentionTap={(handle) => onOpenProfile(handle)}
+            onHashtagTap={(tag) => onOpenHashtag?.(tag)}
+            onUrlTap={(url) => onToast(`Link: ${url}`)}
+          />
+        ) : null}
+
+        {anchorPost.embed?.images && anchorPost.embed.images.length > 0 ? (
+          <View style={{ flexDirection: 'row', gap: 6, height: 112 }}>
+            {anchorPost.embed.images.slice(0, 3).map((img, idx) => (
+              <View
+                key={`${img.thumb}-${idx}`}
+                onTap={() => onOpenLightbox(anchorPost.embed!.images!, idx)}
+                style={{
+                  flex: 1,
+                  height: 112,
+                  borderRadius: 10,
+                  overflow: 'hidden',
+                  borderWidth: 1,
+                  borderColor: palette.border,
+                  backgroundColor: palette.surfaceElevated,
+                }}
+              >
+                <Image
+                  src={img.thumb || img.fullsize}
+                  stretch="aspectFill"
+                  style={{ width: '100%', height: '100%' }}
+                />
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingTop: 4,
+          }}
+        >
+          <Text
+            text={`${formatCount(anchorPost.replyCount) || '0'} Replies · ${formatCount(anchorRepostCount) || '0'} Reposts · ${formatCount(anchorLikeCount) || '0'} Likes`}
+            style={{ fontSize: 12, fontWeight: 'bold', color: palette.textSecondary, flex: 1 }}
+          />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+            <View
+              onTap={() => onOpenCompose({ replyTo: anchorPost })}
+              style={{ padding: 4 }}
+            >
+              <Image
+                src="res://ic_reply"
+                stretch="aspectFit"
+                tintColor={palette.textSecondary}
+                style={{ width: 18, height: 18 }}
+              />
+            </View>
+            <View
+              onTap={() => {
+                const doRepost = () => {
+                  const next = !anchorPost.reposted;
+                  anchorPost.reposted = next;
+                  anchorPost.repostCount = Math.max(0, anchorPost.repostCount + (next ? 1 : -1));
+                  appStore.recordRepost(anchorPost.uri, next);
+                  setAnchorReposted(next);
+                  setAnchorRepostCount(anchorPost.repostCount);
+                  if (next) onTriggerBurst?.('repost');
+                  onToast(next ? 'Reposted to your feed' : 'Removed repost');
+                  if (appStore.session) {
+                    void toggleRepostRemote(appStore.session, anchorPost, next).catch(() => {});
+                  }
+                };
+                onOpenRepostSheet(anchorPost, doRepost);
+              }}
+              style={{ padding: 4 }}
+            >
+              <Image
+                src="res://ic_repost"
+                stretch="aspectFit"
+                tintColor={anchorReposted ? palette.repost : palette.textSecondary}
+                style={{ width: 18, height: 18 }}
+              />
+            </View>
+            <View
+              ref={anchorLikeRef}
+              onTap={() => toggleAnchorLike(false)}
+              style={{ padding: 4 }}
+            >
+              <Image
+                src={anchorLiked ? 'res://ic_heart_filled' : 'res://ic_heart'}
+                stretch="aspectFit"
+                tintColor={anchorLiked ? palette.like : palette.textSecondary}
+                style={{ width: 18, height: 18 }}
+              />
+            </View>
+            <View
+              onTap={() => {
+                const saved = appStore.toggleBookmark(anchorPost.uri);
+                anchorPost.bookmarked = saved;
+                setAnchorBookmarked(saved);
+                onToast(saved ? 'Saved to bookmarks' : 'Removed bookmark');
+              }}
+              style={{ padding: 4 }}
+            >
+              <Image
+                src={anchorBookmarked ? 'res://ic_bookmark_filled' : 'res://ic_bookmark'}
+                stretch="aspectFit"
+                tintColor={anchorBookmarked ? palette.accent : palette.textSecondary}
+                style={{ width: 18, height: 18 }}
+              />
+            </View>
+          </View>
+        </View>
+      </View>
+      <View style={{ flexShrink: 0, width: '100%', height: 1, backgroundColor: palette.border }} />
+
+      {/* Thread Replies List */}
       <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, height: 0, width: '100%' }}>
         <NativeCollectionView
           ref={cvRef}
@@ -359,6 +620,9 @@ export function ThreadScreen({
             <View
               ref={loadingPillRef}
               style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
                 backgroundColor: palette.surface,
                 borderRadius: 16,
                 borderWidth: 1,
@@ -369,6 +633,7 @@ export function ThreadScreen({
                 paddingRight: 14,
               }}
             >
+              <NativeActivityIndicator busy={true} color={palette.accent} size={16} />
               <Text text="Loading thread..." style={{ fontSize: 13, color: palette.textSecondary }} />
             </View>
           </View>

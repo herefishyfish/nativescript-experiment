@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
+import { useOptionalStackRouter } from '@ns-experiment/vue';
 import CollectionView from '../components/CollectionView.vue';
 import {
   EPISODE_COLLECTION_TEMPLATES,
@@ -13,6 +14,7 @@ import { withAlpha } from '../services/theme.js';
 defineOptions({ name: 'SubscriptionsScreen' });
 
 const router = useRouter();
+const stackRouter = useOptionalStackRouter();
 const store = usePodcastStore();
 
 const palette = computed(() => store.palette.value);
@@ -33,6 +35,10 @@ const episodeRows = computed<EpisodeListRow[]>(() =>
 );
 
 function openShow(show: PodcastShow): void {
+  if (stackRouter) {
+    stackRouter.push(`/show/${show.id}`, { id: show.id });
+    return;
+  }
   void router.push(`/show/${show.id}`);
 }
 

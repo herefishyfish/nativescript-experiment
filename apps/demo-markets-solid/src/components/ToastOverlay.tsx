@@ -33,8 +33,8 @@ export function ToastOverlay(props: ToastOverlayProps) {
     const handle = animateNode(host, barNode, {
       ...SPRING_BOUNCY,
       fill: 'forwards',
-      from: { translateY: 56, scaleX: 0.92, scaleY: 0.92, opacity: 0 },
-      to: { translateY: 0, scaleX: 1, scaleY: 1, opacity: 1 },
+      from: { translateY: 48, scaleX: 0.94, scaleY: 0.94 },
+      to: { translateY: 0, scaleX: 1, scaleY: 1 },
     });
     onCleanup(() => {
       handle?.cancel({ commit: true });
@@ -52,12 +52,14 @@ export function ToastOverlay(props: ToastOverlayProps) {
         left: 16,
         right: 16,
         bottom: 78,
-        backgroundColor: props.palette.surfaceElevated,
+        minHeight: 50,
+        backgroundColor: props.palette.mode === 'light' ? '#FFFFFF' : '#111827',
         borderColor: toneColor(),
-        borderWidth: 1,
+        borderWidth: 2,
         borderRadius: 14,
-        paddingTop: 11,
-        paddingBottom: 11,
+        boxShadow: '0 6px 16px rgba(0, 0, 0, 0.42)',
+        paddingTop: 12,
+        paddingBottom: 12,
         paddingLeft: 14,
         paddingRight: 14,
         flexDirection: 'row',

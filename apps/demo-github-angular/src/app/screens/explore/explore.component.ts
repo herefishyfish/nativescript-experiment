@@ -34,6 +34,7 @@ import { GitHubApiService } from '../../services/github-api.service';
 import { GitHubEtagCacheService } from '../../services/github-etag-cache.service';
 import { GitHubRateLimitService } from '../../services/github-rate-limit.service';
 import { ThemeService } from '../../services/theme.service';
+import { NsActivityIndicatorComponent } from '../../shared/ns-activity-indicator.component';
 import { formatCompactCount, languageColor } from '../../utils/format';
 
 const TRENDING_TOPICS = ['nativescript', 'angular', 'rust', 'vite', 'android'] as const;
@@ -41,7 +42,7 @@ const TRENDING_TOPICS = ['nativescript', 'angular', 'rust', 'vite', 'android'] a
 @Component({
   selector: 'gh-explore',
   standalone: true,
-  imports: [ReactiveFormsModule, ...NS_FORMS_DIRECTIVES],
+  imports: [ReactiveFormsModule, NsActivityIndicatorComponent, ...NS_FORMS_DIRECTIVES],
   schemas: [NO_ERRORS_SCHEMA],
   host: {
     style:

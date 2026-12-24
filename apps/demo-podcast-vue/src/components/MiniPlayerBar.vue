@@ -6,6 +6,7 @@ import { SPRING_BOUNCY, animateElement } from '../services/animations.js';
 import { usePodcastStore } from '../services/store.js';
 import { withAlpha } from '../services/theme.js';
 import EqualizerBars from './EqualizerBars.vue';
+import NativeProgressBar from './NativeProgressBar.vue';
 
 defineOptions({ name: 'MiniPlayerBar' });
 
@@ -17,7 +18,9 @@ const palette = computed(() => store.palette.value);
 const track = computed(() => store.currentTrack.value);
 const accent = computed(() => store.activeAccent.value);
 
-const progressWidth = computed(() => `${Math.round(store.progressRatio.value * 100)}%`);
+const progressPercent = computed(() =>
+  track.value?.isLive ? 100 : Math.round(store.progressRatio.value * 100),
+);
 
 const subtitleLine = computed(() => {
   if (!track.value) return '';
@@ -57,15 +60,14 @@ function onExpand(): void {
         borderColor: withAlpha(accent, 0.35),
       }"
     >
-      <View class="progress-track" :style="{ backgroundColor: palette.border }">
-        <View
-          class="progress-fill"
-          :style="{
-            width: track.isLive ? '100%' : progressWidth,
-            backgroundColor: accent,
-          }"
-        />
-      </View>
+      <NativeProgressBar
+        id="mini-player-progress"
+        :value="progressPercent"
+        :maxValue="100"
+        :color="accent"
+        :trackColor="palette.border"
+        :height="3"
+      />
 
       <View class="mini-row">
         <View
@@ -143,17 +145,8 @@ function onExpand(): void {
   width: 100%;
   border-radius: 14px;
   border-width: 1px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32);
   overflow: hidden;
-}
-
-.progress-track {
-  width: 100%;
-  height: 2px;
-  overflow: hidden;
-}
-
-.progress-fill {
-  height: 2px;
 }
 
 .mini-row {

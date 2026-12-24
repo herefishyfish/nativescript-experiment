@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
+import { FORMATTED_STRING_PROP_ID, SPAN_TAP_EVENT } from '@ns-experiment/core';
 import {
   JsKernelBackend,
   WidgetOpcode,
@@ -19,6 +20,11 @@ import {
   type NsVueElement,
 } from '@ns-experiment/vue';
 import { ANIM_PROGRAM_MAGIC } from '@ns-experiment/widget-animations';
+import {
+  GESTURES_WIDGET_OPCODE,
+  GestureProp,
+  GestureType,
+} from '@ns-experiment/widget-gestures';
 import {
   getAutoBootedPodcastApp,
   mountPodcastApp,
@@ -949,5 +955,204 @@ describe('apps/demo-podcast-vue — Flagship PulseCast .vue SFC Podcast & Live R
       clearIntervalSpy.mockRestore();
       routerSpy.mockRestore();
     }
+  });
+
+  it('supports dual-mode routing: <KeepAlive> tabs + <NsStackRouterView> Show -> Episode push/pop preserving Discover state and LIFO Back', async () => {
+    const host = createNsVueHostContext({
+      viewport: { width: 393, height: 800 },
+      layout: createMasonLayoutEngine(),
+    });
+    const backend = host.kernel.backend as JsKernelBackend;
+
+    activeApp = await mountPodcastApp({
+      hostContext: host,
+      storeOptions: { offlineOnly: true, forceHeadlessAudio: true, autoTickMs: 0 },
+    });
+    await flushVue();
+
+    // Stack deck is empty overlay at startup (renders nothing so zero touch blocking on Discover)
+    expect(activeApp.stackRouter.depth.value).toBe(0);
+    expect(findById(host.root, 'podcast-stack-deck')).toBeNull();
+
+    // Record Discover root NodeId and mutate local search state
+    const discoverBefore = findById(host.root, 'discover-screen')!;
+    const discoverNodeId = discoverBefore.id;
+    dispatchNsVueEvent(findById(host.root, 'discover-search-input')!, 'textChange', {
+      value: 'darknet',
+    });
+    await flushVue();
+
+    // Tap Darknet Diaries card on Discover -> pushes ShowDetailScreen onto <NsStackRouterView>
+    const darknetCard = findById(host.root, 'featured-show-show-darknet')!;
+    expect(dispatchNsVueEvent(darknetCard, 'tap')).toBe(true);
+    await flushVue();
+
+    expect(activeApp.stackRouter.depth.value).toBe(1);
+    expect(findById(host.root, 'podcast-stack-deck')).not.toBeNull();
+    const showDetail = findById(host.root, 'show-detail-screen')!;
+    const showDetailNodeId = showDetail.id;
+    expect(showDetail).not.toBeNull();
+
+    // Discover remains mounted underneath with exact same NodeId & search state!
+    expect(backend.hasNode(discoverNodeId)).toBe(true);
+    expect(findById(host.root, 'discover-screen')!.id).toBe(discoverNodeId);
+
+    // ShowDetailScreen renders Darknet Diaries episodes with real layout height > 40dp
+    const ep154Card = findById(host.root, 'show-ep-card-ep-darknet-154')!;
+    const ep153Card = findById(host.root, 'show-ep-card-ep-darknet-153')!;
+    expect(ep154Card).not.toBeNull();
+    expect(ep153Card).not.toBeNull();
+    expect(host.getRect(ep154Card.id).height).toBeGreaterThan(40);
+    expect(host.getRect(ep153Card.id).height).toBeGreaterThan(40);
+
+    // Tap Episode 154 -> pushes EpisodeDetailScreen onto <NsStackRouterView> (depth = 2)
+    const ep154OpenBtn = findById(host.root, 'show-ep-open-ep-darknet-154')!;
+    expect(dispatchNsVueEvent(ep154OpenBtn, 'tap')).toBe(true);
+    await flushVue();
+
+    expect(activeApp.stackRouter.depth.value).toBe(2);
+    expect(findById(host.root, 'episode-detail-screen')).not.toBeNull();
+    expect(findById(host.root, 'episode-detail-title')!.text).toContain('Ep 154');
+    // ShowDetailScreen remains mounted underneath with identical NodeId
+    expect(backend.hasNode(showDetailNodeId)).toBe(true);
+
+    // Expand Teleported FullPlayerSheet on top of stack
+    dispatchNsVueEvent(findById(host.root, 'mini-player-expand')!, 'tap');
+    await flushVue();
+    expect(activeApp.store.playerExpanded.value).toBe(true);
+
+    // Hardware Back #1: closes FullPlayerSheet FIRST (stack depth stays 2)
+    expect(host.triggerBack()).toBe(true);
+    await flushVue();
+    expect(activeApp.store.playerExpanded.value).toBe(false);
+    expect(activeApp.stackRouter.depth.value).toBe(2);
+
+    // Hardware Back #2: pops EpisodeDetailScreen back to ShowDetailScreen (same NodeId)
+    expect(host.triggerBack()).toBe(true);
+    await flushVue();
+    expect(activeApp.stackRouter.depth.value).toBe(1);
+    expect(findById(host.root, 'episode-detail-screen')).toBeNull();
+    expect(findById(host.root, 'show-detail-screen')!.id).toBe(showDetailNodeId);
+
+    // Hardware Back #3: pops ShowDetailScreen back to Discover (exact same NodeId & search text)
+    expect(host.triggerBack()).toBe(true);
+    await flushVue();
+    expect(activeApp.stackRouter.depth.value).toBe(0);
+    expect(findById(host.root, 'podcast-stack-deck')).toBeNull();
+    expect(findById(host.root, 'discover-screen')!.id).toBe(discoverNodeId);
+    expect(findById(host.root, 'discover-search-input')!.text).toBe('darknet');
+
+    // Hardware Back #4 at root with empty stack & history: returns false for clean Android exit
+    expect(host.triggerBack()).toBe(false);
+
+    // Push ShowDetail again, then tap Queue tab -> clears overlay stack and switches to Queue tab
+    dispatchNsVueEvent(findById(host.root, 'featured-show-show-syntax')!, 'tap');
+    await flushVue();
+    expect(activeApp.stackRouter.depth.value).toBe(1);
+
+    dispatchNsVueEvent(findById(host.root, 'tab-btn-queue')!, 'tap');
+    await flushVue();
+    expect(activeApp.stackRouter.depth.value).toBe(0);
+    expect(findById(host.root, 'podcast-stack-deck')).toBeNull();
+    expect(activeApp.router.currentRoute.value.path).toBe('/queue');
+    expect(findById(host.root, 'queue-screen')).not.toBeNull();
+  });
+
+  it('renders FormattedString rich show notes with clickable timestamp spanTap, attaches native 0xA8 doubleTap on artwork, and opens Episode Quick Actions sheet', async () => {
+    const formattedPayloads = new Map<NodeId, string>();
+    const enabledGestures: Array<{ nodeId: NodeId; type: number }> = [];
+
+    const kernel = createKernel({
+      layout: createMasonLayoutEngine(),
+      widgets: {
+        [WidgetOpcode.TEXT]: (nodeId, propId, _a0, _a1, slab) => {
+          if (propId === FORMATTED_STRING_PROP_ID && slab) {
+            formattedPayloads.set(nodeId, decodeSlabUtf8(slab));
+          }
+        },
+        [GESTURES_WIDGET_OPCODE]: (nodeId, propId, arg0) => {
+          if (propId === GestureProp.ENABLE_RECOGNIZER) {
+            enabledGestures.push({ nodeId, type: arg0 });
+          }
+        },
+      },
+    });
+
+    const host = createNsVueHostContext({
+      kernel,
+      viewport: { width: 393, height: 800 },
+    });
+
+    activeApp = await mountPodcastApp({
+      hostContext: host,
+      storeOptions: { offlineOnly: true, forceHeadlessAudio: true, autoTickMs: 0 },
+    });
+    await flushVue();
+
+    // Verify subtle boxShadow elevation restored on Discover hero card + MiniPlayer card
+    const heroCard = findById(host.root, 'discover-hero-spotlight')!;
+    expect(heroCard.appliedCssProps.get('boxShadow')).toContain('rgba');
+    const miniProgress = findById(host.root, 'mini-player-progress')!;
+    expect(miniProgress).not.toBeNull();
+
+    // Open Show Detail -> open Episode Quick Actions sheet -> Play Next
+    dispatchNsVueEvent(findById(host.root, 'featured-show-show-darknet')!, 'tap');
+    await flushVue();
+    const epActionsBtn = findById(host.root, 'show-ep-actions-ep-darknet-154')!;
+    expect(dispatchNsVueEvent(epActionsBtn, 'tap')).toBe(true);
+    await flushVue();
+    expect(findById(host.root, 'sleep-action-sheet')).not.toBeNull();
+    dispatchNsVueEvent(findById(host.root, 'sheet-opt-play-next')!, 'tap');
+    await new Promise((r) => setTimeout(r, 175));
+    await flushVue();
+    expect(activeApp.store.queue.value[0]?.id).toBe('ep-darknet-154');
+
+    // Open Episode Detail -> verify FormattedString propId=120 emitted with timestamp links
+    dispatchNsVueEvent(findById(host.root, 'show-ep-open-ep-darknet-154')!, 'tap');
+    await flushVue();
+    const richNotes = findById(host.root, 'episode-rich-notes')!;
+    expect(richNotes).not.toBeNull();
+    const encodedJson = formattedPayloads.get(richNotes.id);
+    expect(encodedJson).toBeDefined();
+    const parsedSpans = JSON.parse(encodedJson!) as Array<{ t: string; link?: string }>;
+    const tsSpan = parsedSpans.find((s) => s.link?.startsWith('timestamp:') && s.link !== 'timestamp:0');
+    expect(tsSpan).toBeDefined();
+    const targetSec = Number.parseInt(tsSpan!.link!.slice('timestamp:'.length), 10);
+
+    // Dispatch native spanTap on that timestamp -> plays episode & seeks to chapter seconds!
+    expect(host.dispatchNodeEvent(richNotes.id, SPAN_TAP_EVENT, tsSpan!.link!)).toBe(true);
+    await flushVue();
+    expect(activeApp.store.currentTrack.value?.id).toBe('ep-darknet-154');
+    expect(activeApp.store.positionSec.value).toBe(targetSec);
+    expect(activeApp.store.toast.value?.message).toContain('Jumped to');
+
+    // Open FullPlayerSheet -> verify native 0xA8 DOUBLE_TAP registered on 268dp artwork frame
+    activeApp.store.openPlayerSheet();
+    await flushVue();
+    const artworkFrame = findById(host.root, 'sheet-artwork-frame')!;
+    expect(
+      enabledGestures.some(
+        (g) => g.nodeId === artworkFrame.id && g.type === GestureType.DOUBLE_TAP,
+      ),
+    ).toBe(true);
+
+    // Simulate native Android 0xA8 doubleTap JSON event -> toggles play/pause!
+    const wasPlaying = activeApp.store.isPlaying.value;
+    expect(
+      host.dispatchNodeEvent(
+        artworkFrame.id,
+        'gesture',
+        JSON.stringify({
+          type: GestureType.DOUBLE_TAP,
+          name: 'doubleTap',
+          state: 3,
+          x: 134,
+          y: 134,
+          timestamp: Date.now(),
+        }),
+      ),
+    ).toBe(true);
+    await flushVue();
+    expect(activeApp.store.isPlaying.value).toBe(!wasPlaying);
   });
 });

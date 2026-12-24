@@ -9,8 +9,13 @@ import {
   type OnDestroy,
   type OnInit,
 } from '@angular/core';
-import { ActivatedRoute, Router, RouterOutlet } from '@angular/router';
-import { NS_HOST_CONTEXT, NsRouterLink, type NsAngularNode } from '@nativescript/angular';
+import { ActivatedRoute, Router } from '@angular/router';
+import {
+  NS_HOST_CONTEXT,
+  NsRouterLink,
+  PageRouterOutlet,
+  type NsAngularNode,
+} from '@nativescript/angular';
 import type { Subscription } from 'rxjs';
 import type { GitHubRepo } from '../../models/github.models';
 import { GitHubAnimationService } from '../../services/animation.service';
@@ -23,7 +28,7 @@ import { formatCompactCount, githubAvatarUrl } from '../../utils/format';
 @Component({
   selector: 'gh-repo-shell',
   standalone: true,
-  imports: [RouterOutlet, NsRouterLink],
+  imports: [PageRouterOutlet, NsRouterLink],
   providers: [RepoTriageSessionService],
   schemas: [NO_ERRORS_SCHEMA],
   host: {
@@ -44,6 +49,7 @@ export class RepoShellComponent implements OnInit, OnDestroy {
   readonly rateLimit = inject(GitHubRateLimitService);
 
   readonly screenEl = viewChild<ElementRef<NsAngularNode>>('screenEl');
+  readonly pageOutlet = viewChild(PageRouterOutlet);
 
   readonly owner = signal('');
   readonly repoName = signal('');
@@ -64,10 +70,15 @@ export class RepoShellComponent implements OnInit, OnDestroy {
     this.paramSub = this.route.paramMap.subscribe((params) => {
       const owner = params.get('owner') ?? '';
       const repo = params.get('repo') ?? '';
+      const prevKey = this.session.activeRepoKey();
+      const nextKey = `${owner}/${repo}`;
       this.owner.set(owner);
       this.repoName.set(repo);
       if (owner && repo) {
         this.session.bindRepo(owner, repo);
+        if (prevKey && prevKey !== nextKey) {
+          this.pageOutlet()?.clearHistory();
+        }
         void this.loadRepo(owner, repo);
       }
     });

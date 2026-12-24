@@ -1,13 +1,20 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { useNsVueHost, type NsVueElement } from '@ns-experiment/vue';
+import {
+  useNsVueHost,
+  useOptionalStackRouter,
+  useStackRoute,
+  type NsVueElement,
+} from '@ns-experiment/vue';
 import CollectionView from '../components/CollectionView.vue';
+import ActionSheetOverlay, { type SheetOption } from '../components/ActionSheetOverlay.vue';
+import NativeActivityIndicator from '../components/NativeActivityIndicator.vue';
 import {
   EPISODE_COLLECTION_TEMPLATES,
   type EpisodeListRow,
 } from '../components/collection-templates.js';
-import { formatDuration, type Episode } from '../models/podcast.js';
+import { episodeToTrack, formatDuration, type Episode } from '../models/podcast.js';
 import { SPRING_BOUNCY, SPRING_SCREEN, animateElement } from '../services/animations.js';
 import { usePodcastStore } from '../services/store.js';
 import { withAlpha } from '../services/theme.js';
@@ -17,14 +24,68 @@ defineOptions({ name: 'ShowDetailScreen' });
 const host = useNsVueHost();
 const route = useRoute();
 const router = useRouter();
+const stackRouter = useOptionalStackRouter();
+const stackRoute = useStackRoute();
 const store = usePodcastStore();
 const refreshing = ref(false);
+const actionSheetEpisode = ref<Episode | null>(null);
+
+const episodeQuickActions = computed<SheetOption[]>(() => {
+  const ep = actionSheetEpisode.value;
+  if (!ep) return [];
+  const isFav = store.isFavorite(ep.id);
+  return [
+    {
+      id: 'play-now',
+      label: 'Play Episode Now',
+      icon: 'res://ic_play',
+      tint: showAccent.value,
+      onPress: () => {
+        store.playEpisode(ep, true);
+        store.openPlayerSheet();
+      },
+    },
+    {
+      id: 'play-next',
+      label: 'Play Next in Queue',
+      icon: 'res://ic_skip_next',
+      tint: palette.value.accent,
+      onPress: () => store.playNext(ep),
+    },
+    {
+      id: 'add-queue',
+      label: 'Add to Up Next Queue',
+      icon: 'res://ic_plus',
+      tint: palette.value.emerald,
+      onPress: () => store.enqueue(ep),
+    },
+    {
+      id: 'favorite',
+      label: isFav ? 'Remove from Favorites' : 'Save to Favorites',
+      icon: isFav ? 'res://ic_heart_filled' : 'res://ic_heart',
+      tint: palette.value.liveRed,
+      onPress: () => store.toggleFavorite(episodeToTrack(ep)),
+    },
+    {
+      id: 'details',
+      label: 'Show Notes & Chapters',
+      icon: 'res://ic_queue',
+      tint: palette.value.textPrimary,
+      onPress: () => openEpisodeDetail(ep.id),
+    },
+  ];
+});
+
+function openEpisodeActions(id: string): void {
+  const ep = findEp(id);
+  if (ep) actionSheetEpisode.value = ep;
+}
 
 const screenRootRef = shallowRef<NsVueElement | null>(null);
 const subBtnRef = shallowRef<NsVueElement | null>(null);
 
 const palette = computed(() => store.palette.value);
-const showId = computed(() => String(route.params.id ?? ''));
+const showId = computed(() => String(stackRoute?.value.params.id ?? route.params.id ?? ''));
 const show = computed(() => store.getShowById(showId.value));
 const episodes = computed<Episode[]>(() => store.getEpisodesForShow(showId.value));
 const subscribed = computed(() => store.isSubscribed(showId.value));
@@ -56,12 +117,15 @@ async function refreshFeed(): Promise<void> {
 }
 
 onMounted(() => {
-  animateElement(host, screenRootRef.value, {
-    ...SPRING_SCREEN,
-    fill: 'forwards',
-    from: { translateX: 28, opacity: 0.4 },
-    to: { translateX: 0, opacity: 1 },
-  });
+  // When mounted inside <NsStackRouterView>, the stack controller drives the full-screen 90Hz slide transition
+  if (!stackRoute) {
+    animateElement(host, screenRootRef.value, {
+      ...SPRING_SCREEN,
+      fill: 'forwards',
+      from: { translateX: 28, opacity: 0.4 },
+      to: { translateX: 0, opacity: 1 },
+    });
+  }
   if (show.value && episodes.value.length === 0) {
     void refreshFeed();
   }
@@ -74,6 +138,10 @@ watch(showId, () => {
 });
 
 function goBack(): void {
+  if (stackRoute && stackRouter?.canGoBack.value) {
+    stackRouter.pop();
+    return;
+  }
   router.back();
 }
 
@@ -105,6 +173,13 @@ function queueEp(id: string): void {
 }
 
 function openEpisodeDetail(id: string): void {
+  if (stackRouter) {
+    stackRouter.push(`/episode/${showId.value}/${id}`, {
+      showId: showId.value,
+      episodeId: id,
+    });
+    return;
+  }
   void router.push(`/episode/${showId.value}/${id}`);
 }
 </script>
@@ -142,9 +217,8 @@ function openEpisodeDetail(id: string): void {
         role="button"
         @tap="refreshFeed"
       >
-        <Label class="rss-text" :style="{ color: showAccent }">
-          {{ refreshing ? '...' : 'RSS' }}
-        </Label>
+        <NativeActivityIndicator v-if="refreshing" :busy="true" :color="showAccent" :size="14" />
+        <Label v-else class="rss-text" :style="{ color: showAccent }">RSS</Label>
       </View>
     </View>
 
@@ -247,7 +321,12 @@ function openEpisodeDetail(id: string): void {
                 :borderRadius="10"
                 class="ep-thumb"
               />
-              <View class="ep-main" role="button" @tap="openEpisodeDetail(item.id)">
+              <View
+                :id="`show-ep-open-${item.id}`"
+                class="ep-main"
+                role="button"
+                @tap="openEpisodeDetail(item.id)"
+              >
                 <Label class="ep-title" :maxLines="2" :style="{ color: palette.textPrimary }">
                   {{ item.title }}
                 </Label>
@@ -262,6 +341,16 @@ function openEpisodeDetail(id: string): void {
                   @tap="playEp(item.id)"
                 >
                   <Image src="res://ic_play" stretch="aspectFit" tintColor="#0A0B0F" class="ep-btn-icon" />
+                </View>
+                <View
+                  :id="`show-ep-actions-${item.id}`"
+                  class="ep-circle-queue"
+                  :style="{ backgroundColor: palette.cardElevated }"
+                  role="button"
+                  aria-label="Episode quick actions"
+                  @tap="openEpisodeActions(item.id)"
+                >
+                  <Image src="res://ic_queue" stretch="aspectFit" :tintColor="palette.textSecondary" class="ep-btn-icon" />
                 </View>
                 <View
                   class="ep-circle-queue"
@@ -282,6 +371,15 @@ function openEpisodeDetail(id: string): void {
         <Label class="not-found-text" :style="{ color: palette.textMuted }">Show not found.</Label>
       </View>
     </ScrollView>
+
+    <ActionSheetOverlay
+      v-if="actionSheetEpisode"
+      :title="actionSheetEpisode.title"
+      :subtitle="show?.title"
+      :options="episodeQuickActions"
+      :palette="palette"
+      @close="actionSheetEpisode = null"
+    />
   </View>
 </template>
 
@@ -461,6 +559,7 @@ function openEpisodeDetail(id: string): void {
   padding: 10px;
   border-radius: 14px;
   border-width: 1px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18);
   gap: 10px;
 }
 

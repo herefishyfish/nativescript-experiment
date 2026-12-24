@@ -138,7 +138,10 @@ export function NativeCollectionView<TItem = Record<string, unknown>>({
       scrollThrottleMs,
       backgroundColor,
       templates,
-      items: pendingItemsRef.current ?? [],
+      items: [],
+      flushChunk: () => {
+        host.hostConfig.flush();
+      },
     });
 
     // Ensure RecyclerView fills 100% of its host ContentView bounds
@@ -159,6 +162,11 @@ export function NativeCollectionView<TItem = Record<string, unknown>>({
 
     ctrlRef.current = ctrl;
     host.flush();
+
+    if (pendingItemsRef.current && pendingItemsRef.current.length > 0) {
+      ctrl.setItems(pendingItemsRef.current);
+      host.flush();
+    }
 
     return () => {
       unregisterEvents();

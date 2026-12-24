@@ -1,10 +1,12 @@
 import './styles/theme.css';
+import { installAndroidV8Globals } from '@ns-experiment/core';
 import {
   runNativeScriptVueApp,
   type NsVueHostContext,
+  type NsVueStackRouter,
 } from '@ns-experiment/vue';
 import App from './App.vue';
-import { createPodcastAppRouter } from './router/index.js';
+import { createPodcastAppRouter, createPodcastStackRouter } from './router/index.js';
 import { initPodcastImageCache } from './services/image-prefetch.js';
 import {
   PODCAST_STORE_KEY,
@@ -19,6 +21,7 @@ export interface MountedPodcastApp {
   readonly host: NsVueHostContext;
   readonly store: PodcastStore;
   readonly router: ReturnType<typeof createPodcastAppRouter>['router'];
+  readonly stackRouter: NsVueStackRouter;
   readonly backController: ReturnType<typeof createPodcastAppRouter>['backController'];
   destroy(): void;
 }
@@ -36,6 +39,7 @@ export async function mountPodcastApp(
   initPodcastImageCache();
   const store = createPodcastStore(options.storeOptions);
   let createdRouterBundle: ReturnType<typeof createPodcastAppRouter> | null = null;
+  let createdStackRouter: NsVueStackRouter | null = null;
 
   const host = runNativeScriptVueApp(App, {
     headless: true,
@@ -43,13 +47,17 @@ export async function mountPodcastApp(
     viewport: options.viewport ?? { width: 393, height: 800 },
     configureApp: (app, hostCtx) => {
       createdRouterBundle = createPodcastAppRouter(hostCtx);
+      createdStackRouter = createPodcastStackRouter(hostCtx, createdRouterBundle.backController);
       app.use(createdRouterBundle);
+      app.use(createdStackRouter);
       app.provide(PODCAST_STORE_KEY, store);
     },
   });
 
   const routerBundle = createdRouterBundle as ReturnType<typeof createPodcastAppRouter> | null;
-  if (!host || !routerBundle) {
+  const stackRouter = createdStackRouter as NsVueStackRouter | null;
+  if (!host || !routerBundle || !stackRouter) {
+    stackRouter?.dispose();
     routerBundle?.backController.dispose();
     store.destroy();
     host?.destroy();
@@ -64,8 +72,10 @@ export async function mountPodcastApp(
     host,
     store,
     router: routerBundle.router,
+    stackRouter,
     backController: routerBundle.backController,
     destroy(): void {
+      stackRouter.dispose();
       routerBundle.backController.dispose();
       store.destroy();
       host.destroy();
@@ -107,13 +117,17 @@ export function disposeAutoBootedPodcastApp(): void {
 if (isAndroidNativeScriptRuntime() && !isVitestEnvironment()) {
   let bootStore: PodcastStore | null = null;
   let bootRouterBundle: ReturnType<typeof createPodcastAppRouter> | null = null;
+  let bootStackRouter: NsVueStackRouter | null = null;
 
   const bootHost = runNativeScriptVueApp(App, {
     configureApp: (app, hostCtx) => {
+      installAndroidV8Globals();
       initPodcastImageCache();
       bootStore = createPodcastStore({ autoTickMs: 1000, offlineOnly: false });
       bootRouterBundle = createPodcastAppRouter(hostCtx);
+      bootStackRouter = createPodcastStackRouter(hostCtx, bootRouterBundle.backController);
       app.use(bootRouterBundle);
+      app.use(bootStackRouter);
       app.provide(PODCAST_STORE_KEY, bootStore);
       void bootRouterBundle.router.push('/');
     },
@@ -121,13 +135,16 @@ if (isAndroidNativeScriptRuntime() && !isVitestEnvironment()) {
 
   const resolvedStore = bootStore as PodcastStore | null;
   const resolvedRouterBundle = bootRouterBundle as ReturnType<typeof createPodcastAppRouter> | null;
-  if (bootHost && resolvedStore && resolvedRouterBundle) {
+  const resolvedStackRouter = bootStackRouter as NsVueStackRouter | null;
+  if (bootHost && resolvedStore && resolvedRouterBundle && resolvedStackRouter) {
     const handle: MountedPodcastApp = {
       host: bootHost,
       store: resolvedStore,
       router: resolvedRouterBundle.router,
+      stackRouter: resolvedStackRouter,
       backController: resolvedRouterBundle.backController,
       destroy(): void {
+        resolvedStackRouter.dispose();
         resolvedRouterBundle.backController.dispose();
         resolvedStore.destroy();
         bootHost.destroy();
@@ -138,6 +155,7 @@ if (isAndroidNativeScriptRuntime() && !isVitestEnvironment()) {
     };
     autoBootHandle = handle;
   } else {
+    resolvedStackRouter?.dispose();
     resolvedRouterBundle?.backController.dispose();
     resolvedStore?.destroy();
     bootHost?.destroy();

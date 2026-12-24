@@ -1,0 +1,281 @@
+.nav-root {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0;
+  min-height: 0;
+  background-color: #0f172a;
+}
+
+.stack-viewport {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background-color: #0f172a;
+}
+
+.nav-screen {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #0f172a;
+}
+
+.native-toolbar-slot {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  height: 58;
+  background-color: #1e293b;
+}
+
+.native-toolbar-compact {
+  height: 48;
+}
+
+.ns-action-bar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-shrink: 0;
+  height: 60;
+  padding: 0 12;
+  gap: 8;
+  background-color: #1e293b;
+  border-width: 1;
+  border-color: #334155;
+}
+
+.bar-elevated {
+  height: 60;
+  background-color: #1e293b;
+  border-color: #38bdf8;
+}
+
+.bar-accent {
+  height: 60;
+  background-color: #4c1d95;
+  border-color: #a78bfa;
+}
+
+.bar-compact {
+  height: 48;
+  background-color: #0b1220;
+  border-color: #334155;
+}
+
+.nav-back-btn {
+  width: 72;
+  height: 32;
+  flex-shrink: 0;
+  font-size: 12;
+  font-weight: bold;
+  text-align: center;
+  color: #38bdf8;
+  background-color: #0f172a;
+  border-radius: 16;
+  border-width: 1.5;
+  border-color: #334155;
+}
+
+.ab-title-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex-grow: 1;
+  flex-shrink: 1;
+  height: 42;
+  gap: 1;
+}
+
+.ab-title {
+  height: 20;
+  font-size: 15;
+  font-weight: bold;
+  color: #f8fafc;
+}
+
+.ab-subtitle {
+  height: 16;
+  font-size: 11;
+  color: #cbd5e1;
+}
+
+.action-item {
+  width: 68;
+  height: 32;
+  flex-shrink: 0;
+  font-size: 11;
+  font-weight: bold;
+  text-align: center;
+  color: #f8fafc;
+  background-color: #0f172a;
+  border-radius: 10;
+  border-width: 1;
+  border-color: #475569;
+}
+
+.action-item-primary {
+  width: 72;
+  background-color: #6c5ce7;
+  border-color: #a78bfa;
+  color: #f8fafc;
+}
+
+.screen-scroll {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: scroll;
+  background-color: #0f172a;
+}
+
+.screen-body {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  padding: 14;
+  gap: 12;
+  background-color: #0f172a;
+}
+
+.inspector-card {
+  border-color: #6c5ce7;
+  gap: 5;
+}
+
+.inspector-primary {
+  height: 20;
+  font-size: 13;
+  font-weight: bold;
+  color: #38bdf8;
+}
+
+.inspector-meta {
+  height: 18;
+  font-size: 11;
+  color: #cbd5e1;
+}
+
+.inspector-trail {
+  height: 18;
+  font-size: 11;
+  font-weight: bold;
+  color: #00b894;
+}
+
+.state-card {
+  gap: 8;
+}
+
+.counter-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-shrink: 0;
+  height: 38;
+  gap: 8;
+}
+
+.counter-val {
+  flex-grow: 1;
+  height: 24;
+  font-size: 15;
+  font-weight: bold;
+  color: #f8fafc;
+}
+
+.counter-btn {
+  width: 54;
+  height: 34;
+  flex-shrink: 0;
+  font-size: 14;
+  font-weight: bold;
+  text-align: center;
+  color: #f8fafc;
+  background-color: #0f172a;
+  border-radius: 10;
+  border-width: 1.5;
+  border-color: #334155;
+}
+
+.counter-btn-accent {
+  background-color: #00b894;
+  border-color: #00b894;
+  color: #0f172a;
+}
+
+.note-input {
+  height: 42;
+  padding: 0 10;
+  background-color: #0b1220;
+  border-radius: 10;
+  border-width: 1.5;
+  border-color: #334155;
+  font-size: 13;
+  color: #f8fafc;
+}
+
+.note-preview {
+  height: 18;
+  font-size: 11;
+  color: #94a3b8;
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8;
+  flex-shrink: 0;
+}
+
+.nav-btn {
+  height: 40;
+  font-size: 12;
+  font-weight: bold;
+  text-align: center;
+  color: #f8fafc;
+  background-color: #1e293b;
+  border-radius: 10;
+  border-width: 1.5;
+  border-color: #334155;
+}
+
+.btn-push {
+  background-color: #6c5ce7;
+  border-color: #6c5ce7;
+  color: #f8fafc;
+}
+
+.btn-pop {
+  background-color: #0984e3;
+  border-color: #0984e3;
+  color: #f8fafc;
+}
+
+.btn-root {
+  background-color: #00b894;
+  border-color: #00b894;
+  color: #0f172a;
+}
+
+.btn-clear {
+  background-color: #e84393;
+  border-color: #e84393;
+  color: #f8fafc;
+}

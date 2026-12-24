@@ -18,10 +18,10 @@ describe('@ns-experiment/demo-xml (Per-page isolated layout, non-overlap & visua
     setDialogAdapter(null);
   });
 
-  it('Home gallery exposes all 14 demos with positive bounds, zero overlaps, and deterministic layout', async () => {
+  it('Home gallery exposes all 18 demos with positive bounds, zero overlaps, and deterministic layout', async () => {
     expect((globalThis as Record<string, unknown>)['window']).toBeUndefined();
     expect((globalThis as Record<string, unknown>)['document']).toBeUndefined();
-    expect(demos.length).toBe(14);
+    expect(demos.length).toBe(18);
 
     const mock1 = createMockAndroidHarness(412, 860);
     const host1 = createNsXmlHostContext({ androidRuntime: mock1.bridge });

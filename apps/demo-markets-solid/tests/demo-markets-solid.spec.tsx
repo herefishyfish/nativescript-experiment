@@ -11,12 +11,15 @@ import {
   type NodeId,
   type WidgetHandler,
 } from '@ns-experiment/kernel';
+import { FORMATTED_STRING_PROP_ID, SPAN_TAP_EVENT } from '@ns-experiment/core';
+import { GESTURES_WIDGET_OPCODE, GestureProp, GestureState, GestureType } from '@ns-experiment/widget-gestures';
 import { createMasonLayoutEngine } from '@ns-experiment/layout-mason';
 import {
   createNsSolidHostContext,
+  type NavigationContextValue,
   type NsSolidNode,
 } from '@ns-experiment/solid';
-import { MarketsApp } from '../src/MarketsApp.js';
+import { MarketsApp, type MarketRouteParams } from '../src/MarketsApp.js';
 import { formatUsd, type ScrubReadout } from '../src/models/market.js';
 import {
   createMarketFeedController,
@@ -28,11 +31,13 @@ interface TestHarness {
   readonly host: ReturnType<typeof createNsSolidHostContext>;
   readonly backend: JsKernelBackend;
   readonly texts: Map<NodeId, string>;
+  readonly formattedTexts: Map<NodeId, string>;
   readonly testIds: Map<string, NodeId>;
   readonly createdIds: NodeId[];
   readonly destroyedIds: NodeId[];
   readonly inputOps: Array<{ id: NodeId; propId: number; val: number | string }>;
   readonly sliderOps: Array<{ id: NodeId; propId: number; val: number }>;
+  readonly gestureOps: Array<{ id: NodeId; propId: number; gestureType: number }>;
   readonly imageSrcs: Map<NodeId, string>;
   readonly animSubmits: Array<{ nodeId: NodeId; byteLength: number }>;
   readonly bgColors: Map<NodeId, number>;
@@ -42,12 +47,14 @@ interface TestHarness {
 
 function createAppTestHarness(): TestHarness {
   const texts = new Map<NodeId, string>();
+  const formattedTexts = new Map<NodeId, string>();
   const testIds = new Map<string, NodeId>();
   const idToTestId = new Map<NodeId, string>();
   const createdIds: NodeId[] = [];
   const destroyedIds: NodeId[] = [];
   const inputOps: Array<{ id: NodeId; propId: number; val: number | string }> = [];
   const sliderOps: Array<{ id: NodeId; propId: number; val: number }> = [];
+  const gestureOps: Array<{ id: NodeId; propId: number; gestureType: number }> = [];
   const imageSrcs = new Map<NodeId, string>();
   const animSubmits: Array<{ nodeId: NodeId; byteLength: number }> = [];
   const bgColors = new Map<NodeId, number>();
@@ -91,6 +98,15 @@ function createAppTestHarness(): TestHarness {
         WidgetOpcode.TEXT,
         (id, propId, _a0, _a1, slab) => {
           if (propId === 1 && slab) texts.set(id, decodeSlabUtf8(slab));
+          else if (propId === FORMATTED_STRING_PROP_ID && slab) {
+            formattedTexts.set(id, decodeSlabUtf8(slab));
+          }
+        },
+      ],
+      [
+        GESTURES_WIDGET_OPCODE,
+        (id, propId, arg0) => {
+          gestureOps.push({ id, propId, gestureType: arg0 });
         },
       ],
       [
@@ -130,11 +146,13 @@ function createAppTestHarness(): TestHarness {
     host,
     backend: kernel.backend as JsKernelBackend,
     texts,
+    formattedTexts,
     testIds,
     createdIds,
     destroyedIds,
     inputOps,
     sliderOps,
+    gestureOps,
     imageSrcs,
     animSubmits,
     bgColors,
@@ -434,8 +452,11 @@ describe('apps/demo-markets-solid — Flagship Pulse Markets', () => {
     expect(harness.testIds.has('order-sheet-panel')).toBe(true);
 
     // Verify numeric TextField uses keyboardType="decimal" (propId=3, value=5)
+    // AND pre-populates the default 25% notional ($12,500.00) on open ready for 1-tap Buy!
     const amountInputId = harness.getNodeIdByTestId('calc-amount-input');
     expect(harness.inputOps).toContainEqual({ id: amountInputId, propId: 3, val: 5 });
+    expect(harness.inputOps).toContainEqual({ id: amountInputId, propId: 1, val: '12500.00' });
+    expect(harness.getTextByTestId('calc-submit-btn-text')).toContain('$12,500.00');
 
     const initialCash = store.cashBalance();
     const initialSolQty = store.holdings['SOL']!.quantity;
@@ -469,7 +490,9 @@ describe('apps/demo-markets-solid — Flagship Pulse Markets', () => {
     expect(store.trades().length).toBe(1);
     expect(harness.testIds.has('order-sheet-panel')).toBe(false);
     expect(harness.testIds.has('trade-celebration-fx')).toBe(true);
+    expect(harness.bgColors.get(harness.getNodeIdByTestId('celebration-center-badge'))).toBe(0x00e5a0ff);
     expect(harness.testIds.has('floating-toast')).toBe(true);
+    expect(harness.bgColors.get(harness.getNodeIdByTestId('floating-toast'))).toBe(0x111827ff);
     expect(harness.getTextByTestId('floating-toast-text')).toContain('Bought');
     expect(harness.animSubmits.length).toBeGreaterThanOrEqual(animsBeforeFill + 10);
 
@@ -566,5 +589,162 @@ describe('apps/demo-markets-solid — Flagship Pulse Markets', () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  it('supports dual-mode <NavigationStack> drill-down preserving watchlist nodes, LIFO Order Sheet back-interception, and opaque Order Sheet backdrop/panel colors', () => {
+    const harness = createAppTestHarness();
+    const store = createMarketStore({ offlineOnly: true, initialMode: 'simulator', seed: 21 });
+    let nav!: NavigationContextValue<MarketRouteParams>;
+    let watchlistEl: NsSolidNode | undefined;
+
+    harness.host.mount(() => (
+      <MarketsApp
+        store={store}
+        autoStartFeed={false}
+        onWatchlistContainer={(el) => (watchlistEl = el)}
+        onNavigationReady={(n) => (nav = n)}
+      />
+    ));
+
+    expect(nav).toBeDefined();
+    expect(nav.depth()).toBe(1);
+    expect(nav.canGoBack()).toBe(false);
+
+    // Record underlying watchlist NodeIds BEFORE pushing onto <NavigationStack>
+    const watchlistIdBefore = watchlistEl!.id;
+    const btcRowIdBefore = harness.getNodeIdByTestId('ticker-row-BTC');
+    const ethRowIdBefore = harness.getNodeIdByTestId('ticker-row-ETH');
+
+    // Push BTC Asset Detail onto <NavigationStack>
+    harness.host.dispatchNodeEvent(btcRowIdBefore, 'tap');
+    harness.host.flush();
+    expect(nav.depth()).toBe(2);
+    expect(store.selectedSymbol()).toBe('BTC');
+    // Underlying Markets tab & 60-pair watchlist stayed mounted with exact same NodeIds!
+    expect(harness.getNodeIdByTestId('watchlist-list')).toBe(watchlistIdBefore);
+    expect(harness.getNodeIdByTestId('ticker-row-BTC')).toBe(btcRowIdBefore);
+    expect(harness.getNodeIdByTestId('ticker-row-ETH')).toBe(ethRowIdBefore);
+
+    // Drill down from BTC Asset Detail into related L1 peer ETH -> depth 3
+    harness.host.dispatchNodeEvent(harness.getNodeIdByTestId('related-pair-ETH'), 'tap');
+    harness.host.flush();
+    expect(nav.depth()).toBe(3);
+    expect(store.selectedSymbol()).toBe('ETH');
+
+    // Open Order Sheet on ETH -> pushed onto <NavigationStack> as opaque modal screen (depth 4)
+    harness.host.dispatchNodeEvent(harness.getNodeIdByTestId('detail-open-buy'), 'tap');
+    harness.host.flush();
+    expect(nav.depth()).toBe(4);
+    expect(nav.activeEntry()?.route).toBe('order-sheet');
+    expect(nav.activeEntry()?.transition).toBe('modal');
+    const backdropId = harness.getNodeIdByTestId('order-sheet-backdrop');
+    const panelId = harness.getNodeIdByTestId('order-sheet-panel');
+    expect(harness.bgColors.get(backdropId)).toBe(0x07090eff);
+    expect(harness.bgColors.get(panelId)).toBe(0x111827ff);
+
+    // 1st Hardware Back pops modal Order Sheet ONLY (ETH Asset Detail stays mounted underneath)
+    expect(harness.host.triggerBack()).toBe(true);
+    harness.host.flush();
+    expect(store.orderSheet()).toBeNull();
+    expect(harness.testIds.has('order-sheet-panel')).toBe(false);
+    expect(nav.depth()).toBe(3);
+    expect(store.selectedSymbol()).toBe('ETH');
+
+    // 2nd Hardware Back pops ETH -> reveals BTC
+    expect(harness.host.triggerBack()).toBe(true);
+    harness.host.flush();
+    expect(nav.depth()).toBe(2);
+    expect(store.selectedSymbol()).toBe('BTC');
+
+    // 3rd Hardware Back pops BTC -> returns to Markets with preserved watchlist NodeIds!
+    expect(harness.host.triggerBack()).toBe(true);
+    harness.host.flush();
+    expect(nav.depth()).toBe(1);
+    expect(nav.canGoBack()).toBe(false);
+    expect(store.selectedSymbol()).toBeNull();
+    expect(harness.getNodeIdByTestId('watchlist-list')).toBe(watchlistIdBefore);
+    expect(harness.getNodeIdByTestId('ticker-row-BTC')).toBe(btcRowIdBefore);
+
+    // 4th Hardware Back at root returns false (yields to Android exit)
+    expect(harness.host.triggerBack()).toBe(false);
+
+    harness.host.destroy();
+    store.dispose();
+  });
+
+  it('wires native 0xA8 Pan chart scrubbing, doubleTap Star + CelebrationFx, FormattedString (propId=120) live tape + spanTap, and connecting ActivityIndicator', () => {
+    const harness = createAppTestHarness();
+    const store = createMarketStore({ offlineOnly: true, initialMode: 'simulator', seed: 31 });
+    let lastScrub: ScrubReadout | null = null;
+
+    harness.host.mount(() => (
+      <MarketsApp
+        store={store}
+        autoStartFeed={false}
+        onScrubChange={(r) => (lastScrub = r)}
+      />
+    ));
+
+    // 1. Live trade tape / pulse alert emits native FormattedString JSON (propId = 120)
+    const tapeNodeId = harness.getNodeIdByTestId('live-tape-rich-text');
+    const tapeJson = harness.formattedTexts.get(tapeNodeId);
+    expect(tapeJson).toBeDefined();
+    const tapeSpans = JSON.parse(tapeJson!) as Array<{ t: string; link?: string }>;
+    expect(tapeSpans.some((s) => s.t.includes('PULSE ALERT'))).toBe(true);
+    const assetLinkSpan = tapeSpans.find((s) => s.link?.startsWith('asset:'));
+    expect(assetLinkSpan).toBeDefined();
+    const linkedSym = assetLinkSpan!.link!.slice('asset:'.length);
+
+    // Tapping clickable rich span navigates straight into Asset Detail for that coin!
+    harness.host.dispatchNodeValueEvent(tapeNodeId, SPAN_TAP_EVENT, assetLinkSpan!.link!);
+    harness.host.flush();
+    expect(store.selectedSymbol()).toBe(linkedSym);
+
+    // 2. Native 0xA8 Pan recognizer enabled on 40-candle chart -> dragging updates ScrubReadout
+    const barsId = harness.getNodeIdByTestId('price-chart-bars');
+    expect(harness.gestureOps).toContainEqual({
+      id: barsId,
+      propId: GestureProp.ENABLE_RECOGNIZER,
+      gestureType: GestureType.PAN,
+    });
+    const barsRect = harness.host.getRect(barsId);
+    const midX = Math.round((barsRect.width > 20 ? barsRect.width : 340) * 0.5);
+    harness.host.dispatchNodeValueEvent(
+      barsId,
+      'gesture',
+      JSON.stringify({ type: GestureType.PAN, name: 'pan', state: GestureState.CHANGED, x: midX, y: 60 }),
+    );
+    harness.host.flush();
+    expect(lastScrub).not.toBeNull();
+    expect(lastScrub!.index).toBeGreaterThanOrEqual(16);
+    expect(lastScrub!.index).toBeLessThanOrEqual(23);
+    expect(harness.getTextByTestId('chart-scrub-timestamp')).toContain(`Scrub #${lastScrub!.index + 1}/40:`);
+
+    // 3. Native 0xA8 Double-Tap recognizer enabled on Asset Detail hero -> toggles Star + fires CelebrationFx!
+    const heroId = harness.getNodeIdByTestId('detail-hero-header');
+    expect(harness.gestureOps).toContainEqual({
+      id: heroId,
+      propId: GestureProp.ENABLE_RECOGNIZER,
+      gestureType: GestureType.DOUBLE_TAP,
+    });
+    const wasStarred = store.isStarred(linkedSym);
+    harness.host.dispatchNodeValueEvent(
+      heroId,
+      'gesture',
+      JSON.stringify({ type: GestureType.DOUBLE_TAP, name: 'doubleTap', state: GestureState.ENDED, x: 120, y: 24 }),
+    );
+    harness.host.flush();
+    expect(store.isStarred(linkedSym)).toBe(!wasStarred);
+    expect(harness.testIds.has('trade-celebration-fx')).toBe(true);
+
+    // 4. Executing a trade updates the live tape to rich BUY FormattedString spans
+    store.executeTrade(linkedSym, 'buy', 1000);
+    harness.host.flush();
+    const fillTapeJson = harness.formattedTexts.get(tapeNodeId);
+    expect(fillTapeJson).toContain('FILL BUY');
+    expect(fillTapeJson).toContain(`$${linkedSym}`);
+
+    harness.host.destroy();
+    store.dispose();
   });
 });

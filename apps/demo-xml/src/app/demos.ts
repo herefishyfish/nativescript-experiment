@@ -8,6 +8,10 @@ export type DemoPath =
   | 'image'
   | 'scroll'
   | 'collection-view'
+  | 'core-widgets'
+  | 'rich-text'
+  | 'navigation'
+  | 'gestures'
   | 'animations'
   | 'accessibility'
   | 'bindings'
@@ -115,11 +119,43 @@ export const demoGroups: readonly DemoGroup[] = [
         color: THEME.emerald,
         iconTextColor: THEME.textDark,
       },
+      {
+        path: 'core-widgets',
+        title: 'Core Native Widgets',
+        desc: 'TextView, ActivityIndicator, Progress, Sheet & WebView',
+        icon: 'W',
+        color: THEME.cyan,
+        iconTextColor: THEME.textDark,
+      },
+      {
+        path: 'rich-text',
+        title: 'Rich Text & Spans',
+        desc: 'FormattedString colors, bold, mono & clickable links',
+        icon: 'R',
+        color: THEME.gold,
+        iconTextColor: THEME.textDark,
+      },
     ],
   },
   {
-    title: 'MOTION & SEMANTICS',
+    title: 'NAVIGATION & MOTION',
     items: [
+      {
+        path: 'navigation',
+        title: 'Pages, ActionBars & Transitions',
+        desc: 'Native ActionBar chrome, stack push/pop & 90Hz NSA1 transitions',
+        icon: 'N',
+        color: THEME.purple,
+        iconTextColor: THEME.textPrimary,
+      },
+      {
+        path: 'gestures',
+        title: 'Native Gestures',
+        desc: '0xA8 tap, double-tap, long-press, pan, swipe & pinch',
+        icon: 'P',
+        color: THEME.coral,
+        iconTextColor: THEME.textPrimary,
+      },
       {
         path: 'animations',
         title: 'Animations',

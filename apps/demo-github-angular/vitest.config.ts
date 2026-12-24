@@ -36,6 +36,14 @@ export default defineConfig({
         __dirname,
         '../../packages/widget-collection-view/src/index.ts',
       ),
+      '@ns-experiment/widget-gestures': path.resolve(
+        __dirname,
+        '../../packages/widget-gestures/src/index.ts',
+      ),
+      '@ns-experiment/widget-navigation': path.resolve(
+        __dirname,
+        '../../packages/widget-navigation/src/index.ts',
+      ),
       '@ns-experiment/vite-plugin': path.resolve(__dirname, '../../packages/vite-plugin/src/index.ts'),
     },
   },

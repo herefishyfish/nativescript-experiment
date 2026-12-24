@@ -9,7 +9,7 @@
         class="back-pill"
         [style.backgroundColor]="theme.palette().surfaceElevated"
         [style.borderColor]="theme.palette().border"
-        [nsRouterLink]="['/repos', owner(), repo(), 'issues']"
+        (tap)="goBackToIssues()"
         role="button"
         testId="detail-back-issues"
       >
@@ -23,34 +23,62 @@
       </div>
 
       @if (issue()) {
-        <div
-          class="state-action-btn"
-          [style.backgroundColor]="
-            isOpen() ? theme.palette().closedPurpleSoft : theme.palette().openGreenSoft
-          "
-          [style.borderColor]="
-            isOpen() ? theme.palette().closedPurpleBright : theme.palette().openGreenBright
-          "
-          (tap)="toggleState()"
-          role="button"
-          testId="detail-toggle-state"
-        >
-          <Image
-            [src]="isOpen() ? 'res://ic_issue_closed' : 'res://ic_issue_open'"
-            stretch="aspectFit"
-            [tintColor]="
-              isOpen() ? theme.palette().closedPurpleBright : theme.palette().openGreenBright
-            "
-            style="width: 15; height: 15;"
-          ></Image>
-          <span
-            class="state-action-text"
-            [style.color]="
-              isOpen() ? theme.palette().closedPurpleBright : theme.palette().openGreenBright
-            "
+        <div class="row" style="gap: 8;">
+          @if (loading()) {
+            <ns-activity-indicator
+              [busy]="true"
+              [color]="theme.palette().accent"
+            ></ns-activity-indicator>
+          }
+
+          <div
+            class="state-action-btn"
+            [style.backgroundColor]="theme.palette().surfaceElevated"
+            [style.borderColor]="theme.palette().border"
+            (tap)="openOnGitHub()"
+            role="button"
+            testId="detail-open-github"
           >
-            {{ toggleButtonLabel() }}
-          </span>
+            <Image
+              src="res://ic_github_mark"
+              stretch="aspectFit"
+              [tintColor]="theme.palette().accent"
+              style="width: 14; height: 14;"
+            ></Image>
+            <span class="state-action-text" [style.color]="theme.palette().accent">
+              GitHub
+            </span>
+          </div>
+
+          <div
+            class="state-action-btn"
+            [style.backgroundColor]="
+              isOpen() ? theme.palette().closedPurpleSoft : theme.palette().openGreenSoft
+            "
+            [style.borderColor]="
+              isOpen() ? theme.palette().closedPurpleBright : theme.palette().openGreenBright
+            "
+            (tap)="toggleState()"
+            role="button"
+            testId="detail-toggle-state"
+          >
+            <Image
+              [src]="isOpen() ? 'res://ic_issue_closed' : 'res://ic_issue_open'"
+              stretch="aspectFit"
+              [tintColor]="
+                isOpen() ? theme.palette().closedPurpleBright : theme.palette().openGreenBright
+              "
+              style="width: 15; height: 15;"
+            ></Image>
+            <span
+              class="state-action-text"
+              [style.color]="
+                isOpen() ? theme.palette().closedPurpleBright : theme.palette().openGreenBright
+              "
+            >
+              {{ toggleButtonLabel() }}
+            </span>
+          </div>
         </div>
       }
     </div>
@@ -114,9 +142,14 @@
           </div>
         }
 
-        <span class="detail-body" [style.color]="theme.palette().textSecondary">
-          {{ item.body }}
-        </span>
+        <ns-rich-text
+          [text]="item.body || 'No description provided.'"
+          [fontSize]="14"
+          [lineHeight]="21"
+          [textColor]="theme.palette().textSecondary"
+          (spanTap)="onRichSpanTap($event)"
+          testId="detail-rich-body"
+        ></ns-rich-text>
 
         <div class="reaction-bar">
           @for (opt of reactionOptions; track opt.kind) {
@@ -190,9 +223,13 @@
                 {{ formatTime(c.created_at) }}
               </span>
             </div>
-            <span class="comment-body" [style.color]="theme.palette().textSecondary">
-              {{ c.body }}
-            </span>
+            <ns-rich-text
+              [text]="c.body"
+              [fontSize]="13"
+              [lineHeight]="19"
+              [textColor]="theme.palette().textSecondary"
+              (spanTap)="onRichSpanTap($event)"
+            ></ns-rich-text>
           </div>
         } @empty {
           <span class="muted-line" [style.color]="theme.palette().textMuted">

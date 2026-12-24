@@ -2,9 +2,10 @@
 import { computed, onMounted, onUnmounted, shallowRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import type { NodeId } from '@ns-experiment/kernel';
-import { Slider, useNsVueHost, type NsVueElement } from '@ns-experiment/vue';
+import { Slider, useNsVueHost, useOptionalStackRouter, type NsVueElement } from '@ns-experiment/vue';
 import { useNativeScriptBack } from '@ns-experiment/vue/router';
 import type { AnimationHandle } from '@ns-experiment/widget-animations';
+import { attachDoubleTap } from '@ns-experiment/widget-gestures';
 import { formatDuration } from '../models/podcast.js';
 import {
   SPRING_BOUNCY,
@@ -21,6 +22,7 @@ defineOptions({ name: 'FullPlayerSheet' });
 
 const host = useNsVueHost();
 const router = useRouter();
+const stackRouter = useOptionalStackRouter();
 const store = usePodcastStore();
 
 const SPEED_CYCLE = [0.8, 1.0, 1.25, 1.5, 1.75, 2.0] as const;
@@ -31,6 +33,7 @@ const transportRowRef = shallowRef<NsVueElement | null>(null);
 const playBtnRef = shallowRef<NsVueElement | null>(null);
 const favBtnRef = shallowRef<NsVueElement | null>(null);
 let entranceHandles: AnimationHandle<NodeId>[] = [];
+let detachArtworkDoubleTap: (() => void) | null = null;
 
 const palette = computed(() => store.palette.value);
 const track = computed(() => store.currentTrack.value);
@@ -84,6 +87,22 @@ onMounted(() => {
       },
     },
   ]);
+
+  // Native 0xA8 double-tap gesture on the 268dp hero album artwork -> Play/Pause with SPRING_BOUNCY recoil!
+  if (artworkFrameRef.value) {
+    detachArtworkDoubleTap = attachDoubleTap(host, artworkFrameRef.value.id, () => {
+      const willPlay = !store.isPlaying.value;
+      animateElement(host, artworkFrameRef.value, {
+        ...SPRING_BOUNCY,
+        fill: 'forwards',
+        from: { scaleX: 0.92, scaleY: 0.92 },
+        to: { scaleX: willPlay ? 1.04 : 0.9, scaleY: willPlay ? 1.04 : 0.9 },
+      });
+      store.togglePlayPause();
+      store.showToast(willPlay ? 'Playing' : 'Paused');
+    });
+    host.flush();
+  }
 });
 
 // Signature Apple Podcasts / Spotify artwork scale spring (0.90 <-> 1.04) on play/pause!
@@ -101,6 +120,8 @@ watch(
 );
 
 onUnmounted(() => {
+  detachArtworkDoubleTap?.();
+  detachArtworkDoubleTap = null;
   for (const h of entranceHandles) h.cancel({ commit: true });
   host?.kernel.flush();
 });
@@ -164,6 +185,9 @@ function onFavoriteTap(): void {
 
 function openQueueTab(): void {
   store.closePlayerSheet();
+  if (stackRouter && stackRouter.depth.value > 0) {
+    stackRouter.clearHistory({ keepActive: false });
+  }
   void router.push('/queue');
 }
 </script>
@@ -561,6 +585,7 @@ function openQueueTab(): void {
   height: 268px;
   border-radius: 24px;
   border-width: 1.5px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
   overflow: hidden;
 }
 

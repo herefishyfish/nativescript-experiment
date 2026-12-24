@@ -3,7 +3,15 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { afterEach, describe, expect, it } from 'vitest';
+import {
+  BottomSheetWidget,
+  FORMATTED_STRING_PROP_ID,
+  SPAN_TAP_EVENT,
+  TextViewWidget,
+  WebViewWidget,
+} from '@ns-experiment/core';
 import { Opcode, WidgetOpcode } from '@ns-experiment/kernel';
+import { GESTURES_WIDGET_OPCODE, GestureProp } from '@ns-experiment/widget-gestures';
 import {
   MASON_VIEW_STYLE_PROPS,
   OP_WIDGET_INPUT,
@@ -115,7 +123,9 @@ describe('@ns-experiment/demo-github-angular (Flagship GitHub Mobile Client)', (
     const homeTexts = collectAllTexts(hostContext.root);
     expect(homeTexts.some((t) => t.includes('Pinned Repositories'))).toBe(true);
     expect(homeTexts.some((t) => t.includes('24.8k'))).toBe(true);
-    expect(homeTexts.some((t) => t.includes('97.4k'))).toBe(true);
+    expect(homeTexts.some((t) => t.includes('plugins'))).toBe(true);
+    expect(homeTexts.some((t) => t.includes('android'))).toBe(true);
+    expect(homeTexts.some((t) => t.includes('capacitor'))).toBe(true);
     expect(homeTexts.some((t) => t.includes('My Triage Queue'))).toBe(true);
 
     // Verify bespoke Android vector drawables AND real GitHub avatars are rendered
@@ -157,13 +167,40 @@ describe('@ns-experiment/demo-github-angular (Flagship GitHub Mobile Client)', (
     expect(router.url).toBe('/repos/NativeScript/NativeScript/issues');
     expect(mock.backListener).not.toBeNull();
 
-    // Verify CollectionView rendered open issues with vector icons & avatars
+    // Verify CollectionView rendered open issues with vector icons, avatars, AND visible positive-height cards (#94)
     const cvOpen = findCollectionViewPayload(mock);
     expect(cvOpen).not.toBeNull();
     expect(cvOpen!.templates.length).toBe(1);
     expect(cvOpen!.items.length).toBe(6);
     expect(cvOpen!.items[0]!['stateIcon']).toBe('res://ic_issue_open');
     expect(String(cvOpen!.items[0]!['avatarUrl'])).toContain('avatars.githubusercontent.com');
+    const firstIssueCard = findByTestId(hostContext.root, 'issue-card-142');
+    expect(firstIssueCard).not.toBeNull();
+    const firstCardRect = hostContext.getRect(firstIssueCard!.id);
+    expect(firstCardRect.width).toBeGreaterThan(300);
+    expect(firstCardRect.height).toBeGreaterThan(70);
+
+    // Verify all 6 open issue cards are mounted inside a bounded vertical <Scroll class="issues-scroll">
+    const secondIssueCard = findByTestId(hostContext.root, 'issue-card-139');
+    const lastIssueCard = findByTestId(hostContext.root, 'issue-card-121');
+    expect(secondIssueCard).not.toBeNull();
+    expect(lastIssueCard).not.toBeNull();
+    expect(hostContext.getRect(lastIssueCard!.id).height).toBeGreaterThan(70);
+    const issuesScrollNode = firstIssueCard!.parent?.parent ?? null;
+    expect(issuesScrollNode?.opcode).toBe(WidgetOpcode.SCROLL);
+    expect(
+      mock.widgetStrings.get(
+        `${WidgetOpcode.VIEW}:${issuesScrollNode!.id}:${MASON_VIEW_STYLE_PROPS.OVERFLOW_Y}`,
+      ),
+    ).toBe('scroll');
+    expect(
+      mock.widgetStrings.get(
+        `${WidgetOpcode.VIEW}:${issuesScrollNode!.id}:${MASON_VIEW_STYLE_PROPS.OVERFLOW_X}`,
+      ),
+    ).toBe('hidden');
+    const issuesScrollRect = hostContext.getRect(issuesScrollNode!.id);
+    expect(issuesScrollRect.height).toBeGreaterThan(200);
+    expect(issuesScrollRect.height).toBeLessThan(860);
 
     // Open spring ActionSheet overlay for filter actions
     mock.tap(findByTestId(hostContext.root, 'issues-filter-sheet-btn')!.id);
@@ -897,6 +934,363 @@ describe('@ns-experiment/demo-github-angular (Flagship GitHub Mobile Client)', (
     expect(findCollectionViewPayload(mock)!.items.map((i) => i['title'])).toEqual([
       'Fresh Closed Result',
     ]);
+
+    hostContext.destroy();
+  });
+
+  it('fetches live NativeScript/NativeScript issues and comments over Android V8 NsHttpHelper when globalThis.fetch is unavailable', async () => {
+    const g = globalThis as Record<string, unknown>;
+    const origOrg = g['org'];
+    const nativeCalls: Array<{ url: string; method: string; headers: Record<string, string> }> = [];
+
+    class FakeDirectCallback {
+      readonly impl: {
+        onResponse(
+          statusCode: number,
+          headersJson: string | null,
+          bodyBuf: unknown,
+          bodyUtf8: string | null,
+          error: string | null,
+        ): void;
+      };
+      constructor(impl: FakeDirectCallback['impl']) {
+        this.impl = impl;
+      }
+    }
+
+    (globalThis as { fetch?: unknown }).fetch = undefined;
+    g['org'] = {
+      nativescript: {
+        experiment: {
+          NsHttpDirectCallback: FakeDirectCallback,
+          NsHttpHelper: {
+            requestDirect(
+              method: string,
+              url: string,
+              headersJson: string | null,
+              _bodyBuf: Uint8Array | null,
+              _bodyLen: number,
+              _timeoutMs: number,
+              _followRedirects: boolean,
+              _decodeUtf8: boolean,
+              cb: FakeDirectCallback,
+            ) {
+              const headers = headersJson
+                ? (JSON.parse(headersJson) as Record<string, string>)
+                : {};
+              nativeCalls.push({ url, method, headers });
+
+              const baseHeaders = JSON.stringify({
+                'x-ratelimit-limit': '60',
+                'x-ratelimit-remaining': '55',
+                'x-ratelimit-used': '5',
+                etag: 'W/"ns-live-1"',
+              });
+
+              if (url.includes('/repos/NativeScript/NativeScript/issues/10924/comments')) {
+                cb.impl.onResponse(
+                  200,
+                  baseHeaders,
+                  null,
+                  JSON.stringify([
+                    {
+                      id: 8801,
+                      body: 'Confirmed live from GitHub REST API on Android V8!',
+                      user: {
+                        login: 'rigor789',
+                        avatar_url: 'https://avatars.githubusercontent.com/u/879060?v=4',
+                      },
+                      created_at: '2026-12-23T12:00:00Z',
+                    },
+                  ]),
+                  null,
+                );
+                return;
+              }
+
+              if (url.includes('/repos/NativeScript/NativeScript/issues/10924')) {
+                cb.impl.onResponse(
+                  200,
+                  baseHeaders,
+                  null,
+                  JSON.stringify({
+                    id: 109240,
+                    number: 10924,
+                    title: 'feat(android): support Android 16 edge-to-edge insets',
+                    body: 'Real live NativeScript issue body.',
+                    state: 'open',
+                    user: {
+                      login: 'NathanWalker',
+                      avatar_url: 'https://avatars.githubusercontent.com/u/457187?v=4',
+                    },
+                    labels: [{ name: 'android', color: '3ddc84' }],
+                    comments: 1,
+                    created_at: '2026-12-22T10:00:00Z',
+                    updated_at: '2026-12-23T11:30:00Z',
+                    reactions: { '+1': 9, heart: 4, rocket: 2, eyes: 3 },
+                  }),
+                  null,
+                );
+                return;
+              }
+
+              if (url.includes('/repos/NativeScript/NativeScript/issues')) {
+                cb.impl.onResponse(
+                  200,
+                  baseHeaders,
+                  null,
+                  JSON.stringify([
+                    {
+                      id: 109250,
+                      number: 10925,
+                      title: 'chore: PR that must be filtered out',
+                      body: 'Pull request',
+                      state: 'open',
+                      pull_request: { url: 'https://api.github.com/repos/NativeScript/NativeScript/pulls/10925' },
+                      user: { login: 'bot', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' },
+                      labels: [],
+                      comments: 0,
+                      created_at: '2026-12-23T12:00:00Z',
+                      updated_at: '2026-12-23T12:00:00Z',
+                    },
+                    {
+                      id: 109240,
+                      number: 10924,
+                      title: 'feat(android): support Android 16 edge-to-edge insets',
+                      body: 'Real live NativeScript issue body.',
+                      state: 'open',
+                      user: {
+                        login: 'NathanWalker',
+                        avatar_url: 'https://avatars.githubusercontent.com/u/457187?v=4',
+                      },
+                      labels: [{ name: 'android', color: '3ddc84' }],
+                      comments: 1,
+                      created_at: '2026-12-22T10:00:00Z',
+                      updated_at: '2026-12-23T11:30:00Z',
+                      reactions: { '+1': 9, heart: 4, rocket: 2, eyes: 3 },
+                    },
+                  ]),
+                  null,
+                );
+                return;
+              }
+
+              const repoMatch = /\/repos\/NativeScript\/([^/?#]+)$/.exec(url);
+              const repoName = repoMatch?.[1] ?? 'NativeScript';
+              cb.impl.onResponse(
+                200,
+                baseHeaders,
+                null,
+                JSON.stringify({
+                  id: 3000 + repoName.length,
+                  owner: {
+                    login: 'NativeScript',
+                    avatar_url: 'https://avatars.githubusercontent.com/u/7392261?v=4',
+                  },
+                  name: repoName,
+                  full_name: `NativeScript/${repoName}`,
+                  description: `Live GitHub repo NativeScript/${repoName}`,
+                  language: 'TypeScript',
+                  stargazers_count: repoName === 'NativeScript' ? 24910 : 650,
+                  forks_count: 1750,
+                  open_issues_count: repoName === 'NativeScript' ? 512 : 48,
+                  default_branch: 'main',
+                  updated_at: '2026-12-23T12:00:00Z',
+                  topics: ['nativescript'],
+                }),
+                null,
+              );
+            },
+          },
+        },
+      },
+    };
+
+    try {
+      const mock = createMockAndroidHarness(412, 860);
+      const hostContext = createNsHostContext({ androidRuntime: mock.bridge });
+
+      const appRef = await bootstrapApplication(AppComponent, {
+        hostContext,
+        providers: [
+          { provide: GITHUB_CLIENT_CONFIG, useValue: { offlineMode: false } },
+          provideNativeScriptHttpClient(
+            withInterceptors([
+              githubAuthInterceptor,
+              githubRateLimitInterceptor,
+              githubEtagCacheInterceptor,
+            ]),
+          ),
+          provideNativeScriptRouter(routes),
+          provideZonelessChangeDetection(),
+        ],
+      });
+      await settle(appRef);
+
+      const api = appRef.injector.get(GitHubApiService);
+      expect(api.dataSource()).toBe('live');
+
+      const issuesReq = nativeCalls.find((c) =>
+        c.url.includes('/repos/NativeScript/NativeScript/issues?state=open&per_page=20'),
+      );
+      expect(issuesReq).toBeDefined();
+      expect(issuesReq!.headers['User-Agent']).toBe('NativeScript-GitHub-Angular/1.0');
+      expect(issuesReq!.headers['Accept']).toBe('application/vnd.github+json');
+
+      const homeTexts = collectAllTexts(hostContext.root);
+      expect(homeTexts.some((t) => t.trim() === 'LIVE')).toBe(true);
+      expect(homeTexts.some((t) => t.includes('55/60 quota'))).toBe(true);
+      expect(
+        homeTexts.some((t) => t.includes('feat(android): support Android 16 edge-to-edge insets')),
+      ).toBe(true);
+      expect(homeTexts.some((t) => t.includes('PR that must be filtered out'))).toBe(false);
+
+      // Tap the live issue from Home -> opens Issue Detail & fetches live comments + normalized reactions
+      const liveCard = findByTestId(hostContext.root, 'queue-issue-10924');
+      expect(liveCard).not.toBeNull();
+      mock.tap(liveCard!.id);
+      await settle(appRef);
+
+      const detailTexts = collectAllTexts(hostContext.root);
+      expect(
+        detailTexts.some((t) => t.includes('Confirmed live from GitHub REST API on Android V8!')),
+      ).toBe(true);
+      expect(detailTexts.some((t) => t.includes('9'))).toBe(true);
+
+      hostContext.destroy();
+    } finally {
+      g['org'] = origOrg;
+    }
+  });
+
+  it('exercises extreme polish native widgets: FormattedString spans + spanTap, multiline ns/TextView, ns/WebView Fragment, 0xA8 doubleTap/longPress -> ns/BottomSheet, and boxShadow elevation', async () => {
+    const mock = createMockAndroidHarness(412, 860);
+    const hostContext = createNsHostContext({ androidRuntime: mock.bridge });
+
+    const appRef = await bootstrapApplication(AppComponent, {
+      hostContext,
+      providers: [
+        { provide: GITHUB_CLIENT_CONFIG, useValue: { offlineMode: true } },
+        provideNativeScriptHttpClient(
+          withInterceptors([
+            githubAuthInterceptor,
+            githubRateLimitInterceptor,
+            githubEtagCacheInterceptor,
+          ]),
+        ),
+        provideNativeScriptRouter(routes),
+        provideZonelessChangeDetection(),
+      ],
+    });
+    await settle(appRef);
+
+    const router = appRef.injector.get(Router);
+
+    // 1. Open NativeScript/NativeScript issues list
+    mock.tap(findByTestId(hostContext.root, 'pinned-repo-nativescript')!.id);
+    await settle(appRef);
+    expect(router.url).toBe('/repos/NativeScript/NativeScript/issues');
+
+    // Verify 0xA8 gesture recognizers (doubleTap + longPress) attached to issue card #142
+    const card142 = findByTestId(hostContext.root, 'issue-card-142')!;
+    expect(
+      mock.widgetProps.has(
+        `${GESTURES_WIDGET_OPCODE}:${card142.id}:${GestureProp.ENABLE_RECOGNIZER}`,
+      ),
+    ).toBe(true);
+
+    // 2. Dispatch native 0xA8 longPress -> opens real native "ns/BottomSheet"
+    mock.emitValue(
+      card142.id,
+      'gesture',
+      JSON.stringify({ type: 3, name: 'longPress', state: 3, x: 180, y: 240, timestamp: 100 }),
+    );
+    await settle(appRef);
+
+    const sheetActionsEntry = [...mock.widgetStrings.entries()].find(
+      ([k]) =>
+        k.startsWith(`${WidgetOpcode.DYNAMIC}:`) &&
+        k.endsWith(`:${BottomSheetWidget.propIds.actionsJson}`),
+    );
+    expect(sheetActionsEntry).toBeDefined();
+    const sheetNodeId = Number(sheetActionsEntry![0].split(':')[1]);
+    const sheetActions = JSON.parse(sheetActionsEntry![1]) as Array<{ id: string; title: string }>;
+    expect(sheetActions.some((a) => a.id === 'open-detail')).toBe(true);
+    expect(sheetActions.some((a) => a.id === 'open-github')).toBe(true);
+    expect(sheetActions.some((a) => a.id === 'toggle-state')).toBe(true);
+
+    // Tap 'open-detail' action on native BottomSheet -> navigates to Issue #142 Detail
+    mock.emitValue(sheetNodeId, 'actionTap', 'open-detail');
+    await settle(appRef);
+    expect(router.url).toBe('/repos/NativeScript/NativeScript/issues/142');
+
+    // 3. Verify FormattedString rich text (OP_WIDGET_TEXT propId=120) was written for issue body & comments
+    const richBodyHost = findByTestId(hostContext.root, 'detail-rich-body')!;
+    const richBodySpanNode = richBodyHost.children[0]!;
+    const formattedJson = mock.widgetStrings.get(
+      `${WidgetOpcode.TEXT}:${richBodySpanNode.id}:${FORMATTED_STRING_PROP_ID}`,
+    );
+    expect(formattedJson).toBeDefined();
+    const parsedSpans = JSON.parse(formattedJson!) as Array<{ t: string; c?: string }>;
+    expect(parsedSpans.length).toBeGreaterThan(0);
+    expect(parsedSpans.map((s) => s.t).join('')).toContain('Reactive Forms');
+
+    // Clicking a spanTap link ("issue:139") navigates to #139; clicking "Open on GitHub" pushes ns/WebView Fragment!
+    mock.emitValue(richBodySpanNode.id, SPAN_TAP_EVENT, 'issue:139');
+    await settle(appRef);
+    expect(router.url).toBe('/repos/NativeScript/NativeScript/issues/139');
+
+    // 4. Tap "Open on GitHub" -> pushes IssueWebViewComponent with real "ns/WebView" src
+    mock.tap(findByTestId(hostContext.root, 'detail-open-github')!.id);
+    await settle(appRef);
+    expect(router.url).toBe('/repos/NativeScript/NativeScript/issues/139/web');
+    const webViewSrcEntry = [...mock.widgetStrings.entries()].find(
+      ([k, v]) =>
+        k.startsWith(`${WidgetOpcode.DYNAMIC}:`) &&
+        k.endsWith(`:${WebViewWidget.propIds.src}`) &&
+        v.startsWith('https://github.com/'),
+    );
+    expect(webViewSrcEntry).toBeDefined();
+    expect(webViewSrcEntry![1]).toBe('https://github.com/NativeScript/NativeScript/issues/139');
+
+    // Hardware Back returns from WebView Fragment -> Issue #139 Detail
+    expect(mock.pressBack()).toBe(true);
+    await settle(appRef);
+    expect(router.url).toBe('/repos/NativeScript/NativeScript/issues/139');
+
+    // Return to Issues List and verify 0xA8 doubleTap quick-toggles issue #142
+    expect(mock.pressBack()).toBe(true);
+    await settle(appRef);
+    expect(mock.pressBack()).toBe(true);
+    await settle(appRef);
+    expect(router.url).toBe('/repos/NativeScript/NativeScript/issues');
+
+    const card142Again = findByTestId(hostContext.root, 'issue-card-142')!;
+    mock.emitValue(
+      card142Again.id,
+      'gesture',
+      JSON.stringify({ type: 2, name: 'doubleTap', state: 3, x: 180, y: 240, timestamp: 200 }),
+    );
+    await settle(appRef);
+    expect(findCollectionViewPayload(mock)!.items.length).toBe(5);
+    expect(collectAllTexts(hostContext.root).some((t) => t.includes('1 triaged'))).toBe(true);
+
+    // 5. Open New Issue composer -> verify multiline "ns/TextView" widget is mounted and bound
+    mock.tap(findByTestId(hostContext.root, 'issues-fab')!.id);
+    await settle(appRef);
+    const textViewHintEntry = [...mock.widgetStrings.entries()].find(
+      ([k, v]) =>
+        k.startsWith(`${WidgetOpcode.DYNAMIC}:`) &&
+        k.endsWith(`:${TextViewWidget.propIds.hint}`) &&
+        v.includes('Repro steps'),
+    );
+    expect(textViewHintEntry).toBeDefined();
+
+    // 6. Verify restored boxShadow elevation prop was forwarded onto MasonKit cards/FAB
+    const boxShadowEntries = [...mock.widgetStrings.entries()].filter(([k]) =>
+      k.endsWith(`:${MASON_VIEW_STYLE_PROPS.BOX_SHADOW}`),
+    );
+    expect(boxShadowEntries.length).toBeGreaterThan(0);
 
     hostContext.destroy();
   });

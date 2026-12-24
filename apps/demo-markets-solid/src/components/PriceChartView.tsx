@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
+import { attachPan } from '@ns-experiment/widget-gestures';
 import {
   Button,
   Slider,
@@ -77,11 +78,13 @@ export interface PriceChartViewProps {
 /**
  * 40-candle native `View` (0xA0) bar chart with timeframe switcher (`1H`/`24H`/`7D`/`1M`/`1Y`),
  * staggered 90Hz Choreographer spring wave animation on timeframe switches,
- * native `Slider` (0xAC) scrubbing, and direct `onTap` bar selection.
+ * real native `0xA8` Pan gesture scrubbing across candles, native `Slider` (0xAC)
+ * scrubbing, and direct `onTap` bar selection.
  */
 export function PriceChartView(props: PriceChartViewProps) {
   const host = useNsSolidHost();
   const [scrubIndex, setScrubIndex] = createSignal<number | null>(null);
+  let barsContainerNode: NsSolidNode | null = null;
   const barFillNodes: (NsSolidNode | null)[] = [];
 
   const chartData = createMemo(() => computeChartBars(props.candles));
@@ -164,6 +167,30 @@ export function PriceChartView(props: PriceChartViewProps) {
     }
   };
 
+  // Attach native 0xA8 Pan gesture directly on the 40-candle plot area for live finger scrubbing
+  createEffect(() => {
+    const plotNode = barsContainerNode;
+    if (!host || !plotNode) return;
+    const disposePan = attachPan(host, plotNode.id, (ev) => {
+      const count = props.candles.length;
+      if (count <= 1) return;
+      const rect = host.getRect(plotNode.id);
+      const plotWidth = rect.width > 20 ? rect.width : 340;
+      const innerWidth = Math.max(1, plotWidth - 12);
+      const normX = Math.max(0, Math.min(1, (ev.x - 6) / innerWidth));
+      selectIndex(Math.round(normX * (count - 1)));
+    });
+    if (host.isNativeNapiBackend || host.androidRuntime) {
+      host.flush(false);
+    }
+    onCleanup(() => {
+      disposePan();
+      if (host.isNativeNapiBackend || host.androidRuntime) {
+        host.flush(false);
+      }
+    });
+  });
+
   return (
     <View
       testID="price-chart-card"
@@ -173,6 +200,7 @@ export function PriceChartView(props: PriceChartViewProps) {
         borderRadius: 16,
         borderWidth: 1,
         borderColor: props.palette.border,
+        boxShadow: '0 4px 14px rgba(0, 0, 0, 0.28)',
         padding: 14,
         gap: 10,
       }}
@@ -285,9 +313,10 @@ export function PriceChartView(props: PriceChartViewProps) {
         </For>
       </View>
 
-      {/* Native View 40-Candle Bar Plot Area */}
+      {/* Native View 40-Candle Bar Plot Area (0xA8 Pan Scrubbable) */}
       <ns-view
         testID="price-chart-bars"
+        ref={(el: NsSolidNode) => (barsContainerNode = el)}
         style={{
           flexDirection: 'row',
           alignItems: 'flex-end',
@@ -337,7 +366,7 @@ export function PriceChartView(props: PriceChartViewProps) {
       <View style={{ flexDirection: 'column', gap: 2 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           <Text style={{ fontSize: 10, color: props.palette.textSecondary }}>
-            Scrub Historical Candles
+            Drag Chart or Slider to Scrub
           </Text>
           <Text
             testID="chart-scrub-index-label"

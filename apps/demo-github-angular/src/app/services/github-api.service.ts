@@ -1,7 +1,8 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import {
+  EXPLORE_EXTRA_REPOS,
   FIXTURE_COMMENTS_BY_ISSUE_KEY,
   FIXTURE_INBOX,
   FIXTURE_ISSUES_BY_REPO,
@@ -50,13 +51,33 @@ function normalizeUser(user: Partial<GitHubRepo['owner']> | undefined): GitHubRe
   };
 }
 
+function normalizeReactions(raw: unknown): IssueReactions {
+  if (!raw || typeof raw !== 'object') {
+    return { thumbs_up: 0, heart: 0, rocket: 0, eye: 0 };
+  }
+  const r = raw as Record<string, unknown>;
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  return {
+    thumbs_up: num(r['+1'] ?? r['thumbs_up']),
+    heart: num(r['heart']),
+    rocket: num(r['rocket']),
+    eye: num(r['eyes'] ?? r['eye']),
+  };
+}
+
 function normalizeIssue(raw: GitHubIssue): GitHubIssue {
   return {
     ...raw,
     body: raw.body ?? '',
     user: normalizeUser(raw.user),
-    labels: Array.isArray(raw.labels) ? raw.labels : [],
-    reactions: raw.reactions ?? { thumbs_up: 3, heart: 1, rocket: 1, eye: 1 },
+    labels: Array.isArray(raw.labels)
+      ? raw.labels.map((l) => ({
+          name: l?.name || 'triage',
+          color: l?.color || '58a6ff',
+          ...(l?.description ? { description: l.description } : {}),
+        }))
+      : [],
+    reactions: normalizeReactions(raw.reactions),
   };
 }
 
@@ -71,6 +92,17 @@ function normalizeRepo(raw: GitHubRepo): GitHubRepo {
 }
 
 function extractErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof HttpErrorResponse) {
+    const apiMsg =
+      typeof err.error === 'object' &&
+      err.error !== null &&
+      'message' in err.error &&
+      typeof (err.error as { message?: unknown }).message === 'string'
+        ? (err.error as { message: string }).message
+        : '';
+    const detail = apiMsg || err.statusText || err.message || fallback;
+    return `HTTP ${err.status}: ${detail}`;
+  }
   if (err instanceof Error && err.message) return err.message;
   if (typeof err === 'object' && err !== null && 'message' in err) {
     const msg = (err as { message?: unknown }).message;
@@ -89,13 +121,16 @@ export class GitHubApiService {
   private readonly localIssues = new Map<string, GitHubIssue[]>();
   private readonly localComments = new Map<string, GitHubComment[]>();
   private readonly liveSyncedRepos = new Set<string>();
+  private readonly liveSyncedMetaRepos = new Set<string>();
   private readonly userReactedKeys = new Set<string>();
+  private hasAnyLiveSuccess = false;
   private nextLocalId = 90000;
 
   readonly dataSource = signal<'live' | 'offline-fixture'>('offline-fixture');
   readonly lastError = signal<string | null>(null);
   readonly pinnedRepos = signal<readonly GitHubRepo[]>([]);
   readonly inboxItems = signal<readonly InboxNotification[]>([]);
+  readonly issuesVersion = signal(0);
 
   readonly unreadCount = computed(
     () => this.inboxItems().filter((item) => item.unread).length,
@@ -110,7 +145,12 @@ export class GitHubApiService {
     this.localIssues.clear();
     this.localComments.clear();
     this.liveSyncedRepos.clear();
+    this.liveSyncedMetaRepos.clear();
+    this.hasAnyLiveSuccess = false;
     for (const r of FIXTURE_REPOS) {
+      this.localRepos.set(repoKey(r.owner.login, r.name), { ...r });
+    }
+    for (const r of EXPLORE_EXTRA_REPOS) {
       this.localRepos.set(repoKey(r.owner.login, r.name), { ...r });
     }
     for (const [k, issues] of Object.entries(FIXTURE_ISSUES_BY_REPO)) {
@@ -119,7 +159,9 @@ export class GitHubApiService {
         issues.map((i) => ({
           ...i,
           labels: [...i.labels],
-          reactions: i.reactions ? { ...i.reactions } : { thumbs_up: 2, heart: 1, rocket: 1, eye: 1 },
+          reactions: i.reactions
+            ? { ...i.reactions }
+            : { thumbs_up: 2, heart: 1, rocket: 1, eye: 1 },
         })),
       );
     }
@@ -129,8 +171,30 @@ export class GitHubApiService {
         comments.map((c) => ({ ...c })),
       );
     }
-    this.pinnedRepos.set([...this.localRepos.values()]);
+    this.pinnedRepos.set(this.readPinnedReposFromMap());
     this.inboxItems.set(FIXTURE_INBOX.map((n) => ({ ...n })));
+    this.issuesVersion.update((v) => v + 1);
+  }
+
+  private readPinnedReposFromMap(): GitHubRepo[] {
+    return FIXTURE_REPOS.map(
+      (r) => this.localRepos.get(repoKey(r.owner.login, r.name)) ?? { ...r },
+    );
+  }
+
+  private markLiveSuccess(): void {
+    this.hasAnyLiveSuccess = true;
+    this.dataSource.set('live');
+    this.lastError.set(null);
+  }
+
+  private handleLiveFailure(context: string, url: string, err: unknown): void {
+    const msg = extractErrorMessage(err, `${context} failed`);
+    this.lastError.set(msg);
+    console.warn(`[GH-API] ${context} failed (${url}): ${msg}`);
+    if (this.settings.offlineMode() || !this.hasAnyLiveSuccess) {
+      this.dataSource.set('offline-fixture');
+    }
   }
 
   getFeaturedRepos(): readonly GitHubRepo[] {
@@ -138,13 +202,14 @@ export class GitHubApiService {
   }
 
   /**
-   * Live-first refresh of pinned repos from GitHub REST API with graceful fixture fallback.
+   * Live-first refresh of pinned NativeScript repos from GitHub REST API with graceful fallback.
    */
   async loadPinnedRepos(): Promise<readonly GitHubRepo[]> {
     const targets = FIXTURE_REPOS.map((r) => ({ owner: r.owner.login, repo: r.name }));
     if (this.settings.offlineMode()) {
+      this.hasAnyLiveSuccess = false;
       this.dataSource.set('offline-fixture');
-      const repos = [...this.localRepos.values()];
+      const repos = this.readPinnedReposFromMap();
       this.pinnedRepos.set(repos);
       this.imagePrefetch.prefetchAvatars(repos.map((r) => r.owner.avatar_url), 56);
       return repos;
@@ -163,15 +228,15 @@ export class GitHubApiService {
    */
   async searchRepositories(query: string): Promise<readonly GitHubRepo[]> {
     const trimmed = query.trim();
-    const effectiveQuery = trimmed || 'nativescript OR angular OR taffy';
+    const effectiveQuery = trimmed || 'org:NativeScript';
 
     if (!this.settings.offlineMode()) {
+      const url = `${this.settings.apiBaseUrl()}/search/repositories`;
       try {
         const params = new HttpParams()
           .set('q', effectiveQuery)
           .set('sort', 'stars')
           .set('per_page', '12');
-        const url = `${this.settings.apiBaseUrl()}/search/repositories`;
         const res = await firstValueFrom(
           this.http.get<GitHubSearchReposResponse>(url, { params }),
         );
@@ -180,8 +245,7 @@ export class GitHubApiService {
           for (const repo of normalized) {
             this.localRepos.set(repoKey(repo.owner.login, repo.name), repo);
           }
-          this.dataSource.set('live');
-          this.lastError.set(null);
+          this.markLiveSuccess();
           this.imagePrefetch.prefetchAvatars(
             normalized.map((r) => r.owner.avatar_url),
             48,
@@ -189,11 +253,13 @@ export class GitHubApiService {
           return normalized;
         }
       } catch (err) {
-        this.lastError.set(err instanceof Error ? err.message : 'Offline search fallback');
+        this.handleLiveFailure('searchRepositories', url, err);
       }
+    } else {
+      this.hasAnyLiveSuccess = false;
+      this.dataSource.set('offline-fixture');
     }
 
-    this.dataSource.set('offline-fixture');
     const q = trimmed.toLowerCase();
     const all = [...this.localRepos.values()];
     const matched = q
@@ -212,23 +278,26 @@ export class GitHubApiService {
   async fetchRepo(owner: string, repo: string): Promise<GitHubRepo> {
     const key = repoKey(owner, repo);
     if (!this.settings.offlineMode()) {
+      const url = `${this.settings.apiBaseUrl()}/repos/${owner}/${repo}`;
       try {
-        const url = `${this.settings.apiBaseUrl()}/repos/${owner}/${repo}`;
         const remote = await firstValueFrom(this.http.get<GitHubRepo>(url));
         if (remote && remote.full_name) {
           const normalized = normalizeRepo(remote);
           this.localRepos.set(key, normalized);
-          this.dataSource.set('live');
-          this.lastError.set(null);
+          this.liveSyncedMetaRepos.add(key);
+          this.pinnedRepos.set(this.readPinnedReposFromMap());
+          this.markLiveSuccess();
           this.imagePrefetch.prefetchAvatars([normalized.owner.avatar_url], 56);
           return normalized;
         }
       } catch (err) {
-        this.lastError.set(err instanceof Error ? err.message : 'Offline fallback active');
+        this.handleLiveFailure(`fetchRepo(${owner}/${repo})`, url, err);
       }
+    } else {
+      this.hasAnyLiveSuccess = false;
+      this.dataSource.set('offline-fixture');
     }
 
-    this.dataSource.set('offline-fixture');
     const existing = this.localRepos.get(key);
     if (existing) return existing;
 
@@ -263,6 +332,7 @@ export class GitHubApiService {
     const perPage = options.perPage ?? this.settings.defaultPerPage();
 
     if (!this.settings.offlineMode()) {
+      const url = `${this.settings.apiBaseUrl()}/repos/${owner}/${repo}/issues`;
       try {
         let params = new HttpParams()
           .set('state', state)
@@ -270,15 +340,16 @@ export class GitHubApiService {
         if (label) {
           params = params.set('labels', label);
         }
-        const url = `${this.settings.apiBaseUrl()}/repos/${owner}/${repo}/issues`;
         const remote = await firstValueFrom(this.http.get<GitHubIssue[]>(url, { params }));
         if (Array.isArray(remote)) {
           const pureIssues = remote
             .filter((item) => !('pull_request' in (item as unknown as Record<string, unknown>)))
             .map(normalizeIssue);
           this.syncLiveIssues(key, pureIssues, { state, label, query });
-          this.dataSource.set('live');
-          this.lastError.set(null);
+          this.markLiveSuccess();
+          console.log(
+            `[GH-API] LIVE ${owner}/${repo}: loaded ${pureIssues.length} ${state} issues (raw=${remote.length})`,
+          );
           this.imagePrefetch.prefetchAvatars(
             pureIssues.map((i) => i.user.avatar_url),
             42,
@@ -286,11 +357,13 @@ export class GitHubApiService {
           return this.applyClientSearch(pureIssues, query, perPage);
         }
       } catch (err) {
-        this.lastError.set(err instanceof Error ? err.message : 'Offline fallback active');
+        this.handleLiveFailure(`fetchIssues(${owner}/${repo})`, url, err);
       }
+    } else {
+      this.hasAnyLiveSuccess = false;
+      this.dataSource.set('offline-fixture');
     }
 
-    this.dataSource.set('offline-fixture');
     const all = this.localIssues.get(key) ?? [];
     const filtered = all.filter((issue) => {
       if (state !== 'all' && issue.state !== state) return false;
@@ -309,22 +382,23 @@ export class GitHubApiService {
   async fetchIssueDetail(owner: string, repo: string, number: number): Promise<GitHubIssue | null> {
     const key = repoKey(owner, repo);
     if (!this.settings.offlineMode()) {
+      const url = `${this.settings.apiBaseUrl()}/repos/${owner}/${repo}/issues/${number}`;
       try {
-        const url = `${this.settings.apiBaseUrl()}/repos/${owner}/${repo}/issues/${number}`;
         const remote = await firstValueFrom(this.http.get<GitHubIssue>(url));
         if (remote && typeof remote.number === 'number') {
           const normalized = normalizeIssue(remote);
           this.upsertLocalIssue(key, normalized);
-          this.dataSource.set('live');
-          this.lastError.set(null);
+          this.markLiveSuccess();
           return normalized;
         }
       } catch (err) {
-        this.lastError.set(err instanceof Error ? err.message : 'Offline fallback active');
+        this.handleLiveFailure(`fetchIssueDetail(${owner}/${repo}#${number})`, url, err);
       }
+    } else {
+      this.hasAnyLiveSuccess = false;
+      this.dataSource.set('offline-fixture');
     }
 
-    this.dataSource.set('offline-fixture');
     const list = this.localIssues.get(key) ?? [];
     return list.find((i) => i.number === number) ?? null;
   }
@@ -336,20 +410,21 @@ export class GitHubApiService {
   ): Promise<readonly GitHubComment[]> {
     const key = issueKey(owner, repo, number);
     if (!this.settings.offlineMode()) {
+      const url = `${this.settings.apiBaseUrl()}/repos/${owner}/${repo}/issues/${number}/comments`;
       try {
-        const url = `${this.settings.apiBaseUrl()}/repos/${owner}/${repo}/issues/${number}/comments`;
         const remote = await firstValueFrom(this.http.get<GitHubComment[]>(url));
         if (Array.isArray(remote)) {
           const normalized = remote.map((c) => ({ ...c, user: normalizeUser(c.user) }));
-          this.dataSource.set('live');
+          this.localComments.set(key, normalized);
+          this.markLiveSuccess();
           this.imagePrefetch.prefetchAvatars(
             normalized.map((c) => c.user.avatar_url),
             36,
           );
           return normalized;
         }
-      } catch {
-        // Fall back to local fixture comments
+      } catch (err) {
+        this.handleLiveFailure(`fetchIssueComments(${owner}/${repo}#${number})`, url, err);
       }
     }
     return this.localComments.get(key) ?? [];
@@ -589,8 +664,31 @@ export class GitHubApiService {
   }
 
   getTriageQueuePreview(limit = 4): readonly (GitHubIssue & { owner: string; repo: string })[] {
+    // Establish reactive signal dependency on local issue mutations/syncs
+    this.issuesVersion();
+    const pinned = this.pinnedRepos();
+    const isLive = this.dataSource() === 'live';
+
+    if (isLive && this.liveSyncedRepos.size > 0) {
+      const liveOut: Array<GitHubIssue & { owner: string; repo: string }> = [];
+      for (const r of pinned) {
+        const key = repoKey(r.owner.login, r.name);
+        if (!this.liveSyncedRepos.has(key)) continue;
+        const list = this.localIssues.get(key) ?? [];
+        for (const issue of list) {
+          if (issue.state === 'open') {
+            liveOut.push({ ...issue, owner: r.owner.login, repo: r.name });
+          }
+        }
+      }
+      if (liveOut.length > 0) {
+        liveOut.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+        return liveOut.slice(0, limit);
+      }
+    }
+
     const out: Array<GitHubIssue & { owner: string; repo: string }> = [];
-    for (const r of this.pinnedRepos()) {
+    for (const r of pinned) {
       const list = this.localIssues.get(repoKey(r.owner.login, r.name)) ?? [];
       for (const issue of list) {
         if (issue.state === 'open') {
@@ -603,6 +701,7 @@ export class GitHubApiService {
   }
 
   getAvailableLabels(owner: string, repo: string): readonly string[] {
+    this.issuesVersion();
     const list = this.localIssues.get(repoKey(owner, repo)) ?? [];
     const set = new Set<string>();
     for (const issue of list) {
@@ -623,12 +722,14 @@ export class GitHubApiService {
       this.liveSyncedRepos.add(key);
       this.localIssues.set(key, [...pureIssues]);
       this.syncOpenCount(key);
+      this.issuesVersion.update((v) => v + 1);
       return;
     }
 
     if (isUnfiltered && filter.state === 'all') {
       this.localIssues.set(key, [...pureIssues]);
       this.syncOpenCount(key);
+      this.issuesVersion.update((v) => v + 1);
       return;
     }
 
@@ -640,6 +741,7 @@ export class GitHubApiService {
       );
       this.localIssues.set(key, [...pureIssues, ...preserved]);
       this.syncOpenCount(key);
+      this.issuesVersion.update((v) => v + 1);
       return;
     }
 
@@ -658,16 +760,22 @@ export class GitHubApiService {
     }
     this.localIssues.set(key, list);
     this.syncOpenCount(key);
+    this.issuesVersion.update((v) => v + 1);
   }
 
   private syncOpenCount(key: string): void {
     const repo = this.localRepos.get(key);
     const list = this.localIssues.get(key);
     if (!repo || !list) return;
+    // Preserve GitHub's authoritative open_issues_count for live-fetched repos
+    if (this.liveSyncedMetaRepos.has(key)) {
+      this.pinnedRepos.set(this.readPinnedReposFromMap());
+      return;
+    }
     const openCount = list.filter((i) => i.state === 'open').length;
     const updated = { ...repo, open_issues_count: openCount };
     this.localRepos.set(key, updated);
-    this.pinnedRepos.set([...this.localRepos.values()].slice(0, 4));
+    this.pinnedRepos.set(this.readPinnedReposFromMap());
   }
 
   private applyClientSearch(

@@ -1,9 +1,10 @@
-import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, untrack } from 'solid-js';
 import {
   Slider,
   Text,
   TextField,
   View,
+  useNsSolidHost,
   type NsSolidValueEvent,
 } from '@ns-experiment/solid';
 import { formatPct, formatUsd, type TradeSide } from '../models/market.js';
@@ -26,11 +27,24 @@ export interface PositionCalculatorProps {
 }
 
 export function PositionCalculator(props: PositionCalculatorProps) {
-  const [side, setSide] = createSignal<TradeSide>(props.initialSide ?? 'buy');
+  const host = useNsSolidHost();
+  const initialSide: TradeSide = props.initialSide ?? 'buy';
+  const computeDefaultNotional = (targetSide: TradeSide, pct: number): string => {
+    const budget =
+      targetSide === 'buy'
+        ? untrack(() => props.store.cashBalance())
+        : untrack(() => props.store.getHoldingPnl(props.symbol).marketValue);
+    const nextUsd = (budget * pct) / 100;
+    return nextUsd > 0 ? nextUsd.toFixed(2) : '0.00';
+  };
+
+  const [side, setSide] = createSignal<TradeSide>(initialSide);
   const [allocPct, setAllocPct] = createSignal<number>(25);
-  const [amountText, setAmountText] = createSignal<string>('12500.00');
+  const [amountText, setAmountText] = createSignal<string>(computeDefaultNotional(initialSide, 25));
   const [feedback, setFeedback] = createSignal<string>('');
   const [feedbackOk, setFeedbackOk] = createSignal<boolean>(true);
+  const mountGuardUntil = Date.now() + 250;
+  let userEditedInput = false;
 
   const asset = () => props.store.assets[props.symbol];
   const price = () => asset()?.price ?? 0;
@@ -43,14 +57,15 @@ export function PositionCalculator(props: PositionCalculatorProps) {
     return holding().marketValue;
   });
 
-  // Sync initial side when opened from a Buy or Sell CTA
+  // Re-initialize default 25% notional ONLY when symbol or requested initialSide changes
+  // (never clobbering user input on background price ticks).
   createEffect(() => {
-    if (props.initialSide) {
-      setSide(props.initialSide);
-      const budget =
-        props.initialSide === 'buy' ? props.store.cashBalance() : holding().marketValue;
-      const nextUsd = (budget * allocPct()) / 100;
-      setAmountText(nextUsd > 0 ? nextUsd.toFixed(2) : '0.00');
+    void props.symbol;
+    const reqSide = props.initialSide;
+    if (reqSide) {
+      setSide(reqSide);
+      const pct = untrack(() => allocPct());
+      setAmountText(computeDefaultNotional(reqSide, pct));
     }
   });
 
@@ -101,6 +116,19 @@ export function PositionCalculator(props: PositionCalculatorProps) {
 
   const handleAmountChange = (ev: NsSolidValueEvent<string>): void => {
     const raw = String(ev?.value ?? ev?.text ?? '');
+    // Guard against native Android EditText firing an initial empty "" textChange echo
+    // when setInputType(decimal) runs during mount before the initial text value settles.
+    const isNativeHost = Boolean(host && (host.isNativeNapiBackend || host.androidRuntime));
+    if (
+      raw.length === 0 &&
+      !userEditedInput &&
+      isNativeHost &&
+      Date.now() < mountGuardUntil &&
+      untrack(() => amountText()).length > 0
+    ) {
+      return;
+    }
+    userEditedInput = true;
     setAmountText(raw);
     const parsed = Number.parseFloat(raw.replace(/[^0-9.]/g, ''));
     const max = maxNotionalUsd();
@@ -170,7 +198,7 @@ export function PositionCalculator(props: PositionCalculatorProps) {
             borderRadius: 8,
             alignItems: 'center',
             justifyContent: 'center',
-            backgroundColor: side() === 'buy' ? props.palette.bull : 'transparent',
+            backgroundColor: side() === 'buy' ? props.palette.bull : props.palette.surfaceInput,
           }}
         >
           <Text
@@ -192,7 +220,7 @@ export function PositionCalculator(props: PositionCalculatorProps) {
             borderRadius: 8,
             alignItems: 'center',
             justifyContent: 'center',
-            backgroundColor: side() === 'sell' ? props.palette.bear : 'transparent',
+            backgroundColor: side() === 'sell' ? props.palette.bear : props.palette.surfaceInput,
           }}
         >
           <Text
@@ -214,9 +242,9 @@ export function PositionCalculator(props: PositionCalculatorProps) {
         </Text>
         <TextField
           testID="calc-amount-input"
+          value={amountText()}
           keyboardType="decimal"
           placeholder="0.00"
-          value={amountText()}
           onTextChange={handleAmountChange}
           onReturn={handleExecute}
           style={{

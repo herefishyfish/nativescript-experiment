@@ -109,7 +109,7 @@ function addThousandsCommas(fixedStr: string): string {
 }
 
 export function formatUsd(value: number): string {
-  if (!Number.isFinite(value)) return '$0.00';
+  if (!Number.isFinite(value) || value === 0) return '$0.00';
   const abs = Math.abs(value);
   const sign = value < 0 ? '-' : '';
   if (abs >= 1000) {

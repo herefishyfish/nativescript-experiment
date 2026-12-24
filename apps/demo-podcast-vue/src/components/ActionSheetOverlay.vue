@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, shallowRef } from 'vue';
-import type { NodeId } from '@ns-experiment/kernel';
+import { computed, onMounted, onUnmounted, shallowRef } from 'vue';
+import { BottomSheetController, type BottomSheetAction } from '@ns-experiment/core';
+import { appendChild, destroyNode, removeChild, type NodeId } from '@ns-experiment/kernel';
 import { useNsVueHost, type NsVueElement } from '@ns-experiment/vue';
 import { useNativeScriptBack } from '@ns-experiment/vue/router';
 import type { AnimationHandle, AnimationSpec } from '@ns-experiment/widget-animations';
@@ -30,11 +31,31 @@ const emit = defineEmits<{
 }>();
 
 const host = useNsVueHost();
+const isNativeBottomSheet = computed(() =>
+  Boolean(host && (host.isNativeNapiBackend || host.androidRuntime)),
+);
+const nativeAnchorRef = shallowRef<NsVueElement | null>(null);
 const backdropRef = shallowRef<NsVueElement | null>(null);
 const sheetRef = shallowRef<NsVueElement | null>(null);
 const rowRefs: (NsVueElement | null)[] = [];
 let handles: AnimationHandle<NodeId>[] = [];
+let nativeSheet: BottomSheetController | null = null;
 let closing = false;
+
+function cleanupNativeSheet(): void {
+  if (!nativeSheet) return;
+  const nodeId = nativeSheet.nodeId;
+  nativeSheet.hide();
+  nativeSheet.dispose();
+  nativeSheet = null;
+  if (host) {
+    if (nativeAnchorRef.value && !nativeAnchorRef.value.destroyed) {
+      removeChild(host.kernel, nativeAnchorRef.value.id, nodeId);
+    }
+    destroyNode(host.kernel, nodeId);
+    host.flush();
+  }
+}
 
 function setRowRef(idx: number, el: unknown): void {
   rowRefs[idx] = (el as NsVueElement | null) ?? null;
@@ -78,13 +99,61 @@ function dismiss(after?: () => void): void {
   }, 145);
 }
 
-useNativeScriptBack(() => {
-  dismiss();
-  return true;
-});
+useNativeScriptBack(
+  () => {
+    if (isNativeBottomSheet.value) {
+      cleanupNativeSheet();
+      emit('close');
+      return true;
+    }
+    dismiss();
+    return true;
+  },
+  { isActive: () => !isNativeBottomSheet.value },
+);
 
 onMounted(() => {
   if (!host) return;
+  if (isNativeBottomSheet.value) {
+    const actions: BottomSheetAction[] = props.options.map((opt) => ({
+      id: opt.id,
+      title: opt.active ? `${opt.label} (Active)` : opt.label,
+      icon: opt.icon,
+    }));
+    const ctrl = new BottomSheetController(host.kernel, {
+      title: props.title,
+      subtitle: props.subtitle,
+      actions,
+      cancelText: 'Cancel',
+      backgroundColor: props.palette.surface,
+      textColor: props.palette.textPrimary,
+      cancelable: true,
+      open: true,
+      registerNodeValueListener: (nodeId, listener) =>
+        host.registerNodeValueListener(nodeId, listener),
+      onActionTap: (actionId) => {
+        const chosen = props.options.find((o) => o.id === actionId);
+        if (chosen) chosen.onPress();
+        if (!closing) {
+          closing = true;
+          emit('close');
+        }
+      },
+      onDismiss: () => {
+        if (!closing) {
+          closing = true;
+          emit('close');
+        }
+      },
+    });
+    nativeSheet = ctrl;
+    if (nativeAnchorRef.value && !nativeAnchorRef.value.destroyed) {
+      appendChild(host.kernel, nativeAnchorRef.value.id, ctrl.nodeId);
+    }
+    host.flush();
+    return;
+  }
+
   const entries: { el: NsVueElement | null | undefined; spec: AnimationSpec }[] = [
     {
       el: backdropRef.value,
@@ -123,6 +192,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  cleanupNativeSheet();
   for (const h of handles) h.cancel({ commit: true });
   host?.kernel.flush();
 });
@@ -130,6 +200,13 @@ onUnmounted(() => {
 
 <template>
   <View
+    v-if="isNativeBottomSheet"
+    id="native-bottom-sheet-anchor"
+    ref="nativeAnchorRef"
+    :style="{ position: 'absolute', top: 0, left: 0, width: 0, height: 0 }"
+  />
+  <View
+    v-else
     id="sleep-action-sheet-backdrop"
     ref="backdropRef"
     class="sheet-backdrop"

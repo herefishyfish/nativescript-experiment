@@ -200,21 +200,149 @@
       </Scroll>
     }
 
-    <span class="muted-line" [style.color]="theme.palette().textMuted" aria-live="polite">
-      {{ headerStatus() }}
-    </span>
+    <div class="row-between">
+      <span class="muted-line" [style.color]="theme.palette().textMuted" aria-live="polite">
+        {{ headerStatus() }}
+      </span>
+      @if (loading()) {
+        <ns-activity-indicator
+          [busy]="true"
+          [color]="theme.palette().accent"
+          testId="issues-loading-spinner"
+        ></ns-activity-indicator>
+      }
+    </div>
   </section>
 
   <div class="list-host">
-    <ns-collection-view
-      #issueList
-      [templates]="templates"
-      [items]="listItems()"
-      [itemSpacing]="10"
-      [backgroundColor]="theme.palette().canvas"
-      (itemTap)="onIssueTap($event)"
-      (itemAction)="onIssueAction($event)"
-    ></ns-collection-view>
+    <Scroll
+      class="issues-scroll"
+      [style.backgroundColor]="theme.palette().canvas"
+    >
+      <div class="issues-scroll-body">
+        @for (item of listItems(); track item.number) {
+          <section
+            class="card issue-row-card"
+            [style.backgroundColor]="item.cardBg"
+            [style.borderColor]="item.cardBorder"
+            (tap)="issueList.emitItemTap(item, $index)"
+            nsIssueGestures
+            (nsDoubleTap)="onIssueDoubleTap(item, $index)"
+            (nsLongPress)="onIssueLongPress(item, $index)"
+            role="button"
+            [attr.testId]="'issue-card-' + item.number"
+          >
+            <div class="row-between">
+              <div class="row" style="gap: 8; flex-grow: 1;">
+                <Image
+                  [src]="item.stateIcon"
+                  stretch="aspectFit"
+                  [tintColor]="item.stateTint"
+                  style="width: 17; height: 17; flex-shrink: 0;"
+                ></Image>
+                <Image
+                  [src]="item.avatarUrl"
+                  stretch="aspectFill"
+                  clip="true"
+                  class="avatar-sm"
+                  [style.backgroundColor]="theme.palette().surfaceElevated"
+                ></Image>
+                <span class="issue-meta-text" [style.color]="item.metaColor" [maxLines]="1">
+                  {{ item.numberMeta }}
+                </span>
+              </div>
+
+              @if (item.priorityBadge) {
+                <span
+                  class="priority-pill"
+                  [style.backgroundColor]="item.priorityBg"
+                >
+                  {{ item.priorityBadge }}
+                </span>
+              }
+            </div>
+
+            <span class="issue-row-title" [style.color]="item.titleColor" [maxLines]="2">
+              {{ item.title }}
+            </span>
+
+            <div class="row-between">
+              <div class="row" style="gap: 6;">
+                @if (item.primaryLabel) {
+                  <span
+                    class="issue-label-pill"
+                    [style.backgroundColor]="item.primaryLabelBg"
+                  >
+                    {{ item.primaryLabel }}
+                  </span>
+                }
+                @if (item.secondaryLabel) {
+                  <span
+                    class="issue-label-pill"
+                    [style.backgroundColor]="item.secondaryLabelBg"
+                  >
+                    {{ item.secondaryLabel }}
+                  </span>
+                }
+              </div>
+
+              <div class="row" style="gap: 8;">
+                @if (item.commentsText) {
+                  <div class="row" style="gap: 4;">
+                    <Image
+                      src="res://ic_comment"
+                      stretch="aspectFit"
+                      [tintColor]="item.metaColor"
+                      style="width: 13; height: 13;"
+                    ></Image>
+                    <span class="issue-meta-text" [style.color]="item.metaColor">
+                      {{ item.commentsText }}
+                    </span>
+                  </div>
+                }
+                <div
+                  class="quick-toggle-pill"
+                  [style.backgroundColor]="item.actionBg"
+                  [style.borderColor]="item.cardBorder"
+                  (tap)="issueList.emitItemAction(item, $index, 'toggleState')"
+                  role="button"
+                  [attr.testId]="'issue-toggle-' + item.number"
+                >
+                  <span class="quick-toggle-text" [style.color]="item.actionColor">
+                    {{ item.toggleLabel }}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </section>
+        } @empty {
+          <section
+            class="card issue-row-card"
+            [style.backgroundColor]="theme.palette().surface"
+            [style.borderColor]="theme.palette().border"
+          >
+            <span class="issue-row-title" [style.color]="theme.palette().textPrimary">
+              No matching issues
+            </span>
+            <span class="muted-line" [style.color]="theme.palette().textMuted">
+              Adjust your state, label, or search filter above.
+            </span>
+          </section>
+        }
+      </div>
+    </Scroll>
+
+    <div class="cv-sync-bridge">
+      <ns-collection-view
+        #issueList
+        [templates]="templates"
+        [items]="listItems()"
+        [itemSpacing]="10"
+        [backgroundColor]="theme.palette().canvas"
+        (itemTap)="onIssueTap($event)"
+        (itemAction)="onIssueAction($event)"
+      ></ns-collection-view>
+    </div>
   </div>
 
   <div

@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Text, TextView, View, useNsReactHost, type NsReactInstance } from '@ns-experiment/react';
+import {
+  Text,
+  View,
+  useNsReactHost,
+  useOptionalNavigation,
+  type NsReactInstance,
+} from '@ns-experiment/react';
+import { NativeTextView, RichPostText } from '../components/NativeWidgets.js';
 import type { BskyPost } from '../models/bluesky.js';
 import { SPRING_BOUNCY, SPRING_SHEET, animateInstance } from '../services/animations.js';
 import { publishPost } from '../services/atproto.js';
@@ -24,6 +31,7 @@ export function ComposeScreen({
   onToast,
 }: ComposeScreenProps) {
   const host = useNsReactHost();
+  const nav = useOptionalNavigation();
   const rootRef = useRef<NsReactInstance | null>(null);
   const postBtnRef = useRef<NsReactInstance | null>(null);
   const closingRef = useRef(false);
@@ -33,8 +41,9 @@ export function ComposeScreen({
   const remaining = 300 - text.length;
   const canPost = text.trim().length > 0 && remaining >= 0 && !posting;
 
+  // When hosted inside <NavigationStack>, native modal Fragment / NSA1 transition owns screen motion.
   useEffect(() => {
-    if (!host) return;
+    if (!host || nav) return;
     const h = animateInstance(host, rootRef.current, {
       ...SPRING_SHEET,
       fill: 'forwards',
@@ -45,7 +54,7 @@ export function ComposeScreen({
       h?.cancel({ commit: true });
       host.kernel.flush();
     };
-  }, [host]);
+  }, [host, nav]);
 
   useEffect(() => {
     if (!host || !canPost) return;
@@ -60,7 +69,7 @@ export function ComposeScreen({
   const handleAnimatedCancel = useCallback(() => {
     if (closingRef.current) return;
     closingRef.current = true;
-    if (!host) {
+    if (!host || nav) {
       onCancel();
       return;
     }
@@ -73,7 +82,7 @@ export function ComposeScreen({
       to: { translateY: 240, opacity: 0 },
     });
     setTimeout(onCancel, 170);
-  }, [host, onCancel]);
+  }, [host, nav, onCancel]);
 
   const handlePublish = useCallback(async () => {
     const body = text.trim();
@@ -184,30 +193,34 @@ export function ComposeScreen({
             text={`Replying to @${replyTo.author.handle}`}
             style={{ fontSize: 12, fontWeight: 'bold', color: palette.accent }}
           />
-          <Text
+          <RichPostText
             text={replyTo.text}
+            palette={palette}
             style={{ fontSize: 13, color: palette.textSecondary, marginTop: 4, maxLines: 3 }}
           />
         </View>
       ) : null}
 
       <View style={{ flex: 1, padding: 14 }}>
-        <TextView
+        <NativeTextView
+          testID="compose-native-textview"
           text={text}
           hint={replyTo ? 'Write your reply...' : "What's up?"}
+          textColor={palette.textPrimary}
           hintColor={palette.textMuted}
+          backgroundColor={palette.surface}
+          cornerRadius={12}
+          fontSize={16}
+          minLines={6}
+          maxLines={12}
           maxLength={320}
-          onTextChange={(ev) => setText(String(ev.value ?? ''))}
+          onTextChange={setText}
           style={{
             width: '100%',
-            height: 180,
-            backgroundColor: palette.surface,
-            color: palette.textPrimary,
+            height: 190,
             borderRadius: 12,
             borderWidth: 1,
             borderColor: palette.border,
-            padding: 12,
-            fontSize: 16,
           }}
         />
         {quoteTo ? (
@@ -225,8 +238,9 @@ export function ComposeScreen({
               text={`${quoteTo.author.displayName || quoteTo.author.handle} @${quoteTo.author.handle}`}
               style={{ fontSize: 13, fontWeight: 'bold', color: palette.textPrimary }}
             />
-            <Text
+            <RichPostText
               text={quoteTo.text}
+              palette={palette}
               style={{ fontSize: 13, color: palette.textSecondary, marginTop: 4, maxLines: 3 }}
             />
           </View>

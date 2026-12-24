@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { RouterView } from 'vue-router';
-import type { NsVueElement } from '@ns-experiment/vue';
+import { StackRouterView, type NsVueElement } from '@ns-experiment/vue';
 import ActionSheetOverlay, { type SheetOption } from './components/ActionSheetOverlay.vue';
 import CelebrationFx from './components/CelebrationFx.vue';
 import FullPlayerSheet from './components/FullPlayerSheet.vue';
@@ -108,6 +108,9 @@ function onSheetLeave(el: Element, done: () => void): void {
           />
         </KeepAlive>
       </RouterView>
+
+      <!-- Mobile Stack Deck (Show Detail -> Episode Detail) layered over <KeepAlive> tabs -->
+      <StackRouterView id="podcast-stack-deck" :overlay="true" />
     </View>
 
     <MiniPlayerBar />
@@ -195,6 +198,7 @@ function onSheetLeave(el: Element, done: () => void): void {
 }
 
 .route-viewport {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex-grow: 1;

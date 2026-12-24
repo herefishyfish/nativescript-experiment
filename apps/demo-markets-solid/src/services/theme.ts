@@ -44,7 +44,7 @@ const OLED_PALETTE: ThemePalette = Object.freeze({
   gold: '#F59E0B',
   goldSoft: '#2D210B',
   tabBarBg: '#0B0F19',
-  backdrop: 'rgba(0, 0, 0, 0.72)',
+  backdrop: '#04060CCC',
   onAccent: '#07090E',
 });
 
@@ -68,7 +68,7 @@ const LIGHT_PALETTE: ThemePalette = Object.freeze({
   gold: '#D97706',
   goldSoft: '#FEF3C7',
   tabBarBg: '#FFFFFF',
-  backdrop: 'rgba(15, 23, 42, 0.55)',
+  backdrop: '#0F172AB8',
   onAccent: '#FFFFFF',
 });
 

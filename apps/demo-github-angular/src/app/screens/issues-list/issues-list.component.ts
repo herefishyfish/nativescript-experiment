@@ -14,6 +14,7 @@ import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   NS_HOST_CONTEXT,
+  RouterExtensions,
   type NsAngularNode,
 } from '@nativescript/angular';
 import { NS_FORMS_DIRECTIVES } from '@ns-experiment/angular/forms';
@@ -21,6 +22,7 @@ import type {
   CollectionItemActionEvent,
   CollectionItemTapEvent,
 } from '@ns-experiment/widget-collection-view';
+import { toNodeId } from '@ns-experiment/kernel';
 import { combineLatest, type Subscription } from 'rxjs';
 import type {
   GitHubIssue,
@@ -38,17 +40,30 @@ import {
   ISSUE_LIST_TEMPLATES,
   toIssueListItemView,
 } from '../../shared/issue-collection-templates';
+import { NsActivityIndicatorComponent } from '../../shared/ns-activity-indicator.component';
 import { NsCollectionViewComponent } from '../../shared/ns-collection-view.component';
+import { NsIssueGesturesDirective } from '../../shared/ns-issue-gestures.directive';
 
 function normalizeStateParam(raw: string | null): IssueFilterState {
   if (raw === 'closed' || raw === 'all') return raw;
   return 'open';
 }
 
+/**
+ * Repository issues feed with reactive filters, horizontal label chips, bounded
+ * vertical `<Scroll>` issue cards (for MasonKit Android rendering reliability),
+ * and a synced `<ns-collection-view>` bridge.
+ */
 @Component({
   selector: 'gh-issues-list',
   standalone: true,
-  imports: [ReactiveFormsModule, NsCollectionViewComponent, ...NS_FORMS_DIRECTIVES],
+  imports: [
+    ReactiveFormsModule,
+    NsCollectionViewComponent,
+    NsActivityIndicatorComponent,
+    NsIssueGesturesDirective,
+    ...NS_FORMS_DIRECTIVES,
+  ],
   schemas: [NO_ERRORS_SCHEMA],
   host: {
     style:
@@ -60,6 +75,7 @@ function normalizeStateParam(raw: string | null): IssueFilterState {
 export class IssuesListComponent implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly routerExt = inject(RouterExtensions);
   private readonly fb = inject(FormBuilder);
   private readonly api = inject(GitHubApiService);
   private readonly host = inject(NS_HOST_CONTEXT, { optional: true });
@@ -263,7 +279,9 @@ export class IssuesListComponent implements OnInit, OnDestroy {
 
   onFabTap(): void {
     this.anim.bounceTap(this.fabEl());
-    void this.router.navigate(['/repos', this.owner(), this.repo(), 'new-issue']);
+    void this.routerExt.navigate(['/repos', this.owner(), this.repo(), 'new-issue'], {
+      transition: 'modal',
+    });
   }
 
   private updateQueryParams(params: Record<string, string | number | null>): Promise<boolean> {
@@ -277,7 +295,78 @@ export class IssuesListComponent implements OnInit, OnDestroy {
   onIssueTap(ev: CollectionItemTapEvent<IssueListItemView>): void {
     const item = ev.item;
     if (!item) return;
-    void this.router.navigate([item.number], { relativeTo: this.route });
+    void this.routerExt.navigate([item.number], {
+      relativeTo: this.route,
+      transition: 'shared-axis-x',
+    });
+  }
+
+  onIssueDoubleTap(item: IssueListItemView, index: number): void {
+    void this.onIssueAction({
+      nodeId: this.collectionView()?.controller?.nodeId ?? toNodeId(0),
+      index,
+      action: 'toggleState',
+      item,
+    });
+  }
+
+  onIssueLongPress(item: IssueListItemView, index: number): void {
+    const owner = this.owner();
+    const repo = this.repo();
+    const nextActionTitle = item.state === 'open' ? 'Close Issue' : 'Reopen Issue';
+    this.overlays.openNativeBottomSheet({
+      title: `#${item.number} · Quick Triage`,
+      subtitle: item.title,
+      cancelText: 'Cancel',
+      actions: [
+        {
+          id: 'open-detail',
+          title: 'Open Issue Detail',
+          subtitle: 'View formatted Markdown, reactions & replies',
+          onPress: () => {
+            void this.routerExt.navigate([item.number], {
+              relativeTo: this.route,
+              transition: 'shared-axis-x',
+            });
+          },
+        },
+        {
+          id: 'open-github',
+          title: 'Open on GitHub (WebView)',
+          subtitle: `https://github.com/${owner}/${repo}/issues/${item.number}`,
+          onPress: () => {
+            void this.routerExt.navigate(
+              ['/repos', owner, repo, 'issues', item.number, 'web'],
+              { transition: 'shared-axis-x' },
+            );
+          },
+        },
+        {
+          id: 'toggle-state',
+          title: nextActionTitle,
+          subtitle: 'Updates state with 90Hz celebration feedback',
+          destructive: item.state === 'open',
+          onPress: () => {
+            void this.onIssueAction({
+              nodeId: this.collectionView()?.controller?.nodeId ?? toNodeId(0),
+              index,
+              action: 'toggleState',
+              item,
+            });
+          },
+        },
+        ...(item.primaryLabel
+          ? [
+              {
+                id: 'filter-label',
+                title: `Filter by label:${item.primaryLabel}`,
+                subtitle: 'Applies query param filter immediately',
+                onPress: () => this.toggleLabelFilter(item.primaryLabel),
+              },
+            ]
+          : []),
+      ],
+    });
   }
 
   async onIssueAction(ev: CollectionItemActionEvent<IssueListItemView>): Promise<void> {

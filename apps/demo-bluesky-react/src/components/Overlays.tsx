@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { Image, Text, View, useNsReactHost, type NsReactInstance } from '@ns-experiment/react';
+import {
+  Image,
+  Text,
+  View,
+  useNsReactHost,
+  useOptionalNavigation,
+  type NavBackInterceptor,
+  type NavBackRegistrationOptions,
+  type NsReactInstance,
+} from '@ns-experiment/react';
 import type { BskyImageEmbed, BskyPost } from '../models/bluesky.js';
 import {
   SPRING_BOUNCY,
@@ -17,20 +26,31 @@ export interface SheetAction {
   readonly onPress: () => void;
 }
 
+export type BackInterceptorRegistrar = (
+  interceptor: NavBackInterceptor,
+  options?: NavBackRegistrationOptions,
+) => () => void;
+
+export const BACK_PRIORITY_ACTION_SHEET = 150;
+export const BACK_PRIORITY_LIGHTBOX = 200;
+
 export function ActionSheetOverlay({
   title,
   subtitle,
   actions,
   palette,
+  registerBackInterceptor,
   onClose,
 }: {
   readonly title: string;
   readonly subtitle?: string;
   readonly actions: readonly SheetAction[];
   readonly palette: ThemePalette;
+  readonly registerBackInterceptor?: BackInterceptorRegistrar;
   readonly onClose: () => void;
 }) {
   const host = useNsReactHost();
+  const nav = useOptionalNavigation();
   const backdropRef = useRef<NsReactInstance | null>(null);
   const sheetRef = useRef<NsReactInstance | null>(null);
   const rowRefs = useRef<(NsReactInstance | null)[]>([]);
@@ -83,7 +103,8 @@ export function ActionSheetOverlay({
     (after?: () => void) => {
       if (closingRef.current) return;
       closingRef.current = true;
-      if (!host) {
+      const isNativeAnim = Boolean(host && (host.isNativeNapiBackend || host.androidRuntime));
+      if (!host || !isNativeAnim) {
         onClose();
         after?.();
         return;
@@ -119,6 +140,18 @@ export function ActionSheetOverlay({
     },
     [host, onClose],
   );
+
+  const registerBack = registerBackInterceptor ?? nav?.registerBackInterceptor;
+  useEffect(() => {
+    if (!registerBack) return;
+    return registerBack(
+      () => {
+        dismiss();
+        return true;
+      },
+      { priority: BACK_PRIORITY_ACTION_SHEET },
+    );
+  }, [dismiss, registerBack]);
 
   return (
     <View
@@ -223,15 +256,18 @@ export function ActionSheetOverlay({
 export function LightboxOverlay({
   images,
   index,
+  registerBackInterceptor,
   onChangeIndex,
   onClose,
 }: {
   readonly images: readonly BskyImageEmbed[];
   readonly index: number;
+  readonly registerBackInterceptor?: BackInterceptorRegistrar;
   readonly onChangeIndex: (next: number) => void;
   readonly onClose: () => void;
 }) {
   const host = useNsReactHost();
+  const nav = useOptionalNavigation();
   const backdropRef = useRef<NsReactInstance | null>(null);
   const photoRef = useRef<NsReactInstance | null>(null);
   const prevIdxRef = useRef<number>(index);
@@ -282,7 +318,8 @@ export function LightboxOverlay({
   const dismiss = useCallback(() => {
     if (closingRef.current) return;
     closingRef.current = true;
-    if (!host) {
+    const isNativeAnim = Boolean(host && (host.isNativeNapiBackend || host.androidRuntime));
+    if (!host || !isNativeAnim) {
       onClose();
       return;
     }
@@ -312,6 +349,18 @@ export function LightboxOverlay({
     ]);
     setTimeout(onClose, 155);
   }, [host, onClose]);
+
+  const registerBack = registerBackInterceptor ?? nav?.registerBackInterceptor;
+  useEffect(() => {
+    if (!registerBack) return;
+    return registerBack(
+      () => {
+        dismiss();
+        return true;
+      },
+      { priority: BACK_PRIORITY_LIGHTBOX },
+    );
+  }, [dismiss, registerBack]);
 
   const current = images[index] ?? images[0];
   if (!current) return null;
