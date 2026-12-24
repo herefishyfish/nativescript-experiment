@@ -124,6 +124,12 @@ export interface AnimationDefinition {
   iterations?: number | undefined;
   curve?: AnimationCurveInput | undefined;
   commitOnCancel?: boolean | undefined;
+  rejectOnCancel?: boolean | undefined;
+}
+
+export interface AnimationOptions {
+  playSequentially?: boolean | undefined;
+  rejectOnCancel?: boolean | undefined;
 }
 
 export interface CancelablePromise<T = void> extends Promise<T> {
@@ -404,17 +410,20 @@ function isSabDrivenView(view: View): view is View & { _sabSession: StandardSabS
   return view._sabNodeId !== 0 && view._sabSession !== null && !view._sabHosted;
 }
 
-function runDefinition(def: AnimationDefinition, onDone: () => void): ActiveDefinitionHandle {
+function runDefinition(
+  def: AnimationDefinition,
+  onDone: (cancelled?: boolean) => void,
+): ActiveDefinitionHandle {
   const target = def.target;
   const plans = buildTrackPlans(def);
   if (!target || plans.length === 0) {
-    onDone();
+    onDone(false);
     return { cancel() {} };
   }
 
   const { curve, durationMs, delayMs, iterations, isSpring } = resolveDefinitionTiming(def);
   if (iterations === 0) {
-    onDone();
+    onDone(false);
     return { cancel() {} };
   }
 
@@ -425,10 +434,10 @@ function runDefinition(def: AnimationDefinition, onDone: () => void): ActiveDefi
   );
 
   let finished = false;
-  const finishOnce = (): void => {
+  const finishOnce = (cancelled = false): void => {
     if (finished) return;
     finished = true;
-    onDone();
+    onDone(cancelled);
   };
 
   // Native SAB offload path (zero per-frame JS ticks)
@@ -478,7 +487,7 @@ function runDefinition(def: AnimationDefinition, onDone: () => void): ActiveDefi
             commitViewAnimProp(target, plans[i]!);
           }
         }
-        finishOnce();
+        finishOnce(true);
       }
     });
 
@@ -494,7 +503,7 @@ function runDefinition(def: AnimationDefinition, onDone: () => void): ActiveDefi
             commitViewAnimProp(target, plans[i]!);
           }
         }
-        finishOnce();
+        finishOnce(true);
       },
     };
   }
@@ -561,7 +570,7 @@ function runDefinition(def: AnimationDefinition, onDone: () => void): ActiveDefi
           commitViewAnimProp(target, plans[i]!);
         }
       }
-      finishOnce();
+      finishOnce(true);
     },
   };
 }
@@ -573,21 +582,44 @@ function runDefinition(def: AnimationDefinition, onDone: () => void): ActiveDefi
 export class Animation {
   private readonly _definitions: AnimationDefinition[];
   private readonly _playSequentially: boolean;
+  private _rejectOnCancel: boolean;
   private _isPlaying = false;
   private _cancelled = false;
   private _activeHandles: ActiveDefinitionHandle[] = [];
   private _resolveFinished: (() => void) | null = null;
+  private _rejectFinished: ((reason?: unknown) => void) | null = null;
 
-  constructor(animationDefinitions: AnimationDefinition[], playSequentially = false) {
+  constructor(
+    animationDefinitions: AnimationDefinition[],
+    playSequentiallyOrOptions: boolean | AnimationOptions = false,
+    options?: Pick<AnimationOptions, 'rejectOnCancel'>,
+  ) {
     if (!Array.isArray(animationDefinitions) || animationDefinitions.length === 0) {
       throw new Error('Animation definitions array must not be empty.');
     }
     this._definitions = animationDefinitions.slice();
-    this._playSequentially = Boolean(playSequentially);
+    const defRejectOnCancel = this._definitions.some((d) => d.rejectOnCancel === true);
+    if (typeof playSequentiallyOrOptions === 'object' && playSequentiallyOrOptions !== null) {
+      this._playSequentially = Boolean(playSequentiallyOrOptions.playSequentially);
+      this._rejectOnCancel = Boolean(
+        playSequentiallyOrOptions.rejectOnCancel ?? options?.rejectOnCancel ?? defRejectOnCancel,
+      );
+    } else {
+      this._playSequentially = Boolean(playSequentiallyOrOptions);
+      this._rejectOnCancel = Boolean(options?.rejectOnCancel ?? defRejectOnCancel);
+    }
   }
 
   get isPlaying(): boolean {
     return this._isPlaying;
+  }
+
+  get rejectOnCancel(): boolean {
+    return this._rejectOnCancel;
+  }
+
+  set rejectOnCancel(value: boolean) {
+    this._rejectOnCancel = Boolean(value);
   }
 
   play(): AnimationPromise {
@@ -603,8 +635,9 @@ export class Animation {
     this._activeHandles = [];
 
     return makeCancelablePromise(
-      (resolve) => {
+      (resolve, reject) => {
         this._resolveFinished = resolve;
+        this._rejectFinished = reject;
         if (this._playSequentially) {
           this._playNextSequential(0);
         } else {
@@ -625,23 +658,30 @@ export class Animation {
     for (let i = 0; i < handles.length; i++) {
       handles[i]!.cancel();
     }
-    this._finish();
+    this._finish(true);
   }
 
-  private _finish(): void {
+  private _finish(cancelled = false): void {
     if (!this._isPlaying) {
       return;
     }
     this._isPlaying = false;
     this._activeHandles.length = 0;
     const resolve = this._resolveFinished;
+    const reject = this._rejectFinished;
     this._resolveFinished = null;
-    resolve?.();
+    this._rejectFinished = null;
+    if (cancelled && this._rejectOnCancel) {
+      reject?.(new Error('Animation cancelled.'));
+    } else {
+      resolve?.();
+    }
   }
 
   private _playParallel(): void {
     const defs = this._definitions;
     let remaining = defs.length;
+    let anyCancelled = false;
     const handles: ActiveDefinitionHandle[] = [];
     this._activeHandles = handles;
 
@@ -649,10 +689,13 @@ export class Animation {
       if (this._cancelled) {
         break;
       }
-      const handle = runDefinition(defs[i]!, () => {
+      const handle = runDefinition(defs[i]!, (cancelled) => {
+        if (cancelled) {
+          anyCancelled = true;
+        }
         remaining--;
         if (remaining <= 0 && !this._cancelled) {
-          this._finish();
+          this._finish(anyCancelled);
         }
       });
       handles.push(handle);
@@ -661,20 +704,25 @@ export class Animation {
 
   private _playNextSequential(index: number): void {
     if (this._cancelled) {
-      this._finish();
+      this._finish(true);
       return;
     }
     if (index >= this._definitions.length) {
-      this._finish();
+      this._finish(false);
       return;
     }
     let advanced = false;
-    const handle = runDefinition(this._definitions[index]!, () => {
+    const handle = runDefinition(this._definitions[index]!, (cancelled) => {
       if (advanced || this._cancelled) {
         return;
       }
       advanced = true;
       this._activeHandles.length = 0;
+      if (cancelled) {
+        this._cancelled = true;
+        this._finish(true);
+        return;
+      }
       this._playNextSequential(index + 1);
     });
     if (!advanced && !this._cancelled) {

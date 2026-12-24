@@ -1132,6 +1132,26 @@ function formatFourFixedLengths(
   return `${Length.convertToString(t)} ${Length.convertToString(r)} ${Length.convertToString(b)} ${Length.convertToString(l)}`;
 }
 
+export function normalizeCornerShape(value: unknown): CoreTypes.CornerShapeType | null {
+  return CoreTypes.CornerShape.normalize(value);
+}
+
+export function isCornerShapeValid(value: unknown): value is CoreTypes.CornerShapeType {
+  return CoreTypes.CornerShape.isValid(value);
+}
+
+export function parseCornerShape(value: string): CoreTypes.CornerShapeType {
+  return CoreTypes.CornerShape.parse(value);
+}
+
+export function isIosCornerShapeValid(value: unknown): value is CoreTypes.IosCornerShapeType {
+  return CoreTypes.IosCornerShape.isValid(value);
+}
+
+export function parseIosCornerShape(value: string): CoreTypes.IosCornerShapeType {
+  return CoreTypes.IosCornerShape.parse(value);
+}
+
 /* ============================================================================
  * Style Class
  * ============================================================================ */
@@ -2471,10 +2491,29 @@ export class Style extends Observable implements PropertyHost {
   get cornerShape(): CoreTypes.CornerShapeType | undefined {
     return this._getViewProp('cornerShape') as CoreTypes.CornerShapeType | undefined;
   }
-  set cornerShape(value: CoreTypes.CornerShapeType | UnsetValue | undefined) {
+  set cornerShape(value: CoreTypes.CornerShapeType | string | UnsetValue | undefined) {
     const oldVal = this.cornerShape;
-    this._setViewProp('cornerShape', 'corner-shape', value);
+    if (value === unsetValue || value === undefined || isCssWideKeyword(value)) {
+      this._setViewProp('cornerShape', 'corner-shape', value);
+    } else {
+      const parsed = CoreTypes.CornerShape.parse(String(value));
+      this._setViewProp('cornerShape', 'corner-shape', parsed);
+    }
     this._notifyChange('cornerShape', this.cornerShape, oldVal);
+  }
+
+  get iosCornerShape(): CoreTypes.IosCornerShapeType | undefined {
+    return this._getViewProp('iosCornerShape') as CoreTypes.IosCornerShapeType | undefined;
+  }
+  set iosCornerShape(value: CoreTypes.IosCornerShapeType | string | UnsetValue | undefined) {
+    const oldVal = this.iosCornerShape;
+    if (value === unsetValue || value === undefined || isCssWideKeyword(value)) {
+      this._setViewProp('iosCornerShape', '-ios-corner-shape', value);
+    } else {
+      const parsed = CoreTypes.IosCornerShape.parse(String(value));
+      this._setViewProp('iosCornerShape', '-ios-corner-shape', parsed);
+    }
+    this._notifyChange('iosCornerShape', this.iosCornerShape, oldVal);
   }
 
   get rotate(): number {
@@ -2751,6 +2790,8 @@ const STYLE_KEBAB_ALIASES: ReadonlyArray<readonly [string, string]> = [
   ['clip-path', 'clipPath'],
   ['box-shadow', 'boxShadow'],
   ['corner-shape', 'cornerShape'],
+  ['-ios-corner-shape', 'iosCornerShape'],
+  ['ios-corner-shape', 'iosCornerShape'],
   ['rotate-x', 'rotateX'],
   ['rotate-y', 'rotateY'],
   ['scale-x', 'scaleX'],

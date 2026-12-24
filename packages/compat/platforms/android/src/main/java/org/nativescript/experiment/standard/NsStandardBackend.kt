@@ -675,8 +675,14 @@ class NsStandardBackend :
     }
 
     override fun onNodeAttachedToExternalParent(nodeId: Int) {
-        val rec = nodes[nodeId] ?: return
-        syncLayoutParamsToParent(rec, rec.view)
+        val rec = nodes[nodeId]
+        if (rec != null) {
+            syncLayoutParamsToParent(rec, rec.view)
+            return
+        }
+        if (universal.hasNodes()) {
+            universal.onChildAttachedToUniversalParent(nodeId)
+        }
     }
 
     private fun attachViewToGroup(parentGroup: ViewGroup, childView: View, index: Int) {

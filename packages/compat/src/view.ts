@@ -3236,10 +3236,18 @@ export const directionProperty = new CssProperty<View, string | undefined>({
   defaultValue: undefined,
 });
 
-export const cornerShapeProperty = new CssProperty<View, string | undefined>({
+export const cornerShapeProperty = new CssProperty<View, CoreTypes.CornerShapeType | undefined>({
   name: 'cornerShape',
   cssName: 'corner-shape',
   defaultValue: undefined,
+  valueConverter: (v) => CoreTypes.CornerShape.parse(v),
+});
+
+export const iosCornerShapeProperty = new CssProperty<View, CoreTypes.IosCornerShapeType | undefined>({
+  name: 'iosCornerShape',
+  cssName: '-ios-corner-shape',
+  defaultValue: undefined,
+  valueConverter: (v) => CoreTypes.IosCornerShape.parse(v),
 });
 
 export const translateXProperty = new CssProperty<View, number>({
@@ -3524,7 +3532,8 @@ export class View extends ViewBase {
   declare zIndex: number;
   declare boxShadow: string | undefined;
   declare direction: string | undefined;
-  declare cornerShape: string | undefined;
+  declare cornerShape: CoreTypes.CornerShapeType | undefined;
+  declare iosCornerShape: CoreTypes.IosCornerShapeType | undefined;
   declare translateX: number;
   declare translateY: number;
   declare scaleX: number;
@@ -6330,6 +6339,7 @@ zIndexProperty.register(View);
 boxShadowProperty.register(View);
 directionProperty.register(View);
 cornerShapeProperty.register(View);
+iosCornerShapeProperty.register(View);
 translateXProperty.register(View);
 translateYProperty.register(View);
 scaleXProperty.register(View);

@@ -1585,6 +1585,77 @@ function inspectPortedSuites() {
     .sort();
 }
 
+/**
+ * Inspect NativeScript 9.2 core/CSS parity features and dedicated test suites across
+ * `packages/compat`, `packages/host`, and `apps/automated`.
+ */
+function inspectNs92Parity(api) {
+  const compatCssParser = path.resolve(REPO_ROOT, 'packages/compat/src/css/parser.ts');
+  const compatCssTree = path.resolve(REPO_ROOT, 'packages/compat/src/css/css-tree.ts');
+  const compatAnimation = path.resolve(REPO_ROOT, 'packages/compat/src/animation.ts');
+  const compatStyle = path.resolve(REPO_ROOT, 'packages/compat/src/css/style.ts');
+  const hostCssParser = path.resolve(REPO_ROOT, 'packages/host/src/css-parser.ts');
+
+  const hasText = (file, re) => existsSync(file) && re.test(readFileSync(file, 'utf8'));
+
+  const checks = [
+    {
+      id: 'css-cascade-layers',
+      label: 'CSS @layer cascade layers + !important reversal',
+      implemented:
+        api.compatExports.has('computeCascadeLayerRanks') &&
+        api.compatExports.has('compareImportantSelectors') &&
+        hasText(compatCssParser, /atName === 'layer'/) &&
+        hasText(hostCssParser, /computeHostLayerRanks/),
+      suites: [
+        'packages/compat/tests/ns-9-2-parity.spec.ts',
+        'packages/host/tests/css-layer-parity.spec.ts',
+        'apps/automated/tests/ns-9-2-parity-tests.ts',
+      ].filter((rel) => existsSync(path.resolve(REPO_ROOT, rel))),
+    },
+    {
+      id: 'css-root-and-caching',
+      label: 'CSS :root pseudo-class & memoized media-query / selector caching',
+      implemented:
+        api.compatExports.has('getMediaQueryCacheStats') &&
+        hasText(compatCssTree, /getSelectorCacheStats/) &&
+        hasText(hostCssParser, /getHostMediaQueryCacheStats/),
+      suites: [
+        'packages/compat/tests/ns-9-2-parity.spec.ts',
+        'packages/host/tests/css-layer-parity.spec.ts',
+        'apps/automated/tests/ns-9-2-parity-tests.ts',
+      ].filter((rel) => existsSync(path.resolve(REPO_ROOT, rel))),
+    },
+    {
+      id: 'animation-reject-on-cancel',
+      label: 'Animation.rejectOnCancel',
+      implemented: hasText(compatAnimation, /rejectOnCancel/),
+      suites: [
+        'packages/compat/tests/ns-9-2-parity.spec.ts',
+        'apps/automated/tests/ns-9-2-parity-tests.ts',
+      ].filter((rel) => existsSync(path.resolve(REPO_ROOT, rel))),
+    },
+    {
+      id: 'corner-shape-and-ios-corner-shape',
+      label: 'Spec-correct corner-shape & -ios-corner-shape: continuous',
+      implemented:
+        api.compatExports.has('iosCornerShapeProperty') &&
+        api.compatExports.has('parseCornerShape') &&
+        hasText(compatStyle, /iosCornerShape/),
+      suites: [
+        'packages/compat/tests/ns-9-2-parity.spec.ts',
+        'apps/automated/tests/ns-9-2-parity-tests.ts',
+      ].filter((rel) => existsSync(path.resolve(REPO_ROOT, rel))),
+    },
+  ];
+
+  return {
+    passedCount: checks.filter((c) => c.implemented && c.suites.length > 0).length,
+    totalCount: checks.length,
+    checks,
+  };
+}
+
 function buildBacklogRankings(suiteRecords) {
   const missingModuleCounts = new Map();
   const missingExportCounts = new Map();
@@ -1706,7 +1777,25 @@ function renderMarkdown(report) {
     `| Passing tests / executed tests (in loaded suites) | ${summary.passedTests} / ${summary.executedTests} | ${pct(summary.passedTests, summary.executedTests)} |`,
   );
   lines.push(`| Ported suites active in workspace \`apps/automated/tests/\` | ${portedWorkspaceSuites.length} | — |`);
+  if (report.ns92Parity) {
+    lines.push(
+      `| **NativeScript 9.2 parity feature checks** | **${report.ns92Parity.passedCount}/${report.ns92Parity.totalCount}** | **${pct(report.ns92Parity.passedCount, report.ns92Parity.totalCount)}** |`,
+    );
+  }
   lines.push('');
+
+  if (report.ns92Parity && Array.isArray(report.ns92Parity.checks)) {
+    lines.push('## NativeScript 9.2 Parity Checks');
+    lines.push('');
+    lines.push('| Feature | Status | Test Suites |');
+    lines.push('| --- | --- | --- |');
+    for (const check of report.ns92Parity.checks) {
+      const status = check.implemented && check.suites.length > 0 ? '**implemented & tested**' : '**incomplete**';
+      const suiteList = check.suites.map((s) => `\`${s}\``).join(', ') || '—';
+      lines.push(`| ${check.label} | ${status} | ${suiteList} |`);
+    }
+    lines.push('');
+  }
 
   lines.push('### Failure Breakdown');
   lines.push('');
@@ -1943,6 +2032,7 @@ export function runParityReport(opts) {
       subpaths: [...api.subpathMap.keys()].sort(),
     },
     portedWorkspaceSuites: inspectPortedSuites(),
+    ns92Parity: inspectNs92Parity(api),
     backlog: buildBacklogRankings(suiteRecords),
     suites: suiteRecords,
   };

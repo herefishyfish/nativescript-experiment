@@ -653,7 +653,34 @@ abstract class NsLegacyLayoutGroup(context: Context) : ViewGroup(context) {
         return maxPx
     }
 
-    protected fun childParams(child: View): NsLegacyLayoutParams = ensureParams(child)
+    protected fun childParams(child: View): NsLegacyLayoutParams {
+        val lp = ensureParams(child)
+        val dynMeta = child.getTag(NsDynamicWidgetBackend.TAG_KEY_DYNAMIC_LAYOUT_META) as? NsDynamicLayoutMeta
+        if (dynMeta != null) {
+            lp.positionAbsolute = dynMeta.positionAbsolute
+            lp.insetLeftPx = dynMeta.insetLeftPx
+            lp.insetTopPx = dynMeta.insetTopPx
+            lp.insetRightPx = dynMeta.insetRightPx
+            lp.insetBottomPx = dynMeta.insetBottomPx
+            if (dynMeta.hasFlexItem) {
+                lp.flexGrow = dynMeta.flexGrow
+                lp.flexShrink = dynMeta.flexShrink
+            }
+            if (lp.width == LayoutParams.MATCH_PARENT && lp.widthPercent < 0f) {
+                lp.widthPercent = 1f
+            }
+            if (lp.height == LayoutParams.MATCH_PARENT && lp.heightPercent < 0f) {
+                lp.heightPercent = 1f
+            }
+            if (child.minimumWidth > 0 && lp.minWidthPx == 0) {
+                lp.minWidthPx = child.minimumWidth
+            }
+            if (child.minimumHeight > 0 && lp.minHeightPx == 0) {
+                lp.minHeightPx = child.minimumHeight
+            }
+        }
+        return lp
+    }
 
     protected fun makeChildSpec(
         availablePx: Int,

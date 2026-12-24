@@ -383,12 +383,153 @@ export namespace CoreTypes {
     export const parse = makeParser<BackgroundRepeatType>(isValid);
   }
 
-  export type CornerShapeType = 'round' | 'squircle';
+  export type CornerShapeKeyword = 'round' | 'squircle' | 'scoop' | 'bevel' | 'notch' | 'square';
+  export type CornerShapeType =
+    | CornerShapeKeyword
+    | `superellipse(${string})`
+    | (string & {});
+
+  const CORNER_SHAPE_KEYWORDS = new Set<string>([
+    'round',
+    'squircle',
+    'scoop',
+    'bevel',
+    'notch',
+    'square',
+  ]);
+
+  const SUPERELLIPSE_RE = /^superellipse\(\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+)|[+-]?infinity)\s*\)$/i;
+
+  function normalizeSingleCornerShapeToken(token: string): string | null {
+    const trimmed = token.trim().toLowerCase();
+    if (!trimmed) {
+      return null;
+    }
+    if (CORNER_SHAPE_KEYWORDS.has(trimmed)) {
+      return trimmed;
+    }
+    const seMatch = SUPERELLIPSE_RE.exec(trimmed);
+    if (!seMatch) {
+      return null;
+    }
+    const rawArg = seMatch[1]!.toLowerCase();
+    if (rawArg === 'infinity' || rawArg === '+infinity') {
+      return 'superellipse(infinity)';
+    }
+    if (rawArg === '-infinity') {
+      return 'superellipse(-infinity)';
+    }
+    const num = Number.parseFloat(rawArg);
+    if (!Number.isFinite(num)) {
+      return null;
+    }
+    const normalizedNum = Object.is(num, -0) ? '0' : String(num);
+    return `superellipse(${normalizedNum})`;
+  }
+
+  function splitCornerShapeTokens(raw: string): string[] {
+    const tokens: string[] = [];
+    let current = '';
+    let depth = 0;
+    for (let i = 0; i < raw.length; i++) {
+      const ch = raw[i]!;
+      if (ch === '(') {
+        depth++;
+        current += ch;
+      } else if (ch === ')') {
+        if (depth === 0) return [];
+        depth--;
+        current += ch;
+      } else if (depth === 0 && /\s/.test(ch)) {
+        if (current) {
+          tokens.push(current);
+          current = '';
+        }
+      } else {
+        current += ch;
+      }
+    }
+    if (depth !== 0) {
+      return [];
+    }
+    if (current) {
+      tokens.push(current);
+    }
+    return tokens;
+  }
+
   export namespace CornerShape {
-    export const round: CornerShapeType = 'round';
-    export const squircle: CornerShapeType = 'squircle';
-    export const isValid = makeValidator<CornerShapeType>(round, squircle);
-    export const parse = makeParser<CornerShapeType>(isValid);
+    export const round: CornerShapeKeyword = 'round';
+    export const squircle: CornerShapeKeyword = 'squircle';
+    export const scoop: CornerShapeKeyword = 'scoop';
+    export const bevel: CornerShapeKeyword = 'bevel';
+    export const notch: CornerShapeKeyword = 'notch';
+    export const square: CornerShapeKeyword = 'square';
+
+    export function superellipse(value: number | 'infinity' | '-infinity'): CornerShapeType {
+      if (value === 'infinity' || value === Number.POSITIVE_INFINITY) {
+        return 'superellipse(infinity)';
+      }
+      if (value === '-infinity' || value === Number.NEGATIVE_INFINITY) {
+        return 'superellipse(-infinity)';
+      }
+      if (typeof value !== 'number' || !Number.isFinite(value)) {
+        throw new TypeError(`Invalid superellipse value: ${String(value)}`);
+      }
+      const normalized = Object.is(value, -0) ? '0' : String(value);
+      return `superellipse(${normalized})`;
+    }
+
+    export function normalize(value: unknown): CornerShapeType | null {
+      if (typeof value !== 'string') {
+        return null;
+      }
+      const tokens = splitCornerShapeTokens(value.trim());
+      if (tokens.length === 0 || tokens.length > 4) {
+        return null;
+      }
+      const out: string[] = [];
+      for (const token of tokens) {
+        const norm = normalizeSingleCornerShapeToken(token);
+        if (norm === null) {
+          return null;
+        }
+        out.push(norm);
+      }
+      return out.join(' ') as CornerShapeType;
+    }
+
+    export function isValid(value: unknown): value is CornerShapeType {
+      return normalize(value) !== null;
+    }
+
+    export function parse(value: string): CornerShapeType {
+      const normalized = normalize(value);
+      if (normalized === null) {
+        throw new TypeError(`Invalid value: ${value}`);
+      }
+      return normalized;
+    }
+  }
+
+  export type IosCornerShapeType = 'continuous' | 'circular';
+  export namespace IosCornerShape {
+    export const continuous: IosCornerShapeType = 'continuous';
+    export const circular: IosCornerShapeType = 'circular';
+    export function isValid(value: unknown): value is IosCornerShapeType {
+      if (typeof value !== 'string') return false;
+      const norm = value.trim().toLowerCase();
+      return norm === continuous || norm === circular;
+    }
+    export function parse(value: string): IosCornerShapeType {
+      if (typeof value === 'string') {
+        const norm = value.trim().toLowerCase();
+        if (norm === continuous || norm === circular) {
+          return norm;
+        }
+      }
+      throw new TypeError(`Invalid value: ${String(value)}`);
+    }
   }
 
   export namespace AnimationCurve {
