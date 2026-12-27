@@ -6,10 +6,10 @@
  *  - `@nativescript/webpack` required subpath entries (`globals/index`, `bundle-entry-points`,
  *    `ui/frame/activity.android.js`, `inspector_modules`, and deep subpath forwarders)
  *  - Prebuilt `platforms/android/ns-experiment-android-release.aar` (Kotlin host + legacy layouts +
- *    C11 kernel/N-API `libns_experiment_android.so`) + `masonkit-release.aar` + `include.gradle`
+ *    C11 kernel/N-API `libns_experiment_android.so`) + `include.gradle` (zero Mason by default; pass `--with-mason` to bundle `masonkit-release.aar`)
  *
  * Usage:
- *   node scripts/pack-core-dropin.mjs [--abis=arm64-v8a,x86_64] [--version=9.1.4-experiment.0] [--skip-aar]
+ *   node scripts/pack-core-dropin.mjs [--abis=arm64-v8a,x86_64] [--version=9.1.4-experiment.0] [--no-mason | --with-mason] [--skip-aar]
  */
 
 import {
@@ -33,6 +33,7 @@ function parseArgs(argv) {
   let abis = 'arm64-v8a,x86_64';
   let version = '9.1.4-experiment.0';
   let skipAar = false;
+  let withMason = false;
   let outDir = path.join(repoRoot, 'dist', 'core-dropin');
 
   for (const arg of argv) {
@@ -44,11 +45,15 @@ function parseArgs(argv) {
       outDir = path.resolve(process.cwd(), arg.slice('--out-dir='.length));
     } else if (arg === '--skip-aar') {
       skipAar = true;
+    } else if (arg === '--no-mason') {
+      withMason = false;
+    } else if (arg === '--with-mason') {
+      withMason = true;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
-  return { abis, version, skipAar, outDir };
+  return { abis, version, skipAar, withMason, outDir };
 }
 
 function findJavaHome() {
@@ -81,7 +86,7 @@ function copyDtsTree(srcDir, dstDir, rewrites) {
   }
 }
 
-function buildAndroidAar(abis) {
+function buildAndroidAar(abis, { withMason }) {
   const aarProjectDir = path.join(repoRoot, 'tools', 'android-dropin-aar');
   const frameworkDir = path.join(repoRoot, 'node_modules', '@nativescript', 'android', 'framework');
   const masonAarSrc = path.join(repoRoot, 'packages', 'layout-mason', 'platforms', 'android', 'masonkit-release.aar');
@@ -90,7 +95,7 @@ function buildAndroidAar(abis) {
   if (!existsSync(frameworkDir)) {
     throw new Error(`@nativescript/android framework missing at ${frameworkDir}`);
   }
-  if (!existsSync(masonAarSrc)) {
+  if (withMason && !existsSync(masonAarSrc)) {
     throw new Error(`masonkit-release.aar missing at ${masonAarSrc}`);
   }
   if (!existsSync(runtimeAarSrc)) {
@@ -110,7 +115,12 @@ function buildAndroidAar(abis) {
   const libsDir = path.join(aarProjectDir, 'library', 'libs');
   mkdirSync(libsDir, { recursive: true });
   cpSync(runtimeAarSrc, path.join(libsDir, 'nativescript-optimized.aar'));
-  cpSync(masonAarSrc, path.join(libsDir, 'masonkit-release.aar'));
+  const stagedMasonAar = path.join(libsDir, 'masonkit-release.aar');
+  if (withMason) {
+    cpSync(masonAarSrc, stagedMasonAar);
+  } else {
+    rmSync(stagedMasonAar, { force: true });
+  }
 
   const gradlew = path.join(aarProjectDir, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew');
   const env = { ...process.env };
@@ -119,10 +129,10 @@ function buildAndroidAar(abis) {
     env.JAVA_HOME = javaHome;
   }
 
-  console.log(`[pack-core-dropin] 1. Building Android AAR (abis=${abis})...`);
+  console.log(`[pack-core-dropin] 1. Building Android AAR (abis=${abis}, withMason=${withMason})...`);
   const res = spawnSync(
     gradlew,
-    [':library:assembleRelease', `-PnsAbis=${abis}`, '--no-daemon'],
+    [':library:assembleRelease', `-PnsAbis=${abis}`, `-PnsWithMason=${withMason}`, '--no-daemon'],
     {
       cwd: aarProjectDir,
       env,
@@ -284,7 +294,7 @@ function writeForwarder(pkgDir, relFile, targetRelToRoot = 'index.js') {
   writeFileSync(fullPath, `export * from '${spec}';\n`, 'utf8');
 }
 
-function stagePackageFiles(pkgDir, { version, builtAar }) {
+function stagePackageFiles(pkgDir, { version, builtAar, withMason }) {
   console.log('[pack-core-dropin] 4. Staging subpath shims, Android AARs, and package.json...');
   const srcDir = path.join(repoRoot, 'tools', 'core-dropin', 'src');
 
@@ -416,16 +426,19 @@ function stagePackageFiles(pkgDir, { version, builtAar }) {
   const androidPlatformDir = path.join(pkgDir, 'platforms', 'android');
   mkdirSync(androidPlatformDir, { recursive: true });
   cpSync(builtAar, path.join(androidPlatformDir, 'ns-experiment-android-release.aar'));
-  cpSync(
-    path.join(repoRoot, 'packages', 'layout-mason', 'platforms', 'android', 'masonkit-release.aar'),
-    path.join(androidPlatformDir, 'masonkit-release.aar'),
-  );
+  if (withMason) {
+    cpSync(
+      path.join(repoRoot, 'packages', 'layout-mason', 'platforms', 'android', 'masonkit-release.aar'),
+      path.join(androidPlatformDir, 'masonkit-release.aar'),
+    );
+  }
 
   const includeGradle = `dependencies {
     implementation 'com.google.code.gson:gson:2.10'
     implementation 'com.github.bumptech.glide:glide:4.16.0'
     implementation 'org.nativescript:fontmanager:1.0.8'
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
+    implementation 'androidx.fragment:fragment-ktx:1.8.5'
 }
 
 android {
@@ -495,19 +508,19 @@ function packTarball(pkgDir, outDir) {
   return tgzPath;
 }
 
-const { abis, version, skipAar, outDir } = parseArgs(process.argv.slice(2));
+const { abis, version, skipAar, withMason, outDir } = parseArgs(process.argv.slice(2));
 const pkgDir = path.join(outDir, 'pkg');
 rmSync(pkgDir, { recursive: true, force: true });
 mkdirSync(pkgDir, { recursive: true });
 
 let builtAar = path.join(repoRoot, 'tools', 'android-dropin-aar', 'library', 'build', 'outputs', 'aar', 'library-release.aar');
 if (!skipAar || !existsSync(builtAar)) {
-  builtAar = buildAndroidAar(abis);
+  builtAar = buildAndroidAar(abis, { withMason });
 } else {
   console.log(`[pack-core-dropin] 1. Reusing existing Android AAR: ${builtAar}`);
 }
 
 buildDtsDeclarations(pkgDir);
 buildJsBundle(pkgDir);
-stagePackageFiles(pkgDir, { version, builtAar });
+stagePackageFiles(pkgDir, { version, builtAar, withMason });
 packTarball(pkgDir, outDir);

@@ -8,18 +8,28 @@ def nsRepoRoot = new File(nsAppResourcesDir, "../../..").canonicalFile
 def nsCppDir = new File(nsAppResourcesDir, "Android/src/main/cpp").canonicalFile
 def nsRepoRootUnix = nsRepoRoot.absolutePath.replace('\\', '/')
 
+def nsIsReleaseBuild = project.hasProperty("release") ||
+    (project.findProperty("nsRelease")?.toString()?.toBoolean() == true) ||
+    gradle.startParameter.taskNames.any { it.toLowerCase().contains("release") }
 def nsRuntimeJniDir = file("${project.buildDir}/ns-runtime-jni")
-def nsRuntimeAar = file("${projectDir}/libs/runtime-libs/nativescript-optimized-with-inspector.aar")
+def nsRuntimeAar = nsIsReleaseBuild
+    ? file("${projectDir}/libs/runtime-libs/nativescript-optimized.aar")
+    : file("${projectDir}/libs/runtime-libs/nativescript-optimized-with-inspector.aar")
 if (!nsRuntimeAar.exists()) {
-    nsRuntimeAar = file("${projectDir}/libs/runtime-libs/nativescript-optimized.aar")
+    nsRuntimeAar = nsIsReleaseBuild
+        ? file("${projectDir}/libs/runtime-libs/nativescript-optimized-with-inspector.aar")
+        : file("${projectDir}/libs/runtime-libs/nativescript-optimized.aar")
 }
-if (nsRuntimeAar.exists() && !new File(nsRuntimeJniDir, "jni/x86_64/libNativeScript.so").exists()) {
+def nsRuntimeStampFile = new File(nsRuntimeJniDir, ".source-aar")
+if (nsRuntimeAar.exists() && (!nsRuntimeStampFile.exists() || nsRuntimeStampFile.getText("UTF-8").trim() != nsRuntimeAar.name)) {
+    delete(nsRuntimeJniDir)
     copy {
         from(zipTree(nsRuntimeAar)) {
             include "jni/*/libNativeScript.so"
         }
         into nsRuntimeJniDir
     }
+    nsRuntimeStampFile.setText("${nsRuntimeAar.name}\n", "UTF-8")
 }
 def nsRuntimeJniDirUnix = nsRuntimeJniDir.absolutePath.replace('\\', '/')
 

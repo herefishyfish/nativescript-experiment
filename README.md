@@ -11,12 +11,14 @@ A modular, C11 micro-kernel rewrite of `@nativescript/core` built around two ide
 
 ## Current Status (Verified on Pixel 7 & Android 16)
 
-All SAB runtime benchmarks below run normal JavaScript inside the **V8 engine** (`@nativescript/android@9.1.3`); Pure-AOT zero-V8 Android release builds are now live via [`@nstudio/nativescript-compiler`](https://github.com/nstudio/nativescript-compiler) (see `apps/demo-aot` below).
+All SAB runtime benchmarks below run normal JavaScript inside the V8 engine (`@nativescript/android@9.1.3` for historical baselines; the Android template is now on `@nativescript/android@9.2.0`). Pure-AOT zero-V8 Android release builds run via [`@nstudio/nativescript-compiler`](https://github.com/nstudio/nativescript-compiler) (see `apps/demo-aot` below).
 
 - **Android `@nativescript/core` test parity (100% of applicable suites):**
   - **25/25 live Pixel 7 suites (510/510 tests)** passing with `sabActive = true` and **zero MasonKit** compiled into the APK ([`.ai/PIXEL_ANDROID_PARITY_REPORT.md`](.ai/PIXEL_ANDROID_PARITY_REPORT.md)).
   - **54/70 headless runnable suites (1,340/1,416 tests, 0 load-blocked)** passing in Vitest ([`.ai/LEGACY_PARITY_REPORT.md`](.ai/LEGACY_PARITY_REPORT.md)).
-- **Monorepo verification (`scripts/verify-parity.mjs`):** **726/726** Vitest tests (102 suites across 40 projects), **19/19** C11 kernel CTest tests, **3/3** desktop N-API Worker addon tests.
+- **Monorepo verification (`scripts/verify-parity.mjs`):** **953/953** Vitest tests (132 suites across 44 projects), **20/20** C11 kernel CTest tests (4 suites), and **3/3** desktop N-API Worker addon tests.
+- **Shared host and runtime updates:** `@ns-experiment/host` shares the kernel host protocol, prop codec, and CSS `@layer` parser across all five framework adapters. The `NSA1` animation engine runs over SAB opcodes `0x67` to `0x69` on Android `Choreographer` (`4.70x` to `19.35x` faster kickoff and `0%` jank on 40x5 retarget storms vs `@nativescript/core 9.1` on Pixel 7; see [`benchmarks/results/animations-head-to-head-pixel7.md`](benchmarks/results/animations-head-to-head-pixel7.md)). NativeScript 9.2 updates add CSS `@layer`, `rejectOnCancel`, `corner-shape`, AndroidX Fragments, native Toolbar, `0xA8` gestures, five universal core widget plugins (`TextView`, `Progress`, `WebView`, `BottomSheet`, `Picker`), and dual-mode routing, forms, SFCs, and Solid navigation.
+- **Drop-in tarballs and release APK fix:** `scripts/pack-core-dropin.mjs` omits `masonkit-release.aar` by default (`--no-mason` default, `--with-mason` opt-in), dropping `@nativescript/core` from `5.95 MB` to `1.13 MB` (`1,182,011 bytes`) while bundling `widget-navigation` and `core` universal widget plugins. `scripts/pack-react-dropin.mjs` packs a `89.7 KB` (`91,851 bytes`) `react-nativescript` tarball with 0 `.aar`/`.so` files and 0 `@ns-experiment/*` runtime or `.d.ts` imports. Release builds now extract `libNativeScript.so` from `nativescript-optimized.aar` instead of `nativescript-optimized-with-inspector.aar` (`demo-compat` `arm64-v8a` release APK dropped from `29.58 MB` to `29.31 MB`, `30,738,052 bytes`, with 0 Mason and 0 Glide). `scripts/build-android-app.mjs --code-cache` enables `android.codeCache: true` in `assets/app/package.json`.
 - **Pure-AOT zero-V8 Android builds (reusing `@nstudio/nativescript-compiler` directly + `--kit=experiment` perf overlays):** [`apps/demo-aot`](apps/demo-aot) compiles straight to native Kotlin via [`@nstudio/nativescript-compiler@9.2.0-alpha.57`](https://www.npmjs.com/package/@nstudio/nativescript-compiler) (`node scripts/build-android-aot.mjs apps/demo-aot --kit=experiment --build --audit`) with **zero custom compiler code**: **2.18 MB** release APK (**92.6% smaller** than single-ABI V8), **0 `.so` native libs** (`0` `libNativeScript.so`, `0` V8), and **0 `assets/app/bundle.js`**. Adding our 19 surgical, upstreamable `kit-android` perf overlays in [`packages/aot-kit-android`](packages/aot-kit-android) cuts `xplat-benchmarks` view-tree build time **6.5×–11.5×**, speeds up total 18-case suite wall time **30%** (`81.3 s -> 56.7 s`, **8% faster than `ns-core` V8** on API 36 emulator with ART `-m speed -f`), and trims RAM **31–35%** vs V8 (`117.5 MB` vs `170–180 MB`). The same `apps/demo-aot` source also bundles with Vite against `@ns-experiment/compat` for dynamic V8/SAB mode.
 - **Dynamic Wire Registry & zero-config `node_modules` plugins:** New widgets and plugins register by name (`defineNativeWidget` + `NsWidgetPlugin` SPI) with **0 hardcoded opcode numbers** (up to **65,535 widgets × 65,535 props** inside the same 16-byte SAB slot, resolved once via 1-call boot handshake for V8/OTA/prebuilt AARs or deterministically at compile time for AOT). Proven live on Pixel 7 with zero-opcode `ListPicker`/`DatePicker`/`TimePicker` and standalone [`@ns-experiment/widget-collection-view`](packages/widget-collection-view) (native `RecyclerView` with pre-compiled native templates, 0 JS/JNI calls per scroll frame, multi-column grids, and incremental diffs — auto-staged only when installed).
 - **All 5 frameworks run on zero-Mason `standard` (or `mason`, or hybrid):** `demo-angular`, `demo-vue`, `demo-react`, and `demo-xml` all boot live on Pixel 7 on `NsStandardBackend` (`--backend=standard`) with **0** MasonKit entries in ZIP or DEX, per-element `backend="standard" | "mason"` mixing, and distinct Android Adaptive Vector flavour icons.
@@ -117,11 +119,11 @@ Five framework adapters compile down to flat `NodeId` SAB intrinsics with zero D
 
 | Framework | Package | Runtime | Android Demo App |
 | --- | --- | --- | --- |
-| Angular 22 (zoneless) | `@ns-experiment/angular` | Ivy `Renderer2` + `signal()` + `@angular/router` | `apps/demo-angular` |
-| Vue 3 | `@ns-experiment/vue` | `@vue/runtime-core` custom renderer | `apps/demo-vue` |
-| React 19 (TSX) | `@ns-experiment/react` | `react-reconciler` custom host | `apps/demo-react` |
-| NativeScript XML | `@ns-experiment/xml` | XML AST renderer + `Observable` `{{ bindings }}` + CSS | `apps/demo-xml` |
-| Solid | `@ns-experiment/solid` | Universal renderer over SAB intrinsics | Headless (`packages/solid`) |
+| Angular 22 (zoneless) | `@ns-experiment/angular` | Ivy `Renderer2` + `signal()` + `@angular/router` | `apps/demo-angular`, `apps/demo-github-angular` |
+| Vue 3 | `@ns-experiment/vue` | `@vue/runtime-core` custom renderer + stack router | `apps/demo-vue`, `apps/demo-podcast-vue` |
+| React 19 (TSX) | `@ns-experiment/react` | `react-reconciler` custom host + `NavigationStack` | `apps/demo-react`, `apps/demo-bluesky-react` |
+| NativeScript XML | `@ns-experiment/xml` | XML AST renderer + `Observable` `{{ bindings }}` + CSS | `apps/demo-xml` (18-page visual suite) |
+| Solid | `@ns-experiment/solid` | Universal renderer + `NavigationStack` over SAB intrinsics | `apps/demo-markets-solid` |
 
 - **Lazy native accessibility (`0x64` / `0x65`):** Unannotated views allocate zero accessibility metadata and attach zero `AccessibilityDelegate`s; annotated views share one stateless Kotlin delegate with zero JS callbacks during TalkBack traversal, attached retroactively if TalkBack turns on mid-session.
 - **WinterTC Web Platform APIs (ECMA-429):** Split into tiny Tier 1 builtins (`@ns-experiment/web-core`) and on-demand Tier 2 packages (`web-fetch`, `web-streams`, `web-crypto`, `web-observable`).
@@ -162,6 +164,7 @@ packages/
   core/                   Tree-shakeable Application, Utils, Device, Screen, Color, Http, FS, Connectivity
   compat/                 @nativescript/core API + SAB bridge (sab-android.ts) + Android NsStandardBackend & NsLegacyLayouts.kt
   layout-mason/           Opt-in MasonKit C ABI adapter + Android NsMasonBackend & masonkit-release.aar
+  host/                   Shared kernel host protocol, prop codec, and CSS @layer parser
   angular/, vue/, react/, solid/, xml/    Framework adapters over flat SAB intrinsics
   vite-plugin/            Zero-manifest platform & native backend resolver, deterministic opcodes, conditional compat alias
   aot/, router-hybrid/    Typed AOT IR/emitters & Hybrid OTA router (Vitest prototype)
@@ -170,7 +173,8 @@ packages/
   host-{macos,windows,linux}/                         Desktop host prototypes
 apps/
   demo/                   Minimal kernel demo + engine-agnostic Android N-API bridge & NsAndroidRuntime.kt
-  demo-{angular,vue,react,xml}/                       9-demo framework apps
+  demo-{angular,vue,react,xml}/                       9-demo framework apps (18-page XML visual suite)
+  demo-{github-angular,podcast-vue,markets-solid,bluesky-react}/  Flagship framework apps
   demo-aot/               Dual-mode Pure-AOT (@nstudio/nativescript-compiler) & compat demo app (2.15 MB zero-V8 APK)
   demo-compat/            Zero-Mason Standard layouts verification app
   automated/              Headless unmodified @nativescript/core test runner (Vitest)
@@ -217,8 +221,8 @@ node scripts/run-pixel-legacy-tests.mjs <adb-serial>
 # Build a Pure-AOT zero-V8 Android release APK via @nstudio/nativescript-compiler (~2.2 MB, 0 .so, 0 V8)
 node scripts/build-android-aot.mjs apps/demo-aot --kit=experiment --build --audit
 
-# Build a Standard-only app (zero MasonKit bundled)
-node scripts/build-android-app.mjs apps/demo-compat --abis=arm64-v8a --release
+# Build a Standard-only release app (zero MasonKit, non-inspector runtime AAR; add --code-cache for V8 code cache)
+node scripts/build-android-app.mjs apps/demo-compat --backend=standard --abis=arm64-v8a --release
 
 # Build any framework demo on zero-Mason Standard backend (Angular, Vue, React, or XML)
 node scripts/build-android-app.mjs apps/demo-angular --backend=standard --abis=arm64-v8a
