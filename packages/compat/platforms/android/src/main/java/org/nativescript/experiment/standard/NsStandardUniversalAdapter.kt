@@ -14,6 +14,7 @@ import android.os.Build
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
+import android.text.Spanned
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.text.method.PasswordTransformationMethod
@@ -24,6 +25,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -41,6 +43,7 @@ import org.nativescript.experiment.NsAndroidRuntime
 import org.nativescript.experiment.NsBackendHost
 import org.nativescript.experiment.NsBackendVerifyResult
 import org.nativescript.experiment.NsFlexboxLayout
+import org.nativescript.experiment.NsFormattedTextHelper
 import org.nativescript.experiment.NsGridLayout
 import org.nativescript.experiment.NsHorizontalScrollView
 import org.nativescript.experiment.NsHttpBytesCallback
@@ -898,17 +901,29 @@ internal class NsStandardUniversalAdapter(
         inBatch: Boolean,
     ): Boolean {
         val rec = lookup(nodeId) ?: return false
-        if (propId >= NsAndroidRuntime.STR_PROP_GRID_TEMPLATE_COLUMNS) {
+        val op = opcode and 0xFF
+        if ((op == NsAndroidRuntime.OP_WIDGET_TEXT || op == NsAndroidRuntime.OP_WIDGET_BUTTON) &&
+            propId == NsAndroidRuntime.TEXT_PROP_FORMATTED_SPANS
+        ) {
+            applyFormattedSpans(rec, value)
+            return true
+        }
+        if (propId >= NsAndroidRuntime.STR_PROP_GRID_TEMPLATE_COLUMNS &&
+            propId <= NsAndroidRuntime.STR_PROP_GRID_AUTO_COLUMNS
+        ) {
             applyUniversalStringStyleProp(rec, propId, value, inBatch)
             return true
         }
-        when (opcode and 0xFF) {
+        when (op) {
             NsAndroidRuntime.OP_WIDGET_TEXT, NsAndroidRuntime.OP_WIDGET_BUTTON -> {
                 if (propId == 1) {
                     rec.lastText = value
                     val tv = rec.view as? TextView
                     if (tv != null) {
-                        if (tv.text?.toString() != value) {
+                        if (!host.isNodeClickable(nodeId)) {
+                            tv.setOnTouchListener(null)
+                        }
+                        if (tv.text?.toString() != value || tv.text is Spanned) {
                             tv.text = value
                             if (rec.widthPx == ViewGroup.LayoutParams.WRAP_CONTENT ||
                                 rec.heightPx == ViewGroup.LayoutParams.WRAP_CONTENT
@@ -933,6 +948,47 @@ internal class NsStandardUniversalAdapter(
             }
         }
         return true
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun applyFormattedSpans(rec: UniversalNodeRecord, spansJson: String) {
+        val tv = rec.view as? TextView ?: return
+        val result = NsFormattedTextHelper.buildSpannable(spansJson, host.getDensity()) { link ->
+            host.emitNodeValueEvent(rec.nodeId, "spanTap", link)
+        } ?: return
+        rec.lastText = result.plainText
+        tv.text = result.spannable
+        layoutDirty = true
+        tv.requestLayout()
+        tv.invalidate()
+
+        if (result.hasLinks) {
+            val slop = ViewConfiguration.get(tv.context).scaledTouchSlop.toFloat().coerceAtLeast(8f)
+            var downX = 0f
+            var downY = 0f
+            tv.setOnTouchListener { v, event ->
+                val spanned = tv.text as? Spanned ?: return@setOnTouchListener false
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.x
+                        downY = event.y
+                        !v.isClickable
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (abs(event.x - downX) <= slop && abs(event.y - downY) <= slop) {
+                            val lx = event.x - tv.totalPaddingLeft + tv.scrollX
+                            val ly = event.y - tv.totalPaddingTop + tv.scrollY
+                            NsFormattedTextHelper.hitTestClickableSpan(tv.layout, spanned, lx, ly, v)
+                        } else {
+                            false
+                        }
+                    }
+                    else -> false
+                }
+            }
+        } else if (!host.isNodeClickable(rec.nodeId)) {
+            tv.setOnTouchListener(null)
+        }
     }
 
     private fun applyUniversalStringStyleProp(
@@ -1716,7 +1772,7 @@ internal class NsStandardUniversalAdapter(
         }
     }
 
-    private fun applyInputType(et: EditText, keyboardType: Int, secure: Boolean) {
+    private fun applyInputType(rec: UniversalNodeRecord, et: EditText, keyboardType: Int, secure: Boolean) {
         val selStart = et.selectionStart.coerceAtLeast(0)
         val selEnd = et.selectionEnd.coerceAtLeast(selStart)
         val baseType = when (keyboardType) {
@@ -1727,18 +1783,24 @@ internal class NsStandardUniversalAdapter(
             5 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
-        et.inputType = if (secure) {
-            if (keyboardType == 2 || keyboardType == 5) {
-                InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        val prevSuppress = rec.suppressEvents
+        rec.suppressEvents = true
+        try {
+            et.inputType = if (secure) {
+                if (keyboardType == 2 || keyboardType == 5) {
+                    InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                } else {
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                }
             } else {
-                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                baseType
             }
-        } else {
-            baseType
+            et.transformationMethod = if (secure) PasswordTransformationMethod.getInstance() else null
+            val len = et.text?.length ?: 0
+            et.setSelection(selStart.coerceAtMost(len), selEnd.coerceAtMost(len))
+        } finally {
+            rec.suppressEvents = prevSuppress
         }
-        et.transformationMethod = if (secure) PasswordTransformationMethod.getInstance() else null
-        val len = et.text?.length ?: 0
-        et.setSelection(selStart.coerceAtMost(len), selEnd.coerceAtMost(len))
     }
 
     private fun applySwitchColors(sw: SwitchCompat, onColor: Int, offColor: Int) {
@@ -1779,11 +1841,11 @@ internal class NsStandardUniversalAdapter(
                 when (propId) {
                     INPUT_PROP_KEYBOARD_TYPE -> {
                         rec.inputKeyboardType = arg0
-                        applyInputType(et, rec.inputKeyboardType, rec.inputSecure)
+                        applyInputType(rec, et, rec.inputKeyboardType, rec.inputSecure)
                     }
                     INPUT_PROP_SECURE -> {
                         rec.inputSecure = arg0 != 0
-                        applyInputType(et, rec.inputKeyboardType, rec.inputSecure)
+                        applyInputType(rec, et, rec.inputKeyboardType, rec.inputSecure)
                     }
                     INPUT_PROP_EDITABLE -> {
                         val editable = arg0 != 0
@@ -2206,9 +2268,14 @@ internal class NsStandardUniversalAdapter(
         }
 
         if (parent is ViewGroup) {
-            // Preserve MATCH_PARENT on the Activity root node inside NsRootContainer (FrameLayout)
-            // so apps always fill the safe-area host viewport cleanly (matching NsMasonBackend).
-            if (rec.nodeId == rootNodeId && parent is FrameLayout && parent !is ScrollView && parent !is HorizontalScrollView) {
+            // Preserve MATCH_PARENT on the Activity root node AND Fragment-hosted subtree roots
+            // inside FrameLayout containers (NsRootContainer / NsFragmentRootView) so pages always
+            // fill their host viewport cleanly (matching NsMasonBackend).
+            if ((rec.nodeId == rootNodeId || host.isSubtreeRoot(rec.nodeId)) &&
+                parent is FrameLayout &&
+                parent !is ScrollView &&
+                parent !is HorizontalScrollView
+            ) {
                 val existing = view.layoutParams
                 if (existing !is FrameLayout.LayoutParams ||
                     existing.width != ViewGroup.LayoutParams.MATCH_PARENT ||
@@ -2222,22 +2289,39 @@ internal class NsStandardUniversalAdapter(
                 return
             }
 
+            val targetW = when {
+                rec.widthPercent >= 0.999f -> ViewGroup.LayoutParams.MATCH_PARENT
+                rec.positionAbsolute &&
+                    rec.insetLeftPx != Int.MIN_VALUE &&
+                    rec.insetRightPx != Int.MIN_VALUE &&
+                    rec.widthPx == ViewGroup.LayoutParams.WRAP_CONTENT -> ViewGroup.LayoutParams.MATCH_PARENT
+                else -> rec.widthPx
+            }
+            val targetH = when {
+                rec.heightPercent >= 0.999f -> ViewGroup.LayoutParams.MATCH_PARENT
+                rec.positionAbsolute &&
+                    rec.insetTopPx != Int.MIN_VALUE &&
+                    rec.insetBottomPx != Int.MIN_VALUE &&
+                    rec.heightPx == ViewGroup.LayoutParams.WRAP_CONTENT -> ViewGroup.LayoutParams.MATCH_PARENT
+                else -> rec.heightPx
+            }
+
             val existing = view.layoutParams
             val lp = if (existing is ViewGroup.MarginLayoutParams) {
                 existing
             } else {
-                FrameLayout.LayoutParams(rec.widthPx, rec.heightPx)
+                FrameLayout.LayoutParams(targetW, targetH)
             }
-            val changed = lp.width != rec.widthPx ||
-                lp.height != rec.heightPx ||
+            val changed = lp.width != targetW ||
+                lp.height != targetH ||
                 lp.leftMargin != rec.marginLeftPx ||
                 lp.topMargin != rec.marginTopPx ||
                 lp.rightMargin != rec.marginRightPx ||
                 lp.bottomMargin != rec.marginBottomPx ||
                 existing !== lp
             if (changed) {
-                lp.width = rec.widthPx
-                lp.height = rec.heightPx
+                lp.width = targetW
+                lp.height = targetH
                 lp.setMargins(rec.marginLeftPx, rec.marginTopPx, rec.marginRightPx, rec.marginBottomPx)
                 view.layoutParams = lp
             }

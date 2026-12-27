@@ -8,11 +8,15 @@ import {
   FlexDirection,
   HostVisibility,
   JustifyContent,
+  SlabOpKind,
   StyleProp,
   StyleUnit,
+  TransformProp,
   applyStyleSlab,
   compileCssToStyleSlab,
+  compileCssTransitionMetadata,
   compileTailwindClasses,
+  compileTransitionClasses,
   parseCssColorToRgba,
   type StyleCommandSink,
 } from '../src/index.js';
@@ -40,6 +44,9 @@ function createRecordingStyleSink() {
     },
     setHostClip(nodeId, clip) {
       ops.push({ kind: 'clip', nodeId, clip });
+    },
+    setHostTransform(nodeId, propId, value, unit) {
+      ops.push({ kind: 'transform', nodeId, propId, value, unit });
     },
   };
   return { sink, ops };
@@ -119,6 +126,107 @@ describe('@ns-experiment/styles', () => {
     expect(parseCssColorToRgba('#11223344')).toBe(0x11223344);
     expect(parseCssColorToRgba('rgba(255, 128, 0, 0.5)')).toBe(0xff800080);
     expect(parseCssColorToRgba('transparent')).toBe(0x00000000);
+  });
+
+  it('lowers CSS transform and Tailwind transform utilities into HOST_TRANSFORM slab ops', () => {
+    expect(SlabOpKind.HOST_TRANSFORM).toBe(8);
+
+    const cssSlabs = compileCssToStyleSlab(`
+      .moved {
+        transform: translate(12px, 25%) scale(1.5, 0.5) rotate(0.25turn);
+      }
+      .reset {
+        transform: none;
+      }
+    `);
+    const { sink, ops } = createRecordingStyleSink();
+    applyStyleSlab(sink, 3, cssSlabs['.moved']!);
+    applyStyleSlab(sink, 3, cssSlabs['.reset']!);
+
+    expect(ops).toEqual([
+      { kind: 'transform', nodeId: 3, propId: TransformProp.TRANSLATE_X, value: 12, unit: StyleUnit.POINTS },
+      { kind: 'transform', nodeId: 3, propId: TransformProp.TRANSLATE_Y, value: 25, unit: StyleUnit.PERCENT },
+      { kind: 'transform', nodeId: 3, propId: TransformProp.SCALE_X, value: 1.5, unit: 0 },
+      { kind: 'transform', nodeId: 3, propId: TransformProp.SCALE_Y, value: 0.5, unit: 0 },
+      { kind: 'transform', nodeId: 3, propId: TransformProp.ROTATE, value: 90, unit: 0 },
+      { kind: 'transform', nodeId: 3, propId: TransformProp.RESET, value: 0, unit: 0 },
+    ]);
+
+    const tw = compileTailwindClasses('translate-x-4 -translate-y-2 scale-110 -rotate-45 translate-x-px');
+    const twSink = createRecordingStyleSink();
+    applyStyleSlab(twSink.sink, 5, tw);
+    expect(twSink.ops).toEqual([
+      { kind: 'transform', nodeId: 5, propId: TransformProp.TRANSLATE_X, value: 16, unit: StyleUnit.POINTS },
+      { kind: 'transform', nodeId: 5, propId: TransformProp.TRANSLATE_Y, value: -8, unit: StyleUnit.POINTS },
+      { kind: 'transform', nodeId: 5, propId: TransformProp.SCALE_X, value: 1.100000023841858, unit: 0 },
+      { kind: 'transform', nodeId: 5, propId: TransformProp.SCALE_Y, value: 1.100000023841858, unit: 0 },
+      { kind: 'transform', nodeId: 5, propId: TransformProp.ROTATE, value: -45, unit: 0 },
+      { kind: 'transform', nodeId: 5, propId: TransformProp.TRANSLATE_X, value: 1, unit: StyleUnit.POINTS },
+    ]);
+  });
+
+  it('compiles Tailwind transition classes and CSS transition metadata at build time', () => {
+    expect(
+      compileTransitionClasses('transition-transform duration-300 delay-100 ease-out'),
+    ).toEqual([
+      {
+        properties: ['transform'],
+        durationMs: 300,
+        delayMs: 100,
+        curve: 'easeOut',
+      },
+    ]);
+    expect(
+      compileTransitionClasses('transition-opacity ease-[cubic-bezier(0.2,0,0,1)]'),
+    ).toEqual([
+      {
+        properties: ['opacity'],
+        durationMs: 150,
+        delayMs: 0,
+        curve: { kind: 'cubicBezier', x1: 0.2, y1: 0, x2: 0, y2: 1 },
+      },
+    ]);
+    expect(compileTransitionClasses('transition-all duration-200 transition-none')).toEqual([]);
+
+    const meta = compileCssTransitionMetadata(`
+      .btn {
+        transition: opacity 250ms ease-in-out 50ms, transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      }
+      .step {
+        transition-property: opacity, transform;
+        transition-duration: 200ms, 400ms;
+        transition-delay: 25ms;
+        transition-timing-function: steps(4, start);
+      }
+      .static {
+        display: flex;
+      }
+    `);
+
+    expect(meta['.static']).toBeUndefined();
+    expect(meta['.btn']).toEqual([
+      { properties: ['opacity'], durationMs: 250, delayMs: 50, curve: 'easeInOut' },
+      {
+        properties: ['transform'],
+        durationMs: 300,
+        delayMs: 0,
+        curve: { kind: 'cubicBezier', x1: 0.4, y1: 0, x2: 0.2, y2: 1 },
+      },
+    ]);
+    expect(meta['.step']).toEqual([
+      {
+        properties: ['opacity'],
+        durationMs: 200,
+        delayMs: 25,
+        curve: { kind: 'steps', count: 4, jumpEnd: false },
+      },
+      {
+        properties: ['transform'],
+        durationMs: 400,
+        delayMs: 25,
+        curve: { kind: 'steps', count: 4, jumpEnd: false },
+      },
+    ]);
   });
 
   it('has sideEffects: false and zero custom ns manifest', () => {

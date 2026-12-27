@@ -115,6 +115,55 @@ describe('@ns-experiment/widget-navigation', () => {
     ).toBe(true);
   });
 
+  it('emits transition duration and shared element metadata on push and replace', () => {
+    const { sink, props, strings } = createMockSink();
+    const router = new NavigationRouter<number>(sink);
+
+    expect(NavigationProp.SHARED_ELEMENT).toBe(7);
+    expect(NavigationProp.TRANSITION_DURATION).toBe(8);
+
+    const e1 = router.push(
+      'detail',
+      { id: 1 },
+      {
+        transition: NavigationTransition.FLIP,
+        durationMs: 320,
+        sharedElements: ['hero-image', 'title'],
+      },
+    );
+    expect(e1.durationMs).toBe(320);
+    expect(e1.sharedElements).toEqual(['hero-image', 'title']);
+    expect(
+      props.some(
+        (p) => p.propId === NavigationProp.TRANSITION_DURATION && p.arg0 === 320,
+      ),
+    ).toBe(true);
+    expect(
+      strings
+        .filter((s) => s.propId === NavigationProp.SHARED_ELEMENT)
+        .map((s) => s.value),
+    ).toEqual(['hero-image', 'title']);
+
+    const e2 = router.replace(
+      'summary',
+      {},
+      { durationMs: 180, sharedElements: ['card'] },
+    );
+    expect(e2.durationMs).toBe(180);
+    expect(e2.sharedElements).toEqual(['card']);
+    expect(
+      props.filter((p) => p.propId === NavigationProp.TRANSITION_DURATION).map((p) => p.arg0),
+    ).toEqual([320, 180]);
+    expect(
+      strings
+        .filter((s) => s.propId === NavigationProp.SHARED_ELEMENT)
+        .map((s) => s.value),
+    ).toEqual(['hero-image', 'title', 'card']);
+
+    expect(NAVIGATION_AOT_METADATA.props.sharedElement.id).toBe(7);
+    expect(NAVIGATION_AOT_METADATA.props.transitionDuration.id).toBe(8);
+  });
+
   it('has AOT metadata, sideEffects: false, and zero custom ns manifest', () => {
     expect(NAVIGATION_AOT_METADATA.opcode).toBe(0xa7);
     const pkg = JSON.parse(

@@ -1,0 +1,144 @@
+<Page xmlns:shared="../../shared" navigatingTo="onNavigatingTo">
+  <shared:demo-topbar title="Accessibility" icon="A" color="#FDCB6E" iconTextColor="#0F172A" backTap="onBack" />
+
+  <Scroll class="page">
+    <main class="page-body stack">
+      <section class="card" testId="a11y-headings-card">
+        <Label
+          class="a11y-heading"
+          role="header"
+          accessibilityHeading="true"
+          aria-label="Accessibility Semantics Heading"
+          testId="a11y-heading-primary"
+          text="Semantic Roles, Headings &amp; Labels (0x64 / 0x65)"
+        />
+        <Label
+          class="a11y-sub"
+          role="summary"
+          testId="a11y-summary"
+          text="Every node emits lazy HOST_SET_A11Y_I32 (0x64) &amp; HOST_SET_A11Y_STR (0x65) opcodes."
+        />
+      </section>
+
+      <section class="card" testId="a11y-roles-card">
+        <Label class="section-label" role="header" accessibilityHeading="true" text="INTERACTIVE ROLES &amp; STATES" />
+
+        <div class="role-row">
+          <div
+            class="role-chip {{ selectedState ? 'chip-selected' : '' }}"
+            role="tab"
+            accessible="true"
+            aria-label="Primary tab item"
+            accessibilityHint="Double tap to toggle selected state"
+            accessibilityState="{{ selectedState ? 'selected' : 'normal' }}"
+            accessibilityValue="{{ selectedState ? 'Selected' : 'Unselected' }}"
+            testId="a11y-role-tab"
+            tap="toggleSelected"
+          >
+            <Label class="role-chip-text" text="Tab ({{ selectedState ? 'selected' : 'normal' }})" />
+          </div>
+
+          <div
+            class="role-chip {{ checkedState ? 'chip-checked' : '' }}"
+            role="checkbox"
+            accessible="true"
+            aria-label="Accept diagnostics checkbox"
+            accessibilityHint="Toggles checked state"
+            accessibilityState="{{ checkedState ? 'checked' : 'unchecked' }}"
+            accessibilityValue="{{ checkedState ? 'Checked' : 'Unchecked' }}"
+            testId="a11y-role-checkbox"
+            tap="toggleChecked"
+          >
+            <Label class="role-chip-text" text="Checkbox ({{ checkedState ? 'checked' : 'unchecked' }})" />
+          </div>
+        </div>
+
+        <div class="role-row">
+          <div
+            class="role-chip chip-link"
+            role="link"
+            accessible="true"
+            aria-label="NativeScript documentation link"
+            accessibilityHint="Opens accessibility reference"
+            testId="a11y-role-link"
+            tap="triggerLink"
+          >
+            <Label class="role-chip-text" text="Role: Link" />
+          </div>
+
+          <div
+            class="role-chip {{ disabledState ? 'chip-disabled' : '' }}"
+            role="button"
+            accessible="true"
+            aria-label="Toggleable disabled button"
+            accessibilityState="{{ disabledState ? 'disabled' : 'normal' }}"
+            testId="a11y-role-disabled"
+            tap="toggleDisabled"
+          >
+            <Label class="role-chip-text" text="Button ({{ disabledState ? 'disabled' : 'normal' }})" />
+          </div>
+        </div>
+
+        <div class="progress-row">
+          <div
+            class="progress-bar"
+            role="progressbar"
+            accessible="true"
+            aria-label="Download completion progress"
+            accessibilityValue="{{ progressPct + '%' }}"
+            testId="a11y-role-progress"
+          >
+            <div class="progress-fill" width="{{ progressPct + '%' }}" />
+          </div>
+          <Button class="step-btn" testId="a11y-progress-step" tap="advanceProgress" text="+25%" />
+        </div>
+      </section>
+
+      <section class="card" testId="a11y-live-card">
+        <Label class="section-label" role="header" accessibilityHeading="true" text="LIVE REGIONS (POLITE &amp; ASSERTIVE)" />
+
+        <div class="live-box polite-box" aria-live="polite" testId="a11y-live-polite">
+          <Label class="live-label" text="POLITE: {{ politeMessage }}" />
+        </div>
+
+        <div class="live-box assertive-box" aria-live="assertive" testId="a11y-live-assertive">
+          <Label class="live-label" text="ASSERTIVE: {{ assertiveMessage }}" />
+        </div>
+
+        <div class="chip-row">
+          <Button class="announce-btn btn-gold" testId="a11y-btn-polite" tap="announcePolite" text="Announce Polite" />
+          <Button class="announce-btn btn-pink" testId="a11y-btn-assertive" tap="announceAssertive" text="Announce Assertive" />
+        </div>
+      </section>
+
+      <section class="card" testId="a11y-grouping-card">
+        <Label class="section-label" role="header" accessibilityHeading="true" text="GROUPING, DECORATIVE HIDDEN NODES &amp; TEST IDS" />
+
+        <div
+          class="group-box"
+          accessible="true"
+          role="button"
+          aria-label="Grouped balance summary: $1,240.00 available"
+          accessibilityHint="Reads child nodes as a single accessible element"
+          testId="a11y-grouped-card"
+        >
+          <Label class="group-title" text="Grouped Accessible Node (accessible=true)" />
+          <Label class="group-sub" text="Screen readers announce combined aria-label" />
+        </div>
+
+        <div class="hidden-row">
+          <div
+            class="decorative-badge"
+            aria-hidden="{{ decorativeHidden }}"
+            accessibilityHidden="{{ decorativeHidden }}"
+            testId="a11y-hidden-node"
+          >
+            <Label class="badge-text" text="★" />
+          </div>
+          <Label class="hidden-label" text="Decorative node aria-hidden={{ decorativeHidden }}" />
+          <Button class="toggle-hidden-btn" testId="a11y-toggle-hidden" tap="toggleHidden" text="Toggle" />
+        </div>
+      </section>
+    </main>
+  </Scroll>
+</Page>

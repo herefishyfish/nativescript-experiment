@@ -1,0 +1,28 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2022", "DOM"],
+    "types": ["node"],
+    "experimentalDecorators": true,
+    "paths": {
+      "@nativescript/angular/forms": ["../../packages/angular/src/forms.ts"],
+      "@nativescript/angular": ["../../packages/angular/src/index.ts"],
+      "@ns-experiment/angular/forms": ["../../packages/angular/src/forms.ts"],
+      "@ns-experiment/angular": ["../../packages/angular/src/index.ts"],
+      "@ns-experiment/core": ["../../packages/core/src/index.ts"],
+      "@ns-experiment/host": ["../../packages/host/src/index.ts"],
+      "@ns-experiment/image-cache": ["../../packages/image-cache/src/index.ts"],
+      "@ns-experiment/kernel": ["../../packages/kernel/src/index.ts"],
+      "@triniwiz/nativescript-masonkit/angular": ["../../packages/layout-mason/src/angular.ts"],
+      "@ns-experiment/layout-mason/angular": ["../../packages/layout-mason/src/angular.ts"],
+      "@ns-experiment/layout-mason": ["../../packages/layout-mason/src/index.ts"],
+      "@ns-experiment/widget-animations": ["../../packages/widget-animations/src/index.ts"],
+      "@ns-experiment/widget-collection-view": ["../../packages/widget-collection-view/src/index.ts"],
+      "@ns-experiment/widget-gestures": ["../../packages/widget-gestures/src/index.ts"],
+      "@ns-experiment/widget-navigation": ["../../packages/widget-navigation/src/index.ts"],
+      "@ns-experiment/vite-plugin": ["../../packages/vite-plugin/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "tests/**/*.ts", "vite.config.ts", "vitest.config.ts"]
+}

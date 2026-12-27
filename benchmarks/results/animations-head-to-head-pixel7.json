@@ -1,0 +1,723 @@
+{
+  "timestamp": "2026-12-23T02:39:12.742Z",
+  "device": "Android_LBODZFRA.local:39725",
+  "launchesPerSide": 3,
+  "telemetryBefore": {
+    "model": "Pixel 7",
+    "androidVer": "17",
+    "abi": "arm64-v8a",
+    "loadavg": "10.29 10.73 7.14 12/6558 25319",
+    "batteryTempC": 37.2
+  },
+  "telemetryAfter": {
+    "model": "Pixel 7",
+    "androidVer": "17",
+    "abi": "arm64-v8a",
+    "loadavg": "7.58 9.97 7.05 1/6494 26127",
+    "batteryTempC": 37.2
+  },
+  "summary": {
+    "core": {
+      "totalErrors": 0,
+      "coldStartMs": {
+        "n": 3,
+        "median": 458,
+        "min": 438,
+        "max": 982
+      },
+      "w1_syncMs": {
+        "n": 3,
+        "median": 45.18,
+        "min": 44.496,
+        "max": 50.004
+      },
+      "w1_frameMs": {
+        "n": 3,
+        "median": 45.705,
+        "min": 45.016,
+        "max": 50.272
+      },
+      "w2_kickoffMs": {
+        "n": 3,
+        "median": 41.765,
+        "min": 41.431,
+        "max": 45.325
+      },
+      "w2_fps": {
+        "n": 3,
+        "median": 90.5,
+        "min": 89.2,
+        "max": 90.5
+      },
+      "w2_p95Ms": {
+        "n": 3,
+        "median": 11.06,
+        "min": 11.06,
+        "max": 11.07
+      },
+      "w2_jankPct": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 1.5
+      },
+      "w3_stormKickoffMs": {
+        "n": 3,
+        "median": 255.455,
+        "min": 244.48,
+        "max": 269.292
+      },
+      "w3_fps": {
+        "n": 3,
+        "median": 65.7,
+        "min": 61.3,
+        "max": 65.7
+      },
+      "w3_p95Ms": {
+        "n": 3,
+        "median": 55.26,
+        "min": 55.21,
+        "max": 66.3
+      },
+      "w3_jankPct": {
+        "n": 3,
+        "median": 8.9,
+        "min": 8.9,
+        "max": 9.5
+      },
+      "w4_kickoffMs": {
+        "n": 3,
+        "median": 74.915,
+        "min": 73.8,
+        "max": 75.242
+      },
+      "w4_fps": {
+        "n": 3,
+        "median": 90.5,
+        "min": 90.5,
+        "max": 90.5
+      },
+      "w4_p95Ms": {
+        "n": 3,
+        "median": 11.11,
+        "min": 11.11,
+        "max": 11.11
+      },
+      "w4_jankPct": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "w5_kickoffMs": {
+        "n": 3,
+        "median": 151.319,
+        "min": 147.114,
+        "max": 268.915
+      },
+      "w5_fps": {
+        "n": 3,
+        "median": 89.4,
+        "min": 88.5,
+        "max": 89.7
+      },
+      "w5_p95Ms": {
+        "n": 3,
+        "median": 11.11,
+        "min": 11.08,
+        "max": 11.11
+      },
+      "w5_p99Ms": {
+        "n": 3,
+        "median": 22.08,
+        "min": 20.93,
+        "max": 22.14
+      },
+      "w5_jankPct": {
+        "n": 3,
+        "median": 2.5,
+        "min": 1.2,
+        "max": 2.5
+      },
+      "gfx_p50Ms": {
+        "n": 3,
+        "median": 7,
+        "min": 7,
+        "max": 8
+      },
+      "gfx_p90Ms": {
+        "n": 3,
+        "median": 13,
+        "min": 13,
+        "max": 15
+      },
+      "gfx_p95Ms": {
+        "n": 3,
+        "median": 20,
+        "min": 19,
+        "max": 20
+      },
+      "gfx_p99Ms": {
+        "n": 3,
+        "median": 61,
+        "min": 61,
+        "max": 69
+      },
+      "gfx_jankyPct": {
+        "n": 3,
+        "median": 4.97,
+        "min": 4.65,
+        "max": 4.97
+      }
+    },
+    "next": {
+      "totalErrors": 0,
+      "coldStartMs": {
+        "n": 3,
+        "median": 298,
+        "min": 247,
+        "max": 389
+      },
+      "w1_syncMs": {
+        "n": 3,
+        "median": 6.885,
+        "min": 6.408,
+        "max": 9.349
+      },
+      "w1_frameMs": {
+        "n": 3,
+        "median": 9.719,
+        "min": 9.147,
+        "max": 14.205
+      },
+      "w2_kickoffMs": {
+        "n": 3,
+        "median": 5.818,
+        "min": 4.779,
+        "max": 6.394
+      },
+      "w2_fps": {
+        "n": 3,
+        "median": 90.5,
+        "min": 90.5,
+        "max": 90.5
+      },
+      "w2_p95Ms": {
+        "n": 3,
+        "median": 11.06,
+        "min": 11.06,
+        "max": 11.07
+      },
+      "w2_jankPct": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "w3_stormKickoffMs": {
+        "n": 3,
+        "median": 24.569,
+        "min": 22.902,
+        "max": 24.791
+      },
+      "w3_fps": {
+        "n": 3,
+        "median": 90.5,
+        "min": 90.5,
+        "max": 90.5
+      },
+      "w3_p95Ms": {
+        "n": 3,
+        "median": 11.06,
+        "min": 11.06,
+        "max": 11.1
+      },
+      "w3_jankPct": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "w4_kickoffMs": {
+        "n": 3,
+        "median": 7.728,
+        "min": 5.766,
+        "max": 8.527
+      },
+      "w4_fps": {
+        "n": 3,
+        "median": 90.5,
+        "min": 90.5,
+        "max": 90.5
+      },
+      "w4_p95Ms": {
+        "n": 3,
+        "median": 11.08,
+        "min": 11.07,
+        "max": 11.11
+      },
+      "w4_jankPct": {
+        "n": 3,
+        "median": 0,
+        "min": 0,
+        "max": 0
+      },
+      "w5_kickoffMs": {
+        "n": 3,
+        "median": 7.819,
+        "min": 6.923,
+        "max": 8.71
+      },
+      "w5_fps": {
+        "n": 3,
+        "median": 89.4,
+        "min": 89.4,
+        "max": 90.5
+      },
+      "w5_p95Ms": {
+        "n": 3,
+        "median": 11.08,
+        "min": 11.06,
+        "max": 11.08
+      },
+      "w5_p99Ms": {
+        "n": 3,
+        "median": 22.09,
+        "min": 11.08,
+        "max": 22.09
+      },
+      "w5_jankPct": {
+        "n": 3,
+        "median": 1.2,
+        "min": 0,
+        "max": 1.2
+      },
+      "gfx_p50Ms": {
+        "n": 3,
+        "median": 6,
+        "min": 6,
+        "max": 6
+      },
+      "gfx_p90Ms": {
+        "n": 3,
+        "median": 9,
+        "min": 9,
+        "max": 9
+      },
+      "gfx_p95Ms": {
+        "n": 3,
+        "median": 11,
+        "min": 10,
+        "max": 12
+      },
+      "gfx_p99Ms": {
+        "n": 3,
+        "median": 38,
+        "min": 38,
+        "max": 42
+      },
+      "gfx_jankyPct": {
+        "n": 3,
+        "median": 2.59,
+        "min": 2.29,
+        "max": 2.87
+      }
+    }
+  },
+  "runs": {
+    "core": [
+      {
+        "coldStartMs": 982,
+        "payload": {
+          "engine": "core-9.1",
+          "density": 2.625,
+          "errors": 0,
+          "w1": {
+            "syncMs": 50.004,
+            "frameMs": 50.272
+          },
+          "w2": {
+            "kickoffMs": 45.325,
+            "frames": 68,
+            "fps": 90.5,
+            "p50Ms": 11.05,
+            "p95Ms": 11.06,
+            "p99Ms": 11.09,
+            "maxMs": 11.09,
+            "jankFrames": 0,
+            "jankPct": 0
+          },
+          "w3": {
+            "stormKickoffMs": 269.292,
+            "frames": 42,
+            "fps": 61.3,
+            "p50Ms": 11.05,
+            "p95Ms": 66.3,
+            "p99Ms": 66.3,
+            "maxMs": 66.3,
+            "jankFrames": 4,
+            "jankPct": 9.5
+          },
+          "w4": {
+            "kickoffMs": 74.915,
+            "frames": 73,
+            "fps": 90.5,
+            "p50Ms": 11.04,
+            "p95Ms": 11.11,
+            "p99Ms": 12.44,
+            "maxMs": 12.44,
+            "jankFrames": 0,
+            "jankPct": 0
+          },
+          "w5": {
+            "kickoffMs": 268.915,
+            "frames": 80,
+            "fps": 88.5,
+            "p50Ms": 11.04,
+            "p95Ms": 11.11,
+            "p99Ms": 22.08,
+            "maxMs": 22.08,
+            "jankFrames": 2,
+            "jankPct": 2.5
+          }
+        },
+        "gfx": {
+          "totalFrames": 342,
+          "jankyFrames": 17,
+          "jankyPct": 4.97,
+          "p50Ms": 8,
+          "p90Ms": 15,
+          "p95Ms": 20,
+          "p99Ms": 69
+        }
+      },
+      {
+        "coldStartMs": 458,
+        "payload": {
+          "engine": "core-9.1",
+          "density": 2.625,
+          "errors": 0,
+          "w1": {
+            "syncMs": 44.496,
+            "frameMs": 45.016
+          },
+          "w2": {
+            "kickoffMs": 41.765,
+            "frames": 67,
+            "fps": 89.2,
+            "p50Ms": 11.05,
+            "p95Ms": 11.06,
+            "p99Ms": 22.1,
+            "maxMs": 22.1,
+            "jankFrames": 1,
+            "jankPct": 1.5
+          },
+          "w3": {
+            "stormKickoffMs": 244.48,
+            "frames": 45,
+            "fps": 65.7,
+            "p50Ms": 11.05,
+            "p95Ms": 55.21,
+            "p99Ms": 77.36,
+            "maxMs": 77.36,
+            "jankFrames": 4,
+            "jankPct": 8.9
+          },
+          "w4": {
+            "kickoffMs": 73.8,
+            "frames": 73,
+            "fps": 90.5,
+            "p50Ms": 11.04,
+            "p95Ms": 11.11,
+            "p99Ms": 11.84,
+            "maxMs": 11.84,
+            "jankFrames": 0,
+            "jankPct": 0
+          },
+          "w5": {
+            "kickoffMs": 147.114,
+            "frames": 81,
+            "fps": 89.4,
+            "p50Ms": 11.05,
+            "p95Ms": 11.11,
+            "p99Ms": 20.93,
+            "maxMs": 20.93,
+            "jankFrames": 2,
+            "jankPct": 2.5
+          }
+        },
+        "gfx": {
+          "totalFrames": 342,
+          "jankyFrames": 17,
+          "jankyPct": 4.97,
+          "p50Ms": 7,
+          "p90Ms": 13,
+          "p95Ms": 19,
+          "p99Ms": 61
+        }
+      },
+      {
+        "coldStartMs": 438,
+        "payload": {
+          "engine": "core-9.1",
+          "density": 2.625,
+          "errors": 0,
+          "w1": {
+            "syncMs": 45.18,
+            "frameMs": 45.705
+          },
+          "w2": {
+            "kickoffMs": 41.431,
+            "frames": 68,
+            "fps": 90.5,
+            "p50Ms": 11.05,
+            "p95Ms": 11.07,
+            "p99Ms": 11.12,
+            "maxMs": 11.12,
+            "jankFrames": 0,
+            "jankPct": 0
+          },
+          "w3": {
+            "stormKickoffMs": 255.455,
+            "frames": 45,
+            "fps": 65.7,
+            "p50Ms": 11.05,
+            "p95Ms": 55.26,
+            "p99Ms": 66.29,
+            "maxMs": 66.29,
+            "jankFrames": 4,
+            "jankPct": 8.9
+          },
+          "w4": {
+            "kickoffMs": 75.242,
+            "frames": 73,
+            "fps": 90.5,
+            "p50Ms": 11.04,
+            "p95Ms": 11.11,
+            "p99Ms": 11.81,
+            "maxMs": 11.81,
+            "jankFrames": 0,
+            "jankPct": 0
+          },
+          "w5": {
+            "kickoffMs": 151.319,
+            "frames": 81,
+            "fps": 89.7,
+            "p50Ms": 11.04,
+            "p95Ms": 11.08,
+            "p99Ms": 22.14,
+            "maxMs": 22.14,
+            "jankFrames": 1,
+            "jankPct": 1.2
+          }
+        },
+        "gfx": {
+          "totalFrames": 344,
+          "jankyFrames": 16,
+          "jankyPct": 4.65,
+          "p50Ms": 7,
+          "p90Ms": 13,
+          "p95Ms": 20,
+          "p99Ms": 61
+        }
+      }
+    ],
+    "next": [
+      {
+        "coldStartMs": 389,
+        "payload": {
+          "engine": "ns-experiment-nsa1",
+          "density": 2.625,
+          "errors": 0,
+          "w1": {
+            "syncMs": 6.408,
+            "frameMs": 9.147
+          },
+          "w2": {
+            "kickoffMs": 6.394,
+            "frames": 68,
+            "fps": 90.5,
+            "p50Ms": 11.04,
+            "p95Ms": 11.06,
+            "p99Ms": 11.08,
+            "maxMs": 11.08,
+            "jankFrames": 0,
+            "jankPct": 0
+          },
+          "w3": {
+            "stormKickoffMs": 22.902,
+            "frames": 62,
+            "fps": 90.5,
+            "p50Ms": 11.05,
+            "p95Ms": 11.06,
+            "p99Ms": 11.08,
+            "maxMs": 11.08,
+            "jankFrames": 0,
+            "jankPct": 0
+          },
+          "w4": {
+            "kickoffMs": 5.766,
+            "frames": 73,
+            "fps": 90.5,
+            "p50Ms": 11.04,
+            "p95Ms": 11.08,
+            "p99Ms": 11.14,
+            "maxMs": 11.14,
+            "jankFrames": 0,
+            "jankPct": 0
+          },
+          "w5": {
+            "kickoffMs": 7.819,
+            "frames": 81,
+            "fps": 89.4,
+            "p50Ms": 11.04,
+            "p95Ms": 11.08,
+            "p99Ms": 22.09,
+            "maxMs": 22.09,
+            "jankFrames": 1,
+            "jankPct": 1.2
+          }
+        },
+        "gfx": {
+          "totalFrames": 348,
+          "jankyFrames": 9,
+          "jankyPct": 2.59,
+          "p50Ms": 6,
+          "p90Ms": 9,
+          "p95Ms": 10,
+          "p99Ms": 38
+        }
+      },
+      {
+        "coldStartMs": 298,
+        "payload": {
+          "engine": "ns-experiment-nsa1",
+          "density": 2.625,
+          "errors": 0,
+          "w1": {
+            "syncMs": 6.885,
+            "frameMs": 9.719
+          },
+          "w2": {
+            "kickoffMs": 4.779,
+            "frames": 68,
+            "fps": 90.5,
+            "p50Ms": 11.05,
+            "p95Ms": 11.06,
+            "p99Ms": 11.07,
+            "maxMs": 11.07,
+            "jankFrames": 0,
+            "jankPct": 0
+          },
+          "w3": {
+            "stormKickoffMs": 24.791,
+            "frames": 62,
+            "fps": 90.5,
+            "p50Ms": 11.04,
+            "p95Ms": 11.1,
+            "p99Ms": 11.16,
+            "maxMs": 11.16,
+            "jankFrames": 0,
+            "jankPct": 0
+          },
+          "w4": {
+            "kickoffMs": 7.728,
+            "frames": 73,
+            "fps": 90.5,
+            "p50Ms": 11.05,
+            "p95Ms": 11.07,
+            "p99Ms": 12.43,
+            "maxMs": 12.43,
+            "jankFrames": 0,
+            "jankPct": 0
+          },
+          "w5": {
+            "kickoffMs": 8.71,
+            "frames": 81,
+            "fps": 89.4,
+            "p50Ms": 11.04,
+            "p95Ms": 11.08,
+            "p99Ms": 22.09,
+            "maxMs": 22.09,
+            "jankFrames": 1,
+            "jankPct": 1.2
+          }
+        },
+        "gfx": {
+          "totalFrames": 349,
+          "jankyFrames": 10,
+          "jankyPct": 2.87,
+          "p50Ms": 6,
+          "p90Ms": 9,
+          "p95Ms": 12,
+          "p99Ms": 38
+        }
+      },
+      {
+        "coldStartMs": 247,
+        "payload": {
+          "engine": "ns-experiment-nsa1",
+          "density": 2.625,
+          "errors": 0,
+          "w1": {
+            "syncMs": 9.349,
+            "frameMs": 14.205
+          },
+          "w2": {
+            "kickoffMs": 5.818,
+            "frames": 68,
+            "fps": 90.5,
+            "p50Ms": 11.04,
+            "p95Ms": 11.07,
+            "p99Ms": 11.08,
+            "maxMs": 11.08,
+            "jankFrames": 0,
+            "jankPct": 0
+          },
+          "w3": {
+            "stormKickoffMs": 24.569,
+            "frames": 62,
+            "fps": 90.5,
+            "p50Ms": 11.04,
+            "p95Ms": 11.06,
+            "p99Ms": 11.07,
+            "maxMs": 11.07,
+            "jankFrames": 0,
+            "jankPct": 0
+          },
+          "w4": {
+            "kickoffMs": 8.527,
+            "frames": 73,
+            "fps": 90.5,
+            "p50Ms": 11.05,
+            "p95Ms": 11.11,
+            "p99Ms": 12.51,
+            "maxMs": 12.51,
+            "jankFrames": 0,
+            "jankPct": 0
+          },
+          "w5": {
+            "kickoffMs": 6.923,
+            "frames": 82,
+            "fps": 90.5,
+            "p50Ms": 11.04,
+            "p95Ms": 11.06,
+            "p99Ms": 11.08,
+            "maxMs": 11.08,
+            "jankFrames": 0,
+            "jankPct": 0
+          }
+        },
+        "gfx": {
+          "totalFrames": 349,
+          "jankyFrames": 8,
+          "jankyPct": 2.29,
+          "p50Ms": 6,
+          "p90Ms": 9,
+          "p95Ms": 11,
+          "p99Ms": 42
+        }
+      }
+    ]
+  }
+}

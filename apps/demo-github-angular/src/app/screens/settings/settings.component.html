@@ -1,0 +1,244 @@
+<div
+  #screenEl
+  class="page-fixed"
+  [style.backgroundColor]="theme.palette().canvas"
+>
+  <header
+    class="topbar"
+    [style.backgroundColor]="theme.palette().surface"
+    [style.borderColor]="theme.palette().border"
+  >
+    <div class="topbar-title-group">
+      <span class="topbar-title" [style.color]="theme.palette().textPrimary">Settings</span>
+      <span class="topbar-subtitle" [style.color]="theme.palette().textMuted">
+        {{ settings.authModeLabel() }} · {{ theme.palette().label }}
+      </span>
+    </div>
+  </header>
+
+  <Scroll class="page" [style.backgroundColor]="theme.palette().canvas">
+    <main class="page-body" [formGroup]="settingsForm">
+      <section
+        class="card"
+        [style.backgroundColor]="theme.palette().surface"
+        [style.borderColor]="theme.palette().border"
+      >
+        <span class="section-label" [style.color]="theme.palette().textMuted">
+          APPEARANCE THEME
+        </span>
+        <div class="theme-row">
+          @for (opt of themeOptions; track opt.mode) {
+            <div
+              class="theme-card"
+              [style.backgroundColor]="
+                theme.mode() === opt.mode
+                  ? theme.palette().accentSoft
+                  : theme.palette().surfaceElevated
+              "
+              [style.borderColor]="
+                theme.mode() === opt.mode ? theme.palette().accent : theme.palette().border
+              "
+              (tap)="selectTheme(opt.mode)"
+              role="button"
+              [attr.testId]="'theme-' + opt.mode"
+            >
+              <div
+                class="theme-swatch"
+                [style.backgroundColor]="opt.swatch"
+                [style.borderColor]="theme.palette().border"
+              ></div>
+              <span
+                class="theme-label"
+                [style.color]="
+                  theme.mode() === opt.mode ? theme.palette().accent : theme.palette().textPrimary
+                "
+              >
+                {{ opt.label }}
+              </span>
+            </div>
+          }
+        </div>
+      </section>
+
+      <section
+        class="card"
+        [style.backgroundColor]="theme.palette().surface"
+        [style.borderColor]="theme.palette().border"
+      >
+        <span class="section-label" [style.color]="theme.palette().textMuted">
+          PERSONAL ACCESS TOKEN (BEARER AUTH)
+        </span>
+        <div class="field-group">
+          <span class="field-label" [style.color]="theme.palette().textSecondary">
+            GitHub PAT (optional)
+          </span>
+          <TextField
+            class="field-input"
+            hint="ghp_... or github_pat_..."
+            formControlName="token"
+            [secure]="maskToken()"
+            [style.backgroundColor]="theme.palette().inputBg"
+            [style.color]="theme.palette().textPrimary"
+            aria-label="GitHub personal access token"
+            testId="settings-pat-input"
+          ></TextField>
+          @if (settingsForm.controls.token.touched && settingsForm.controls.token.errors) {
+            <span class="field-error" testId="settings-pat-error">
+              Token must start with ghp_ / github_pat_ or be at least 12 characters.
+            </span>
+          }
+        </div>
+
+        <div class="switch-row">
+          <div class="switch-copy">
+            <span class="row-title" [style.color]="theme.palette().textPrimary">
+              Mask Token Input
+            </span>
+            <span class="row-sub" [style.color]="theme.palette().textMuted">
+              Enables native EditText password mask
+            </span>
+          </div>
+          <Switch
+            formControlName="maskToken"
+            color="#58A6FF"
+            aria-label="Mask PAT"
+            testId="settings-mask-switch"
+          ></Switch>
+        </div>
+
+        <div class="switch-row">
+          <div class="switch-copy">
+            <span class="row-title" [style.color]="theme.palette().textPrimary">
+              Offline Fixture Mode
+            </span>
+            <span class="row-sub" [style.color]="theme.palette().textMuted">
+              Serve deterministic local fixtures without network calls
+            </span>
+          </div>
+          <Switch
+            formControlName="offlineMode"
+            color="#3FB950"
+            aria-label="Offline mode"
+            testId="settings-offline-switch"
+          ></Switch>
+        </div>
+
+        <div class="switch-row">
+          <div class="switch-copy">
+            <span class="row-title" [style.color]="theme.palette().textPrimary">
+              ETag 304 Conditional Cache
+            </span>
+            <span class="row-sub" [style.color]="theme.palette().textMuted">
+              Send If-None-Match headers to preserve rate-limit quota
+            </span>
+          </div>
+          <Switch
+            formControlName="etagEnabled"
+            color="#8957E5"
+            aria-label="ETag caching"
+            testId="settings-etag-switch"
+          ></Switch>
+        </div>
+
+        <div class="field-group">
+          <div class="row-between">
+            <span class="field-label" [style.color]="theme.palette().textSecondary">
+              Default Page Size
+            </span>
+            <span
+              class="settings-pill"
+              [style.color]="theme.palette().accent"
+              testId="settings-per-page-readout"
+            >
+              {{ perPageLabel() }}
+            </span>
+          </div>
+          <Slider
+            class="native-slider"
+            formControlName="defaultPerPage"
+            [minValue]="10"
+            [maxValue]="100"
+            [step]="5"
+            color="#58A6FF"
+            aria-label="Default page size"
+            testId="settings-per-page-slider"
+          ></Slider>
+        </div>
+
+        <div class="settings-actions">
+          <button
+            class="btn"
+            [style.backgroundColor]="theme.palette().surfaceElevated"
+            [style.borderColor]="theme.palette().border"
+            [style.color]="theme.palette().textSecondary"
+            (tap)="clearToken()"
+            testId="settings-clear-pat"
+          >
+            Clear PAT
+          </button>
+          <button
+            class="btn save-btn"
+            [class.btn-disabled]="settingsForm.invalid"
+            [disabled]="settingsForm.invalid"
+            [style.backgroundColor]="theme.palette().openGreen"
+            [style.borderColor]="theme.palette().openGreenBright"
+            [style.color]="'#FFFFFF'"
+            (tap)="saveSettings()"
+            testId="settings-save-btn"
+          >
+            Save Settings
+          </button>
+        </div>
+        <span
+          class="muted-line"
+          [style.color]="theme.palette().textMuted"
+          aria-live="polite"
+          testId="settings-status"
+        >
+          {{ savedMessage() }}
+        </span>
+      </section>
+
+      <section
+        class="card"
+        [style.backgroundColor]="theme.palette().surface"
+        [style.borderColor]="theme.palette().border"
+      >
+        <span class="section-label" [style.color]="theme.palette().textMuted">
+          HTTP & IMAGECACHEIT TELEMETRY
+        </span>
+        <span class="telemetry-line" [style.color]="theme.palette().textPrimary">
+          {{ rateLimit.summary() }} (used: {{ rateLimit.used() }})
+        </span>
+        <span class="telemetry-line" [style.color]="theme.palette().textSecondary">
+          {{ etagCache.summary() }}
+        </span>
+        <span class="muted-line" [style.color]="theme.palette().textMuted">
+          {{ imageCache.cacheStatsSummary() }}
+        </span>
+        <div class="settings-actions">
+          <button
+            class="btn btn-sm save-btn"
+            [style.backgroundColor]="theme.palette().surfaceElevated"
+            [style.borderColor]="theme.palette().border"
+            [style.color]="theme.palette().textPrimary"
+            (tap)="clearHttpCache()"
+            testId="settings-clear-cache"
+          >
+            Clear ETag Cache
+          </button>
+          <button
+            class="btn btn-sm save-btn"
+            [style.backgroundColor]="theme.palette().surfaceElevated"
+            [style.borderColor]="theme.palette().border"
+            [style.color]="theme.palette().textPrimary"
+            (tap)="clearImageCache()"
+            testId="settings-clear-images"
+          >
+            Clear Image Cache
+          </button>
+        </div>
+      </section>
+    </main>
+  </Scroll>
+</div>

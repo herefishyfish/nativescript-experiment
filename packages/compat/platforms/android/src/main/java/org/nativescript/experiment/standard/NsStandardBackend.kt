@@ -675,8 +675,14 @@ class NsStandardBackend :
     }
 
     override fun onNodeAttachedToExternalParent(nodeId: Int) {
-        val rec = nodes[nodeId] ?: return
-        syncLayoutParamsToParent(rec, rec.view)
+        val rec = nodes[nodeId]
+        if (rec != null) {
+            syncLayoutParamsToParent(rec, rec.view)
+            return
+        }
+        if (universal.hasNodes()) {
+            universal.onChildAttachedToUniversalParent(nodeId)
+        }
     }
 
     private fun attachViewToGroup(parentGroup: ViewGroup, childView: View, index: Int) {
@@ -2355,7 +2361,9 @@ class NsStandardBackend :
             }
             if (hasRadius) {
                 view.outlineProvider = ViewOutlineProvider.BACKGROUND
-                view.clipToOutline = true
+                if (view is ImageView) {
+                    view.clipToOutline = true
+                }
             }
             rec.hasBgApplied = true
             return
@@ -2406,7 +2414,9 @@ class NsStandardBackend :
             }
             if (hasRadius) {
                 view.outlineProvider = ViewOutlineProvider.BACKGROUND
-                view.clipToOutline = true
+                if (view is ImageView) {
+                    view.clipToOutline = true
+                }
             }
             rec.hasLayerBorder = true
             rec.hasBgApplied = true
@@ -2471,7 +2481,9 @@ class NsStandardBackend :
         view.background = layerDrawable
         if (hasRadius) {
             view.outlineProvider = ViewOutlineProvider.BACKGROUND
-            view.clipToOutline = true
+            if (view is ImageView) {
+                view.clipToOutline = true
+            }
         }
     }
 

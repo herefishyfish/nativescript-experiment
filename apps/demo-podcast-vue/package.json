@@ -1,0 +1,37 @@
+{
+  "name": "@ns-experiment/demo-podcast-vue",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/app.ts",
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "vue-tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "android:build": "node ../../scripts/build-android-app.mjs . --app-id=org.nativescript.experiment.podcastvue --app-name=\"Podcast Vue\" --abis=arm64-v8a",
+    "android:build:standard": "node ../../scripts/build-android-app.mjs . --app-id=org.nativescript.experiment.podcastvue --app-name=\"Podcast Vue\" --backend=standard --abis=arm64-v8a",
+    "android:clean": "node ../../scripts/build-android-app.mjs . --app-id=org.nativescript.experiment.podcastvue --app-name=\"Podcast Vue\" --abis=arm64-v8a --clean"
+  },
+  "dependencies": {
+    "@ns-experiment/core": "workspace:*",
+    "@ns-experiment/image-cache": "workspace:*",
+    "@ns-experiment/kernel": "workspace:*",
+    "@ns-experiment/layout-mason": "workspace:*",
+    "@ns-experiment/vue": "workspace:*",
+    "@ns-experiment/widget-animations": "workspace:*",
+    "@ns-experiment/widget-collection-view": "workspace:*",
+    "@ns-experiment/widget-gestures": "workspace:*",
+    "@ns-experiment/widget-navigation": "workspace:*",
+    "vue": "3.5.47",
+    "vue-router": "^4.6.5"
+  },
+  "devDependencies": {
+    "@nativescript/android": "~9.2.0",
+    "@ns-experiment/vite-plugin": "workspace:*",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.4.4"
+  }
+}

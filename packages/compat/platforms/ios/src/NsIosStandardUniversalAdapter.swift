@@ -42,6 +42,7 @@ internal final class NsIosStandardUniversalAdapter {
     static let strPropGridAutoFlow: Int32 = 110
     static let strPropGridAutoRows: Int32 = 111
     static let strPropGridAutoColumns: Int32 = 112
+    static let strPropCornerShape: Int32 = 113
 
     // Input widget prop IDs (0xA4)
     private static let inputPropText: Int32 = 1
@@ -245,6 +246,7 @@ internal final class NsIosStandardUniversalAdapter {
         var radiusTR: CGFloat = 0
         var radiusBR: CGFloat = 0
         var radiusBL: CGFloat = 0
+        var cornerCurveContinuous: Bool = false
 
         var lastText: String?
         var lastImageSrc: String?
@@ -792,6 +794,10 @@ internal final class NsIosStandardUniversalAdapter {
             layoutDirty = true
             rec.overflowY = value.trimmingCharacters(in: .whitespaces).lowercased()
             applyOverflow(rec, inBatch: inBatch)
+        case Self.strPropCornerShape:
+            let norm = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            rec.cornerCurveContinuous = (norm == "squircle" || norm == "continuous" || norm == "superellipse")
+            markDirty(rec, flag: Self.dirtyBg, inBatch: inBatch)
         default: break
         }
     }
@@ -1310,6 +1316,7 @@ internal final class NsIosStandardUniversalAdapter {
             bs.colorRight = rec.borderColor; bs.colorBottom = rec.borderColor
             bs.radiusTL = rec.radiusTL; bs.radiusTR = rec.radiusTR
             bs.radiusBR = rec.radiusBR; bs.radiusBL = rec.radiusBL
+            bs.cornerCurveContinuous = rec.cornerCurveContinuous
             bs.apply(to: v)
         }
 

@@ -1,0 +1,58 @@
+<Page xmlns:shared="../../shared" navigatingTo="onNavigatingTo" unloaded="onUnloaded">
+  <shared:demo-topbar title="Rich Text &amp; Spans" icon="R" color="#FDCB6E" iconTextColor="#0F172A" backTap="onBack" />
+
+  <Scroll class="page">
+    <main class="page-body stack">
+      <section class="block">
+        <Label class="section-label" text="NATIVE FORMATTEDSTRING (0xA1 propId=120 SpannableStringBuilder)" />
+        <div class="card rich-stage" testId="rich-text-stage">
+          <Label
+            id="rich-hero"
+            testId="rich-hero"
+            class="rich-hero"
+            textWrap="true"
+            text="{{ fallbackText }}"
+          />
+        </div>
+        <Label class="summary" text="{{ wireSummary }}" />
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="RICH SPAN PRESET" />
+        <Repeater class="chip-row" items="{{ presetOptions }}">
+          <Repeater.itemTemplate>
+            <div
+              class="chip {{ value === $parent.preset ? 'active' : '' }}"
+              role="button"
+              testId="{{ 'rich-preset-' + value }}"
+              tap="selectPreset(value)"
+            >
+              <Label class="chip-label" text="{{ label }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="card tap-card" testId="rich-tap-card">
+        <Label class="section-label" text="CLICKABLE SPANTAP EVENTS (ClickableSpan)" />
+        <Label class="tap-readout" testId="rich-span-readout" aria-live="polite" text="{{ lastSpanTap }}" />
+        <div class="chip-row">
+          <Button class="sim-tap-btn" testId="rich-sim-mention" tap="simulateTap('mention:nstudio')" text="Sim @nstudio" />
+          <Button class="sim-tap-btn" testId="rich-sim-issue" tap="simulateTap('issue:412')" text="Sim #412" />
+          <Button class="sim-tap-btn" testId="rich-sim-link" tap="simulateTap('https://nativescript.org')" text="Sim URL" />
+        </div>
+      </section>
+
+      <section class="card specimen-card" testId="rich-specimen-card">
+        <Label class="section-label" text="ALL SPAN STYLES SPECIMEN (COLOR · BOLD · ITALIC · STRIKE · MONO)" />
+        <Label
+          id="rich-specimen"
+          testId="rich-specimen"
+          class="rich-specimen"
+          textWrap="true"
+          text="Color, Bold, Italic, Underline, Strike, Monospace &amp; Clickable Link"
+        />
+      </section>
+    </main>
+  </Scroll>
+</Page>

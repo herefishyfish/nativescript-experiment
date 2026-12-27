@@ -202,6 +202,15 @@
       "windows": "./dist/timer.js",
       "linux": "./dist/timer.js",
       "default": "./dist/timer.js"
+    },
+    "./widgets": {
+      "types": "./dist/widgets/index.d.ts",
+      "android": "./dist/widgets/index.js",
+      "ios": "./dist/widgets/index.js",
+      "macos": "./dist/widgets/index.js",
+      "windows": "./dist/widgets/index.js",
+      "linux": "./dist/widgets/index.js",
+      "default": "./dist/widgets/index.js"
     }
   },
   "scripts": {
@@ -210,9 +219,13 @@
     "test": "vitest run"
   },
   "peerDependencies": {
+    "@ns-experiment/kernel": "workspace:*",
     "vitest": "^5.0.0"
   },
   "peerDependenciesMeta": {
+    "@ns-experiment/kernel": {
+      "optional": true
+    },
     "vitest": {
       "optional": true
     }

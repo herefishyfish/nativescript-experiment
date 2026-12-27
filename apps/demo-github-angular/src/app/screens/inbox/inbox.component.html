@@ -1,0 +1,161 @@
+<div
+  #screenEl
+  class="page-fixed"
+  [style.backgroundColor]="theme.palette().canvas"
+>
+  <header
+    class="topbar"
+    [style.backgroundColor]="theme.palette().surface"
+    [style.borderColor]="theme.palette().border"
+  >
+    <div class="topbar-title-group">
+      <span class="topbar-title" [style.color]="theme.palette().textPrimary">Inbox</span>
+      <span class="topbar-subtitle" [style.color]="theme.palette().textMuted">
+        {{ unreadCount() }} unread notifications
+      </span>
+    </div>
+
+    @if (unreadCount() > 0) {
+      <div
+        class="mark-read-btn"
+        [style.backgroundColor]="theme.palette().surfaceElevated"
+        [style.borderColor]="theme.palette().border"
+        (tap)="markAllRead()"
+        role="button"
+        testId="inbox-mark-all-read"
+      >
+        <Image
+          src="res://ic_check"
+          stretch="aspectFit"
+          [tintColor]="theme.palette().openGreenBright"
+          style="width: 16; height: 16;"
+        ></Image>
+        <span class="mark-read-text" [style.color]="theme.palette().textPrimary">Read all</span>
+      </div>
+    }
+  </header>
+
+  <div
+    class="inbox-filters"
+    [style.backgroundColor]="theme.palette().surface"
+    [style.borderColor]="theme.palette().border"
+  >
+    <div
+      class="filter-pill"
+      [style.backgroundColor]="
+        filterMode() === 'all' ? theme.palette().accent : theme.palette().chipBg
+      "
+      (tap)="filterMode.set('all')"
+      role="button"
+      testId="inbox-filter-all"
+    >
+      <span
+        class="filter-pill-text"
+        [style.color]="filterMode() === 'all' ? '#FFFFFF' : theme.palette().textSecondary"
+      >
+        All ({{ items().length }})
+      </span>
+    </div>
+
+    <div
+      class="filter-pill"
+      [style.backgroundColor]="
+        filterMode() === 'unread' ? theme.palette().accent : theme.palette().chipBg
+      "
+      (tap)="filterMode.set('unread')"
+      role="button"
+      testId="inbox-filter-unread"
+    >
+      <span
+        class="filter-pill-text"
+        [style.color]="filterMode() === 'unread' ? '#FFFFFF' : theme.palette().textSecondary"
+      >
+        Unread ({{ unreadCount() }})
+      </span>
+    </div>
+  </div>
+
+  <Scroll class="page" [style.backgroundColor]="theme.palette().canvas">
+    <main class="page-body">
+      @for (item of items(); track item.id) {
+        <section
+          class="card inbox-card"
+          [style.backgroundColor]="theme.palette().surface"
+          [style.borderColor]="item.unread ? theme.palette().accent : theme.palette().border"
+          (tap)="openNotification(item)"
+          role="button"
+          [attr.testId]="'inbox-item-' + item.issueNumber"
+        >
+          <div class="row-between">
+            <div class="row" style="gap: 8;">
+              @if (item.unread) {
+                <div
+                  class="unread-dot"
+                  [style.backgroundColor]="theme.palette().accent"
+                ></div>
+              }
+              <Image
+                [src]="item.state === 'open' ? 'res://ic_issue_open' : 'res://ic_issue_closed'"
+                stretch="aspectFit"
+                [tintColor]="
+                  item.state === 'open'
+                    ? theme.palette().openGreenBright
+                    : theme.palette().closedPurpleBright
+                "
+                style="width: 16; height: 16;"
+              ></Image>
+              <span class="inbox-repo" [style.color]="theme.palette().textMuted">
+                {{ item.owner }}/{{ item.repo }} #{{ item.issueNumber }}
+              </span>
+            </div>
+
+            <span class="inbox-time" [style.color]="theme.palette().textMuted">
+              {{ formatTime(item.updated_at) }}
+            </span>
+          </div>
+
+          <span class="inbox-title" [style.color]="theme.palette().textPrimary" [maxLines]="2">
+            {{ item.title }}
+          </span>
+
+          <div class="row-between">
+            <div class="row" style="gap: 6;">
+              <Image
+                [src]="item.actor.avatar_url"
+                stretch="aspectFill"
+                clip="true"
+                class="avatar-sm"
+                [style.backgroundColor]="theme.palette().surfaceElevated"
+              ></Image>
+              <span class="inbox-repo" [style.color]="theme.palette().textSecondary">
+                {{ item.actor.login }}
+              </span>
+            </div>
+
+            <div
+              class="reason-pill"
+              [style.backgroundColor]="theme.palette().accentSoft"
+            >
+              <span class="reason-text" [style.color]="theme.palette().accent">
+                {{ reasonLabel(item.reason) }}
+              </span>
+            </div>
+          </div>
+        </section>
+      } @empty {
+        <section
+          class="card"
+          [style.backgroundColor]="theme.palette().surface"
+          [style.borderColor]="theme.palette().border"
+        >
+          <span class="inbox-title" [style.color]="theme.palette().textPrimary">
+            All caught up
+          </span>
+          <span class="muted-line" [style.color]="theme.palette().textMuted">
+            No unread triage alerts remaining.
+          </span>
+        </section>
+      }
+    </main>
+  </Scroll>
+</div>

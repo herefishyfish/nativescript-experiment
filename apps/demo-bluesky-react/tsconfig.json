@@ -7,10 +7,14 @@
     "paths": {
       "@ns-experiment/core": ["../../packages/core/src/index.ts"],
       "@ns-experiment/compat": ["../../packages/compat/src/index.ts"],
+      "@ns-experiment/host": ["../../packages/host/src/index.ts"],
       "@ns-experiment/image-cache": ["../../packages/image-cache/src/index.ts"],
       "@ns-experiment/kernel": ["../../packages/kernel/src/index.ts"],
       "@ns-experiment/react": ["../../packages/react/src/index.ts"],
-      "@ns-experiment/widget-collection-view": ["../../packages/widget-collection-view/src/index.ts"]
+      "@ns-experiment/widget-animations": ["../../packages/widget-animations/src/index.ts"],
+      "@ns-experiment/widget-collection-view": ["../../packages/widget-collection-view/src/index.ts"],
+      "@ns-experiment/widget-gestures": ["../../packages/widget-gestures/src/index.ts"],
+      "@ns-experiment/widget-navigation": ["../../packages/widget-navigation/src/index.ts"]
     }
   },
   "include": ["src"]

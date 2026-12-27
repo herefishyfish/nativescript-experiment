@@ -64,11 +64,85 @@ export type CollectionItemActionListener<TItem> = (event: CollectionItemActionEv
 export type CollectionLoadMoreListener = (event: CollectionLoadMoreEvent) => void;
 export type CollectionScrollListener = (event: CollectionScrollEvent) => void;
 
+/**
+ * Default per-chunk UTF-8 JSON byte budget (96 KB) keeping `itemsJson` / `patchItemsJson`
+ * commands safely under the 256 KB SAB string slab even for 200+ item threads or feeds.
+ */
+export const DEFAULT_COLLECTION_CHUNK_MAX_BYTES = 96 * 1024;
+
+/** Default maximum item count per chunked `itemsJson` / `patchItemsJson` batch. */
+export const DEFAULT_COLLECTION_CHUNK_MAX_ITEMS = 32;
+
+const chunkTextEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
+function utf8ByteLength(str: string): number {
+  if (chunkTextEncoder) return chunkTextEncoder.encode(str).byteLength;
+  let bytes = 0;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    if (c < 0x80) bytes += 1;
+    else if (c < 0x800) bytes += 2;
+    else if (c >= 0xd800 && c <= 0xdbff) {
+      bytes += 4;
+      i++;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
+function partitionItemChunks<TItem>(
+  items: readonly TItem[],
+  maxBytes: number,
+  maxItems: number,
+): TItem[][] {
+  if (items.length === 0) return [];
+  const capBytes = Math.max(1024, Math.trunc(maxBytes));
+  const capCount = Math.max(1, Math.trunc(maxItems));
+
+  // Fast path: small lists that fit within both limits need only a single chunk.
+  if (items.length <= capCount) {
+    const serialized = JSON.stringify(items);
+    if (utf8ByteLength(serialized) <= capBytes) {
+      return [items.slice()];
+    }
+  }
+
+  const chunks: TItem[][] = [];
+  let current: TItem[] = [];
+  // Account for surrounding JSON wrapper overhead (`[{"op":"append","items":[...]}]`).
+  let currentBytes = 40;
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!;
+    const itemBytes = utf8ByteLength(JSON.stringify(item)) + 1;
+    if (
+      current.length > 0 &&
+      (current.length >= capCount || currentBytes + itemBytes > capBytes)
+    ) {
+      chunks.push(current);
+      current = [];
+      currentBytes = 40;
+    }
+    current.push(item);
+    currentBytes += itemBytes;
+  }
+  if (current.length > 0) {
+    chunks.push(current);
+  }
+  return chunks;
+}
+
 export interface CollectionViewOptions<TItem = Record<string, unknown>> {
   /** Existing `NodeId` to adopt; when omitted a new dynamic `"ns/CollectionView"` node is created. */
   readonly nodeId?: NodeId | number | undefined;
   /** Skip emitting `CREATE_DYNAMIC` when attaching to a node already created by a framework renderer. */
   readonly adoptExistingNode?: boolean | undefined;
+  /** Optional flush callback invoked between chunks when large item arrays are auto-chunked. */
+  readonly flushChunk?: (() => void) | undefined;
+  /** Maximum UTF-8 JSON bytes per SAB slab chunk (default `96 * 1024`). */
+  readonly maxChunkBytes?: number | undefined;
+  /** Maximum items per SAB slab chunk (default `32`). */
+  readonly maxChunkItems?: number | undefined;
   readonly templates?: readonly CollectionTemplateDefinition[] | CollectionTemplateMap | undefined;
   readonly items?: readonly TItem[] | undefined;
   readonly observableItems?: ObservableArrayLike<TItem> | undefined;
@@ -125,6 +199,9 @@ function readObservableSnapshot<TItem>(arr: ObservableArrayLike<TItem>): TItem[]
 export class CollectionViewController<TItem = Record<string, unknown>> {
   readonly nodeId: NodeId;
   private readonly producer: DynamicCommandTarget;
+  private readonly flushFn: (() => void) | null;
+  private readonly maxChunkBytes: number;
+  private readonly maxChunkItems: number;
   private items: TItem[] = [];
   private templates: readonly CollectionTemplateDefinition[] = [];
   private readonly tapListeners = new Set<CollectionItemTapListener<TItem>>();
@@ -138,6 +215,16 @@ export class CollectionViewController<TItem = Record<string, unknown>> {
 
   constructor(producer: DynamicCommandTarget, options: CollectionViewOptions<TItem> = {}) {
     this.producer = producer;
+    const producerWithFlush = producer as DynamicCommandTarget & { flush?: () => unknown };
+    this.flushFn =
+      options.flushChunk ??
+      (typeof producerWithFlush.flush === 'function'
+        ? () => {
+            producerWithFlush.flush!();
+          }
+        : null);
+    this.maxChunkBytes = options.maxChunkBytes ?? DEFAULT_COLLECTION_CHUNK_MAX_BYTES;
+    this.maxChunkItems = options.maxChunkItems ?? DEFAULT_COLLECTION_CHUNK_MAX_ITEMS;
     if (options.adoptExistingNode && options.nodeId !== undefined) {
       this.nodeId = (Number(options.nodeId) >>> 0) as NodeId;
     } else {
@@ -229,8 +316,24 @@ export class CollectionViewController<TItem = Record<string, unknown>> {
 
   setItems(items: readonly TItem[]): this {
     this.assertAlive();
-    this.items = items.slice();
-    CollectionViewWidget.set(this.producer, this.nodeId, 'itemsJson', this.items);
+    const copy = items.slice();
+    this.items = copy;
+    if (copy.length === 0) {
+      CollectionViewWidget.set(this.producer, this.nodeId, 'itemsJson', copy);
+      return this;
+    }
+    const chunks = partitionItemChunks(copy, this.maxChunkBytes, this.maxChunkItems);
+    CollectionViewWidget.set(this.producer, this.nodeId, 'itemsJson', chunks[0]!);
+    if (chunks.length > 1) {
+      this.flushFn?.();
+      for (let i = 1; i < chunks.length; i++) {
+        const patch: readonly CollectionPatchOp<TItem>[] = [{ op: 'append', items: chunks[i]! }];
+        CollectionViewWidget.set(this.producer, this.nodeId, 'patchItemsJson', patch);
+        if (i < chunks.length - 1) {
+          this.flushFn?.();
+        }
+      }
+    }
     return this;
   }
 
@@ -239,8 +342,14 @@ export class CollectionViewController<TItem = Record<string, unknown>> {
     if (items.length === 0) return this;
     const copy = items.slice();
     this.items.push(...copy);
-    const patch: readonly CollectionPatchOp<TItem>[] = [{ op: 'append', items: copy }];
-    CollectionViewWidget.set(this.producer, this.nodeId, 'patchItemsJson', patch);
+    const chunks = partitionItemChunks(copy, this.maxChunkBytes, this.maxChunkItems);
+    for (let i = 0; i < chunks.length; i++) {
+      const patch: readonly CollectionPatchOp<TItem>[] = [{ op: 'append', items: chunks[i]! }];
+      CollectionViewWidget.set(this.producer, this.nodeId, 'patchItemsJson', patch);
+      if (i < chunks.length - 1) {
+        this.flushFn?.();
+      }
+    }
     return this;
   }
 

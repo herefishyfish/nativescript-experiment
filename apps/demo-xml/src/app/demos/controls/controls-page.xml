@@ -28,14 +28,14 @@
             <Label class="row-title" text="Mask Input (Password)" />
             <Label class="row-sub" text="Toggles EditText secure mode live" />
           </div>
-          <Switch checked="{{ secureMode }}" color="#6C5CE7" aria-label="Mask input switch" />
+          <Switch class="native-switch" checked="{{ secureMode }}" color="#6C5CE7" aria-label="Mask input switch" testId="switch-secure" />
         </div>
         <div class="switch-row">
           <div class="switch-copy">
             <Label class="row-title" text="Notifications" />
             <Label class="row-sub" text="NativeSwitch two-way state sync" />
           </div>
-          <Switch checked="{{ notifications }}" color="#00B894" aria-label="Notifications switch" />
+          <Switch class="native-switch" checked="{{ notifications }}" color="#00B894" aria-label="Notifications switch" testId="switch-notifications" />
         </div>
         <Label class="status-line" text="{{ switchSummary }}" />
       </section>

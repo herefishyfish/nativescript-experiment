@@ -1,157 +1,152 @@
-/** Canonical 8-bit widget opcode for Animations driver (0xA9). */
-export const ANIMATIONS_WIDGET_OPCODE = 0xa9 as const;
+export {
+  ANIM_ITERATIONS_INFINITE_BITS,
+  ANIM_PROGRAM_HEADER_BYTES,
+  ANIM_PROGRAM_HEADER_WORDS,
+  ANIM_PROGRAM_MAGIC,
+  ANIM_PROGRAM_VERSION,
+  ANIM_SEG_CURVE_INHERIT,
+  ANIM_STOP_BYTES,
+  ANIM_STOP_FLAG_FROM_CURRENT,
+  ANIM_STOP_WORDS,
+  ANIM_TRACK_HEADER_BYTES,
+  AnimControlOp,
+  AnimCurveKind,
+  AnimFlag,
+  AnimKind,
+  AnimTrackProp,
+  TransformProp,
+  decodeAnimationProgram,
+  encodeAnimationProgram,
+  type AnimControlOpValue,
+  type AnimCurveKindValue,
+  type AnimFlagValue,
+  type AnimKindValue,
+  type AnimTrackPropValue,
+  type DecodedAnimStop,
+  type DecodedAnimTrack,
+  type DecodedAnimationProgram,
+  type EncodedAnimStop,
+  type EncodedAnimTrack,
+  type EncodedAnimationProgram,
+  type TransformPropValue,
+} from './protocol.js';
 
-export const AnimationProp = {
-  TRANSLATE_X: 1,
-  TRANSLATE_Y: 2,
-  SCALE_X: 3,
-  SCALE_Y: 4,
-  ROTATE: 5,
-  OPACITY: 6,
-  BACKGROUND_COLOR: 7,
-} as const;
+export {
+  Easings,
+  clamp,
+  clamp01,
+  cubicBezier,
+  f32ToU32,
+  lerpNumber,
+  lerpRgba,
+  resolveCurve,
+  stepSpringScalar,
+  steps,
+  u32ToF32,
+  type SpringStepState,
+} from './math.js';
 
-export type AnimationPropId =
-  (typeof AnimationProp)[keyof typeof AnimationProp];
+export {
+  createAnimationId,
+  isAnimationId,
+  type AnimatablePropName,
+  type AnimatableValues,
+  type AnimationCommandSink,
+  type AnimationDirection,
+  type AnimationEngineMode,
+  type AnimationFillMode,
+  type AnimationHandle,
+  type AnimationId,
+  type AnimationKeyframe,
+  type AnimationOutcome,
+  type AnimationSpec,
+  type AnimationState,
+  type CancelOptions,
+  type CurveSpec,
+  type EasingFunction,
+  type ExtrapolateMode,
+  type FlipRect,
+  type FlipTransform,
+  type InterpolatorOptions,
+  type KeyframesSpec,
+  type NamedCurve,
+  type SharedElementOptions,
+  type SharedElementPair,
+  type SpringSpec,
+  type TimelineEntry,
+  type TimelineHandle,
+  type TimingSpec,
+} from './types.js';
 
-export interface AnimationCommandSink<TNode extends number = number> {
-  createNode?(widgetOpcode: number, flags?: number): TNode;
-  setWidgetProp(
-    nodeId: TNode,
-    widgetOpcode: number,
-    propId: number,
-    arg0: number,
-    arg1?: number,
-  ): void;
-  setWidgetStringProp?(
-    nodeId: TNode,
-    widgetOpcode: number,
-    propId: number,
-    value: string,
-  ): void;
-  /** Optional direct host opacity hook matching `@ns-experiment/kernel`. */
-  setHostOpacity?(nodeId: TNode, opacity: number): void;
-  /** Optional direct host backgroundColor hook matching `@ns-experiment/kernel`. */
-  setHostBgColor?(nodeId: TNode, rgba: number): void;
-}
+export {
+  ANIMATIONS_WIDGET_OPCODE,
+  AnimationProp,
+  applyAnimatedValues,
+  emitTrackValue,
+  type AnimationPropId,
+} from './sink-adapter.js';
 
-const f32Scratch = new Float32Array(1);
-const u32Scratch = new Uint32Array(f32Scratch.buffer);
+export {
+  createColorInterpolator,
+  createInterpolator,
+} from './interpolator.js';
 
-export function f32ToU32(value: number): number {
-  f32Scratch[0] = value;
-  return u32Scratch[0]!;
-}
+export {
+  animateSharedElements,
+  computeFlipTransform,
+  type SharedElementAnimator,
+} from './shared-element.js';
 
-export function u32ToF32(bits: number): number {
-  u32Scratch[0] = bits >>> 0;
-  return f32Scratch[0]!;
-}
+export {
+  createParallelTimeline,
+  createSequenceTimeline,
+  createStaggerTimeline,
+  type TimelineHost,
+} from './timeline.js';
 
-export type EasingFunction = (t: number) => number;
+export {
+  AnimationEngine,
+  type AnimationEngineOptions,
+} from './engine.js';
 
-function clamp01(t: number): number {
-  return t <= 0 ? 0 : t >= 1 ? 1 : t;
-}
-
-/** Creates a standard CSS cubic-bezier easing curve. */
-export function cubicBezier(
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-): EasingFunction {
-  const cx = 3 * x1;
-  const bx = 3 * (x2 - x1) - cx;
-  const ax = 1 - cx - bx;
-
-  const cy = 3 * y1;
-  const by = 3 * (y2 - y1) - cy;
-  const ay = 1 - cy - by;
-
-  const sampleX = (u: number): number => ((ax * u + bx) * u + cx) * u;
-  const sampleY = (u: number): number => ((ay * u + by) * u + cy) * u;
-  const sampleDerivativeX = (u: number): number =>
-    (3 * ax * u + 2 * bx) * u + cx;
-
-  return (t: number): number => {
-    const x = clamp01(t);
-    if (x === 0 || x === 1) return x;
-    let u = x;
-    for (let i = 0; i < 6; i += 1) {
-      const err = sampleX(u) - x;
-      if (Math.abs(err) < 1e-6) break;
-      const deriv = sampleDerivativeX(u);
-      if (Math.abs(deriv) < 1e-6) break;
-      u -= err / deriv;
-    }
-    return sampleY(clamp01(u));
-  };
-}
-
-export const Easings = Object.freeze({
-  linear: (t: number): number => clamp01(t),
-  easeIn: cubicBezier(0.42, 0, 1, 1),
-  easeOut: cubicBezier(0, 0, 0.58, 1),
-  easeInOut: cubicBezier(0.42, 0, 0.58, 1),
-});
-
-/** Linearly interpolates two packed `0xRRGGBBAA` u32 RGBA colors. */
-export function lerpRgba(fromRgba: number, toRgba: number, t: number): number {
-  const k = clamp01(t);
-  const r0 = (fromRgba >>> 24) & 0xff;
-  const g0 = (fromRgba >>> 16) & 0xff;
-  const b0 = (fromRgba >>> 8) & 0xff;
-  const a0 = fromRgba & 0xff;
-
-  const r1 = (toRgba >>> 24) & 0xff;
-  const g1 = (toRgba >>> 16) & 0xff;
-  const b1 = (toRgba >>> 8) & 0xff;
-  const a1 = toRgba & 0xff;
-
-  const r = Math.round(r0 + (r1 - r0) * k) & 0xff;
-  const g = Math.round(g0 + (g1 - g0) * k) & 0xff;
-  const b = Math.round(b0 + (b1 - b0) * k) & 0xff;
-  const a = Math.round(a0 + (a1 - a0) * k) & 0xff;
-
-  return (((r << 24) | (g << 16) | (b << 8) | a) >>> 0);
-}
-
-export interface AnimatableValues {
-  readonly opacity?: number;
-  readonly translateX?: number;
-  readonly translateY?: number;
-  readonly scaleX?: number;
-  readonly scaleY?: number;
-  readonly rotate?: number;
-  readonly backgroundColor?: number;
-}
-
-export interface AnimationKeyframe extends AnimatableValues {
-  /** Normalized progress offset in `[0, 1]`. */
-  readonly offset: number;
-}
+import {
+  Easings,
+  clamp01,
+  lerpRgba,
+  stepSpringScalar,
+} from './math.js';
+import {
+  ANIMATIONS_WIDGET_OPCODE,
+  AnimationProp,
+  applyAnimatedValues,
+} from './sink-adapter.js';
+import type {
+  AnimatableValues,
+  AnimationCommandSink,
+  AnimationKeyframe,
+  EasingFunction,
+} from './types.js';
 
 export interface TimingAnimationOptions {
   readonly durationMs: number;
-  readonly delayMs?: number;
-  readonly easing?: EasingFunction;
-  readonly from?: AnimatableValues;
-  readonly to?: AnimatableValues;
-  readonly keyframes?: readonly AnimationKeyframe[];
-  readonly signal?: AbortSignal;
+  readonly delayMs?: number | undefined;
+  readonly easing?: EasingFunction | undefined;
+  readonly from?: AnimatableValues | undefined;
+  readonly to?: AnimatableValues | undefined;
+  readonly keyframes?: readonly AnimationKeyframe[] | undefined;
+  readonly signal?: AbortSignal | undefined;
 }
 
 export interface SpringAnimationOptions {
   readonly from: AnimatableValues;
   readonly to: AnimatableValues;
-  readonly stiffness?: number;
-  readonly damping?: number;
-  readonly mass?: number;
-  readonly initialVelocity?: number;
-  readonly restDelta?: number;
-  readonly restSpeed?: number;
-  readonly signal?: AbortSignal;
+  readonly stiffness?: number | undefined;
+  readonly damping?: number | undefined;
+  readonly mass?: number | undefined;
+  readonly initialVelocity?: number | undefined;
+  readonly restDelta?: number | undefined;
+  readonly restSpeed?: number | undefined;
+  readonly signal?: AbortSignal | undefined;
 }
 
 export interface AnimationController {
@@ -161,80 +156,7 @@ export interface AnimationController {
   cancel(): void;
 }
 
-/** Applies a numeric animation snapshot to the kernel/host sink with zero strings. */
-export function applyAnimatedValues<TNode extends number>(
-  sink: AnimationCommandSink<TNode>,
-  nodeId: TNode,
-  values: AnimatableValues,
-): void {
-  if (values.opacity !== undefined) {
-    if (sink.setHostOpacity) {
-      sink.setHostOpacity(nodeId, values.opacity);
-    } else {
-      sink.setWidgetProp(
-        nodeId,
-        ANIMATIONS_WIDGET_OPCODE,
-        AnimationProp.OPACITY,
-        f32ToU32(values.opacity),
-      );
-    }
-  }
-  if (values.translateX !== undefined) {
-    sink.setWidgetProp(
-      nodeId,
-      ANIMATIONS_WIDGET_OPCODE,
-      AnimationProp.TRANSLATE_X,
-      f32ToU32(values.translateX),
-    );
-  }
-  if (values.translateY !== undefined) {
-    sink.setWidgetProp(
-      nodeId,
-      ANIMATIONS_WIDGET_OPCODE,
-      AnimationProp.TRANSLATE_Y,
-      f32ToU32(values.translateY),
-    );
-  }
-  if (values.scaleX !== undefined) {
-    sink.setWidgetProp(
-      nodeId,
-      ANIMATIONS_WIDGET_OPCODE,
-      AnimationProp.SCALE_X,
-      f32ToU32(values.scaleX),
-    );
-  }
-  if (values.scaleY !== undefined) {
-    sink.setWidgetProp(
-      nodeId,
-      ANIMATIONS_WIDGET_OPCODE,
-      AnimationProp.SCALE_Y,
-      f32ToU32(values.scaleY),
-    );
-  }
-  if (values.rotate !== undefined) {
-    sink.setWidgetProp(
-      nodeId,
-      ANIMATIONS_WIDGET_OPCODE,
-      AnimationProp.ROTATE,
-      f32ToU32(values.rotate),
-    );
-  }
-  if (values.backgroundColor !== undefined) {
-    const rgba = values.backgroundColor >>> 0;
-    if (sink.setHostBgColor) {
-      sink.setHostBgColor(nodeId, rgba);
-    } else {
-      sink.setWidgetProp(
-        nodeId,
-        ANIMATIONS_WIDGET_OPCODE,
-        AnimationProp.BACKGROUND_COLOR,
-        rgba,
-      );
-    }
-  }
-}
-
-const SCALAR_KEYS = [
+const LEGACY_SCALAR_KEYS = [
   'opacity',
   'translateX',
   'translateY',
@@ -266,7 +188,7 @@ function interpolateKeyframes(
   const localT = span <= 0 ? 1 : clamp01((easedProgress - prev.offset) / span);
 
   const out: Record<string, number> = {};
-  for (const key of SCALAR_KEYS) {
+  for (const key of LEGACY_SCALAR_KEYS) {
     const a = prev[key];
     const b = next[key];
     if (a !== undefined && b !== undefined) {
@@ -394,14 +316,18 @@ export function createSpringAnimation<TNode extends number>(
       if (cancelled || finished) {
         return lastSnapshot;
       }
-      const dt = Math.min(0.064, Math.max(0, deltaMs / 1000));
-      const displacement = position - 1;
-      const springForce = -stiffness * displacement;
-      const dampingForce = -damping * velocity;
-      const acceleration = (springForce + dampingForce) / mass;
-
-      velocity += acceleration * dt;
-      position += velocity * dt;
+      const dt = Math.max(0, deltaMs / 1000);
+      const next = stepSpringScalar(
+        position,
+        velocity,
+        1,
+        stiffness,
+        damping,
+        mass,
+        dt,
+      );
+      position = next.pos;
+      velocity = next.vel;
 
       const settled =
         Math.abs(1 - position) <= restDelta && Math.abs(velocity) <= restSpeed;
@@ -413,7 +339,7 @@ export function createSpringAnimation<TNode extends number>(
       }
 
       const out: Record<string, number> = {};
-      for (const key of SCALAR_KEYS) {
+      for (const key of LEGACY_SCALAR_KEYS) {
         const a = options.from[key];
         const b = options.to[key];
         if (a !== undefined && b !== undefined) {

@@ -1,0 +1,52 @@
+.composer-status {
+  height: 18;
+  font-size: 11;
+  font-weight: bold;
+}
+
+.body-input {
+  height: 78;
+}
+
+.preset-row {
+  display: flex;
+  flex-direction: row;
+  gap: 6;
+  height: 30;
+  margin-top: 2;
+}
+
+.preset-chip {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  flex-grow: 1;
+  gap: 5;
+  height: 28;
+  border-radius: 14;
+  border-width: 1;
+}
+
+.preset-dot {
+  width: 7;
+  height: 7;
+  border-radius: 4;
+}
+
+.preset-text {
+  height: 16;
+  font-size: 11;
+  font-weight: bold;
+}
+
+.action-row {
+  display: flex;
+  flex-direction: row;
+  gap: 10;
+  margin-top: 6;
+}
+
+.submit-btn {
+  flex-grow: 1;
+}

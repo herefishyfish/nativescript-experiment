@@ -541,5 +541,70 @@ describe('@ns-experiment/widget-collection-view', () => {
       // Keep f32ToU32 import exercised cleanly
       expect(f32ToU32(1.5)).toBeGreaterThan(0);
     });
+
+    it('auto-chunks large setItems and appendItems payloads below 96 KB / 32 items and flushes between chunks', () => {
+      const ring = CommandRingBuffer.create({ capacity: 1024, slabCapacity: 256 * 1024 });
+      const producer = new CommandProducer(ring);
+      const drainedBatches: CapturedCommand[][] = [];
+      let flushCount = 0;
+
+      const flush = (): void => {
+        flushCount += 1;
+        drainedBatches.push(drainAll(ring));
+      };
+
+      const ctrl = new CollectionViewController(producer, { flushChunk: flush });
+      flush();
+      drainedBatches.length = 0;
+      flushCount = 0;
+
+      // 1) Item-count chunking: 100 items -> 4 chunks (32 + 32 + 32 + 4), 3 intermediate flushes
+      const many = Array.from({ length: 100 }, (_, i) => ({
+        id: i,
+        title: `Post #${i}`,
+        body: 'x'.repeat(200),
+      }));
+      ctrl.setItems(many);
+      flush();
+
+      const allCmds = drainedBatches.flat();
+      expect(allCmds).toHaveLength(4);
+      expect(flushCount).toBe(4); // 3 between chunks + 1 trailing flush
+      expect(allCmds[0]!.propId).toBe(CollectionViewWidget.propIds.itemsJson);
+      expect(JSON.parse(allCmds[0]!.payloadText!)).toHaveLength(32);
+      for (let i = 1; i < allCmds.length; i++) {
+        expect(allCmds[i]!.propId).toBe(CollectionViewWidget.propIds.patchItemsJson);
+      }
+      const reconstructed: unknown[] = [...JSON.parse(allCmds[0]!.payloadText!)];
+      for (let i = 1; i < allCmds.length; i++) {
+        const patches = JSON.parse(allCmds[i]!.payloadText!) as Array<{ op: string; items: unknown[] }>;
+        expect(patches).toHaveLength(1);
+        expect(patches[0]!.op).toBe('append');
+        reconstructed.push(...patches[0]!.items);
+      }
+      expect(reconstructed).toHaveLength(100);
+      expect(ctrl.itemCount).toBe(100);
+
+      // 2) Byte-budget chunking: 20 items x ~10 KB (~200 KB total) must chunk under 96 KB even with <= 32 items
+      drainedBatches.length = 0;
+      flushCount = 0;
+      const bulky = Array.from({ length: 20 }, (_, i) => ({
+        id: `big-${i}`,
+        text: 'a'.repeat(10_000),
+      }));
+      ctrl.appendItems(bulky);
+      flush();
+
+      const appendCmds = drainedBatches.flat();
+      expect(appendCmds.length).toBeGreaterThanOrEqual(3);
+      expect(flushCount).toBe(appendCmds.length);
+      for (const cmd of appendCmds) {
+        expect(cmd.propId).toBe(CollectionViewWidget.propIds.patchItemsJson);
+        expect(cmd.slabBytes!.byteLength).toBeLessThanOrEqual(96 * 1024);
+      }
+      expect(ctrl.itemCount).toBe(120);
+
+      ctrl.destroy();
+    });
   });
 });

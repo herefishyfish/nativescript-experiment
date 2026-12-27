@@ -1,0 +1,4 @@
+// Native AndroidX Fragment 1.8+ (Predictive Back + ObjectAnimator transitions) for @ns-experiment/widget-navigation.
+dependencies {
+    implementation "androidx.fragment:fragment-ktx:1.8.5"
+}

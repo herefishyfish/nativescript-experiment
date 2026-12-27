@@ -34,12 +34,25 @@ export default defineConfig({
     alias: {
       '@ns-experiment/core': path.resolve(__dirname, '../../packages/core/src/index.ts'),
       '@ns-experiment/compat': path.resolve(__dirname, '../../packages/compat/src/index.ts'),
+      '@ns-experiment/host': path.resolve(__dirname, '../../packages/host/src/index.ts'),
       '@ns-experiment/image-cache': path.resolve(__dirname, '../../packages/image-cache/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/kernel/src/index.ts'),
       '@ns-experiment/react': path.resolve(__dirname, '../../packages/react/src/index.ts'),
+      '@ns-experiment/widget-animations': path.resolve(
+        __dirname,
+        '../../packages/widget-animations/src/index.ts',
+      ),
       '@ns-experiment/widget-collection-view': path.resolve(
         __dirname,
         '../../packages/widget-collection-view/src/index.ts',
+      ),
+      '@ns-experiment/widget-gestures': path.resolve(
+        __dirname,
+        '../../packages/widget-gestures/src/index.ts',
+      ),
+      '@ns-experiment/widget-navigation': path.resolve(
+        __dirname,
+        '../../packages/widget-navigation/src/index.ts',
       ),
     },
   },

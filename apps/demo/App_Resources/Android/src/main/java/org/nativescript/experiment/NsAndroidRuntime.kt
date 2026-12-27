@@ -3,11 +3,28 @@ package org.nativescript.experiment
 import android.app.Activity
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.text.Layout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.style.AbsoluteSizeSpan
+import android.text.style.BackgroundColorSpan
+import android.text.style.ClickableSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.StrikethroughSpan
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
+import android.text.style.UnderlineSpan
 import android.util.Log
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -16,6 +33,9 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
+import androidx.core.view.GestureDetectorCompat
+import androidx.fragment.app.FragmentActivity
+import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.ref.WeakReference
 import java.nio.ByteBuffer
@@ -26,6 +46,8 @@ import java.util.ServiceLoader
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
@@ -85,6 +107,217 @@ interface NsLayoutDelegate {
  */
 interface NsDirectRectBackend {
     fun writeRectDp(nodeId: Int, outRect: FloatArray): Boolean
+}
+
+/**
+ * Decoded result of `FormattedString` JSON spans (`OP_WIDGET_TEXT` `propId = 120`).
+ */
+data class NsFormattedTextResult(
+    val spannable: SpannableStringBuilder,
+    val plainText: String,
+    val hasLinks: Boolean,
+)
+
+/**
+ * Shared native rich-text (`FormattedString` / `Span`) builder and `ClickableSpan` hit-tester
+ * used identically by both `NsMasonBackend` and `NsStandardUniversalAdapter`.
+ */
+object NsFormattedTextHelper {
+    fun parseCssColorArgb(raw: String?): Int? {
+        if (raw.isNullOrBlank()) return null
+        val s = raw.trim().lowercase(Locale.US)
+        if (s == "transparent") return 0
+        if (s.startsWith("#")) {
+            val hex = s.substring(1)
+            return when (hex.length) {
+                3 -> {
+                    val r = hex[0].digitToIntOrNull(16) ?: return null
+                    val g = hex[1].digitToIntOrNull(16) ?: return null
+                    val b = hex[2].digitToIntOrNull(16) ?: return null
+                    Color.rgb(r * 17, g * 17, b * 17)
+                }
+                6 -> {
+                    val rgb = hex.toIntOrNull(16) ?: return null
+                    (0xFF shl 24) or rgb
+                }
+                8 -> {
+                    val rgba = hex.toLongOrNull(16)?.toInt() ?: return null
+                    NsAndroidRuntime.rgbaToAndroidColor(rgba)
+                }
+                else -> null
+            }
+        }
+        if (s.startsWith("rgb(") || s.startsWith("rgba(")) {
+            val open = s.indexOf('(')
+            val close = s.lastIndexOf(')')
+            if (open > 0 && close > open) {
+                val nums = s.substring(open + 1, close).split(',').map { it.trim() }
+                if (nums.size >= 3) {
+                    val r = nums[0].toIntOrNull()?.coerceIn(0, 255) ?: return null
+                    val g = nums[1].toIntOrNull()?.coerceIn(0, 255) ?: return null
+                    val b = nums[2].toIntOrNull()?.coerceIn(0, 255) ?: return null
+                    val a = if (nums.size >= 4) {
+                        ((nums[3].toFloatOrNull() ?: 1f) * 255f).roundToInt().coerceIn(0, 255)
+                    } else {
+                        255
+                    }
+                    return Color.argb(a, r, g, b)
+                }
+            }
+        }
+        return when (s) {
+            "black" -> Color.BLACK
+            "white" -> Color.WHITE
+            "red" -> Color.RED
+            "green" -> 0xFF008000.toInt()
+            "blue" -> Color.BLUE
+            "gray", "grey" -> Color.GRAY
+            "yellow" -> Color.YELLOW
+            "cyan", "aqua" -> Color.CYAN
+            "magenta", "fuchsia" -> Color.MAGENTA
+            else -> null
+        }
+    }
+
+    /**
+     * Parses a compact JSON array of span objects:
+     * `[{"t":"text","c":"#58A6FF","b":true,"i":false,"u":false,"s":14,"bg":"#1F2937","mono":false,"link":"id"}]`
+     * into an Android [SpannableStringBuilder].
+     */
+    fun buildSpannable(
+        json: String,
+        density: Float,
+        onLinkTap: (String) -> Unit,
+    ): NsFormattedTextResult? {
+        val trimmed = json.trim()
+        if (trimmed.isEmpty()) {
+            return NsFormattedTextResult(SpannableStringBuilder(""), "", false)
+        }
+        val arr = try {
+            JSONArray(trimmed)
+        } catch (_: Throwable) {
+            return null
+        }
+        val sb = SpannableStringBuilder()
+        var hasLinks = false
+        val d = density.coerceAtLeast(1f)
+        for (idx in 0 until arr.length()) {
+            val obj = arr.optJSONObject(idx) ?: continue
+            val text = when {
+                obj.has("t") -> obj.optString("t", "")
+                obj.has("text") -> obj.optString("text", "")
+                else -> ""
+            }
+            if (text.isEmpty()) continue
+            val start = sb.length
+            sb.append(text)
+            val end = sb.length
+            val flags = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+
+            val colorRaw = if (obj.has("c")) obj.optString("c", "") else obj.optString("color", "")
+            val fgColor = parseCssColorArgb(colorRaw)
+            if (fgColor != null) {
+                sb.setSpan(ForegroundColorSpan(fgColor), start, end, flags)
+            }
+
+            val bgRaw = if (obj.has("bg")) obj.optString("bg", "") else obj.optString("backgroundColor", "")
+            val bgColor = parseCssColorArgb(bgRaw)
+            if (bgColor != null && bgColor != 0) {
+                sb.setSpan(BackgroundColorSpan(bgColor), start, end, flags)
+            }
+
+            val bold = obj.optBoolean("b", false) || obj.optBoolean("bold", false)
+            val italic = obj.optBoolean("i", false) || obj.optBoolean("italic", false)
+            val style = when {
+                bold && italic -> Typeface.BOLD_ITALIC
+                bold -> Typeface.BOLD
+                italic -> Typeface.ITALIC
+                else -> Typeface.NORMAL
+            }
+            if (style != Typeface.NORMAL) {
+                sb.setSpan(StyleSpan(style), start, end, flags)
+            }
+
+            val underline = obj.optBoolean("u", false) || obj.optBoolean("underline", false)
+            if (underline) {
+                sb.setSpan(UnderlineSpan(), start, end, flags)
+            }
+
+            val strike = obj.optBoolean("strike", false) || obj.optBoolean("strikethrough", false)
+            if (strike) {
+                sb.setSpan(StrikethroughSpan(), start, end, flags)
+            }
+
+            val sizeDp = when {
+                obj.has("s") -> obj.optDouble("s", Double.NaN)
+                obj.has("fontSize") -> obj.optDouble("fontSize", Double.NaN)
+                else -> Double.NaN
+            }
+            if (!sizeDp.isNaN() && sizeDp > 0.0) {
+                val px = (sizeDp * d).roundToInt().coerceAtLeast(1)
+                sb.setSpan(AbsoluteSizeSpan(px, false), start, end, flags)
+            }
+
+            val mono = obj.optBoolean("mono", false) || obj.optBoolean("monospace", false)
+            if (mono) {
+                sb.setSpan(TypefaceSpan("monospace"), start, end, flags)
+            }
+
+            val link = obj.optString("link", "").trim()
+            if (link.isNotEmpty()) {
+                hasLinks = true
+                val explicitFg = fgColor
+                val explicitUnderline = underline
+                sb.setSpan(
+                    object : ClickableSpan() {
+                        override fun onClick(widget: View) {
+                            onLinkTap(link)
+                        }
+
+                        override fun updateDrawState(ds: TextPaint) {
+                            if (explicitFg != null) {
+                                ds.color = explicitFg
+                            } else {
+                                ds.color = 0xFF58A6FF.toInt()
+                            }
+                            ds.isUnderlineText = explicitUnderline
+                        }
+                    },
+                    start,
+                    end,
+                    flags,
+                )
+            }
+        }
+        return NsFormattedTextResult(sb, sb.toString(), hasLinks)
+    }
+
+    /**
+     * Hit-tests `(x, y)` (in layout coordinates, already adjusted for view padding and scroll)
+     * against [layout] and invokes the first matching [ClickableSpan].
+     */
+    fun hitTestClickableSpan(
+        layout: Layout?,
+        spanned: Spanned?,
+        x: Float,
+        y: Float,
+        view: View,
+    ): Boolean {
+        if (layout == null || spanned == null || spanned.isEmpty()) return false
+        val lineCount = layout.lineCount
+        if (lineCount <= 0) return false
+        val yInt = y.toInt()
+        if (yInt < 0 || yInt > layout.height) return false
+        val line = layout.getLineForVertical(yInt)
+        if (x < layout.getLineLeft(line) || x > layout.getLineRight(line)) return false
+        val offset = layout.getOffsetForHorizontal(line, x)
+        val spans = spanned.getSpans(offset, offset, ClickableSpan::class.java)
+        if (spans != null && spans.isNotEmpty()) {
+            spans[0].onClick(view)
+            return true
+        }
+        return false
+    }
 }
 
 /**
@@ -150,6 +383,9 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         const val OP_HOST_SET_A11Y_I32 = 0x64
         const val OP_HOST_SET_A11Y_STR = 0x65
         const val OP_HOST_ADOPT_VIEW = 0x66
+        const val OP_HOST_SET_TRANSFORM = 0x67
+        const val OP_HOST_ANIM_SUBMIT = 0x68
+        const val OP_HOST_ANIM_CONTROL = 0x69
 
         // Lazy native a11y property IDs matching ns_a11y_prop_t / A11yProp
         private const val A11Y_PROP_ENABLED = 1
@@ -218,10 +454,33 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         const val OP_WIDGET_IMAGE = 0xA2
         const val OP_WIDGET_SCROLL = 0xA3
         const val OP_WIDGET_INPUT = 0xA4
+        const val OP_WIDGET_GESTURES = 0xA8
         const val OP_WIDGET_BUTTON = 0xAA
         const val OP_WIDGET_SWITCH = 0xAB
         const val OP_WIDGET_SLIDER = 0xAC
         const val OP_WIDGET_DYNAMIC = NsDynamicWidgetBackend.OP_WIDGET_DYNAMIC
+
+        // Rich FormattedString JSON spans prop ID on OP_WIDGET_TEXT (0xA1)
+        const val TEXT_PROP_FORMATTED_SPANS = 120
+
+        // Gesture widget prop IDs & recognizer types matching packages/widget-gestures/src/index.ts
+        private const val GESTURE_PROP_ENABLE = 1
+        private const val GESTURE_PROP_DISABLE = 2
+        private const val GESTURE_TAP = 1
+        private const val GESTURE_DOUBLE_TAP = 2
+        private const val GESTURE_LONG_PRESS = 3
+        private const val GESTURE_PAN = 4
+        private const val GESTURE_PINCH = 5
+        private const val GESTURE_SWIPE = 6
+        private const val GESTURE_ROTATION = 7
+        private const val GESTURE_STATE_BEGAN = 0
+        private const val GESTURE_STATE_CHANGED = 1
+        private const val GESTURE_STATE_ENDED = 2
+        private const val GESTURE_STATE_CANCELLED = 3
+        private const val SWIPE_DIR_RIGHT = 1 shl 0
+        private const val SWIPE_DIR_LEFT = 1 shl 1
+        private const val SWIPE_DIR_UP = 1 shl 2
+        private const val SWIPE_DIR_DOWN = 1 shl 3
 
         // Universal CSS string style prop IDs (kept on Companion for callers)
         const val STR_PROP_GRID_TEMPLATE_COLUMNS = 100
@@ -400,6 +659,15 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     private val clickableNodes = ConcurrentHashMap.newKeySet<Int>()
     private val a11yMeta = ConcurrentHashMap<Int, NsA11yMeta>()
     private val a11yDelegatedNodes = ConcurrentHashMap.newKeySet<Int>()
+    private val subtreeRootNodes = ConcurrentHashMap.newKeySet<Int>()
+    private val gestureStates = ConcurrentHashMap<Int, NodeGestureState>()
+
+    private class NodeGestureState(val nodeId: Int) {
+        var enabledMask: Int = 0
+        var swipeDirectionMask: Int = SWIPE_DIR_RIGHT or SWIPE_DIR_LEFT or SWIPE_DIR_UP or SWIPE_DIR_DOWN
+        var touchListener: View.OnTouchListener? = null
+        var attachedViewRef: WeakReference<View>? = null
+    }
 
     /** Plugin-created views parked by [registerHostedView] until their `HOST_ADOPT_VIEW` command runs. */
     private val parkedHostedViews = NodeTable<View>()
@@ -513,8 +781,21 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     @Volatile
     private var uiEventListener: NsUiEventListener? = null
 
+    private val animationEngine = NsAnimationEngine(
+        host = object : NsAnimationHost {
+            override fun getNativeView(nodeId: Int): View? = this@NsAndroidRuntime.getNativeView(nodeId)
+            override fun getDisplayDensity(): Float = this@NsAndroidRuntime.getDensity()
+            override fun emitAnimationEvent(nodeId: Int, eventName: String, animId: String) {
+                uiEventListener?.onNodeValueEvent(nodeId, eventName, animId)
+            }
+        },
+    )
+
     @Volatile
     private var backPressListener: Runnable? = null
+
+    @Volatile
+    private var activityBackCallback: OnBackPressedCallback? = null
 
     @Volatile
     private var viewportListener: NsViewportListener? = null
@@ -742,12 +1023,123 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
 
     /**
      * Returns the underlying Android [View] for [nodeId] across any registered backend.
-     * Used by JS for lazy `nativeView` / `android` proxy materialization.
+     * Used by JS for lazy `nativeView` / `android` proxy materialization and by AndroidX
+     * `Fragment` navigation (`NsPageFragment`).
      */
     fun getNativeView(nodeId: Int): View? {
         val bid = nodeBackend[nodeId]
         if (bid == 0) return null
         return backends[bid]?.getNativeView(nodeId)
+    }
+
+    /** Returns the currently attached host [Activity], or `null` before Activity attachment. */
+    fun getActivity(): Activity? = hostActivityRef?.get()
+
+    /** Returns the currently attached host [FragmentActivity] (`AppCompatActivity`), or `null`. */
+    fun getFragmentActivity(): FragmentActivity? = hostActivityRef?.get() as? FragmentActivity
+
+    /**
+     * Returns `true` when the `"ns/FragmentHost"` widget plugin is registered in this runtime,
+     * enabling real AndroidX `Fragment` + `FragmentTransaction` navigation (safe to query even
+     * during `Application.onCreate()` before Activity attachment).
+     */
+    fun hasFragmentHostSupport(): Boolean = wireRegistry.getWidgetTypeId("ns/FragmentHost") > 0
+
+    /** Returns `supportFragmentManager.backStackEntryCount` on the attached [FragmentActivity], or `0`. */
+    fun getFragmentBackStackCount(): Int {
+        val fa = hostActivityRef?.get() as? FragmentActivity ?: return 0
+        return try {
+            fa.supportFragmentManager.backStackEntryCount
+        } catch (_: Throwable) {
+            0
+        }
+    }
+
+    /**
+     * Safely detaches the native Android [View] for [nodeId] from its current [ViewGroup] parent
+     * without destroying the kernel node, so an `androidx.fragment.app.Fragment` (`NsPageFragment`)
+     * can host or re-host it cleanly inside `onCreateView()`.
+     */
+    fun detachNativeViewFromParent(nodeId: Int): View? {
+        if (nodeId == 0) return null
+        var detached: View? = null
+        runOnUiThreadSync {
+            val view = getNativeView(nodeId) ?: return@runOnUiThreadSync
+            val parent = view.parent
+            if (parent is ViewGroup) {
+                parent.removeView(view)
+                // MasonView.removeView() detaches the Rust Mason Node synchronously but queues
+                // Android ViewGroup removal asynchronously on the first call. Calling removeView()
+                // a second time once node.parent is cleared falls straight through to
+                // ViewGroup.removeView() synchronously; removeViewInLayout() is the final guard.
+                val stillParent = view.parent
+                if (stillParent is ViewGroup) {
+                    stillParent.removeView(view)
+                }
+                val finalParent = view.parent
+                if (finalParent is ViewGroup) {
+                    finalParent.removeViewInLayout(view)
+                }
+            }
+            detached = view
+        }
+        return detached
+    }
+
+    /**
+     * Registers [nodeId] as an externally-hosted subtree root (e.g. a page mounted inside an
+     * AndroidX `Fragment`) so subsequent `executeBatch` frames propagate layout invalidation
+     * into the Fragment subtree.
+     */
+    fun registerSubtreeRoot(nodeId: Int) {
+        if (nodeId != 0) subtreeRootNodes.add(nodeId)
+    }
+
+    /** Unregisters an externally-hosted subtree root previously added by [registerSubtreeRoot] or [layoutSubtreeRoot]. */
+    fun unregisterSubtreeRoot(nodeId: Int) {
+        if (nodeId != 0) subtreeRootNodes.remove(nodeId)
+    }
+
+    /**
+     * Computes and applies layout for a Fragment-hosted page root [nodeId] at `(widthDp, heightDp)`
+     * so MasonKit and Standard children inside the Fragment measure and render full-size.
+     * Automatically tracks [nodeId] as an active subtree root until destroyed or unregistered.
+     */
+    fun layoutSubtreeRoot(nodeId: Int, widthDp: Float, heightDp: Float) {
+        if (nodeId == 0) return
+        subtreeRootNodes.add(nodeId)
+        val wDp = if (widthDp.isFinite() && widthDp > 0f) widthDp else getViewportWidthDp()
+        val hDp = if (heightDp.isFinite() && heightDp > 0f) heightDp else getViewportHeightDp()
+        if (!wDp.isFinite() || !hDp.isFinite() || wDp <= 0f || hDp <= 0f) return
+        runOnUiThreadSync {
+            val delegate = customLayoutDelegate
+            val bid = nodeBackend[nodeId]
+            val view = getNativeView(nodeId)
+            if (delegate != null) {
+                delegate.computeLayout(nodeId, wDp, hDp)
+            } else if (bid != 0) {
+                rootBackends[bid]?.markLayoutDirty()
+                val layoutBackend = layoutBackends[bid]
+                if (layoutBackend != null) {
+                    layoutBackend.computeLayout(nodeId, wDp, hDp)
+                } else if (view != null) {
+                    val d = getDensity()
+                    val wPx = (wDp * d).roundToInt().coerceAtLeast(0)
+                    val hPx = (hDp * d).roundToInt().coerceAtLeast(0)
+                    view.measure(
+                        View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(hPx, View.MeasureSpec.EXACTLY),
+                    )
+                    view.layout(
+                        view.left,
+                        view.top,
+                        view.left + view.measuredWidth,
+                        view.top + view.measuredHeight,
+                    )
+                }
+            }
+            view?.invalidate()
+        }
     }
 
     private fun resolveBackendIdForCreate(flags: Int): Int {
@@ -804,6 +1196,8 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
             attachRootNodeToContainer(nodeId)
         }
     }
+
+    override fun isSubtreeRoot(nodeId: Int): Boolean = subtreeRootNodes.contains(nodeId)
 
     /* ============================================================================
      * Native library & N-API bridge bootstrap (100% backend-agnostic)
@@ -1012,6 +1406,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
             for (k in active.indices) {
                 active[k].onBatchBegin()
             }
+            animationEngine.beginBatch()
 
             val delegate = customLayoutDelegate
             var cachedId = 0
@@ -1054,6 +1449,9 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                                     if (clickableNodes.contains(nodeId)) {
                                         backend.onNodeClickableChanged(nodeId, true)
                                     }
+                                    if (gestureStates.containsKey(nodeId)) {
+                                        attachGestureListenerToView(nodeId, view)
+                                    }
                                     if (rootNodeId == nodeId) {
                                         attachRootNodeToContainer(nodeId)
                                     }
@@ -1068,9 +1466,12 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                             cachedId = 0
                             cachedBid = 0
                         }
+                        animationEngine.onNodeDestroyed(nodeId)
                         clickableNodes.remove(nodeId)
                         a11yMeta.remove(nodeId)
                         a11yDelegatedNodes.remove(nodeId)
+                        subtreeRootNodes.remove(nodeId)
+                        gestureStates.remove(nodeId)
                         val bid = nodeBackend.remove(nodeId)
                         if (bid != 0) {
                             backends[bid]?.destroyView(nodeId)
@@ -1115,18 +1516,30 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                         val opcode = a0 and 0xFF
                         val nodeId = a2
                         val bid = lookupBid(nodeId)
-                        if (opcode == OP_HOST_SET_A11Y_I32) {
-                            if (bid != 0) {
-                                applyA11yI32Internal(nodeId, bid, a1, a3)
+                        when (opcode) {
+                            OP_HOST_SET_A11Y_I32 -> {
+                                if (bid != 0) {
+                                    applyA11yI32Internal(nodeId, bid, a1, a3)
+                                }
                             }
-                        } else if (bid != 0) {
-                            hostBackends[bid]?.dispatchHostOp(opcode, a1, nodeId, a3, a4, inBatch = true)
-                            if (opcode == OP_HOST_ADOPT_VIEW) {
-                                cachedId = 0
-                                cachedBid = 0
+                            OP_HOST_SET_TRANSFORM -> {
+                                val view = getNativeView(nodeId)
+                                if (view != null) {
+                                    animationEngine.applyTransform(view, a1, Float.fromBits(a3), a4)
+                                }
                             }
-                        } else if (opcode == OP_HOST_ADOPT_VIEW && a3 != 0) {
-                            unregisterHostedView(a3)
+                            OP_HOST_ANIM_CONTROL -> {
+                                animationEngine.control(nodeId, a1, a3, a4)
+                            }
+                            else -> if (bid != 0) {
+                                hostBackends[bid]?.dispatchHostOp(opcode, a1, nodeId, a3, a4, inBatch = true)
+                                if (opcode == OP_HOST_ADOPT_VIEW) {
+                                    cachedId = 0
+                                    cachedBid = 0
+                                }
+                            } else if (opcode == OP_HOST_ADOPT_VIEW && a3 != 0) {
+                                unregisterHostedView(a3)
+                            }
                         }
                     }
 
@@ -1134,7 +1547,11 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                         val opcode = a0 and 0xFF
                         val nodeId = a2
                         val bid = lookupBid(nodeId)
-                        if (bid != 0) {
+                        if (opcode == OP_HOST_ANIM_SUBMIT) {
+                            if (bid != 0) {
+                                animationEngine.submitBinary(nodeId, slabView, a3, a4)
+                            }
+                        } else if (bid != 0) {
                             val str = decodeSlabSlice(slabView, a3, a4)
                             if (opcode == OP_HOST_SET_A11Y_STR) {
                                 applyA11yStrInternal(nodeId, bid, a1, str)
@@ -1145,16 +1562,21 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                     }
 
                     BATCH_WIDGET_PROP -> {
-                        val bid = lookupBid(a1)
-                        if (bid != 0) {
-                            widgetBackends[bid]?.dispatchWidgetProp(
-                                a0 and 0xFF,
-                                a1,
-                                a2,
-                                a3,
-                                a4,
-                                inBatch = true,
-                            )
+                        val op = a0 and 0xFF
+                        if (op == OP_WIDGET_GESTURES) {
+                            handleGestureWidgetProp(a1, a2, a3, a4)
+                        } else {
+                            val bid = lookupBid(a1)
+                            if (bid != 0) {
+                                widgetBackends[bid]?.dispatchWidgetProp(
+                                    op,
+                                    a1,
+                                    a2,
+                                    a3,
+                                    a4,
+                                    inBatch = true,
+                                )
+                            }
                         }
                     }
 
@@ -1268,6 +1690,9 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                                     if (clickableNodes.contains(nodeId)) {
                                         backends[targetBid]?.onNodeClickableChanged(nodeId, true)
                                     }
+                                    if (gestureStates.containsKey(nodeId)) {
+                                        attachGestureListenerToView(nodeId, view)
+                                    }
                                     if (rootNodeId == nodeId) {
                                         attachRootNodeToContainer(nodeId)
                                     }
@@ -1287,6 +1712,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
             for (k in active.indices) {
                 active[k].onBatchEnd(isUiRoot, rootNodeId)
             }
+            animationEngine.endBatch()
             if (prof) {
                 val end = System.nanoTime()
                 phaseNs[18] += end - tTailFlush
@@ -1301,6 +1727,16 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                     if (rootView != null) {
                         rootView.requestLayout()
                         rootView.invalidate()
+                    }
+                }
+            }
+            if (isUiRoot && subtreeRootNodes.isNotEmpty()) {
+                for (subId in subtreeRootNodes) {
+                    if (subId == rootNodeId) continue
+                    val subView = getNativeView(subId)
+                    if (subView != null && subView.parent != null) {
+                        subView.requestLayout()
+                        subView.invalidate()
                     }
                 }
             }
@@ -1332,6 +1768,16 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                     if (rootView != null) {
                         rootView.requestLayout()
                         rootView.invalidate()
+                    }
+                }
+            }
+            if (isUiRoot && subtreeRootNodes.isNotEmpty()) {
+                for (subId in subtreeRootNodes) {
+                    if (subId == rootNodeId) continue
+                    val subView = getNativeView(subId)
+                    if (subView != null && subView.parent != null) {
+                        subView.requestLayout()
+                        subView.invalidate()
                     }
                 }
             }
@@ -1449,8 +1895,43 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     }
 
     /**
+     * Attaches the Activity's default [OnBackPressedCallback] to [activity]'s `OnBackPressedDispatcher`.
+     *
+     * The callback is ONLY enabled while a JS [backPressListener] is explicitly installed (e.g. an open
+     * sheet/modal, `canDeactivate` guard, or legacy non-Fragment stack). When `backPressListener == null`,
+     * the callback stays disabled so AndroidX `FragmentManager` 1.8+ intercepts hardware Back and
+     * Android 14–16 Predictive Back gestures natively (scrubbing `res/animator` XML transitions live)
+     * and falls through to OS Back-to-Home when the Fragment back stack is empty.
+     */
+    fun attachBackPressedDispatcher(activity: Activity): Boolean {
+        val componentActivity = activity as? ComponentActivity ?: return false
+        val dispatcher = componentActivity.onBackPressedDispatcher
+        val callback = object : OnBackPressedCallback(backPressListener != null) {
+            override fun handleOnBackPressed() {
+                if (!dispatchBackPressed()) {
+                    isEnabled = false
+                    try {
+                        dispatcher.onBackPressed()
+                    } finally {
+                        isEnabled = backPressListener != null
+                    }
+                }
+            }
+        }
+        activityBackCallback = callback
+        runOnUiThreadSync {
+            dispatcher.addCallback(componentActivity, callback)
+        }
+        return true
+    }
+
+    /**
      * Registers an AndroidX [OnBackPressedCallback] on [activity]'s `OnBackPressedDispatcher`
      * so Android 13–16 predictive back gestures and system back route cleanly into JS navigation.
+     *
+     * When [handler] returns `false` (or when `FragmentManager` owns the back stack and no higher-priority
+     * JS interceptor consumes the event), this temporarily disables itself and delegates to
+     * `OnBackPressedDispatcher` so `FragmentActivity.supportFragmentManager` pops natively.
      */
     fun registerBackPressedHandler(activity: Activity, handler: NsBackPressedHandler): Boolean {
         val componentActivity = activity as? ComponentActivity ?: return false
@@ -1496,13 +1977,375 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         if (backend != null) {
             runOnUiThreadSync {
                 backend.onNodeClickableChanged(nodeId, clickable)
+                if (gestureStates.containsKey(nodeId)) {
+                    getNativeView(nodeId)?.let { attachGestureListenerToView(nodeId, it) }
+                }
             }
         }
     }
 
-    /** Registers a callback invoked on Android hardware/gesture Back press; pass null to allow default exit. */
+    /* ============================================================================
+     * Native 0xA8 Gesture Recognizers (tap, doubleTap, longPress, pan, pinch, swipe, rotation)
+     * ============================================================================ */
+
+    private fun gestureNameForType(type: Int): String = when (type) {
+        GESTURE_TAP -> "tap"
+        GESTURE_DOUBLE_TAP -> "doubleTap"
+        GESTURE_LONG_PRESS -> "longPress"
+        GESTURE_PAN -> "pan"
+        GESTURE_PINCH -> "pinch"
+        GESTURE_SWIPE -> "swipe"
+        GESTURE_ROTATION -> "rotation"
+        else -> "unknown"
+    }
+
+    private fun roundDp2(value: Float): Double = (value * 100.0).roundToInt() / 100.0
+
+    private fun emitGestureJson(
+        nodeId: Int,
+        type: Int,
+        state: Int,
+        xDp: Float,
+        yDp: Float,
+        deltaXDp: Float? = null,
+        deltaYDp: Float? = null,
+        scale: Float? = null,
+        rotationDeg: Float? = null,
+        direction: Int? = null,
+    ) {
+        val obj = JSONObject()
+        obj.put("type", type)
+        obj.put("name", gestureNameForType(type))
+        obj.put("state", state)
+        obj.put("x", roundDp2(xDp))
+        obj.put("y", roundDp2(yDp))
+        if (deltaXDp != null) obj.put("deltaX", roundDp2(deltaXDp))
+        if (deltaYDp != null) obj.put("deltaY", roundDp2(deltaYDp))
+        if (scale != null) obj.put("scale", (scale * 1000.0).roundToInt() / 1000.0)
+        if (rotationDeg != null) obj.put("rotation", roundDp2(rotationDeg))
+        if (direction != null) obj.put("direction", direction)
+        obj.put("timestamp", System.currentTimeMillis())
+        emitNodeValueEvent(nodeId, "gesture", obj.toString())
+    }
+
+    private fun handleGestureWidgetProp(nodeId: Int, propId: Int, arg0: Int, arg1: Int) {
+        if (nodeId == 0) return
+        val gType = arg0
+        if (gType !in GESTURE_TAP..GESTURE_ROTATION) return
+        val bit = 1 shl gType
+        when (propId) {
+            GESTURE_PROP_ENABLE -> {
+                val state = gestureStates.computeIfAbsent(nodeId) { NodeGestureState(nodeId) }
+                state.enabledMask = state.enabledMask or bit
+                if (gType == GESTURE_SWIPE && arg1 != 0) {
+                    state.swipeDirectionMask = arg1
+                }
+                val view = getNativeView(nodeId)
+                if (view != null) {
+                    attachGestureListenerToView(nodeId, view)
+                }
+            }
+            GESTURE_PROP_DISABLE -> {
+                val state = gestureStates[nodeId] ?: return
+                state.enabledMask = state.enabledMask and bit.inv()
+                if (state.enabledMask == 0) {
+                    gestureStates.remove(nodeId)
+                    val view = state.attachedViewRef?.get() ?: getNativeView(nodeId)
+                    state.touchListener = null
+                    state.attachedViewRef = null
+                    if (view != null) {
+                        view.setOnTouchListener(null)
+                        if (clickableNodes.contains(nodeId)) {
+                            val bid = nodeBackend[nodeId]
+                            if (bid != 0) backends[bid]?.onNodeClickableChanged(nodeId, true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun attachGestureListenerToView(nodeId: Int, view: View) {
+        val state = gestureStates[nodeId] ?: return
+        if (state.attachedViewRef?.get() === view && state.touchListener != null) {
+            view.setOnTouchListener(state.touchListener)
+            return
+        }
+        val ctx = view.context
+        val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop.toFloat().coerceAtLeast(8f)
+        val swipeMinDistPx = 36f * getDensity()
+        val swipeMinVelPx = 120f * getDensity()
+
+        var panActive = false
+        var panDownX = 0f
+        var panDownY = 0f
+        var panLastX = 0f
+        var panLastY = 0f
+        var rotActive = false
+        var rotStartAngleDeg = 0f
+        var rotLastAngleDeg = 0f
+        var pinchActive = false
+
+        val gestureDetector = GestureDetectorCompat(
+            ctx,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDown(e: MotionEvent): Boolean = true
+
+                override fun onSingleTapUp(e: MotionEvent): Boolean {
+                    val hasTap = (state.enabledMask and (1 shl GESTURE_TAP)) != 0
+                    val hasDouble = (state.enabledMask and (1 shl GESTURE_DOUBLE_TAP)) != 0
+                    if (hasTap && !hasDouble) {
+                        val d = getDensity()
+                        emitGestureJson(nodeId, GESTURE_TAP, GESTURE_STATE_ENDED, e.x / d, e.y / d)
+                    }
+                    return false
+                }
+
+                override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                    if ((state.enabledMask and (1 shl GESTURE_TAP)) != 0) {
+                        val d = getDensity()
+                        emitGestureJson(nodeId, GESTURE_TAP, GESTURE_STATE_ENDED, e.x / d, e.y / d)
+                    }
+                    return false
+                }
+
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    if ((state.enabledMask and (1 shl GESTURE_DOUBLE_TAP)) != 0) {
+                        val d = getDensity()
+                        emitGestureJson(nodeId, GESTURE_DOUBLE_TAP, GESTURE_STATE_ENDED, e.x / d, e.y / d)
+                        return true
+                    }
+                    return false
+                }
+
+                override fun onLongPress(e: MotionEvent) {
+                    if ((state.enabledMask and (1 shl GESTURE_LONG_PRESS)) != 0) {
+                        val d = getDensity()
+                        emitGestureJson(nodeId, GESTURE_LONG_PRESS, GESTURE_STATE_ENDED, e.x / d, e.y / d)
+                    }
+                }
+
+                override fun onFling(
+                    e1: MotionEvent?,
+                    e2: MotionEvent,
+                    velocityX: Float,
+                    velocityY: Float,
+                ): Boolean {
+                    if ((state.enabledMask and (1 shl GESTURE_SWIPE)) == 0 || e1 == null) return false
+                    val dx = e2.x - e1.x
+                    val dy = e2.y - e1.y
+                    val absDx = abs(dx)
+                    val absDy = abs(dy)
+                    val dir = if (absDx >= absDy) {
+                        if (absDx >= swipeMinDistPx && abs(velocityX) >= swipeMinVelPx) {
+                            if (dx > 0f) SWIPE_DIR_RIGHT else SWIPE_DIR_LEFT
+                        } else {
+                            0
+                        }
+                    } else {
+                        if (absDy >= swipeMinDistPx && abs(velocityY) >= swipeMinVelPx) {
+                            if (dy > 0f) SWIPE_DIR_DOWN else SWIPE_DIR_UP
+                        } else {
+                            0
+                        }
+                    }
+                    if (dir != 0 && (state.swipeDirectionMask and dir) != 0) {
+                        val d = getDensity()
+                        emitGestureJson(
+                            nodeId = nodeId,
+                            type = GESTURE_SWIPE,
+                            state = GESTURE_STATE_ENDED,
+                            xDp = e2.x / d,
+                            yDp = e2.y / d,
+                            deltaXDp = dx / d,
+                            deltaYDp = dy / d,
+                            direction = dir,
+                        )
+                        return true
+                    }
+                    return false
+                }
+            },
+        )
+        gestureDetector.setIsLongpressEnabled(true)
+
+        val scaleDetector = ScaleGestureDetector(
+            ctx,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                private var cumulativeScale = 1f
+
+                override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                    if ((state.enabledMask and (1 shl GESTURE_PINCH)) == 0) return false
+                    pinchActive = true
+                    cumulativeScale = 1f
+                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                    val d = getDensity()
+                    emitGestureJson(
+                        nodeId = nodeId,
+                        type = GESTURE_PINCH,
+                        state = GESTURE_STATE_BEGAN,
+                        xDp = detector.focusX / d,
+                        yDp = detector.focusY / d,
+                        scale = cumulativeScale,
+                    )
+                    return true
+                }
+
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    if (!pinchActive) return false
+                    cumulativeScale *= detector.scaleFactor
+                    val d = getDensity()
+                    emitGestureJson(
+                        nodeId = nodeId,
+                        type = GESTURE_PINCH,
+                        state = GESTURE_STATE_CHANGED,
+                        xDp = detector.focusX / d,
+                        yDp = detector.focusY / d,
+                        scale = cumulativeScale,
+                    )
+                    return true
+                }
+
+                override fun onScaleEnd(detector: ScaleGestureDetector) {
+                    if (!pinchActive) return
+                    pinchActive = false
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
+                    val d = getDensity()
+                    emitGestureJson(
+                        nodeId = nodeId,
+                        type = GESTURE_PINCH,
+                        state = GESTURE_STATE_ENDED,
+                        xDp = detector.focusX / d,
+                        yDp = detector.focusY / d,
+                        scale = cumulativeScale,
+                    )
+                }
+            },
+        )
+
+        val listener = View.OnTouchListener { v, event ->
+            val mask = state.enabledMask
+            if (mask == 0) return@OnTouchListener false
+            val d = getDensity()
+            val action = event.actionMasked
+
+            // Preserve subtle press feedback when view is also clickable
+            if (clickableNodes.contains(nodeId)) {
+                when (action) {
+                    MotionEvent.ACTION_DOWN -> v.alpha = (v.alpha * 0.85f).coerceIn(0.35f, 1f)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.alpha = 1f
+                }
+            }
+
+            if ((mask and (1 shl GESTURE_PINCH)) != 0) {
+                scaleDetector.onTouchEvent(event)
+            }
+
+            // 2-finger rotation tracking
+            if ((mask and (1 shl GESTURE_ROTATION)) != 0) {
+                if (event.pointerCount >= 2) {
+                    val angle = Math.toDegrees(
+                        atan2(
+                            (event.getY(1) - event.getY(0)).toDouble(),
+                            (event.getX(1) - event.getX(0)).toDouble(),
+                        ),
+                    ).toFloat()
+                    val mx = (event.getX(0) + event.getX(1)) * 0.5f / d
+                    val my = (event.getY(0) + event.getY(1)) * 0.5f / d
+                    if (!rotActive) {
+                        rotActive = true
+                        rotStartAngleDeg = angle
+                        rotLastAngleDeg = 0f
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                        emitGestureJson(nodeId, GESTURE_ROTATION, GESTURE_STATE_BEGAN, mx, my, rotationDeg = 0f)
+                    } else if (action == MotionEvent.ACTION_MOVE) {
+                        rotLastAngleDeg = angle - rotStartAngleDeg
+                        emitGestureJson(nodeId, GESTURE_ROTATION, GESTURE_STATE_CHANGED, mx, my, rotationDeg = rotLastAngleDeg)
+                    }
+                } else if (rotActive && (action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
+                    rotActive = false
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                    val endState = if (action == MotionEvent.ACTION_CANCEL) GESTURE_STATE_CANCELLED else GESTURE_STATE_ENDED
+                    emitGestureJson(nodeId, GESTURE_ROTATION, endState, event.x / d, event.y / d, rotationDeg = rotLastAngleDeg)
+                }
+            }
+
+            // 1-finger pan tracking
+            if ((mask and (1 shl GESTURE_PAN)) != 0) {
+                when (action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        panActive = false
+                        panDownX = event.x
+                        panDownY = event.y
+                        panLastX = event.x
+                        panLastY = event.y
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (event.pointerCount == 1 && !pinchActive && !rotActive) {
+                            val dx = event.x - panDownX
+                            val dy = event.y - panDownY
+                            if (!panActive && hypot(dx.toDouble(), dy.toDouble()) >= touchSlop) {
+                                panActive = true
+                                v.parent?.requestDisallowInterceptTouchEvent(true)
+                                emitGestureJson(nodeId, GESTURE_PAN, GESTURE_STATE_BEGAN, event.x / d, event.y / d, deltaXDp = dx / d, deltaYDp = dy / d)
+                            } else if (panActive) {
+                                emitGestureJson(nodeId, GESTURE_PAN, GESTURE_STATE_CHANGED, event.x / d, event.y / d, deltaXDp = dx / d, deltaYDp = dy / d)
+                            }
+                            panLastX = event.x
+                            panLastY = event.y
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        if (panActive) {
+                            panActive = false
+                            v.parent?.requestDisallowInterceptTouchEvent(false)
+                            val dx = event.x - panDownX
+                            val dy = event.y - panDownY
+                            val endState = if (action == MotionEvent.ACTION_CANCEL) GESTURE_STATE_CANCELLED else GESTURE_STATE_ENDED
+                            emitGestureJson(nodeId, GESTURE_PAN, endState, event.x / d, event.y / d, deltaXDp = dx / d, deltaYDp = dy / d)
+                        }
+                    }
+                }
+            }
+
+            gestureDetector.onTouchEvent(event)
+
+            val needsContinuous = (mask and ((1 shl GESTURE_PAN) or (1 shl GESTURE_PINCH) or (1 shl GESTURE_ROTATION))) != 0
+            // Return true on active continuous gestures, or on ACTION_DOWN for non-clickable views so
+            // Android keeps delivering MOVE/UP events to our GestureDetector without breaking normal onClick.
+            if (panActive || pinchActive || rotActive) {
+                true
+            } else if (!v.isClickable && action == MotionEvent.ACTION_DOWN) {
+                true
+            } else if (needsContinuous && action == MotionEvent.ACTION_DOWN) {
+                false
+            } else {
+                false
+            }
+        }
+
+        state.touchListener = listener
+        state.attachedViewRef = WeakReference(view)
+        view.setOnTouchListener(listener)
+    }
+
+    /**
+     * Registers a callback invoked on Android hardware/gesture Back press; pass `null` to yield
+     * natively to AndroidX `FragmentManager` (including OS-level Fragment Predictive Back) or default exit.
+     */
     fun setBackPressListener(listener: Runnable?) {
         backPressListener = listener
+        val cb = activityBackCallback ?: return
+        val shouldEnable = listener != null
+        if (Looper.myLooper() === Looper.getMainLooper()) {
+            cb.isEnabled = shouldEnable
+        } else {
+            mainHandler.post {
+                if (activityBackCallback === cb) {
+                    cb.isEnabled = backPressListener != null
+                }
+            }
+        }
     }
 
     /** Dispatches a Back press to [backPressListener], returning true if consumed. */
@@ -1530,6 +2373,9 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                 }
                 if (clickableNodes.contains(nodeId)) {
                     backend.onNodeClickableChanged(nodeId, true)
+                }
+                if (gestureStates.containsKey(nodeId)) {
+                    attachGestureListenerToView(nodeId, view)
                 }
                 if (rootNodeId == nodeId) {
                     attachRootNodeToContainer(nodeId)
@@ -1562,6 +2408,9 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                 if (clickableNodes.contains(nodeId)) {
                     backends[targetBid]?.onNodeClickableChanged(nodeId, true)
                 }
+                if (gestureStates.containsKey(nodeId)) {
+                    attachGestureListenerToView(nodeId, view)
+                }
                 if (rootNodeId == nodeId) {
                     attachRootNodeToContainer(nodeId)
                 }
@@ -1573,10 +2422,12 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         clickableNodes.remove(nodeId)
         a11yMeta.remove(nodeId)
         a11yDelegatedNodes.remove(nodeId)
+        subtreeRootNodes.remove(nodeId)
+        gestureStates.remove(nodeId)
         val bid = nodeBackend.remove(nodeId)
-        if (bid == 0) return
-        val backend = backends[bid]
+        val backend = if (bid != 0) backends[bid] else null
         runOnUiThreadSync {
+            animationEngine.onNodeDestroyed(nodeId)
             backend?.destroyView(nodeId)
         }
         if (rootNodeId == nodeId) {
@@ -1627,8 +2478,14 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     }
 
     fun dispatchHostOp(opcode: Int, propId: Int, nodeId: Int, arg0: Int, arg1: Int) {
-        val bid = nodeBackend[nodeId]
         val op = opcode and 0xFF
+        if (op == OP_HOST_ANIM_CONTROL) {
+            runOnUiThreadSync {
+                animationEngine.control(nodeId, propId, arg0, arg1)
+            }
+            return
+        }
+        val bid = nodeBackend[nodeId]
         if (bid == 0) {
             if (op == OP_HOST_ADOPT_VIEW && arg0 != 0) {
                 unregisterHostedView(arg0)
@@ -1636,16 +2493,29 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
             return
         }
         runOnUiThreadSync {
-            if (op == OP_HOST_SET_A11Y_I32) {
-                applyA11yI32Internal(nodeId, bid, propId, arg0)
-            } else {
-                hostBackends[bid]?.dispatchHostOp(op, propId, nodeId, arg0, arg1, inBatch = inFlushBatch)
+            when (op) {
+                OP_HOST_SET_A11Y_I32 -> applyA11yI32Internal(nodeId, bid, propId, arg0)
+                OP_HOST_SET_TRANSFORM -> {
+                    val view = getNativeView(nodeId)
+                    if (view != null) {
+                        animationEngine.applyTransform(view, propId, Float.fromBits(arg0), arg1)
+                    }
+                }
+                else -> hostBackends[bid]?.dispatchHostOp(op, propId, nodeId, arg0, arg1, inBatch = inFlushBatch)
             }
         }
     }
 
-    /** Called from C11 JNI with zero-copy UTF-8 bytes from the SAB slab for host ops. */
+    /** Called from C11 JNI with zero-copy UTF-8 or binary `"NSA1"` bytes from the SAB slab for host ops. */
     fun dispatchHostOpSlab(opcode: Int, propId: Int, nodeId: Int, utf8Bytes: ByteArray) {
+        if ((opcode and 0xFF) == OP_HOST_ANIM_SUBMIT) {
+            if (nodeBackend[nodeId] == 0) return
+            val buf = ByteBuffer.wrap(utf8Bytes)
+            runOnUiThreadSync {
+                animationEngine.submitBinary(nodeId, buf, 0, utf8Bytes.size)
+            }
+            return
+        }
         val decoded = String(utf8Bytes, StandardCharsets.UTF_8)
         dispatchHostOpStr(opcode, propId, nodeId, decoded)
     }
@@ -1665,11 +2535,18 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     }
 
     fun onWidgetProp(opcode: Int, nodeId: Int, propId: Int, arg0: Int, arg1: Int) {
+        val op = opcode and 0xFF
+        if (op == OP_WIDGET_GESTURES) {
+            runOnUiThreadSync {
+                handleGestureWidgetProp(nodeId, propId, arg0, arg1)
+            }
+            return
+        }
         val bid = nodeBackend[nodeId]
         val backend = if (bid != 0) widgetBackends[bid] else null
         if (backend == null) return
         runOnUiThreadSync {
-            backend.dispatchWidgetProp(opcode and 0xFF, nodeId, propId, arg0, arg1, inBatch = inFlushBatch)
+            backend.dispatchWidgetProp(op, nodeId, propId, arg0, arg1, inBatch = inFlushBatch)
         }
     }
 
@@ -2283,6 +3160,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         sb.append(",\"a11yServiceEnabled\":").append(a11yServiceEnabled)
         sb.append(",\"a11yMetaCount\":").append(a11yMeta.size)
         sb.append(",\"a11yDelegateCount\":").append(getA11yDelegateCount())
+        sb.append(",\"fragmentBackStackCount\":").append(getFragmentBackStackCount())
         sb.append(",\"nodeCount\":").append(snapshots.size)
         sb.append(",\"nodes\":[")
         snapshots.forEachIndexed { idx, snap ->

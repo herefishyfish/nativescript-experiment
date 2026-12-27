@@ -1,0 +1,163 @@
+.h-carousel {
+  display: flex;
+  flex-direction: row;
+  flex-shrink: 0;
+  height: 112;
+  padding: 12;
+  background-color: #0b1220;
+  border-radius: 14;
+  border-width: 1.5;
+  border-color: #0984e3;
+}
+
+.h-track {
+  display: flex;
+  flex-direction: row;
+  flex-shrink: 0;
+  height: 86;
+  gap: 10;
+}
+
+.carousel-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 112;
+  height: 86;
+  flex-shrink: 0;
+  padding: 8;
+  gap: 4;
+  border-radius: 12;
+  border-width: 1.5;
+  border-color: #334155;
+}
+
+.carousel-selected {
+  border-width: 3;
+  border-color: #f8fafc;
+}
+
+.carousel-index {
+  width: 90;
+  height: 24;
+  font-size: 16;
+  font-weight: bold;
+  text-align: center;
+}
+
+.carousel-title {
+  width: 90;
+  height: 18;
+  font-size: 12;
+  text-align: center;
+  font-weight: bold;
+}
+
+.v-nested {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  height: 176;
+  padding: 10;
+  background-color: #0b1220;
+  border-radius: 14;
+  border-width: 1.5;
+  border-color: #334155;
+}
+
+.v-track {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 8;
+}
+
+.nested-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-shrink: 0;
+  height: 44;
+  padding: 0 12;
+  gap: 10;
+  background-color: #1e293b;
+  border-radius: 10;
+  border-width: 1;
+  border-color: #334155;
+}
+
+.nested-dot {
+  width: 12;
+  height: 12;
+  flex-shrink: 0;
+  border-radius: 6;
+}
+
+.nested-title {
+  flex-grow: 1;
+  height: 20;
+  font-size: 13;
+  color: #f8fafc;
+  font-weight: bold;
+}
+
+.nested-meta {
+  width: 72;
+  height: 18;
+  flex-shrink: 0;
+  font-size: 11;
+  color: #94a3b8;
+  text-align: right;
+}
+
+.mode-scroll {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  height: 120;
+  padding: 10;
+  background-color: #0b1220;
+  border-radius: 14;
+  border-width: 1.5;
+  border-color: #38bdf8;
+}
+
+.mode-content {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 520;
+  height: 220;
+  padding: 14;
+  gap: 6;
+  background-color: #1e293b;
+  border-radius: 10;
+  border-width: 1;
+  border-color: #334155;
+}
+
+.mode-title {
+  height: 22;
+  font-size: 14;
+  color: #f8fafc;
+  font-weight: bold;
+}
+
+.mode-sub {
+  height: 18;
+  font-size: 12;
+  color: #94a3b8;
+}
+
+.metrics-box {
+  height: 112;
+  gap: 4;
+}
+
+.rect-line {
+  height: 18;
+  font-size: 11;
+  color: #cbd5e1;
+}

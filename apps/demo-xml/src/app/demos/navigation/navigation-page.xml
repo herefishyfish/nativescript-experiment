@@ -1,0 +1,13 @@
+<Page xmlns:shared="../../shared" navigatingTo="onNavigatingTo" navigatedTo="onNavigatedTo" unloaded="onUnloaded">
+  <shared:demo-topbar
+    title="Pages, ActionBars &amp; Transitions"
+    icon="N"
+    color="#6C5CE7"
+    iconTextColor="#F8FAFC"
+    backTap="onBack"
+  />
+
+  <div id="nav-root" class="nav-root">
+    <div id="stack-viewport" testId="nav-stack-viewport" class="stack-viewport" />
+  </div>
+</Page>

@@ -1,3 +1,66 @@
+export {
+  ACTION_BAR_EVENTS,
+  ACTION_BAR_WIDGET_NAME,
+  ActionBarController,
+  ActionBarWidget,
+  dispatchActionBarEvent,
+  type ActionBarActionItem,
+  type ActionBarEventName,
+  type ActionBarOptions,
+} from './action-bar.js';
+
+export {
+  FRAGMENT_HOST_EVENTS,
+  FRAGMENT_HOST_WIDGET_NAME,
+  FragmentHostController,
+  FragmentHostWidget,
+  dispatchFragmentHostEvent,
+  isNativeFragmentHostAvailable,
+  type FragmentActiveEvent,
+  type FragmentDestroyedEvent,
+  type FragmentHostCommand,
+  type FragmentHostEventName,
+  type FragmentHostOptions,
+  type FragmentHostSupportProbe,
+  type FragmentPopEvent,
+} from './fragment-host.js';
+
+export {
+  DEFAULT_FADE_DURATION_MS,
+  DEFAULT_SLIDE_BG_OPACITY,
+  DEFAULT_SLIDE_PARALLAX,
+  DEFAULT_STACK_VIEWPORT,
+  M3_EMPHASIZED_ACCELERATE,
+  M3_EMPHASIZED_DECELERATE,
+  NavBackCoordinator,
+  NavigationStackController,
+  SPRING_SCREEN,
+  SPRING_SHEET,
+  animateStackTransition,
+  getStackAnimationEngine,
+  transitionToWireCode,
+  type NavBackAttachStackOptions,
+  type NavBackHost,
+  type NavBackInterceptor,
+  type NavBackRegistrationOptions,
+  type NavClearHistoryOptions,
+  type NavEntryState,
+  type NavHostAdapter,
+  type NavInitialEntry,
+  type NavPopOptions,
+  type NavPushOptions,
+  type NavReplaceOptions,
+  type NavStackAnimationOptions,
+  type NavStackEntry,
+  type NavStackListener,
+  type NavTransitionContext,
+  type NavTransitionDirection,
+  type NavTransitionType,
+  type NavigationStackControllerOptions,
+  type StackTransitionHandle,
+  type StackTransitionOptions,
+} from './stack-controller.js';
+
 /** Canonical 8-bit widget opcode for Navigation (0xA7). */
 export const NAVIGATION_WIDGET_OPCODE = 0xa7 as const;
 
@@ -8,6 +71,8 @@ export const NavigationProp = {
   SET_ACTIVE_TAB: 4,
   TRANSITION: 5,
   ROUTE_NAME: 6,
+  SHARED_ELEMENT: 7,
+  TRANSITION_DURATION: 8,
 } as const;
 
 export type NavigationPropId =
@@ -57,13 +122,17 @@ export interface RouteEntry<TNode extends number = number> {
   readonly name: string;
   readonly params: RouteParams;
   readonly transition: NavigationTransitionValue;
+  readonly durationMs?: number | undefined;
+  readonly sharedElements?: readonly string[] | undefined;
   readonly mode: RouteExecutionMode;
   readonly nodeId: TNode | null;
 }
 
 export interface NavigateOptions {
-  readonly transition?: NavigationTransitionValue;
-  readonly animated?: boolean;
+  readonly transition?: NavigationTransitionValue | undefined;
+  readonly animated?: boolean | undefined;
+  readonly durationMs?: number | undefined;
+  readonly sharedElements?: readonly string[] | undefined;
 }
 
 export type NavigationListener<TNode extends number = number> = (
@@ -176,23 +245,16 @@ export class NavigationRouter<TNode extends number = number> {
       name: routeName,
       params: Object.freeze({ ...params }),
       transition,
+      ...(options.durationMs !== undefined ? { durationMs: options.durationMs } : {}),
+      ...(options.sharedElements !== undefined
+        ? { sharedElements: Object.freeze([...options.sharedElements]) }
+        : {}),
       mode: def?.mode ?? 'aot',
       nodeId: screenNode,
     };
 
     this.stack.push(entry);
-    this.sink.setWidgetStringProp(
-      this.nodeId,
-      NAVIGATION_WIDGET_OPCODE,
-      NavigationProp.ROUTE_NAME,
-      routeName,
-    );
-    this.sink.setWidgetProp(
-      this.nodeId,
-      NAVIGATION_WIDGET_OPCODE,
-      NavigationProp.TRANSITION,
-      transition >>> 0,
-    );
+    this.emitTransitionMetadata(routeName, transition, options);
     this.sink.setWidgetProp(
       this.nodeId,
       NAVIGATION_WIDGET_OPCODE,
@@ -250,11 +312,33 @@ export class NavigationRouter<TNode extends number = number> {
       name: routeName,
       params: Object.freeze({ ...params }),
       transition,
+      ...(options.durationMs !== undefined ? { durationMs: options.durationMs } : {}),
+      ...(options.sharedElements !== undefined
+        ? { sharedElements: Object.freeze([...options.sharedElements]) }
+        : {}),
       mode: def?.mode ?? 'aot',
       nodeId: screenNode,
     };
 
     this.stack.push(entry);
+    this.emitTransitionMetadata(routeName, transition, options);
+    this.sink.setWidgetProp(
+      this.nodeId,
+      NAVIGATION_WIDGET_OPCODE,
+      NavigationProp.REPLACE,
+      (screenNode ?? 0) >>> 0,
+      options.animated === false ? 0 : 1,
+    );
+
+    this.notify();
+    return entry;
+  }
+
+  private emitTransitionMetadata(
+    routeName: string,
+    transition: NavigationTransitionValue,
+    options: NavigateOptions,
+  ): void {
     this.sink.setWidgetStringProp(
       this.nodeId,
       NAVIGATION_WIDGET_OPCODE,
@@ -267,16 +351,28 @@ export class NavigationRouter<TNode extends number = number> {
       NavigationProp.TRANSITION,
       transition >>> 0,
     );
-    this.sink.setWidgetProp(
-      this.nodeId,
-      NAVIGATION_WIDGET_OPCODE,
-      NavigationProp.REPLACE,
-      (screenNode ?? 0) >>> 0,
-      options.animated === false ? 0 : 1,
-    );
-
-    this.notify();
-    return entry;
+    if (
+      options.durationMs !== undefined &&
+      Number.isFinite(options.durationMs) &&
+      options.durationMs >= 0
+    ) {
+      this.sink.setWidgetProp(
+        this.nodeId,
+        NAVIGATION_WIDGET_OPCODE,
+        NavigationProp.TRANSITION_DURATION,
+        Math.round(options.durationMs) >>> 0,
+      );
+    }
+    if (options.sharedElements && options.sharedElements.length > 0) {
+      for (const sharedKey of options.sharedElements) {
+        this.sink.setWidgetStringProp(
+          this.nodeId,
+          NAVIGATION_WIDGET_OPCODE,
+          NavigationProp.SHARED_ELEMENT,
+          sharedKey,
+        );
+      }
+    }
   }
 
   subscribe(listener: NavigationListener<TNode>): () => void {
@@ -310,6 +406,14 @@ export const NAVIGATION_AOT_METADATA = Object.freeze({
     routeName: Object.freeze({
       id: NavigationProp.ROUTE_NAME,
       type: 'utf8_string',
+    }),
+    sharedElement: Object.freeze({
+      id: NavigationProp.SHARED_ELEMENT,
+      type: 'utf8_string',
+    }),
+    transitionDuration: Object.freeze({
+      id: NavigationProp.TRANSITION_DURATION,
+      type: 'u32',
     }),
   }),
 });

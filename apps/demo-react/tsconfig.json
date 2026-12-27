@@ -7,6 +7,7 @@
     "types": ["node"],
     "paths": {
       "@ns-experiment/core": ["../../packages/core/src/index.ts"],
+      "@ns-experiment/host": ["../../packages/host/src/index.ts"],
       "@ns-experiment/kernel": ["../../packages/kernel/src/index.ts"],
       "@ns-experiment/layout-mason": ["../../packages/layout-mason/src/index.ts"],
       "@ns-experiment/react": ["../../packages/react/src/index.ts"],

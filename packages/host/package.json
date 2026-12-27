@@ -1,0 +1,49 @@
+{
+  "name": "@ns-experiment/host",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./protocol": {
+      "types": "./dist/protocol.d.ts",
+      "default": "./dist/protocol.js"
+    },
+    "./prop-codec": {
+      "types": "./dist/prop-codec.d.ts",
+      "default": "./dist/prop-codec.js"
+    },
+    "./tree-helpers": {
+      "types": "./dist/tree-helpers.d.ts",
+      "default": "./dist/tree-helpers.js"
+    },
+    "./host-runtime": {
+      "types": "./dist/host-runtime.d.ts",
+      "default": "./dist/host-runtime.js"
+    },
+    "./styles": {
+      "types": "./dist/styles.d.ts",
+      "default": "./dist/styles.js"
+    }
+  },
+  "dependencies": {
+    "@ns-experiment/kernel": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "vitest": "^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  }
+}

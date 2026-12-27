@@ -538,7 +538,9 @@ function checkBalancedDelimitersAndDirectives(filePath) {
     relPath.startsWith('packages/ios-runtime/') ||
     relPath.startsWith('packages/compat/') ||
     relPath.startsWith('packages/widget-collection-view/') ||
-    relPath.startsWith('packages/image-cache/');
+    relPath.startsWith('packages/image-cache/') ||
+    relPath.startsWith('packages/widget-navigation/') ||
+    relPath.startsWith('packages/core/');
   if (forbidsMason) {
     for (let idx = 0; idx < lines.length; idx++) {
       const code = lines[idx].replace(/\/\/.*$/, '');
@@ -646,12 +648,97 @@ function parseSwiftDynamicWidgets(swiftFiles) {
   return widgets;
 }
 
+function verifyAnimAndGestureParity() {
+  const animKtPath = path.join(
+    repoRoot,
+    'apps/demo/App_Resources/Android/src/main/java/org/nativescript/experiment/NsAnimProtocol.kt',
+  );
+  const gesturesTsPath = path.join(repoRoot, 'packages/widget-gestures/src/index.ts');
+  const swiftOpcodesPath = path.join(
+    repoRoot,
+    'packages/ios-runtime/Sources/NsExperimentIosRuntime/NsIosOpcodes.swift',
+  );
+  if (!existsSync(animKtPath) || !existsSync(gesturesTsPath) || !existsSync(swiftOpcodesPath)) {
+    return;
+  }
+
+  const swift = parseSwiftNumericConstants(swiftOpcodesPath);
+  const animKt = readFileSync(animKtPath, 'utf8');
+  const ktConstRe = /const\s+val\s+([A-Z0-9_]+)\s*=\s*(0x[0-9a-fA-F]+|\d+)/g;
+  let m;
+  while ((m = ktConstRe.exec(animKt)) !== null) {
+    const name = m[1];
+    const expected = parseIntLiteral(m[2]);
+    if (expected === null) continue;
+    const found = findSwiftConstValue(swift, [name, toCamelCase(name)], 'NsAnimProtocol');
+    if (!found) {
+      addError(
+        swiftOpcodesPath,
+        1,
+        `Missing Swift constant for NsAnimProtocol.${name} (expected 0x${expected.toString(16)})`,
+      );
+    } else if (found.value !== expected) {
+      addError(
+        swiftOpcodesPath,
+        found.line,
+        `Mismatch for NsAnimProtocol.${name}: Swift has 0x${found.value.toString(16)}, expected 0x${expected.toString(16)}`,
+      );
+    }
+  }
+
+  const gesturesTs = readFileSync(gesturesTsPath, 'utf8');
+  const parseTsConstObj = (objName) => {
+    const re = new RegExp(`export\\s+const\\s+${objName}\\s*=\\s*\\{([\\s\\S]*?)\\}\\s*as\\s+const`);
+    const match = re.exec(gesturesTs);
+    if (!match) return new Map();
+    const out = new Map();
+    for (const rawLine of match[1].split(/\r?\n/)) {
+      const line = rawLine.replace(/\/\/.*$/, '').trim();
+      const kv = /^([A-Z0-9_]+)\s*:\s*([^,]+),?$/.exec(line);
+      if (!kv) continue;
+      const val = parseIntLiteral(kv[2]);
+      if (val !== null) out.set(kv[1], val);
+    }
+    return out;
+  };
+  for (const [objName, scopeName] of [
+    ['GestureProp', 'NsGestureProp'],
+    ['GestureType', 'NsGestureType'],
+    ['GestureState', 'NsGestureState'],
+    ['SwipeDirection', 'NsSwipeDirection'],
+  ]) {
+    for (const [name, expected] of parseTsConstObj(objName).entries()) {
+      const found = findSwiftConstValue(swift, [name, toCamelCase(name)], scopeName);
+      if (!found) {
+        addError(
+          swiftOpcodesPath,
+          1,
+          `Missing Swift constant for ${objName}.${name} in ${scopeName} (expected ${expected})`,
+        );
+      } else if (found.value !== expected) {
+        addError(
+          swiftOpcodesPath,
+          found.line,
+          `Mismatch for ${objName}.${name} (${found.name}): Swift has ${found.value}, expected ${expected}`,
+        );
+      }
+    }
+  }
+}
+
 function verifyDynamicWidgetParity(sourceFiles) {
   const kotlinFiles = [
     path.join(repoRoot, 'packages/compat/platforms/android/src/main/java/org/nativescript/experiment/standard/NsStandardWidgetPlugin.kt'),
     path.join(repoRoot, 'packages/compat/platforms/android/src/main/java/org/nativescript/experiment/standard/NsPickerWidgetPlugin.kt'),
     path.join(repoRoot, 'packages/widget-collection-view/platforms/android/src/main/java/org/nativescript/experiment/collectionview/NsCollectionViewPlugin.kt'),
     path.join(repoRoot, 'packages/image-cache/platforms/android/src/main/java/org/nativescript/experiment/imagecache/NsImageCacheWidgetPlugin.kt'),
+    path.join(repoRoot, 'packages/widget-navigation/platforms/android/src/main/java/org/nativescript/experiment/navigation/NsActionBarWidgetPlugin.kt'),
+    path.join(repoRoot, 'packages/widget-navigation/platforms/android/src/main/java/org/nativescript/experiment/navigation/NsFragmentHostPlugin.kt'),
+    path.join(repoRoot, 'packages/core/platforms/android/src/main/java/org/nativescript/experiment/core/NsBottomSheetWidgetPlugin.kt'),
+    path.join(repoRoot, 'packages/core/platforms/android/src/main/java/org/nativescript/experiment/core/NsPickerUniversalPlugin.kt'),
+    path.join(repoRoot, 'packages/core/platforms/android/src/main/java/org/nativescript/experiment/core/NsProgressWidgetPlugin.kt'),
+    path.join(repoRoot, 'packages/core/platforms/android/src/main/java/org/nativescript/experiment/core/NsTextViewWidgetPlugin.kt'),
+    path.join(repoRoot, 'packages/core/platforms/android/src/main/java/org/nativescript/experiment/core/NsWebViewWidgetPlugin.kt'),
   ];
 
   const expectedWidgets = new Map();
@@ -671,6 +758,15 @@ function verifyDynamicWidgetParity(sourceFiles) {
     'standard/TimePicker',
     'ns/CollectionView',
     'ns/ImageCacheIt',
+    'ns/ActionBar',
+    'ns/FragmentHost',
+    'ns/BottomSheet',
+    'ns/ListPicker',
+    'ns/DatePicker',
+    'ns/ActivityIndicator',
+    'ns/Progress',
+    'ns/TextView',
+    'ns/WebView',
   ];
 
   for (const widgetName of requiredNames) {
@@ -703,6 +799,7 @@ function verifyDynamicWidgetParity(sourceFiles) {
 
 function main() {
   verifyOpcodeParity();
+  verifyAnimAndGestureParity();
   const sourceFiles = collectSourceFiles();
   for (const filePath of sourceFiles) {
     checkBalancedDelimitersAndDirectives(filePath);

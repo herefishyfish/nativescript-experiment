@@ -31,9 +31,15 @@ import {
   CssAnimationProperty,
   KeyframeAnimation,
   KeyframeAnimationInfo,
+  transformConverter,
   type KeyframePlaybackHooks,
   type Keyframes,
 } from './keyframe-animation.js';
+import {
+  CssTransitionManager,
+  parseTransitionDeclarations,
+  type CssTransitionSpec,
+} from './transition.js';
 import {
   _evaluateCssCalcExpression,
   isCssCalcExpression,
@@ -43,6 +49,7 @@ import {
   parseCss,
   parseInlineDeclarations,
   resolveCssVariables,
+  resolveMediaContextKey,
   type CssDeclaration,
   type CssRule,
   type MediaQueryContext,
@@ -50,9 +57,13 @@ import {
 import {
   SelectorCore,
   SelectorTier,
+  compareImportantSelectors,
   compareSelectors,
+  computeCascadeLayerRanks,
+  layerPathToKey,
   parseSelectorList,
   type CssNode,
+  type ParsedSelector,
   type RuleSet,
 } from './selector.js';
 import { hasExternalColorConstructor, parseCssColorValue } from './style.js';
@@ -314,6 +325,13 @@ export function getCssVariable(view: ViewBase, name: string): string | null {
     }
     current = current.parent;
   }
+  const activeScope = viewActiveScope.get(view) ?? view.styleScope;
+  if (activeScope) {
+    const rootVal = activeScope.getRootCssVariable(name);
+    if (rootVal !== null) {
+      return rootVal;
+    }
+  }
   return null;
 }
 
@@ -476,15 +494,31 @@ export function loadCssFile(
  * Global / Application Tagged Additional CSS Registry
  * ============================================================================ */
 
+interface TaggedLayerDeclaration {
+  path: readonly string[];
+  tag?: string | number | undefined;
+}
+
 const applicationAdditionalRules: RuleSet[] = [];
 const applicationAdditionalKeyframes: Keyframes[] = [];
+const applicationAdditionalLayers: TaggedLayerDeclaration[] = [];
 let applicationCssVersion = 0;
+let nextAnonymousLayerId = 0;
+
+function splitLayerNameSegments(name: string): string[] {
+  return name
+    .split('.')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
 
 function flattenParsedRules(
   nodes: readonly CssRule[],
   rulesets: RuleSet[],
   keyframes: Keyframes[],
+  layerDeclarations: (readonly string[])[],
   mediaStack?: string[],
+  layerStack?: readonly string[],
   importSource?: string,
   visitedImports?: Set<string>,
 ): void {
@@ -502,11 +536,38 @@ function flattenParsedRules(
           importedAst.stylesheet.rules,
           rulesets,
           keyframes,
+          layerDeclarations,
           mediaStack,
+          layerStack,
           loaded.resolvedPath,
           visited,
         );
       }
+    } else if (node.type === 'layer-statement') {
+      for (const rawName of node.names) {
+        const segs = splitLayerNameSegments(rawName);
+        if (segs.length === 0) continue;
+        const fullPath = layerStack && layerStack.length > 0 ? [...layerStack, ...segs] : segs;
+        layerDeclarations.push(fullPath);
+      }
+    } else if (node.type === 'layer') {
+      const segs = node.name
+        ? splitLayerNameSegments(node.name)
+        : [`\u0000anon:${nextAnonymousLayerId++}`];
+      const nextLayer = layerStack && layerStack.length > 0 ? [...layerStack, ...segs] : segs;
+      if (nextLayer.length > 0) {
+        layerDeclarations.push(nextLayer);
+      }
+      flattenParsedRules(
+        node.rules,
+        rulesets,
+        keyframes,
+        layerDeclarations,
+        mediaStack,
+        nextLayer,
+        importSource,
+        visitedImports,
+      );
     } else if (node.type === 'keyframes') {
       keyframes.push({
         name: node.name,
@@ -523,7 +584,16 @@ function flattenParsedRules(
       });
     } else if (node.type === 'media') {
       const nextMedia = mediaStack ? [...mediaStack, node.media] : [node.media];
-      flattenParsedRules(node.rules, rulesets, keyframes, nextMedia, importSource, visitedImports);
+      flattenParsedRules(
+        node.rules,
+        rulesets,
+        keyframes,
+        layerDeclarations,
+        nextMedia,
+        layerStack,
+        importSource,
+        visitedImports,
+      );
     } else if (node.type === 'rule') {
       const ruleset: RuleSet = {
         selectors: node.selectors.slice(),
@@ -536,6 +606,7 @@ function flattenParsedRules(
               ? mediaStack[0]
               : mediaStack.slice()
             : undefined,
+        layer: layerStack && layerStack.length > 0 ? layerStack.slice() : undefined,
       };
       const anims = CssAnimationParser.keyframeAnimationsFromCSSDeclarations(ruleset.declarations);
       if (anims) {
@@ -549,16 +620,26 @@ function flattenParsedRules(
 function parseCssToRulesAndKeyframes(
   cssText: string,
   importSource?: string,
-): { rulesets: RuleSet[]; keyframes: Keyframes[] } {
+): { rulesets: RuleSet[]; keyframes: Keyframes[]; layerDeclarations: (readonly string[])[] } {
   const rulesets: RuleSet[] = [];
   const keyframes: Keyframes[] = [];
+  const layerDeclarations: (readonly string[])[] = [];
   if (!cssText || typeof cssText !== 'string') {
-    return { rulesets, keyframes };
+    return { rulesets, keyframes, layerDeclarations };
   }
   const ast = parseCss(cssText);
   const visited = importSource ? new Set<string>([importSource]) : new Set<string>();
-  flattenParsedRules(ast.stylesheet.rules, rulesets, keyframes, undefined, importSource, visited);
-  return { rulesets, keyframes };
+  flattenParsedRules(
+    ast.stylesheet.rules,
+    rulesets,
+    keyframes,
+    layerDeclarations,
+    undefined,
+    undefined,
+    importSource,
+    visited,
+  );
+  return { rulesets, keyframes, layerDeclarations };
 }
 
 /**
@@ -631,8 +712,15 @@ export function addTaggedAdditionalCSS(cssText: string | Record<string, unknown>
   if (!normalizedCss) {
     return false;
   }
-  const { rulesets, keyframes } = parseCssToRulesAndKeyframes(normalizedCss);
+  const { rulesets, keyframes, layerDeclarations } = parseCssToRulesAndKeyframes(normalizedCss);
   let updated = false;
+
+  if (layerDeclarations.length > 0) {
+    for (const path of layerDeclarations) {
+      applicationAdditionalLayers.push({ path, tag });
+    }
+    updated = true;
+  }
 
   if (rulesets.length > 0) {
     if (tag !== undefined) {
@@ -664,6 +752,13 @@ export function addTaggedAdditionalCSS(cssText: string | Record<string, unknown>
 export function removeTaggedAdditionalCSS(tag: string | number): boolean {
   let updated = false;
 
+  for (let i = applicationAdditionalLayers.length - 1; i >= 0; i--) {
+    if (applicationAdditionalLayers[i]!.tag === tag) {
+      applicationAdditionalLayers.splice(i, 1);
+      updated = true;
+    }
+  }
+
   for (let i = applicationAdditionalRules.length - 1; i >= 0; i--) {
     if (applicationAdditionalRules[i]!.tag === tag) {
       applicationAdditionalRules.splice(i, 1);
@@ -686,9 +781,14 @@ export function removeTaggedAdditionalCSS(tag: string | number): boolean {
 
 /** Clear all tagged additional CSS rules & keyframes (primarily useful for test teardown). */
 export function clearTaggedAdditionalCSS(): void {
-  if (applicationAdditionalRules.length > 0 || applicationAdditionalKeyframes.length > 0) {
+  if (
+    applicationAdditionalRules.length > 0 ||
+    applicationAdditionalKeyframes.length > 0 ||
+    applicationAdditionalLayers.length > 0
+  ) {
     applicationAdditionalRules.length = 0;
     applicationAdditionalKeyframes.length = 0;
+    applicationAdditionalLayers.length = 0;
     applicationCssVersion++;
   }
 }
@@ -863,6 +963,36 @@ export function applyCssPropertyValue(
     const val = rawValue === unsetValue || rawValue === undefined ? '' : String(rawValue);
     view.className = val;
     return { cssName, descriptor: null, targetKey: 'className' };
+  }
+
+  // Expand CSS `transform` shorthand onto individual transform CssProperties under the given origin
+  if (cssName === 'transform' && origin === 'css') {
+    const isReset = rawValue === unsetValue || rawValue === undefined || isPropertyKeyword(rawValue);
+    const t = isReset ? null : transformConverter(String(rawValue));
+    const pairs: Array<[string, number | UnsetValue]> = t
+      ? [
+          ['translate-x', t.translate.x],
+          ['translate-y', t.translate.y],
+          ['scale-x', t.scale.x],
+          ['scale-y', t.scale.y],
+          ['rotate', t.rotate.z],
+          ['rotate-x', t.rotate.x],
+          ['rotate-y', t.rotate.y],
+        ]
+      : [
+          ['translate-x', unsetValue],
+          ['translate-y', unsetValue],
+          ['scale-x', unsetValue],
+          ['scale-y', unsetValue],
+          ['rotate', unsetValue],
+          ['rotate-x', unsetValue],
+          ['rotate-y', unsetValue],
+        ];
+    for (let i = 0; i < pairs.length; i++) {
+      const [subName, subVal] = pairs[i]!;
+      applyCssPropertyValue(view, subName, subVal, 'css');
+    }
+    return { cssName, descriptor: null, targetKey: 'transform', onStyle: true };
   }
 
   const found = findPropertyDescriptor(view, cssName);
@@ -1068,6 +1198,10 @@ function applyCssKeyword(
 
 function unsetAppliedRecord(view: ViewBase, record: AppliedCssRecord): void {
   const { descriptor, targetKey, onStyle, cssName } = record;
+  if (cssName === 'transform') {
+    applyCssPropertyValue(view, 'transform', unsetValue, 'css');
+    return;
+  }
   const target: any = onStyle ? (view as unknown as { style: any }).style : view;
   syncPercentMarginEdges(view, cssName, unsetValue);
   try {
@@ -1110,6 +1244,7 @@ export function resetCssValues(view: ViewBase, recursive = true): void {
     }
     viewActiveAnimations.delete(view);
   }
+  CssTransitionManager.cancelTransitions(view);
 
   if (recursive) {
     if (typeof view.eachChild === 'function') {
@@ -1245,18 +1380,149 @@ function settleScopedCssVariables(view: ViewBase, varEntries: ReadonlyMap<string
   }
 }
 
+function isPureRootParsedSelector(sel: ParsedSelector): boolean {
+  if (sel.compounds.length !== 1) return false;
+  const c = sel.compounds[0]!;
+  if (c.universal || c.type !== undefined || c.id !== undefined) return false;
+  if (c.classes.length > 0 || c.attributes.length > 0) return false;
+  if (c.pseudoClasses.length !== 1) return false;
+  const p = c.pseudoClasses[0]!;
+  return p.kind === 'simple' && p.name === 'root';
+}
+
+function collectSelectorMetadata(
+  sel: ParsedSelector,
+  attrNames: Set<string>,
+  flags: { hasCombinators: boolean; hasSiblingOrStructural: boolean },
+): void {
+  if (sel.compounds.length > 1) {
+    flags.hasCombinators = true;
+  }
+  for (const comb of sel.combinators) {
+    if (comb === '+' || comb === '~') {
+      flags.hasSiblingOrStructural = true;
+    }
+  }
+  for (const c of sel.compounds) {
+    for (const a of c.attributes) {
+      attrNames.add(a.name);
+    }
+    for (const p of c.pseudoClasses) {
+      if (p.kind === 'simple') {
+        if (p.name === 'first-child' || p.name === 'last-child') {
+          flags.hasSiblingOrStructural = true;
+        }
+      } else {
+        for (const inner of p.selectors) {
+          collectSelectorMetadata(inner, attrNames, flags);
+        }
+      }
+    }
+  }
+}
+
+function computeOwnNodeSignature(node: CssNode, attrNames: readonly string[]): string {
+  const nodeType =
+    (typeof node.cssType === 'string' && node.cssType
+      ? node.cssType
+      : typeof node.nodeName === 'string' && node.nodeName
+        ? node.nodeName
+        : node.constructor?.name && node.constructor.name !== 'Object'
+          ? node.constructor.name
+          : ''
+    ).toLowerCase();
+  const id = node.id ?? '';
+  let classes = '';
+  if (node.cssClasses && node.cssClasses.size > 0) {
+    classes = Array.from(node.cssClasses).sort().join(' ');
+  } else if (typeof node.className === 'string' && node.className.length > 0) {
+    classes = node.className.trim().split(/\s+/).filter(Boolean).sort().join(' ');
+  }
+  const pseudoSet = getNodePseudoClassSet(node);
+  const pseudos = pseudoSet && pseudoSet.size > 0 ? Array.from(pseudoSet).sort().join(',') : '';
+  const isRootFlag =
+    node.parent == null || (node as { isRoot?: boolean }).isRoot === true ? '1' : '0';
+  const enabledFlag = node.isEnabled === false ? '0' : '1';
+  const checkedFlag = node.checked === true ? '1' : '0';
+
+  let sig = `${nodeType}|${id}|${classes}|${pseudos}|${isRootFlag}${enabledFlag}${checkedFlag}`;
+  if (attrNames.length > 0) {
+    const rec = node as Record<string, unknown>;
+    for (let i = 0; i < attrNames.length; i++) {
+      const val = rec[attrNames[i]!];
+      sig += `\u001f${val === undefined ? '\u0002' : String(val)}`;
+    }
+  }
+  return sig;
+}
+
+function computeNodeMatchCacheKey(
+  node: CssNode,
+  version: number,
+  mediaKey: string,
+  hasCombinators: boolean,
+  hasSiblingOrStructural: boolean,
+  attrNames: readonly string[],
+): string {
+  let key = `${version}\u0000${mediaKey}\u0000${computeOwnNodeSignature(node, attrNames)}`;
+  if (hasCombinators) {
+    let ancestor = node.parent;
+    while (ancestor != null) {
+      key += `\u001e${computeOwnNodeSignature(ancestor, attrNames)}`;
+      ancestor = ancestor.parent;
+    }
+  }
+  if (hasSiblingOrStructural && node.parent != null) {
+    const parent = node.parent;
+    let index = -1;
+    let count = 0;
+    let siblings: readonly CssNode[] | null = null;
+    if (Array.isArray(parent._children)) {
+      siblings = parent._children;
+      index = siblings.indexOf(node);
+      count = siblings.length;
+    } else if (parent.getChildIndex && parent.getChildrenCount) {
+      index = parent.getChildIndex(node);
+      count = parent.getChildrenCount();
+    }
+    key += `\u001d${index}/${count}`;
+    if (index > 0) {
+      for (let i = index - 1; i >= 0; i--) {
+        const sib = siblings ? siblings[i] : parent.getChildAt?.(i);
+        if (sib) {
+          key += `\u001c${computeOwnNodeSignature(sib, attrNames)}`;
+        }
+      }
+    }
+  }
+  return key;
+}
+
 export class CssScope {
   private _css = '';
   private _localRuleSets: RuleSet[] = [];
   private _localKeyframes: Keyframes[] = [];
+  private _localLayerDeclarations: (readonly string[])[] = [];
   private _localVersion = 0;
   /** @internal True once `css` or `addCss` was explicitly invoked on this scope (distinguishes explicit scopes from empty auto-created fallback scopes). */
   _hasExplicitCss = false;
 
   private _compiledSelectors: SelectorCore[] = [];
+  private _pureRootSelectors: SelectorCore[] = [];
   private _mergedKeyframes: Keyframes[] = [];
   private _appliedLocalVersion = -1;
   private _appliedAppVersion = -1;
+
+  private _hasMediaQueries = false;
+  private _hasCombinators = false;
+  private _hasSiblingOrStructural = false;
+  private _referencedAttrNames: string[] = [];
+
+  private _selectorMatchCache = new WeakMap<CssNode, { key: string; selectors: SelectorCore[] }>();
+  private _selectorCacheHits = 0;
+  private _selectorCacheMisses = 0;
+  private _rootVarsCacheKey = '';
+  private _rootVarsCache: Map<string, string> | null = null;
 
   /** Optional media query context used when evaluating `@media` rules. */
   mediaContext: MediaQueryContext | undefined;
@@ -1276,9 +1542,10 @@ export class CssScope {
   set css(value: string) {
     this._hasExplicitCss = true;
     this._css = value ?? '';
-    const { rulesets, keyframes } = parseCssToRulesAndKeyframes(this._css);
+    const { rulesets, keyframes, layerDeclarations } = parseCssToRulesAndKeyframes(this._css);
     this._localRuleSets = rulesets;
     this._localKeyframes = keyframes;
+    this._localLayerDeclarations = layerDeclarations;
     this._localVersion++;
     this.ensureSelectors();
   }
@@ -1289,9 +1556,10 @@ export class CssScope {
     }
     this._hasExplicitCss = true;
     this._css = this._css ? `${this._css}\n${cssString}` : cssString;
-    const { rulesets, keyframes } = parseCssToRulesAndKeyframes(cssString, cssFileName);
+    const { rulesets, keyframes, layerDeclarations } = parseCssToRulesAndKeyframes(cssString, cssFileName);
     this._localRuleSets.push(...rulesets);
     this._localKeyframes.push(...keyframes);
+    this._localLayerDeclarations.push(...layerDeclarations);
     this._localVersion++;
     this.ensureSelectors();
   }
@@ -1300,8 +1568,26 @@ export class CssScope {
     this._css = '';
     this._localRuleSets = [];
     this._localKeyframes = [];
+    this._localLayerDeclarations = [];
     this._localVersion++;
     this.ensureSelectors();
+  }
+
+  /** Return selector match memoization stats (`hits` and `misses`). */
+  getSelectorCacheStats(): { hits: number; misses: number } {
+    return {
+      hits: this._selectorCacheHits,
+      misses: this._selectorCacheMisses,
+    };
+  }
+
+  /** Clear memoized selector match results and reset cache counters on this scope. */
+  clearSelectorCache(): void {
+    this._selectorMatchCache = new WeakMap<CssNode, { key: string; selectors: SelectorCore[] }>();
+    this._selectorCacheHits = 0;
+    this._selectorCacheMisses = 0;
+    this._rootVarsCacheKey = '';
+    this._rootVarsCache = null;
   }
 
   getSelectorsVersion(): number {
@@ -1319,36 +1605,167 @@ export class CssScope {
   }
 
   private _rebuildSelectors(): void {
+    const allLayerDecls: (readonly string[])[] = [];
+    for (const entry of applicationAdditionalLayers) {
+      allLayerDecls.push(entry.path);
+    }
+    for (const ruleset of applicationAdditionalRules) {
+      if (ruleset.layer && ruleset.layer.length > 0) {
+        allLayerDecls.push(ruleset.layer);
+      }
+    }
+    for (const path of this._localLayerDeclarations) {
+      allLayerDecls.push(path);
+    }
+    for (const ruleset of this._localRuleSets) {
+      if (ruleset.layer && ruleset.layer.length > 0) {
+        allLayerDecls.push(ruleset.layer);
+      }
+    }
+
+    const layerRanks = allLayerDecls.length > 0 ? computeCascadeLayerRanks(allLayerDecls) : null;
+    const resolveLayerRank = (layer?: readonly string[]): number => {
+      if (!layer || layer.length === 0 || !layerRanks) {
+        return Number.POSITIVE_INFINITY;
+      }
+      return layerRanks.get(layerPathToKey(layer)) ?? Number.POSITIVE_INFINITY;
+    };
+
     const selectors: SelectorCore[] = [];
+    const pureRootSelectors: SelectorCore[] = [];
+    let hasMediaQueries = false;
+    const attrNames = new Set<string>();
+    const metaFlags = { hasCombinators: false, hasSiblingOrStructural: false };
+
     let appPos = 0;
     for (const ruleset of applicationAdditionalRules) {
+      if (ruleset.mediaQueryString) hasMediaQueries = true;
+      const layerRank = resolveLayerRank(ruleset.layer);
       for (const rawSel of ruleset.selectors) {
         const parsedList = parseSelectorList(rawSel);
         for (const parsed of parsedList) {
-          selectors.push(new SelectorCore(parsed, ruleset, appPos++, SelectorTier.Application));
+          collectSelectorMetadata(parsed, attrNames, metaFlags);
+          const core = new SelectorCore(parsed, ruleset, appPos++, SelectorTier.Application, layerRank);
+          selectors.push(core);
+          if (isPureRootParsedSelector(parsed)) {
+            pureRootSelectors.push(core);
+          }
         }
       }
     }
 
     let localPos = 0;
     for (const ruleset of this._localRuleSets) {
+      if (ruleset.mediaQueryString) hasMediaQueries = true;
+      const layerRank = resolveLayerRank(ruleset.layer);
       for (const rawSel of ruleset.selectors) {
         const parsedList = parseSelectorList(rawSel);
         for (const parsed of parsedList) {
-          selectors.push(new SelectorCore(parsed, ruleset, localPos++, SelectorTier.Local));
+          collectSelectorMetadata(parsed, attrNames, metaFlags);
+          const core = new SelectorCore(parsed, ruleset, localPos++, SelectorTier.Local, layerRank);
+          selectors.push(core);
+          if (isPureRootParsedSelector(parsed)) {
+            pureRootSelectors.push(core);
+          }
         }
       }
     }
 
     this._compiledSelectors = selectors;
+    this._pureRootSelectors = pureRootSelectors;
     this._mergedKeyframes = [...applicationAdditionalKeyframes, ...this._localKeyframes];
+    this._hasMediaQueries = hasMediaQueries || this._mergedKeyframes.some((k) => Boolean(k.mediaQueryString));
+    this._hasCombinators = metaFlags.hasCombinators;
+    this._hasSiblingOrStructural = metaFlags.hasSiblingOrStructural;
+    this._referencedAttrNames = Array.from(attrNames);
     this._appliedLocalVersion = this._localVersion;
     this._appliedAppVersion = applicationCssVersion;
+    this._selectorMatchCache = new WeakMap<CssNode, { key: string; selectors: SelectorCore[] }>();
+    this._rootVarsCacheKey = '';
+    this._rootVarsCache = null;
   }
 
-  /** Match all applicable selectors (respecting `@media` and cascade ordering) for `node`. */
+  /**
+   * Look up a `:root` custom property declared in this scope (respecting `@media`, `@layer`,
+   * and `!important` layer reversal). Cached per `(selectorsVersion, mediaContext)`.
+   */
+  getRootCssVariable(name: string): string | null {
+    this.ensureSelectors();
+    if (this._pureRootSelectors.length === 0) {
+      return null;
+    }
+    const version = this.getSelectorsVersion();
+    const mediaKey = this._hasMediaQueries ? resolveMediaContextKey(this.mediaContext) : '';
+    const cacheKey = `${version}\u0000${mediaKey}`;
+    if (this._rootVarsCache !== null && this._rootVarsCacheKey === cacheKey) {
+      return this._rootVarsCache.get(name) ?? null;
+    }
+
+    const ctx = this.mediaContext;
+    const matchedRoot: SelectorCore[] = [];
+    for (const sel of this._pureRootSelectors) {
+      if (sel.ruleset.mediaQueryString && !matchMediaQuery(sel.ruleset.mediaQueryString, ctx)) {
+        continue;
+      }
+      matchedRoot.push(sel);
+    }
+
+    const vars = new Map<string, string>();
+    if (matchedRoot.length > 0) {
+      matchedRoot.sort(compareSelectors);
+      const importantSelectors: SelectorCore[] = [];
+      for (const sel of matchedRoot) {
+        let hasImportantVar = false;
+        for (const decl of sel.ruleset.declarations) {
+          if (!isCssVariable(decl.property)) continue;
+          if (decl.important) {
+            hasImportantVar = true;
+          } else {
+            vars.set(decl.property, decl.value);
+          }
+        }
+        if (hasImportantVar) {
+          importantSelectors.push(sel);
+        }
+      }
+      if (importantSelectors.length > 0) {
+        importantSelectors.sort(compareImportantSelectors);
+        for (const sel of importantSelectors) {
+          for (const decl of sel.ruleset.declarations) {
+            if (decl.important && isCssVariable(decl.property)) {
+              vars.set(decl.property, decl.value);
+            }
+          }
+        }
+      }
+    }
+
+    this._rootVarsCacheKey = cacheKey;
+    this._rootVarsCache = vars;
+    return vars.get(name) ?? null;
+  }
+
+  /** Match all applicable selectors (respecting `@media`, `@layer`, and memoized caching) for `node`. */
   matchSelectors(node: CssNode): SelectorMatchResult {
     this.ensureSelectors();
+    const version = this.getSelectorsVersion();
+    const mediaKey = this._hasMediaQueries ? resolveMediaContextKey(this.mediaContext) : '';
+    const cacheKey = computeNodeMatchCacheKey(
+      node,
+      version,
+      mediaKey,
+      this._hasCombinators,
+      this._hasSiblingOrStructural,
+      this._referencedAttrNames,
+    );
+
+    const cached = this._selectorMatchCache.get(node);
+    if (cached && cached.key === cacheKey) {
+      this._selectorCacheHits++;
+      return { selectors: cached.selectors.slice() };
+    }
+
+    this._selectorCacheMisses++;
     const matched: SelectorCore[] = [];
     const ctx = this.mediaContext;
 
@@ -1373,7 +1790,8 @@ export class CssScope {
       }
     }
 
-    return { selectors: matched };
+    this._selectorMatchCache.set(node, { key: cacheKey, selectors: matched });
+    return { selectors: matched.slice() };
   }
 
   /** Return all matching `SelectorCore` entries for `node` in cascade order. */
@@ -1438,27 +1856,73 @@ export class CssScope {
 
     const varDecls = new Map<string, string>();
     const normalDecls = new Map<string, string>();
-    const importantDecls = new Map<string, string>();
+    const importantSelectors: SelectorCore[] = [];
+    let transitionDecls: Map<string, string> | null = null;
 
     for (const sel of selectors) {
+      let hasImportant = false;
       for (const decl of sel.ruleset.declarations) {
         if (decl.property.startsWith('animation')) {
           continue;
         }
+        if (decl.important) {
+          hasImportant = true;
+          continue;
+        }
+        if (decl.property.startsWith('transition')) {
+          if (transitionDecls === null) {
+            transitionDecls = new Map<string, string>();
+          }
+          transitionDecls.set(decl.property, decl.value);
+          continue;
+        }
         if (isCssVariable(decl.property)) {
           varDecls.set(decl.property, decl.value);
-        } else if (decl.important) {
-          importantDecls.set(decl.property, decl.value);
-        } else if (!importantDecls.has(decl.property)) {
+        } else {
           normalDecls.set(decl.property, decl.value);
+        }
+      }
+      if (hasImportant) {
+        importantSelectors.push(sel);
+      }
+    }
+
+    // Apply `!important` declarations with reversed cascade layer priority (CSS Cascade Level 5)
+    if (importantSelectors.length > 0) {
+      importantSelectors.sort(compareImportantSelectors);
+      for (const sel of importantSelectors) {
+        for (const decl of sel.ruleset.declarations) {
+          if (!decl.important || decl.property.startsWith('animation')) {
+            continue;
+          }
+          if (decl.property.startsWith('transition')) {
+            if (transitionDecls === null) {
+              transitionDecls = new Map<string, string>();
+            }
+            transitionDecls.set(decl.property, decl.value);
+            continue;
+          }
+          if (isCssVariable(decl.property)) {
+            varDecls.set(decl.property, decl.value);
+          } else {
+            normalDecls.set(decl.property, decl.value);
+          }
         }
       }
     }
 
-    // Merge `!important` declarations on top of normal declarations
-    for (const [prop, val] of importantDecls) {
-      normalDecls.set(prop, val);
-    }
+    const transitionSpecs: CssTransitionSpec[] =
+      transitionDecls !== null ? parseTransitionDeclarations(transitionDecls) : [];
+    const shouldCheckTransitions =
+      transitionSpecs.length > 0 || CssTransitionManager.hasActiveTransitions(view);
+    const prevApplied = viewAppliedCss.get(view);
+    const transitionBefore = shouldCheckTransitions
+      ? CssTransitionManager.snapshot(
+          view,
+          transitionSpecs,
+          prevApplied ? new Set(prevApplied.keys()) : new Set(),
+        )
+      : null;
 
     // Update scoped CSS variables first so expressions can read them
     resetScopedCssVariables(view);
@@ -1516,6 +1980,10 @@ export class CssScope {
       batchable._batchUpdate(applyBatch);
     } else {
       applyBatch();
+    }
+
+    if (transitionBefore !== null) {
+      CssTransitionManager.trigger(view, transitionSpecs, transitionBefore);
     }
 
     // Optionally play matched keyframe animations

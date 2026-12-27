@@ -60,7 +60,7 @@ public enum NsKernelOpcode {
   public static let layoutResetStyle: UInt8 = 0x23
 }
 
-/// Host opcodes (`0x60..0x66`) matching `native/kernel/include/ns_kernel.h`.
+/// Host opcodes (`0x60..0x69`) matching `native/kernel/include/ns_kernel.h`.
 public enum NsHostOpcode {
   public static let setBgColor: UInt8 = 0x60
   public static let setOpacity: UInt8 = 0x61
@@ -69,6 +69,116 @@ public enum NsHostOpcode {
   public static let setA11yI32: UInt8 = 0x64
   public static let setA11yStr: UInt8 = 0x65
   public static let adoptView: UInt8 = 0x66
+  public static let setTransform: UInt8 = 0x67
+  public static let animSubmit: UInt8 = 0x68
+  public static let animControl: UInt8 = 0x69
+}
+
+/// Canonical `"NSA1"` binary animation protocol constants matching `native/kernel/include/ns_kernel.h`.
+public enum NsAnimProtocol {
+  public static let magic: Int32 = 0x4E534131 // "NSA1"
+  public static let version: Int32 = 1
+  public static let headerBytes: Int = 64
+  public static let trackHeaderBytes: Int = 8
+  public static let stopBytes: Int = 16
+
+  // ns_transform_prop_t (OP_HOST_SET_TRANSFORM = 0x67)
+  public static let transformTranslateX: Int32 = 1
+  public static let transformTranslateY: Int32 = 2
+  public static let transformScaleX: Int32 = 3
+  public static let transformScaleY: Int32 = 4
+  public static let transformRotate: Int32 = 5
+  public static let transformRotateX: Int32 = 6
+  public static let transformRotateY: Int32 = 7
+  public static let transformOriginX: Int32 = 8
+  public static let transformOriginY: Int32 = 9
+  public static let transformReset: Int32 = 10
+
+  // ns_anim_kind_t
+  public static let kindTiming: Int32 = 1
+  public static let kindSpring: Int32 = 2
+  public static let kindKeyframes: Int32 = 3
+  public static let kindSharedElement: Int32 = 4
+
+  // ns_anim_control_t (OP_HOST_ANIM_CONTROL = 0x69)
+  public static let ctrlCancel: Int32 = 1
+  public static let ctrlPause: Int32 = 2
+  public static let ctrlResume: Int32 = 3
+  public static let ctrlFinish: Int32 = 4
+  public static let ctrlSeek: Int32 = 5
+  public static let ctrlCancelNode: Int32 = 6
+  public static let ctrlSetPlaybackRate: Int32 = 7
+
+  // ns_anim_track_prop_t
+  public static let propTranslateX: Int32 = 1
+  public static let propTranslateY: Int32 = 2
+  public static let propScaleX: Int32 = 3
+  public static let propScaleY: Int32 = 4
+  public static let propRotate: Int32 = 5
+  public static let propRotateX: Int32 = 6
+  public static let propRotateY: Int32 = 7
+  public static let propOpacity: Int32 = 8
+  public static let propBackgroundColor: Int32 = 9
+  public static let propWidth: Int32 = 10
+  public static let propHeight: Int32 = 11
+  public static let propBorderRadius: Int32 = 12
+  public static let propElevation: Int32 = 13
+
+  // ns_anim_curve_kind_t
+  public static let curveLinear: Int32 = 0
+  public static let curveEase: Int32 = 1
+  public static let curveEaseIn: Int32 = 2
+  public static let curveEaseOut: Int32 = 3
+  public static let curveEaseInOut: Int32 = 4
+  public static let curveCubicBezier: Int32 = 5
+  public static let curveSpring: Int32 = 6
+  public static let curveSteps: Int32 = 7
+
+  // ns_anim_flag_t
+  public static let flagFillForwards: Int32 = 0x01
+  public static let flagFillBackwards: Int32 = 0x02
+  public static let flagDirectionReverse: Int32 = 0x04
+  public static let flagDirectionAlternate: Int32 = 0x08
+  public static let flagCommitOnCancel: Int32 = 0x10
+  public static let flagInterruptExisting: Int32 = 0x20
+
+  public static let stopFlagFromCurrent: Int32 = 0x01
+  public static let segCurveInherit: Int32 = -1
+  public static let defaultSpringRest: Float = 0.001
+}
+
+/// Gesture widget property IDs (`OP_WIDGET_GESTURES = 0xA8`) matching `packages/widget-gestures/src/index.ts`.
+public enum NsGestureProp {
+  public static let enableRecognizer: Int32 = 1
+  public static let disableRecognizer: Int32 = 2
+}
+
+/// Gesture recognizer type IDs matching `GestureType` in `packages/widget-gestures/src/index.ts`.
+public enum NsGestureType {
+  public static let tap: Int32 = 1
+  public static let doubleTap: Int32 = 2
+  public static let longPress: Int32 = 3
+  public static let pan: Int32 = 4
+  public static let pinch: Int32 = 5
+  public static let swipe: Int32 = 6
+  public static let rotation: Int32 = 7
+}
+
+/// Gesture state values matching `GestureState` in `packages/widget-gestures/src/index.ts`.
+public enum NsGestureState {
+  public static let began: Int32 = 0
+  public static let changed: Int32 = 1
+  public static let ended: Int32 = 2
+  public static let cancelled: Int32 = 3
+}
+
+/// Swipe direction bitmask matching `SwipeDirection` in `packages/widget-gestures/src/index.ts`.
+public enum NsSwipeDirection {
+  public static let right: Int32 = 1 << 0
+  public static let left: Int32 = 1 << 1
+  public static let up: Int32 = 1 << 2
+  public static let down: Int32 = 1 << 3
+  public static let all: Int32 = right | left | up | down
 }
 
 /// Accessibility property IDs matching `ns_a11y_prop_t`.
@@ -248,6 +358,12 @@ public enum NsCssStrStyleProp {
   public static let gridAutoFlow: Int32 = 110
   public static let gridAutoRows: Int32 = 111
   public static let gridAutoColumns: Int32 = 112
+  public static let cornerShape: Int32 = 113
+}
+
+/// Rich text property IDs on `OP_WIDGET_TEXT` (`0xA1`).
+public enum NsTextProp {
+  public static let formattedSpans: Int32 = 120
 }
 
 /// Built-in universal widget opcodes (`0xA0..0xAC`, plus `0xFF` dynamic wire).
@@ -257,6 +373,11 @@ public enum NsUniversalOpcode {
   public static let image: UInt8 = 0xA2
   public static let scroll: UInt8 = 0xA3
   public static let input: UInt8 = 0xA4
+  public static let list: UInt8 = 0xA5
+  public static let canvas: UInt8 = 0xA6
+  public static let navigation: UInt8 = 0xA7
+  public static let gestures: UInt8 = 0xA8
+  public static let animations: UInt8 = 0xA9
   public static let button: UInt8 = 0xAA
   public static let switchControl: UInt8 = 0xAB
   public static let slider: UInt8 = 0xAC

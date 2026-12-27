@@ -1,5 +1,7 @@
+import { DEFAULT_TAG_OPCODES } from '@ns-experiment/host';
 import { WidgetOpcode } from '@ns-experiment/kernel';
-import { LEGACY_TAG_OPCODES } from './legacy.js';
+
+export { DEFAULT_TAG_OPCODES } from '@ns-experiment/host';
 
 const NS_ELEMENT_REGISTRY_SYMBOL = Symbol.for('@ns-experiment/element-registry');
 
@@ -20,73 +22,6 @@ function getSharedRegistry(): Map<string, number> {
   }
   return map;
 }
-
-/** Built-in semantic HTML & NativeScript/MasonKit tag-to-opcode mapping. */
-export const DEFAULT_TAG_OPCODES: Readonly<Record<string, number>> = {
-  ...LEGACY_TAG_OPCODES,
-
-  // Container / View elements (0xA0)
-  view: WidgetOpcode.VIEW,
-  View: WidgetOpcode.VIEW,
-  div: WidgetOpcode.VIEW,
-  main: WidgetOpcode.VIEW,
-  section: WidgetOpcode.VIEW,
-  header: WidgetOpcode.VIEW,
-  footer: WidgetOpcode.VIEW,
-  nav: WidgetOpcode.VIEW,
-  article: WidgetOpcode.VIEW,
-  aside: WidgetOpcode.VIEW,
-
-  // Text elements (0xA1)
-  text: WidgetOpcode.TEXT,
-  Text: WidgetOpcode.TEXT,
-  label: WidgetOpcode.TEXT,
-  Label: WidgetOpcode.TEXT,
-  span: WidgetOpcode.TEXT,
-  Span: WidgetOpcode.TEXT,
-  p: WidgetOpcode.TEXT,
-  h1: WidgetOpcode.TEXT,
-  h2: WidgetOpcode.TEXT,
-  h3: WidgetOpcode.TEXT,
-  h4: WidgetOpcode.TEXT,
-  h5: WidgetOpcode.TEXT,
-  h6: WidgetOpcode.TEXT,
-
-  // Image elements (0xA2)
-  image: WidgetOpcode.IMAGE,
-  Image: WidgetOpcode.IMAGE,
-  img: WidgetOpcode.IMAGE,
-  Img: WidgetOpcode.IMAGE,
-
-  // Scroll containers (0xA3)
-  scroll: WidgetOpcode.SCROLL,
-  Scroll: WidgetOpcode.SCROLL,
-  ScrollView: WidgetOpcode.SCROLL,
-  'scroll-view': WidgetOpcode.SCROLL,
-
-  // Interactive Button (0xAA)
-  button: WidgetOpcode.BUTTON,
-  Button: WidgetOpcode.BUTTON,
-
-  // Native Form Controls (0xA4 Input, 0xAB Switch, 0xAC Slider)
-  input: WidgetOpcode.INPUT,
-  Input: WidgetOpcode.INPUT,
-  TextField: WidgetOpcode.INPUT,
-  textfield: WidgetOpcode.INPUT,
-  'text-field': WidgetOpcode.INPUT,
-  switch: WidgetOpcode.SWITCH,
-  Switch: WidgetOpcode.SWITCH,
-  slider: WidgetOpcode.SLIDER,
-  Slider: WidgetOpcode.SLIDER,
-
-  // Additional standard widget opcodes
-  list: 0xa5,
-  List: 0xa5,
-  canvas: 0xa6,
-  Canvas: 0xa6,
-  navigation: 0xa7,
-  Navigation: 0xa7,
-};
 
 function inferOpcode(name: string, resolverOrOpcode?: (() => unknown) | number): number {
   if (typeof resolverOrOpcode === 'number') {

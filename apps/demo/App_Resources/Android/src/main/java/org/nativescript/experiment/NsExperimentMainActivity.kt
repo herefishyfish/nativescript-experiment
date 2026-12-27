@@ -3,7 +3,6 @@ package org.nativescript.experiment
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.util.Log
-import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -66,16 +65,7 @@ class NsExperimentMainActivity : AppCompatActivity() {
             }
         }
 
-        val backCallback = object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (!runtime.dispatchBackPressed()) {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                    isEnabled = true
-                }
-            }
-        }
-        onBackPressedDispatcher.addCallback(this, backCallback)
+        runtime.attachBackPressedDispatcher(this)
 
         Log.i(
             NsAndroidRuntime.VERIFY_TAG,

@@ -1,0 +1,6 @@
+<Page loaded="onLoaded" actionBarHidden="true" backgroundColor="#0F172A" xmlns="http://schemas.nativescript.org/tns.xsd">
+  <StackLayout padding="12" backgroundColor="#0F172A">
+    <Label id="statusLbl" text="Anim Bench: @nativescript/core 9.1" color="#F8FAFC" fontSize="14" fontWeight="bold" marginBottom="8" />
+    <AbsoluteLayout id="animStage" width="360" height="560" backgroundColor="#090F1D" />
+  </StackLayout>
+</Page>

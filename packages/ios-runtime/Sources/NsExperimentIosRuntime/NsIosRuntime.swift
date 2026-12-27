@@ -98,11 +98,106 @@ public final class NsIosRuntime: NSObject, NsIosBackendHost {
 
   private var inFlushBatch = false
   private var rootNodeId: Int32 = 0
+  private var subtreeRootNodes = Set<Int32>()
   private var viewportWidthPtValue: Float = 0
   private var viewportHeightPtValue: Float = 0
   private var cachedScale: Float = 0
   private var voiceOverEnabled = false
   private var voiceOverObserverInstalled = false
+  private var animationEngine: NsIosAnimationEngine!
+
+  private final class NodeGestureState: NSObject {
+    let nodeId: Int32
+    var enabledMask: Int32 = 0
+    var swipeDirectionMask: Int32 = NsSwipeDirection.all
+    var emitGesture: ((Int32, Int32, Float, Float, Float?, Float?, Float?, Float?, Int32?) -> Void)?
+
+    #if canImport(UIKit)
+    weak var attachedView: UIView?
+    var tapRecognizer: UITapGestureRecognizer?
+    var doubleTapRecognizer: UITapGestureRecognizer?
+    var longPressRecognizer: UILongPressGestureRecognizer?
+    var panRecognizer: UIPanGestureRecognizer?
+    var pinchRecognizer: UIPinchGestureRecognizer?
+    var rotationRecognizer: UIRotationGestureRecognizer?
+    var swipeRecognizers: [UISwipeGestureRecognizer] = []
+
+    func detachAll() {
+      guard let v = attachedView else { return }
+      if let r = tapRecognizer { v.removeGestureRecognizer(r); tapRecognizer = nil }
+      if let r = doubleTapRecognizer { v.removeGestureRecognizer(r); doubleTapRecognizer = nil }
+      if let r = longPressRecognizer { v.removeGestureRecognizer(r); longPressRecognizer = nil }
+      if let r = panRecognizer { v.removeGestureRecognizer(r); panRecognizer = nil }
+      if let r = pinchRecognizer { v.removeGestureRecognizer(r); pinchRecognizer = nil }
+      if let r = rotationRecognizer { v.removeGestureRecognizer(r); rotationRecognizer = nil }
+      for r in swipeRecognizers { v.removeGestureRecognizer(r) }
+      swipeRecognizers.removeAll()
+      attachedView = nil
+    }
+
+    private func mapState(_ state: UIGestureRecognizer.State) -> Int32 {
+      switch state {
+      case .began: return NsGestureState.began
+      case .changed: return NsGestureState.changed
+      case .cancelled, .failed: return NsGestureState.cancelled
+      default: return NsGestureState.ended
+      }
+    }
+
+    @objc func handleTap(_ r: UITapGestureRecognizer) {
+      let pt = r.location(in: r.view)
+      emitGesture?(NsGestureType.tap, NsGestureState.ended, Float(pt.x), Float(pt.y), nil, nil, nil, nil, nil)
+    }
+
+    @objc func handleDoubleTap(_ r: UITapGestureRecognizer) {
+      let pt = r.location(in: r.view)
+      emitGesture?(NsGestureType.doubleTap, NsGestureState.ended, Float(pt.x), Float(pt.y), nil, nil, nil, nil, nil)
+    }
+
+    @objc func handleLongPress(_ r: UILongPressGestureRecognizer) {
+      let st = mapState(r.state)
+      guard st == NsGestureState.began || st == NsGestureState.ended || st == NsGestureState.cancelled else { return }
+      let pt = r.location(in: r.view)
+      emitGesture?(NsGestureType.longPress, st, Float(pt.x), Float(pt.y), nil, nil, nil, nil, nil)
+    }
+
+    @objc func handlePan(_ r: UIPanGestureRecognizer) {
+      let pt = r.location(in: r.view)
+      let tr = r.translation(in: r.view)
+      emitGesture?(NsGestureType.pan, mapState(r.state), Float(pt.x), Float(pt.y), Float(tr.x), Float(tr.y), nil, nil, nil)
+    }
+
+    @objc func handlePinch(_ r: UIPinchGestureRecognizer) {
+      let pt = r.location(in: r.view)
+      emitGesture?(NsGestureType.pinch, mapState(r.state), Float(pt.x), Float(pt.y), nil, nil, Float(r.scale), nil, nil)
+    }
+
+    @objc func handleRotation(_ r: UIRotationGestureRecognizer) {
+      let pt = r.location(in: r.view)
+      let deg = Float(r.rotation * 180.0 / .pi)
+      emitGesture?(NsGestureType.rotation, mapState(r.state), Float(pt.x), Float(pt.y), nil, nil, nil, deg, nil)
+    }
+
+    @objc func handleSwipe(_ r: UISwipeGestureRecognizer) {
+      let pt = r.location(in: r.view)
+      let dir: Int32
+      switch r.direction {
+      case .left: dir = NsSwipeDirection.left
+      case .up: dir = NsSwipeDirection.up
+      case .down: dir = NsSwipeDirection.down
+      default: dir = NsSwipeDirection.right
+      }
+      emitGesture?(NsGestureType.swipe, NsGestureState.ended, Float(pt.x), Float(pt.y), nil, nil, nil, nil, dir)
+    }
+    #endif
+
+    init(nodeId: Int32) {
+      self.nodeId = nodeId
+      super.init()
+    }
+  }
+
+  private var gestureStates: [Int32: NodeGestureState] = [:]
 
   private weak var uiEventListener: NsIosUiEventListener?
   private weak var viewportListener: NsIosViewportListener?
@@ -123,6 +218,12 @@ public final class NsIosRuntime: NSObject, NsIosBackendHost {
       }
     )
     self.dynamicBackend = NsIosDynamicWidgetBackend(registry: self.wireRegistry)
+    self.animationEngine = NsIosAnimationEngine(
+      viewLookup: { [weak self] nodeId in self?.getNativeView(nodeId) },
+      emitEvent: { [weak self] nodeId, eventName, value in
+        self?.emitNodeValueEvent(nodeId: nodeId, eventName: eventName, value: value)
+      }
+    )
     registerBackend(self.dynamicBackend)
     installBridgeCallbacks()
   }
@@ -485,8 +586,56 @@ public final class NsIosRuntime: NSObject, NsIosBackendHost {
   public func onNodeViewReplaced(nodeId: Int32, newView: NsPlatformView) {
     nodeTable.updateView(nodeId: nodeId, view: newView)
     applyAccessibilityIfNeeded(nodeId: nodeId, view: newView)
+    #if canImport(UIKit)
+    if let state = gestureStates[nodeId] {
+      syncGestureRecognizers(for: state, on: newView)
+    }
+    #endif
     if rootNodeId == nodeId {
       attachRootNodeToContainer(nodeId)
+    }
+  }
+
+  // MARK: - Subtree Root & Navigation Host Support (ns/FragmentHost parity)
+
+  public func hasFragmentHostSupport() -> Bool {
+    wireRegistry.resolveWidgetId("ns/FragmentHost") > 0
+  }
+
+  public func getFragmentBackStackCount() -> Int32 {
+    #if canImport(UIKit)
+    if let nav = hostViewControllerRef as? UINavigationController {
+      return Int32(max(0, nav.viewControllers.count - 1))
+    }
+    #endif
+    return 0
+  }
+
+  public func registerSubtreeRoot(_ nodeId: Int32) {
+    guard nodeId > 0 else { return }
+    subtreeRootNodes.insert(nodeId)
+  }
+
+  public func unregisterSubtreeRoot(_ nodeId: Int32) {
+    subtreeRootNodes.remove(nodeId)
+  }
+
+  public func isSubtreeRoot(_ nodeId: Int32) -> Bool {
+    subtreeRootNodes.contains(nodeId)
+  }
+
+  public func layoutSubtreeRoot(_ nodeId: Int32, widthDp: Float, heightDp: Float) {
+    guard nodeId > 0, widthDp > 0, heightDp > 0 else { return }
+    let bid = nodeTable.backendId(for: nodeId)
+    guard bid > 0 else { return }
+    runOnMainSync {
+      self.layoutBackends[Int(bid)]?.computeLayout(rootId: nodeId, availableWidth: widthDp, availableHeight: heightDp)
+      #if canImport(UIKit)
+      if let view = self.getNativeView(nodeId) {
+        view.frame = CGRect(x: view.frame.origin.x, y: view.frame.origin.y, width: CGFloat(widthDp), height: CGFloat(heightDp))
+        view.setNeedsLayout()
+      }
+      #endif
     }
   }
 
@@ -755,6 +904,15 @@ public final class NsIosRuntime: NSObject, NsIosBackendHost {
             cachedId = 0
             cachedBid = 0
           }
+          self.subtreeRootNodes.remove(nodeId)
+          if let gs = self.gestureStates.removeValue(forKey: nodeId) {
+            #if canImport(UIKit)
+            gs.detachAll()
+            #else
+            _ = gs
+            #endif
+          }
+          self.animationEngine.onNodeDestroyed(nodeId)
           let bid = self.nodeTable.remove(nodeId)
           if bid > 0 {
             self.backends[Int(bid)]?.destroyView(nodeId: nodeId)
@@ -789,10 +947,19 @@ public final class NsIosRuntime: NSObject, NsIosBackendHost {
         case NsBatchOp.hostOp:
           let opcode = UInt8(truncatingIfNeeded: a0 & 0xFF)
           let nodeId = a2
+          if opcode == NsHostOpcode.animControl {
+            self.animationEngine.control(nodeId: nodeId, controlOp: a1, animId: a3, arg1: a4)
+            break
+          }
           let bid = lookupBid(nodeId)
           if opcode == NsHostOpcode.setA11yI32 {
             if bid > 0 {
               self.applyA11yI32(nodeId: nodeId, backendId: bid, propId: a1, value: a3)
+            }
+          } else if opcode == NsHostOpcode.setTransform {
+            if bid > 0, let view = self.getNativeView(nodeId) {
+              let fVal = Float(bitPattern: UInt32(bitPattern: a3))
+              self.animationEngine.applyTransform(view: view, propId: a1, value: fVal, unit: a4)
             }
           } else if bid > 0 {
             self.hostBackends[Int(bid)]?.dispatchHostOp(
@@ -814,6 +981,16 @@ public final class NsIosRuntime: NSObject, NsIosBackendHost {
         case NsBatchOp.hostOpSlab:
           let opcode = UInt8(truncatingIfNeeded: a0 & 0xFF)
           let nodeId = a2
+          if opcode == NsHostOpcode.animSubmit {
+            if let slab = slab, a3 >= 0, a4 > 0 {
+              let start = Int(a3)
+              let len = Int(a4)
+              if start <= safeSlabLen, len <= safeSlabLen - start {
+                self.animationEngine.submitBinary(nodeId: nodeId, bytes: slab, offset: start, length: len)
+              }
+            }
+            break
+          }
           let bid = lookupBid(nodeId)
           if bid > 0 {
             let str = decodeSlab(offset: a3, length: a4)
@@ -825,10 +1002,15 @@ public final class NsIosRuntime: NSObject, NsIosBackendHost {
           }
 
         case NsBatchOp.widgetProp:
+          let widgetOp = UInt8(truncatingIfNeeded: a0 & 0xFF)
+          if widgetOp == NsUniversalOpcode.gestures {
+            self.handleGestureWidgetProp(nodeId: a1, propId: a2, arg0: a3, arg1: a4)
+            break
+          }
           let bid = lookupBid(a1)
           if bid > 0 {
             self.widgetBackends[Int(bid)]?.dispatchWidgetProp(
-              opcode: UInt8(truncatingIfNeeded: a0 & 0xFF),
+              opcode: widgetOp,
               nodeId: a1,
               propId: a2,
               arg0: a3,
@@ -983,6 +1165,214 @@ public final class NsIosRuntime: NSObject, NsIosBackendHost {
       }
     }
   }
+
+  /// Dispatches raw binary host slab bytes (e.g. `"NSA1"` animation programs for `0x68`).
+  public func dispatchHostOpBytes(_ opcode: Int32, propId: Int32, nodeId: Int32, bytes: [UInt8]) {
+    let words: [Int32] = [NsBatchOp.hostOpSlab, opcode, propId, nodeId, 0, Int32(bytes.count)]
+    words.withUnsafeBufferPointer { wPtr in
+      bytes.withUnsafeBufferPointer { bPtr in
+        executeBatchWithOps(wPtr.baseAddress, opCount: 1, slab: bPtr.baseAddress, slabLen: Int32(bytes.count), isUiRoot: false)
+      }
+    }
+  }
+
+  // MARK: - Native 0xA8 Gesture Recognizers
+
+  private static func gestureName(for type: Int32) -> String {
+    switch type {
+    case NsGestureType.tap: return "tap"
+    case NsGestureType.doubleTap: return "doubleTap"
+    case NsGestureType.longPress: return "longPress"
+    case NsGestureType.pan: return "pan"
+    case NsGestureType.pinch: return "pinch"
+    case NsGestureType.swipe: return "swipe"
+    case NsGestureType.rotation: return "rotation"
+    default: return "unknown"
+    }
+  }
+
+  private func emitGestureJson(
+    nodeId: Int32,
+    type: Int32,
+    state: Int32,
+    xPt: Float,
+    yPt: Float,
+    deltaXPt: Float? = nil,
+    deltaYPt: Float? = nil,
+    scale: Float? = nil,
+    rotationDeg: Float? = nil,
+    direction: Int32? = nil
+  ) {
+    func round2(_ v: Float) -> Double { (Double(v) * 100.0).rounded() / 100.0 }
+    var dict: [String: Any] = [
+      "type": type,
+      "name": Self.gestureName(for: type),
+      "state": state,
+      "x": round2(xPt),
+      "y": round2(yPt),
+      "timestamp": Int64(Date().timeIntervalSince1970 * 1000.0),
+    ]
+    if let dx = deltaXPt { dict["deltaX"] = round2(dx) }
+    if let dy = deltaYPt { dict["deltaY"] = round2(dy) }
+    if let sc = scale { dict["scale"] = (Double(sc) * 1000.0).rounded() / 1000.0 }
+    if let rot = rotationDeg { dict["rotation"] = round2(rot) }
+    if let dir = direction { dict["direction"] = dir }
+    guard let data = try? JSONSerialization.data(withJSONObject: dict),
+          let json = String(data: data, encoding: .utf8) else {
+      return
+    }
+    emitNodeValueEvent(nodeId: nodeId, eventName: "gesture", value: json)
+  }
+
+  private func handleGestureWidgetProp(nodeId: Int32, propId: Int32, arg0: Int32, arg1: Int32) {
+    guard nodeId > 0, arg0 >= NsGestureType.tap && arg0 <= NsGestureType.rotation else { return }
+    let bit: Int32 = 1 << arg0
+    switch propId {
+    case NsGestureProp.enableRecognizer:
+      let state = gestureStates[nodeId] ?? {
+        let s = NodeGestureState(nodeId: nodeId)
+        s.emitGesture = { [weak self] type, st, x, y, dx, dy, sc, rot, dir in
+          self?.emitGestureJson(
+            nodeId: nodeId,
+            type: type,
+            state: st,
+            xPt: x,
+            yPt: y,
+            deltaXPt: dx,
+            deltaYPt: dy,
+            scale: sc,
+            rotationDeg: rot,
+            direction: dir
+          )
+        }
+        gestureStates[nodeId] = s
+        return s
+      }()
+      state.enabledMask |= bit
+      if arg0 == NsGestureType.swipe && arg1 != 0 {
+        state.swipeDirectionMask = arg1
+      }
+      #if canImport(UIKit)
+      if let view = getNativeView(nodeId) {
+        syncGestureRecognizers(for: state, on: view)
+      }
+      #endif
+    case NsGestureProp.disableRecognizer:
+      guard let state = gestureStates[nodeId] else { return }
+      state.enabledMask &= ~bit
+      if state.enabledMask == 0 {
+        #if canImport(UIKit)
+        state.detachAll()
+        #endif
+        gestureStates.removeValue(forKey: nodeId)
+      } else {
+        #if canImport(UIKit)
+        if let view = getNativeView(nodeId) {
+          syncGestureRecognizers(for: state, on: view)
+        }
+        #endif
+      }
+    default:
+      break
+    }
+  }
+
+  #if canImport(UIKit)
+  private func syncGestureRecognizers(for state: NodeGestureState, on view: UIView) {
+    if state.attachedView !== view {
+      state.detachAll()
+      state.attachedView = view
+    }
+    let mask = state.enabledMask
+    view.isUserInteractionEnabled = mask != 0 || nodeTable.isClickable(state.nodeId)
+
+    let wantDouble = (mask & (1 << NsGestureType.doubleTap)) != 0
+    if wantDouble && state.doubleTapRecognizer == nil {
+      let r = UITapGestureRecognizer(target: state, action: #selector(NodeGestureState.handleDoubleTap(_:)))
+      r.numberOfTapsRequired = 2
+      view.addGestureRecognizer(r)
+      state.doubleTapRecognizer = r
+    } else if !wantDouble, let r = state.doubleTapRecognizer {
+      view.removeGestureRecognizer(r)
+      state.doubleTapRecognizer = nil
+    }
+
+    let wantTap = (mask & (1 << NsGestureType.tap)) != 0
+    if wantTap && state.tapRecognizer == nil {
+      let r = UITapGestureRecognizer(target: state, action: #selector(NodeGestureState.handleTap(_:)))
+      r.numberOfTapsRequired = 1
+      if let dbl = state.doubleTapRecognizer {
+        r.require(toFail: dbl)
+      }
+      view.addGestureRecognizer(r)
+      state.tapRecognizer = r
+    } else if wantTap, let tap = state.tapRecognizer, let dbl = state.doubleTapRecognizer {
+      tap.require(toFail: dbl)
+    } else if !wantTap, let r = state.tapRecognizer {
+      view.removeGestureRecognizer(r)
+      state.tapRecognizer = nil
+    }
+
+    let wantLong = (mask & (1 << NsGestureType.longPress)) != 0
+    if wantLong && state.longPressRecognizer == nil {
+      let r = UILongPressGestureRecognizer(target: state, action: #selector(NodeGestureState.handleLongPress(_:)))
+      view.addGestureRecognizer(r)
+      state.longPressRecognizer = r
+    } else if !wantLong, let r = state.longPressRecognizer {
+      view.removeGestureRecognizer(r)
+      state.longPressRecognizer = nil
+    }
+
+    let wantPan = (mask & (1 << NsGestureType.pan)) != 0
+    if wantPan && state.panRecognizer == nil {
+      let r = UIPanGestureRecognizer(target: state, action: #selector(NodeGestureState.handlePan(_:)))
+      view.addGestureRecognizer(r)
+      state.panRecognizer = r
+    } else if !wantPan, let r = state.panRecognizer {
+      view.removeGestureRecognizer(r)
+      state.panRecognizer = nil
+    }
+
+    let wantPinch = (mask & (1 << NsGestureType.pinch)) != 0
+    if wantPinch && state.pinchRecognizer == nil {
+      let r = UIPinchGestureRecognizer(target: state, action: #selector(NodeGestureState.handlePinch(_:)))
+      view.addGestureRecognizer(r)
+      state.pinchRecognizer = r
+    } else if !wantPinch, let r = state.pinchRecognizer {
+      view.removeGestureRecognizer(r)
+      state.pinchRecognizer = nil
+    }
+
+    let wantRot = (mask & (1 << NsGestureType.rotation)) != 0
+    if wantRot && state.rotationRecognizer == nil {
+      let r = UIRotationGestureRecognizer(target: state, action: #selector(NodeGestureState.handleRotation(_:)))
+      view.addGestureRecognizer(r)
+      state.rotationRecognizer = r
+    } else if !wantRot, let r = state.rotationRecognizer {
+      view.removeGestureRecognizer(r)
+      state.rotationRecognizer = nil
+    }
+
+    for r in state.swipeRecognizers {
+      view.removeGestureRecognizer(r)
+    }
+    state.swipeRecognizers.removeAll()
+    if (mask & (1 << NsGestureType.swipe)) != 0 {
+      let dirs: [(Int32, UISwipeGestureRecognizer.Direction)] = [
+        (NsSwipeDirection.right, .right),
+        (NsSwipeDirection.left, .left),
+        (NsSwipeDirection.up, .up),
+        (NsSwipeDirection.down, .down),
+      ]
+      for (bit, uiDir) in dirs where (state.swipeDirectionMask & bit) != 0 {
+        let r = UISwipeGestureRecognizer(target: state, action: #selector(NodeGestureState.handleSwipe(_:)))
+        r.direction = uiDir
+        view.addGestureRecognizer(r)
+        state.swipeRecognizers.append(r)
+      }
+    }
+  }
+  #endif
 
   public func onWidgetProp(_ opcode: Int32, nodeId: Int32, propId: Int32, arg0: Int32, arg1: Int32) {
     let words: [Int32] = [NsBatchOp.widgetProp, opcode, nodeId, propId, arg0, arg1]
@@ -1466,6 +1856,8 @@ public final class NsIosRuntime: NSObject, NsIosBackendHost {
       "viewportHeightPt": finiteFloat(viewportHeightPt),
       "voiceOverEnabled": voiceOverEnabled,
       "a11yRecordCount": nodeTable.a11yRecordCount,
+      "fragmentBackStackCount": getFragmentBackStackCount(),
+      "activeAnimationCount": animationEngine.activeCount,
       "nodeCount": snapshots.count,
       "nodes": nodesJson,
     ]
@@ -1498,6 +1890,14 @@ public final class NsIosRuntime: NSObject, NsIosBackendHost {
       }
       self.nodeTable.reset()
       self.dynamicBackend.reset()
+      self.animationEngine.reset()
+      for (_, gs) in self.gestureStates {
+        #if canImport(UIKit)
+        gs.detachAll()
+        #endif
+      }
+      self.gestureStates.removeAll()
+      self.subtreeRootNodes.removeAll()
       self.lock.lock()
       self.hostedViews.removeAll()
       self.nextHostedViewHandle = 1

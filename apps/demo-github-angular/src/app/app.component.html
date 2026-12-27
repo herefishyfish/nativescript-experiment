@@ -1,0 +1,64 @@
+<div class="app-shell" [style.backgroundColor]="theme.palette().canvas">
+  <div class="app-content">
+    <router-outlet></router-outlet>
+  </div>
+
+  <nav
+    class="bottom-bar"
+    [style.backgroundColor]="theme.palette().navBg"
+    [style.borderColor]="theme.palette().border"
+  >
+    @for (tab of tabs; track tab.key) {
+      <div
+        class="tab-item"
+        (tap)="onTabTap(tab, $index)"
+        role="tab"
+        [attr.aria-label]="tab.label"
+        [attr.testId]="tab.testId"
+      >
+        <div
+          #tabPillEl
+          class="tab-pill"
+          [style.backgroundColor]="
+            activeTabKey() === tab.key ? theme.palette().tabPillBg : 'transparent'
+          "
+        >
+          <Image
+            [src]="tab.icon"
+            stretch="aspectFit"
+            [tintColor]="
+              activeTabKey() === tab.key ? theme.palette().accent : theme.palette().textMuted
+            "
+            style="width: 22; height: 22;"
+          ></Image>
+          @if (tab.key === 'inbox' && unreadCount() > 0) {
+            <div
+              class="tab-badge-dot"
+              [style.backgroundColor]="theme.palette().danger"
+            ></div>
+          }
+        </div>
+        <span
+          class="tab-label"
+          [style.color]="
+            activeTabKey() === tab.key ? theme.palette().accent : theme.palette().textMuted
+          "
+        >
+          {{ tab.label }}
+        </span>
+      </div>
+    }
+  </nav>
+
+  @if (overlays.toast(); as t) {
+    <gh-toast [toast]="t" (dismissed)="overlays.dismissToast()"></gh-toast>
+  }
+
+  @if (overlays.actionSheet(); as s) {
+    <gh-action-sheet [sheet]="s" (closed)="overlays.closeSheet()"></gh-action-sheet>
+  }
+
+  @if (overlays.burst(); as b) {
+    <gh-celebration-fx [burst]="b" (done)="overlays.clearBurst($event)"></gh-celebration-fx>
+  }
+</div>

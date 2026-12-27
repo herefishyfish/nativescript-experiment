@@ -3,7 +3,7 @@
 
   <Scroll class="page">
     <main class="page-body stack">
-      <section class="preview-card" borderRadius="{{ borderRadius }}" borderColor="{{ borderColor }}">
+      <section id="preview-card" testId="typography-preview" class="preview-card" borderRadius="{{ borderRadius }}" borderColor="{{ borderColor }}">
         <Label
           class="preview-title"
           maxLines="2"

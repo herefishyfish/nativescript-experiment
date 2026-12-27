@@ -6,6 +6,7 @@ import * as colorTests from './color-tests.js';
 import * as connectivityTests from './connectivity-tests.js';
 import * as fileSystemTests from './file-system-tests.js';
 import * as labelImageLayoutTests from './label-image-layout-tests.js';
+import * as ns92ParityTests from './ns-9-2-parity-tests.js';
 import * as observableArrayTests from './observable-array-tests.js';
 import * as observableTests from './observable-tests.js';
 import * as platformTests from './platform-tests.js';
@@ -28,3 +29,4 @@ registerLegacyTestSuite(
   builderRegisterElementTests,
 );
 registerLegacyTestSuite('apps/automated: label-image-layout-tests', labelImageLayoutTests);
+registerLegacyTestSuite('apps/automated: ns-9-2-parity-tests', ns92ParityTests);

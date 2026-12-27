@@ -98,6 +98,10 @@
       "types": "./dist/gestures.d.ts",
       "default": "./dist/gestures.js"
     },
+    "./animation": {
+      "types": "./dist/animation.d.ts",
+      "default": "./dist/animation.js"
+    },
     "./debugger/devtools-elements": {
       "types": "./dist/debugger/devtools-elements.d.ts",
       "default": "./dist/debugger/devtools-elements.js"

@@ -11,7 +11,13 @@
     }
   },
   "dependencies": {
-    "@ns-experiment/kernel": "workspace:*"
+    "@ns-experiment/core": "workspace:*",
+    "@ns-experiment/host": "workspace:*",
+    "@ns-experiment/kernel": "workspace:*",
+    "@ns-experiment/widget-navigation": "workspace:*"
+  },
+  "devDependencies": {
+    "@ns-experiment/layout-mason": "workspace:*"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -19,13 +25,10 @@
     "test": "vitest run"
   },
   "peerDependencies": {
-    "solid-js": "^1.9.0",
+    "solid-js": ">=1.9.0",
     "vitest": "^5.0.0"
   },
   "peerDependenciesMeta": {
-    "solid-js": {
-      "optional": true
-    },
     "vitest": {
       "optional": true
     }

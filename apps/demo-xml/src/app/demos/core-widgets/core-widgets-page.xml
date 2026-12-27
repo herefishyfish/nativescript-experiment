@@ -1,0 +1,64 @@
+<Page xmlns:shared="../../shared" navigatingTo="onNavigatingTo" unloaded="onUnloaded">
+  <shared:demo-topbar title="Core Native Widgets" icon="W" color="#38BDF8" iconTextColor="#0F172A" backTap="onBack" />
+
+  <Scroll class="page">
+    <main class="page-body stack">
+      <section class="card elevated-card">
+        <Label class="section-label" text="MULTILINE TEXTVIEW (ns/TextView)" />
+        <div id="textview-slot" testId="cw-textview-slot" class="textview-slot" />
+        <Label class="readout" testId="cw-textview-readout" text="{{ textViewSummary }}" />
+        <div class="chip-row">
+          <Button class="cw-btn" testId="cw-tv-sample" tap="fillSampleNotes" text="Sample Notes" />
+          <Button class="cw-btn" testId="cw-tv-clear" tap="clearNotes" text="Clear" />
+        </div>
+      </section>
+
+      <section class="card elevated-card">
+        <Label class="section-label" text="ACTIVITY INDICATOR &amp; PROGRESS (ns/ActivityIndicator · ns/Progress)" />
+        <div class="indicator-row">
+          <div id="spinner-slot" testId="cw-spinner-slot" class="spinner-slot" />
+          <div class="indicator-copy">
+            <Label class="row-title" text="Busy Spinner: {{ spinnerBusy ? 'ACTIVE' : 'STOPPED' }}" />
+            <Label class="row-sub" text="Determinate Progress: {{ progressVal }}%" />
+          </div>
+          <Button class="cw-btn-sm btn-cyan" testId="cw-toggle-busy" tap="toggleBusy" text="{{ spinnerBusy ? 'Pause' : 'Start' }}" />
+        </div>
+
+        <div id="progress-slot" testId="cw-progress-slot" class="progress-slot" />
+
+        <Repeater class="chip-row" items="{{ progressPresets }}">
+          <Repeater.itemTemplate>
+            <div
+              class="chip chip-cyan {{ $value === $parent.progressVal ? 'active' : '' }}"
+              role="button"
+              testId="{{ 'cw-prog-' + $value }}"
+              tap="setProgress($value)"
+            >
+              <Label class="chip-label" text="{{ $value + '%' }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="card elevated-card">
+        <Label class="section-label" text="NATIVE MODAL BOTTOM SHEET (ns/BottomSheet)" />
+        <Label class="readout" testId="cw-sheet-readout" aria-live="polite" text="{{ sheetStatus }}" />
+        <div class="chip-row">
+          <Button class="cw-btn btn-purple" testId="cw-open-sheet" tap="openBottomSheet" text="Open Bottom Sheet" />
+          <Button class="cw-btn" testId="cw-close-sheet" tap="closeBottomSheet" text="Dismiss" />
+        </div>
+      </section>
+
+      <section class="card elevated-card">
+        <Label class="section-label" text="NATIVE ANDROID WEBVIEW (ns/WebView)" />
+        <div id="webview-slot" testId="cw-webview-slot" class="webview-slot" />
+        <Label class="readout" testId="cw-webview-readout" text="{{ webStatus }}" />
+        <div class="chip-row">
+          <Button class="cw-btn btn-emerald" testId="cw-web-html" tap="loadInlineHtml" text="Inline HTML" />
+          <Button class="cw-btn" testId="cw-web-url" tap="loadDocsUrl" text="NativeScript.org" />
+          <Button class="cw-btn" testId="cw-web-reload" tap="reloadWeb" text="Reload" />
+        </div>
+      </section>
+    </main>
+  </Scroll>
+</Page>

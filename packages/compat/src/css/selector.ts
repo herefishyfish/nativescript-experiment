@@ -88,6 +88,74 @@ export interface RuleSet {
   scopedTag?: string | null | undefined;
   mediaQueryString?: string | string[] | undefined;
   animations?: unknown[] | undefined;
+  /** Hierarchical CSS `@layer` path segments (e.g. `['framework', 'base']`), or `undefined` when unlayered. */
+  layer?: readonly string[] | undefined;
+}
+
+/** Canonical lookup key for a hierarchical `@layer` path. */
+export function layerPathToKey(path: readonly string[]): string {
+  return path.join('\u0000');
+}
+
+interface LayerTreeNode {
+  name: string;
+  pathKey: string;
+  children: LayerTreeNode[];
+  childMap: Map<string, LayerTreeNode>;
+}
+
+/**
+ * Compute CSS Cascade Level 5 post-order layer ranks from ordered `@layer` declarations.
+ *
+ * Lower rank = lower priority for normal declarations, higher priority for `!important`.
+ * Sub-layers always receive lower ranks than direct rules in their parent layer.
+ * Unlayered rules use `Number.POSITIVE_INFINITY` (highest normal priority, lowest `!important` priority).
+ */
+export function computeCascadeLayerRanks(
+  layerDeclarations: readonly (readonly string[])[],
+): Map<string, number> {
+  const root: LayerTreeNode = {
+    name: '',
+    pathKey: '',
+    children: [],
+    childMap: new Map<string, LayerTreeNode>(),
+  };
+
+  for (const path of layerDeclarations) {
+    if (!path || path.length === 0) continue;
+    let current = root;
+    const prefix: string[] = [];
+    for (const rawSeg of path) {
+      const seg = rawSeg.trim();
+      if (!seg) continue;
+      prefix.push(seg);
+      let child = current.childMap.get(seg);
+      if (!child) {
+        child = {
+          name: seg,
+          pathKey: layerPathToKey(prefix),
+          children: [],
+          childMap: new Map<string, LayerTreeNode>(),
+        };
+        current.childMap.set(seg, child);
+        current.children.push(child);
+      }
+      current = child;
+    }
+  }
+
+  const ranks = new Map<string, number>();
+  let nextRank = 0;
+  const visit = (node: LayerTreeNode): void => {
+    for (const child of node.children) {
+      visit(child);
+    }
+    if (node !== root) {
+      ranks.set(node.pathKey, nextRank++);
+    }
+  };
+  visit(root);
+  return ranks;
 }
 
 export class SelectorCore {
@@ -95,12 +163,21 @@ export class SelectorCore {
   readonly ruleset: RuleSet;
   readonly pos: number;
   readonly tier: SelectorTier;
+  /** CSS Cascade Level 5 layer rank (`Number.POSITIVE_INFINITY` when unlayered). */
+  readonly layerRank: number;
 
-  constructor(selector: ParsedSelector, ruleset: RuleSet, pos: number, tier: SelectorTier = SelectorTier.Local) {
+  constructor(
+    selector: ParsedSelector,
+    ruleset: RuleSet,
+    pos: number,
+    tier: SelectorTier = SelectorTier.Local,
+    layerRank: number = Number.POSITIVE_INFINITY,
+  ) {
     this.selector = selector;
     this.ruleset = ruleset;
     this.pos = pos;
     this.tier = tier;
+    this.layerRank = layerRank;
   }
 
   get specificity(): number {
@@ -238,8 +315,34 @@ export function calculateSpecificity(selector: string | ParsedSelector): Specifi
   return parsed ? parsed.specificityTuple : [0, 0, 0];
 }
 
-/** Cascade comparator for `SelectorCore`: specificity ascending, then tier, then source position. */
+/**
+ * Normal CSS Cascade Level 5 comparator for `SelectorCore`:
+ * layer rank ascending (earlier layers < later layers < unlayered `Infinity`),
+ * then specificity ascending, then tier, then source position.
+ */
 export function compareSelectors(a: SelectorCore, b: SelectorCore): number {
+  if (a.layerRank !== b.layerRank) {
+    return a.layerRank < b.layerRank ? -1 : 1;
+  }
+  const specDiff = compareSpecificity(a.specificityTuple, b.specificityTuple);
+  if (specDiff !== 0) {
+    return specDiff;
+  }
+  if (a.tier !== b.tier) {
+    return a.tier - b.tier;
+  }
+  return a.pos - b.pos;
+}
+
+/**
+ * `!important` CSS Cascade Level 5 comparator for `SelectorCore`:
+ * layer rank REVERSED (unlayered `Infinity` < later layers < earlier layers),
+ * then specificity ascending, then tier, then source position.
+ */
+export function compareImportantSelectors(a: SelectorCore, b: SelectorCore): number {
+  if (a.layerRank !== b.layerRank) {
+    return a.layerRank > b.layerRank ? -1 : 1;
+  }
   const specDiff = compareSpecificity(a.specificityTuple, b.specificityTuple);
   if (specDiff !== 0) {
     return specDiff;
@@ -727,6 +830,12 @@ function matchesSimplePseudoClass(
 
   // Structural & state fallbacks when not explicitly stored in `cssPseudoClasses`
   switch (name) {
+    case 'root':
+      return (
+        node.parent == null ||
+        (node as { isRoot?: boolean }).isRoot === true ||
+        nodeHasClass(node, 'ns-root')
+      );
     case 'disabled':
       return node.isEnabled === false;
     case 'enabled':

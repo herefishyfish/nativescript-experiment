@@ -5,6 +5,15 @@ export type DemoPath =
   | 'spacing'
   | 'display'
   | 'typography'
+  | 'image'
+  | 'scroll'
+  | 'collection-view'
+  | 'core-widgets'
+  | 'rich-text'
+  | 'navigation'
+  | 'gestures'
+  | 'animations'
+  | 'accessibility'
   | 'bindings'
   | 'controls'
   | 'hn'
@@ -41,6 +50,8 @@ export const THEME = {
   gold: '#FDCB6E',
   orange: '#FF6600',
   cyan: '#38BDF8',
+  violet: '#A29BFE',
+  coral: '#FF6B6B',
 } as const;
 
 export const demoGroups: readonly DemoGroup[] = [
@@ -78,6 +89,88 @@ export const demoGroups: readonly DemoGroup[] = [
         icon: 'D',
         color: THEME.pink,
         iconTextColor: THEME.textPrimary,
+      },
+    ],
+  },
+  {
+    title: 'VIEWS & MEDIA',
+    items: [
+      {
+        path: 'image',
+        title: 'Image & Stretch',
+        desc: 'Stretch modes, tintColor, radius & aspect boxes',
+        icon: 'I',
+        color: THEME.cyan,
+        iconTextColor: THEME.textDark,
+      },
+      {
+        path: 'scroll',
+        title: 'Scroll & Carousels',
+        desc: 'Vertical, horizontal carousel & nested scroll',
+        icon: 'V',
+        color: THEME.blue,
+        iconTextColor: THEME.textPrimary,
+      },
+      {
+        path: 'collection-view',
+        title: 'CollectionView',
+        desc: 'Multi-template virtualized list & diff patches',
+        icon: 'L',
+        color: THEME.emerald,
+        iconTextColor: THEME.textDark,
+      },
+      {
+        path: 'core-widgets',
+        title: 'Core Native Widgets',
+        desc: 'TextView, ActivityIndicator, Progress, Sheet & WebView',
+        icon: 'W',
+        color: THEME.cyan,
+        iconTextColor: THEME.textDark,
+      },
+      {
+        path: 'rich-text',
+        title: 'Rich Text & Spans',
+        desc: 'FormattedString colors, bold, mono & clickable links',
+        icon: 'R',
+        color: THEME.gold,
+        iconTextColor: THEME.textDark,
+      },
+    ],
+  },
+  {
+    title: 'NAVIGATION & MOTION',
+    items: [
+      {
+        path: 'navigation',
+        title: 'Pages, ActionBars & Transitions',
+        desc: 'Native ActionBar chrome, stack push/pop & 90Hz NSA1 transitions',
+        icon: 'N',
+        color: THEME.purple,
+        iconTextColor: THEME.textPrimary,
+      },
+      {
+        path: 'gestures',
+        title: 'Native Gestures',
+        desc: '0xA8 tap, double-tap, long-press, pan, swipe & pinch',
+        icon: 'P',
+        color: THEME.coral,
+        iconTextColor: THEME.textPrimary,
+      },
+      {
+        path: 'animations',
+        title: 'Animations',
+        desc: 'Spring, timing, scale, opacity & choreo batches',
+        icon: 'M',
+        color: THEME.pink,
+        iconTextColor: THEME.textPrimary,
+      },
+      {
+        path: 'accessibility',
+        title: 'Accessibility',
+        desc: 'Roles, labels, hints, states, live regions & testIDs',
+        icon: 'A',
+        color: THEME.gold,
+        iconTextColor: THEME.textDark,
       },
     ],
   },

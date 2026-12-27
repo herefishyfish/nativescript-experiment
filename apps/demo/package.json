@@ -19,7 +19,7 @@
     "@ns-experiment/widget-view": "workspace:*"
   },
   "devDependencies": {
-    "@nativescript/android": "~9.1.3",
+    "@nativescript/android": "~9.2.0",
     "@ns-experiment/test-harness": "workspace:*",
     "@ns-experiment/vite-plugin": "workspace:*",
     "typescript": "^5.9.3",

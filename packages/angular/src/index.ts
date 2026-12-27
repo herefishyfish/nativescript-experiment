@@ -59,8 +59,17 @@ export {
 export {
   NsPlatformLocation,
   NsRouterLink,
+  PageRouterOutlet,
+  RouterExtensions,
   provideNativeScriptRouter,
+  type NsNavigationExtras,
 } from './router.js';
+export {
+  NS_FORMS_DIRECTIVES,
+  NsSliderValueAccessor,
+  NsSwitchValueAccessor,
+  NsTextFieldValueAccessor,
+} from './forms.js';
 export { NsHttpBackend, provideNativeScriptHttpClient } from './http.js';
 export {
   Dialogs,

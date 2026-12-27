@@ -5,7 +5,12 @@
     "outDir": "dist",
     "types": ["node"],
     "paths": {
-      "@ns-experiment/kernel": ["../kernel/dist/index.d.ts"]
+      "@ns-experiment/core": ["../core/dist/index.d.ts"],
+      "@ns-experiment/host": ["../host/dist/index.d.ts"],
+      "@ns-experiment/kernel": ["../kernel/dist/index.d.ts"],
+      "@ns-experiment/layout-mason": ["../layout-mason/dist/index.d.ts"],
+      "@ns-experiment/widget-animations": ["../widget-animations/dist/index.d.ts"],
+      "@ns-experiment/widget-navigation": ["../widget-navigation/dist/index.d.ts"]
     }
   },
   "include": ["src/**/*.ts"]

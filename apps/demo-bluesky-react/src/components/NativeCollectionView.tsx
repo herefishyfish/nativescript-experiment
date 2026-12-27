@@ -17,6 +17,7 @@ import {
   type CollectionItemActionEvent,
   type CollectionItemTapEvent,
   type CollectionLoadMoreEvent,
+  type CollectionScrollEvent,
   type CollectionTemplateDefinition,
   type CollectionTemplateMap,
 } from '@ns-experiment/widget-collection-view';
@@ -35,10 +36,12 @@ export interface NativeCollectionViewProps<TItem = Record<string, unknown>> {
   readonly backgroundColor?: string | undefined;
   readonly loadMoreThreshold?: number | undefined;
   readonly recyclePoolSize?: number | undefined;
+  readonly scrollThrottleMs?: number | undefined;
   readonly style?: NsReactStyle | undefined;
   readonly onItemTap?: ((event: CollectionItemTapEvent<TItem>) => void) | undefined;
   readonly onItemAction?: ((event: CollectionItemActionEvent<TItem>) => void) | undefined;
   readonly onLoadMore?: ((event: CollectionLoadMoreEvent) => void) | undefined;
+  readonly onScroll?: ((event: CollectionScrollEvent) => void) | undefined;
 }
 
 /**
@@ -54,10 +57,12 @@ export function NativeCollectionView<TItem = Record<string, unknown>>({
   backgroundColor,
   loadMoreThreshold = 4,
   recyclePoolSize = 20,
+  scrollThrottleMs = 24,
   style,
   onItemTap,
   onItemAction,
   onLoadMore,
+  onScroll,
 }: NativeCollectionViewProps<TItem>) {
   const host = useNsReactHost();
   const containerRef = useRef<NsReactInstance | null>(null);
@@ -66,9 +71,11 @@ export function NativeCollectionView<TItem = Record<string, unknown>>({
   const tapCbRef = useRef(onItemTap);
   const actionCbRef = useRef(onItemAction);
   const loadMoreCbRef = useRef(onLoadMore);
+  const scrollCbRef = useRef(onScroll);
   tapCbRef.current = onItemTap;
   actionCbRef.current = onItemAction;
   loadMoreCbRef.current = onLoadMore;
+  scrollCbRef.current = onScroll;
 
   const pendingItemsRef = useRef<readonly TItem[] | undefined>(items);
   if (items !== undefined) {
@@ -128,9 +135,13 @@ export function NativeCollectionView<TItem = Record<string, unknown>>({
       orientation: 'vertical',
       loadMoreThreshold,
       recyclePoolSize,
+      scrollThrottleMs,
       backgroundColor,
       templates,
-      items: pendingItemsRef.current ?? [],
+      items: [],
+      flushChunk: () => {
+        host.hostConfig.flush();
+      },
     });
 
     // Ensure RecyclerView fills 100% of its host ContentView bounds
@@ -141,6 +152,9 @@ export function NativeCollectionView<TItem = Record<string, unknown>>({
     ctrl.onItemTap((ev) => tapCbRef.current?.(ev));
     ctrl.onItemAction((ev) => actionCbRef.current?.(ev));
     ctrl.onLoadMore((ev) => loadMoreCbRef.current?.(ev));
+    if (scrollCbRef.current) {
+      ctrl.onScroll((ev) => scrollCbRef.current?.(ev));
+    }
 
     const unregisterEvents = host.registerNodeValueListener(ctrl.nodeId, (eventName, rawValue) => {
       ctrl.handleNativeEvent(eventName, rawValue);
@@ -148,6 +162,11 @@ export function NativeCollectionView<TItem = Record<string, unknown>>({
 
     ctrlRef.current = ctrl;
     host.flush();
+
+    if (pendingItemsRef.current && pendingItemsRef.current.length > 0) {
+      ctrl.setItems(pendingItemsRef.current);
+      host.flush();
+    }
 
     return () => {
       unregisterEvents();

@@ -8,6 +8,7 @@ const jsonOutputFile = process.env['NS_VITEST_JSON_OUT'];
 export default defineConfig({
   resolve: {
     alias: {
+      '@ns-experiment/kernel': path.resolve(__dirname, '../kernel/src/index.ts'),
       '@ns-experiment/test-harness/tk-unit': path.resolve(__dirname, '../test-harness/src/tk-unit.ts'),
       '@ns-experiment/test-harness': path.resolve(__dirname, '../test-harness/src/index.ts'),
     },

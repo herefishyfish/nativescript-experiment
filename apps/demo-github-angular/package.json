@@ -1,0 +1,38 @@
+{
+  "name": "@ns-experiment/demo-github-angular",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/app.ts",
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "android:build": "node ../../scripts/build-android-app.mjs . --app-id=org.nativescript.experiment.githubangular --app-name=\"GitHub Angular\" --abis=arm64-v8a",
+    "android:build:standard": "node ../../scripts/build-android-app.mjs . --app-id=org.nativescript.experiment.githubangular --app-name=\"GitHub Angular\" --backend=standard --abis=arm64-v8a",
+    "android:clean": "node ../../scripts/build-android-app.mjs . --app-id=org.nativescript.experiment.githubangular --app-name=\"GitHub Angular\" --abis=arm64-v8a --clean"
+  },
+  "dependencies": {
+    "@angular/common": "22.3.2",
+    "@angular/core": "22.3.2",
+    "@angular/forms": "22.3.2",
+    "@angular/router": "22.3.2",
+    "@ns-experiment/angular": "workspace:*",
+    "@ns-experiment/core": "workspace:*",
+    "@ns-experiment/image-cache": "workspace:*",
+    "@ns-experiment/kernel": "workspace:*",
+    "@ns-experiment/layout-mason": "workspace:*",
+    "@ns-experiment/widget-animations": "workspace:*",
+    "@ns-experiment/widget-collection-view": "workspace:*",
+    "@ns-experiment/widget-gestures": "workspace:*",
+    "@ns-experiment/widget-navigation": "workspace:*",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@nativescript/android": "~9.2.0",
+    "@ns-experiment/vite-plugin": "workspace:*",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -17,8 +17,10 @@ import {
   type ɵɵFactoryDeclaration,
 } from '@angular/core';
 import {
+  ActivatedRoute,
   Router,
   provideRouter,
+  withRouterConfig,
   type NavigationExtras,
   type RouterFeatures,
   type Routes,
@@ -53,8 +55,8 @@ function parseUrlParts(rawUrl: string): { pathname: string; search: string; hash
 /**
  * Zero-DOM in-memory `PlatformLocation` for NativeScript V8 runtimes.
  * Automatically synchronizes Android hardware/gesture Back consumption via
- * `NsHostContext.setBackHandler`: consumes Back whenever history depth > 1
- * (or pathname !== '/') and passes `null` on the root screen so Android Back exits.
+ * `NsHostContext.setBackHandler`: consumes Back whenever `this.index > 0`
+ * and passes `null` at the root history entry (`index === 0`) so Android Back exits.
  */
 export class NsPlatformLocation extends PlatformLocation {
   private readonly stack: HistoryEntry[] = [{ state: null, title: '', url: '/' }];
@@ -153,6 +155,14 @@ export class NsPlatformLocation extends PlatformLocation {
     this.historyGo(-1);
   }
 
+  clearHistory(): void {
+    const active = this.current;
+    this.stack.length = 0;
+    this.stack.push(active);
+    this.index = 0;
+    this.syncBackHandler();
+  }
+
   override historyGo(relativePosition = 0): void {
     const nextIndex = this.index + relativePosition;
     if (nextIndex < 0 || nextIndex >= this.stack.length) {
@@ -181,17 +191,11 @@ export class NsPlatformLocation extends PlatformLocation {
 
   private syncBackHandler(): void {
     if (!this.hostContext) return;
-    const canGoBack = this.index > 0 || this.pathname !== '/';
+    const canGoBack = this.index > 0;
     if (canGoBack) {
       this.hostContext.setBackHandler(() => {
         if (this.index > 0) {
           this.back();
-        } else if (this.pathname !== '/') {
-          this.replaceState(null, '', '/');
-          const event: LocationChangeEvent = { type: 'popstate', state: null };
-          for (const listener of [...this.popStateListeners]) {
-            listener(event);
-          }
         }
       });
     } else {
@@ -208,18 +212,50 @@ export class NsPlatformLocation extends PlatformLocation {
  */
 export class NsRouterLink {
   private readonly router = inject(Router);
+  private readonly activatedRoute = inject(ActivatedRoute, { optional: true });
   nsRouterLink: string | readonly unknown[] | null | undefined = null;
   queryParams?: NavigationExtras['queryParams'];
+  queryParamsHandling?: NavigationExtras['queryParamsHandling'];
+  relativeTo?: ActivatedRoute | null;
+  replaceUrl?: boolean;
 
   onTap(): void {
     const target = this.nsRouterLink;
     if (!target) return;
-    const extras: NavigationExtras | undefined = this.queryParams
-      ? { queryParams: this.queryParams }
-      : undefined;
+    const extras: NavigationExtras = {};
+    if (this.queryParams !== undefined) {
+      extras.queryParams = this.queryParams;
+    }
+    if (this.queryParamsHandling !== undefined) {
+      extras.queryParamsHandling = this.queryParamsHandling;
+    }
+    if (this.replaceUrl !== undefined) {
+      extras.replaceUrl = this.replaceUrl;
+    }
     if (typeof target === 'string') {
-      void this.router.navigateByUrl(target, extras);
+      const isRootAbsolute = target.startsWith('/');
+      const rel = this.relativeTo ?? (isRootAbsolute ? null : this.activatedRoute);
+      if (rel) {
+        extras.relativeTo = rel;
+      }
+      if (
+        isRootAbsolute &&
+        !rel &&
+        this.queryParams === undefined &&
+        this.queryParamsHandling === undefined &&
+        (target.includes('?') || target.includes('#'))
+      ) {
+        void this.router.navigateByUrl(target, extras);
+      } else {
+        void this.router.navigate([target], extras);
+      }
     } else if (Array.isArray(target)) {
+      const first = target[0];
+      const isRootAbsolute = typeof first === 'string' && first.startsWith('/');
+      const rel = this.relativeTo ?? (isRootAbsolute ? null : this.activatedRoute);
+      if (rel) {
+        extras.relativeTo = rel;
+      }
       void this.router.navigate([...target], extras);
     }
   }
@@ -233,6 +269,9 @@ export class NsRouterLink {
     {
       nsRouterLink: { alias: 'nsRouterLink'; required: false };
       queryParams: { alias: 'queryParams'; required: false };
+      queryParamsHandling: { alias: 'queryParamsHandling'; required: false };
+      relativeTo: { alias: 'relativeTo'; required: false };
+      replaceUrl: { alias: 'replaceUrl'; required: false };
     },
     {},
     never,
@@ -245,6 +284,9 @@ export class NsRouterLink {
     inputs: {
       nsRouterLink: 'nsRouterLink',
       queryParams: 'queryParams',
+      queryParamsHandling: 'queryParamsHandling',
+      relativeTo: 'relativeTo',
+      replaceUrl: 'replaceUrl',
     },
     hostBindings: (rf: number, ctx: NsRouterLink) => {
       if (rf & 1) {
@@ -254,6 +296,12 @@ export class NsRouterLink {
     standalone: true,
   });
 }
+
+export {
+  PageRouterOutlet,
+  RouterExtensions,
+  type NsNavigationExtras,
+} from './page-router-outlet.js';
 
 /**
  * Provides real `@angular/router` (`provideRouter`) backed by a zero-DOM
@@ -275,6 +323,10 @@ export function provideNativeScriptRouter(
       useClass: PathLocationStrategy,
     },
     Location,
-    provideRouter(routes, ...features),
+    provideRouter(
+      routes,
+      withRouterConfig({ canceledNavigationResolution: 'computed' }),
+      ...features,
+    ),
   ]);
 }

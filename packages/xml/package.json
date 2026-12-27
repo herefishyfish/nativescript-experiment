@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@ns-experiment/core": "workspace:*",
+    "@ns-experiment/host": "workspace:*",
     "@ns-experiment/kernel": "workspace:*"
   },
   "devDependencies": {

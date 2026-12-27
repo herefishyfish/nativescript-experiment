@@ -1,6 +1,8 @@
 package org.nativescript.experiment.imagecache
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -210,6 +212,15 @@ object NsImageCacheBridge {
         }
     }
 
+    private fun isActivityDestroyed(ctx: Context?): Boolean {
+        var cur = ctx
+        while (cur is ContextWrapper) {
+            if (cur is Activity) return cur.isDestroyed || cur.isFinishing
+            cur = cur.baseContext
+        }
+        return (cur as? Activity)?.let { it.isDestroyed || it.isFinishing } ?: false
+    }
+
     internal fun loadIntoView(
         view: ImageView,
         src: String?,
@@ -224,6 +235,7 @@ object NsImageCacheBridge {
         onError: ((String) -> Unit)?,
     ) {
         val ctx = view.context ?: return
+        if (isActivityDestroyed(ctx)) return
         val appCtx = resolveAppContext(ctx) ?: return
         val trimmed = src?.trim().orEmpty()
 
@@ -251,9 +263,15 @@ object NsImageCacheBridge {
 
         onStart?.invoke()
 
-        var request: RequestBuilder<Drawable> = Glide.with(appCtx)
-            .load(trimmed)
-            .diskCacheStrategy(DiskCacheStrategy.ALL)
+        var request: RequestBuilder<Drawable> = try {
+            Glide.with(appCtx)
+                .load(trimmed)
+                .diskCacheStrategy(DiskCacheStrategy.ALL)
+        } catch (t: Throwable) {
+            failedLoads.incrementAndGet()
+            onError?.invoke(t.message ?: t.toString())
+            return
+        }
 
         val gen = generationFor(appCtx, trimmed)
         if (gen > 0L) {

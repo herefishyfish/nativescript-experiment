@@ -88,6 +88,14 @@ export {
 } from './angular.js';
 
 export {
+  NATIVESCRIPT_VUE_CUSTOM_ELEMENTS,
+  isNativeScriptVueCustomElement,
+  nsVueClientPlugin,
+  nsVueStylePlugin,
+  type NsVueStylePluginOptions,
+} from './vue.js';
+
+export {
   RESOLVED_VIRTUAL_XML_MODULES_ID,
   VIRTUAL_XML_MODULES_ID,
   discoverXmlModules,

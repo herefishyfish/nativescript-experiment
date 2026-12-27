@@ -14,6 +14,8 @@ let package = Package(
     .library(name: "NsExperimentStandardIos", targets: ["NsExperimentStandardIos"]),
     .library(name: "NsExperimentCollectionViewIos", targets: ["NsExperimentCollectionViewIos"]),
     .library(name: "NsExperimentImageCacheIos", targets: ["NsExperimentImageCacheIos"]),
+    .library(name: "NsExperimentNavigationIos", targets: ["NsExperimentNavigationIos"]),
+    .library(name: "NsExperimentCoreIos", targets: ["NsExperimentCoreIos"]),
   ],
   targets: [
     .target(
@@ -52,6 +54,16 @@ let package = Package(
       name: "NsExperimentImageCacheIos",
       dependencies: ["NsExperimentIosRuntime"],
       path: "packages/image-cache/platforms/ios/src"
+    ),
+    .target(
+      name: "NsExperimentNavigationIos",
+      dependencies: ["NsExperimentIosRuntime"],
+      path: "packages/widget-navigation/platforms/ios/src"
+    ),
+    .target(
+      name: "NsExperimentCoreIos",
+      dependencies: ["NsExperimentIosRuntime"],
+      path: "packages/core/platforms/ios/src"
     ),
     .testTarget(
       name: "NsExperimentIosRuntimeTests",

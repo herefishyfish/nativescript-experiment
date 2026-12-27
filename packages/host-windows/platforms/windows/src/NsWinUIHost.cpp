@@ -33,6 +33,15 @@ struct NsWinUINode {
   float opacity = 1.0f;
   uint32_t visibility = NS_VISIBILITY_VISIBLE;
   bool clip_to_bounds = false;
+  float translate_x = 0.0f;
+  float translate_y = 0.0f;
+  float scale_x = 1.0f;
+  float scale_y = 1.0f;
+  float rotate_z = 0.0f;
+  float rotate_x = 0.0f;
+  float rotate_y = 0.0f;
+  float origin_x = 0.5f;
+  float origin_y = 0.5f;
   std::string text;
   std::string image_src;
 #ifdef NS_HAS_WINUI3
@@ -177,7 +186,6 @@ static void winui_apply_frame(void *ctx, ns_node_id_t node_id,
 static void winui_dispatch_op(void *ctx, uint8_t opcode, uint16_t prop_id,
                               ns_node_id_t node_id, uint32_t arg0,
                               uint32_t arg1) {
-  (void)prop_id;
   (void)arg1;
   auto *host = static_cast<ns_winui_host_t *>(ctx);
   if (host == nullptr) {
@@ -217,6 +225,51 @@ static void winui_dispatch_op(void *ctx, uint8_t opcode, uint16_t prop_id,
     case NS_OP_HOST_SET_CLIP:
       node.clip_to_bounds = (arg0 != 0u);
       break;
+    case NS_OP_HOST_SET_TRANSFORM: {
+      const float val = ns_bits_to_f32(arg0);
+      if (prop_id != NS_TRANSFORM_RESET && !std::isfinite(val)) {
+        break;
+      }
+      switch (prop_id) {
+        case NS_TRANSFORM_TRANSLATE_X: node.translate_x = val; break;
+        case NS_TRANSFORM_TRANSLATE_Y: node.translate_y = val; break;
+        case NS_TRANSFORM_SCALE_X:     node.scale_x = val; break;
+        case NS_TRANSFORM_SCALE_Y:     node.scale_y = val; break;
+        case NS_TRANSFORM_ROTATE:      node.rotate_z = val; break;
+        case NS_TRANSFORM_ROTATE_X:    node.rotate_x = val; break;
+        case NS_TRANSFORM_ROTATE_Y:    node.rotate_y = val; break;
+        case NS_TRANSFORM_ORIGIN_X:    node.origin_x = val; break;
+        case NS_TRANSFORM_ORIGIN_Y:    node.origin_y = val; break;
+        case NS_TRANSFORM_RESET:
+          node.translate_x = 0.0f;
+          node.translate_y = 0.0f;
+          node.scale_x = 1.0f;
+          node.scale_y = 1.0f;
+          node.rotate_z = 0.0f;
+          node.rotate_x = 0.0f;
+          node.rotate_y = 0.0f;
+          node.origin_x = 0.5f;
+          node.origin_y = 0.5f;
+          break;
+        default:
+          return;
+      }
+#ifdef NS_HAS_WINUI3
+      {
+        using namespace winrt::Microsoft::UI::Xaml::Media;
+        CompositeTransform ct;
+        ct.TranslateX(static_cast<double>(node.translate_x));
+        ct.TranslateY(static_cast<double>(node.translate_y));
+        ct.ScaleX(static_cast<double>(node.scale_x));
+        ct.ScaleY(static_cast<double>(node.scale_y));
+        ct.Rotation(static_cast<double>(node.rotate_z));
+        node.element.RenderTransformOrigin(
+          winrt::Windows::Foundation::Point{node.origin_x, node.origin_y});
+        node.element.RenderTransform(ct);
+      }
+#endif
+      break;
+    }
     default:
       break;
   }
@@ -228,7 +281,9 @@ static const ns_host_vtable_t g_winui_vtable = {
   winui_attach_child,
   winui_detach_child,
   winui_apply_frame,
-  winui_dispatch_op
+  winui_dispatch_op,
+  nullptr,
+  nullptr
 };
 
 extern "C" {

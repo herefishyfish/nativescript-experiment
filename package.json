@@ -20,17 +20,24 @@
     "@angular/compiler": "^22.3.2",
     "@angular/compiler-cli": "22.3.2",
     "@angular/core": "^22.3.2",
+    "@angular/forms": "22.3.2",
     "@angular/router": "22.3.2",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-reconciler": "^0.34.1",
+    "@vitejs/plugin-vue": "^6.1.2",
     "@vue/runtime-core": "^3.5.47",
     "nx": "^24.1.1",
     "react": "19.3.1",
     "react-reconciler": "0.34.0",
     "rxjs": "^7.8.2",
+    "solid-js": "^1.9.21",
     "typescript": "^5.9.3",
     "vite": "^8.4.2",
-    "vitest": "^5.1.2"
+    "vite-plugin-solid": "^2.11.17",
+    "vitest": "^5.1.2",
+    "vue": "3.5.47",
+    "vue-router": "^4.6.5",
+    "vue-tsc": "^3.4.4"
   }
 }

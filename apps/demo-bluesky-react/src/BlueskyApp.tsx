@@ -1,5 +1,29 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Scroll, Switch, Text, TextField, View, useNsReactHost } from '@ns-experiment/react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import {
+  Image,
+  NavBackCoordinator,
+  NavigationStack,
+  Scroll,
+  Switch,
+  Text,
+  TextField,
+  View,
+  useNavigation,
+  useNsReactHost,
+  type NavBackInterceptor,
+  type NavBackRegistrationOptions,
+  type NavStackEntry,
+  type NavigationContextValue,
+  type NsReactInstance,
+} from '@ns-experiment/react';
+import { CelebrationFx, type CelebrationBurst } from './components/CelebrationFx.js';
+import {
+  SPRING_BOUNCY,
+  SPRING_SNAPPY,
+  animateBatch,
+  animateInstance,
+  useNativePulse,
+} from './services/animations.js';
 import {
   ImageCacheIt,
   formatCacheBytes,
@@ -13,6 +37,7 @@ import {
   NativeCollectionView,
   type NativeCollectionViewHandle,
 } from './components/NativeCollectionView.js';
+import { NativeActivityIndicator } from './components/NativeWidgets.js';
 import {
   ActionSheetOverlay,
   LightboxOverlay,
@@ -65,7 +90,7 @@ import {
 } from './services/fixtures.js';
 import { prefetchPostImages } from './services/image-prefetch.js';
 import { appStore } from './services/store.js';
-import { avatarColorForHandle, getPalette, safeInitial } from './services/theme.js';
+import { avatarColorForHandle, getPalette, safeInitial, type ThemePalette } from './services/theme.js';
 
 type TabKey = 'home' | 'search' | 'alerts' | 'profile' | 'settings';
 type SearchMode = 'posts' | 'people' | 'feeds';
@@ -75,10 +100,13 @@ type SearchRowItem =
   | { kind: 'actor'; actor: BskyAuthor }
   | { kind: 'feed'; feed: BskyFeedGenerator };
 
-type StackRoute =
-  | { kind: 'thread'; key: string; post: BskyPost }
-  | { kind: 'profile'; key: string; actor: string }
-  | { kind: 'compose'; key: string; replyTo?: BskyPost; quoteTo?: BskyPost };
+type BlueskyRouteParams =
+  | { readonly kind: 'tabs' }
+  | { readonly kind: 'thread'; readonly post: BskyPost }
+  | { readonly kind: 'profile'; readonly actor: string }
+  | { readonly kind: 'compose'; readonly replyTo?: BskyPost; readonly quoteTo?: BskyPost };
+
+const INITIAL_TABS_PARAMS: BlueskyRouteParams = { kind: 'tabs' };
 
 const TRENDING_TOPICS = ['#nativescript', '#android', '#react', 'science', 'art', 'bsky.app'];
 const THEME_MODES: readonly { mode: ThemeMode; label: string }[] = [
@@ -94,38 +122,61 @@ const BOTTOM_TABS: readonly { key: TabKey; label: string; icon: string }[] = [
   { key: 'settings', label: 'Settings', icon: 'res://ic_settings' },
 ];
 
-export function App() {
+interface BlueskyTabsScreenProps {
+  readonly themeMode: ThemeMode;
+  readonly onChangeThemeMode: (mode: ThemeMode) => void;
+  readonly compact: boolean;
+  readonly onChangeCompact: (next: boolean) => void;
+  readonly palette: ThemePalette;
+  readonly sessionHandle: string | null;
+  readonly onChangeSessionHandle: (handle: string | null) => void;
+  readonly onOpenLightbox: (images: readonly BskyImageEmbed[], index: number) => void;
+  readonly onOpenRepostSheet: (post: BskyPost, onToggleRepost: () => void) => void;
+  readonly onOpenMoreSheet: (
+    post: BskyPost,
+    onToggleBookmark: () => void,
+    allowHide?: boolean,
+  ) => void;
+  readonly onShowToast: (message: string, actionText?: string, onAction?: () => void) => void;
+  readonly onTriggerBurst: (kind: 'like' | 'repost') => void;
+  readonly syncFeedRef: MutableRefObject<(() => void) | null>;
+  readonly prependDraftsRef: MutableRefObject<(() => void) | null>;
+  readonly openHashtagRef: MutableRefObject<((hashtag: string) => void) | null>;
+}
+
+function BlueskyTabsScreen({
+  themeMode,
+  onChangeThemeMode,
+  compact,
+  onChangeCompact,
+  palette,
+  sessionHandle,
+  onChangeSessionHandle,
+  onOpenLightbox,
+  onOpenRepostSheet,
+  onOpenMoreSheet,
+  onShowToast,
+  onTriggerBurst,
+  syncFeedRef,
+  prependDraftsRef,
+  openHashtagRef,
+}: BlueskyTabsScreenProps) {
   const host = useNsReactHost();
+  const nav = useNavigation<BlueskyRouteParams>();
 
-  // Global app state
-  const [themeMode, setThemeMode] = useState<ThemeMode>(appStore.theme);
-  const [compact, setCompact] = useState<boolean>(appStore.compactMode);
-  const [sessionHandle, setSessionHandle] = useState<string | null>(appStore.session?.handle ?? null);
   const [activeTab, setActiveTab] = useState<TabKey>('home');
-  const [stack, setStack] = useState<readonly StackRoute[]>([]);
+  const activeTabRef = useRef<TabKey>(activeTab);
+  activeTabRef.current = activeTab;
 
-  // Overlays
-  const [sheet, setSheet] = useState<{
-    title: string;
-    subtitle?: string;
-    actions: readonly SheetAction[];
-  } | null>(null);
-  const [lightbox, setLightbox] = useState<{
-    images: readonly BskyImageEmbed[];
-    index: number;
-  } | null>(null);
-  const [toast, setToast] = useState<ToastState | null>(null);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const palette = useMemo(() => getPalette(themeMode), [themeMode]);
-
-  const showToast = useCallback((message: string, actionText?: string, onAction?: () => void) => {
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    setToast({ message, actionText, onAction });
-    toastTimerRef.current = setTimeout(() => {
-      setToast(null);
-    }, 3000);
-  }, []);
+  // Native Choreographer animation refs
+  const logoRef = useRef<NsReactInstance | null>(null);
+  const fabRef = useRef<NsReactInstance | null>(null);
+  const feedListWrapRef = useRef<NsReactInstance | null>(null);
+  const feedLoadingRef = useRef<NsReactInstance | null>(null);
+  const feedUnderlineRefs = useRef<Record<string, NsReactInstance | null>>({});
+  const tabPillRefs = useRef<Record<string, NsReactInstance | null>>({});
+  const tabPaneRefs = useRef<Record<string, NsReactInstance | null>>({});
+  const unreadBadgeRef = useRef<NsReactInstance | null>(null);
 
   // Home feed state
   const feedCvRef = useRef<NativeCollectionViewHandle<PostCvItem>>(null);
@@ -174,11 +225,6 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    ImageCacheIt.enableAutoMM();
-    ImageCacheIt.configure({ transition: 'none' });
-  }, []);
-
-  useEffect(() => {
     if (activeTab === 'settings') {
       void refreshCacheStats();
     }
@@ -189,47 +235,48 @@ export function App() {
   const searchTemplates = useMemo(() => buildSearchTemplates(palette, compact), [palette, compact]);
   const notifTemplates = useMemo(() => buildNotifTemplates(palette), [palette]);
 
-  // Navigation helpers
-  const pushThread = useCallback((post: BskyPost) => {
-    setStack((prev) => [...prev, { kind: 'thread', key: `t-${post.uri}-${Date.now()}`, post }]);
-  }, []);
+  // Navigation helpers backed by <NavigationStack> (AndroidX Fragments / NSA1 fallback)
+  const pushThread = useCallback(
+    (post: BskyPost) => {
+      nav.push('thread', { kind: 'thread', post }, { transition: 'shared-axis-x' });
+    },
+    [nav.push],
+  );
 
-  const pushProfile = useCallback((actor: string) => {
-    setStack((prev) => [...prev, { kind: 'profile', key: `p-${actor}-${Date.now()}`, actor }]);
-  }, []);
+  const pushProfile = useCallback(
+    (actor: string) => {
+      nav.push('profile', { kind: 'profile', actor }, { transition: 'shared-axis-x' });
+    },
+    [nav.push],
+  );
 
-  const pushCompose = useCallback((opts: { replyTo?: BskyPost; quoteTo?: BskyPost } = {}) => {
-    setStack((prev) => [...prev, { kind: 'compose', key: `c-${Date.now()}`, ...opts }]);
-  }, []);
+  const pushCompose = useCallback(
+    (opts: { replyTo?: BskyPost; quoteTo?: BskyPost } = {}) => {
+      nav.push('compose', { kind: 'compose', ...opts }, { transition: 'modal' });
+    },
+    [nav.push],
+  );
 
-  const popRoute = useCallback(() => {
-    setStack((prev) => (prev.length > 0 ? prev.slice(0, -1) : prev));
-  }, []);
-
-  // Android 13-16 predictive back wiring via host.setBackHandler
+  // Return to Home tab on hardware Back ONLY when at root depth (yields to FragmentManager when depth > 1)
   useEffect(() => {
-    if (!host) return;
-    const hasCustomBack =
-      lightbox !== null || sheet !== null || stack.length > 0 || activeTab !== 'home';
-    if (!hasCustomBack) {
-      host.setBackHandler(null);
-      return;
-    }
-    host.setBackHandler(() => {
-      if (lightbox) {
-        setLightbox(null);
-      } else if (sheet) {
-        setSheet(null);
-      } else if (stack.length > 0) {
-        setStack((prev) => prev.slice(0, -1));
-      } else if (activeTab !== 'home') {
-        setActiveTab('home');
-      }
-    });
-    return () => {
-      host.setBackHandler(null);
-    };
-  }, [host, lightbox, sheet, stack.length, activeTab]);
+    return nav.registerBackInterceptor(
+      () => {
+        if (activeTabRef.current !== 'home' && nav.controller.depth <= 1) {
+          setActiveTab('home');
+          return true;
+        }
+        return false;
+      },
+      {
+        priority: -10,
+        isActive: () => activeTabRef.current !== 'home' && nav.controller.depth <= 1,
+      },
+    );
+  }, [nav.controller, nav.registerBackInterceptor]);
+
+  useEffect(() => {
+    nav.backCoordinator.syncHost();
+  }, [activeTab, nav.backCoordinator]);
 
   // Feed helpers
   const toFeedItem = useCallback(
@@ -242,6 +289,23 @@ export function App() {
     visibleFeedRef.current = visible;
     feedCvRef.current?.setItems(visible.map(toFeedItem));
   }, [toFeedItem]);
+
+  useEffect(() => {
+    syncFeedRef.current = syncFeedList;
+    prependDraftsRef.current = () => {
+      const drafts = appStore.getLocalPosts();
+      const seen = new Set(loadedPostsRef.current.map((p) => p.uri));
+      const fresh = drafts.filter((d) => !seen.has(d.uri));
+      if (fresh.length > 0) {
+        loadedPostsRef.current = [...fresh, ...loadedPostsRef.current];
+        syncFeedList();
+      }
+    };
+    return () => {
+      syncFeedRef.current = null;
+      prependDraftsRef.current = null;
+    };
+  }, [prependDraftsRef, syncFeedList, syncFeedRef]);
 
   const loadFeed = useCallback(
     async (feed: FeedTabDef, append: boolean) => {
@@ -317,6 +381,71 @@ export function App() {
     void loadFeed(activeFeed, false);
   }, [activeFeed, loadFeed]);
 
+  // Animate Compose FAB pop-in whenever returning to Home tab at root depth
+  useEffect(() => {
+    if (!host || activeTab !== 'home' || nav.depth > 1) return;
+    animateInstance(host, fabRef.current, {
+      ...SPRING_BOUNCY,
+      delayMs: 60,
+      fill: 'both',
+      from: { scaleX: 0.45, scaleY: 0.45, rotate: -45, opacity: 0 },
+      to: { scaleX: 1, scaleY: 1, rotate: 0, opacity: 1 },
+    });
+  }, [host, activeTab, nav.depth]);
+
+  // Animate feed tab active underline + subtle feed glide on feed switch
+  useEffect(() => {
+    if (!host || activeTab !== 'home') return;
+    animateBatch(host, [
+      {
+        instance: feedUnderlineRefs.current[activeFeed.id],
+        spec: {
+          ...SPRING_BOUNCY,
+          fill: 'forwards',
+          from: { scaleX: 0.15, opacity: 0.3 },
+          to: { scaleX: 1, opacity: 1 },
+        },
+      },
+      {
+        instance: feedListWrapRef.current,
+        spec: {
+          ...SPRING_SNAPPY,
+          fill: 'forwards',
+          from: { translateY: 14, opacity: 0.5 },
+          to: { translateY: 0, opacity: 1 },
+        },
+      },
+    ]);
+  }, [host, activeFeed.id, activeTab]);
+
+  // Animate bottom nav active pill spring & active tab pane entrance
+  useEffect(() => {
+    if (!host) return;
+    animateBatch(host, [
+      {
+        instance: tabPillRefs.current[activeTab],
+        spec: {
+          ...SPRING_BOUNCY,
+          fill: 'forwards',
+          from: { scaleX: 0.65, scaleY: 0.78, translateY: 3 },
+          to: { scaleX: 1, scaleY: 1, translateY: 0 },
+        },
+      },
+      {
+        instance: tabPaneRefs.current[activeTab],
+        spec: {
+          ...SPRING_SNAPPY,
+          fill: 'forwards',
+          from: { translateY: 12, opacity: 0.45 },
+          to: { translateY: 0, opacity: 1 },
+        },
+      },
+    ]);
+  }, [host, activeTab]);
+
+  useNativePulse(feedLoadingRef, feedLoading, 0.45, 1.0, 620);
+  useNativePulse(unreadBadgeRef, unreadCount > 0, 0.6, 1.0, 850);
+
   // Re-skin existing list rows when theme changes
   useEffect(() => {
     if (visibleFeedRef.current.length > 0) {
@@ -326,65 +455,6 @@ export function App() {
       notifCvRef.current?.setItems(notifRowsRef.current.map((n) => toNotifCvItem(n, palette)));
     }
   }, [palette, toFeedItem]);
-
-  // Shared sheet openers
-  const openRepostSheet = useCallback(
-    (post: BskyPost, onToggleRepost: () => void) => {
-      setSheet({
-        title: 'Repost or Quote',
-        subtitle: `@${post.author.handle}`,
-        actions: buildRepostSheetActions(post, palette, {
-          onRepost: onToggleRepost,
-          onQuote: () => pushCompose({ quoteTo: post }),
-        }),
-      });
-    },
-    [palette, pushCompose],
-  );
-
-  const openMoreSheet = useCallback(
-    (post: BskyPost, onToggleBookmark: () => void, allowHide = false) => {
-      const actions: SheetAction[] = [
-        {
-          label: 'View Thread',
-          icon: 'res://ic_reply',
-          onPress: () => pushThread(post),
-        },
-        {
-          label: `View @${post.author.handle}`,
-          icon: 'res://ic_person',
-          onPress: () => pushProfile(post.author.handle || post.author.did),
-        },
-        {
-          label: post.bookmarked ? 'Remove Bookmark' : 'Save Bookmark',
-          icon: post.bookmarked ? 'res://ic_bookmark_filled' : 'res://ic_bookmark',
-          tint: palette.accent,
-          onPress: onToggleBookmark,
-        },
-      ];
-      if (allowHide) {
-        actions.push({
-          label: 'Hide Post',
-          icon: 'res://ic_eye_off',
-          tint: palette.danger,
-          onPress: () => {
-            appStore.hidePost(post.uri);
-            syncFeedList();
-            showToast('Post hidden from feed', 'Undo', () => {
-              appStore.unhidePost(post.uri);
-              syncFeedList();
-            });
-          },
-        });
-      }
-      setSheet({
-        title: post.author.displayName || post.author.handle,
-        subtitle: `@${post.author.handle}`,
-        actions,
-      });
-    },
-    [palette, pushProfile, pushThread, showToast, syncFeedList],
-  );
 
   const handlePostAction = useCallback(
     (post: BskyPost, action: string, patch: () => void, allowHide: boolean) => {
@@ -399,7 +469,7 @@ export function App() {
           const photoIdx = Number(action.slice(5)) || 0;
           const imgs = post.embed?.images;
           if (imgs && imgs.length > photoIdx) {
-            setLightbox({ images: imgs, index: photoIdx });
+            onOpenLightbox(imgs, photoIdx);
           } else {
             pushThread(post);
           }
@@ -414,6 +484,7 @@ export function App() {
           post.likeCount = Math.max(0, post.likeCount + (next ? 1 : -1));
           appStore.recordLike(post.uri, next);
           patch();
+          if (next) onTriggerBurst('like');
           if (appStore.session) {
             void toggleLikeRemote(appStore.session, post, next)
               .then((uri) => {
@@ -430,7 +501,8 @@ export function App() {
             post.repostCount = Math.max(0, post.repostCount + (next ? 1 : -1));
             appStore.recordRepost(post.uri, next);
             patch();
-            showToast(next ? 'Reposted to your feed' : 'Removed repost');
+            if (next) onTriggerBurst('repost');
+            onShowToast(next ? 'Reposted to your feed' : 'Removed repost');
             if (appStore.session) {
               void toggleRepostRemote(appStore.session, post, next)
                 .then((uri) => {
@@ -439,24 +511,24 @@ export function App() {
                 .catch(() => {});
             }
           };
-          openRepostSheet(post, doRepost);
+          onOpenRepostSheet(post, doRepost);
           return;
         }
         case 'bookmark': {
           const saved = appStore.toggleBookmark(post.uri);
           post.bookmarked = saved;
           patch();
-          showToast(saved ? 'Saved to bookmarks' : 'Removed bookmark');
+          onShowToast(saved ? 'Saved to bookmarks' : 'Removed bookmark');
           return;
         }
         case 'more': {
-          openMoreSheet(
+          onOpenMoreSheet(
             post,
             () => {
               const saved = appStore.toggleBookmark(post.uri);
               post.bookmarked = saved;
               patch();
-              showToast(saved ? 'Saved to bookmarks' : 'Removed bookmark');
+              onShowToast(saved ? 'Saved to bookmarks' : 'Removed bookmark');
             },
             allowHide,
           );
@@ -464,7 +536,16 @@ export function App() {
         }
       }
     },
-    [openMoreSheet, openRepostSheet, pushCompose, pushProfile, pushThread, showToast],
+    [
+      onOpenLightbox,
+      onOpenMoreSheet,
+      onOpenRepostSheet,
+      onShowToast,
+      onTriggerBurst,
+      pushCompose,
+      pushProfile,
+      pushThread,
+    ],
   );
 
   // Home CollectionView handlers
@@ -568,6 +649,18 @@ export function App() {
     [palette, searchMode, searchQuery],
   );
 
+  useEffect(() => {
+    openHashtagRef.current = (hashtag: string) => {
+      setActiveTab('search');
+      setSearchMode('posts');
+      setSearchQuery(hashtag);
+      void runSearch(hashtag, 'posts');
+    };
+    return () => {
+      openHashtagRef.current = null;
+    };
+  }, [openHashtagRef, runSearch]);
+
   const handleSearchTap = useCallback(
     (ev: CollectionItemTapEvent<SearchCvItem>) => {
       const row = searchRowsRef.current[ev.index];
@@ -577,10 +670,10 @@ export function App() {
       else {
         setActiveFeed({ id: row.feed.uri, label: row.feed.displayName, feedUri: row.feed.uri });
         setActiveTab('home');
-        showToast(`Switched to ${row.feed.displayName}`);
+        onShowToast(`Switched to ${row.feed.displayName}`);
       }
     },
-    [pushProfile, pushThread, showToast],
+    [onShowToast, pushProfile, pushThread],
   );
 
   const handleSearchAction = useCallback(
@@ -644,33 +737,32 @@ export function App() {
   // Auth handlers
   const handleSignIn = useCallback(async () => {
     if (!loginHandle.trim() || !loginPassword || signingIn) {
-      showToast('Enter handle and App Password');
+      onShowToast('Enter handle and App Password');
       return;
     }
     setSigningIn(true);
     try {
       const sess = await signInWithAppPassword(loginHandle, loginPassword, loginService);
       appStore.setSession(sess);
-      setSessionHandle(sess.handle);
+      onChangeSessionHandle(sess.handle);
       setLoginPassword('');
       notifLoadedRef.current = false;
-      showToast(`Signed in as @${sess.handle}`);
+      onShowToast(`Signed in as @${sess.handle}`);
     } catch (err) {
-      showToast(`Sign-in failed: ${String((err as Error)?.message ?? err)}`);
+      onShowToast(`Sign-in failed: ${String((err as Error)?.message ?? err)}`);
     } finally {
       setSigningIn(false);
     }
-  }, [loginHandle, loginPassword, loginService, showToast, signingIn]);
+  }, [loginHandle, loginPassword, loginService, onChangeSessionHandle, onShowToast, signingIn]);
 
   const handleSignOut = useCallback(() => {
     appStore.setSession(null);
-    setSessionHandle(null);
+    onChangeSessionHandle(null);
     notifLoadedRef.current = false;
-    showToast('Signed out of Bluesky');
-  }, [showToast]);
+    onShowToast('Signed out of Bluesky');
+  }, [onChangeSessionHandle, onShowToast]);
 
   const currentActorHandle = sessionHandle || 'bsky.app';
-  const topRoute = stack.length > 0 ? stack[stack.length - 1] : null;
   const tabTitleMap: Record<TabKey, string> = {
     home: 'Bluesky',
     search: 'Search',
@@ -680,16 +772,16 @@ export function App() {
   };
 
   return (
-    <View style={{ flex: 1, width: '100%', height: '100%', backgroundColor: palette.bg }}>
-      {/* Main 5-Tab Shell (always mounted so feed scroll position survives thread navigation!) */}
-      <View
-        style={{
-          flex: 1,
-          width: '100%',
-          flexDirection: 'column',
-          display: topRoute ? 'none' : 'flex',
-        }}
-      >
+    <View
+      testID="bluesky-tabs-shell"
+      style={{
+        flex: 1,
+        width: '100%',
+        height: '100%',
+        flexDirection: 'column',
+        backgroundColor: palette.bg,
+      }}
+    >
         {/* Top Header */}
         <View
           style={{
@@ -722,7 +814,20 @@ export function App() {
                 />
               </View>
               <View
-                onTap={() => feedCvRef.current?.scrollToIndex(0, true)}
+                ref={logoRef}
+                onTap={() => {
+                  animateInstance(host, logoRef.current, {
+                    kind: 'keyframes',
+                    durationMs: 460,
+                    fill: 'forwards',
+                    keyframes: [
+                      { offset: 0, rotate: 0, scaleX: 1, scaleY: 1 },
+                      { offset: 0.4, rotate: 180, scaleX: 1.28, scaleY: 1.28 },
+                      { offset: 1, rotate: 360, scaleX: 1, scaleY: 1 },
+                    ],
+                  });
+                  feedCvRef.current?.scrollToIndex(0, true);
+                }}
                 style={{ padding: 6 }}
               >
                 <Image src="res://ic_bluesky" stretch="aspectFit" style={{ width: 28, height: 28 }} />
@@ -759,6 +864,9 @@ export function App() {
 
         {/* TAB 1: HOME */}
         <View
+          ref={(el) => {
+            tabPaneRefs.current.home = el;
+          }}
           style={{
             flexGrow: 1,
             flexShrink: 1,
@@ -811,6 +919,9 @@ export function App() {
                         }}
                       />
                       <View
+                        ref={(el) => {
+                          feedUnderlineRefs.current[feed.id] = el;
+                        }}
                         style={{
                           width: '100%',
                           height: 3,
@@ -845,7 +956,7 @@ export function App() {
             </View>
           ) : null}
 
-          <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, height: 0, width: '100%' }}>
+          <View ref={feedListWrapRef} style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, height: 0, width: '100%' }}>
             <NativeCollectionView
               ref={feedCvRef}
               templates={postTemplates}
@@ -860,7 +971,11 @@ export function App() {
             {feedLoading ? (
               <View style={{ position: 'absolute', left: 0, top: 20, right: 0, alignItems: 'center' }}>
                 <View
+                  ref={feedLoadingRef}
                   style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
                     backgroundColor: palette.surface,
                     borderRadius: 16,
                     borderWidth: 1,
@@ -871,6 +986,7 @@ export function App() {
                     paddingRight: 14,
                   }}
                 >
+                  <NativeActivityIndicator busy={true} color={palette.accent} size={16} />
                   <Text text="Loading feed..." style={{ fontSize: 13, color: palette.textSecondary }} />
                 </View>
               </View>
@@ -878,7 +994,20 @@ export function App() {
 
             {/* Floating Compose FAB */}
             <View
-              onTap={() => pushCompose()}
+              ref={fabRef}
+              onTap={() => {
+                animateInstance(host, fabRef.current, {
+                  kind: 'keyframes',
+                  durationMs: 260,
+                  fill: 'forwards',
+                  keyframes: [
+                    { offset: 0, scaleX: 1, scaleY: 1, rotate: 0 },
+                    { offset: 0.4, scaleX: 0.82, scaleY: 0.82, rotate: -18 },
+                    { offset: 1, scaleX: 1.08, scaleY: 1.08, rotate: 0 },
+                  ],
+                });
+                pushCompose();
+              }}
               style={{
                 position: 'absolute',
                 right: 18,
@@ -903,6 +1032,9 @@ export function App() {
 
         {/* TAB 2: SEARCH */}
         <View
+          ref={(el) => {
+            tabPaneRefs.current.search = el;
+          }}
           style={{
             flexGrow: 1,
             flexShrink: 1,
@@ -1039,10 +1171,24 @@ export function App() {
             })}
           </View>
 
-          <Text
-            text={searchLoading ? 'Searching...' : searchStatus}
-            style={{ flexShrink: 0, fontSize: 12, color: palette.textSecondary, textAlign: 'center', paddingBottom: 6 }}
-          />
+          <View
+            style={{
+              flexShrink: 0,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              paddingBottom: 6,
+            }}
+          >
+            {searchLoading ? (
+              <NativeActivityIndicator busy={true} color={palette.accent} size={14} />
+            ) : null}
+            <Text
+              text={searchLoading ? 'Searching...' : searchStatus}
+              style={{ fontSize: 12, color: palette.textSecondary, textAlign: 'center' }}
+            />
+          </View>
           <View style={{ flexShrink: 0, width: '100%', height: 1, backgroundColor: palette.border }} />
 
           <NativeCollectionView
@@ -1057,6 +1203,9 @@ export function App() {
 
         {/* TAB 3: ALERTS */}
         <View
+          ref={(el) => {
+            tabPaneRefs.current.alerts = el;
+          }}
           style={{
             flexGrow: 1,
             flexShrink: 1,
@@ -1103,6 +1252,9 @@ export function App() {
 
         {/* TAB 4: OWN PROFILE */}
         <View
+          ref={(el) => {
+            tabPaneRefs.current.profile = el;
+          }}
           style={{
             flexGrow: 1,
             flexShrink: 1,
@@ -1119,17 +1271,27 @@ export function App() {
               compact={compact}
               collectionRef={myProfileCvRef}
               onOpenThread={pushThread}
-              onOpenLightbox={(images, index) => setLightbox({ images, index })}
+              onOpenProfile={pushProfile}
+              onOpenHashtag={(tag) => {
+                setActiveTab('search');
+                setSearchMode('posts');
+                setSearchQuery(tag);
+                void runSearch(tag, 'posts');
+              }}
+              onOpenLightbox={onOpenLightbox}
               onOpenCompose={pushCompose}
-              onOpenRepostSheet={openRepostSheet}
-              onOpenMoreSheet={(post, toggleBm) => openMoreSheet(post, toggleBm, false)}
-              onToast={(msg) => showToast(msg)}
+              onOpenRepostSheet={onOpenRepostSheet}
+              onOpenMoreSheet={(post, toggleBm) => onOpenMoreSheet(post, toggleBm, false)}
+              onToast={(msg) => onShowToast(msg)}
             />
           ) : null}
         </View>
 
         {/* TAB 5: SETTINGS */}
         <View
+          ref={(el) => {
+            tabPaneRefs.current.settings = el;
+          }}
           style={{
             flexGrow: 1,
             flexShrink: 1,
@@ -1268,7 +1430,7 @@ export function App() {
                         key={m.mode}
                         onTap={() => {
                           appStore.setTheme(m.mode);
-                          setThemeMode(m.mode);
+                          onChangeThemeMode(m.mode);
                         }}
                         style={{
                           flex: 1,
@@ -1302,7 +1464,7 @@ export function App() {
                     onCheckedChange={(ev) => {
                       const next = Boolean(ev.value);
                       appStore.setCompactMode(next);
-                      setCompact(next);
+                      onChangeCompact(next);
                     }}
                   />
                 </View>
@@ -1365,7 +1527,7 @@ export function App() {
                       setClearingCache(true);
                       void ImageCacheIt.clear()
                         .then(() => refreshCacheStats())
-                        .then(() => showToast('Image cache cleared'))
+                        .then(() => onShowToast('Image cache cleared'))
                         .finally(() => setClearingCache(false));
                     }}
                     style={{
@@ -1401,7 +1563,7 @@ export function App() {
               >
                 <Text text="React 19 Direct-to-SAB" style={{ fontSize: 15, fontWeight: 'bold', color: palette.textPrimary }} />
                 <Text
-                  text={`Renderer: @ns-experiment/react (React 19 + C11 SAB)\nBackend: NsStandardBackend (pure Kotlin views, 0 compat layer)\nList engine: ns/CollectionView (0 JS/JNI on scroll)\nImage cache: @ns-experiment/image-cache (${ImageCacheIt.getActiveEngine()})\nN-API UI: ${host?.isNativeNapiBackend ? 'active' : 'fallback'} · Active nodes: ${host?.activeNodeCount ?? 0}`}
+                  text={`Renderer: @ns-experiment/react (React 19 + C11 SAB)\nBackend: NsStandardBackend (pure Kotlin views, 0 compat layer)\nNavigation: ${nav.isFragmentBacked ? 'ns/FragmentHost (AndroidX Fragments)' : 'NSA1 Stack'}\nWidgets: ns/CollectionView · ns/TextView · ns/ActivityIndicator · FormattedString · 0xA8 Gestures\nImage cache: @ns-experiment/image-cache (${ImageCacheIt.getActiveEngine()})\nN-API UI: ${host?.isNativeNapiBackend ? 'active' : 'fallback'} · Active nodes: ${host?.activeNodeCount ?? 0}`}
                   style={{ fontSize: 12, color: palette.textSecondary, textWrap: true }}
                 />
               </View>
@@ -1439,6 +1601,9 @@ export function App() {
                 }}
               >
                 <View
+                  ref={(el) => {
+                    tabPillRefs.current[t.key] = el;
+                  }}
                   style={{
                     width: 48,
                     height: 28,
@@ -1451,6 +1616,7 @@ export function App() {
                   <Image src={t.icon} stretch="aspectFit" tintColor={tint} style={{ width: 20, height: 20 }} />
                   {t.key === 'alerts' && unreadCount > 0 ? (
                     <View
+                      ref={unreadBadgeRef}
                       style={{
                         position: 'absolute',
                         right: 6,
@@ -1482,71 +1648,293 @@ export function App() {
           })}
         </View>
       </View>
+  );
+}
 
-      {/* Active Navigation Stack Screen (Thread / Profile / Compose) */}
-      {topRoute?.kind === 'thread' ? (
-        <ThreadScreen
-          key={topRoute.key}
-          post={topRoute.post}
-          palette={palette}
+export function App() {
+  const host = useNsReactHost();
+
+  // Global app state
+  const [themeMode, setThemeMode] = useState<ThemeMode>(appStore.theme);
+  const [compact, setCompact] = useState<boolean>(appStore.compactMode);
+  const [sessionHandle, setSessionHandle] = useState<string | null>(appStore.session?.handle ?? null);
+
+  // Overlays
+  const [sheet, setSheet] = useState<{
+    title: string;
+    subtitle?: string;
+    actions: readonly SheetAction[];
+  } | null>(null);
+  const [lightbox, setLightbox] = useState<{
+    images: readonly BskyImageEmbed[];
+    index: number;
+  } | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [burst, setBurst] = useState<CelebrationBurst | null>(null);
+  const burstSeqRef = useRef(0);
+
+  // Shared navigation coordinator & refs bridging root tab shell and overlay sheets
+  const navRef = useRef<NavigationContextValue<BlueskyRouteParams> | null>(null);
+  const syncFeedRef = useRef<(() => void) | null>(null);
+  const prependDraftsRef = useRef<(() => void) | null>(null);
+  const openHashtagRef = useRef<((hashtag: string) => void) | null>(null);
+
+  const backCoordinator = useMemo(() => new NavBackCoordinator(host), [host]);
+  useEffect(() => {
+    if (host) {
+      backCoordinator.bindHost(host);
+    }
+    return () => {
+      backCoordinator.dispose();
+    };
+  }, [backCoordinator, host]);
+
+  const registerBackInterceptor = useCallback(
+    (interceptor: NavBackInterceptor, options?: NavBackRegistrationOptions) =>
+      backCoordinator.register(interceptor, options),
+    [backCoordinator],
+  );
+
+  const triggerBurst = useCallback((kind: 'like' | 'repost') => {
+    burstSeqRef.current += 1;
+    setBurst({ id: burstSeqRef.current, kind });
+  }, []);
+
+  const palette = useMemo(() => getPalette(themeMode), [themeMode]);
+
+  const showToast = useCallback((message: string, actionText?: string, onAction?: () => void) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ message, actionText, onAction });
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+    }, 3000);
+  }, []);
+
+  useEffect(() => {
+    ImageCacheIt.enableAutoMM();
+    ImageCacheIt.configure({ transition: 'none' });
+  }, []);
+
+  const openLightbox = useCallback((images: readonly BskyImageEmbed[], index: number) => {
+    setLightbox({ images, index });
+  }, []);
+
+  const pushThreadFromRef = useCallback((post: BskyPost) => {
+    navRef.current?.push('thread', { kind: 'thread', post }, { transition: 'shared-axis-x' });
+  }, []);
+
+  const pushProfileFromRef = useCallback((actor: string) => {
+    navRef.current?.push('profile', { kind: 'profile', actor }, { transition: 'shared-axis-x' });
+  }, []);
+
+  const pushComposeFromRef = useCallback(
+    (opts: { replyTo?: BskyPost; quoteTo?: BskyPost } = {}) => {
+      navRef.current?.push('compose', { kind: 'compose', ...opts }, { transition: 'modal' });
+    },
+    [],
+  );
+
+  // Shared sheet openers
+  const openRepostSheet = useCallback(
+    (post: BskyPost, onToggleRepost: () => void) => {
+      setSheet({
+        title: 'Repost or Quote',
+        subtitle: `@${post.author.handle}`,
+        actions: buildRepostSheetActions(post, palette, {
+          onRepost: onToggleRepost,
+          onQuote: () => pushComposeFromRef({ quoteTo: post }),
+        }),
+      });
+    },
+    [palette, pushComposeFromRef],
+  );
+
+  const openMoreSheet = useCallback(
+    (post: BskyPost, onToggleBookmark: () => void, allowHide = false) => {
+      const actions: SheetAction[] = [
+        {
+          label: 'View Thread',
+          icon: 'res://ic_reply',
+          onPress: () => pushThreadFromRef(post),
+        },
+        {
+          label: `View @${post.author.handle}`,
+          icon: 'res://ic_person',
+          onPress: () => pushProfileFromRef(post.author.handle || post.author.did),
+        },
+        {
+          label: post.bookmarked ? 'Remove Bookmark' : 'Save Bookmark',
+          icon: post.bookmarked ? 'res://ic_bookmark_filled' : 'res://ic_bookmark',
+          tint: palette.accent,
+          onPress: onToggleBookmark,
+        },
+      ];
+      if (allowHide) {
+        actions.push({
+          label: 'Hide Post',
+          icon: 'res://ic_eye_off',
+          tint: palette.danger,
+          onPress: () => {
+            appStore.hidePost(post.uri);
+            syncFeedRef.current?.();
+            showToast('Post hidden from feed', 'Undo', () => {
+              appStore.unhidePost(post.uri);
+              syncFeedRef.current?.();
+            });
+          },
+        });
+      }
+      setSheet({
+        title: post.author.displayName || post.author.handle,
+        subtitle: `@${post.author.handle}`,
+        actions,
+      });
+    },
+    [palette, pushProfileFromRef, pushThreadFromRef, showToast],
+  );
+
+  const renderScreen = useCallback(
+    (entry: NavStackEntry<BlueskyRouteParams>, nav: NavigationContextValue<BlueskyRouteParams>) => {
+      navRef.current = nav;
+      const params = entry.params;
+      const pushThread = (post: BskyPost) => {
+        nav.push('thread', { kind: 'thread', post }, { transition: 'shared-axis-x' });
+      };
+      const pushProfile = (actor: string) => {
+        nav.push('profile', { kind: 'profile', actor }, { transition: 'shared-axis-x' });
+      };
+      const pushCompose = (opts: { replyTo?: BskyPost; quoteTo?: BskyPost } = {}) => {
+        nav.push('compose', { kind: 'compose', ...opts }, { transition: 'modal' });
+      };
+      const popRoute = () => {
+        nav.pop();
+      };
+
+      const openHashtag = (hashtag: string) => {
+        nav.popToRoot();
+        openHashtagRef.current?.(hashtag);
+      };
+
+      if (params.kind === 'thread') {
+        return (
+          <ThreadScreen
+            post={params.post}
+            palette={palette}
+            compact={compact}
+            onBack={popRoute}
+            onOpenThread={pushThread}
+            onOpenProfile={pushProfile}
+            onOpenHashtag={openHashtag}
+            onOpenLightbox={openLightbox}
+            onOpenCompose={pushCompose}
+            onOpenRepostSheet={openRepostSheet}
+            onOpenMoreSheet={(post, toggleBm) => openMoreSheet(post, toggleBm, false)}
+            onTriggerBurst={triggerBurst}
+            onToast={(msg) => showToast(msg)}
+          />
+        );
+      }
+
+      if (params.kind === 'profile') {
+        return (
+          <ProfileView
+            actor={params.actor}
+            palette={palette}
+            compact={compact}
+            showBackHeader={true}
+            onBack={popRoute}
+            onOpenThread={pushThread}
+            onOpenProfile={pushProfile}
+            onOpenHashtag={openHashtag}
+            onOpenLightbox={openLightbox}
+            onOpenCompose={pushCompose}
+            onOpenRepostSheet={openRepostSheet}
+            onOpenMoreSheet={(post, toggleBm) => openMoreSheet(post, toggleBm, false)}
+            onToast={(msg) => showToast(msg)}
+          />
+        );
+      }
+
+      if (params.kind === 'compose') {
+        return (
+          <ComposeScreen
+            palette={palette}
+            replyTo={params.replyTo}
+            quoteTo={params.quoteTo}
+            onCancel={popRoute}
+            onPublished={(_post, remote) => {
+              popRoute();
+              prependDraftsRef.current?.();
+              showToast(remote ? 'Posted to Bluesky' : 'Added preview post to feed');
+            }}
+            onToast={(msg) => showToast(msg)}
+          />
+        );
+      }
+
+      return (
+        <BlueskyTabsScreen
+          themeMode={themeMode}
+          onChangeThemeMode={setThemeMode}
           compact={compact}
-          onBack={popRoute}
-          onOpenThread={pushThread}
-          onOpenProfile={pushProfile}
-          onOpenLightbox={(images, index) => setLightbox({ images, index })}
-          onOpenCompose={pushCompose}
-          onOpenRepostSheet={openRepostSheet}
-          onOpenMoreSheet={(post, toggleBm) => openMoreSheet(post, toggleBm, false)}
-          onToast={(msg) => showToast(msg)}
-        />
-      ) : null}
-
-      {topRoute?.kind === 'profile' ? (
-        <ProfileView
-          key={topRoute.key}
-          actor={topRoute.actor}
+          onChangeCompact={setCompact}
           palette={palette}
-          compact={compact}
-          showBackHeader={true}
-          onBack={popRoute}
-          onOpenThread={pushThread}
-          onOpenLightbox={(images, index) => setLightbox({ images, index })}
-          onOpenCompose={pushCompose}
+          sessionHandle={sessionHandle}
+          onChangeSessionHandle={setSessionHandle}
+          onOpenLightbox={openLightbox}
           onOpenRepostSheet={openRepostSheet}
-          onOpenMoreSheet={(post, toggleBm) => openMoreSheet(post, toggleBm, false)}
-          onToast={(msg) => showToast(msg)}
+          onOpenMoreSheet={openMoreSheet}
+          onShowToast={showToast}
+          onTriggerBurst={triggerBurst}
+          syncFeedRef={syncFeedRef}
+          prependDraftsRef={prependDraftsRef}
+          openHashtagRef={openHashtagRef}
         />
-      ) : null}
+      );
+    },
+    [
+      compact,
+      openLightbox,
+      openMoreSheet,
+      openRepostSheet,
+      palette,
+      sessionHandle,
+      showToast,
+      themeMode,
+      triggerBurst,
+    ],
+  );
 
-      {topRoute?.kind === 'compose' ? (
-        <ComposeScreen
-          key={topRoute.key}
-          palette={palette}
-          replyTo={topRoute.replyTo}
-          quoteTo={topRoute.quoteTo}
-          onCancel={popRoute}
-          onPublished={(_post, remote) => {
-            popRoute();
-            const drafts = appStore.getLocalPosts();
-            const seen = new Set(loadedPostsRef.current.map((p) => p.uri));
-            const fresh = drafts.filter((d) => !seen.has(d.uri));
-            if (fresh.length > 0) {
-              loadedPostsRef.current = [...fresh, ...loadedPostsRef.current];
-              syncFeedList();
-            }
-            showToast(remote ? 'Posted to Bluesky' : 'Added preview post to feed');
-          }}
-          onToast={(msg) => showToast(msg)}
-        />
-      ) : null}
+  return (
+    <View
+      style={{
+        flex: 1,
+        width: '100%',
+        height: '100%',
+        position: 'relative',
+        backgroundColor: palette.bg,
+      }}
+    >
+      {/* Native AndroidX Fragment / 90Hz NSA1 Navigation Stack (root = 5-tab shell) */}
+      <NavigationStack<BlueskyRouteParams>
+        testID="bluesky-nav-stack"
+        initialRoute="tabs"
+        initialParams={INITIAL_TABS_PARAMS}
+        backCoordinator={backCoordinator}
+        defaultTransition="shared-axis-x"
+        screenBackgroundColor={palette.bg}
+        renderScreen={renderScreen}
+      />
 
-      {/* Overlays */}
+      {/* Overlays float strictly above <NavigationStack> / AndroidX FragmentContainerView */}
       {sheet ? (
         <ActionSheetOverlay
           title={sheet.title}
           subtitle={sheet.subtitle}
           actions={sheet.actions}
           palette={palette}
+          registerBackInterceptor={registerBackInterceptor}
           onClose={() => setSheet(null)}
         />
       ) : null}
@@ -1555,6 +1943,7 @@ export function App() {
         <LightboxOverlay
           images={lightbox.images}
           index={lightbox.index}
+          registerBackInterceptor={registerBackInterceptor}
           onChangeIndex={(next) => setLightbox((cur) => (cur ? { ...cur, index: next } : null))}
           onClose={() => setLightbox(null)}
         />
@@ -1562,6 +1951,14 @@ export function App() {
 
       {toast ? (
         <SnackbarOverlay toast={toast} palette={palette} onDismiss={() => setToast(null)} />
+      ) : null}
+
+      {burst ? (
+        <CelebrationFx
+          key={burst.id}
+          burst={burst}
+          onDone={(id) => setBurst((cur) => (cur && cur.id === id ? null : cur))}
+        />
       ) : null}
     </View>
   );

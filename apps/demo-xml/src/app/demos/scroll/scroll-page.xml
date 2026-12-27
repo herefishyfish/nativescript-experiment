@@ -1,0 +1,94 @@
+<Page xmlns:shared="../../shared" navigatingTo="onNavigatingTo" unloaded="onUnloaded">
+  <shared:demo-topbar title="Scroll &amp; Carousels" icon="V" color="#0984E3" iconTextColor="#F8FAFC" backTap="onBack" />
+
+  <Scroll id="scroll-outer" testId="scroll-outer" class="page" orientation="vertical">
+    <main class="page-body stack">
+      <section class="block">
+        <Label class="section-label" text="HORIZONTAL CAROUSEL (0xA3 orientation=horizontal)" />
+        <Scroll id="h-carousel" testId="scroll-horizontal" class="h-carousel" orientation="horizontal">
+          <Repeater id="h-track" class="h-track" items="{{ carouselItems }}">
+            <Repeater.itemTemplate>
+              <div
+                class="carousel-card {{ id === $parent.selectedCardId ? 'carousel-selected' : '' }}"
+                backgroundColor="{{ color }}"
+                role="button"
+                testId="{{ 'carousel-card-' + id }}"
+                tap="selectCard(id, title)"
+              >
+                <Label class="carousel-index" color="{{ darkText ? '#0F172A' : '#F8FAFC' }}" text="#{{ id }}" />
+                <Label class="carousel-title" color="{{ darkText ? '#0F172A' : '#F8FAFC' }}" text="{{ title }}" />
+              </div>
+            </Repeater.itemTemplate>
+          </Repeater>
+        </Scroll>
+        <Label class="summary" text="{{ selectedCardLabel }}" />
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="CAROUSEL CARD COUNT (CONTENT SIZING)" />
+        <Repeater class="chip-row" items="{{ countOptions }}">
+          <Repeater.itemTemplate>
+            <div
+              class="chip chip-blue {{ $value === $parent.cardCount ? 'active' : '' }}"
+              role="button"
+              testId="{{ 'scroll-count-' + $value }}"
+              tap="setCardCount($value)"
+            >
+              <Label class="chip-label" text="{{ $value + ' Cards' }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="NESTED VERTICAL SCROLL CONTAINER (176dp VIEWPORT)" />
+        <Scroll id="v-nested" testId="scroll-nested-vertical" class="v-nested" orientation="vertical">
+          <Repeater id="v-track" class="v-track" items="{{ nestedRows }}">
+            <Repeater.itemTemplate>
+              <div class="nested-row" testId="{{ 'nested-row-' + id }}">
+                <div class="nested-dot" backgroundColor="{{ color }}" />
+                <Label class="nested-title" text="{{ title }}" />
+                <Label class="nested-meta" text="{{ meta }}" />
+              </div>
+            </Repeater.itemTemplate>
+          </Repeater>
+        </Scroll>
+      </section>
+
+      <section class="block">
+        <Label class="section-label" text="SCROLL ORIENTATION MODE" />
+        <Repeater class="chip-row" items="{{ orientationOptions }}">
+          <Repeater.itemTemplate>
+            <div
+              class="chip chip-blue {{ value === $parent.orientation ? 'active' : '' }}"
+              role="button"
+              testId="{{ 'scroll-orient-' + value }}"
+              tap="setOrientation(value)"
+            >
+              <Label class="chip-label" text="{{ label }}" />
+            </div>
+          </Repeater.itemTemplate>
+        </Repeater>
+
+        <Scroll
+          id="mode-scroll"
+          testId="scroll-mode"
+          class="mode-scroll"
+          orientation="{{ orientation }}"
+        >
+          <div id="mode-content" class="mode-content">
+            <Label class="mode-title" text="Interactive Scroll Surface ({{ orientation }})" />
+            <Label class="mode-sub" text="Content canvas 520×220dp inside bounded 120dp stage" />
+          </div>
+        </Scroll>
+      </section>
+
+      <section class="card metrics-box" testId="scroll-metrics">
+        <Label class="section-label" text="LIVE CONTAINER &amp; CONTENT RECTS" />
+        <Label class="rect-line" text="{{ carouselMetrics }}" />
+        <Label class="rect-line" text="{{ nestedMetrics }}" />
+        <Label class="rect-line" text="{{ modeMetrics }}" />
+      </section>
+    </main>
+  </Scroll>
+</Page>

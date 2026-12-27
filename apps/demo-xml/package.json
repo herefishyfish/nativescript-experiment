@@ -16,6 +16,10 @@
     "@ns-experiment/core": "workspace:*",
     "@ns-experiment/kernel": "workspace:*",
     "@ns-experiment/layout-mason": "workspace:*",
+    "@ns-experiment/widget-animations": "workspace:*",
+    "@ns-experiment/widget-collection-view": "workspace:*",
+    "@ns-experiment/widget-gestures": "workspace:*",
+    "@ns-experiment/widget-navigation": "workspace:*",
     "@ns-experiment/xml": "workspace:*"
   },
   "devDependencies": {

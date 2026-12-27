@@ -1,0 +1,139 @@
+.back-pill {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6;
+  height: 34;
+  padding: 0 12;
+  border-radius: 17;
+  border-width: 1;
+}
+
+.back-pill-text {
+  height: 18;
+  font-size: 12;
+  font-weight: bold;
+}
+
+.state-action-btn {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6;
+  height: 34;
+  padding: 0 12;
+  border-radius: 17;
+  border-width: 1;
+}
+
+.state-action-text {
+  height: 18;
+  font-size: 12;
+  font-weight: bold;
+}
+
+.hero-card {
+  gap: 10;
+}
+
+.state-badge {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 5;
+  height: 26;
+  padding: 0 10;
+  border-radius: 13;
+}
+
+.state-badge-text {
+  height: 16;
+  font-size: 11;
+  font-weight: bold;
+  color: #ffffff;
+}
+
+.issue-num {
+  height: 20;
+  font-size: 14;
+  font-weight: bold;
+}
+
+.detail-title {
+  height: 46;
+  font-size: 17;
+  font-weight: bold;
+}
+
+.author-handle {
+  height: 18;
+  font-size: 12;
+  font-weight: bold;
+}
+
+.labels-row {
+  display: flex;
+  flex-direction: row;
+  gap: 6;
+  height: 24;
+}
+
+.label-pill {
+  height: 22;
+  padding: 2 10;
+  border-radius: 11;
+  font-size: 11;
+  font-weight: bold;
+  color: #0d1117;
+}
+
+.detail-body {
+  height: 82;
+  font-size: 13;
+}
+
+.reaction-bar {
+  display: flex;
+  flex-direction: row;
+  gap: 8;
+  height: 36;
+  margin-top: 2;
+}
+
+.reaction-pill {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  flex-grow: 1;
+  gap: 6;
+  height: 34;
+  border-radius: 17;
+  border-width: 1;
+}
+
+.reaction-count {
+  height: 18;
+  font-size: 12;
+  font-weight: bold;
+}
+
+.comment-box {
+  display: flex;
+  flex-direction: column;
+  padding: 10;
+  gap: 6;
+  border-radius: 10;
+  border-width: 1;
+}
+
+.comment-author {
+  height: 18;
+  font-size: 12;
+  font-weight: bold;
+}
+
+.comment-body {
+  height: 44;
+  font-size: 12;
+}

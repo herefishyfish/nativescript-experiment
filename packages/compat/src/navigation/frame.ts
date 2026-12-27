@@ -15,7 +15,14 @@ import { Property } from '../properties.js';
 import { StandardSabOpcode, markSabBuiltin } from '../sab-android.js';
 import { View, type ViewBase } from '../view.js';
 import { Page } from './page.js';
-import { SharedTransition, SharedTransitionAnimationType, type Transition } from './transition.js';
+import {
+  SharedTransition,
+  SharedTransitionAnimationType,
+  SharedTransitionHelper,
+  resolveNavigationTransition,
+  runPageTransition,
+  type Transition,
+} from './transition.js';
 
 ensureViewBaseBindingSupport();
 
@@ -718,17 +725,21 @@ export class Frame extends View {
     const newPage = entry.resolvedPage;
 
     // Update SharedTransition state if a shared transition instance is attached
+    const fromPage = this.currentPage;
     const navTransition = this._getNavigationTransition(entry.entry);
-    const transInst = navTransition?.instance as Transition | undefined;
-    if (transInst && typeof transInst.id === 'number') {
-      const existingState = SharedTransition.getState(transInst.id);
-      if (existingState) {
-        SharedTransition.updateState(transInst.id, {
-          page: existingState.page ?? (this.currentPage ?? undefined),
-          toPage: newPage,
-          activeType: SharedTransitionAnimationType.present,
-        });
-      }
+    const transInst = resolveNavigationTransition(navTransition) ?? (navTransition?.instance as Transition | undefined);
+    const isAnimated = this._getIsAnimatedNavigation(entry.entry);
+    let sharedState =
+      transInst && typeof transInst.id === 'number'
+        ? SharedTransition.getState(transInst.id)
+        : undefined;
+    if (sharedState && transInst) {
+      SharedTransition.updateState(transInst.id, {
+        page: sharedState.page ?? (fromPage ?? undefined),
+        toPage: newPage,
+        activeType: SharedTransitionAnimationType.present,
+      });
+      sharedState = SharedTransition.getState(transInst.id);
     }
 
     // 1. NavigatingFrom (old) + NavigatingTo (new)
@@ -771,6 +782,14 @@ export class Frame extends View {
       entry,
       fromEntry,
     });
+
+    if (isAnimated && transInst) {
+      if (sharedState && sharedState.page && sharedState.toPage) {
+        void SharedTransitionHelper.animate(sharedState, undefined, 'page');
+      } else if (fromPage) {
+        void runPageTransition(fromPage, newPage, transInst, false);
+      }
+    }
   }
 
   private _performGoBack(navigationContext: NavigationContext): void {
@@ -782,7 +801,23 @@ export class Frame extends View {
     navigationContext.entry = targetEntry;
 
     const fromEntry = this._currentEntry;
+    const fromPage = fromEntry?.resolvedPage ?? null;
     const targetPage = targetEntry.resolvedPage;
+    const navTransition = this._getNavigationTransition(fromEntry?.entry);
+    const transInst = resolveNavigationTransition(navTransition) ?? (navTransition?.instance as Transition | undefined);
+    const isAnimated = this._getIsAnimatedNavigation(fromEntry?.entry);
+    let sharedState =
+      transInst && typeof transInst.id === 'number'
+        ? SharedTransition.getState(transInst.id)
+        : undefined;
+    if (sharedState && transInst) {
+      SharedTransition.updateState(transInst.id, {
+        page: fromPage ?? undefined,
+        toPage: targetPage,
+        activeType: SharedTransitionAnimationType.dismiss,
+      });
+      sharedState = SharedTransition.getState(transInst.id);
+    }
 
     // 1. NavigatingFrom (old) + NavigatingTo (target, isBack=true)
     if (this.currentPage) {
@@ -828,6 +863,14 @@ export class Frame extends View {
       entry: targetEntry,
       fromEntry,
     });
+
+    if (isAnimated && transInst) {
+      if (sharedState && sharedState.page && sharedState.toPage) {
+        void SharedTransitionHelper.animate(sharedState, undefined, 'page');
+      } else if (fromPage) {
+        void runPageTransition(fromPage, targetPage, transInst, true);
+      }
+    }
   }
 
   _updateBackstack(entry: BackstackEntry, navigationType: NavigationTypeValue): void {

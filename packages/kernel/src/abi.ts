@@ -16,6 +16,10 @@ export const RING_HEADER_BYTES = 64 as const;
 export const RING_SLOT_WORDS = 4 as const;
 export const RING_SLOT_BYTES = 16 as const;
 
+/** Magic tag "NSA1" stored at the start of binary animation programs (little-endian uint32). */
+export const ANIM_PROGRAM_MAGIC = 0x4e534131 as const;
+export const ANIM_PROGRAM_VERSION = 1 as const;
+
 declare const NODE_ID_BRAND: unique symbol;
 
 /** Branded uint32 handle identifying a kernel node. `0` is `NODE_ID_NULL`. */
@@ -127,6 +131,12 @@ export enum Opcode {
   HOST_SET_A11Y_STR = 0x65,
   /** `arg0` = platform handle of a native view created outside the kernel; `0` releases it. */
   HOST_ADOPT_VIEW = 0x66,
+  /** `prop_id` = `TransformProp`, `arg0` = f32 bits, `arg1` = unit. */
+  HOST_SET_TRANSFORM = 0x67,
+  /** `prop_id` = `AnimKind`, slab payload = binary `"NSA1"` animation program. */
+  HOST_ANIM_SUBMIT = 0x68,
+  /** `prop_id` = `AnimControlOp`, `arg0` = `animId`, `arg1` = control payload. */
+  HOST_ANIM_CONTROL = 0x69,
 }
 
 /** Built-in widget opcodes in the `0xA0..0xFF` widget range. */
@@ -289,6 +299,79 @@ export enum HostVisibility {
   VISIBLE = 0,
   HIDDEN = 1,
   COLLAPSED = 2,
+}
+
+/** Transform property IDs matching `ns_transform_prop_t` (`Opcode.HOST_SET_TRANSFORM`). */
+export enum TransformProp {
+  TRANSLATE_X = 1,
+  TRANSLATE_Y = 2,
+  SCALE_X = 3,
+  SCALE_Y = 4,
+  ROTATE = 5,
+  ROTATE_X = 6,
+  ROTATE_Y = 7,
+  ORIGIN_X = 8,
+  ORIGIN_Y = 9,
+  RESET = 10,
+}
+
+/** Animation program kind matching `ns_anim_kind_t` (`Opcode.HOST_ANIM_SUBMIT`). */
+export enum AnimKind {
+  TIMING = 1,
+  SPRING = 2,
+  KEYFRAMES = 3,
+  SHARED_ELEMENT = 4,
+}
+
+/** Animation control action matching `ns_anim_control_t` (`Opcode.HOST_ANIM_CONTROL`). */
+export enum AnimControlOp {
+  CANCEL = 1,
+  PAUSE = 2,
+  RESUME = 3,
+  FINISH = 4,
+  SEEK = 5,
+  CANCEL_NODE = 6,
+  SET_PLAYBACK_RATE = 7,
+}
+
+/** Animation track property IDs matching `ns_anim_track_prop_t`. */
+export enum AnimTrackProp {
+  TRANSLATE_X = 1,
+  TRANSLATE_Y = 2,
+  SCALE_X = 3,
+  SCALE_Y = 4,
+  ROTATE = 5,
+  ROTATE_X = 6,
+  ROTATE_Y = 7,
+  OPACITY = 8,
+  BACKGROUND_COLOR = 9,
+  WIDTH = 10,
+  HEIGHT = 11,
+  BORDER_RADIUS = 12,
+  ELEVATION = 13,
+}
+
+/** Animation easing/curve kind matching `ns_anim_curve_kind_t`. */
+export enum AnimCurveKind {
+  LINEAR = 0,
+  EASE = 1,
+  EASE_IN = 2,
+  EASE_OUT = 3,
+  EASE_IN_OUT = 4,
+  CUBIC_BEZIER = 5,
+  SPRING = 6,
+  STEPS = 7,
+}
+
+/** Animation program bitflags matching `ns_anim_flag_t`. */
+export enum AnimFlag {
+  NONE = 0x00,
+  FILL_FORWARDS = 0x01,
+  FILL_BACKWARDS = 0x02,
+  DIRECTION_REVERSE = 0x04,
+  DIRECTION_ALTERNATE = 0x08,
+  COMMIT_ON_CANCEL = 0x10,
+  INTERRUPT_EXISTING = 0x20,
 }
 
 /** Layout display mode (`StyleProp.DISPLAY`). */

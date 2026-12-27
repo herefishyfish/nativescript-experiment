@@ -220,6 +220,7 @@ public final class NsIosBorderState {
     public var radiusTR: CGFloat = 0
     public var radiusBR: CGFloat = 0
     public var radiusBL: CGFloat = 0
+    public var cornerCurveContinuous: Bool = false
     public var backgroundColor: UIColor?
     public var gradientColors: [CGColor]?
     public var gradientStart: CGPoint = CGPoint(x: 0.5, y: 0)
@@ -291,6 +292,7 @@ public final class NsIosBorderState {
 
         if !anyRadius {
             layer.cornerRadius = 0
+            layer.cornerCurve = .circular
             maskLayer = nil
             if view.layer.mask != nil {
                 view.layer.mask = nil
@@ -303,6 +305,7 @@ public final class NsIosBorderState {
                 view.layer.mask = nil
             }
             layer.cornerRadius = radiusTL
+            layer.cornerCurve = cornerCurveContinuous ? .continuous : .circular
             borderStrokeLayer?.removeFromSuperlayer()
             borderStrokeLayer = nil
             if view is UIImageView {
@@ -310,6 +313,7 @@ public final class NsIosBorderState {
             }
         } else {
             layer.cornerRadius = 0
+            layer.cornerCurve = cornerCurveContinuous ? .continuous : .circular
             if bounds.width > 0 && bounds.height > 0 {
                 let path = makeRoundedPath(bounds: bounds, tl: radiusTL, tr: radiusTR, br: radiusBR, bl: radiusBL)
                 let mask = maskLayer ?? {

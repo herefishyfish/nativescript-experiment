@@ -1,0 +1,277 @@
+:root {
+  --canvas: #0d1117;
+  --surface: #161b22;
+  --surface-elevated: #21262d;
+  --border: #30363d;
+  --text: #f0f6fc;
+  --text-2: #c9d1d9;
+  --muted: #8b949e;
+  --accent: #58a6ff;
+  --accent-dark: #1f6feb;
+  --open-green: #238636;
+  --open-green-bright: #3fb950;
+  --closed-purple: #8957e5;
+  --danger: #f85149;
+  --warning: #d29922;
+  --dark: #0d1117;
+}
+
+:host {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: scroll;
+}
+
+.page-fixed {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.page-body {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  padding: 14 14 28 14;
+  gap: 14;
+}
+
+.topbar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  height: 58;
+  padding: 0 14;
+  gap: 10;
+  border-width: 1;
+}
+
+.topbar-title-group {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  flex-shrink: 1;
+  gap: 1;
+}
+
+.topbar-title {
+  height: 24;
+  font-size: 18;
+  font-weight: bold;
+}
+
+.topbar-subtitle {
+  height: 16;
+  font-size: 11;
+}
+
+.icon-btn {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  width: 36;
+  height: 36;
+  border-radius: 18;
+  flex-shrink: 0;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  padding: 14;
+  gap: 8;
+  border-radius: 14;
+  border-width: 1;
+  box-shadow: 0 3 10 rgba(0, 0, 0, 0.22);
+}
+
+.section-label {
+  height: 18;
+  font-size: 11;
+  font-weight: bold;
+}
+
+.row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8;
+}
+
+.row-between {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8;
+}
+
+.chip-row {
+  display: flex;
+  flex-direction: row;
+  flex-shrink: 0;
+  height: 34;
+  gap: 6;
+}
+
+.chip {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  flex-grow: 1;
+  height: 34;
+  padding: 0 10;
+  border-radius: 10;
+  border-width: 1;
+  font-size: 12;
+  font-weight: bold;
+}
+
+.btn {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 6;
+  height: 40;
+  padding: 0 14;
+  border-radius: 10;
+  border-width: 1;
+  font-size: 13;
+  font-weight: bold;
+}
+
+.btn-sm {
+  height: 34;
+  padding: 0 12;
+  font-size: 12;
+}
+
+.btn-disabled {
+  opacity: 0.45;
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 5;
+}
+
+.field-label {
+  height: 18;
+  font-size: 12;
+  font-weight: bold;
+}
+
+.field-input {
+  height: 44;
+  padding: 8 12;
+  border-radius: 10;
+  border-width: 1.5;
+  font-size: 14;
+}
+
+.field-input.ns-focused {
+  border-color: var(--accent);
+}
+
+.field-input.ng-invalid.ng-touched {
+  border-color: var(--danger);
+}
+
+.field-input.ng-valid.ng-dirty {
+  border-color: var(--open-green-bright);
+}
+
+.field-input.ns-disabled {
+  opacity: 0.5;
+}
+
+.field-error {
+  height: 18;
+  font-size: 11;
+  color: var(--danger);
+}
+
+.muted-line {
+  height: 18;
+  font-size: 11;
+}
+
+.switch-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  height: 48;
+  gap: 10;
+}
+
+.switch-copy {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  gap: 2;
+}
+
+.row-title {
+  height: 19;
+  font-size: 14;
+  font-weight: bold;
+}
+
+.row-sub {
+  height: 16;
+  font-size: 11;
+}
+
+.native-slider {
+  height: 34;
+}
+
+.avatar-sm {
+  width: 22;
+  height: 22;
+  border-radius: 11;
+  flex-shrink: 0;
+}
+
+.avatar-md {
+  width: 36;
+  height: 36;
+  border-radius: 18;
+  flex-shrink: 0;
+}
+
+.avatar-lg {
+  width: 44;
+  height: 44;
+  border-radius: 12;
+  flex-shrink: 0;
+}
