@@ -13,7 +13,7 @@
  *
  * Usage:
  *   node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label>
- *     [--abis=x86_64] [--backend=standard|mason|hybrid|none | --backends=<pkg1,pkg2|none>] [--clean] [--release | --non-debuggable] [--dry-run-discovery]
+ *     [--abis=x86_64] [--backend=standard|mason|hybrid|none | --backends=<pkg1,pkg2|none>] [--clean] [--release | --non-debuggable] [--code-cache] [--dry-run-discovery]
  */
 
 import {
@@ -59,7 +59,7 @@ export function resolveBackendPreset(preset) {
 
 function usage(exitCode = 1) {
   console.error(
-    'Usage: node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label> [--android-runtime=<dir>] [--abis=x86_64] [--backend=standard|mason|hybrid|none | --backends=<pkg1,pkg2|none>] [--clean] [--release | --non-debuggable] [--dry-run-discovery]',
+    'Usage: node scripts/build-android-app.mjs <app-dir> --app-id=<org.nativescript.experiment.xxx> --app-name=<Label> [--android-runtime=<dir>] [--abis=x86_64] [--backend=standard|mason|hybrid|none | --backends=<pkg1,pkg2|none>] [--clean] [--release | --non-debuggable] [--code-cache] [--dry-run-discovery]',
   );
   process.exit(exitCode);
 }
@@ -75,6 +75,7 @@ export function parseArgs(argv) {
   let clean = false;
   let release = false;
   let nonDebuggable = false;
+  let codeCache = false;
   let dryRunDiscovery = false;
 
   for (let i = 0; i < argv.length; i++) {
@@ -87,6 +88,8 @@ export function parseArgs(argv) {
       release = true;
     } else if (arg === '--non-debuggable') {
       nonDebuggable = true;
+    } else if (arg === '--code-cache') {
+      codeCache = true;
     } else if (arg === '--dry-run-discovery') {
       dryRunDiscovery = true;
     } else if (arg.startsWith('--app-id=')) {
@@ -183,6 +186,7 @@ export function parseArgs(argv) {
     clean,
     release,
     nonDebuggable,
+    codeCache,
     dryRunDiscovery,
   };
 }
@@ -721,6 +725,7 @@ function main() {
     clean,
     release,
     nonDebuggable,
+    codeCache,
     dryRunDiscovery,
   } = parseArgs(process.argv.slice(2));
 
@@ -953,9 +958,14 @@ writeFileSync(
 // Stage Vite bundle & per-app assets/app/package.json
 mkdirSync(assetsAppDir, { recursive: true });
 cpSync(bundlePath, path.join(assetsAppDir, 'bundle.js'));
+const appPackageJson = {
+  id: appId,
+  main: 'bundle.js',
+  ...(codeCache ? { android: { codeCache: true } } : {}),
+};
 writeFileSync(
   path.join(assetsAppDir, 'package.json'),
-  JSON.stringify({ id: appId, main: 'bundle.js' }, null, 2) + '\n',
+  JSON.stringify(appPackageJson, null, 2) + '\n',
   'utf8',
 );
 

@@ -2,3 +2,10 @@ org.nativescript.experiment.standard.NsStandardWidgetPlugin
 org.nativescript.experiment.standard.NsPickerWidgetPlugin
 org.nativescript.experiment.collectionview.NsCollectionViewPlugin
 org.nativescript.experiment.imagecache.NsImageCacheWidgetPlugin
+org.nativescript.experiment.navigation.NsActionBarWidgetPlugin
+org.nativescript.experiment.navigation.NsFragmentHostPlugin
+org.nativescript.experiment.core.NsTextViewWidgetPlugin
+org.nativescript.experiment.core.NsProgressWidgetPlugin
+org.nativescript.experiment.core.NsWebViewWidgetPlugin
+org.nativescript.experiment.core.NsBottomSheetWidgetPlugin
+org.nativescript.experiment.core.NsPickerUniversalPlugin

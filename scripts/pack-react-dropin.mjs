@@ -60,11 +60,14 @@ function buildDtsDeclarations(pkgDir, outDir) {
   console.log('[pack-react-dropin] 1. Emitting TypeScript declarations (.d.ts)...');
   const tscBin = path.join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
 
+  for (const depPkg of ['host', 'widget-animations', 'widget-navigation', 'react']) {
+    const depRoot = path.join(repoRoot, 'packages', depPkg);
+    execFileSync(process.execPath, [tscBin, '-p', path.join(depRoot, 'tsconfig.json')], {
+      cwd: depRoot,
+      stdio: 'inherit',
+    });
+  }
   const reactPkgRoot = path.join(repoRoot, 'packages', 'react');
-  execFileSync(process.execPath, [tscBin, '-p', path.join(reactPkgRoot, 'tsconfig.json')], {
-    cwd: reactPkgRoot,
-    stdio: 'inherit',
-  });
 
   const coreDropinPkgDir = path.join(path.dirname(outDir), 'core-dropin', 'pkg');
   const coreIndexDts = existsSync(path.join(coreDropinPkgDir, 'index.d.ts'))
@@ -117,9 +120,28 @@ function buildDtsDeclarations(pkgDir, outDir) {
   rmSync(tmpTsconfig, { force: true });
 
   const typesDir = path.join(pkgDir, 'types');
+  copyDtsTree(path.join(repoRoot, 'packages', 'host', 'dist'), path.join(typesDir, 'host'), [
+    [/from ['"]@ns-experiment\/kernel['"]/g, "from '@nativescript/core/ns-kernel'"],
+  ]);
+  copyDtsTree(
+    path.join(repoRoot, 'packages', 'widget-animations', 'dist'),
+    path.join(typesDir, 'widget-animations'),
+    [[/from ['"]@ns-experiment\/kernel['"]/g, "from '@nativescript/core/ns-kernel'"]],
+  );
+  copyDtsTree(
+    path.join(repoRoot, 'packages', 'widget-navigation', 'dist'),
+    path.join(typesDir, 'widget-navigation'),
+    [
+      [/from ['"]@ns-experiment\/kernel['"]/g, "from '@nativescript/core/ns-kernel'"],
+      [/from ['"]@ns-experiment\/widget-animations['"]/g, "from '../widget-animations/index.js'"],
+    ],
+  );
   copyDtsTree(path.join(reactPkgRoot, 'dist'), path.join(typesDir, 'react'), [
     [/from ['"]@ns-experiment\/kernel['"]/g, "from '@nativescript/core/ns-kernel'"],
     [/from ['"]@ns-experiment\/core['"]/g, "from '@nativescript/core'"],
+    [/from ['"]@ns-experiment\/host['"]/g, "from '../host/index.js'"],
+    [/from ['"]@ns-experiment\/widget-navigation['"]/g, "from '../widget-navigation/index.js'"],
+    [/from ['"]@ns-experiment\/widget-animations['"]/g, "from '../widget-animations/index.js'"],
   ]);
   copyDtsTree(dropinDist, path.join(typesDir, 'dropin'), [
     [/from ['"]@ns-experiment\/react['"]/g, "from '../react/index.js'"],
