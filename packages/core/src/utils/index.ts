@@ -1,5 +1,6 @@
 import '../globals.js';
 import { Application } from '../application/index.js';
+import { knownFolders, path as fsPath } from '../file-system/index.js';
 import { Device, Screen, isIOS } from '../platform/index.js';
 import {
   clearInterval,
@@ -184,6 +185,24 @@ export const layout = {
           ? 'AT_MOST'
           : 'UNSPECIFIED';
     return `MeasureSpec: ${label} ${size}`;
+  },
+
+  hasRtlSupport(): boolean {
+    const g = globalThis as Record<string, any>;
+    if (!g.android) {
+      return true;
+    }
+    try {
+      const ctx = Application.android?.context ?? Application.android?.nativeApp;
+      const appInfo = (ctx as { getApplicationInfo?: () => { flags?: number } } | undefined)?.getApplicationInfo?.();
+      const flag = Number(g.android?.content?.pm?.ApplicationInfo?.FLAG_SUPPORTS_RTL ?? 0x400000);
+      if (appInfo && typeof appInfo.flags === 'number') {
+        return (appInfo.flags & flag) === flag;
+      }
+    } catch {
+      // Fall through to default true when native context is unavailable
+    }
+    return true;
   },
 } as const;
 
@@ -597,6 +616,162 @@ export function GC(): void {
   }
 }
 
+const URL_SCHEME_RE = /^([a-zA-Z][a-zA-Z\d+.-]*):/;
+const FORBIDDEN_ENCODED_PATH_RE = /%(?:00|2f|5c)/i;
+
+function normalizeRelativeSegments(rawPath: string): string | null {
+  if (rawPath.includes('\0') || rawPath.includes('\\')) {
+    return null;
+  }
+  const segments = rawPath.split('/');
+  const output: string[] = [];
+  for (let index = 0; index < segments.length; index++) {
+    const segment = segments[index]!;
+    if (segment === '' || segment === '.') {
+      continue;
+    }
+    if (segment === '..') {
+      if (output.length === 0) {
+        return null;
+      }
+      output.pop();
+    } else {
+      output.push(segment);
+    }
+  }
+  return output.join('/');
+}
+
+function removeDotSegments(rawPath: string): string {
+  const segments = rawPath.slice(1).split('/');
+  const output: string[] = [];
+  for (let index = 0; index < segments.length; index++) {
+    const segment = segments[index]!;
+    const dots = segment.replace(/%2e/gi, '.');
+    const isLast = index === segments.length - 1;
+    if (dots === '..') {
+      output.pop();
+    } else if (dots !== '.') {
+      output.push(segment);
+      continue;
+    }
+    if (isLast) {
+      output.push('');
+    }
+  }
+  return '/' + output.join('/');
+}
+
+function decodeLocalUrlPath(rawPath: string): string | null {
+  if (FORBIDDEN_ENCODED_PATH_RE.test(rawPath) || rawPath.includes('\\')) {
+    return null;
+  }
+  try {
+    const decoded = decodeURIComponent(rawPath);
+    if (decoded.includes('\0') || decoded.includes('\\')) {
+      return null;
+    }
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+function parseLocalUrl(url: string): { scheme: 'app' | 'file'; path: string } | null {
+  const match = URL_SCHEME_RE.exec(url);
+  if (!match) {
+    return null;
+  }
+  const scheme = match[1]!.toLowerCase();
+  if (scheme !== 'app' && scheme !== 'file') {
+    return null;
+  }
+  let rest = url.slice(match[0].length);
+  const queryOrFragment = rest.search(/[?#]/);
+  if (queryOrFragment !== -1) {
+    rest = rest.slice(0, queryOrFragment);
+  }
+  if (rest.startsWith('//')) {
+    const pathStart = rest.indexOf('/', 2);
+    const host = pathStart === -1 ? rest.slice(2) : rest.slice(2, pathStart);
+    if (host !== '' && (scheme === 'file' ? host.toLowerCase() : host) !== 'localhost') {
+      return null;
+    }
+    rest = pathStart === -1 ? '' : rest.slice(pathStart);
+  }
+  if (!rest.startsWith('/')) {
+    return null;
+  }
+  const decoded = decodeLocalUrlPath(rest);
+  if (decoded === null) {
+    return null;
+  }
+  return { scheme, path: removeDotSegments(decoded) };
+}
+
+export function appRelativePath(pathOrUrl: string): string | null {
+  if (typeof pathOrUrl !== 'string') {
+    return null;
+  }
+  if (pathOrUrl.startsWith('~/')) {
+    return normalizeRelativeSegments(pathOrUrl.slice(2));
+  }
+  const parsed = parseLocalUrl(pathOrUrl);
+  return parsed?.scheme === 'app' ? parsed.path.replace(/^\/+/, '') : null;
+}
+
+export function fileUrlToPath(url: string): string | null {
+  if (typeof url !== 'string') {
+    return null;
+  }
+  const parsed = parseLocalUrl(url);
+  return parsed?.scheme === 'file' ? parsed.path : null;
+}
+
+export function resolveFilePath(pathOrUrl: string): string | null {
+  if (typeof pathOrUrl !== 'string') {
+    return null;
+  }
+  const appRelative = appRelativePath(pathOrUrl);
+  if (appRelative !== null) {
+    return fsPath.join(knownFolders.currentApp().path, appRelative);
+  }
+  if (pathOrUrl.startsWith('/')) {
+    return pathOrUrl;
+  }
+  return fileUrlToPath(pathOrUrl);
+}
+
+const SEMVER_PATTERN = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+export function isVersionAtLeast(
+  version: unknown,
+  major: number,
+  minor: number,
+  patch: number,
+): boolean {
+  if (typeof version !== 'string') {
+    return false;
+  }
+  const match = SEMVER_PATTERN.exec(version);
+  if (!match) {
+    return false;
+  }
+  const parts = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const target = [major, minor, patch];
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i] !== target[i]) {
+      return parts[i]! > target[i]!;
+    }
+  }
+  return match[4] === undefined;
+}
+
+export function runtimeCopiesTypedArraysToByteArrays(): boolean {
+  const g = globalThis as { __runtimeVersion?: unknown };
+  return isVersionAtLeast(g.__runtimeVersion, 9, 1, 2);
+}
+
 export function releaseNativeObject(object: unknown): void {
   const g = globalThis as { __releaseNativeCounterpart?: (obj: unknown) => void };
   if (object !== null && object !== undefined && typeof g.__releaseNativeCounterpart === 'function') {
@@ -646,4 +821,9 @@ export const Utils = {
   mainThreadify,
   GC,
   releaseNativeObject,
+  appRelativePath,
+  fileUrlToPath,
+  resolveFilePath,
+  isVersionAtLeast,
+  runtimeCopiesTypedArraysToByteArrays,
 } as const;

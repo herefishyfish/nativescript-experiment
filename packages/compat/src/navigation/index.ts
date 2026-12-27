@@ -3,6 +3,8 @@ export {
   ActionItem,
   ActionItems,
   NavigationButton,
+  actionItemAccessibilityIdentifierProperty,
+  actionItemAccessibilityLabelProperty,
   actionItemIconProperty,
   actionItemTextProperty,
   actionItemVisibilityProperty,

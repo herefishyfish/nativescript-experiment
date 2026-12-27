@@ -10,6 +10,9 @@
 import {
   Animation,
   TransformProp,
+  registerViewAnimation,
+  stopViewAnimations,
+  unregisterViewAnimation,
   type AnimationDefinition,
   type AnimationPromise,
 } from './animation.js';
@@ -116,7 +119,7 @@ export type AlignContentValue =
   | 'space-around';
 export type HorizontalAlignmentValue = 'left' | 'center' | 'right' | 'stretch';
 export type VerticalAlignmentValue = 'top' | 'middle' | 'center' | 'bottom' | 'stretch';
-export type TextAlignmentValue = 'initial' | 'left' | 'center' | 'right';
+export type TextAlignmentValue = 'initial' | 'left' | 'center' | 'right' | 'justify' | 'start' | 'end';
 export type DockValue = 'left' | 'top' | 'right' | 'bottom';
 
 export interface NativeViewPlaceholder {
@@ -1448,7 +1451,12 @@ export class ViewBase extends Observable implements PropertyHost {
     host.appendChild(parent.nodeId, this.nodeId);
   }
 
+  _stopAnimationsForTearDown(): void {
+    // Subclasses (`View`) override to stop active animations on teardown.
+  }
+
   _tearDownUI(_force?: boolean): void {
+    this._stopAnimationsForTearDown();
     // Unload the entire subtree first while nativeView handles are still live
     if (this.isLoaded) {
       this.onUnloaded();
@@ -6086,6 +6094,22 @@ export class View extends ViewBase {
 
   animate(animationDefinition: AnimationDefinition): AnimationPromise {
     return this.createAnimation(animationDefinition).play();
+  }
+
+  _addAnimation(animation: Animation): void {
+    registerViewAnimation(this, animation);
+  }
+
+  _removeAnimation(animation: Animation): boolean {
+    const removed = unregisterViewAnimation(this, animation);
+    if (removed && animation.isPlaying) {
+      animation.cancel();
+    }
+    return removed;
+  }
+
+  override _stopAnimationsForTearDown(): void {
+    stopViewAnimations(this);
   }
 
   [androidElevationProperty.setNative](value: number): void {

@@ -21,6 +21,7 @@ import {
 } from './builder/binding-builder.js';
 import type { KeyedTemplate } from './builder/builder.js';
 import { loadRegisteredModule } from './builder/module-name-resolver.js';
+import { CoreTypes, getPhysicalTextAlignment } from './core-types.js';
 import {
   CompatFlexDirection,
   CompatStyleProp,
@@ -67,6 +68,7 @@ import {
   View,
   ViewBase,
   colorProperty,
+  directionProperty,
   fontFamilyProperty,
   fontSizeProperty,
   fontStyleProperty,
@@ -186,6 +188,22 @@ function getAndroidGlobals(): Record<string, any> | null {
 function getAndroidXWidget(): Record<string, any> | null {
   const g = globalThis as Record<string, any>;
   return g.androidx?.appcompat?.widget ?? null;
+}
+
+export { getPhysicalTextAlignment };
+
+export function getTextAlignmentDirection(view: View): CoreTypes.LayoutDirectionType {
+  const dir = view.direction;
+  if (dir === CoreTypes.LayoutDirection.ltr || dir === CoreTypes.LayoutDirection.rtl) {
+    return dir;
+  }
+  const winDir = (view as { getNativeWindow?: () => { layoutDirection?: () => CoreTypes.LayoutDirectionType } | undefined })
+    .getNativeWindow?.()
+    ?.layoutDirection?.();
+  if (winDir === CoreTypes.LayoutDirection.ltr || winDir === CoreTypes.LayoutDirection.rtl) {
+    return winDir;
+  }
+  return CoreTypes.LayoutDirection.ltr;
 }
 
 function mapTextAlignment(value: TextAlignmentValue | string | undefined): number {
@@ -1034,12 +1052,16 @@ export class TextBase extends View {
   }
 
   [textAlignmentProperty.setNative](value: TextAlignmentValue): void {
+    const physicalValue = getPhysicalTextAlignment(
+      value ?? 'initial',
+      getTextAlignmentDirection(this),
+    ) as TextAlignmentValue;
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setWidgetProp(
         this.nodeId,
         this._widgetOpcode,
         TextWidgetProp.TEXT_ALIGN,
-        mapTextAlignment(value),
+        mapTextAlignment(physicalValue),
       );
       return;
     }
@@ -1048,7 +1070,7 @@ export class TextBase extends View {
         this._sabNodeId,
         this._standardSabOpcode || StandardSabOpcode.LABEL,
         StandardWidgetProp.TEXT_ALIGNMENT,
-        mapStandardSabTextAlignment(value),
+        mapStandardSabTextAlignment(physicalValue),
       );
       return;
     }
@@ -1057,43 +1079,62 @@ export class TextBase extends View {
           setGravity?: (g: number) => void;
           getGravity?: () => number;
           setTextAlignment?: (a: number) => void;
+          setJustificationMode?: (mode: number) => void;
         }
       | undefined;
     if (!native) return;
     const helpers = getAndroidCompatHelpers();
-    if (helpers && typeof helpers.applyTextAlignment === 'function') {
-      helpers.applyTextAlignment(native, mapStandardSabTextAlignment(value));
+    if (helpers && typeof helpers.applyTextAlignment === 'function' && physicalValue !== 'justify') {
+      helpers.applyTextAlignment(native, mapStandardSabTextAlignment(physicalValue));
       return;
     }
     const g = globalThis as Record<string, any>;
     const Gravity = g.android?.view?.Gravity;
     const AndroidView = g.android?.view?.View;
-    const normalized = (value ?? 'initial').trim().toLowerCase();
+    const normalized = (physicalValue ?? 'initial').trim().toLowerCase();
     const verticalGravity =
       typeof native.getGravity === 'function' && Gravity?.VERTICAL_GRAVITY_MASK
         ? Number(native.getGravity()) & Gravity.VERTICAL_GRAVITY_MASK
         : 0;
 
-    if (normalized === 'initial') {
+    if (normalized === 'justify') {
+      const LayoutClass = g.android?.text?.Layout;
+      const LineBreaker = g.android?.graphics?.text?.LineBreaker;
+      const mode = LineBreaker?.JUSTIFICATION_MODE_INTER_WORD ?? LayoutClass?.JUSTIFICATION_MODE_INTER_WORD ?? 1;
+      native.setJustificationMode?.(mode);
+      native.setGravity?.(verticalGravity | (Gravity?.LEFT ?? 3));
+    } else if (normalized === 'initial') {
+      native.setJustificationMode?.(0);
       native.setGravity?.(verticalGravity | (Gravity?.START ?? 0x00800003));
       if (typeof native.setTextAlignment === 'function' && AndroidView?.TEXT_ALIGNMENT_VIEW_START !== undefined) {
         native.setTextAlignment(AndroidView.TEXT_ALIGNMENT_VIEW_START);
       }
     } else if (normalized === 'center') {
+      native.setJustificationMode?.(0);
       native.setGravity?.(verticalGravity | (Gravity?.CENTER_HORIZONTAL ?? 1));
       if (typeof native.setTextAlignment === 'function' && AndroidView?.TEXT_ALIGNMENT_CENTER !== undefined) {
         native.setTextAlignment(AndroidView.TEXT_ALIGNMENT_CENTER);
       }
     } else if (normalized === 'right') {
+      native.setJustificationMode?.(0);
       native.setGravity?.(verticalGravity | (Gravity?.RIGHT ?? 5));
       if (typeof native.setTextAlignment === 'function' && AndroidView?.TEXT_ALIGNMENT_GRAVITY !== undefined) {
         native.setTextAlignment(AndroidView.TEXT_ALIGNMENT_GRAVITY);
       }
     } else {
+      native.setJustificationMode?.(0);
       native.setGravity?.(verticalGravity | (Gravity?.LEFT ?? 3));
       if (typeof native.setTextAlignment === 'function' && AndroidView?.TEXT_ALIGNMENT_GRAVITY !== undefined) {
         native.setTextAlignment(AndroidView.TEXT_ALIGNMENT_GRAVITY);
       }
+    }
+  }
+
+  [directionProperty.setNative](value: string): void {
+    super[directionProperty.setNative]?.(value);
+    const currentAlign = this.textAlignment;
+    if (currentAlign === 'start' || currentAlign === 'end') {
+      this[textAlignmentProperty.setNative](currentAlign);
     }
   }
 

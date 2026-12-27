@@ -9,7 +9,7 @@
  *    C11 kernel/N-API `libns_experiment_android.so`) + `include.gradle` (zero Mason by default; pass `--with-mason` to bundle `masonkit-release.aar`)
  *
  * Usage:
- *   node scripts/pack-core-dropin.mjs [--abis=arm64-v8a,x86_64] [--version=9.1.4-experiment.0] [--no-mason | --with-mason] [--skip-aar]
+ *   node scripts/pack-core-dropin.mjs [--abis=arm64-v8a,x86_64] [--version=9.2.2-experiment.0] [--no-mason | --with-mason] [--skip-aar]
  */
 
 import {
@@ -31,7 +31,7 @@ const repoRoot = path.resolve(__dirname, '..');
 
 function parseArgs(argv) {
   let abis = 'arm64-v8a,x86_64';
-  let version = '9.1.4-experiment.0';
+  let version = '9.2.2-experiment.0';
   let skipAar = false;
   let withMason = false;
   let outDir = path.join(repoRoot, 'dist', 'core-dropin');
@@ -322,11 +322,15 @@ function stagePackageFiles(pkgDir, { version, builtAar, withMason }) {
     'application/index.js',
     'application-settings/index.js',
     'color/index.js',
+    'config/index.js',
     'connectivity/index.js',
     'core-types/index.js',
+    'css/cascade-layer/index.js',
+    'css/cascade-layer.js',
     'data/observable/index.js',
     'data/observable-array/index.js',
     'data/virtual-array/index.js',
+    'dev-api/index.js',
     'file-system/index.js',
     'http/index.js',
     'image-asset/index.js',
@@ -338,6 +342,9 @@ function stagePackageFiles(pkgDir, { version, builtAar, withMason }) {
     'ui/index.js',
     'ui/action-bar/index.js',
     'ui/activity-indicator/index.js',
+    'ui/animation/index.js',
+    'ui/animation/animation-shared/index.js',
+    'ui/animation/animation-shared.js',
     'ui/builder/index.js',
     'ui/button/index.js',
     'ui/collection-view/index.js',
@@ -386,8 +393,14 @@ function stagePackageFiles(pkgDir, { version, builtAar, withMason }) {
     'text/span/index.js',
     'module-name-resolver/index.js',
     'utils/index.js',
+    'utils/android-runtime-version/index.js',
+    'utils/android-runtime-version.js',
     'utils/constants/index.js',
     'utils/constants.js',
+    'utils/file-path/index.js',
+    'utils/file-path.js',
+    'utils/file-url/index.js',
+    'utils/file-url.js',
     'utils/types/index.js',
     'utils/types.js',
   ];

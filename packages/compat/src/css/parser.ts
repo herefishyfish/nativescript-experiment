@@ -41,6 +41,8 @@ export interface CssImportRule {
   type: 'import';
   import: string;
   url: string;
+  layer?: string[] | undefined;
+  anonymousLayer?: boolean | undefined;
 }
 
 export interface CssLayerStatementRule {
@@ -376,17 +378,137 @@ function parseKeyframesBlock(body: string): CssKeyframeStop[] {
   return stops;
 }
 
-function extractImportUrl(importText: string): string {
+export interface ParsedLayerImport {
+  url: string;
+  layer?: string[] | undefined;
+  anonymousLayer?: boolean | undefined;
+}
+
+const LAYER_IDENT_SEGMENT_RE = /^(?:--|-?[a-zA-Z_\u00A0-\uFFFF])[a-zA-Z0-9_\-\u00A0-\uFFFF]*$/;
+
+function parseQuotedStringToken(input: string): { value: string; endIndex: number } | undefined {
+  const quote = input[0];
+  if (quote !== '"' && quote !== "'") {
+    return undefined;
+  }
+  let value = '';
+  let i = 1;
+  while (i < input.length) {
+    const ch = input[i]!;
+    if (ch === '\\') {
+      if (i + 1 >= input.length) {
+        return undefined;
+      }
+      value += input[i + 1]!;
+      i += 2;
+      continue;
+    }
+    if (ch === quote) {
+      return { value: value.trim(), endIndex: i + 1 };
+    }
+    value += ch;
+    i++;
+  }
+  return undefined;
+}
+
+function parseImportTarget(trimmed: string): { url: string; rest: string } | undefined {
+  if (/^url\(/i.test(trimmed)) {
+    const closeIdx = findClosingParenthesis(trimmed, 3);
+    if (closeIdx === -1) {
+      return undefined;
+    }
+    const inner = trimmed.slice(4, closeIdx).trim();
+    if (!inner) {
+      return undefined;
+    }
+    let url: string;
+    if (inner[0] === '"' || inner[0] === "'") {
+      const parsed = parseQuotedStringToken(inner);
+      if (!parsed || inner.slice(parsed.endIndex).trim() !== '') {
+        return undefined;
+      }
+      url = parsed.value;
+    } else {
+      if (/[\s'"]/.test(inner)) {
+        return undefined;
+      }
+      url = inner;
+    }
+    return url ? { url, rest: trimmed.slice(closeIdx + 1).trim() } : undefined;
+  }
+
+  if (trimmed[0] === '"' || trimmed[0] === "'") {
+    const parsed = parseQuotedStringToken(trimmed);
+    if (!parsed || !parsed.value) {
+      return undefined;
+    }
+    return { url: parsed.value, rest: trimmed.slice(parsed.endIndex).trim() };
+  }
+
+  return undefined;
+}
+
+function parseStrictLayerPath(raw: string): string[] | undefined {
+  if (!raw || /\s/.test(raw)) {
+    return undefined;
+  }
+  const segments = raw.split('.');
+  if (segments.length === 0) {
+    return undefined;
+  }
+  for (const seg of segments) {
+    if (!seg || !LAYER_IDENT_SEGMENT_RE.test(seg)) {
+      return undefined;
+    }
+  }
+  return segments;
+}
+
+export function parseLayerImport(importText: string): ParsedLayerImport | undefined {
   const trimmed = importText.trim();
-  const urlFuncMatch = /^url\(\s*(['"]?)(.*?)\1\s*\)/i.exec(trimmed);
-  if (urlFuncMatch && urlFuncMatch[2] !== undefined) {
-    return urlFuncMatch[2].trim();
+  if (!trimmed) {
+    return undefined;
   }
-  const quoteMatch = /^(['"])(.*?)\1/.exec(trimmed);
-  if (quoteMatch && quoteMatch[2] !== undefined) {
-    return quoteMatch[2].trim();
+
+  const target = parseImportTarget(trimmed);
+  if (!target) {
+    return undefined;
   }
-  return trimmed;
+
+  const { url, rest } = target;
+  if (!rest) {
+    return { url };
+  }
+
+  if (/^layer\(/i.test(rest)) {
+    const closeIdx = findClosingParenthesis(rest, 5);
+    if (closeIdx === -1) {
+      return undefined;
+    }
+    const trailing = rest.slice(closeIdx + 1).trim();
+    if (trailing !== '') {
+      return undefined;
+    }
+    const inside = rest.slice(6, closeIdx).trim();
+    const segments = parseStrictLayerPath(inside);
+    if (!segments) {
+      return undefined;
+    }
+    return { url, layer: segments };
+  }
+
+  if (/^layer$/i.test(rest)) {
+    return { url, anonymousLayer: true };
+  }
+
+  // Reject malformed `layer ...` (e.g. `layer (foo)`, `layer foo`, trailing tokens after layer)
+  if (/^layer(?:\s|\()/i.test(rest)) {
+    return undefined;
+  }
+
+  // Non-layer @import qualifiers are not evaluated; reject unsupported trailing clauses
+  return undefined;
 }
 
 function parseRulesFromCleanSource(source: string): CssRule[] {
@@ -446,11 +568,16 @@ function parseRulesFromCleanSource(source: string): CssRule[] {
 
       if (foundChar === ';') {
         if (atName === 'import' && atArg) {
-          rules.push({
-            type: 'import',
-            import: atArg,
-            url: extractImportUrl(atArg),
-          });
+          const parsedImport = parseLayerImport(atArg);
+          if (parsedImport?.url) {
+            rules.push({
+              type: 'import',
+              import: atArg,
+              url: parsedImport.url,
+              ...(parsedImport.layer ? { layer: parsedImport.layer } : {}),
+              ...(parsedImport.anonymousLayer ? { anonymousLayer: true } : {}),
+            });
+          }
         } else if (atName === 'layer' && atArg) {
           const names = splitTopLevel(atArg, ',')
             .map((n) => n.trim())
