@@ -8,7 +8,7 @@ NativeScript Android (`@nativescript/android@9.1.3`) test application exercising
 
 ## Local Environment Prerequisites
 
-- `ANDROID_HOME=C:\Users\Dylan\AppData\Local\Android\Sdk`
+- `ANDROID_HOME=<path-to-android-sdk>`
 - Installed NDK: `27.3.13750724` | CMake: `3.22.1` | Platforms: `android-35` | Build-tools: `35.0.0`
 - Installed x86_64 AVDs: `spartan_ns_test` (API 36.1) or `mason_api33` (API 33)
 
