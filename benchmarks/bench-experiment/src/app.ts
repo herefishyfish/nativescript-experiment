@@ -48,7 +48,45 @@ const PROP_BOLD = 6;
 interface Row {
   row: NodeId;
   badge: NodeId;
+  title: NodeId;
   value: NodeId;
+}
+
+function autoTitle(index: number): string {
+  const mod = index % 3;
+  if (mod === 0) return `Row #${index} — Auto text`;
+  if (mod === 1) return `Benchmark Row #${index} — Measuring multi-line intrinsic text layout in NativeScript`;
+  return `Benchmark Row #${index} — Auto-sized paragraph wrapping across multiple lines to exercise native text measurement, line breaking, and vertical relayout propagation`;
+}
+
+function computeAutoFixtureHash(count = 100): string {
+  const lines: string[] = [];
+  for (let i = 0; i < count; i++) lines.push(autoTitle(i));
+  const str = lines.join('\n');
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    let cp = str.charCodeAt(i);
+    if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < str.length) {
+      const lo = str.charCodeAt(++i);
+      cp = ((cp - 0xd800) << 10) + (lo - 0xdc00) + 0x10000;
+    }
+    if (cp < 0x80) {
+      hash = Math.imul(hash ^ cp, 0x01000193) >>> 0;
+    } else if (cp < 0x800) {
+      hash = Math.imul(hash ^ (0xc0 | (cp >> 6)), 0x01000193) >>> 0;
+      hash = Math.imul(hash ^ (0x80 | (cp & 0x3f)), 0x01000193) >>> 0;
+    } else if (cp < 0x10000) {
+      hash = Math.imul(hash ^ (0xe0 | (cp >> 12)), 0x01000193) >>> 0;
+      hash = Math.imul(hash ^ (0x80 | ((cp >> 6) & 0x3f)), 0x01000193) >>> 0;
+      hash = Math.imul(hash ^ (0x80 | (cp & 0x3f)), 0x01000193) >>> 0;
+    } else {
+      hash = Math.imul(hash ^ (0xf0 | (cp >> 18)), 0x01000193) >>> 0;
+      hash = Math.imul(hash ^ (0x80 | ((cp >> 12) & 0x3f)), 0x01000193) >>> 0;
+      hash = Math.imul(hash ^ (0x80 | ((cp >> 6) & 0x3f)), 0x01000193) >>> 0;
+      hash = Math.imul(hash ^ (0x80 | (cp & 0x3f)), 0x01000193) >>> 0;
+    }
+  }
+  return hash.toString(16).padStart(8, '0');
 }
 
 interface Runtime {
@@ -78,7 +116,7 @@ const g = globalThis as unknown as AndroidGlobals;
 const log = (msg: string) => g.android?.util?.Log?.i(TAG, msg);
 const nowNs = () => Number(g.java?.lang?.System?.nanoTime?.() ?? Date.now() * 1e6);
 
-function buildRows(kernel: Kernel, stage: NodeId, count: number): Row[] {
+function buildRows(kernel: Kernel, stage: NodeId, count: number, autoText: boolean): Row[] {
   const rows: Row[] = new Array(count);
   const r10 = f32ToU32(10);
   const r8 = f32ToU32(8);
@@ -90,7 +128,12 @@ function buildRows(kernel: Kernel, stage: NodeId, count: number): Row[] {
     setStyleI32(kernel, row, StyleProp.FLEX_DIRECTION, FlexDirection.ROW);
     setStyleI32(kernel, row, StyleProp.ALIGN_ITEMS, AlignItems.CENTER);
     setStyleF32(kernel, row, StyleProp.FLEX_SHRINK, 0);
-    setStyleF32(kernel, row, StyleProp.HEIGHT, 56, StyleUnit.POINTS);
+    if (autoText) {
+      setStyleF32(kernel, row, StyleProp.MIN_HEIGHT, 56, StyleUnit.POINTS);
+      setStyleF32(kernel, row, StyleProp.HEIGHT, 0, StyleUnit.AUTO);
+    } else {
+      setStyleF32(kernel, row, StyleProp.HEIGHT, 56, StyleUnit.POINTS);
+    }
     setStyleEdgesF32(kernel, row, StyleProp.PADDING, 8, EdgeMask.VERTICAL);
     setStyleEdgesF32(kernel, row, StyleProp.PADDING, 10, EdgeMask.HORIZONTAL);
     setStyleEdgesF32(kernel, row, StyleProp.MARGIN, 8, EdgeMask.BOTTOM);
@@ -120,16 +163,27 @@ function buildRows(kernel: Kernel, stage: NodeId, count: number): Row[] {
     const title = createNode(kernel, WidgetOpcode.TEXT);
     setStyleF32(kernel, title, StyleProp.FLEX_GROW, 1);
     setStyleF32(kernel, title, StyleProp.FLEX_SHRINK, 1);
-    setStyleF32(kernel, title, StyleProp.HEIGHT, 22, StyleUnit.POINTS);
+    if (autoText) {
+      setStyleF32(kernel, title, StyleProp.HEIGHT, 0, StyleUnit.AUTO);
+    } else {
+      setStyleF32(kernel, title, StyleProp.HEIGHT, 22, StyleUnit.POINTS);
+    }
     setStyleEdgesF32(kernel, title, StyleProp.MARGIN, 10, EdgeMask.LEFT);
-    setWidgetStringProp(kernel, title, WidgetOpcode.TEXT, PROP_TEXT, `Benchmark Row #${i} — NativeScript`);
+    setWidgetStringProp(kernel, title, WidgetOpcode.TEXT, PROP_TEXT, autoText ? autoTitle(i) : `Benchmark Row #${i} — NativeScript`);
     setWidgetProp(kernel, title, WidgetOpcode.TEXT, PROP_FONT_SIZE, f14);
     setWidgetProp(kernel, title, WidgetOpcode.TEXT, PROP_COLOR, TEXT_LIGHT);
     setWidgetProp(kernel, title, WidgetOpcode.TEXT, PROP_BOLD, 1);
 
     const value = createNode(kernel, WidgetOpcode.TEXT);
-    setStyleF32(kernel, value, StyleProp.WIDTH, 72, StyleUnit.POINTS);
-    setStyleF32(kernel, value, StyleProp.HEIGHT, 20, StyleUnit.POINTS);
+    if (autoText) {
+      setStyleF32(kernel, value, StyleProp.MIN_WIDTH, 56, StyleUnit.POINTS);
+      setStyleF32(kernel, value, StyleProp.WIDTH, 0, StyleUnit.AUTO);
+      setStyleF32(kernel, value, StyleProp.HEIGHT, 0, StyleUnit.AUTO);
+      setStyleEdgesF32(kernel, value, StyleProp.MARGIN, 8, EdgeMask.LEFT);
+    } else {
+      setStyleF32(kernel, value, StyleProp.WIDTH, 72, StyleUnit.POINTS);
+      setStyleF32(kernel, value, StyleProp.HEIGHT, 20, StyleUnit.POINTS);
+    }
     setStyleF32(kernel, value, StyleProp.FLEX_SHRINK, 0);
     setWidgetStringProp(kernel, value, WidgetOpcode.TEXT, PROP_TEXT, `${i * 3} ops`);
     setWidgetProp(kernel, value, WidgetOpcode.TEXT, PROP_FONT_SIZE, f12);
@@ -140,7 +194,7 @@ function buildRows(kernel: Kernel, stage: NodeId, count: number): Row[] {
     appendChild(kernel, row, title);
     appendChild(kernel, row, value);
     appendChild(kernel, stage, row);
-    rows[i] = { row, badge, value };
+    rows[i] = { row, badge, title, value };
   }
   return rows;
 }
@@ -208,6 +262,15 @@ function bootstrap(): void {
   computeLayout(kernel, root, w, h);
   flush(kernel);
 
+  let autoText = false;
+  try {
+    const rtAny = runtime as unknown as { getCurrentActivity?: () => { getIntent?: () => { getStringExtra?: (k: string) => string | null } } };
+    const variantExtra = rtAny.getCurrentActivity?.()?.getIntent?.()?.getStringExtra?.('variant');
+    autoText = variantExtra === 'auto-text';
+  } catch {
+    autoText = false;
+  }
+
   let rows: Row[] = [];
   let errors = 0;
 
@@ -245,7 +308,7 @@ function bootstrap(): void {
     afterNextFrame(() =>
       measure(
         () => {
-          rows = buildRows(kernel, stage, count);
+          rows = buildRows(kernel, stage, count, autoText);
           computeLayout(kernel, root, w, h);
           flush(kernel);
         },
@@ -260,26 +323,38 @@ function bootstrap(): void {
     measure(
       () => {
         for (let i = 0; i < 100; i++) {
-          setWidgetStringProp(kernel, rows[i]!.value, WidgetOpcode.TEXT, PROP_TEXT, `B${iter}-${i}`);
+          if (autoText) {
+            setWidgetStringProp(kernel, rows[i]!.value, WidgetOpcode.TEXT, PROP_TEXT, `B${iter}-${i} (+${(i % 5) * 123})`);
+            setWidgetStringProp(kernel, rows[i]!.title, WidgetOpcode.TEXT, PROP_TEXT, autoTitle(i + iter + 1));
+          } else {
+            setWidgetStringProp(kernel, rows[i]!.value, WidgetOpcode.TEXT, PROP_TEXT, `B${iter}-${i}`);
+          }
           setHostBgColor(kernel, rows[i]!.badge, ACCENT[(i + iter + 1) % ACCENT.length]!);
         }
         computeLayout(kernel, root, w, h);
         flush(kernel);
       },
       (s, f) => {
-        sample('batch100', iter, s, f, verify(`B${iter}-99`, 100));
+        const expected = autoText ? `B${iter}-99 (+${(99 % 5) * 123})` : `B${iter}-99`;
+        sample(autoText ? 'auto_batch100' : 'batch100', iter, s, f, verify(expected, 100));
         next();
       },
     );
   const single = (iter: number): Step => (next) =>
     measure(
       () => {
-        setWidgetStringProp(kernel, rows[99]!.value, WidgetOpcode.TEXT, PROP_TEXT, `S${iter}-99`);
+        if (autoText) {
+          setWidgetStringProp(kernel, rows[99]!.value, WidgetOpcode.TEXT, PROP_TEXT, `S${iter}-99 (+999)`);
+          setWidgetStringProp(kernel, rows[99]!.title, WidgetOpcode.TEXT, PROP_TEXT, autoTitle(99 + iter + 2));
+        } else {
+          setWidgetStringProp(kernel, rows[99]!.value, WidgetOpcode.TEXT, PROP_TEXT, `S${iter}-99`);
+        }
         computeLayout(kernel, root, w, h);
         flush(kernel);
       },
       (s, f) => {
-        sample('single1', iter, s, f, verify(`S${iter}-99`, 100));
+        const expected = autoText ? `S${iter}-99 (+999)` : `S${iter}-99`;
+        sample(autoText ? 'auto_single1' : 'single1', iter, s, f, verify(expected, 100));
         next();
       },
     );
@@ -289,14 +364,21 @@ function bootstrap(): void {
     const first = b(rows[0]!.row);
     const last = b(rows[rows.length - 1]!.row);
     const st = b(stage);
-    log(
-      `GEOM ${JSON.stringify({
-        rowW: Math.round((first.right - first.left) / density),
-        rowH: Math.round((first.bottom - first.top) / density),
-        lastRowTop: Math.round(last.top / density),
-        stageH: Math.round((st.bottom - st.top) / density),
-      })}`,
-    );
+    const baseGeom: Record<string, unknown> = {
+      rowW: Math.round((first.right - first.left) / density),
+      rowH: Math.round((first.bottom - first.top) / density),
+      lastRowTop: Math.round(last.top / density),
+      stageH: Math.round((st.bottom - st.top) / density),
+    };
+    if (autoText) {
+      const r1 = b(rows[1]!.row);
+      const r2 = b(rows[2]!.row);
+      baseGeom.autoRowH0 = Math.round((first.bottom - first.top) / density);
+      baseGeom.autoRowH1 = Math.round((r1.bottom - r1.top) / density);
+      baseGeom.autoRowH2 = Math.round((r2.bottom - r2.top) / density);
+      baseGeom.fixtureHash = computeAutoFixtureHash(100);
+    }
+    log(`GEOM ${JSON.stringify(baseGeom)}`);
     next();
   };
 
@@ -306,10 +388,13 @@ function bootstrap(): void {
       new Runnable({
         run: () => {
           try {
-            log(`META ${JSON.stringify({ engine: 'ns-experiment', density, widthDp: w })}`);
-            const steps: Step[] = [mount('mount500', -1, 100), batch(-1)];
+            const variant = autoText ? 'auto-text' : 'fixed';
+            const m100 = autoText ? 'auto_mount100' : 'mount100';
+            const m500 = autoText ? 'auto_mount500' : 'mount500';
+            log(`META ${JSON.stringify({ engine: 'ns-experiment', variant, density, widthDp: w })}`);
+            const steps: Step[] = [mount(m500, -1, 100), batch(-1)];
             for (let iter = 0; iter < ITERS; iter++) {
-              steps.push(mount('mount100', iter, 20), mount('mount500', iter, 100));
+              steps.push(mount(m100, iter, 20), mount(m500, iter, 100));
               if (iter === 0) steps.push(geom);
               steps.push(batch(iter), single(iter));
             }

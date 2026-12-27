@@ -34,6 +34,10 @@
       "types": "./dist/layouts/index.d.ts",
       "default": "./dist/layouts/index.js"
     },
+    "./layouts/root-layout": {
+      "types": "./dist/layouts/root-layout.d.ts",
+      "default": "./dist/layouts/root-layout.js"
+    },
     "./widgets": {
       "types": "./dist/widgets.d.ts",
       "default": "./dist/widgets.js"
@@ -97,6 +101,10 @@
     "./gestures": {
       "types": "./dist/gestures.d.ts",
       "default": "./dist/gestures.js"
+    },
+    "./touch-manager": {
+      "types": "./dist/touch-manager.d.ts",
+      "default": "./dist/touch-manager.js"
     },
     "./animation": {
       "types": "./dist/animation.d.ts",

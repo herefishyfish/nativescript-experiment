@@ -50,6 +50,15 @@
       "linux": "./dist/dialogs.js",
       "default": "./dist/dialogs.js"
     },
+    "./dev-api": {
+      "types": "./dist/dev-api.d.ts",
+      "android": "./dist/dev-api.js",
+      "ios": "./dist/dev-api.js",
+      "macos": "./dist/dev-api.js",
+      "windows": "./dist/dev-api.js",
+      "linux": "./dist/dev-api.js",
+      "default": "./dist/dev-api.js"
+    },
     "./utils": {
       "types": "./dist/utils/index.d.ts",
       "android": "./dist/utils/index.js",

@@ -1,6 +1,8 @@
 export const platformNames = {
   android: 'Android',
   ios: 'iOS',
+  visionos: 'visionOS',
+  tvos: 'tvOS',
   macos: 'macOS',
   windows: 'Windows',
   linux: 'Linux',
@@ -82,6 +84,12 @@ function detectHostOs(): PlatformName {
   if (g['__ANDROID__'] === true) {
     return platformNames.android;
   }
+  if (g['__TVOS__'] === true) {
+    return platformNames.tvos;
+  }
+  if (g['__VISIONOS__'] === true) {
+    return platformNames.visionos;
+  }
   if (g['__IOS__'] === true) {
     return platformNames.ios;
   }
@@ -125,18 +133,27 @@ function detectDefaultLocale(): { language: string; region: string } {
   return { language: 'en-US', region: 'US' };
 }
 
+function isAppleOsName(os: string): boolean {
+  const n = os.toLowerCase();
+  return n === 'ios' || n === 'macos' || n === 'darwin' || n === 'tvos' || n === 'visionos';
+}
+
 function createDefaultDeviceState(): MutableDeviceState {
   const os = detectHostOs();
-  const isMobileOs = os === platformNames.ios || os === platformNames.android;
+  const isNativeDeviceOs =
+    os === platformNames.ios ||
+    os === platformNames.android ||
+    os === platformNames.tvos ||
+    os === platformNames.visionos;
   const locale = detectDefaultLocale();
   const proc = (globalThis as { process?: { version?: string; arch?: string } }).process;
   return {
-    manufacturer: os === platformNames.ios || os === platformNames.macos ? 'Apple' : 'Generic',
-    model: isMobileOs ? `${os} Device` : `${os} (${proc?.arch ?? 'unknown'})`,
+    manufacturer: isAppleOsName(os) ? 'Apple' : 'Generic',
+    model: isNativeDeviceOs ? `${os} Device` : `${os} (${proc?.arch ?? 'unknown'})`,
     os,
     osVersion: proc?.version ?? '1.0.0',
     sdkVersion: '1.0.0',
-    deviceType: isMobileOs ? DeviceType.Phone : DeviceType.Desktop,
+    deviceType: isNativeDeviceOs ? DeviceType.Phone : DeviceType.Desktop,
     uuid: '00000000-0000-4000-8000-000000000000',
     language: locale.language,
     region: locale.region,
@@ -158,6 +175,8 @@ const screenState: MutableScreenState = createDefaultScreenState();
 
 export let isIOS = false;
 export let isAndroid = false;
+export let isVisionOS = false;
+export let isTvOS = false;
 export let isMacOS = false;
 export let isWindows = false;
 export let isLinux = false;
@@ -167,7 +186,9 @@ export let isApple = false;
 
 function syncPlatformFlags(): void {
   const normalized = deviceState.os.toLowerCase();
-  isIOS = normalized === 'ios';
+  isVisionOS = normalized === 'visionos';
+  isTvOS = normalized === 'tvos';
+  isIOS = normalized === 'ios' || isVisionOS || isTvOS;
   isAndroid = normalized === 'android';
   isMacOS = normalized === 'macos' || normalized === 'darwin';
   isWindows = normalized === 'windows' || normalized === 'win32';

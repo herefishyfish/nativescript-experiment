@@ -1,5 +1,15 @@
 import { isAndroid, isIOS } from '../platform/index.js';
 import { Trace } from '../trace/index.js';
+import {
+  CacheMode,
+  getAndroidAccessibilityManager as getAndroidAccessibilityManagerForHost,
+  getImageFetcher,
+  initImageCache,
+  isAccessibilityServiceEnabled as isAccessibilityServiceEnabledForHost,
+  setImageFetcher,
+} from './helpers.js';
+
+export { CacheMode, getImageFetcher, initImageCache, setImageFetcher };
 
 export type SystemAppearance = 'light' | 'dark';
 export type DeviceOrientation = 'portrait' | 'landscape' | 'unknown';
@@ -56,6 +66,12 @@ export interface LoadAppCSSEventData extends ApplicationEventData {
 
 export interface InitRootViewEventData extends ApplicationEventData {
   rootView: unknown;
+}
+
+export interface OpenURLEventData extends ApplicationEventData {
+  url: unknown;
+  sourceApplication?: string | undefined;
+  annotation?: unknown;
 }
 
 export interface ApplicationRunEntry {
@@ -216,6 +232,7 @@ export class ApplicationManager {
   readonly loadAppCssEvent = 'loadAppCss';
   readonly cssChangedEvent = 'cssChanged';
   readonly initRootViewEvent = 'initRootView';
+  readonly openURLEvent = 'openURL';
 
   private readonly _listeners = new Map<string, ListenerEntry[]>();
   private _rootView: unknown = undefined;
@@ -644,6 +661,18 @@ export class ApplicationManager {
     });
   }
 
+  notifyExit(data?: Partial<ApplicationEventData>): void {
+    this._hasLaunched = false;
+    this._isRunning = false;
+    this.notify({
+      ios: this.ios,
+      android: this.android,
+      ...(data ?? {}),
+      eventName: this.exitEvent,
+      object: this,
+    });
+  }
+
   reset(): void {
     this._listeners.clear();
     this._rootView = undefined;
@@ -736,6 +765,11 @@ export const livesyncEvent = Application.livesyncEvent;
 export const loadAppCssEvent = Application.loadAppCssEvent;
 export const cssChangedEvent = Application.cssChangedEvent;
 export const initRootViewEvent = Application.initRootViewEvent;
+export const openURLEvent = Application.openURLEvent;
+
+export function notifyExit(data?: Partial<ApplicationEventData>): void {
+  Application.notifyExit(data);
+}
 
 export function getNativeApp<T = unknown>(): T {
   return Application.getNativeApplication() as T;
@@ -918,73 +952,10 @@ export function forEachLoadedView(
   }
 }
 
-export enum CacheMode {
-  none = 0,
-  memory = 1,
-  diskAndMemory = 2,
-}
-
-let _imageFetcher: unknown = undefined;
-let _currentCacheMode: CacheMode | undefined = undefined;
-
-export function getImageFetcher(): unknown {
-  return _imageFetcher;
-}
-
-export function setImageFetcher(fetcher: unknown): void {
-  _imageFetcher = fetcher;
-}
-
-export function initImageCache(
-  _context?: unknown,
-  mode: CacheMode = CacheMode.diskAndMemory,
-  _memoryCacheSize = 0.25,
-  _diskCacheSize = 10 * 1024 * 1024,
-): void {
-  if (_currentCacheMode === mode) {
-    return;
-  }
-  _currentCacheMode = mode;
-}
-
-/**
- * Return the Android `AccessibilityManager` system service when running on Android,
- * or `null` in non-Android / headless environments.
- */
 export function getAndroidAccessibilityManager(): unknown {
-  const g = globalThis as Record<string, any>;
-  if (!g.android) {
-    return null;
-  }
-  try {
-    const ctx =
-      Application.android?.context ??
-      Application.android?.nativeApp ??
-      g.com?.tns?.NativeScriptApplication?.getInstance?.()?.getApplicationContext?.();
-    if (!ctx || typeof ctx.getSystemService !== 'function') {
-      return null;
-    }
-    const serviceKey = g.android?.content?.Context?.ACCESSIBILITY_SERVICE ?? 'accessibility';
-    return ctx.getSystemService(serviceKey) ?? null;
-  } catch {
-    return null;
-  }
+  return getAndroidAccessibilityManagerForHost(Application.android);
 }
 
-/**
- * Returns `true` when Android touch exploration accessibility service is active
- * (matching `@nativescript/core`'s `isAccessibilityServiceEnabled()` contract).
- */
 export function isAccessibilityServiceEnabled(): boolean {
-  const manager = getAndroidAccessibilityManager() as
-    | { isEnabled?: () => boolean; isTouchExplorationEnabled?: () => boolean }
-    | null;
-  if (!manager) {
-    return false;
-  }
-  try {
-    return Boolean(manager.isEnabled?.() && manager.isTouchExplorationEnabled?.());
-  } catch {
-    return false;
-  }
+  return isAccessibilityServiceEnabledForHost(Application.android);
 }

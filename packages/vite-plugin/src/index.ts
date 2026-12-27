@@ -104,3 +104,8 @@ export {
   type DiscoveredXmlModule,
   type NsXmlPluginOptions,
 } from './xml.js';
+
+export {
+  nsCssHmrPlugin,
+  type NsCssHmrPluginOptions,
+} from './css-hmr.js';

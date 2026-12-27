@@ -125,15 +125,37 @@ export namespace CoreTypes {
     export const send: ReturnKeyButtonType = 'send';
   }
 
-  export type TextAlignmentType = 'left' | 'center' | 'right' | 'justify' | CSSWideKeywords;
+  export type TextAlignmentType = 'left' | 'center' | 'right' | 'justify' | 'start' | 'end' | CSSWideKeywords;
   export namespace TextAlignment {
     export const left = 'left';
     export const center = 'center';
     export const right = 'right';
     export const justify = 'justify';
-    export const isValid = makeValidator<TextAlignmentType>(left, center, right, justify);
+    export const start = 'start';
+    export const end = 'end';
+    export const isValid = makeValidator<TextAlignmentType>(left, center, right, justify, start, end);
     export const parse = makeParser<TextAlignmentType>(isValid);
   }
+}
+
+export function getPhysicalTextAlignment(
+  value: CoreTypes.TextAlignmentType | string,
+  direction: CoreTypes.LayoutDirectionType | string,
+): CoreTypes.TextAlignmentType {
+  const normalizedValue = typeof value === 'string' ? value.trim().toLowerCase() : String(value);
+  const isRtl =
+    typeof direction === 'string' && direction.trim().toLowerCase() === CoreTypes.LayoutDirection.rtl;
+  switch (normalizedValue) {
+    case CoreTypes.TextAlignment.start:
+      return isRtl ? CoreTypes.TextAlignment.right : CoreTypes.TextAlignment.left;
+    case CoreTypes.TextAlignment.end:
+      return isRtl ? CoreTypes.TextAlignment.left : CoreTypes.TextAlignment.right;
+    default:
+      return normalizedValue as CoreTypes.TextAlignmentType;
+  }
+}
+
+export namespace CoreTypes {
 
   export type TextDecorationType =
     | 'none'

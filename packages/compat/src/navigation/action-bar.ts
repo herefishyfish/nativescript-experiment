@@ -51,6 +51,22 @@ export const actionItemVisibilityProperty = new Property<ActionItem, string>({
   },
 });
 
+export const actionItemAccessibilityLabelProperty = new Property<ActionItem, string>({
+  name: 'accessibilityLabel',
+  defaultValue: '',
+  valueChanged(target) {
+    target.actionBar?.update();
+  },
+});
+
+export const actionItemAccessibilityIdentifierProperty = new Property<ActionItem, string>({
+  name: 'accessibilityIdentifier',
+  defaultValue: '',
+  valueChanged(target) {
+    target.actionBar?.update();
+  },
+});
+
 let nextActionItemId = 1;
 
 export class ActionItem extends ViewBase {
@@ -59,6 +75,16 @@ export class ActionItem extends ViewBase {
   declare text: string;
   declare icon: string;
   declare visibility: string;
+  declare accessibilityLabel: string;
+  declare accessibilityIdentifier: string;
+
+  get automationText(): string {
+    return this.accessibilityIdentifier;
+  }
+
+  set automationText(value: string) {
+    this.accessibilityIdentifier = value;
+  }
 
   private readonly _itemId = nextActionItemId++;
   private _actionBar: ActionBar | undefined;
@@ -142,6 +168,10 @@ export class ActionItem extends ViewBase {
     this._emit(ActionItem.tapEvent);
   }
 
+  _getAccessibilityDescription(): string | undefined {
+    return this.accessibilityLabel || this.text || this.accessibilityIdentifier || undefined;
+  }
+
   _addChildFromBuilder(_name: string, value: unknown): void {
     if (value instanceof View) {
       this.actionView = value;
@@ -162,6 +192,8 @@ export class ActionItem extends ViewBase {
 actionItemTextProperty.register(ActionItem);
 actionItemIconProperty.register(ActionItem);
 actionItemVisibilityProperty.register(ActionItem);
+actionItemAccessibilityLabelProperty.register(ActionItem);
+actionItemAccessibilityIdentifierProperty.register(ActionItem);
 
 export class NavigationButton extends ActionItem {}
 
@@ -487,13 +519,15 @@ export class ActionBar extends View {
         if (!isVisible(item)) {
           continue;
         }
-        menuSig += `${item._getItemId()}:${item.text != null ? String(item.text) : ''}\u0000`;
+        const desc = item._getAccessibilityDescription() ?? '';
+        menuSig += `${item._getItemId()}:${item.text != null ? String(item.text) : ''}:${desc}\u0000`;
       }
       if (menuSig !== this._lastMenuSignature) {
         this._lastMenuSignature = menuSig;
         const menu = native.getMenu();
         if (menu && typeof menu.clear === 'function') {
           menu.clear();
+          const menuItemCompat = (globalThis as Record<string, any>).androidx?.core?.view?.MenuItemCompat;
           for (const item of items) {
             if (!isVisible(item)) {
               continue;
@@ -501,6 +535,14 @@ export class ActionBar extends View {
             const menuItem = menu.add(0, item._getItemId(), 0, item.text != null ? String(item.text) : '');
             if (menuItem && typeof menuItem.setShowAsAction === 'function') {
               menuItem.setShowAsAction(2); // SHOW_AS_ACTION_ALWAYS
+            }
+            const desc = item._getAccessibilityDescription();
+            if (menuItem && desc) {
+              if (menuItemCompat && typeof menuItemCompat.setContentDescription === 'function') {
+                menuItemCompat.setContentDescription(menuItem, desc);
+              } else if (typeof menuItem.setContentDescription === 'function') {
+                menuItem.setContentDescription(desc);
+              }
             }
           }
         }
@@ -515,7 +557,7 @@ export class ActionBar extends View {
           const drawable = this._resolveAndroidDrawable(nav.icon);
           native.setNavigationIcon(drawable);
         }
-        const desc = nav.text ? String(nav.text) : null;
+        const desc = nav._getAccessibilityDescription() ?? null;
         if (desc !== this._lastNavContentDesc && typeof native.setNavigationContentDescription === 'function') {
           this._lastNavContentDesc = desc;
           native.setNavigationContentDescription(desc);

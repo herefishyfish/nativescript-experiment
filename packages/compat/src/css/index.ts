@@ -17,6 +17,7 @@ export {
   parseCss,
   parseDeclarations,
   parseInlineDeclarations,
+  parseLayerImport,
   resolveCssVariables,
   resolveMediaContextKey,
   setDefaultMediaQueryContextProvider,
@@ -33,6 +34,7 @@ export {
   type CssStyleRule,
   type CssStylesheet,
   type MediaQueryContext,
+  type ParsedLayerImport,
 } from './parser.js';
 
 export {
@@ -116,6 +118,7 @@ export {
   loadCssFile,
   removeTaggedAdditionalCSS,
   removeVisualState,
+  replaceTaggedAdditionalCSS,
   resetCssValues,
   resetInlineCssVariables,
   resetScopedCssVariables,

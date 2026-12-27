@@ -138,6 +138,49 @@ export interface CancelablePromise<T = void> extends Promise<T> {
 
 export type AnimationPromise = CancelablePromise<void>;
 
+const activeAnimationsByView = new WeakMap<View, Set<Animation>>();
+
+export function registerViewAnimation(view: View, animation: Animation): void {
+  let set = activeAnimationsByView.get(view);
+  if (!set) {
+    set = new Set();
+    activeAnimationsByView.set(view, set);
+  }
+  set.add(animation);
+}
+
+export function unregisterViewAnimation(view: View, animation: Animation): boolean {
+  const set = activeAnimationsByView.get(view);
+  if (!set || !set.has(animation)) {
+    return false;
+  }
+  set.delete(animation);
+  if (set.size === 0) {
+    activeAnimationsByView.delete(view);
+  }
+  return true;
+}
+
+export function stopViewAnimations(view: View): void {
+  const set = activeAnimationsByView.get(view);
+  if (!set) {
+    return;
+  }
+  for (const animation of Array.from(set)) {
+    animation._stopForTearDown();
+  }
+}
+
+export function createCancelError(): Error {
+  const error = new Error('Animation cancelled.');
+  error.name = 'AbortError';
+  return error;
+}
+
+export function isCancelError(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && (error as { name?: unknown }).name === 'AbortError');
+}
+
 interface TrackPlan {
   readonly propId: (typeof AnimTrackProp)[keyof typeof AnimTrackProp];
   readonly propName: string;
@@ -378,6 +421,7 @@ function buildTrackPlans(def: AnimationDefinition): TrackPlan[] {
 
 interface ActiveDefinitionHandle {
   cancel(): void;
+  end(): void;
 }
 
 function resolveDefinitionTiming(def: AnimationDefinition): {
@@ -418,13 +462,13 @@ function runDefinition(
   const plans = buildTrackPlans(def);
   if (!target || plans.length === 0) {
     onDone(false);
-    return { cancel() {} };
+    return { cancel() {}, end() {} };
   }
 
   const { curve, durationMs, delayMs, iterations, isSpring } = resolveDefinitionTiming(def);
   if (iterations === 0) {
     onDone(false);
-    return { cancel() {} };
+    return { cancel() {}, end() {} };
   }
 
   const startValues = plans.map((plan) =>
@@ -434,6 +478,11 @@ function runDefinition(
   );
 
   let finished = false;
+  const commitAllPlans = (): void => {
+    for (let i = 0; i < plans.length; i++) {
+      commitViewAnimProp(target, plans[i]!);
+    }
+  };
   const finishOnce = (cancelled = false): void => {
     if (finished) return;
     finished = true;
@@ -475,17 +524,13 @@ function runDefinition(
         return;
       }
       if (eventName === 'anim:finish') {
-        for (let i = 0; i < plans.length; i++) {
-          commitViewAnimProp(target, plans[i]!);
-        }
-        finishOnce();
+        commitAllPlans();
+        finishOnce(false);
         return;
       }
       if (eventName === 'anim:cancel') {
         if (def.commitOnCancel) {
-          for (let i = 0; i < plans.length; i++) {
-            commitViewAnimProp(target, plans[i]!);
-          }
+          commitAllPlans();
         }
         finishOnce(true);
       }
@@ -493,28 +538,27 @@ function runDefinition(
 
     session.submitHostAnimation(nodeId, kind, programBytes);
 
+    const stopSab = (shouldCommit: boolean, cancelled: boolean): void => {
+      if (finished) return;
+      session.unregisterAnimationListener(animId);
+      session.controlHostAnimation(nodeId, AnimControlOp.CANCEL, animId, 0);
+      if (shouldCommit) {
+        commitAllPlans();
+      }
+      finishOnce(cancelled);
+    };
+
     return {
-      cancel(): void {
-        if (finished) return;
-        session.unregisterAnimationListener(animId);
-        session.controlHostAnimation(nodeId, AnimControlOp.CANCEL, animId, 0);
-        if (def.commitOnCancel) {
-          for (let i = 0; i < plans.length; i++) {
-            commitViewAnimProp(target, plans[i]!);
-          }
-        }
-        finishOnce(true);
-      },
+      cancel: () => stopSab(Boolean(def.commitOnCancel), true),
+      end: () => stopSab(true, false),
     };
   }
 
   // Zero-duration completion fast path (still respects delay via scheduler)
   if (durationMs === 0 && delayMs === 0) {
-    for (let i = 0; i < plans.length; i++) {
-      commitViewAnimProp(target, plans[i]!);
-    }
-    finishOnce();
-    return { cancel() {} };
+    commitAllPlans();
+    finishOnce(false);
+    return { cancel() {}, end() {} };
   }
 
   // Deterministic TS mirror path
@@ -538,10 +582,8 @@ function runDefinition(
     }
 
     if (elapsedMs >= totalActiveMs) {
-      for (let i = 0; i < plans.length; i++) {
-        commitViewAnimProp(target, plans[i]!);
-      }
-      finishOnce();
+      commitAllPlans();
+      finishOnce(false);
       return false;
     }
 
@@ -561,17 +603,18 @@ function runDefinition(
     return true;
   });
 
+  const stopMirror = (shouldCommit: boolean, cancelled: boolean): void => {
+    if (finished) return;
+    cancelTask();
+    if (shouldCommit) {
+      commitAllPlans();
+    }
+    finishOnce(cancelled);
+  };
+
   return {
-    cancel(): void {
-      if (finished) return;
-      cancelTask();
-      if (def.commitOnCancel) {
-        for (let i = 0; i < plans.length; i++) {
-          commitViewAnimProp(target, plans[i]!);
-        }
-      }
-      finishOnce(true);
-    },
+    cancel: () => stopMirror(Boolean(def.commitOnCancel), true),
+    end: () => stopMirror(true, false),
   };
 }
 
@@ -580,12 +623,16 @@ function runDefinition(
  * `AnimationDefinition` tracks over the unified `"NSA1"` SAB / deterministic TS engine.
  */
 export class Animation {
+  static rejectOnCancel = false;
+
   private readonly _definitions: AnimationDefinition[];
   private readonly _playSequentially: boolean;
-  private _rejectOnCancel: boolean;
+  private _rejectOnCancel: boolean | undefined;
   private _isPlaying = false;
   private _cancelled = false;
+  private _stopping = false;
   private _activeHandles: ActiveDefinitionHandle[] = [];
+  private _finishedPromise: AnimationPromise | null = null;
   private _resolveFinished: (() => void) | null = null;
   private _rejectFinished: ((reason?: unknown) => void) | null = null;
 
@@ -598,16 +645,14 @@ export class Animation {
       throw new Error('Animation definitions array must not be empty.');
     }
     this._definitions = animationDefinitions.slice();
-    const defRejectOnCancel = this._definitions.some((d) => d.rejectOnCancel === true);
-    if (typeof playSequentiallyOrOptions === 'object' && playSequentiallyOrOptions !== null) {
-      this._playSequentially = Boolean(playSequentiallyOrOptions.playSequentially);
-      this._rejectOnCancel = Boolean(
-        playSequentiallyOrOptions.rejectOnCancel ?? options?.rejectOnCancel ?? defRejectOnCancel,
-      );
-    } else {
-      this._playSequentially = Boolean(playSequentiallyOrOptions);
-      this._rejectOnCancel = Boolean(options?.rejectOnCancel ?? defRejectOnCancel);
-    }
+    const isOptsObj = typeof playSequentiallyOrOptions === 'object' && playSequentiallyOrOptions !== null;
+    this._playSequentially = Boolean(isOptsObj ? playSequentiallyOrOptions.playSequentially : playSequentiallyOrOptions);
+    const defExplicit = this._definitions.find((d) => d.rejectOnCancel !== undefined)?.rejectOnCancel;
+    const explicit =
+      (isOptsObj ? playSequentiallyOrOptions.rejectOnCancel : undefined) ??
+      options?.rejectOnCancel ??
+      defExplicit;
+    this._rejectOnCancel = explicit !== undefined ? Boolean(explicit) : undefined;
   }
 
   get isPlaying(): boolean {
@@ -615,11 +660,31 @@ export class Animation {
   }
 
   get rejectOnCancel(): boolean {
-    return this._rejectOnCancel;
+    return this._rejectOnCancel ?? (this.constructor as typeof Animation).rejectOnCancel;
   }
 
   set rejectOnCancel(value: boolean) {
     this._rejectOnCancel = Boolean(value);
+  }
+
+  private _getTargets(): Set<View> {
+    const targets = new Set<View>();
+    for (const def of this._definitions) {
+      if (def.target) {
+        targets.add(def.target);
+      }
+    }
+    return targets;
+  }
+
+  private _syncTargetRegistration(register: boolean): void {
+    for (const target of this._getTargets()) {
+      if (register) {
+        registerViewAnimation(target, this);
+      } else {
+        unregisterViewAnimation(target, this);
+      }
+    }
   }
 
   play(): AnimationPromise {
@@ -632,33 +697,58 @@ export class Animation {
 
     this._isPlaying = true;
     this._cancelled = false;
+    this._stopping = false;
     this._activeHandles = [];
+    this._syncTargetRegistration(true);
 
-    return makeCancelablePromise(
+    const promise = makeCancelablePromise(
       (resolve, reject) => {
         this._resolveFinished = resolve;
         this._rejectFinished = reject;
-        if (this._playSequentially) {
-          this._playNextSequential(0);
-        } else {
-          this._playParallel();
-        }
       },
       () => this.cancel(),
     );
+    this._finishedPromise = promise;
+
+    if (this._playSequentially) {
+      this._playNextSequential(0);
+    } else {
+      this._playParallel();
+    }
+
+    if (!this._isPlaying) {
+      this._finishedPromise = null;
+    }
+    return promise;
   }
 
   cancel(): void {
-    if (!this._isPlaying) {
+    this._stop('cancel');
+  }
+
+  _stopForTearDown(): void {
+    this._stop('teardown');
+  }
+
+  private _stop(mode: 'cancel' | 'teardown'): void {
+    if (!this._isPlaying || this._stopping) {
       return;
     }
-    this._cancelled = true;
+    this._stopping = true;
+    const isCancel = mode === 'cancel';
+    if (isCancel) {
+      this._cancelled = true;
+    }
     const handles = this._activeHandles.slice();
     this._activeHandles.length = 0;
     for (let i = 0; i < handles.length; i++) {
-      handles[i]!.cancel();
+      if (isCancel) {
+        handles[i]!.cancel();
+      } else {
+        handles[i]!.end();
+      }
     }
-    this._finish(true);
+    this._finish(isCancel);
   }
 
   private _finish(cancelled = false): void {
@@ -666,13 +756,19 @@ export class Animation {
       return;
     }
     this._isPlaying = false;
+    this._stopping = false;
     this._activeHandles.length = 0;
+    this._syncTargetRegistration(false);
     const resolve = this._resolveFinished;
     const reject = this._rejectFinished;
+    const finishedPromise = this._finishedPromise;
     this._resolveFinished = null;
     this._rejectFinished = null;
-    if (cancelled && this._rejectOnCancel) {
-      reject?.(new Error('Animation cancelled.'));
+    this._finishedPromise = null;
+    if (cancelled && this.rejectOnCancel) {
+      // Matches @nativescript/core 9.2.2 animation-common.js:201-203 (web Animation.finished semantics)
+      finishedPromise?.catch(() => {});
+      reject?.(createCancelError());
     } else {
       resolve?.();
     }
@@ -686,7 +782,7 @@ export class Animation {
     this._activeHandles = handles;
 
     for (let i = 0; i < defs.length; i++) {
-      if (this._cancelled) {
+      if (this._cancelled || this._stopping) {
         break;
       }
       const handle = runDefinition(defs[i]!, (cancelled) => {
@@ -694,7 +790,7 @@ export class Animation {
           anyCancelled = true;
         }
         remaining--;
-        if (remaining <= 0 && !this._cancelled) {
+        if (remaining <= 0 && !this._cancelled && !this._stopping) {
           this._finish(anyCancelled);
         }
       });
@@ -703,8 +799,7 @@ export class Animation {
   }
 
   private _playNextSequential(index: number): void {
-    if (this._cancelled) {
-      this._finish(true);
+    if (this._cancelled || this._stopping) {
       return;
     }
     if (index >= this._definitions.length) {
@@ -713,7 +808,7 @@ export class Animation {
     }
     let advanced = false;
     const handle = runDefinition(this._definitions[index]!, (cancelled) => {
-      if (advanced || this._cancelled) {
+      if (advanced || this._cancelled || this._stopping) {
         return;
       }
       advanced = true;
@@ -725,7 +820,7 @@ export class Animation {
       }
       this._playNextSequential(index + 1);
     });
-    if (!advanced && !this._cancelled) {
+    if (!advanced && !this._cancelled && !this._stopping) {
       this._activeHandles = [handle];
     }
   }

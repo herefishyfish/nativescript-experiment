@@ -18,6 +18,7 @@ import {
   FlexboxLayout,
   GridLayout,
   LayoutBase,
+  RootLayout,
   StackLayout,
   WrapLayout,
 } from '../layouts/index.js';
@@ -165,6 +166,7 @@ function getCoreElements(): Readonly<Record<string, ViewCtor>> {
       ContentView,
       StackLayout,
       GridLayout,
+      RootLayout,
       FlexboxLayout,
       DockLayout,
       WrapLayout,

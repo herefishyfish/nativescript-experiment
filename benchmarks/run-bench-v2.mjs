@@ -8,7 +8,8 @@
  *   and Mann-Whitney U against @ns-experiment.
  * - Rejects sides with verification errors and checks geometry parity across sides.
  *
- * Usage: node benchmarks/run-bench-v2.mjs <adb-serial> [launches=10]
+ * Usage:
+ *   node benchmarks/run-bench-v2.mjs <adb-serial> [launches=10] [--variant=fixed|auto-text] [--sides=kotlin,compose,experiment,core]
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -16,20 +17,45 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DEVICE = process.argv[2];
-const LAUNCHES = Number(process.argv[3] ?? 10);
-if (!DEVICE) {
-  console.error('Usage: node benchmarks/run-bench-v2.mjs <adb-serial> [launches=10]');
+const rawArgs = process.argv.slice(2);
+const positional = [];
+let VARIANT = 'fixed';
+let SELECTED_SIDES = null;
+for (const arg of rawArgs) {
+  if (arg.startsWith('--variant=')) {
+    VARIANT = arg.slice('--variant='.length);
+  } else if (arg.startsWith('--sides=')) {
+    SELECTED_SIDES = arg
+      .slice('--sides='.length)
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  } else {
+    positional.push(arg);
+  }
+}
+const DEVICE = positional[0];
+const LAUNCHES = Number(positional[1] ?? 10);
+if (!DEVICE || (VARIANT !== 'fixed' && VARIANT !== 'auto-text')) {
+  console.error(
+    'Usage: node benchmarks/run-bench-v2.mjs <adb-serial> [launches=10] [--variant=fixed|auto-text] [--sides=kotlin,compose,experiment,core]',
+  );
   process.exit(1);
 }
 
 const apk = (...p) => path.join(repoRoot, 'benchmarks', ...p);
-const SIDES = {
+const ALL_SIDES = {
   kotlin: {
     label: 'Android Kotlin views',
     pkg: 'org.nativescript.benchandroidpure',
     activity: 'org.nativescript.benchandroidpure/.MainActivity',
     apk: apk('bench-android-pure', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk'),
+  },
+  compose: {
+    label: 'Jetpack Compose',
+    pkg: 'org.nativescript.benchcompose',
+    activity: 'org.nativescript.benchcompose/.MainActivity',
+    apk: apk('bench-compose', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk'),
   },
   experiment: {
     label: '@ns-experiment',
@@ -44,8 +70,33 @@ const SIDES = {
     apk: apk('bench-core', 'platforms', 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk'),
   },
 };
-const WORKLOADS = ['mount100', 'mount500', 'batch100', 'single1'];
+const activeSideKeys = SELECTED_SIDES ?? Object.keys(ALL_SIDES).filter((k) => existsSync(ALL_SIDES[k].apk));
+const SIDES = Object.fromEntries(activeSideKeys.map((k) => {
+  if (!ALL_SIDES[k]) throw new Error(`Unknown side: ${k}`);
+  return [k, ALL_SIDES[k]];
+}));
+const WORKLOADS =
+  VARIANT === 'auto-text'
+    ? ['auto_mount100', 'auto_mount500', 'auto_batch100', 'auto_single1']
+    : ['mount100', 'mount500', 'batch100', 'single1'];
 const METRICS = ['frameMs', 'syncMs'];
+
+function computeSpecAutoFixtureHash(count = 100) {
+  const autoTitle = (i) =>
+    i % 3 === 0
+      ? `Row #${i} — Auto text`
+      : i % 3 === 1
+        ? `Benchmark Row #${i} — Measuring multi-line intrinsic text layout in NativeScript`
+        : `Benchmark Row #${i} — Auto-sized paragraph wrapping across multiple lines to exercise native text measurement, line breaking, and vertical relayout propagation`;
+  const text = Array.from({ length: count }, (_, i) => autoTitle(i)).join('\n');
+  const bytes = Buffer.from(text, 'utf8');
+  let hash = 0x811c9dc5;
+  for (const b of bytes) {
+    hash = Math.imul(hash ^ b, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+const EXPECTED_AUTO_FIXTURE_HASH = computeSpecAutoFixtureHash(100);
 
 const adb = (args, allowFail = false) => {
   try {
@@ -164,7 +215,11 @@ function runLaunch(sideKey) {
   adb(['shell', 'am', 'force-stop', side.pkg]);
   sleep(1000);
   adb(['logcat', '-c']);
-  const start = adb(['shell', 'am', 'start', '-W', '-n', side.activity]);
+  const startArgs = ['shell', 'am', 'start', '-W', '-n', side.activity];
+  if (VARIANT !== 'fixed') {
+    startArgs.push('--es', 'variant', VARIANT);
+  }
+  const start = adb(startArgs);
   const totalTime = Number(/TotalTime:\s*(\d+)/.exec(start)?.[1] ?? -1);
 
   const deadline = Date.now() + 90000;
@@ -229,7 +284,7 @@ const perLaunchMedians = (sideKey, wl, metric) =>
 const pooled = (sideKey, wl, metric) =>
   launches[sideKey].flatMap((l) => l.samples.filter((s) => s.wl === wl).map((s) => s[metric]));
 
-const summary = { device: '<redacted>', launches: LAUNCHES, env, thermalMax: Math.max(...thermal), sides: {} };
+const summary = { device: '<redacted>', variant: VARIANT, launches: LAUNCHES, env, thermalMax: Math.max(...thermal), sides: {} };
 for (const [key, side] of Object.entries(SIDES)) {
   const ls = launches[key];
   const errorCount = ls.reduce((s, l) => s + l.errors, 0);
@@ -262,24 +317,45 @@ for (const [key, side] of Object.entries(SIDES)) {
   summary.sides[key] = entry;
 }
 
-// Geometry parity: every valid side must match @ns-experiment within 1 dp.
-const ref = summary.sides.experiment.geom;
+// Geometry parity: fixed matches within 1 dp; auto-text verifies fixtureHash, rowW <= 1dp, autoRowH2 > autoRowH0, stageH <= 5%.
+const refKey = summary.sides.experiment ? 'experiment' : Object.keys(SIDES)[0];
+const ref = summary.sides[refKey]?.geom;
 summary.geometryParity = {};
 for (const [key, entry] of Object.entries(summary.sides)) {
   if (!ref || !entry.geom) {
     summary.geometryParity[key] = 'missing';
     continue;
   }
-  const diffs = Object.keys(ref).filter((k) => Math.abs((entry.geom[k] ?? NaN) - ref[k]) > 1);
-  summary.geometryParity[key] = diffs.length ? `mismatch: ${diffs.map((k) => `${k} ${entry.geom[k]} vs ${ref[k]}`).join(', ')}` : 'ok';
+  if (VARIANT === 'auto-text') {
+    const issues = [];
+    if (entry.geom.fixtureHash !== EXPECTED_AUTO_FIXTURE_HASH) {
+      issues.push(`fixtureHash ${entry.geom.fixtureHash} vs ${EXPECTED_AUTO_FIXTURE_HASH}`);
+    }
+    if (Math.abs((entry.geom.rowW ?? NaN) - ref.rowW) > 1) {
+      issues.push(`rowW ${entry.geom.rowW} vs ${ref.rowW}`);
+    }
+    if (!((entry.geom.autoRowH2 ?? 0) > (entry.geom.autoRowH0 ?? 0))) {
+      issues.push(`no wrap: h2=${entry.geom.autoRowH2} <= h0=${entry.geom.autoRowH0}`);
+    }
+    const stagePct = Math.abs((entry.geom.stageH ?? NaN) - ref.stageH) / Math.max(1, ref.stageH);
+    if (!Number.isFinite(stagePct) || stagePct > 0.05) {
+      issues.push(`stageH ${entry.geom.stageH} vs ${ref.stageH} (${(stagePct * 100).toFixed(1)}%)`);
+    }
+    summary.geometryParity[key] = issues.length ? `mismatch: ${issues.join(', ')}` : 'ok';
+  } else {
+    const diffs = ['rowW', 'rowH', 'lastRowTop', 'stageH'].filter(
+      (k) => Math.abs((entry.geom[k] ?? NaN) - ref[k]) > 1,
+    );
+    summary.geometryParity[key] = diffs.length ? `mismatch: ${diffs.map((k) => `${k} ${entry.geom[k]} vs ${ref[k]}`).join(', ')}` : 'ok';
+  }
 }
 
-// Significance of @ns-experiment vs each other side on per-launch frameMs medians.
+// Significance of reference side vs each other side on per-launch frameMs medians.
 summary.significance = {};
-for (const key of Object.keys(SIDES).filter((k) => k !== 'experiment')) {
+for (const key of Object.keys(SIDES).filter((k) => k !== refKey)) {
   summary.significance[key] = {};
   for (const wl of WORKLOADS) {
-    const a = perLaunchMedians('experiment', wl, 'frameMs');
+    const a = perLaunchMedians(refKey, wl, 'frameMs');
     const b = perLaunchMedians(key, wl, 'frameMs');
     if (a.length >= 3 && b.length >= 3) summary.significance[key][wl] = mannWhitney(a, b);
   }
@@ -288,7 +364,8 @@ for (const key of Object.keys(SIDES).filter((k) => k !== 'experiment')) {
 const outDir = path.join(repoRoot, 'benchmarks', 'results');
 mkdirSync(outDir, { recursive: true });
 const stamp = new Date().toISOString().slice(0, 10);
-writeFileSync(path.join(outDir, `v2-${stamp}.json`), JSON.stringify({ summary, launches }, null, 2));
+const fileSuffix = VARIANT === 'fixed' ? '' : `-${VARIANT}`;
+writeFileSync(path.join(outDir, `v2-${stamp}${fileSuffix}.json`), JSON.stringify({ summary, launches }, null, 2));
 
 /* ---------- markdown table ---------- */
 const fmt = (x) => (x === undefined ? 'n/a' : `${x.median.toFixed(2)} [${x.ci95[0].toFixed(2)}, ${x.ci95[1].toFixed(2)}]`);
@@ -304,7 +381,7 @@ for (const wl of WORKLOADS) {
 }
 md += `| Verification errors | ${keys.map((k) => summary.sides[k].verificationErrors).join(' | ')} |\n`;
 md += `| Geometry vs @ns-experiment | ${keys.map((k) => summary.geometryParity[k]).join(' | ')} |\n`;
-writeFileSync(path.join(outDir, `v2-${stamp}.md`), md);
+writeFileSync(path.join(outDir, `v2-${stamp}${fileSuffix}.md`), md);
 
 console.log('\n' + md);
 console.log(JSON.stringify({ env: summary.env, thermalMax: summary.thermalMax, significance: summary.significance }, null, 2));

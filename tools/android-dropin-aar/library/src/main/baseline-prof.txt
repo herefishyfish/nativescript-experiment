@@ -1,0 +1,151 @@
+# ART Baseline Profile rules for @ns-experiment Android drop-in AAR.
+# Consumed automatically by AGP when building release APKs/AABs so ART
+# pre-compiles hot runtime, SAB batching, layout, animation, gesture,
+# CollectionView, and image-cache paths on install.
+
+# ---------------------------------------------------------------------------
+# 1. Core runtime, SAB batch execution, gestures, and root container
+# ---------------------------------------------------------------------------
+Lorg/nativescript/experiment/NsAndroidRuntime;
+HSPLorg/nativescript/experiment/NsAndroidRuntime;->**(**)**
+HSPLorg/nativescript/experiment/NsAndroidRuntime$*;->**(**)**
+Lorg/nativescript/experiment/NsRootContainer;
+HSPLorg/nativescript/experiment/NsRootContainer;->**(**)**
+Lorg/nativescript/experiment/NsFormattedTextHelper;
+HSPLorg/nativescript/experiment/NsFormattedTextHelper;->**(**)**
+HSPLorg/nativescript/experiment/NsFormattedTextResult;->**(**)**
+
+# ---------------------------------------------------------------------------
+# 2. Primitive lookup tables & Dynamic Wire Registry
+# ---------------------------------------------------------------------------
+Lorg/nativescript/experiment/NodeTable;
+HSPLorg/nativescript/experiment/NodeTable;->**(**)**
+Lorg/nativescript/experiment/IntIntTable;
+HSPLorg/nativescript/experiment/IntIntTable;->**(**)**
+Lorg/nativescript/experiment/NsWireRegistry;
+HSPLorg/nativescript/experiment/NsWireRegistry;->**(**)**
+HSPLorg/nativescript/experiment/NsWireRegistry$*;->**(**)**
+Lorg/nativescript/experiment/NsDynamicWidgetBackend;
+HSPLorg/nativescript/experiment/NsDynamicWidgetBackend;->**(**)**
+Lorg/nativescript/experiment/NsWidgetBuilder;
+HSPLorg/nativescript/experiment/NsWidgetBuilder;->**(**)**
+HSPLorg/nativescript/experiment/NsDynamicLayoutMeta;->**(**)**
+HSPLorg/nativescript/experiment/DynamicWidgetDescriptor;->**(**)**
+Lorg/nativescript/experiment/NsBackendIds;
+HSPLorg/nativescript/experiment/NsBackendIds;->**(**)**
+HSPLorg/nativescript/experiment/NsRect;->**(**)**
+
+# ---------------------------------------------------------------------------
+# 3. Standard SAB backend, universal adapter, compat helpers & plugins
+# ---------------------------------------------------------------------------
+Lorg/nativescript/experiment/standard/NsStandardBackend;
+HSPLorg/nativescript/experiment/standard/NsStandardBackend;->**(**)**
+HSPLorg/nativescript/experiment/standard/NsStandardBackend$*;->**(**)**
+Lorg/nativescript/experiment/standard/NsStandardUniversalAdapter;
+HSPLorg/nativescript/experiment/standard/NsStandardUniversalAdapter;->**(**)**
+HSPLorg/nativescript/experiment/standard/NsStandardUniversalAdapter$*;->**(**)**
+Lorg/nativescript/experiment/standard/NsCompatHelpers;
+HSPLorg/nativescript/experiment/standard/NsCompatHelpers;->**(**)**
+HSPLorg/nativescript/experiment/standard/NsCompatHelpers$*;->**(**)**
+Lorg/nativescript/experiment/standard/NsStandardWidgetPlugin;
+HSPLorg/nativescript/experiment/standard/NsStandardWidgetPlugin;->**(**)**
+Lorg/nativescript/experiment/standard/NsPickerWidgetPlugin;
+HSPLorg/nativescript/experiment/standard/NsPickerWidgetPlugin;->**(**)**
+HSPLorg/nativescript/experiment/standard/**;->**(**)**
+
+# ---------------------------------------------------------------------------
+# 4. Zero-Mason pure-Kotlin layout classes (split NsLegacy*.kt files)
+# ---------------------------------------------------------------------------
+Lorg/nativescript/experiment/NsLegacyLayoutParams;
+HSPLorg/nativescript/experiment/NsLegacyLayoutParams;->**(**)**
+Lorg/nativescript/experiment/NsLegacyLayoutGroup;
+HSPLorg/nativescript/experiment/NsLegacyLayoutGroup;->**(**)**
+HSPLorg/nativescript/experiment/NsLegacyLayoutGroup$*;->**(**)**
+Lorg/nativescript/experiment/NsContentView;
+HSPLorg/nativescript/experiment/NsContentView;->**(**)**
+Lorg/nativescript/experiment/NsStackLayout;
+HSPLorg/nativescript/experiment/NsStackLayout;->**(**)**
+Lorg/nativescript/experiment/NsGridLayout;
+HSPLorg/nativescript/experiment/NsGridLayout;->**(**)**
+HSPLorg/nativescript/experiment/NsGridLayout$*;->**(**)**
+Lorg/nativescript/experiment/NsDockLayout;
+HSPLorg/nativescript/experiment/NsDockLayout;->**(**)**
+Lorg/nativescript/experiment/NsWrapLayout;
+HSPLorg/nativescript/experiment/NsWrapLayout;->**(**)**
+Lorg/nativescript/experiment/NsAbsoluteLayout;
+HSPLorg/nativescript/experiment/NsAbsoluteLayout;->**(**)**
+Lorg/nativescript/experiment/NsFlexboxLayout;
+HSPLorg/nativescript/experiment/NsFlexboxLayout;->**(**)**
+HSPLorg/nativescript/experiment/NsFlexboxLayout$*;->**(**)**
+Lorg/nativescript/experiment/NsVerticalScrollView;
+HSPLorg/nativescript/experiment/NsVerticalScrollView;->**(**)**
+Lorg/nativescript/experiment/NsHorizontalScrollView;
+HSPLorg/nativescript/experiment/NsHorizontalScrollView;->**(**)**
+Lorg/nativescript/experiment/NsListViewAdapter;
+HSPLorg/nativescript/experiment/NsListViewAdapter;->**(**)**
+Lorg/nativescript/experiment/NsTabViewPager;
+HSPLorg/nativescript/experiment/NsTabViewPager;->**(**)**
+HSPLorg/nativescript/experiment/NsLegacy*;->**(**)**
+
+# ---------------------------------------------------------------------------
+# 5. NSA1 Choreographer animation engine
+# ---------------------------------------------------------------------------
+Lorg/nativescript/experiment/NsAnimationEngine;
+HSPLorg/nativescript/experiment/NsAnimationEngine;->**(**)**
+HSPLorg/nativescript/experiment/NsAnimationEngine$*;->**(**)**
+Lorg/nativescript/experiment/NsAnimMath;
+HSPLorg/nativescript/experiment/NsAnimMath;->**(**)**
+Lorg/nativescript/experiment/NsAnimProtocol;
+HSPLorg/nativescript/experiment/NsAnimProtocol;->**(**)**
+Lorg/nativescript/experiment/NsAnimProgramDecoder;
+HSPLorg/nativescript/experiment/NsAnimProgramDecoder;->**(**)**
+Lorg/nativescript/experiment/NsAndroidViewPropertyApplier;
+HSPLorg/nativescript/experiment/NsAndroidViewPropertyApplier;->**(**)**
+HSPLorg/nativescript/experiment/DecodedAnimTrack;->**(**)**
+HSPLorg/nativescript/experiment/DecodedAnimProgram;->**(**)**
+
+# ---------------------------------------------------------------------------
+# 6. CollectionView (zero-JNI RecyclerView template engine)
+# ---------------------------------------------------------------------------
+Lorg/nativescript/experiment/collectionview/NsCollectionViewPlugin;
+Lorg/nativescript/experiment/collectionview/NsCollectionViewAdapter;
+Lorg/nativescript/experiment/collectionview/NsCollectionViewController;
+Lorg/nativescript/experiment/collectionview/NsCollectionItemDecoration;
+Lorg/nativescript/experiment/collectionview/NsCollectionViewTemplates;
+HSPLorg/nativescript/experiment/collectionview/**;->**(**)**
+
+# ---------------------------------------------------------------------------
+# 7. Image cache, HTTP, timers, filesystem & core helpers
+# ---------------------------------------------------------------------------
+Lorg/nativescript/experiment/imagecache/NsImageCacheWidgetPlugin;
+Lorg/nativescript/experiment/imagecache/NsImageCacheBridge;
+Lorg/nativescript/experiment/imagecache/NsGlideImageLoader;
+HSPLorg/nativescript/experiment/imagecache/**;->**(**)**
+Lorg/nativescript/experiment/NsHttpHelper;
+HSPLorg/nativescript/experiment/NsHttpHelper;->**(**)**
+HSPLorg/nativescript/experiment/NsHttpHelper$*;->**(**)**
+Lorg/nativescript/experiment/NsFileSystemHelper;
+HSPLorg/nativescript/experiment/NsFileSystemHelper;->**(**)**
+Lorg/nativescript/experiment/NsAppSettingsHelper;
+HSPLorg/nativescript/experiment/NsAppSettingsHelper;->**(**)**
+Lorg/nativescript/experiment/NsTimerHelper;
+HSPLorg/nativescript/experiment/NsTimerHelper;->**(**)**
+Lorg/nativescript/experiment/NsImageHelper;
+HSPLorg/nativescript/experiment/NsImageHelper;->**(**)**
+Lorg/nativescript/experiment/NsAndroidUtils;
+HSPLorg/nativescript/experiment/NsAndroidUtils;->**(**)**
+
+# ---------------------------------------------------------------------------
+# 8. Widget hosts, navigation fragments & universal core widgets
+# ---------------------------------------------------------------------------
+Lorg/nativescript/experiment/widget/NsViewHost;
+Lorg/nativescript/experiment/widget/NsTextHost;
+Lorg/nativescript/experiment/widget/NsImageHost;
+HSPLorg/nativescript/experiment/widget/**;->**(**)**
+Lorg/nativescript/experiment/navigation/NsActionBarWidgetPlugin;
+Lorg/nativescript/experiment/navigation/NsFragmentHostPlugin;
+Lorg/nativescript/experiment/navigation/NsFragmentHostController;
+Lorg/nativescript/experiment/navigation/NsPageFragment;
+Lorg/nativescript/experiment/navigation/NsFragmentRootView;
+HSPLorg/nativescript/experiment/navigation/**;->**(**)**
+HSPLorg/nativescript/experiment/core/**;->**(**)**

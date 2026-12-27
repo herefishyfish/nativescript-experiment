@@ -16,6 +16,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.nio.charset.StandardCharsets
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -35,13 +36,35 @@ class MainActivity : Activity() {
         private val TEXT_LIGHT = Color.parseColor("#F8FAFC")
         private val TEXT_CYAN = Color.parseColor("#38BDF8")
         private const val ITERS = 5
+
+        fun autoTitle(index: Int): String = when (index % 3) {
+            0 -> "Row #$index — Auto text"
+            1 -> "Benchmark Row #$index — Measuring multi-line intrinsic text layout in NativeScript"
+            else -> "Benchmark Row #$index — Auto-sized paragraph wrapping across multiple lines to exercise native text measurement, line breaking, and vertical relayout propagation"
+        }
+
+        fun computeAutoFixtureHash(count: Int = 100): String {
+            var hash = 0x811c9dc5u
+            val sb = StringBuilder(count * 80)
+            for (i in 0 until count) {
+                if (i > 0) sb.append('\n')
+                sb.append(autoTitle(i))
+            }
+            val bytes = sb.toString().toByteArray(StandardCharsets.UTF_8)
+            for (b in bytes) {
+                hash = hash xor (b.toUInt() and 0xffu)
+                hash *= 0x01000193u
+            }
+            return String.format(Locale.US, "%08x", hash.toInt())
+        }
     }
 
-    private class Row(val row: LinearLayout, val badgeBg: GradientDrawable, val value: TextView)
+    private class Row(val row: LinearLayout, val badgeBg: GradientDrawable, val title: TextView, val value: TextView)
 
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var stage: LinearLayout
     private var density = 1f
+    private var autoText = false
     private var rows: List<Row> = emptyList()
     private var errors = 0
     private var started = false
@@ -51,6 +74,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         density = resources.displayMetrics.density
+        autoText = intent?.getStringExtra("variant") == "auto-text"
         stage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(BG_CANVAS)
@@ -103,7 +127,12 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
             background = rowBg
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56f)).apply { bottomMargin = dp(8f) }
+            if (autoText) {
+                minimumHeight = dp(56f)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8f) }
+            } else {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56f)).apply { bottomMargin = dp(8f) }
+            }
         }
         val badgeBg = GradientDrawable().apply { setColor(ACCENT[i % ACCENT.size]); cornerRadius = 8f * density }
         val badge = FrameLayout(this).apply {
@@ -118,12 +147,16 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val title = TextView(this).apply {
-            text = "Benchmark Row #$i — NativeScript"
+            text = if (autoText) autoTitle(i) else "Benchmark Row #$i — NativeScript"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTypeface(null, Typeface.BOLD)
             setTextColor(TEXT_LIGHT)
-            maxLines = 1
-            layoutParams = LinearLayout.LayoutParams(0, dp(22f), 1f).apply { leftMargin = dp(10f) }
+            if (autoText) {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(10f) }
+            } else {
+                maxLines = 1
+                layoutParams = LinearLayout.LayoutParams(0, dp(22f), 1f).apply { leftMargin = dp(10f) }
+            }
         }
         val value = TextView(this).apply {
             text = "${i * 3} ops"
@@ -131,13 +164,18 @@ class MainActivity : Activity() {
             setTextColor(TEXT_CYAN)
             gravity = Gravity.END
             maxLines = 1
-            layoutParams = LinearLayout.LayoutParams(dp(72f), dp(20f))
+            if (autoText) {
+                minWidth = dp(56f)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8f) }
+            } else {
+                layoutParams = LinearLayout.LayoutParams(dp(72f), dp(20f))
+            }
         }
         row.addView(badge)
         row.addView(title)
         row.addView(value)
         stage.addView(row)
-        Row(row, badgeBg, value)
+        Row(row, badgeBg, title, value)
     }
 
     private fun verify(expectedLast: String, count: Int): Boolean =
@@ -161,20 +199,36 @@ class MainActivity : Activity() {
     }
 
     private fun batch(iter: Int, next: () -> Unit) {
+        val wl = if (autoText) "auto_batch100" else "batch100"
         measure({
             for (i in 0 until 100) {
-                rows[i].value.text = "B$iter-$i"
+                if (autoText) {
+                    rows[i].value.text = "B$iter-$i (+${(i % 5) * 123})"
+                    rows[i].title.text = autoTitle(i + iter + 1)
+                } else {
+                    rows[i].value.text = "B$iter-$i"
+                }
                 rows[i].badgeBg.setColor(ACCENT[(i + iter + 1) % ACCENT.size])
             }
         }) { s, f ->
-            sample("batch100", iter, s, f, verify("B$iter-99", 100))
+            val expected = if (autoText) "B$iter-99 (+${(99 % 5) * 123})" else "B$iter-99"
+            sample(wl, iter, s, f, verify(expected, 100))
             next()
         }
     }
 
     private fun single(iter: Int, next: () -> Unit) {
-        measure({ rows[99].value.text = "S$iter-99" }) { s, f ->
-            sample("single1", iter, s, f, verify("S$iter-99", 100))
+        val wl = if (autoText) "auto_single1" else "single1"
+        measure({
+            if (autoText) {
+                rows[99].value.text = "S$iter-99 (+999)"
+                rows[99].title.text = autoTitle(99 + iter + 2)
+            } else {
+                rows[99].value.text = "S$iter-99"
+            }
+        }) { s, f ->
+            val expected = if (autoText) "S$iter-99 (+999)" else "S$iter-99"
+            sample(wl, iter, s, f, verify(expected, 100))
             next()
         }
     }
@@ -182,23 +236,36 @@ class MainActivity : Activity() {
     private fun logGeometry() {
         val first = rows.first().row
         val last = rows.last().row
-        Log.i(TAG, String.format(
-            Locale.US, "GEOM {\"rowW\":%d,\"rowH\":%d,\"lastRowTop\":%d,\"stageH\":%d}",
-            (first.width / density).roundToInt(), (first.height / density).roundToInt(),
-            (last.top / density).roundToInt(), (stage.height / density).roundToInt(),
-        ))
+        if (autoText) {
+            Log.i(TAG, String.format(
+                Locale.US, "GEOM {\"rowW\":%d,\"rowH\":%d,\"lastRowTop\":%d,\"stageH\":%d,\"autoRowH0\":%d,\"autoRowH1\":%d,\"autoRowH2\":%d,\"fixtureHash\":\"%s\"}",
+                (first.width / density).roundToInt(), (first.height / density).roundToInt(),
+                (last.top / density).roundToInt(), (stage.height / density).roundToInt(),
+                (rows[0].row.height / density).roundToInt(), (rows[1].row.height / density).roundToInt(),
+                (rows[2].row.height / density).roundToInt(), computeAutoFixtureHash(100),
+            ))
+        } else {
+            Log.i(TAG, String.format(
+                Locale.US, "GEOM {\"rowW\":%d,\"rowH\":%d,\"lastRowTop\":%d,\"stageH\":%d}",
+                (first.width / density).roundToInt(), (first.height / density).roundToInt(),
+                (last.top / density).roundToInt(), (stage.height / density).roundToInt(),
+            ))
+        }
     }
 
     private fun run() {
         try {
-            Log.i(TAG, String.format(Locale.US, "META {\"engine\":\"android-kotlin\",\"density\":%.3f,\"widthDp\":%d}", density, (stage.width / density).roundToInt()))
+            val variant = if (autoText) "auto-text" else "fixed"
+            val m100 = if (autoText) "auto_mount100" else "mount100"
+            val m500 = if (autoText) "auto_mount500" else "mount500"
+            Log.i(TAG, String.format(Locale.US, "META {\"engine\":\"android-kotlin\",\"variant\":\"%s\",\"density\":%.3f,\"widthDp\":%d}", variant, density, (stage.width / density).roundToInt()))
             val steps = ArrayList<(() -> Unit) -> Unit>()
             // Warmup (iter = -1 is not logged)
-            steps.add { n -> mount("mount500", -1, 100, n) }
+            steps.add { n -> mount(m500, -1, 100, n) }
             steps.add { n -> batch(-1, n) }
             for (iter in 0 until ITERS) {
-                steps.add { n -> mount("mount100", iter, 20, n) }
-                steps.add { n -> mount("mount500", iter, 100, n) }
+                steps.add { n -> mount(m100, iter, 20, n) }
+                steps.add { n -> mount(m500, iter, 100, n) }
                 if (iter == 0) steps.add { n -> logGeometry(); n() }
                 steps.add { n -> batch(iter, n) }
                 steps.add { n -> single(iter, n) }

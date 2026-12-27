@@ -1,0 +1,12 @@
+{
+  "extends": "../../packages/compat/tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "paths": {
+      "@nativescript/core": ["../../dist/core-dropin/pkg/index.d.ts"],
+      "@nativescript/core/ns-kernel": ["../../dist/core-dropin/pkg/ns-kernel.d.ts"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}

@@ -1,10 +1,12 @@
 import { ensureViewBaseBindingSupport } from './builder/binding-builder.js';
 import { ensureViewGestureSupport } from './gestures.js';
 import { ensureViewAnimationSupport } from './animation.js';
+import { ensureViewTouchManagerSupport } from './touch-manager.js';
 
 ensureViewBaseBindingSupport();
 ensureViewGestureSupport();
 ensureViewAnimationSupport();
+ensureViewTouchManagerSupport();
 
 export {
   CompatAlignItems,
@@ -62,6 +64,7 @@ export {
   DEFAULT_ANIM_DURATION_MS,
   TransformProp,
   allocateAnimId,
+  createCancelError,
   encodeAnimProgram,
   ensureViewAnimationSupport,
   estimateSpringDurationMs,
@@ -72,6 +75,7 @@ export {
   getAnimationClock,
   hasCustomAnimationClock,
   interpolateArgb,
+  isCancelError,
   isSpringCurveConfig,
   materializeColorArgb,
   parseColorArgb,
@@ -351,16 +355,27 @@ export {
   GridLayout,
   ItemSpec,
   LayoutBase,
+  RootLayout,
+  RootLayoutBase,
   StackLayout,
   WrapLayout,
+  _findRootLayoutById,
+  _geRootLayoutFromStack,
+  _pushIntoRootLayoutStack,
+  _removeFromRootLayoutStack,
   clipToBoundsProperty,
   colorToAndroidArgb,
   columnsProperty,
+  defaultShadeCoverOptions,
+  defaultShadeCoverTransitionAnimation,
+  defaultTransitionAnimation,
   dipToAndroidPx,
   flexWrapBeforeProperty,
   getAndroidDensity,
   getAndroidExperimentNamespace,
   getAndroidNamespace,
+  getRootLayout,
+  getRootLayoutById,
   itemHeightProperty,
   itemWidthProperty,
   lengthToAndroidSizePx,
@@ -376,6 +391,9 @@ export {
   type AndroidLegacyLayoutGroup,
   type GridUnitType,
   type OrientationValue,
+  type RootLayoutOptions,
+  type ShadeCoverOptions,
+  type TransitionAnimation,
 } from './layouts/index.js';
 
 export {
@@ -409,6 +427,8 @@ export {
   editableProperty,
   ellipsizeProperty,
   formattedTextProperty,
+  getPhysicalTextAlignment,
+  getTextAlignmentDirection,
   hintProperty,
   htmlProperty,
   imageSourceProperty,
@@ -558,6 +578,8 @@ export {
   actionBarHiddenProperty,
   actionBarIosIconRenderingModeProperty,
   actionBarVisibilityProperty,
+  actionItemAccessibilityIdentifierProperty,
+  actionItemAccessibilityLabelProperty,
   actionItemIconProperty,
   actionItemTextProperty,
   actionItemVisibilityProperty,
@@ -775,10 +797,12 @@ export {
   parseInlineDeclarations,
   parseIosCornerShape,
   parseKeyframeDeclarations,
+  parseLayerImport,
   parseSelector,
   parseSelectorList,
   removeTaggedAdditionalCSS,
   removeVisualState,
+  replaceTaggedAdditionalCSS,
   resetCssValues,
   resetInlineCssVariables,
   resetScopedCssVariables,
@@ -835,6 +859,7 @@ export {
   type MediaQueryContext,
   type Pair,
   type ParsedFont,
+  type ParsedLayerImport,
   type ParsedSelector,
   type PseudoClassPart,
   type Rotate3D,
@@ -877,6 +902,24 @@ export {
   type TapGestureEventData,
   type TouchGestureEventData,
 } from './gestures.js';
+
+export {
+  TouchAnimationTypes,
+  TouchControlHandler,
+  TouchManager,
+  ensureViewTouchManagerSupport,
+  ignoreTouchAnimationProperty,
+  touchAnimationProperty,
+  touchDelayProperty,
+  visionHoverStyleProperty,
+  visionIgnoreHoverStyleProperty,
+  type TouchAnimationEntry,
+  type TouchAnimationFn,
+  type TouchAnimationOptions,
+  type VisionHoverEffect,
+  type VisionHoverOptions,
+  type VisionHoverShape,
+} from './touch-manager.js';
 
 export {
   DOMNode,

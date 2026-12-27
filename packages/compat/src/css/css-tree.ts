@@ -499,17 +499,49 @@ interface TaggedLayerDeclaration {
   tag?: string | number | undefined;
 }
 
+interface TaggedAdditionalStylesheet {
+  tag?: string | number | undefined;
+  rulesets: RuleSet[];
+  keyframes: Keyframes[];
+  layers: TaggedLayerDeclaration[];
+}
+
+const applicationAdditionalStylesheets: TaggedAdditionalStylesheet[] = [];
 const applicationAdditionalRules: RuleSet[] = [];
 const applicationAdditionalKeyframes: Keyframes[] = [];
 const applicationAdditionalLayers: TaggedLayerDeclaration[] = [];
 let applicationCssVersion = 0;
 let nextAnonymousLayerId = 0;
 
+function rebuildApplicationAdditionalCaches(): void {
+  applicationAdditionalRules.length = 0;
+  applicationAdditionalKeyframes.length = 0;
+  applicationAdditionalLayers.length = 0;
+  for (const sheet of applicationAdditionalStylesheets) {
+    applicationAdditionalLayers.push(...sheet.layers);
+    applicationAdditionalRules.push(...sheet.rulesets);
+    applicationAdditionalKeyframes.push(...sheet.keyframes);
+  }
+}
+
 function splitLayerNameSegments(name: string): string[] {
   return name
     .split('.')
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+function appendLayerPath(
+  layerStack: readonly string[] | undefined,
+  segs: readonly string[],
+  layerDeclarations: (readonly string[])[],
+): readonly string[] | undefined {
+  if (segs.length === 0) {
+    return layerStack;
+  }
+  const fullPath = layerStack && layerStack.length > 0 ? [...layerStack, ...segs] : segs.slice();
+  layerDeclarations.push(fullPath);
+  return fullPath;
 }
 
 function flattenParsedRules(
@@ -521,12 +553,21 @@ function flattenParsedRules(
   layerStack?: readonly string[],
   importSource?: string,
   visitedImports?: Set<string>,
+  topLevel = true,
 ): void {
   for (const node of nodes) {
     if (node.type === 'import') {
-      if (!node.url) {
+      if (!topLevel || !node.url) {
         continue;
       }
+      const importLayerSegs = node.layer
+        ? node.layer
+        : node.anonymousLayer
+          ? [`\u0000anon:${nextAnonymousLayerId++}`]
+          : undefined;
+      const nextLayer = importLayerSegs
+        ? appendLayerPath(layerStack, importLayerSegs, layerDeclarations)
+        : layerStack;
       const visited = visitedImports ?? new Set<string>();
       const loaded = loadCssFile(node.url, importSource);
       if (loaded && !visited.has(loaded.resolvedPath)) {
@@ -538,26 +579,21 @@ function flattenParsedRules(
           keyframes,
           layerDeclarations,
           mediaStack,
-          layerStack,
+          nextLayer,
           loaded.resolvedPath,
           visited,
+          true,
         );
       }
     } else if (node.type === 'layer-statement') {
       for (const rawName of node.names) {
-        const segs = splitLayerNameSegments(rawName);
-        if (segs.length === 0) continue;
-        const fullPath = layerStack && layerStack.length > 0 ? [...layerStack, ...segs] : segs;
-        layerDeclarations.push(fullPath);
+        appendLayerPath(layerStack, splitLayerNameSegments(rawName), layerDeclarations);
       }
     } else if (node.type === 'layer') {
       const segs = node.name
         ? splitLayerNameSegments(node.name)
         : [`\u0000anon:${nextAnonymousLayerId++}`];
-      const nextLayer = layerStack && layerStack.length > 0 ? [...layerStack, ...segs] : segs;
-      if (nextLayer.length > 0) {
-        layerDeclarations.push(nextLayer);
-      }
+      const nextLayer = appendLayerPath(layerStack, segs, layerDeclarations);
       flattenParsedRules(
         node.rules,
         rulesets,
@@ -567,6 +603,7 @@ function flattenParsedRules(
         nextLayer,
         importSource,
         visitedImports,
+        false,
       );
     } else if (node.type === 'keyframes') {
       keyframes.push({
@@ -593,6 +630,7 @@ function flattenParsedRules(
         layerStack,
         importSource,
         visitedImports,
+        false,
       );
     } else if (node.type === 'rule') {
       const ruleset: RuleSet = {
@@ -707,88 +745,98 @@ function serializeCss2JsonAst(input: unknown): string {
   return chunks.join('\n');
 }
 
-export function addTaggedAdditionalCSS(cssText: string | Record<string, unknown>, tag?: string | number): boolean {
+function parseAdditionalStylesheet(
+  cssText: string | Record<string, unknown>,
+  tag?: string | number,
+): TaggedAdditionalStylesheet | null {
   const normalizedCss = serializeCss2JsonAst(cssText);
   if (!normalizedCss) {
-    return false;
+    return null;
   }
   const { rulesets, keyframes, layerDeclarations } = parseCssToRulesAndKeyframes(normalizedCss);
-  let updated = false;
-
-  if (layerDeclarations.length > 0) {
-    for (const path of layerDeclarations) {
-      applicationAdditionalLayers.push({ path, tag });
+  if (layerDeclarations.length === 0 && rulesets.length === 0 && keyframes.length === 0) {
+    return null;
+  }
+  if (tag !== undefined) {
+    for (const r of rulesets) {
+      r.tag = tag;
     }
-    updated = true;
-  }
-
-  if (rulesets.length > 0) {
-    if (tag !== undefined) {
-      for (const r of rulesets) {
-        r.tag = tag;
-      }
+    for (const kf of keyframes) {
+      kf.tag = tag;
     }
-    applicationAdditionalRules.push(...rulesets);
-    updated = true;
   }
+  return {
+    tag,
+    rulesets,
+    keyframes,
+    layers: layerDeclarations.map((path) => ({ path, tag })),
+  };
+}
 
-  if (keyframes.length > 0) {
-    if (tag !== undefined) {
-      for (const kf of keyframes) {
-        kf.tag = tag;
-      }
+export function addTaggedAdditionalCSS(cssText: string | Record<string, unknown>, tag?: string | number): boolean {
+  const sheet = parseAdditionalStylesheet(cssText, tag);
+  if (!sheet) {
+    return false;
+  }
+  applicationAdditionalStylesheets.push(sheet);
+  rebuildApplicationAdditionalCaches();
+  applicationCssVersion++;
+  return true;
+}
+
+/** Replace a tagged stylesheet at its existing cascade position (or append if absent). */
+export function replaceTaggedAdditionalCSS(
+  cssText: string | Record<string, unknown>,
+  tag: string | number,
+): boolean {
+  if (tag === undefined) {
+    return false;
+  }
+  const nextSheet = parseAdditionalStylesheet(cssText, tag);
+  let firstIdx = -1;
+  let removed = false;
+  for (let i = applicationAdditionalStylesheets.length - 1; i >= 0; i--) {
+    if (applicationAdditionalStylesheets[i]!.tag === tag) {
+      firstIdx = i;
+      applicationAdditionalStylesheets.splice(i, 1);
+      removed = true;
     }
-    applicationAdditionalKeyframes.push(...keyframes);
-    updated = true;
   }
-
-  if (updated) {
-    applicationCssVersion++;
+  if (nextSheet) {
+    if (firstIdx >= 0) {
+      applicationAdditionalStylesheets.splice(firstIdx, 0, nextSheet);
+    } else {
+      applicationAdditionalStylesheets.push(nextSheet);
+    }
+  } else if (!removed) {
+    return false;
   }
-  return updated;
+  rebuildApplicationAdditionalCaches();
+  applicationCssVersion++;
+  return true;
 }
 
 /** Remove all global/application CSS rules & `@keyframes` previously added with `tag`. */
 export function removeTaggedAdditionalCSS(tag: string | number): boolean {
-  let updated = false;
-
-  for (let i = applicationAdditionalLayers.length - 1; i >= 0; i--) {
-    if (applicationAdditionalLayers[i]!.tag === tag) {
-      applicationAdditionalLayers.splice(i, 1);
-      updated = true;
+  let removed = false;
+  for (let i = applicationAdditionalStylesheets.length - 1; i >= 0; i--) {
+    if (applicationAdditionalStylesheets[i]!.tag === tag) {
+      applicationAdditionalStylesheets.splice(i, 1);
+      removed = true;
     }
   }
-
-  for (let i = applicationAdditionalRules.length - 1; i >= 0; i--) {
-    if (applicationAdditionalRules[i]!.tag === tag) {
-      applicationAdditionalRules.splice(i, 1);
-      updated = true;
-    }
-  }
-
-  for (let i = applicationAdditionalKeyframes.length - 1; i >= 0; i--) {
-    if (applicationAdditionalKeyframes[i]!.tag === tag) {
-      applicationAdditionalKeyframes.splice(i, 1);
-      updated = true;
-    }
-  }
-
-  if (updated) {
+  if (removed) {
+    rebuildApplicationAdditionalCaches();
     applicationCssVersion++;
   }
-  return updated;
+  return removed;
 }
 
 /** Clear all tagged additional CSS rules & keyframes (primarily useful for test teardown). */
 export function clearTaggedAdditionalCSS(): void {
-  if (
-    applicationAdditionalRules.length > 0 ||
-    applicationAdditionalKeyframes.length > 0 ||
-    applicationAdditionalLayers.length > 0
-  ) {
-    applicationAdditionalRules.length = 0;
-    applicationAdditionalKeyframes.length = 0;
-    applicationAdditionalLayers.length = 0;
+  if (applicationAdditionalStylesheets.length > 0) {
+    applicationAdditionalStylesheets.length = 0;
+    rebuildApplicationAdditionalCaches();
     applicationCssVersion++;
   }
 }
