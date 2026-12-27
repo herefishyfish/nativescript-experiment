@@ -1,10 +1,12 @@
 import { ensureViewBaseBindingSupport } from './builder/binding-builder.js';
 import { ensureViewGestureSupport } from './gestures.js';
 import { ensureViewAnimationSupport } from './animation.js';
+import { ensureViewTouchManagerSupport } from './touch-manager.js';
 
 ensureViewBaseBindingSupport();
 ensureViewGestureSupport();
 ensureViewAnimationSupport();
+ensureViewTouchManagerSupport();
 
 export {
   CompatAlignItems,
@@ -336,16 +338,27 @@ export {
   GridLayout,
   ItemSpec,
   LayoutBase,
+  RootLayout,
+  RootLayoutBase,
   StackLayout,
   WrapLayout,
+  _findRootLayoutById,
+  _geRootLayoutFromStack,
+  _pushIntoRootLayoutStack,
+  _removeFromRootLayoutStack,
   clipToBoundsProperty,
   colorToAndroidArgb,
   columnsProperty,
+  defaultShadeCoverOptions,
+  defaultShadeCoverTransitionAnimation,
+  defaultTransitionAnimation,
   dipToAndroidPx,
   flexWrapBeforeProperty,
   getAndroidDensity,
   getAndroidExperimentNamespace,
   getAndroidNamespace,
+  getRootLayout,
+  getRootLayoutById,
   itemHeightProperty,
   itemWidthProperty,
   lengthToAndroidSizePx,
@@ -361,6 +374,9 @@ export {
   type AndroidLegacyLayoutGroup,
   type GridUnitType,
   type OrientationValue,
+  type RootLayoutOptions,
+  type ShadeCoverOptions,
+  type TransitionAnimation,
 } from './layouts/index.js';
 
 export {
@@ -869,6 +885,24 @@ export {
   type TapGestureEventData,
   type TouchGestureEventData,
 } from './gestures.js';
+
+export {
+  TouchAnimationTypes,
+  TouchControlHandler,
+  TouchManager,
+  ensureViewTouchManagerSupport,
+  ignoreTouchAnimationProperty,
+  touchAnimationProperty,
+  touchDelayProperty,
+  visionHoverStyleProperty,
+  visionIgnoreHoverStyleProperty,
+  type TouchAnimationEntry,
+  type TouchAnimationFn,
+  type TouchAnimationOptions,
+  type VisionHoverEffect,
+  type VisionHoverOptions,
+  type VisionHoverShape,
+} from './touch-manager.js';
 
 export {
   DOMNode,

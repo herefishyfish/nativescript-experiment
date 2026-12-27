@@ -112,6 +112,46 @@ android {
     }
 }
 
+// Verify AGP packages `src/main/baseline-prof.txt` into the release AAR so
+// consuming release APKs/AABs automatically compile ART baseline profiles on install.
+tasks.register("verifyReleaseBaselineProfile") {
+    def aarFile = layout.buildDirectory.file("outputs/aar/library-release.aar")
+    def srcProfile = file("src/main/baseline-prof.txt")
+    inputs.file(srcProfile)
+    inputs.file(aarFile)
+    doLast {
+        if (!srcProfile.exists() || srcProfile.length() == 0) {
+            throw new GradleException("Missing or empty baseline profile source: ${srcProfile}")
+        }
+        def aar = aarFile.get().asFile
+        if (!aar.exists()) {
+            throw new GradleException("Release AAR not found at ${aar}")
+        }
+        def zip = new java.util.zip.ZipFile(aar)
+        try {
+            def entry = zip.getEntry("baseline-prof.txt")
+            if (entry == null || entry.size <= 0) {
+                throw new GradleException("Release AAR ${aar.name} does not contain packaged baseline-prof.txt")
+            }
+            def text = zip.getInputStream(entry).getText("UTF-8")
+            ["NsAndroidRuntime", "NsStandardBackend", "NsLegacyLayoutGroup", "NsAnimationEngine", "NodeTable"].each { token ->
+                if (!text.contains(token)) {
+                    throw new GradleException("Packaged baseline-prof.txt is missing expected rule for ${token}")
+                }
+            }
+            logger.lifecycle("[android-dropin-aar] Verified baseline-prof.txt packaged in ${aar.name} (${entry.size} bytes)")
+        } finally {
+            zip.close()
+        }
+    }
+}
+
+afterEvaluate {
+    tasks.named("assembleRelease").configure {
+        finalizedBy(tasks.named("verifyReleaseBaselineProfile"))
+    }
+}
+
 dependencies {
     compileOnly(name: 'nativescript-optimized', ext: 'aar')
     if (nsWithMason) {

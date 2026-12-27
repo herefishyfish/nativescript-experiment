@@ -107,4 +107,5 @@ Open (in priority order):
 - [ ] Upstream MasonKit fixes (tracked for MasonKit repo, not worked around here): fixed-size `TextEngine` updates shouldn't invalidate layout/clear `PreparedRun`; `Style.setBackgroundColor(int)` should allocate `mBackground` and invalidate `Scroll`/`Img` without `updateNativeStyle()`.
 - [ ] Intrinsic size for hosted plugin views inside Mason trees (MasonKit measure hook); pure-compat views already get native Android `MeasureSpec` sizing via `NsLegacyLayouts.kt`.
 - [ ] Hosted views & native default layouts on iOS (`UIView` handle registry in the iOS host).
-- [ ] v2 benchmark variants: auto-sized text; Jetpack Compose baseline; Macrobenchmark startup with baseline profiles.
+- [x] v2 benchmark variants: auto-sized text (`--variant=auto-text`) and Jetpack Compose baseline (`benchmarks/bench-compose/`, `benchmarks/run-bench-v2.mjs`), plus Android Baseline Profile (`baseline-prof.txt`) packaged inside `ns-experiment-android-release.aar`.
+- [ ] Macrobenchmark startup runs measuring baseline profile impact on device.

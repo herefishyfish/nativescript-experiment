@@ -13,7 +13,45 @@ const ITERS = 5;
 interface Row {
   row: GridLayout;
   badge: StackLayout;
+  title: Label;
   value: Label;
+}
+
+function autoTitle(index: number): string {
+  const mod = index % 3;
+  if (mod === 0) return `Row #${index} — Auto text`;
+  if (mod === 1) return `Benchmark Row #${index} — Measuring multi-line intrinsic text layout in NativeScript`;
+  return `Benchmark Row #${index} — Auto-sized paragraph wrapping across multiple lines to exercise native text measurement, line breaking, and vertical relayout propagation`;
+}
+
+function computeAutoFixtureHash(count = 100): string {
+  const lines: string[] = [];
+  for (let i = 0; i < count; i++) lines.push(autoTitle(i));
+  const str = lines.join('\n');
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    let cp = str.charCodeAt(i);
+    if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < str.length) {
+      const lo = str.charCodeAt(++i);
+      cp = ((cp - 0xd800) << 10) + (lo - 0xdc00) + 0x10000;
+    }
+    if (cp < 0x80) {
+      hash = Math.imul(hash ^ cp, 0x01000193) >>> 0;
+    } else if (cp < 0x800) {
+      hash = Math.imul(hash ^ (0xc0 | (cp >> 6)), 0x01000193) >>> 0;
+      hash = Math.imul(hash ^ (0x80 | (cp & 0x3f)), 0x01000193) >>> 0;
+    } else if (cp < 0x10000) {
+      hash = Math.imul(hash ^ (0xe0 | (cp >> 12)), 0x01000193) >>> 0;
+      hash = Math.imul(hash ^ (0x80 | ((cp >> 6) & 0x3f)), 0x01000193) >>> 0;
+      hash = Math.imul(hash ^ (0x80 | (cp & 0x3f)), 0x01000193) >>> 0;
+    } else {
+      hash = Math.imul(hash ^ (0xf0 | (cp >> 18)), 0x01000193) >>> 0;
+      hash = Math.imul(hash ^ (0x80 | ((cp >> 12) & 0x3f)), 0x01000193) >>> 0;
+      hash = Math.imul(hash ^ (0x80 | ((cp >> 6) & 0x3f)), 0x01000193) >>> 0;
+      hash = Math.imul(hash ^ (0x80 | (cp & 0x3f)), 0x01000193) >>> 0;
+    }
+  }
+  return hash.toString(16).padStart(8, '0');
 }
 
 const handler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -42,14 +80,18 @@ function measure(work: () => void, done: (syncMs: number, frameMs: number) => vo
   );
 }
 
-function buildRows(stage: StackLayout, count: number): Row[] {
+function buildRows(stage: StackLayout, count: number, autoText: boolean): Row[] {
   const rows: Row[] = new Array(count);
   for (let i = 0; i < count; i++) {
     const row = new GridLayout();
     row.addColumn(new ItemSpec(40, 'pixel'));
     row.addColumn(new ItemSpec(1, 'star'));
-    row.addColumn(new ItemSpec(72, 'pixel'));
-    row.height = 56;
+    row.addColumn(new ItemSpec(autoText ? 1 : 72, autoText ? 'auto' : 'pixel'));
+    if (autoText) {
+      row.minHeight = 56;
+    } else {
+      row.height = 56;
+    }
     row.paddingTop = 8;
     row.paddingBottom = 8;
     row.paddingLeft = 10;
@@ -76,11 +118,15 @@ function buildRows(stage: StackLayout, count: number): Row[] {
     badge.addChild(badgeText);
 
     const title = new Label();
-    title.text = `Benchmark Row #${i} — NativeScript`;
+    title.text = autoText ? autoTitle(i) : `Benchmark Row #${i} — NativeScript`;
     title.fontSize = 14;
     title.fontWeight = 'bold';
     title.color = TEXT_LIGHT;
-    title.height = 22;
+    if (autoText) {
+      title.textWrap = true;
+    } else {
+      title.height = 22;
+    }
     title.marginLeft = 10;
     title.verticalAlignment = 'middle';
     GridLayout.setColumn(title, 1);
@@ -90,8 +136,13 @@ function buildRows(stage: StackLayout, count: number): Row[] {
     value.fontSize = 12;
     value.color = TEXT_CYAN;
     value.textAlignment = 'right';
-    value.width = 72;
-    value.height = 20;
+    if (autoText) {
+      value.minWidth = 56;
+      value.marginLeft = 8;
+    } else {
+      value.width = 72;
+      value.height = 20;
+    }
     value.verticalAlignment = 'middle';
     GridLayout.setColumn(value, 2);
 
@@ -99,7 +150,7 @@ function buildRows(stage: StackLayout, count: number): Row[] {
     row.addChild(title);
     row.addChild(value);
     stage.addChild(row);
-    rows[i] = { row, badge, value };
+    rows[i] = { row, badge, title, value };
   }
   return rows;
 }
@@ -111,6 +162,8 @@ export function onLoaded(args: EventData): void {
   started = true;
   const page = args.object as Page;
   const stage = page.getViewById('benchStage') as StackLayout;
+  const variantExtra = Application.android.startActivity?.getIntent?.()?.getStringExtra?.('variant');
+  const autoText = variantExtra === 'auto-text';
   let rows: Row[] = [];
   let errors = 0;
 
@@ -131,7 +184,7 @@ export function onLoaded(args: EventData): void {
     afterNextFrame(() =>
       measure(
         () => {
-          rows = buildRows(stage, count);
+          rows = buildRows(stage, count, autoText);
         },
         (s, f) => {
           sample(wl, iter, s, f, verify(`${(count - 1) * 3} ops`, count));
@@ -144,22 +197,34 @@ export function onLoaded(args: EventData): void {
     measure(
       () => {
         for (let i = 0; i < 100; i++) {
-          rows[i].value.text = `B${iter}-${i}`;
+          if (autoText) {
+            rows[i].value.text = `B${iter}-${i} (+${(i % 5) * 123})`;
+            rows[i].title.text = autoTitle(i + iter + 1);
+          } else {
+            rows[i].value.text = `B${iter}-${i}`;
+          }
           rows[i].badge.backgroundColor = ACCENT[(i + iter + 1) % ACCENT.length];
         }
       },
       (s, f) => {
-        sample('batch100', iter, s, f, verify(`B${iter}-99`, 100));
+        const expected = autoText ? `B${iter}-99 (+${(99 % 5) * 123})` : `B${iter}-99`;
+        sample(autoText ? 'auto_batch100' : 'batch100', iter, s, f, verify(expected, 100));
         next();
       },
     );
   const single = (iter: number): Step => (next) =>
     measure(
       () => {
-        rows[99].value.text = `S${iter}-99`;
+        if (autoText) {
+          rows[99].value.text = `S${iter}-99 (+999)`;
+          rows[99].title.text = autoTitle(99 + iter + 2);
+        } else {
+          rows[99].value.text = `S${iter}-99`;
+        }
       },
       (s, f) => {
-        sample('single1', iter, s, f, verify(`S${iter}-99`, 100));
+        const expected = autoText ? `S${iter}-99 (+999)` : `S${iter}-99`;
+        sample(autoText ? 'auto_single1' : 'single1', iter, s, f, verify(expected, 100));
         next();
       },
     );
@@ -168,14 +233,21 @@ export function onLoaded(args: EventData): void {
     const first = rows[0].row.android as android.view.View;
     const last = rows[rows.length - 1].row.android as android.view.View;
     const nativeStage = stage.android as android.view.View;
-    log(
-      `GEOM ${JSON.stringify({
-        rowW: Math.round(first.getWidth() / d),
-        rowH: Math.round(first.getHeight() / d),
-        lastRowTop: Math.round(last.getTop() / d),
-        stageH: Math.round(nativeStage.getHeight() / d),
-      })}`,
-    );
+    const payload: Record<string, unknown> = {
+      rowW: Math.round(first.getWidth() / d),
+      rowH: Math.round(first.getHeight() / d),
+      lastRowTop: Math.round(last.getTop() / d),
+      stageH: Math.round(nativeStage.getHeight() / d),
+    };
+    if (autoText) {
+      const r1 = rows[1].row.android as android.view.View;
+      const r2 = rows[2].row.android as android.view.View;
+      payload.autoRowH0 = Math.round(first.getHeight() / d);
+      payload.autoRowH1 = Math.round(r1.getHeight() / d);
+      payload.autoRowH2 = Math.round(r2.getHeight() / d);
+      payload.fixtureHash = computeAutoFixtureHash(100);
+    }
+    log(`GEOM ${JSON.stringify(payload)}`);
     next();
   };
 
@@ -186,10 +258,13 @@ export function onLoaded(args: EventData): void {
         run: () => {
           try {
             const d = Number(stage.android.getResources().getDisplayMetrics().density);
-            log(`META ${JSON.stringify({ engine: 'nativescript-core-9.1', density: d, widthDp: Math.round((stage.android as android.view.View).getWidth() / d) })}`);
-            const steps: Step[] = [mount('mount500', -1, 100), batch(-1)];
+            const variant = autoText ? 'auto-text' : 'fixed';
+            const m100 = autoText ? 'auto_mount100' : 'mount100';
+            const m500 = autoText ? 'auto_mount500' : 'mount500';
+            log(`META ${JSON.stringify({ engine: 'nativescript-core-9.1', variant, density: d, widthDp: Math.round((stage.android as android.view.View).getWidth() / d) })}`);
+            const steps: Step[] = [mount(m500, -1, 100), batch(-1)];
             for (let iter = 0; iter < ITERS; iter++) {
-              steps.push(mount('mount100', iter, 20), mount('mount500', iter, 100));
+              steps.push(mount(m100, iter, 20), mount(m500, iter, 100));
               if (iter === 0) steps.push(geom);
               steps.push(batch(iter), single(iter));
             }

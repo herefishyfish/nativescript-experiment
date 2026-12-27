@@ -40,6 +40,22 @@ export {
   topProperty,
 } from './absolute-layout.js';
 export {
+  RootLayout,
+  RootLayoutBase,
+  _findRootLayoutById,
+  _geRootLayoutFromStack,
+  _pushIntoRootLayoutStack,
+  _removeFromRootLayoutStack,
+  defaultShadeCoverOptions,
+  defaultShadeCoverTransitionAnimation,
+  defaultTransitionAnimation,
+  getRootLayout,
+  getRootLayoutById,
+  type RootLayoutOptions,
+  type ShadeCoverOptions,
+  type TransitionAnimation,
+} from './root-layout.js';
+export {
   ANDROID_MATCH_PARENT,
   ANDROID_WRAP_CONTENT,
   AndroidLegacyAlignment,

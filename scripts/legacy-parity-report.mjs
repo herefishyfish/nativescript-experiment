@@ -211,6 +211,8 @@ function inspectImplementedApi() {
     ['@nativescript/core/module-name-resolver', path.resolve(REPO_ROOT, 'packages/compat/src/builder/module-name-resolver.ts')],
     ['@nativescript/core/module-name-resolver/qualifier-matcher', path.resolve(REPO_ROOT, 'packages/compat/src/builder/module-name-resolver.ts')],
     ['@nativescript/core/xml', path.resolve(REPO_ROOT, 'packages/compat/src/builder/xml-parser.ts')],
+    ['@nativescript/core/ui/layouts/root-layout', path.resolve(REPO_ROOT, 'packages/compat/src/layouts/root-layout.ts')],
+    ['@nativescript/core/ui/gestures/touch-manager', path.resolve(REPO_ROOT, 'packages/compat/src/touch-manager.ts')],
     ['@nativescript/core/ui', compatIndex],
   ]);
 
@@ -672,10 +674,11 @@ function runSuitesInVitest(suitesToRun, legacyRoot, api, timeoutMs, keepTemp) {
       coreShimPath,
       [
         `import { Application, Color, installGlobals } from ${JSON.stringify(coreEntry)};`,
-        `import { setColorConstructor, ensureViewGestureSupport, setDevToolsRootViewProvider, type ExternalColorConstructor, type ViewBase } from ${JSON.stringify(compatEntry)};`,
+        `import { setColorConstructor, ensureViewGestureSupport, ensureViewTouchManagerSupport, setDevToolsRootViewProvider, type ExternalColorConstructor, type ViewBase } from ${JSON.stringify(compatEntry)};`,
         `installGlobals();`,
         `setColorConstructor(Color as unknown as ExternalColorConstructor);`,
         `ensureViewGestureSupport();`,
+        `ensureViewTouchManagerSupport();`,
         `setDevToolsRootViewProvider(() => Application.getRootView() as ViewBase | undefined);`,
         `export * from ${JSON.stringify(coreEntry)};`,
         `export * from ${JSON.stringify(compatEntry)};`,

@@ -122,18 +122,24 @@ function buildDtsDeclarations(pkgDir, outDir) {
   const typesDir = path.join(pkgDir, 'types');
   copyDtsTree(path.join(repoRoot, 'packages', 'host', 'dist'), path.join(typesDir, 'host'), [
     [/from ['"]@ns-experiment\/kernel['"]/g, "from '@nativescript/core/ns-kernel'"],
+    [/import\(['"]@ns-experiment\/kernel['"]\)/g, "import('@nativescript/core/ns-kernel')"],
   ]);
   copyDtsTree(
     path.join(repoRoot, 'packages', 'widget-animations', 'dist'),
     path.join(typesDir, 'widget-animations'),
-    [[/from ['"]@ns-experiment\/kernel['"]/g, "from '@nativescript/core/ns-kernel'"]],
+    [
+      [/from ['"]@ns-experiment\/kernel['"]/g, "from '@nativescript/core/ns-kernel'"],
+      [/import\(['"]@ns-experiment\/kernel['"]\)/g, "import('@nativescript/core/ns-kernel')"],
+    ],
   );
   copyDtsTree(
     path.join(repoRoot, 'packages', 'widget-navigation', 'dist'),
     path.join(typesDir, 'widget-navigation'),
     [
       [/from ['"]@ns-experiment\/kernel['"]/g, "from '@nativescript/core/ns-kernel'"],
+      [/import\(['"]@ns-experiment\/kernel['"]\)/g, "import('@nativescript/core/ns-kernel')"],
       [/from ['"]@ns-experiment\/widget-animations['"]/g, "from '../widget-animations/index.js'"],
+      [/import\(['"]@ns-experiment\/widget-animations['"]\)/g, "import('../widget-animations/index.js')"],
     ],
   );
   copyDtsTree(path.join(reactPkgRoot, 'dist'), path.join(typesDir, 'react'), [
