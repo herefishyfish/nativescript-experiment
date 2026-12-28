@@ -1,23 +1,19 @@
-#include "NsWin32D2DHost.h"
+#include "NsDesktopEngine.h"
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
-#include <sstream>
 
-namespace ns::win32 {
+namespace ns::desktop {
 
-static float SanitizeNonNeg(float v) {
-  return (std::isfinite(v) && v > 0.0f) ? v : 0.0f;
-}
-
-bool NsWin32D2DHost::IsNodeCollapsed(const WinD2DNode& node) const {
+bool NsDesktopEngine::isNodeCollapsed(const NsDesktopNode& node) const {
   return node.visibility == 2 || node.display == 2;
 }
 
-float NsWin32D2DHost::ResolveDim(const DimValue& dim, float parentAvail, bool& isExplicit) {
+float NsDesktopEngine::resolveDim(const DimValue& dim, float parentAvail, bool& isExplicit) {
   if (dim.unit == UNIT_POINTS && std::isfinite(dim.value) && dim.value >= 0.0f) {
     isExplicit = true;
     return dim.value;
@@ -34,18 +30,18 @@ float NsWin32D2DHost::ResolveDim(const DimValue& dim, float parentAvail, bool& i
   return 0.0f;
 }
 
-float NsWin32D2DHost::ClampMinMax(const WinD2DNode& node, float val, bool isWidth, float parentAvail) {
+float NsDesktopEngine::clampMinMax(const NsDesktopNode& node, float val, bool isWidth, float parentAvail) {
   bool hasMin = false;
-  float minV = ResolveDim(isWidth ? node.styleMinWidth : node.styleMinHeight, parentAvail, hasMin);
+  float minV = resolveDim(isWidth ? node.styleMinWidth : node.styleMinHeight, parentAvail, hasMin);
   bool hasMax = false;
-  float maxV = ResolveDim(isWidth ? node.styleMaxWidth : node.styleMaxHeight, parentAvail, hasMax);
+  float maxV = resolveDim(isWidth ? node.styleMaxWidth : node.styleMaxHeight, parentAvail, hasMax);
   float r = std::max(0.0f, val);
   if (hasMin && r < minV) r = minV;
   if (hasMax && r > maxV) r = maxV;
   return r;
 }
 
-std::vector<GridTrackSpec> NsWin32D2DHost::ParseGridTrackSpecs(const std::string& spec) {
+std::vector<GridTrackSpec> NsDesktopEngine::parseGridTrackSpecs(const std::string& spec) {
   std::vector<GridTrackSpec> out;
   std::string token;
   auto flushToken = [&]() {
@@ -91,62 +87,44 @@ std::vector<GridTrackSpec> NsWin32D2DHost::ParseGridTrackSpecs(const std::string
   return out;
 }
 
-WinTextMetrics NsWin32D2DHost::MeasureNodeTextIntrinsic(const WinD2DNode& node, float maxWidth) {
-  WinTextMetrics m{0.0f, 0.0f};
-  if (!dwriteFactory_) {
+NsTextMetrics NsDesktopEngine::measureNodeTextIntrinsic(const NsDesktopNode& node, float maxWidth) {
+  NsTextMetrics m{0.0f, 0.0f};
+  if (!backend_) {
     float fs = node.fontSize > 0.0f ? node.fontSize : 14.0f;
-    m.width = std::max(1.0f, static_cast<float>(node.text.size())) * fs * 0.56f;
+    m.width = std::max(1.0f, static_cast<float>(utf8::countCodepoints(node.text))) * fs * 0.56f;
     m.height = fs * 1.35f;
+    if (node.text.empty() && node.kind == NodeKind::Text) m.width = 0.0f;
     return m;
   }
 
-  const std::wstring& sample =
-    (!node.text.empty()) ? node.text : (!node.hint.empty() ? node.hint : L" ");
-  std::wstring display = sample;
-  if (node.kind == NodeKind::Input && node.secure && !node.text.empty()) {
-    display.assign(node.text.size(), L'\u2022');
+  std::string display;
+  if (!node.text.empty()) {
+    if (node.kind == NodeKind::Input && node.secure) {
+      size_t count = utf8::countCodepoints(node.text);
+      display.reserve(count * 3);
+      for (size_t i = 0; i < count; ++i) display.append("\xe2\x80\xa2");
+    } else {
+      display = node.text;
+    }
+  } else if (!node.hint.empty()) {
+    display = node.hint;
+  } else {
+    display = " ";
   }
 
   bool wrap = node.textWrap && std::isfinite(maxWidth) && maxWidth > 0.0f;
-  float layoutW = wrap ? maxWidth : 100000.0f;
-  auto fmt = CreateTextFormat(
-    node.fontFamily,
-    node.fontSize,
-    node.fontWeight,
-    node.fontItalic,
-    node.textAlign,
-    0,
-    wrap
-  );
-  if (!fmt) return m;
+  NsTextStyle style = makeTextStyle(node);
+  style.textWrap = wrap;
+  style.verticalAlign = 0;
 
-  Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
-  HRESULT hr = dwriteFactory_->CreateTextLayout(
-    display.c_str(),
-    static_cast<UINT32>(display.size()),
-    fmt.Get(),
-    layoutW,
-    100000.0f,
-    &layout
-  );
-  if (FAILED(hr) || !layout) return m;
-
-  DWRITE_TEXT_METRICS tm{};
-  if (SUCCEEDED(layout->GetMetrics(&tm))) {
-    m.width = std::ceil(tm.widthIncludingTrailingWhitespace);
-    m.height = std::ceil(tm.height);
-    if (node.maxLines > 0 && tm.lineCount > static_cast<UINT32>(node.maxLines) && tm.lineCount > 0) {
-      float perLine = tm.height / static_cast<float>(tm.lineCount);
-      m.height = std::ceil(perLine * static_cast<float>(node.maxLines));
-    }
-  }
+  m = backend_->textMeasurer().measureText(display, style, wrap ? maxWidth : -1.0f);
   if (node.text.empty() && node.kind == NodeKind::Text) {
     m.width = 0.0f;
   }
   return m;
 }
 
-void NsWin32D2DHost::ZeroSubtree(uint32_t nodeId) {
+void NsDesktopEngine::zeroSubtree(uint32_t nodeId) {
   auto it = nodes_.find(nodeId);
   if (it == nodes_.end()) return;
   auto& n = it->second;
@@ -158,47 +136,42 @@ void NsWin32D2DHost::ZeroSubtree(uint32_t nodeId) {
   n.height = 0.0f;
   auto childrenCopy = n.children;
   for (uint32_t cid : childrenCopy) {
-    ZeroSubtree(cid);
+    zeroSubtree(cid);
   }
 }
 
-void NsWin32D2DHost::EnsureLayoutUpToDate() {
+void NsDesktopEngine::ensureLayoutUpToDate() {
   if (!layoutDirty_ || rootId_ == 0) return;
-  RunLayoutPass(clientWidthDip_, clientHeightDip_);
+  runLayoutPass(clientWidthDip_, clientHeightDip_);
 }
 
-void NsWin32D2DHost::RunLayoutPass(float viewportW, float viewportH) {
+void NsDesktopEngine::runLayoutPass(float viewportW, float viewportH) {
   if (rootId_ == 0 || nodes_.find(rootId_) == nodes_.end()) {
     layoutDirty_ = false;
     return;
   }
 
-  LARGE_INTEGER freq{}, t0{}, t1{};
-  QueryPerformanceFrequency(&freq);
-  QueryPerformanceCounter(&t0);
+  auto t0 = std::chrono::steady_clock::now();
 
   float vpW = std::max(0.0f, viewportW);
   float vpH = std::max(0.0f, viewportH);
 
-  MeasureNode(rootId_, vpW, MeasureMode::Exactly, vpH, MeasureMode::Exactly);
-  LayoutNode(rootId_, 0.0f, 0.0f, vpW, vpH);
+  measureNode(rootId_, vpW, MeasureMode::Exactly, vpH, MeasureMode::Exactly);
+  layoutNode(rootId_, 0.0f, 0.0f, vpW, vpH);
 
-  QueryPerformanceCounter(&t1);
-  if (freq.QuadPart > 0) {
-    lastLayoutMs_ = static_cast<double>(t1.QuadPart - t0.QuadPart) * 1000.0 /
-                    static_cast<double>(freq.QuadPart);
-  }
+  auto t1 = std::chrono::steady_clock::now();
+  lastLayoutMs_ = std::chrono::duration<double, std::milli>(t1 - t0).count();
   layoutDirty_ = false;
   dirty_ = true;
 }
 
-static float ResolveMeasureSize(float desired, float avail, MeasureMode mode) {
+static float resolveMeasureSize(float desired, float avail, MeasureMode mode) {
   if (mode == MeasureMode::Exactly) return std::max(0.0f, avail);
   if (mode == MeasureMode::AtMost) return std::max(0.0f, std::min(desired, avail));
   return std::max(0.0f, desired);
 }
 
-void NsWin32D2DHost::MeasureNode(
+void NsDesktopEngine::measureNode(
   uint32_t nodeId,
   float availW,
   MeasureMode wMode,
@@ -208,7 +181,7 @@ void NsWin32D2DHost::MeasureNode(
   auto it = nodes_.find(nodeId);
   if (it == nodes_.end()) return;
 
-  if (IsNodeCollapsed(it->second)) {
+  if (isNodeCollapsed(it->second)) {
     it->second.measuredWidth = 0.0f;
     it->second.measuredHeight = 0.0f;
     return;
@@ -222,19 +195,19 @@ void NsWin32D2DHost::MeasureNode(
 
   // Resolve explicit style width/height relative to parent available space
   bool hasExpW = false, hasExpH = false;
-  float expW = ResolveDim(it->second.styleWidth, (wMode == MeasureMode::Unspecified) ? -1.0f : availW, hasExpW);
-  float expH = ResolveDim(it->second.styleHeight, (hMode == MeasureMode::Unspecified) ? -1.0f : availH, hasExpH);
+  float expW = resolveDim(it->second.styleWidth, (wMode == MeasureMode::Unspecified) ? -1.0f : availW, hasExpW);
+  float expH = resolveDim(it->second.styleHeight, (hMode == MeasureMode::Unspecified) ? -1.0f : availH, hasExpH);
 
   float effAvailW = availW;
   MeasureMode effWMode = wMode;
   if (hasExpW) {
-    effAvailW = ClampMinMax(it->second, expW, true, availW);
+    effAvailW = clampMinMax(it->second, expW, true, availW);
     effWMode = MeasureMode::Exactly;
   }
   float effAvailH = availH;
   MeasureMode effHMode = hMode;
   if (hasExpH) {
-    effAvailH = ClampMinMax(it->second, expH, false, availH);
+    effAvailH = clampMinMax(it->second, expH, false, availH);
     effHMode = MeasureMode::Exactly;
   }
 
@@ -255,7 +228,7 @@ void NsWin32D2DHost::MeasureNode(
     switch (nk) {
       case NodeKind::Text: {
         float maxW = (effWMode == MeasureMode::Unspecified) ? -1.0f : innerW;
-        WinTextMetrics tm = MeasureNodeTextIntrinsic(it->second, maxW);
+        NsTextMetrics tm = measureNodeTextIntrinsic(it->second, maxW);
         desiredW = tm.width + padX;
         desiredH = tm.height + padY;
         break;
@@ -264,7 +237,7 @@ void NsWin32D2DHost::MeasureNode(
         float bPadX = (it->second.padLeft + it->second.padRight) > 0.0f ? padX : (24.0f + border2);
         float bPadY = (it->second.padTop + it->second.padBottom) > 0.0f ? padY : (14.0f + border2);
         float maxW = (effWMode == MeasureMode::Unspecified) ? -1.0f : std::max(0.0f, effAvailW - bPadX);
-        WinTextMetrics tm = MeasureNodeTextIntrinsic(it->second, maxW);
+        NsTextMetrics tm = measureNodeTextIntrinsic(it->second, maxW);
         desiredW = std::max(44.0f, tm.width + bPadX);
         desiredH = std::max(32.0f, tm.height + bPadY);
         break;
@@ -272,7 +245,7 @@ void NsWin32D2DHost::MeasureNode(
       case NodeKind::Input: {
         float iPadX = (it->second.padLeft + it->second.padRight) > 0.0f ? padX : (20.0f + border2);
         float iPadY = (it->second.padTop + it->second.padBottom) > 0.0f ? padY : (14.0f + border2);
-        WinTextMetrics tm = MeasureNodeTextIntrinsic(it->second, -1.0f);
+        NsTextMetrics tm = measureNodeTextIntrinsic(it->second, -1.0f);
         desiredW = std::max(140.0f, tm.width + iPadX);
         desiredH = std::max(36.0f, tm.height + iPadY);
         break;
@@ -295,7 +268,13 @@ void NsWin32D2DHost::MeasureNode(
         break;
       case NodeKind::Image: {
         if (it->second.imageDirty) {
-          LoadNodeImage(it->second);
+          it->second.imageDirty = false;
+          it->second.imageNaturalW = 0.0f;
+          it->second.imageNaturalH = 0.0f;
+          if (backend_ && !it->second.imageSrc.empty()) {
+            backend_->measureImage(
+              it->second.imageSrc, it->second.imageNaturalW, it->second.imageNaturalH);
+          }
         }
         float nw = it->second.imageNaturalW > 0.0f ? it->second.imageNaturalW : 48.0f;
         float nh = it->second.imageNaturalH > 0.0f ? it->second.imageNaturalH : 48.0f;
@@ -314,7 +293,7 @@ void NsWin32D2DHost::MeasureNode(
     float maxCW = 0.0f, maxCH = 0.0f;
     for (uint32_t cid : children) {
       auto cit = nodes_.find(cid);
-      if (cit == nodes_.end() || IsNodeCollapsed(cit->second)) continue;
+      if (cit == nodes_.end() || isNodeCollapsed(cit->second)) continue;
       float mH = cit->second.marginLeft + cit->second.marginRight;
       float mV = cit->second.marginTop + cit->second.marginBottom;
       MeasureMode cwMode = (isScroll && horizScroll) ? MeasureMode::Unspecified : effWMode;
@@ -323,7 +302,7 @@ void NsWin32D2DHost::MeasureNode(
       if (chMode == MeasureMode::Exactly && cit->second.vAlign != 0) chMode = MeasureMode::AtMost;
       float cwAvail = (cwMode == MeasureMode::Unspecified) ? 100000.0f : std::max(0.0f, innerW - mH);
       float chAvail = (chMode == MeasureMode::Unspecified) ? 100000.0f : std::max(0.0f, innerH - mV);
-      MeasureNode(cid, cwAvail, cwMode, chAvail, chMode);
+      measureNode(cid, cwAvail, cwMode, chAvail, chMode);
       auto& c = nodes_[cid];
       maxCW = std::max(maxCW, c.measuredWidth + mH);
       maxCH = std::max(maxCH, c.measuredHeight + mV);
@@ -342,7 +321,7 @@ void NsWin32D2DHost::MeasureNode(
     int visCount = 0;
     for (uint32_t cid : children) {
       auto cit = nodes_.find(cid);
-      if (cit == nodes_.end() || IsNodeCollapsed(cit->second)) continue;
+      if (cit == nodes_.end() || isNodeCollapsed(cit->second)) continue;
       float mH = cit->second.marginLeft + cit->second.marginRight;
       float mV = cit->second.marginTop + cit->second.marginBottom;
       MeasureMode cwMode = horiz ? MeasureMode::Unspecified
@@ -353,7 +332,7 @@ void NsWin32D2DHost::MeasureNode(
                                  : MeasureMode::Unspecified;
       float cwAvail = (cwMode == MeasureMode::Unspecified) ? 100000.0f : std::max(0.0f, innerW - mH);
       float chAvail = (chMode == MeasureMode::Unspecified) ? 100000.0f : std::max(0.0f, innerH - mV);
-      MeasureNode(cid, cwAvail, cwMode, chAvail, chMode);
+      measureNode(cid, cwAvail, cwMode, chAvail, chMode);
       auto& c = nodes_[cid];
       if (horiz) {
         mainTotal += c.measuredWidth + mH;
@@ -376,98 +355,112 @@ void NsWin32D2DHost::MeasureNode(
     float cGap = it->second.columnGap > 0.0f ? it->second.columnGap : it->second.gap;
     int nR = static_cast<int>(rows.size());
     int nC = static_cast<int>(cols.size());
-    std::vector<float> colW(nC, 0.0f);
-    std::vector<float> rowH(nR, 0.0f);
+    std::vector<float> colW(static_cast<size_t>(nC), 0.0f);
+    std::vector<float> rowH(static_cast<size_t>(nR), 0.0f);
 
-    float fixedW = cGap * std::max(0, nC - 1);
-    float fixedH = rGap * std::max(0, nR - 1);
     float starSumW = 0.0f, starSumH = 0.0f;
     for (int c = 0; c < nC; ++c) {
-      if (cols[c].unit == GridTrackUnit::Pixel) { colW[c] = cols[c].value; fixedW += colW[c]; }
-      else if (cols[c].unit == GridTrackUnit::Star) starSumW += cols[c].value;
+      if (cols[static_cast<size_t>(c)].unit == GridTrackUnit::Pixel) {
+        colW[static_cast<size_t>(c)] = cols[static_cast<size_t>(c)].value;
+      } else if (cols[static_cast<size_t>(c)].unit == GridTrackUnit::Star) {
+        starSumW += cols[static_cast<size_t>(c)].value;
+      }
     }
     for (int r = 0; r < nR; ++r) {
-      if (rows[r].unit == GridTrackUnit::Pixel) { rowH[r] = rows[r].value; fixedH += rowH[r]; }
-      else if (rows[r].unit == GridTrackUnit::Star) starSumH += rows[r].value;
+      if (rows[static_cast<size_t>(r)].unit == GridTrackUnit::Pixel) {
+        rowH[static_cast<size_t>(r)] = rows[static_cast<size_t>(r)].value;
+      } else if (rows[static_cast<size_t>(r)].unit == GridTrackUnit::Star) {
+        starSumH += rows[static_cast<size_t>(r)].value;
+      }
     }
 
     // Pass 1: measure children in auto columns/rows
     for (uint32_t cid : children) {
       auto cit = nodes_.find(cid);
-      if (cit == nodes_.end() || IsNodeCollapsed(cit->second)) continue;
+      if (cit == nodes_.end() || isNodeCollapsed(cit->second)) continue;
       int r = std::clamp(cit->second.gridRow, 0, nR - 1);
       int c = std::clamp(cit->second.gridCol, 0, nC - 1);
       int rs = std::clamp(cit->second.gridRowSpan, 1, nR - r);
       int cs = std::clamp(cit->second.gridColSpan, 1, nC - c);
-      bool autoC = (cs == 1 && cols[c].unit == GridTrackUnit::Auto);
-      bool autoR = (rs == 1 && rows[r].unit == GridTrackUnit::Auto);
+      bool autoC = (cs == 1 && cols[static_cast<size_t>(c)].unit == GridTrackUnit::Auto);
+      bool autoR = (rs == 1 && rows[static_cast<size_t>(r)].unit == GridTrackUnit::Auto);
       if (!autoC && !autoR) continue;
       float mH = cit->second.marginLeft + cit->second.marginRight;
       float mV = cit->second.marginTop + cit->second.marginBottom;
-      float cwAvail = (cs == 1 && cols[c].unit == GridTrackUnit::Pixel) ? std::max(0.0f, colW[c] - mH)
-                      : (effWMode == MeasureMode::Unspecified ? 100000.0f : std::max(0.0f, innerW - mH));
-      float chAvail = (rs == 1 && rows[r].unit == GridTrackUnit::Pixel) ? std::max(0.0f, rowH[r] - mV)
-                      : (effHMode == MeasureMode::Unspecified ? 100000.0f : std::max(0.0f, innerH - mV));
-      MeasureMode cwM = (cs == 1 && cols[c].unit == GridTrackUnit::Pixel) ? MeasureMode::Exactly
-                        : (autoC ? MeasureMode::AtMost : MeasureMode::AtMost);
-      MeasureMode chM = (rs == 1 && rows[r].unit == GridTrackUnit::Pixel) ? MeasureMode::Exactly
-                        : (autoR ? MeasureMode::Unspecified : MeasureMode::AtMost);
-      MeasureNode(cid, cwAvail, cwM, chAvail, chM);
+      float cwAvail = (cs == 1 && cols[static_cast<size_t>(c)].unit == GridTrackUnit::Pixel)
+                        ? std::max(0.0f, colW[static_cast<size_t>(c)] - mH)
+                        : (effWMode == MeasureMode::Unspecified ? 100000.0f : std::max(0.0f, innerW - mH));
+      float chAvail = (rs == 1 && rows[static_cast<size_t>(r)].unit == GridTrackUnit::Pixel)
+                        ? std::max(0.0f, rowH[static_cast<size_t>(r)] - mV)
+                        : (effHMode == MeasureMode::Unspecified ? 100000.0f : std::max(0.0f, innerH - mV));
+      MeasureMode cwM = (cs == 1 && cols[static_cast<size_t>(c)].unit == GridTrackUnit::Pixel)
+                          ? MeasureMode::Exactly
+                          : MeasureMode::AtMost;
+      MeasureMode chM = (rs == 1 && rows[static_cast<size_t>(r)].unit == GridTrackUnit::Pixel)
+                          ? MeasureMode::Exactly
+                          : (autoR ? MeasureMode::Unspecified : MeasureMode::AtMost);
+      measureNode(cid, cwAvail, cwM, chAvail, chM);
       auto& ch = nodes_[cid];
-      if (autoC) colW[c] = std::max(colW[c], ch.measuredWidth + mH);
-      if (autoR) rowH[r] = std::max(rowH[r], ch.measuredHeight + mV);
+      if (autoC) colW[static_cast<size_t>(c)] = std::max(colW[static_cast<size_t>(c)], ch.measuredWidth + mH);
+      if (autoR) rowH[static_cast<size_t>(r)] = std::max(rowH[static_cast<size_t>(r)], ch.measuredHeight + mV);
     }
 
-    // Recompute used space including auto tracks
-    float usedW = cGap * std::max(0, nC - 1);
-    float usedH = rGap * std::max(0, nR - 1);
-    for (int c = 0; c < nC; ++c) if (cols[c].unit != GridTrackUnit::Star) usedW += colW[c];
-    for (int r = 0; r < nR; ++r) if (rows[r].unit != GridTrackUnit::Star) usedH += rowH[r];
+    float usedW = cGap * static_cast<float>(std::max(0, nC - 1));
+    float usedH = rGap * static_cast<float>(std::max(0, nR - 1));
+    for (int c = 0; c < nC; ++c) {
+      if (cols[static_cast<size_t>(c)].unit != GridTrackUnit::Star) usedW += colW[static_cast<size_t>(c)];
+    }
+    for (int r = 0; r < nR; ++r) {
+      if (rows[static_cast<size_t>(r)].unit != GridTrackUnit::Star) usedH += rowH[static_cast<size_t>(r)];
+    }
 
-    // Distribute star space
     if (starSumW > 0.0f && effWMode != MeasureMode::Unspecified) {
       float rem = std::max(0.0f, innerW - usedW);
       for (int c = 0; c < nC; ++c) {
-        if (cols[c].unit == GridTrackUnit::Star) colW[c] = rem * (cols[c].value / starSumW);
+        if (cols[static_cast<size_t>(c)].unit == GridTrackUnit::Star) {
+          colW[static_cast<size_t>(c)] = rem * (cols[static_cast<size_t>(c)].value / starSumW);
+        }
       }
     }
     if (starSumH > 0.0f && effHMode != MeasureMode::Unspecified) {
       float rem = std::max(0.0f, innerH - usedH);
       for (int r = 0; r < nR; ++r) {
-        if (rows[r].unit == GridTrackUnit::Star) rowH[r] = rem * (rows[r].value / starSumH);
+        if (rows[static_cast<size_t>(r)].unit == GridTrackUnit::Star) {
+          rowH[static_cast<size_t>(r)] = rem * (rows[static_cast<size_t>(r)].value / starSumH);
+        }
       }
     }
 
-    // Pass 2: measure all children in resolved columns to compute auto row heights accurately (wrapped text!)
+    // Pass 2: measure all children in resolved columns to compute auto row heights accurately
     for (uint32_t cid : children) {
       auto cit = nodes_.find(cid);
-      if (cit == nodes_.end() || IsNodeCollapsed(cit->second)) continue;
+      if (cit == nodes_.end() || isNodeCollapsed(cit->second)) continue;
       int r = std::clamp(cit->second.gridRow, 0, nR - 1);
       int c = std::clamp(cit->second.gridCol, 0, nC - 1);
       int rs = std::clamp(cit->second.gridRowSpan, 1, nR - r);
       int cs = std::clamp(cit->second.gridColSpan, 1, nC - c);
-      float cellW = cGap * std::max(0, cs - 1);
-      for (int k = 0; k < cs; ++k) cellW += colW[c + k];
-      float cellH = rGap * std::max(0, rs - 1);
-      for (int k = 0; k < rs; ++k) cellH += rowH[r + k];
+      float cellW = cGap * static_cast<float>(std::max(0, cs - 1));
+      for (int k = 0; k < cs; ++k) cellW += colW[static_cast<size_t>(c + k)];
+      float cellH = rGap * static_cast<float>(std::max(0, rs - 1));
+      for (int k = 0; k < rs; ++k) cellH += rowH[static_cast<size_t>(r + k)];
       float mH = cit->second.marginLeft + cit->second.marginRight;
       float mV = cit->second.marginTop + cit->second.marginBottom;
-      bool rowIsAuto = (rs == 1 && rows[r].unit == GridTrackUnit::Auto);
-      bool colIsStarUnbound = (cols[c].unit == GridTrackUnit::Star && effWMode == MeasureMode::Unspecified);
-      bool rowIsStarUnbound = (rows[r].unit == GridTrackUnit::Star && effHMode == MeasureMode::Unspecified);
+      bool rowIsAuto = (rs == 1 && rows[static_cast<size_t>(r)].unit == GridTrackUnit::Auto);
+      bool colIsStarUnbound = (cols[static_cast<size_t>(c)].unit == GridTrackUnit::Star && effWMode == MeasureMode::Unspecified);
+      bool rowIsStarUnbound = (rows[static_cast<size_t>(r)].unit == GridTrackUnit::Star && effHMode == MeasureMode::Unspecified);
       MeasureMode cwM = colIsStarUnbound ? MeasureMode::Unspecified
                         : (cit->second.hAlign == 0 ? MeasureMode::Exactly : MeasureMode::AtMost);
       MeasureMode chM = (rowIsAuto || rowIsStarUnbound) ? MeasureMode::Unspecified
                         : (cit->second.vAlign == 0 ? MeasureMode::Exactly : MeasureMode::AtMost);
-      MeasureNode(cid, std::max(0.0f, cellW - mH), cwM, std::max(0.0f, cellH - mV), chM);
+      measureNode(cid, std::max(0.0f, cellW - mH), cwM, std::max(0.0f, cellH - mV), chM);
       auto& ch = nodes_[cid];
-      if (rowIsAuto) rowH[r] = std::max(rowH[r], ch.measuredHeight + mV);
-      if (colIsStarUnbound) colW[c] = std::max(colW[c], ch.measuredWidth + mH);
-      if (rowIsStarUnbound) rowH[r] = std::max(rowH[r], ch.measuredHeight + mV);
+      if (rowIsAuto) rowH[static_cast<size_t>(r)] = std::max(rowH[static_cast<size_t>(r)], ch.measuredHeight + mV);
+      if (colIsStarUnbound) colW[static_cast<size_t>(c)] = std::max(colW[static_cast<size_t>(c)], ch.measuredWidth + mH);
+      if (rowIsStarUnbound) rowH[static_cast<size_t>(r)] = std::max(rowH[static_cast<size_t>(r)], ch.measuredHeight + mV);
     }
 
-    float totalW = cGap * std::max(0, nC - 1);
-    float totalH = rGap * std::max(0, nR - 1);
+    float totalW = cGap * static_cast<float>(std::max(0, nC - 1));
+    float totalH = rGap * static_cast<float>(std::max(0, nR - 1));
     for (float v : colW) totalW += v;
     for (float v : rowH) totalH += v;
     desiredW = totalW + padX;
@@ -482,7 +475,6 @@ void NsWin32D2DHost::MeasureNode(
                            : (it->second.columnGap > 0.0f ? it->second.columnGap : it->second.gap);
     float mainAvail = isRow ? innerW : innerH;
     MeasureMode mainMode = isRow ? effWMode : effHMode;
-    float crossAvail = isRow ? innerH : innerW;
     MeasureMode crossMode = isRow ? effHMode : effWMode;
 
     float lineMain = 0.0f, lineCross = 0.0f;
@@ -491,7 +483,7 @@ void NsWin32D2DHost::MeasureNode(
 
     for (uint32_t cid : children) {
       auto cit = nodes_.find(cid);
-      if (cit == nodes_.end() || IsNodeCollapsed(cit->second)) continue;
+      if (cit == nodes_.end() || isNodeCollapsed(cit->second)) continue;
       float mMain = isRow ? (cit->second.marginLeft + cit->second.marginRight)
                           : (cit->second.marginTop + cit->second.marginBottom);
       float mCross = isRow ? (cit->second.marginTop + cit->second.marginBottom)
@@ -504,7 +496,7 @@ void NsWin32D2DHost::MeasureNode(
                               : (crossMode == MeasureMode::Unspecified ? MeasureMode::Unspecified : MeasureMode::AtMost);
       MeasureMode chM = isRow ? (crossMode == MeasureMode::Unspecified ? MeasureMode::Unspecified : MeasureMode::AtMost)
                               : (mainMode == MeasureMode::Unspecified ? MeasureMode::Unspecified : MeasureMode::AtMost);
-      MeasureNode(cid, cwAvail, cwM, chAvail, chM);
+      measureNode(cid, cwAvail, cwM, chAvail, chM);
       auto& ch = nodes_[cid];
       float cMain = (isRow ? ch.measuredWidth : ch.measuredHeight) + mMain;
       float cCross = (isRow ? ch.measuredHeight : ch.measuredWidth) + mCross;
@@ -535,21 +527,21 @@ void NsWin32D2DHost::MeasureNode(
     float maxW = 0.0f, maxH = 0.0f;
     for (uint32_t cid : children) {
       auto cit = nodes_.find(cid);
-      if (cit == nodes_.end() || IsNodeCollapsed(cit->second)) continue;
+      if (cit == nodes_.end() || isNodeCollapsed(cit->second)) continue;
       float mH = cit->second.marginLeft + cit->second.marginRight;
       float mV = cit->second.marginTop + cit->second.marginBottom;
       MeasureMode cwM = (effWMode == MeasureMode::Unspecified) ? MeasureMode::Unspecified : MeasureMode::AtMost;
       MeasureMode chM = (effHMode == MeasureMode::Unspecified) ? MeasureMode::Unspecified : MeasureMode::AtMost;
-      MeasureNode(cid, std::max(0.0f, remW - mH), cwM, std::max(0.0f, remH - mV), chM);
+      measureNode(cid, std::max(0.0f, remW - mH), cwM, std::max(0.0f, remH - mV), chM);
       auto& ch = nodes_[cid];
       float cw = ch.measuredWidth + mH;
       float chh = ch.measuredHeight + mV;
       int dk = ch.dock;
-      if (dk == 0 || dk == 2) { // left / right
+      if (dk == 0 || dk == 2) {
         accW += cw;
         remW = std::max(0.0f, remW - cw);
         maxH = std::max(maxH, accH + chh);
-      } else { // top / bottom
+      } else {
         accH += chh;
         remH = std::max(0.0f, remH - chh);
         maxW = std::max(maxW, accW + cw);
@@ -558,7 +550,7 @@ void NsWin32D2DHost::MeasureNode(
     desiredW = std::max(maxW, accW) + padX;
     desiredH = std::max(maxH, accH) + padY;
   } else if (lk == LayoutKind::Wrap) {
-    bool horiz = (it->second.orientation != 0); // WrapLayout defaults to horizontal (1)
+    bool horiz = (it->second.orientation != 0);
     float itemW = it->second.wrapItemWidth;
     float itemH = it->second.wrapItemHeight;
     float gapH = it->second.columnGap > 0.0f ? it->second.columnGap : it->second.gap;
@@ -571,12 +563,12 @@ void NsWin32D2DHost::MeasureNode(
 
     for (uint32_t cid : children) {
       auto cit = nodes_.find(cid);
-      if (cit == nodes_.end() || IsNodeCollapsed(cit->second)) continue;
+      if (cit == nodes_.end() || isNodeCollapsed(cit->second)) continue;
       float mH = cit->second.marginLeft + cit->second.marginRight;
       float mV = cit->second.marginTop + cit->second.marginBottom;
       MeasureMode cwM = (itemW > 0.0f) ? MeasureMode::Exactly : MeasureMode::AtMost;
       MeasureMode chM = (itemH > 0.0f) ? MeasureMode::Exactly : MeasureMode::AtMost;
-      MeasureNode(cid, (itemW > 0.0f) ? std::max(0.0f, itemW - mH) : innerW, cwM,
+      measureNode(cid, (itemW > 0.0f) ? std::max(0.0f, itemW - mH) : innerW, cwM,
                   (itemH > 0.0f) ? std::max(0.0f, itemH - mV) : innerH, chM);
       auto& ch = nodes_[cid];
       float cw = (itemW > 0.0f) ? itemW : (ch.measuredWidth + mH);
@@ -609,8 +601,8 @@ void NsWin32D2DHost::MeasureNode(
     float maxR = 0.0f, maxB = 0.0f;
     for (uint32_t cid : children) {
       auto cit = nodes_.find(cid);
-      if (cit == nodes_.end() || IsNodeCollapsed(cit->second)) continue;
-      MeasureNode(cid, 100000.0f, MeasureMode::Unspecified, 100000.0f, MeasureMode::Unspecified);
+      if (cit == nodes_.end() || isNodeCollapsed(cit->second)) continue;
+      measureNode(cid, 100000.0f, MeasureMode::Unspecified, 100000.0f, MeasureMode::Unspecified);
       auto& ch = nodes_[cid];
       maxR = std::max(maxR, ch.absLeft + ch.measuredWidth + ch.marginLeft + ch.marginRight);
       maxB = std::max(maxB, ch.absTop + ch.measuredHeight + ch.marginTop + ch.marginBottom);
@@ -620,18 +612,20 @@ void NsWin32D2DHost::MeasureNode(
   }
 
   auto& self = nodes_[nodeId];
-  desiredW = ClampMinMax(self, desiredW, true, availW);
-  desiredH = ClampMinMax(self, desiredH, false, availH);
-  self.measuredWidth = ResolveMeasureSize(desiredW, effAvailW, effWMode);
-  self.measuredHeight = ResolveMeasureSize(desiredH, effAvailH, effHMode);
+  desiredW = clampMinMax(self, desiredW, true, availW);
+  desiredH = clampMinMax(self, desiredH, false, availH);
+  self.measuredWidth = resolveMeasureSize(desiredW, effAvailW, effWMode);
+  self.measuredHeight = resolveMeasureSize(desiredH, effAvailH, effHMode);
 }
 
-void NsWin32D2DHost::LayoutChildAligned(uint32_t childId, float left, float top, float right, float bottom) {
+void NsDesktopEngine::layoutChildAligned(
+  uint32_t childId, float left, float top, float right, float bottom
+) {
   auto it = nodes_.find(childId);
   if (it == nodes_.end()) return;
   auto& c = it->second;
-  if (IsNodeCollapsed(c)) {
-    ZeroSubtree(childId);
+  if (isNodeCollapsed(c)) {
+    zeroSubtree(childId);
     return;
   }
   if (c.manualFrame) return;
@@ -639,8 +633,8 @@ void NsWin32D2DHost::LayoutChildAligned(uint32_t childId, float left, float top,
   float slotW = std::max(0.0f, right - left);
   float slotH = std::max(0.0f, bottom - top);
   bool hasExpW = false, hasExpH = false;
-  ResolveDim(c.styleWidth, slotW, hasExpW);
-  ResolveDim(c.styleHeight, slotH, hasExpH);
+  resolveDim(c.styleWidth, slotW, hasExpW);
+  resolveDim(c.styleHeight, slotH, hasExpH);
 
   float cw = c.measuredWidth;
   float ch = c.measuredHeight;
@@ -663,7 +657,7 @@ void NsWin32D2DHost::LayoutChildAligned(uint32_t childId, float left, float top,
     default: // stretch
       cx = left + c.marginLeft;
       cw = std::max(0.0f, slotW - c.marginLeft - c.marginRight);
-      cw = ClampMinMax(c, cw, true, slotW);
+      cw = clampMinMax(c, cw, true, slotW);
       break;
   }
 
@@ -681,19 +675,21 @@ void NsWin32D2DHost::LayoutChildAligned(uint32_t childId, float left, float top,
     default: // stretch
       cy = top + c.marginTop;
       ch = std::max(0.0f, slotH - c.marginTop - c.marginBottom);
-      ch = ClampMinMax(c, ch, false, slotH);
+      ch = clampMinMax(c, ch, false, slotH);
       break;
   }
 
-  LayoutNode(childId, std::round(cx), std::round(cy), std::round(cx + cw), std::round(cy + ch));
+  layoutNode(childId, std::round(cx), std::round(cy), std::round(cx + cw), std::round(cy + ch));
 }
 
-void NsWin32D2DHost::LayoutNode(uint32_t nodeId, float left, float top, float right, float bottom) {
+void NsDesktopEngine::layoutNode(
+  uint32_t nodeId, float left, float top, float right, float bottom
+) {
   auto it = nodes_.find(nodeId);
   if (it == nodes_.end()) return;
   auto& n = it->second;
-  if (IsNodeCollapsed(n)) {
-    ZeroSubtree(nodeId);
+  if (isNodeCollapsed(n)) {
+    zeroSubtree(nodeId);
     return;
   }
   if (!n.manualFrame) {
@@ -717,18 +713,17 @@ void NsWin32D2DHost::LayoutNode(uint32_t nodeId, float left, float top, float ri
 
   if (lk == LayoutKind::Content || lk == LayoutKind::Leaf) {
     for (uint32_t cid : children) {
-      LayoutChildAligned(cid, padL, padT, padL + innerW, padT + innerH);
+      layoutChildAligned(cid, padL, padT, padL + innerW, padT + innerH);
     }
   } else if (lk == LayoutKind::Scroll) {
     bool horiz = (n.scrollOrientation == 1);
     float contentW = 0.0f, contentH = 0.0f;
     for (uint32_t cid : children) {
       auto cit = nodes_.find(cid);
-      if (cit == nodes_.end() || IsNodeCollapsed(cit->second)) continue;
+      if (cit == nodes_.end() || isNodeCollapsed(cit->second)) continue;
       float mH = cit->second.marginLeft + cit->second.marginRight;
       float mV = cit->second.marginTop + cit->second.marginBottom;
-      // Re-measure child against actual scroll viewport cross axis
-      MeasureNode(
+      measureNode(
         cid,
         horiz ? 100000.0f : std::max(0.0f, innerW - mH),
         horiz ? MeasureMode::Unspecified : (cit->second.hAlign == 0 ? MeasureMode::Exactly : MeasureMode::AtMost),
@@ -742,12 +737,12 @@ void NsWin32D2DHost::LayoutNode(uint32_t nodeId, float left, float top, float ri
       contentH = std::max(contentH, ch);
       float slotR = padL + (horiz ? std::max(innerW, cw) : innerW);
       float slotB = padT + (horiz ? innerH : std::max(innerH, ch));
-      LayoutChildAligned(cid, padL, padT, slotR, slotB);
+      layoutChildAligned(cid, padL, padT, slotR, slotB);
     }
     auto& self = nodes_[nodeId];
     self.contentWidth = contentW + padL + padR;
     self.contentHeight = contentH + padT + padB;
-    ClampScrollOffsets(self);
+    clampScrollOffsets(self);
   } else if (lk == LayoutKind::Stack) {
     bool horiz = (n.orientation == 1);
     float gap = horiz ? (n.columnGap > 0.0f ? n.columnGap : n.gap)
@@ -757,11 +752,10 @@ void NsWin32D2DHost::LayoutNode(uint32_t nodeId, float left, float top, float ri
     for (uint32_t cid : children) {
       auto cit = nodes_.find(cid);
       if (cit == nodes_.end()) continue;
-      if (IsNodeCollapsed(cit->second)) { ZeroSubtree(cid); continue; }
+      if (isNodeCollapsed(cit->second)) { zeroSubtree(cid); continue; }
       float mH = cit->second.marginLeft + cit->second.marginRight;
       float mV = cit->second.marginTop + cit->second.marginBottom;
-      // Re-measure child with exact known cross axis
-      MeasureNode(
+      measureNode(
         cid,
         horiz ? 100000.0f : std::max(0.0f, innerW - mH),
         horiz ? MeasureMode::Unspecified : (cit->second.hAlign == 0 ? MeasureMode::Exactly : MeasureMode::AtMost),
@@ -772,11 +766,11 @@ void NsWin32D2DHost::LayoutNode(uint32_t nodeId, float left, float top, float ri
       if (vis > 0) cursor += gap;
       if (horiz) {
         float w = c.measuredWidth + mH;
-        LayoutChildAligned(cid, cursor, padT, cursor + w, padT + innerH);
+        layoutChildAligned(cid, cursor, padT, cursor + w, padT + innerH);
         cursor += w;
       } else {
         float h = c.measuredHeight + mV;
-        LayoutChildAligned(cid, padL, cursor, padL + innerW, cursor + h);
+        layoutChildAligned(cid, padL, cursor, padL + innerW, cursor + h);
         cursor += h;
       }
       vis++;
@@ -790,97 +784,116 @@ void NsWin32D2DHost::LayoutNode(uint32_t nodeId, float left, float top, float ri
     float cGap = n.columnGap > 0.0f ? n.columnGap : n.gap;
     int nR = static_cast<int>(rows.size());
     int nC = static_cast<int>(cols.size());
-    std::vector<float> colW(nC, 0.0f);
-    std::vector<float> rowH(nR, 0.0f);
+    std::vector<float> colW(static_cast<size_t>(nC), 0.0f);
+    std::vector<float> rowH(static_cast<size_t>(nR), 0.0f);
 
     float starSumW = 0.0f, starSumH = 0.0f;
     for (int c = 0; c < nC; ++c) {
-      if (cols[c].unit == GridTrackUnit::Pixel) colW[c] = cols[c].value;
-      else if (cols[c].unit == GridTrackUnit::Star) starSumW += cols[c].value;
+      if (cols[static_cast<size_t>(c)].unit == GridTrackUnit::Pixel) {
+        colW[static_cast<size_t>(c)] = cols[static_cast<size_t>(c)].value;
+      } else if (cols[static_cast<size_t>(c)].unit == GridTrackUnit::Star) {
+        starSumW += cols[static_cast<size_t>(c)].value;
+      }
     }
     for (int r = 0; r < nR; ++r) {
-      if (rows[r].unit == GridTrackUnit::Pixel) rowH[r] = rows[r].value;
-      else if (rows[r].unit == GridTrackUnit::Star) starSumH += rows[r].value;
+      if (rows[static_cast<size_t>(r)].unit == GridTrackUnit::Pixel) {
+        rowH[static_cast<size_t>(r)] = rows[static_cast<size_t>(r)].value;
+      } else if (rows[static_cast<size_t>(r)].unit == GridTrackUnit::Star) {
+        starSumH += rows[static_cast<size_t>(r)].value;
+      }
     }
 
     // Measure auto cols first
     for (uint32_t cid : children) {
       auto cit = nodes_.find(cid);
-      if (cit == nodes_.end() || IsNodeCollapsed(cit->second)) continue;
+      if (cit == nodes_.end() || isNodeCollapsed(cit->second)) continue;
       int c = std::clamp(cit->second.gridCol, 0, nC - 1);
       int cs = std::clamp(cit->second.gridColSpan, 1, nC - c);
-      if (cs == 1 && cols[c].unit == GridTrackUnit::Auto) {
+      if (cs == 1 && cols[static_cast<size_t>(c)].unit == GridTrackUnit::Auto) {
         float mH = cit->second.marginLeft + cit->second.marginRight;
         float mV = cit->second.marginTop + cit->second.marginBottom;
-        MeasureNode(cid, std::max(0.0f, innerW - mH), MeasureMode::AtMost,
+        measureNode(cid, std::max(0.0f, innerW - mH), MeasureMode::AtMost,
                     std::max(0.0f, innerH - mV), MeasureMode::AtMost);
-        colW[c] = std::max(colW[c], nodes_[cid].measuredWidth + mH);
+        colW[static_cast<size_t>(c)] = std::max(colW[static_cast<size_t>(c)], nodes_[cid].measuredWidth + mH);
       }
     }
 
-    float usedW = cGap * std::max(0, nC - 1);
-    for (int c = 0; c < nC; ++c) if (cols[c].unit != GridTrackUnit::Star) usedW += colW[c];
+    float usedW = cGap * static_cast<float>(std::max(0, nC - 1));
+    for (int c = 0; c < nC; ++c) {
+      if (cols[static_cast<size_t>(c)].unit != GridTrackUnit::Star) usedW += colW[static_cast<size_t>(c)];
+    }
     if (starSumW > 0.0f) {
       float rem = std::max(0.0f, innerW - usedW);
       for (int c = 0; c < nC; ++c) {
-        if (cols[c].unit == GridTrackUnit::Star) colW[c] = rem * (cols[c].value / starSumW);
+        if (cols[static_cast<size_t>(c)].unit == GridTrackUnit::Star) {
+          colW[static_cast<size_t>(c)] = rem * (cols[static_cast<size_t>(c)].value / starSumW);
+        }
       }
     }
 
-    // Measure auto rows using final column widths!
+    // Measure auto rows using final column widths
     for (uint32_t cid : children) {
       auto cit = nodes_.find(cid);
-      if (cit == nodes_.end() || IsNodeCollapsed(cit->second)) continue;
+      if (cit == nodes_.end() || isNodeCollapsed(cit->second)) continue;
       int r = std::clamp(cit->second.gridRow, 0, nR - 1);
       int c = std::clamp(cit->second.gridCol, 0, nC - 1);
       int rs = std::clamp(cit->second.gridRowSpan, 1, nR - r);
       int cs = std::clamp(cit->second.gridColSpan, 1, nC - c);
-      if (rs == 1 && rows[r].unit == GridTrackUnit::Auto) {
-        float cellW = cGap * std::max(0, cs - 1);
-        for (int k = 0; k < cs; ++k) cellW += colW[c + k];
+      if (rs == 1 && rows[static_cast<size_t>(r)].unit == GridTrackUnit::Auto) {
+        float cellW = cGap * static_cast<float>(std::max(0, cs - 1));
+        for (int k = 0; k < cs; ++k) cellW += colW[static_cast<size_t>(c + k)];
         float mH = cit->second.marginLeft + cit->second.marginRight;
         float mV = cit->second.marginTop + cit->second.marginBottom;
-        MeasureNode(cid, std::max(0.0f, cellW - mH),
+        measureNode(cid, std::max(0.0f, cellW - mH),
                     cit->second.hAlign == 0 ? MeasureMode::Exactly : MeasureMode::AtMost,
                     100000.0f, MeasureMode::Unspecified);
-        rowH[r] = std::max(rowH[r], nodes_[cid].measuredHeight + mV);
+        rowH[static_cast<size_t>(r)] = std::max(rowH[static_cast<size_t>(r)], nodes_[cid].measuredHeight + mV);
       }
     }
 
-    float usedH = rGap * std::max(0, nR - 1);
-    for (int r = 0; r < nR; ++r) if (rows[r].unit != GridTrackUnit::Star) usedH += rowH[r];
+    float usedH = rGap * static_cast<float>(std::max(0, nR - 1));
+    for (int r = 0; r < nR; ++r) {
+      if (rows[static_cast<size_t>(r)].unit != GridTrackUnit::Star) usedH += rowH[static_cast<size_t>(r)];
+    }
     if (starSumH > 0.0f) {
       float rem = std::max(0.0f, innerH - usedH);
       for (int r = 0; r < nR; ++r) {
-        if (rows[r].unit == GridTrackUnit::Star) rowH[r] = rem * (rows[r].value / starSumH);
+        if (rows[static_cast<size_t>(r)].unit == GridTrackUnit::Star) {
+          rowH[static_cast<size_t>(r)] = rem * (rows[static_cast<size_t>(r)].value / starSumH);
+        }
       }
     }
 
-    std::vector<float> colX(nC, padL), rowY(nR, padT);
-    for (int c = 1; c < nC; ++c) colX[c] = colX[c - 1] + colW[c - 1] + cGap;
-    for (int r = 1; r < nR; ++r) rowY[r] = rowY[r - 1] + rowH[r - 1] + rGap;
+    std::vector<float> colX(static_cast<size_t>(nC), padL);
+    std::vector<float> rowY(static_cast<size_t>(nR), padT);
+    for (int c = 1; c < nC; ++c) {
+      colX[static_cast<size_t>(c)] = colX[static_cast<size_t>(c - 1)] + colW[static_cast<size_t>(c - 1)] + cGap;
+    }
+    for (int r = 1; r < nR; ++r) {
+      rowY[static_cast<size_t>(r)] = rowY[static_cast<size_t>(r - 1)] + rowH[static_cast<size_t>(r - 1)] + rGap;
+    }
 
     for (uint32_t cid : children) {
       auto cit = nodes_.find(cid);
       if (cit == nodes_.end()) continue;
-      if (IsNodeCollapsed(cit->second)) { ZeroSubtree(cid); continue; }
+      if (isNodeCollapsed(cit->second)) { zeroSubtree(cid); continue; }
       int r = std::clamp(cit->second.gridRow, 0, nR - 1);
       int c = std::clamp(cit->second.gridCol, 0, nC - 1);
       int rs = std::clamp(cit->second.gridRowSpan, 1, nR - r);
       int cs = std::clamp(cit->second.gridColSpan, 1, nC - c);
-      float cellX = colX[c];
-      float cellY = rowY[r];
-      float cellW = cGap * std::max(0, cs - 1);
-      for (int k = 0; k < cs; ++k) cellW += colW[c + k];
-      float cellH = rGap * std::max(0, rs - 1);
-      for (int k = 0; k < rs; ++k) cellH += rowH[r + k];
+      float cellX = colX[static_cast<size_t>(c)];
+      float cellY = rowY[static_cast<size_t>(r)];
+      float cellW = cGap * static_cast<float>(std::max(0, cs - 1));
+      for (int k = 0; k < cs; ++k) cellW += colW[static_cast<size_t>(c + k)];
+      float cellH = rGap * static_cast<float>(std::max(0, rs - 1));
+      for (int k = 0; k < rs; ++k) cellH += rowH[static_cast<size_t>(r + k)];
       float mH = cit->second.marginLeft + cit->second.marginRight;
       float mV = cit->second.marginTop + cit->second.marginBottom;
-      MeasureNode(cid, std::max(0.0f, cellW - mH),
+      measureNode(cid, std::max(0.0f, cellW - mH),
                   cit->second.hAlign == 0 ? MeasureMode::Exactly : MeasureMode::AtMost,
                   std::max(0.0f, cellH - mV),
                   cit->second.vAlign == 0 ? MeasureMode::Exactly : MeasureMode::AtMost);
-      LayoutChildAligned(cid, cellX, cellY, cellX + cellW, cellY + cellH);
+      layoutChildAligned(cid, cellX, cellY, cellX + cellW, cellY + cellH);
     }
   } else if (lk == LayoutKind::Flex) {
     int dir = n.flexDirection;
@@ -913,17 +926,17 @@ void NsWin32D2DHost::LayoutNode(uint32_t nodeId, float left, float top, float ri
       uint32_t cid = children[i];
       auto cit = nodes_.find(cid);
       if (cit == nodes_.end()) continue;
-      if (IsNodeCollapsed(cit->second)) { ZeroSubtree(cid); continue; }
+      if (isNodeCollapsed(cit->second)) { zeroSubtree(cid); continue; }
       auto& c = cit->second;
       float mH = c.marginLeft + c.marginRight;
       float mV = c.marginTop + c.marginBottom;
 
       bool hasBasis = false;
-      float basis = ResolveDim(c.flexBasis, mainAvail, hasBasis);
+      float basis = resolveDim(c.flexBasis, mainAvail, hasBasis);
       bool hasExpMain = false;
-      float expMain = ResolveDim(isRow ? c.styleWidth : c.styleHeight, mainAvail, hasExpMain);
+      float expMain = resolveDim(isRow ? c.styleWidth : c.styleHeight, mainAvail, hasExpMain);
 
-      MeasureNode(cid,
+      measureNode(cid,
                   isRow ? (hasBasis ? basis : std::max(0.0f, innerW - mH)) : std::max(0.0f, innerW - mH),
                   isRow ? (hasBasis ? MeasureMode::Exactly : MeasureMode::AtMost) : MeasureMode::AtMost,
                   isRow ? std::max(0.0f, innerH - mV) : (hasBasis ? basis : std::max(0.0f, innerH - mV)),
@@ -952,7 +965,6 @@ void NsWin32D2DHost::LayoutNode(uint32_t nodeId, float left, float top, float ri
     });
     if (reverse) std::reverse(items.begin(), items.end());
 
-    // Split into flex lines
     struct Line { size_t start, end; float crossSize; };
     std::vector<Line> lines;
     size_t idx = 0;
@@ -969,7 +981,6 @@ void NsWin32D2DHost::LayoutNode(uint32_t nodeId, float left, float top, float ri
       lines.push_back({start, idx, 0.0f});
     }
 
-    // Resolve grow/shrink & cross size per line
     for (auto& ln : lines) {
       size_t count = ln.end - ln.start;
       float used = mainGap * static_cast<float>(count > 0 ? count - 1 : 0);
@@ -996,20 +1007,19 @@ void NsWin32D2DHost::LayoutNode(uint32_t nodeId, float left, float top, float ri
         }
       }
 
-      // Re-measure with final main size
       float maxCross = 0.0f;
       for (size_t k = ln.start; k < ln.end; ++k) {
         auto& fi = items[k];
         auto& ch = nodes_[fi.id];
-        int effAlign = (ch.alignSelf != 0) ? (ch.alignSelf - 1) : alignIt; // 0=stretch,1=start,2=end,3=center
+        int effAlign = (ch.alignSelf != 0) ? (ch.alignSelf - 1) : alignIt;
         bool singleLineStretch = (lines.size() == 1 && effAlign == 0);
         float cTarget = std::max(0.0f, crossAvail - fi.mCrossStart - fi.mCrossEnd);
         if (isRow) {
-          MeasureNode(fi.id, fi.resolvedMain, MeasureMode::Exactly,
+          measureNode(fi.id, fi.resolvedMain, MeasureMode::Exactly,
                       cTarget, singleLineStretch ? MeasureMode::Exactly : MeasureMode::AtMost);
           fi.crossSize = nodes_[fi.id].measuredHeight;
         } else {
-          MeasureNode(fi.id, cTarget, singleLineStretch ? MeasureMode::Exactly : MeasureMode::AtMost,
+          measureNode(fi.id, cTarget, singleLineStretch ? MeasureMode::Exactly : MeasureMode::AtMost,
                       fi.resolvedMain, MeasureMode::Exactly);
           fi.crossSize = nodes_[fi.id].measuredWidth;
         }
@@ -1018,7 +1028,6 @@ void NsWin32D2DHost::LayoutNode(uint32_t nodeId, float left, float top, float ri
       ln.crossSize = (lines.size() == 1 && crossAvail > maxCross) ? crossAvail : maxCross;
     }
 
-    // Position items
     float crossCursor = isRow ? padT : padL;
     for (auto& ln : lines) {
       size_t count = ln.end - ln.start;
@@ -1029,11 +1038,11 @@ void NsWin32D2DHost::LayoutNode(uint32_t nodeId, float left, float top, float ri
       float extra = std::max(0.0f, mainAvail - used);
       float lead = 0.0f, between = mainGap;
       switch (justify) {
-        case 1: lead = extra; break; // flex-end
-        case 2: lead = extra * 0.5f; break; // center
-        case 3: if (count > 1) between = mainGap + extra / static_cast<float>(count - 1); break; // space-between
-        case 4: if (count > 0) { float step = extra / static_cast<float>(count); lead = step * 0.5f; between = mainGap + step; } break; // space-around
-        case 5: if (count > 0) { float step = extra / static_cast<float>(count + 1); lead = step; between = mainGap + step; } break; // space-evenly
+        case 1: lead = extra; break;
+        case 2: lead = extra * 0.5f; break;
+        case 3: if (count > 1) between = mainGap + extra / static_cast<float>(count - 1); break;
+        case 4: if (count > 0) { float step = extra / static_cast<float>(count); lead = step * 0.5f; between = mainGap + step; } break;
+        case 5: if (count > 0) { float step = extra / static_cast<float>(count + 1); lead = step; between = mainGap + step; } break;
         default: break;
       }
 
@@ -1044,24 +1053,24 @@ void NsWin32D2DHost::LayoutNode(uint32_t nodeId, float left, float top, float ri
         int effAlign = (ch.alignSelf != 0) ? (ch.alignSelf - 1) : alignIt;
         float crossPos = crossCursor + fi.mCrossStart;
         float crossLen = fi.crossSize;
-        if (effAlign == 0) { // stretch
+        if (effAlign == 0) {
           bool hasExpCross = false;
-          ResolveDim(isRow ? ch.styleHeight : ch.styleWidth, ln.crossSize, hasExpCross);
+          resolveDim(isRow ? ch.styleHeight : ch.styleWidth, ln.crossSize, hasExpCross);
           if (!hasExpCross) {
             crossLen = std::max(0.0f, ln.crossSize - fi.mCrossStart - fi.mCrossEnd);
           }
-        } else if (effAlign == 2) { // flex-end
+        } else if (effAlign == 2) {
           crossPos = crossCursor + ln.crossSize - fi.mCrossEnd - crossLen;
-        } else if (effAlign == 3) { // center
+        } else if (effAlign == 3) {
           crossPos = crossCursor + (ln.crossSize - crossLen + fi.mCrossStart - fi.mCrossEnd) * 0.5f;
         }
 
         float mPos = mainCursor + fi.mMainStart;
         if (isRow) {
-          LayoutNode(fi.id, std::round(mPos), std::round(crossPos),
+          layoutNode(fi.id, std::round(mPos), std::round(crossPos),
                      std::round(mPos + fi.resolvedMain), std::round(crossPos + crossLen));
         } else {
-          LayoutNode(fi.id, std::round(crossPos), std::round(mPos),
+          layoutNode(fi.id, std::round(crossPos), std::round(mPos),
                      std::round(crossPos + crossLen), std::round(mPos + fi.resolvedMain));
         }
         mainCursor += fi.mMainStart + fi.resolvedMain + fi.mMainEnd + between;
@@ -1074,7 +1083,7 @@ void NsWin32D2DHost::LayoutNode(uint32_t nodeId, float left, float top, float ri
     for (uint32_t cid : children) {
       auto cit = nodes_.find(cid);
       if (cit == nodes_.end()) continue;
-      if (IsNodeCollapsed(cit->second)) { ZeroSubtree(cid); continue; }
+      if (isNodeCollapsed(cit->second)) { zeroSubtree(cid); continue; }
       visChildren.push_back(cid);
     }
     for (size_t i = 0; i < visChildren.size(); ++i) {
@@ -1086,31 +1095,31 @@ void NsWin32D2DHost::LayoutNode(uint32_t nodeId, float left, float top, float ri
       float mH = c.marginLeft + c.marginRight;
       float mV = c.marginTop + c.marginBottom;
       if (isLastStretch) {
-        MeasureNode(cid, std::max(0.0f, remW - mH), MeasureMode::Exactly,
+        measureNode(cid, std::max(0.0f, remW - mH), MeasureMode::Exactly,
                     std::max(0.0f, remH - mV), MeasureMode::Exactly);
-        LayoutChildAligned(cid, remL, remT, remR, remB);
+        layoutChildAligned(cid, remL, remT, remR, remB);
         break;
       }
-      MeasureNode(cid, std::max(0.0f, remW - mH), MeasureMode::AtMost,
+      measureNode(cid, std::max(0.0f, remW - mH), MeasureMode::AtMost,
                   std::max(0.0f, remH - mV), MeasureMode::AtMost);
       auto& ch = nodes_[cid];
       float cw = ch.measuredWidth + mH;
       float chh = ch.measuredHeight + mV;
       switch (ch.dock) {
-        case 1: // top
-          LayoutChildAligned(cid, remL, remT, remR, std::min(remB, remT + chh));
+        case 1:
+          layoutChildAligned(cid, remL, remT, remR, std::min(remB, remT + chh));
           remT = std::min(remB, remT + chh);
           break;
-        case 2: // right
-          LayoutChildAligned(cid, std::max(remL, remR - cw), remT, remR, remB);
+        case 2:
+          layoutChildAligned(cid, std::max(remL, remR - cw), remT, remR, remB);
           remR = std::max(remL, remR - cw);
           break;
-        case 3: // bottom
-          LayoutChildAligned(cid, remL, std::max(remT, remB - chh), remR, remB);
+        case 3:
+          layoutChildAligned(cid, remL, std::max(remT, remB - chh), remR, remB);
           remB = std::max(remT, remB - chh);
           break;
-        default: // left
-          LayoutChildAligned(cid, remL, remT, std::min(remR, remL + cw), remB);
+        default:
+          layoutChildAligned(cid, remL, remT, std::min(remR, remL + cw), remB);
           remL = std::min(remR, remL + cw);
           break;
       }
@@ -1130,7 +1139,7 @@ void NsWin32D2DHost::LayoutNode(uint32_t nodeId, float left, float top, float ri
     for (uint32_t cid : children) {
       auto cit = nodes_.find(cid);
       if (cit == nodes_.end()) continue;
-      if (IsNodeCollapsed(cit->second)) { ZeroSubtree(cid); continue; }
+      if (isNodeCollapsed(cit->second)) { zeroSubtree(cid); continue; }
       auto& c = cit->second;
       float mH = c.marginLeft + c.marginRight;
       float mV = c.marginTop + c.marginBottom;
@@ -1150,9 +1159,9 @@ void NsWin32D2DHost::LayoutNode(uint32_t nodeId, float left, float top, float ri
       if (inLine > 0) cursorMain += mGap;
 
       if (horiz) {
-        LayoutChildAligned(cid, cursorMain, cursorCross, cursorMain + cw, cursorCross + chh);
+        layoutChildAligned(cid, cursorMain, cursorCross, cursorMain + cw, cursorCross + chh);
       } else {
-        LayoutChildAligned(cid, cursorCross, cursorMain, cursorCross + cw, cursorMain + chh);
+        layoutChildAligned(cid, cursorCross, cursorMain, cursorCross + cw, cursorMain + chh);
       }
       cursorMain += cMain;
       lineCross = std::max(lineCross, cCross);
@@ -1162,24 +1171,25 @@ void NsWin32D2DHost::LayoutNode(uint32_t nodeId, float left, float top, float ri
     for (uint32_t cid : children) {
       auto cit = nodes_.find(cid);
       if (cit == nodes_.end()) continue;
-      if (IsNodeCollapsed(cit->second)) { ZeroSubtree(cid); continue; }
+      if (isNodeCollapsed(cit->second)) { zeroSubtree(cid); continue; }
       auto& c = cit->second;
       float l = padL + c.absLeft + c.marginLeft;
       float t = padT + c.absTop + c.marginTop;
-      LayoutNode(cid, std::round(l), std::round(t),
+      layoutNode(cid, std::round(l), std::round(t),
                  std::round(l + c.measuredWidth), std::round(t + c.measuredHeight));
     }
   }
 }
 
-bool NsWin32D2DHost::GetNodeRect(uint32_t nodeId, float& x, float& y, float& w, float& h) const {
-  D2D1_RECT_F rc{};
-  if (!ComputeNodeWorldRect(nodeId, rc)) return false;
-  x = rc.left;
-  y = rc.top;
-  w = rc.right - rc.left;
-  h = rc.bottom - rc.top;
+bool NsDesktopEngine::getNodeRect(uint32_t nodeId, float& x, float& y, float& w, float& h) {
+  ensureLayoutUpToDate();
+  NsRect rc{};
+  if (!computeNodeWorldRect(nodeId, rc)) return false;
+  x = rc.x;
+  y = rc.y;
+  w = rc.width;
+  h = rc.height;
   return true;
 }
 
-} // namespace ns::win32
+} // namespace ns::desktop

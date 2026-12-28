@@ -28,6 +28,10 @@
     "./styles": {
       "types": "./dist/styles.d.ts",
       "default": "./dist/styles.js"
+    },
+    "./desktop": {
+      "types": "./dist/desktop/index.d.ts",
+      "default": "./dist/desktop/index.js"
     }
   },
   "dependencies": {

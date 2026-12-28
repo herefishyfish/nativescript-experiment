@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 const hostPkgDir = path.join(repoRoot, 'packages', 'host-windows');
+const sharedDesktopNativeDir = path.join(repoRoot, 'packages', 'host', 'native', 'desktop');
 const srcDir = path.join(hostPkgDir, 'platforms', 'windows', 'src');
 const defPath = path.join(hostPkgDir, 'platforms', 'windows', 'node_napi.def');
 const napiIncludeDir = path.join(repoRoot, 'native', 'kernel-napi', 'include');
@@ -54,9 +55,10 @@ function main() {
   mkdirSync(buildDir, { recursive: true });
 
   const sources = [
-    path.join(srcDir, 'NsWin32Layout.cpp'),
-    path.join(srcDir, 'NsWin32D2DHost.cpp'),
-    path.join(srcDir, 'NsWin32Napi.cpp'),
+    path.join(sharedDesktopNativeDir, 'NsDesktopLayout.cpp'),
+    path.join(sharedDesktopNativeDir, 'NsDesktopEngine.cpp'),
+    path.join(sharedDesktopNativeDir, 'NsDesktopNapi.cpp'),
+    path.join(srcDir, 'NsWin32Backend.cpp'),
   ];
   for (const s of sources) {
     if (!existsSync(s)) {
@@ -100,6 +102,7 @@ function main() {
       '/DBUILDING_NODE_EXTENSION',
       '/DNAPI_VERSION=8',
       `/I${q(napiIncludeDir)}`,
+      `/I${q(sharedDesktopNativeDir)}`,
       `/I${q(srcDir)}`,
       `/Fo${q(buildDir + '\\\\')}`,
       `/Fe${q(outAddon)}`,

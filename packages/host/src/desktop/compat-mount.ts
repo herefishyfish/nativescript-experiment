@@ -13,40 +13,41 @@ import {
   type Rect,
 } from '@ns-experiment/kernel';
 import {
-  createWindowsDesktopRuntime,
-  type WindowsDesktopRuntime,
-  type WindowsHostEvent,
-  type WindowsRuntimeStats,
-  type WindowsWindowOptions,
-} from './desktop-runtime.js';
-import {
-  WindowsActivityProp,
-  WindowsImageProp,
-  WindowsInputProp,
-  WindowsProgressProp,
-  WindowsScrollProp,
-  WindowsSliderProp,
-  WindowsStyleProp,
-  WindowsSwitchProp,
-  WindowsTextProp,
-  WindowsViewProp,
-  WindowsWidgetOpcode,
-  parseWindowsColorRgba,
-  parseWindowsDim,
-  parseWindowsEdgePx,
+  DesktopActivityProp,
+  DesktopImageProp,
+  DesktopInputProp,
+  DesktopProgressProp,
+  DesktopScrollProp,
+  DesktopSliderProp,
+  DesktopStyleProp,
+  DesktopSwitchProp,
+  DesktopTextProp,
+  DesktopViewProp,
+  DesktopWidgetOpcode,
+  parseDesktopColorRgba,
+  parseDesktopDim,
+  parseDesktopEdgePx,
 } from './protocol.js';
+import {
+  createDesktopRuntime,
+  type DesktopHostDescriptor,
+  type DesktopHostEvent,
+  type DesktopRuntime,
+  type DesktopRuntimeStats,
+  type DesktopWindowOptions,
+} from './runtime.js';
 
-export interface WindowsCompatMountOptions extends WindowsWindowOptions {
-  runtime?: WindowsDesktopRuntime;
-  onFrameStats?: (stats: WindowsRuntimeStats) => void;
+export interface DesktopCompatMountOptions extends DesktopWindowOptions {
+  runtime?: DesktopRuntime;
+  onFrameStats?: (stats: DesktopRuntimeStats) => void;
   onResize?: (width: number, height: number) => void;
   onClose?: () => void;
 }
 
-export interface WindowsCompatAppHandle {
-  readonly runtime: WindowsDesktopRuntime;
+export interface DesktopCompatAppHandle {
+  readonly runtime: DesktopRuntime;
   readonly rootView: unknown;
-  syncNow(): WindowsRuntimeStats;
+  syncNow(): DesktopRuntimeStats;
   scheduleSync(): void;
   setRootView(nextRoot: unknown): void;
   setDarkMode(dark: boolean): void;
@@ -54,7 +55,7 @@ export interface WindowsCompatAppHandle {
   captureScreenshot(pngPath: string): void;
   clickView(view: unknown): boolean;
   getViewRect(view: unknown): Rect | null;
-  getStats(): WindowsRuntimeStats;
+  getStats(): DesktopRuntimeStats;
   waitFrames(frames?: number): Promise<void>;
   runUntilClosed(): Promise<void>;
   close(): void;
@@ -172,41 +173,43 @@ function resolveViewOpcode(view: CompatViewNode): number {
   const name = view.typeName ?? view.constructor?.name ?? '';
   switch (name) {
     case 'ContentView':
-      return WindowsWidgetOpcode.CONTENT_VIEW;
+      return DesktopWidgetOpcode.CONTENT_VIEW;
     case 'StackLayout':
-      return WindowsWidgetOpcode.STACK_LAYOUT;
+      return DesktopWidgetOpcode.STACK_LAYOUT;
     case 'GridLayout':
-      return WindowsWidgetOpcode.GRID_LAYOUT;
+      return DesktopWidgetOpcode.GRID_LAYOUT;
     case 'FlexboxLayout':
-      return WindowsWidgetOpcode.FLEXBOX_LAYOUT;
+      return DesktopWidgetOpcode.FLEXBOX_LAYOUT;
     case 'DockLayout':
-      return WindowsWidgetOpcode.DOCK_LAYOUT;
+      return DesktopWidgetOpcode.DOCK_LAYOUT;
     case 'WrapLayout':
-      return WindowsWidgetOpcode.WRAP_LAYOUT;
+      return DesktopWidgetOpcode.WRAP_LAYOUT;
     case 'AbsoluteLayout':
-      return WindowsWidgetOpcode.ABSOLUTE_LAYOUT;
+      return DesktopWidgetOpcode.ABSOLUTE_LAYOUT;
     case 'ScrollView':
-      return WindowsWidgetOpcode.SCROLL_VIEW;
+      return DesktopWidgetOpcode.SCROLL_VIEW;
     case 'Label':
-      return WindowsWidgetOpcode.LABEL;
+      return DesktopWidgetOpcode.LABEL;
     case 'Button':
-      return WindowsWidgetOpcode.STD_BUTTON;
+      return DesktopWidgetOpcode.STD_BUTTON;
     case 'Image':
-      return WindowsWidgetOpcode.STD_IMAGE;
+      return DesktopWidgetOpcode.STD_IMAGE;
     case 'TextField':
-      return WindowsWidgetOpcode.TEXT_FIELD;
+      return DesktopWidgetOpcode.TEXT_FIELD;
     case 'TextView':
-      return WindowsWidgetOpcode.TEXT_VIEW;
+      return DesktopWidgetOpcode.TEXT_VIEW;
     case 'Switch':
-      return WindowsWidgetOpcode.STD_SWITCH;
+      return DesktopWidgetOpcode.STD_SWITCH;
     case 'Slider':
-      return WindowsWidgetOpcode.STD_SLIDER;
+      return DesktopWidgetOpcode.STD_SLIDER;
     case 'Progress':
-      return WindowsWidgetOpcode.STD_PROGRESS;
+      return DesktopWidgetOpcode.STD_PROGRESS;
     case 'ActivityIndicator':
-      return WindowsWidgetOpcode.STD_ACTIVITY_INDICATOR;
+      return DesktopWidgetOpcode.STD_ACTIVITY_INDICATOR;
+    case 'SearchBar':
+      return DesktopWidgetOpcode.SEARCH_BAR;
     default:
-      return typeof view._widgetOpcode === 'number' ? view._widgetOpcode : WindowsWidgetOpcode.VIEW;
+      return typeof view._widgetOpcode === 'number' ? view._widgetOpcode : DesktopWidgetOpcode.VIEW;
   }
 }
 
@@ -344,17 +347,16 @@ function getChildrenOf(view: CompatViewNode): CompatViewNode[] {
 }
 
 /**
- * Paper-thin SAB encoder & event router mounting a `@ns-experiment/compat` view tree onto
- * the C++17 Win32/Direct2D/DirectWrite native host. All layout (Stack, Grid, Flexbox, Dock,
- * Wrap, Absolute, Content, Scroll + DirectWrite text measurement), hit-testing, and rendering
- * run in compiled C++17 inside `ns_windows_host.node`.
+ * Shared SAB encoder & event router mounting a `@ns-experiment/compat` view tree onto
+ * any desktop native host implementing the shared C++17 desktop engine.
  */
-export function mountWindowsCompatRoot(
+export function mountDesktopCompatRoot(
+  descriptor: DesktopHostDescriptor,
   initialRootView: unknown,
-  options: WindowsCompatMountOptions = {},
-): WindowsCompatAppHandle {
+  options: DesktopCompatMountOptions = {},
+): DesktopCompatAppHandle {
   const ownsRuntime = !options.runtime;
-  const runtime = options.runtime ?? createWindowsDesktopRuntime(options);
+  const runtime = options.runtime ?? createDesktopRuntime(descriptor, options);
   const producer = runtime.producer;
 
   let rootView = initialRootView as CompatViewNode;
@@ -365,6 +367,21 @@ export function mountWindowsCompatRoot(
   const viewToState = new Map<CompatViewNode, SyncedState>();
   const nodeIdToView = new Map<NodeId, CompatViewNode>();
   let mountedRootId: NodeId = 0 as NodeId;
+
+  const isLinux = descriptor.platform === 'linux';
+  const darkTextFallback = parseDesktopColorRgba(descriptor.defaultDarkTextColor, 0xf3f4f6ff);
+  const lightTextFallback = parseDesktopColorRgba(
+    descriptor.defaultLightTextColor,
+    isLinux ? 0x1e1e24ff : 0x111827ff,
+  );
+  const darkAccentFallback = parseDesktopColorRgba(
+    descriptor.defaultDarkAccentColor,
+    isLinux ? 0x3584e4ff : 0x0078d4ff,
+  );
+  const lightAccentFallback = parseDesktopColorRgba(
+    descriptor.defaultLightAccentColor,
+    isLinux ? 0x1c71d8ff : 0x0078d4ff,
+  );
 
   const setIfChanged = (
     st: SyncedState,
@@ -397,7 +414,7 @@ export function mountWindowsCompatRoot(
 
     // 1. Dimensions & min/max
     const emitDim = (key: string, prop: number, raw: unknown): void => {
-      const d = parseWindowsDim(raw);
+      const d = parseDesktopDim(raw);
       const sig = `${d.unit}:${d.value}`;
       setIfChanged(st!, key, sig, () => producer.setStyleF32(id, prop, d.value, d.unit), '0:0');
     };
@@ -409,19 +426,19 @@ export function mountWindowsCompatRoot(
     emitDim('maxH', StyleProp.MAX_HEIGHT, view.maxHeight);
 
     // 2. Margins & padding
-    const mT = parseWindowsEdgePx(view.marginTop);
-    const mR = parseWindowsEdgePx(view.marginRight);
-    const mB = parseWindowsEdgePx(view.marginBottom);
-    const mL = parseWindowsEdgePx(view.marginLeft);
+    const mT = parseDesktopEdgePx(view.marginTop);
+    const mR = parseDesktopEdgePx(view.marginRight);
+    const mB = parseDesktopEdgePx(view.marginBottom);
+    const mL = parseDesktopEdgePx(view.marginLeft);
     setIfChanged(st, 'mT', mT, () => producer.setStyleEdgesF32(id, StyleProp.MARGIN, mT, EdgeMask.TOP), 0);
     setIfChanged(st, 'mR', mR, () => producer.setStyleEdgesF32(id, StyleProp.MARGIN, mR, EdgeMask.RIGHT), 0);
     setIfChanged(st, 'mB', mB, () => producer.setStyleEdgesF32(id, StyleProp.MARGIN, mB, EdgeMask.BOTTOM), 0);
     setIfChanged(st, 'mL', mL, () => producer.setStyleEdgesF32(id, StyleProp.MARGIN, mL, EdgeMask.LEFT), 0);
 
-    const pT = parseWindowsEdgePx(view.paddingTop);
-    const pR = parseWindowsEdgePx(view.paddingRight);
-    const pB = parseWindowsEdgePx(view.paddingBottom);
-    const pL = parseWindowsEdgePx(view.paddingLeft);
+    const pT = parseDesktopEdgePx(view.paddingTop);
+    const pR = parseDesktopEdgePx(view.paddingRight);
+    const pB = parseDesktopEdgePx(view.paddingBottom);
+    const pL = parseDesktopEdgePx(view.paddingLeft);
     setIfChanged(st, 'pT', pT, () => producer.setStyleEdgesF32(id, StyleProp.PADDING, pT, EdgeMask.TOP), 0);
     setIfChanged(st, 'pR', pR, () => producer.setStyleEdgesF32(id, StyleProp.PADDING, pR, EdgeMask.RIGHT), 0);
     setIfChanged(st, 'pB', pB, () => producer.setStyleEdgesF32(id, StyleProp.PADDING, pB, EdgeMask.BOTTOM), 0);
@@ -430,8 +447,8 @@ export function mountWindowsCompatRoot(
     // 3. Alignment & container-specific layout props
     const hA = mapHAlign(view.horizontalAlignment);
     const vA = mapVAlign(view.verticalAlignment);
-    setIfChanged(st, 'hA', hA, () => producer.setStyleI32(id, WindowsStyleProp.HORIZONTAL_ALIGNMENT, hA), 0);
-    setIfChanged(st, 'vA', vA, () => producer.setStyleI32(id, WindowsStyleProp.VERTICAL_ALIGNMENT, vA), 0);
+    setIfChanged(st, 'hA', hA, () => producer.setStyleI32(id, DesktopStyleProp.HORIZONTAL_ALIGNMENT, hA), 0);
+    setIfChanged(st, 'vA', vA, () => producer.setStyleI32(id, DesktopStyleProp.VERTICAL_ALIGNMENT, vA), 0);
 
     const gap = Number(view.gap) || 0;
     const rGap = Number(view.rowGap) || 0;
@@ -440,28 +457,42 @@ export function mountWindowsCompatRoot(
     setIfChanged(st, 'rGap', rGap, () => producer.setStyleF32(id, StyleProp.ROW_GAP, rGap), 0);
     setIfChanged(st, 'cGap', cGap, () => producer.setStyleF32(id, StyleProp.COLUMN_GAP, cGap), 0);
 
-    if (op === WindowsWidgetOpcode.STACK_LAYOUT || op === WindowsWidgetOpcode.WRAP_LAYOUT) {
-      const defHoriz = op === WindowsWidgetOpcode.WRAP_LAYOUT;
+    if (op === DesktopWidgetOpcode.STACK_LAYOUT || op === DesktopWidgetOpcode.WRAP_LAYOUT) {
+      const defHoriz = op === DesktopWidgetOpcode.WRAP_LAYOUT;
       const orient = view.orientation ? (view.orientation === 'horizontal' ? 1 : 0) : defHoriz ? 1 : 0;
-      setIfChanged(st, 'orient', orient, () => producer.setStyleI32(id, WindowsStyleProp.ORIENTATION, orient), defHoriz ? 1 : 0);
+      setIfChanged(
+        st,
+        'orient',
+        orient,
+        () => producer.setStyleI32(id, DesktopStyleProp.ORIENTATION, orient),
+        defHoriz ? 1 : 0,
+      );
     }
-    if (op === WindowsWidgetOpcode.WRAP_LAYOUT) {
-      const iw = view.itemWidth !== undefined && view.itemWidth !== 'auto' ? parseWindowsEdgePx(view.itemWidth) : -1;
-      const ih = view.itemHeight !== undefined && view.itemHeight !== 'auto' ? parseWindowsEdgePx(view.itemHeight) : -1;
-      setIfChanged(st, 'wiW', iw, () => producer.setStyleF32(id, WindowsStyleProp.WRAP_ITEM_WIDTH, iw), -1);
-      setIfChanged(st, 'wiH', ih, () => producer.setStyleF32(id, WindowsStyleProp.WRAP_ITEM_HEIGHT, ih), -1);
+    if (op === DesktopWidgetOpcode.WRAP_LAYOUT) {
+      const iw = view.itemWidth !== undefined && view.itemWidth !== 'auto' ? parseDesktopEdgePx(view.itemWidth) : -1;
+      const ih = view.itemHeight !== undefined && view.itemHeight !== 'auto' ? parseDesktopEdgePx(view.itemHeight) : -1;
+      setIfChanged(st, 'wiW', iw, () => producer.setStyleF32(id, DesktopStyleProp.WRAP_ITEM_WIDTH, iw), -1);
+      setIfChanged(st, 'wiH', ih, () => producer.setStyleF32(id, DesktopStyleProp.WRAP_ITEM_HEIGHT, ih), -1);
     }
-    if (op === WindowsWidgetOpcode.GRID_LAYOUT) {
+    if (op === DesktopWidgetOpcode.GRID_LAYOUT) {
       const rowsStr = view.rows || view.getRows?.().map((s) => s.toSpecString()).join(',') || '';
       const colsStr = view.columns || view.getColumns?.().map((s) => s.toSpecString()).join(',') || '';
-      setIfChanged(st, 'gRows', rowsStr, () =>
-        producer.setWidgetStringProp(id, WindowsWidgetOpcode.VIEW, WindowsViewProp.GRID_ROWS_SPEC, rowsStr),
-      '');
-      setIfChanged(st, 'gCols', colsStr, () =>
-        producer.setWidgetStringProp(id, WindowsWidgetOpcode.VIEW, WindowsViewProp.GRID_COLS_SPEC, colsStr),
-      '');
+      setIfChanged(
+        st,
+        'gRows',
+        rowsStr,
+        () => producer.setWidgetStringProp(id, DesktopWidgetOpcode.VIEW, DesktopViewProp.GRID_ROWS_SPEC, rowsStr),
+        '',
+      );
+      setIfChanged(
+        st,
+        'gCols',
+        colsStr,
+        () => producer.setWidgetStringProp(id, DesktopWidgetOpcode.VIEW, DesktopViewProp.GRID_COLS_SPEC, colsStr),
+        '',
+      );
     }
-    if (op === WindowsWidgetOpcode.FLEXBOX_LAYOUT || op === WindowsWidgetOpcode.VIEW) {
+    if (op === DesktopWidgetOpcode.FLEXBOX_LAYOUT || op === DesktopWidgetOpcode.VIEW) {
       const fd = mapFlexDirection(view.flexDirection);
       const fw = mapFlexWrap(view.flexWrap);
       const jc = mapJustify(view.justifyContent);
@@ -471,9 +502,9 @@ export function mountWindowsCompatRoot(
       setIfChanged(st, 'jc', jc, () => producer.setStyleI32(id, StyleProp.JUSTIFY_CONTENT, jc), 0);
       setIfChanged(st, 'ai', ai, () => producer.setStyleI32(id, StyleProp.ALIGN_ITEMS, ai), 0);
     }
-    if (op === WindowsWidgetOpcode.DOCK_LAYOUT) {
+    if (op === DesktopWidgetOpcode.DOCK_LAYOUT) {
       const slc = view.stretchLastChild !== false ? 1 : 0;
-      setIfChanged(st, 'slc', slc, () => producer.setStyleI32(id, WindowsStyleProp.STRETCH_LAST_CHILD, slc), 1);
+      setIfChanged(st, 'slc', slc, () => producer.setStyleI32(id, DesktopStyleProp.STRETCH_LAST_CHILD, slc), 1);
     }
 
     // Child attached layout props (Grid/Flex/Dock/Absolute)
@@ -481,10 +512,10 @@ export function mountWindowsCompatRoot(
     const gCol = Number(view.col) || 0;
     const gRS = Math.max(1, Number(view.rowSpan) || 1);
     const gCS = Math.max(1, Number(view.colSpan) || 1);
-    setIfChanged(st, 'gR', gRow, () => producer.setStyleI32(id, WindowsStyleProp.GRID_ROW, gRow), 0);
-    setIfChanged(st, 'gC', gCol, () => producer.setStyleI32(id, WindowsStyleProp.GRID_COL, gCol), 0);
-    setIfChanged(st, 'gRS', gRS, () => producer.setStyleI32(id, WindowsStyleProp.GRID_ROW_SPAN, gRS), 1);
-    setIfChanged(st, 'gCS', gCS, () => producer.setStyleI32(id, WindowsStyleProp.GRID_COL_SPAN, gCS), 1);
+    setIfChanged(st, 'gR', gRow, () => producer.setStyleI32(id, DesktopStyleProp.GRID_ROW, gRow), 0);
+    setIfChanged(st, 'gC', gCol, () => producer.setStyleI32(id, DesktopStyleProp.GRID_COL, gCol), 0);
+    setIfChanged(st, 'gRS', gRS, () => producer.setStyleI32(id, DesktopStyleProp.GRID_ROW_SPAN, gRS), 1);
+    setIfChanged(st, 'gCS', gCS, () => producer.setStyleI32(id, DesktopStyleProp.GRID_COL_SPAN, gCS), 1);
 
     const fg = Number(view.flexGrow) || 0;
     const fs = view.flexShrink !== undefined ? Number(view.flexShrink) : 1;
@@ -494,19 +525,19 @@ export function mountWindowsCompatRoot(
     setIfChanged(st, 'fs', fs, () => producer.setStyleF32(id, StyleProp.FLEX_SHRINK, fs), 1);
     emitDim('fb', StyleProp.FLEX_BASIS, view.flexBasis);
     setIfChanged(st, 'aSelf', aSelf, () => producer.setStyleI32(id, StyleProp.ALIGN_SELF, aSelf), 0);
-    setIfChanged(st, 'fOrd', fOrd, () => producer.setStyleI32(id, WindowsStyleProp.FLEX_ORDER, fOrd), 0);
+    setIfChanged(st, 'fOrd', fOrd, () => producer.setStyleI32(id, DesktopStyleProp.FLEX_ORDER, fOrd), 0);
 
     const dk = mapDock(view.dock);
-    setIfChanged(st, 'dk', dk, () => producer.setStyleI32(id, WindowsStyleProp.DOCK, dk), 0);
-    const aL = parseWindowsEdgePx(view.left);
-    const aT = parseWindowsEdgePx(view.top);
-    setIfChanged(st, 'aL', aL, () => producer.setStyleF32(id, WindowsStyleProp.ABS_LEFT, aL), 0);
-    setIfChanged(st, 'aT', aT, () => producer.setStyleF32(id, WindowsStyleProp.ABS_TOP, aT), 0);
+    setIfChanged(st, 'dk', dk, () => producer.setStyleI32(id, DesktopStyleProp.DOCK, dk), 0);
+    const aL = parseDesktopEdgePx(view.left);
+    const aT = parseDesktopEdgePx(view.top);
+    setIfChanged(st, 'aL', aL, () => producer.setStyleF32(id, DesktopStyleProp.ABS_LEFT, aL), 0);
+    setIfChanged(st, 'aT', aT, () => producer.setStyleF32(id, DesktopStyleProp.ABS_TOP, aT), 0);
 
     // 4. Host visuals & transforms
-    const isSwitch = op === WindowsWidgetOpcode.STD_SWITCH || op === WindowsWidgetOpcode.SWITCH;
-    const isProgress = op === WindowsWidgetOpcode.STD_PROGRESS || op === WindowsWidgetOpcode.PROGRESS;
-    const rawBg = parseWindowsColorRgba(view.backgroundColor, 0);
+    const isSwitch = op === DesktopWidgetOpcode.STD_SWITCH || op === DesktopWidgetOpcode.SWITCH;
+    const isProgress = op === DesktopWidgetOpcode.STD_PROGRESS || op === DesktopWidgetOpcode.PROGRESS;
+    const rawBg = parseDesktopColorRgba(view.backgroundColor, 0);
     const hostBg = isSwitch || isProgress ? 0 : rawBg;
     setIfChanged(st, 'bg', hostBg, () => producer.setHostBgColor(id, hostBg), 0);
 
@@ -521,16 +552,28 @@ export function mountWindowsCompatRoot(
 
     const radius = Number(view.borderTopLeftRadius) || 0;
     const bWidth = Number(view.borderTopWidth) || 0;
-    const bColor = parseWindowsColorRgba(view.borderTopColor, 0);
-    setIfChanged(st, 'rad', radius, () =>
-      producer.setWidgetProp(id, WindowsWidgetOpcode.VIEW, WindowsViewProp.CORNER_RADIUS, f32ToU32(radius)),
-    0);
-    setIfChanged(st, 'bw', bWidth, () =>
-      producer.setWidgetProp(id, WindowsWidgetOpcode.VIEW, WindowsViewProp.BORDER_WIDTH, f32ToU32(bWidth)),
-    0);
-    setIfChanged(st, 'bc', bColor, () =>
-      producer.setWidgetProp(id, WindowsWidgetOpcode.VIEW, WindowsViewProp.BORDER_COLOR, bColor),
-    0);
+    const bColor = parseDesktopColorRgba(view.borderTopColor, 0);
+    setIfChanged(
+      st,
+      'rad',
+      radius,
+      () => producer.setWidgetProp(id, DesktopWidgetOpcode.VIEW, DesktopViewProp.CORNER_RADIUS, f32ToU32(radius)),
+      0,
+    );
+    setIfChanged(
+      st,
+      'bw',
+      bWidth,
+      () => producer.setWidgetProp(id, DesktopWidgetOpcode.VIEW, DesktopViewProp.BORDER_WIDTH, f32ToU32(bWidth)),
+      0,
+    );
+    setIfChanged(
+      st,
+      'bc',
+      bColor,
+      () => producer.setWidgetProp(id, DesktopWidgetOpcode.VIEW, DesktopViewProp.BORDER_COLOR, bColor),
+      0,
+    );
 
     const tx = Number(view.translateX) || 0;
     const ty = Number(view.translateY) || 0;
@@ -547,36 +590,48 @@ export function mountWindowsCompatRoot(
     setIfChanged(st, 'ox', ox, () => producer.setHostTransform(id, TransformProp.ORIGIN_X, ox), 0.5);
     setIfChanged(st, 'oy', oy, () => producer.setHostTransform(id, TransformProp.ORIGIN_Y, oy), 0.5);
 
-    const isBtnOp = op === WindowsWidgetOpcode.STD_BUTTON || op === WindowsWidgetOpcode.BUTTON;
+    const isBtnOp = op === DesktopWidgetOpcode.STD_BUTTON || op === DesktopWidgetOpcode.BUTTON;
     const tapEnabled = viewHasTap(view) || isBtnOp;
-    setIfChanged(st, 'tap', tapEnabled, () =>
-      producer.setWidgetProp(id, WindowsWidgetOpcode.VIEW, WindowsViewProp.TAP_ENABLED, tapEnabled ? 1 : 0),
-    isBtnOp);
+    setIfChanged(
+      st,
+      'tap',
+      tapEnabled,
+      () => producer.setWidgetProp(id, DesktopWidgetOpcode.VIEW, DesktopViewProp.TAP_ENABLED, tapEnabled ? 1 : 0),
+      isBtnOp,
+    );
 
     // 5. Widget-specific props
-    const defaultTextCol = darkMode ? 0xf3f4f6ff : 0x111827ff;
+    const defaultTextCol = darkMode ? darkTextFallback : lightTextFallback;
+    const defaultAccent = darkMode ? darkAccentFallback : lightAccentFallback;
+    const defaultActivityAccent = parseDesktopColorRgba(
+      descriptor.defaultActivityAccentColor,
+      isLinux ? defaultAccent : 0x60cdffff,
+    );
+
     if (
-      op === WindowsWidgetOpcode.LABEL ||
-      op === WindowsWidgetOpcode.TEXT ||
-      op === WindowsWidgetOpcode.STD_BUTTON ||
-      op === WindowsWidgetOpcode.BUTTON ||
-      op === WindowsWidgetOpcode.TEXT_FIELD ||
-      op === WindowsWidgetOpcode.TEXT_VIEW ||
-      op === WindowsWidgetOpcode.INPUT
+      op === DesktopWidgetOpcode.LABEL ||
+      op === DesktopWidgetOpcode.TEXT ||
+      op === DesktopWidgetOpcode.STD_BUTTON ||
+      op === DesktopWidgetOpcode.BUTTON ||
+      op === DesktopWidgetOpcode.TEXT_FIELD ||
+      op === DesktopWidgetOpcode.TEXT_VIEW ||
+      op === DesktopWidgetOpcode.SEARCH_BAR ||
+      op === DesktopWidgetOpcode.INPUT
     ) {
-      const isBtn = op === WindowsWidgetOpcode.STD_BUTTON || op === WindowsWidgetOpcode.BUTTON;
+      const isBtn = op === DesktopWidgetOpcode.STD_BUTTON || op === DesktopWidgetOpcode.BUTTON;
       const isInp =
-        op === WindowsWidgetOpcode.TEXT_FIELD ||
-        op === WindowsWidgetOpcode.TEXT_VIEW ||
-        op === WindowsWidgetOpcode.INPUT;
+        op === DesktopWidgetOpcode.TEXT_FIELD ||
+        op === DesktopWidgetOpcode.TEXT_VIEW ||
+        op === DesktopWidgetOpcode.SEARCH_BAR ||
+        op === DesktopWidgetOpcode.INPUT;
       const wop = isInp
-        ? WindowsWidgetOpcode.INPUT
+        ? DesktopWidgetOpcode.INPUT
         : isBtn
-          ? WindowsWidgetOpcode.BUTTON
-          : WindowsWidgetOpcode.TEXT;
+          ? DesktopWidgetOpcode.BUTTON
+          : DesktopWidgetOpcode.TEXT;
       const textVal = view.formattedText ? view.formattedText.toString() : String(view.text ?? '');
       const fontSize = Number.isFinite(view.fontSize) && (view.fontSize ?? 0) > 0 ? view.fontSize! : 14;
-      const textCol = parseWindowsColorRgba(view.color, defaultTextCol);
+      const textCol = parseDesktopColorRgba(view.color, defaultTextCol);
       const tAlign = mapTextAlign(view.textAlignment, isBtn);
       const weight = mapFontWeight(view.fontWeight);
       const italic = view.fontStyle === 'italic';
@@ -584,108 +639,108 @@ export function mountWindowsCompatRoot(
       const maxLines = Number(view.maxLines) || 0;
       const family = view.fontFamily ? String(view.fontFamily) : '';
 
-      setIfChanged(st, 'txt', textVal, () => producer.setWidgetStringProp(id, wop, WindowsTextProp.TEXT, textVal));
-      setIfChanged(st, 'fsz', fontSize, () => producer.setWidgetPropF32(id, wop, WindowsTextProp.FONT_SIZE, fontSize));
-      setIfChanged(st, 'tcol', textCol, () => producer.setWidgetProp(id, wop, WindowsTextProp.COLOR, textCol));
-      setIfChanged(st, 'ta', tAlign, () => producer.setWidgetProp(id, wop, WindowsTextProp.TEXT_ALIGN, tAlign));
-      setIfChanged(st, 'fwg', weight, () => producer.setWidgetProp(id, wop, WindowsTextProp.FONT_WEIGHT, weight));
-      setIfChanged(st, 'fit', italic, () => producer.setWidgetProp(id, wop, WindowsTextProp.FONT_ITALIC, italic ? 1 : 0));
-      setIfChanged(st, 'twr', wrap, () => producer.setWidgetProp(id, wop, WindowsTextProp.TEXT_WRAP, wrap ? 1 : 0));
-      setIfChanged(st, 'mln', maxLines, () => producer.setWidgetProp(id, wop, WindowsTextProp.MAX_LINES, maxLines));
+      setIfChanged(st, 'txt', textVal, () => producer.setWidgetStringProp(id, wop, DesktopTextProp.TEXT, textVal));
+      setIfChanged(st, 'fsz', fontSize, () => producer.setWidgetPropF32(id, wop, DesktopTextProp.FONT_SIZE, fontSize));
+      setIfChanged(st, 'tcol', textCol, () => producer.setWidgetProp(id, wop, DesktopTextProp.COLOR, textCol));
+      setIfChanged(st, 'ta', tAlign, () => producer.setWidgetProp(id, wop, DesktopTextProp.TEXT_ALIGN, tAlign));
+      setIfChanged(st, 'fwg', weight, () => producer.setWidgetProp(id, wop, DesktopTextProp.FONT_WEIGHT, weight));
+      setIfChanged(st, 'fit', italic, () => producer.setWidgetProp(id, wop, DesktopTextProp.FONT_ITALIC, italic ? 1 : 0));
+      setIfChanged(st, 'twr', wrap, () => producer.setWidgetProp(id, wop, DesktopTextProp.TEXT_WRAP, wrap ? 1 : 0));
+      setIfChanged(st, 'mln', maxLines, () => producer.setWidgetProp(id, wop, DesktopTextProp.MAX_LINES, maxLines));
       if (family) {
         setIfChanged(st, 'ffam', family, () =>
-          producer.setWidgetStringProp(id, wop, WindowsTextProp.FONT_FAMILY, family),
+          producer.setWidgetStringProp(id, wop, DesktopTextProp.FONT_FAMILY, family),
         );
       }
 
       if (isInp) {
         const hint = String(view.hint ?? '');
-        const pCol = parseWindowsColorRgba(view.placeholderColor, darkMode ? 0x9ca3afcc : 0x6b7280cc);
+        const pCol = parseDesktopColorRgba(view.placeholderColor, darkMode ? 0x9ca3afcc : 0x6b7280cc);
         const editable = view.editable !== false;
         const secure = Boolean(view.secure);
         const maxLen = Number.isFinite(view.maxLength) ? Math.max(0, view.maxLength!) : 0;
-        setIfChanged(st, 'hint', hint, () => producer.setWidgetStringProp(id, wop, WindowsInputProp.HINT, hint));
-        setIfChanged(st, 'pcol', pCol, () => producer.setWidgetProp(id, wop, WindowsInputProp.PLACEHOLDER_COLOR, pCol));
-        setIfChanged(st, 'ed', editable, () => producer.setWidgetProp(id, wop, WindowsInputProp.EDITABLE, editable ? 1 : 0));
-        setIfChanged(st, 'sec', secure, () => producer.setWidgetProp(id, wop, WindowsInputProp.SECURE, secure ? 1 : 0));
-        setIfChanged(st, 'ml', maxLen, () => producer.setWidgetProp(id, wop, WindowsInputProp.MAX_LENGTH, maxLen));
+        setIfChanged(st, 'hint', hint, () => producer.setWidgetStringProp(id, wop, DesktopInputProp.HINT, hint));
+        setIfChanged(st, 'pcol', pCol, () => producer.setWidgetProp(id, wop, DesktopInputProp.PLACEHOLDER_COLOR, pCol));
+        setIfChanged(st, 'ed', editable, () => producer.setWidgetProp(id, wop, DesktopInputProp.EDITABLE, editable ? 1 : 0));
+        setIfChanged(st, 'sec', secure, () => producer.setWidgetProp(id, wop, DesktopInputProp.SECURE, secure ? 1 : 0));
+        setIfChanged(st, 'ml', maxLen, () => producer.setWidgetProp(id, wop, DesktopInputProp.MAX_LENGTH, maxLen));
       }
     } else if (isSwitch) {
       const checked = Boolean(view.checked);
-      const accent = parseWindowsColorRgba(view.color ?? view.backgroundColor, 0x0078d4ff);
-      const offBg = parseWindowsColorRgba(view.offBackgroundColor, 0);
+      const accent = parseDesktopColorRgba(view.color ?? view.backgroundColor, defaultAccent);
+      const offBg = parseDesktopColorRgba(view.offBackgroundColor, 0);
       setIfChanged(st, 'chk', checked, () =>
-        producer.setWidgetProp(id, WindowsWidgetOpcode.SWITCH, WindowsSwitchProp.CHECKED, checked ? 1 : 0),
+        producer.setWidgetProp(id, DesktopWidgetOpcode.SWITCH, DesktopSwitchProp.CHECKED, checked ? 1 : 0),
       );
       setIfChanged(st, 'acc', accent, () =>
-        producer.setWidgetProp(id, WindowsWidgetOpcode.SWITCH, WindowsSwitchProp.ACCENT_COLOR, accent),
+        producer.setWidgetProp(id, DesktopWidgetOpcode.SWITCH, DesktopSwitchProp.ACCENT_COLOR, accent),
       );
       setIfChanged(st, 'offBg', offBg, () =>
-        producer.setWidgetProp(id, WindowsWidgetOpcode.SWITCH, WindowsSwitchProp.OFF_BG_COLOR, offBg),
+        producer.setWidgetProp(id, DesktopWidgetOpcode.SWITCH, DesktopSwitchProp.OFF_BG_COLOR, offBg),
       );
-    } else if (op === WindowsWidgetOpcode.STD_SLIDER || op === WindowsWidgetOpcode.SLIDER) {
+    } else if (op === DesktopWidgetOpcode.STD_SLIDER || op === DesktopWidgetOpcode.SLIDER) {
       const val = Number(view.value) || 0;
       const minV = Number(view.minValue) || 0;
       const maxV = view.maxValue !== undefined ? Number(view.maxValue) : 100;
-      const accent = parseWindowsColorRgba(view.color ?? view.backgroundColor, 0x0078d4ff);
+      const accent = parseDesktopColorRgba(view.color ?? view.backgroundColor, defaultAccent);
       setIfChanged(st, 'sMin', minV, () =>
-        producer.setWidgetPropF32(id, WindowsWidgetOpcode.SLIDER, WindowsSliderProp.MIN_VALUE, minV),
+        producer.setWidgetPropF32(id, DesktopWidgetOpcode.SLIDER, DesktopSliderProp.MIN_VALUE, minV),
       );
       setIfChanged(st, 'sMax', maxV, () =>
-        producer.setWidgetPropF32(id, WindowsWidgetOpcode.SLIDER, WindowsSliderProp.MAX_VALUE, maxV),
+        producer.setWidgetPropF32(id, DesktopWidgetOpcode.SLIDER, DesktopSliderProp.MAX_VALUE, maxV),
       );
       setIfChanged(st, 'sVal', val, () =>
-        producer.setWidgetPropF32(id, WindowsWidgetOpcode.SLIDER, WindowsSliderProp.VALUE, val),
+        producer.setWidgetPropF32(id, DesktopWidgetOpcode.SLIDER, DesktopSliderProp.VALUE, val),
       );
       setIfChanged(st, 'acc', accent, () =>
-        producer.setWidgetProp(id, WindowsWidgetOpcode.SLIDER, WindowsSliderProp.ACCENT_COLOR, accent),
+        producer.setWidgetProp(id, DesktopWidgetOpcode.SLIDER, DesktopSliderProp.ACCENT_COLOR, accent),
       );
     } else if (isProgress) {
       const val = Number(view.value) || 0;
       const maxV = view.maxValue !== undefined ? Number(view.maxValue) : 100;
-      const accent = parseWindowsColorRgba(view.color, 0x0078d4ff);
+      const accent = parseDesktopColorRgba(view.color, defaultAccent);
       const track = rawBg;
       setIfChanged(st, 'pMax', maxV, () =>
-        producer.setWidgetPropF32(id, WindowsWidgetOpcode.PROGRESS, WindowsProgressProp.MAX_VALUE, maxV),
+        producer.setWidgetPropF32(id, DesktopWidgetOpcode.PROGRESS, DesktopProgressProp.MAX_VALUE, maxV),
       );
       setIfChanged(st, 'pVal', val, () =>
-        producer.setWidgetPropF32(id, WindowsWidgetOpcode.PROGRESS, WindowsProgressProp.VALUE, val),
+        producer.setWidgetPropF32(id, DesktopWidgetOpcode.PROGRESS, DesktopProgressProp.VALUE, val),
       );
       setIfChanged(st, 'acc', accent, () =>
-        producer.setWidgetProp(id, WindowsWidgetOpcode.PROGRESS, WindowsProgressProp.ACCENT_COLOR, accent),
+        producer.setWidgetProp(id, DesktopWidgetOpcode.PROGRESS, DesktopProgressProp.ACCENT_COLOR, accent),
       );
       setIfChanged(st, 'trk', track, () =>
-        producer.setWidgetProp(id, WindowsWidgetOpcode.PROGRESS, WindowsProgressProp.TRACK_COLOR, track),
+        producer.setWidgetProp(id, DesktopWidgetOpcode.PROGRESS, DesktopProgressProp.TRACK_COLOR, track),
       );
     } else if (
-      op === WindowsWidgetOpcode.STD_ACTIVITY_INDICATOR ||
-      op === WindowsWidgetOpcode.ACTIVITY_INDICATOR
+      op === DesktopWidgetOpcode.STD_ACTIVITY_INDICATOR ||
+      op === DesktopWidgetOpcode.ACTIVITY_INDICATOR
     ) {
       const busy = Boolean(view.busy);
-      const accent = parseWindowsColorRgba(view.color, 0x60cdffff);
+      const accent = parseDesktopColorRgba(view.color, defaultActivityAccent);
       setIfChanged(st, 'busy', busy, () =>
-        producer.setWidgetProp(id, WindowsWidgetOpcode.ACTIVITY_INDICATOR, WindowsActivityProp.BUSY, busy ? 1 : 0),
+        producer.setWidgetProp(id, DesktopWidgetOpcode.ACTIVITY_INDICATOR, DesktopActivityProp.BUSY, busy ? 1 : 0),
       );
       setIfChanged(st, 'acc', accent, () =>
-        producer.setWidgetProp(id, WindowsWidgetOpcode.ACTIVITY_INDICATOR, WindowsActivityProp.ACCENT_COLOR, accent),
+        producer.setWidgetProp(id, DesktopWidgetOpcode.ACTIVITY_INDICATOR, DesktopActivityProp.ACCENT_COLOR, accent),
       );
-    } else if (op === WindowsWidgetOpcode.SCROLL_VIEW || op === WindowsWidgetOpcode.SCROLL) {
+    } else if (op === DesktopWidgetOpcode.SCROLL_VIEW || op === DesktopWidgetOpcode.SCROLL) {
       const orient = view.orientation === 'horizontal' ? 1 : 0;
       const showBar = view.scrollBarIndicatorVisible !== false ? 1 : 0;
       setIfChanged(st, 'sOri', orient, () =>
-        producer.setWidgetProp(id, WindowsWidgetOpcode.SCROLL, WindowsScrollProp.ORIENTATION, orient),
+        producer.setWidgetProp(id, DesktopWidgetOpcode.SCROLL, DesktopScrollProp.ORIENTATION, orient),
       );
       setIfChanged(st, 'sBar', showBar, () =>
-        producer.setWidgetProp(id, WindowsWidgetOpcode.SCROLL, WindowsScrollProp.SHOW_INDICATOR, showBar),
+        producer.setWidgetProp(id, DesktopWidgetOpcode.SCROLL, DesktopScrollProp.SHOW_INDICATOR, showBar),
       );
-    } else if (op === WindowsWidgetOpcode.STD_IMAGE || op === WindowsWidgetOpcode.IMAGE) {
+    } else if (op === DesktopWidgetOpcode.STD_IMAGE || op === DesktopWidgetOpcode.IMAGE) {
       const src = typeof view.src === 'string' ? view.src : '';
       const stretch = mapImageStretch(view.stretch);
       setIfChanged(st, 'src', src, () =>
-        producer.setWidgetStringProp(id, WindowsWidgetOpcode.IMAGE, WindowsImageProp.SRC, src),
+        producer.setWidgetStringProp(id, DesktopWidgetOpcode.IMAGE, DesktopImageProp.SRC, src),
       );
       setIfChanged(st, 'str', stretch, () =>
-        producer.setWidgetProp(id, WindowsWidgetOpcode.IMAGE, WindowsImageProp.STRETCH, stretch),
+        producer.setWidgetProp(id, DesktopWidgetOpcode.IMAGE, DesktopImageProp.STRETCH, stretch),
       );
     }
 
@@ -718,7 +773,7 @@ export function mountWindowsCompatRoot(
     return id;
   };
 
-  const syncNow = (): WindowsRuntimeStats => {
+  const syncNow = (): DesktopRuntimeStats => {
     syncScheduled = false;
     if (closed || !runtime.isOpen) return runtime.getStats();
 
@@ -763,7 +818,7 @@ export function mountWindowsCompatRoot(
   };
 
   // Route C++ native host events back to compat views
-  const unsubEvents = runtime.onEvent((ev: WindowsHostEvent) => {
+  const unsubEvents = runtime.onEvent((ev: DesktopHostEvent) => {
     if (ev.type === 'close') {
       closed = true;
       options.onClose?.();
@@ -788,6 +843,11 @@ export function mountWindowsCompatRoot(
           view.notify?.({ eventName: 'tap', object: view });
         }
         scheduleSync();
+        break;
+      case 'hover':
+        if (view.hasListeners?.('hover')) {
+          view.notify?.({ eventName: 'hover', object: view, x: ev.x ?? 0, y: ev.y ?? 0 });
+        }
         break;
       case 'textChange':
         if (st) st.props.set('txt', ev.text ?? '');
@@ -831,6 +891,20 @@ export function mountWindowsCompatRoot(
           });
         }
         break;
+      case 'focus':
+        if (typeof view._onSabUiEvent === 'function') {
+          view._onSabUiEvent('focus');
+        } else if (view.hasListeners?.('focus')) {
+          view.notify?.({ eventName: 'focus', object: view });
+        }
+        break;
+      case 'blur':
+        if (typeof view._onSabUiEvent === 'function') {
+          view._onSabUiEvent('blur');
+        } else if (view.hasListeners?.('blur')) {
+          view.notify?.({ eventName: 'blur', object: view });
+        }
+        break;
       default:
         break;
     }
@@ -860,10 +934,11 @@ export function mountWindowsCompatRoot(
     setDarkMode(dark: boolean) {
       darkMode = dark;
       runtime.setDarkMode(dark);
-      // Force re-evaluation of default text colors on theme flip
+      // Force re-evaluation of default theme colors on dark/light flip
       for (const st of viewToState.values()) {
         st.props.delete('tcol');
         st.props.delete('pcol');
+        st.props.delete('acc');
       }
       syncNow();
     },

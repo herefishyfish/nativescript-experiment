@@ -1,7 +1,9 @@
 import { StyleUnit } from '@ns-experiment/kernel';
 
-/** Extended Windows native widget opcodes aligned with `NsWin32D2DHost.h` & `@ns-experiment/compat`. */
-export const WindowsWidgetOpcode = {
+/**
+ * Canonical desktop native widget opcodes aligned with `NsDesktopTypes.h` & `@ns-experiment/compat`.
+ */
+export const DesktopWidgetOpcode = {
   VIEW: 0xa0,
   TEXT: 0xa1,
   IMAGE: 0xa2,
@@ -35,8 +37,8 @@ export const WindowsWidgetOpcode = {
   SEARCH_BAR: 0xc2,
 } as const;
 
-/** Extended layout style prop IDs aligned with `NsWin32D2DHost.h` (`OP_LAYOUT_SET_F32` / `I32`). */
-export const WindowsStyleProp = {
+/** Extended desktop layout style prop IDs aligned with `NsDesktopTypes.h` (`OP_LAYOUT_SET_F32` / `I32`). */
+export const DesktopStyleProp = {
   ABS_LEFT: 40,
   ABS_TOP: 41,
   WRAP_ITEM_WIDTH: 42,
@@ -54,7 +56,7 @@ export const WindowsStyleProp = {
   FLEX_ORDER: 59,
 } as const;
 
-export const WindowsViewProp = {
+export const DesktopViewProp = {
   CORNER_RADIUS: 1,
   BORDER_WIDTH: 2,
   BORDER_COLOR: 3,
@@ -65,7 +67,7 @@ export const WindowsViewProp = {
   GRID_COLS_SPEC: 10,
 } as const;
 
-export const WindowsTextProp = {
+export const DesktopTextProp = {
   TEXT: 1,
   FONT_SIZE: 2,
   COLOR: 3,
@@ -78,7 +80,7 @@ export const WindowsTextProp = {
   VERTICAL_ALIGN: 10,
 } as const;
 
-export const WindowsInputProp = {
+export const DesktopInputProp = {
   HINT: 20,
   PLACEHOLDER_COLOR: 21,
   EDITABLE: 22,
@@ -86,32 +88,32 @@ export const WindowsInputProp = {
   MAX_LENGTH: 24,
 } as const;
 
-export const WindowsSwitchProp = {
+export const DesktopSwitchProp = {
   CHECKED: 1,
   ACCENT_COLOR: 2,
   OFF_BG_COLOR: 3,
 } as const;
 
-export const WindowsSliderProp = {
+export const DesktopSliderProp = {
   VALUE: 1,
   MIN_VALUE: 2,
   MAX_VALUE: 3,
   ACCENT_COLOR: 4,
 } as const;
 
-export const WindowsProgressProp = {
+export const DesktopProgressProp = {
   VALUE: 1,
   MAX_VALUE: 2,
   ACCENT_COLOR: 3,
   TRACK_COLOR: 4,
 } as const;
 
-export const WindowsActivityProp = {
+export const DesktopActivityProp = {
   BUSY: 1,
   ACCENT_COLOR: 2,
 } as const;
 
-export const WindowsScrollProp = {
+export const DesktopScrollProp = {
   ORIENTATION: 1,
   SCROLL_X: 2,
   SCROLL_Y: 3,
@@ -120,13 +122,13 @@ export const WindowsScrollProp = {
   CONTENT_SIZE: 6,
 } as const;
 
-export const WindowsImageProp = {
+export const DesktopImageProp = {
   SRC: 1,
   STRETCH: 2,
   TINT_COLOR: 3,
 } as const;
 
-const NAMED_COLORS: Record<string, number> = {
+const DESKTOP_NAMED_COLORS: Record<string, number> = {
   transparent: 0x00000000,
   black: 0x000000ff,
   white: 0xffffffff,
@@ -145,7 +147,7 @@ const NAMED_COLORS: Record<string, number> = {
 };
 
 /** Parse a CSS color string, CompatColor-like object, or numeric 0xRRGGBBAA into canonical uint32 RGBA. */
-export function parseWindowsColorRgba(input: unknown, fallback = 0): number {
+export function parseDesktopColorRgba(input: unknown, fallback = 0): number {
   if (input === undefined || input === null || input === '') return fallback >>> 0;
   if (typeof input === 'number') return Number.isFinite(input) ? input >>> 0 : fallback >>> 0;
   if (typeof input === 'object') {
@@ -158,12 +160,12 @@ export function parseWindowsColorRgba(input: unknown, fallback = 0): number {
       const u = o.argb >>> 0;
       return (((u & 0xffffff) << 8) | ((u >>> 24) & 0xff)) >>> 0;
     }
-    if (typeof o.hex === 'string') return parseWindowsColorRgba(o.hex, fallback);
-    return parseWindowsColorRgba(String(input), fallback);
+    if (typeof o.hex === 'string') return parseDesktopColorRgba(o.hex, fallback);
+    return parseDesktopColorRgba(String(input), fallback);
   }
   const s = String(input).trim().toLowerCase();
   if (!s) return fallback >>> 0;
-  const named = NAMED_COLORS[s];
+  const named = DESKTOP_NAMED_COLORS[s];
   if (named !== undefined) return named >>> 0;
 
   if (s.startsWith('#')) {
@@ -205,7 +207,7 @@ export function parseWindowsColorRgba(input: unknown, fallback = 0): number {
 }
 
 /** Parse a NativeScript LengthValue into `(unit, value)` for SAB `LAYOUT_SET_F32`. */
-export function parseWindowsDim(raw: unknown): { unit: StyleUnit; value: number } {
+export function parseDesktopDim(raw: unknown): { unit: StyleUnit; value: number } {
   if (raw === undefined || raw === null || raw === '' || raw === 'auto' || raw === 'none') {
     return { unit: StyleUnit.AUTO, value: 0 };
   }
@@ -229,7 +231,8 @@ export function parseWindowsDim(raw: unknown): { unit: StyleUnit; value: number 
   return Number.isFinite(n) ? { unit: StyleUnit.POINTS, value: n } : { unit: StyleUnit.AUTO, value: 0 };
 }
 
-export function parseWindowsEdgePx(raw: unknown): number {
+/** Parse a margin/padding/edge length into DIP pixels. */
+export function parseDesktopEdgePx(raw: unknown): number {
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
   if (typeof raw === 'object' && raw !== null && 'value' in raw) {
     const v = Number((raw as { value?: number }).value);

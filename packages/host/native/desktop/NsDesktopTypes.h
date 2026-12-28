@@ -1,25 +1,13 @@
 #pragma once
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-
-#include <windows.h>
-#include <d2d1.h>
-#include <dwrite.h>
-#include <wincodec.h>
-#include <dwmapi.h>
-#include <wrl/client.h>
-
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
-namespace ns::win32 {
+namespace ns::desktop {
 
 // Canonical @ns-experiment/kernel SAB CommandRingBuffer ABI
 static constexpr uint32_t kRingMagic = 0x4e534b31u; // "NSK1"
@@ -98,13 +86,13 @@ enum StylePropId : uint16_t {
   SP_BORDER = 32,
   SP_INSET = 33,
 
-  // Extended Windows/Compat F32 layout props
+  // Extended Desktop/Compat F32 layout props
   SP_ABS_LEFT = 40,
   SP_ABS_TOP = 41,
   SP_WRAP_ITEM_WIDTH = 42,
   SP_WRAP_ITEM_HEIGHT = 43,
 
-  // Extended Windows/Compat I32 layout props
+  // Extended Desktop/Compat I32 layout props
   SP_HORIZONTAL_ALIGNMENT = 50,
   SP_VERTICAL_ALIGNMENT = 51,
   SP_ORIENTATION = 52,
@@ -175,7 +163,7 @@ enum WidgetOp : uint8_t {
   WOP_STD_SEARCH_BAR = 0xc2,
 };
 
-enum WinViewPropId : uint16_t {
+enum DesktopViewPropId : uint16_t {
   VP_CORNER_RADIUS = 1,
   VP_BORDER_WIDTH = 2,
   VP_BORDER_COLOR = 3,
@@ -186,7 +174,7 @@ enum WinViewPropId : uint16_t {
   VP_GRID_COLS_SPEC = 10,
 };
 
-enum WinTextPropId : uint16_t {
+enum DesktopTextPropId : uint16_t {
   TP_TEXT = 1,
   TP_FONT_SIZE = 2,
   TP_COLOR = 3,
@@ -199,7 +187,7 @@ enum WinTextPropId : uint16_t {
   TP_VERTICAL_ALIGN = 10,
 };
 
-enum WinInputPropId : uint16_t {
+enum DesktopInputPropId : uint16_t {
   IP_HINT = 20,
   IP_PLACEHOLDER_COLOR = 21,
   IP_EDITABLE = 22,
@@ -207,32 +195,32 @@ enum WinInputPropId : uint16_t {
   IP_MAX_LENGTH = 24,
 };
 
-enum WinSwitchPropId : uint16_t {
+enum DesktopSwitchPropId : uint16_t {
   SWP_CHECKED = 1,
   SWP_ACCENT_COLOR = 2,
   SWP_OFF_BG_COLOR = 3,
 };
 
-enum WinSliderPropId : uint16_t {
+enum DesktopSliderPropId : uint16_t {
   SLP_VALUE = 1,
   SLP_MIN_VALUE = 2,
   SLP_MAX_VALUE = 3,
   SLP_ACCENT_COLOR = 4,
 };
 
-enum WinProgressPropId : uint16_t {
+enum DesktopProgressPropId : uint16_t {
   PRP_VALUE = 1,
   PRP_MAX_VALUE = 2,
   PRP_ACCENT_COLOR = 3,
   PRP_TRACK_COLOR = 4,
 };
 
-enum WinActivityPropId : uint16_t {
+enum DesktopActivityPropId : uint16_t {
   ACP_BUSY = 1,
   ACP_ACCENT_COLOR = 2,
 };
 
-enum WinScrollPropId : uint16_t {
+enum DesktopScrollPropId : uint16_t {
   SCP_ORIENTATION = 1,
   SCP_SCROLL_X = 2,
   SCP_SCROLL_Y = 3,
@@ -241,7 +229,7 @@ enum WinScrollPropId : uint16_t {
   SCP_CONTENT_SIZE = 6,
 };
 
-enum WinImagePropId : uint16_t {
+enum DesktopImagePropId : uint16_t {
   IMP_SRC = 1,
   IMP_STRETCH = 2,
   IMP_TINT_COLOR = 3,
@@ -294,7 +282,18 @@ enum class MeasureMode : uint8_t {
   Exactly,
 };
 
-enum class HostEventType : uint8_t {
+enum class NsThemeStyle : uint8_t {
+  Fluent = 0,   // Windows 11 Fluent Design palette & control styling
+  Adwaita = 1,  // Linux GNOME Adwaita palette & control styling
+};
+
+enum class NsCursorKind : uint8_t {
+  Default = 0,
+  Pointer = 1,
+  Text = 2,
+};
+
+enum class NsDesktopEventType : uint8_t {
   Tap = 0,
   Hover,
   TextChange,
@@ -307,8 +306,76 @@ enum class HostEventType : uint8_t {
   Close,
 };
 
-struct WinHostEvent {
-  HostEventType type = HostEventType::Tap;
+struct NsColorRgba {
+  uint32_t value = 0u; // Canonical 0xRRGGBBAA
+
+  constexpr NsColorRgba() = default;
+  constexpr explicit NsColorRgba(uint32_t rgba) : value(rgba) {}
+
+  static constexpr NsColorRgba fromRgba(uint32_t rgba) { return NsColorRgba(rgba); }
+  static constexpr NsColorRgba fromChannels(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255u) {
+    return NsColorRgba(
+      (static_cast<uint32_t>(r) << 24) |
+      (static_cast<uint32_t>(g) << 16) |
+      (static_cast<uint32_t>(b) << 8) |
+      static_cast<uint32_t>(a)
+    );
+  }
+
+  constexpr uint8_t r() const { return static_cast<uint8_t>((value >> 24) & 0xffu); }
+  constexpr uint8_t g() const { return static_cast<uint8_t>((value >> 16) & 0xffu); }
+  constexpr uint8_t b() const { return static_cast<uint8_t>((value >> 8) & 0xffu); }
+  constexpr uint8_t a() const { return static_cast<uint8_t>(value & 0xffu); }
+
+  constexpr float rf() const { return static_cast<float>(r()) / 255.0f; }
+  constexpr float gf() const { return static_cast<float>(g()) / 255.0f; }
+  constexpr float bf() const { return static_cast<float>(b()) / 255.0f; }
+  constexpr float af() const { return static_cast<float>(a()) / 255.0f; }
+
+  constexpr bool isTransparent() const { return a() == 0u; }
+
+  NsColorRgba withAlphaMul(float mul) const {
+    float c = mul < 0.0f ? 0.0f : (mul > 1.0f ? 1.0f : mul);
+    uint8_t nextA = static_cast<uint8_t>(std::round(static_cast<float>(a()) * c));
+    return NsColorRgba((value & 0xffffff00u) | static_cast<uint32_t>(nextA));
+  }
+};
+
+struct NsPoint {
+  float x = 0.0f;
+  float y = 0.0f;
+};
+
+struct NsRect {
+  float x = 0.0f;
+  float y = 0.0f;
+  float width = 0.0f;
+  float height = 0.0f;
+
+  constexpr float left() const { return x; }
+  constexpr float top() const { return y; }
+  constexpr float right() const { return x + width; }
+  constexpr float bottom() const { return y + height; }
+};
+
+struct NsTextStyle {
+  std::string fontFamily; // Empty = backend native UI font
+  float fontSize = 14.0f;
+  int fontWeight = 400;
+  bool italic = false;
+  int textAlign = 0;      // 0=left, 1=center, 2=right
+  int verticalAlign = 1;  // 0=top, 1=center, 2=bottom
+  bool textWrap = false;
+  int maxLines = 0;
+};
+
+struct NsTextMetrics {
+  float width = 0.0f;
+  float height = 0.0f;
+};
+
+struct NsDesktopEvent {
+  NsDesktopEventType type = NsDesktopEventType::Tap;
   uint32_t nodeId = 0;
   float x = 0.0f;
   float y = 0.0f;
@@ -321,8 +388,8 @@ struct WinHostEvent {
   float scrollY = 0.0f;
 };
 
-struct WinWindowCreateOptions {
-  std::string title = "NativeScript Windows";
+struct NsWindowCreateOptions {
+  std::string title = "NativeScript Desktop";
   int width = 1200;
   int height = 800;
   int minWidth = 480;
@@ -332,7 +399,7 @@ struct WinWindowCreateOptions {
   bool hidden = false;
 };
 
-struct WinHostStats {
+struct NsDesktopStats {
   bool open = false;
   uint32_t nodeCount = 0;
   uint64_t frameCount = 0;
@@ -340,14 +407,89 @@ struct WinHostStats {
   float height = 0.0f;
   float dpiScale = 1.0f;
   double lastLayoutMs = 0.0;
+  std::string displayBackend = "offscreen";
 };
 
-struct WinTextMetrics {
-  float width = 0.0f;
-  float height = 0.0f;
+/**
+ * Pure ISO C++17 2D affine matrix:
+ *   x' = xx * x + xy * y + x0
+ *   y' = yx * x + yy * y + y0
+ * Shared by hit-testing, world-rect computation, and optional platform backends.
+ */
+struct NsMat2D {
+  double xx = 1.0;
+  double yx = 0.0;
+  double xy = 0.0;
+  double yy = 1.0;
+  double x0 = 0.0;
+  double y0 = 0.0;
+
+  static constexpr NsMat2D identity() { return {}; }
+
+  static constexpr NsMat2D translation(double tx, double ty) {
+    return {1.0, 0.0, 0.0, 1.0, tx, ty};
+  }
+
+  static constexpr NsMat2D scale(double sx, double sy) {
+    return {sx, 0.0, 0.0, sy, 0.0, 0.0};
+  }
+
+  static NsMat2D rotationDeg(double deg) {
+    constexpr double kPi = 3.14159265358979323846;
+    double rad = deg * kPi / 180.0;
+    double c = std::cos(rad);
+    double s = std::sin(rad);
+    return {c, s, -s, c, 0.0, 0.0};
+  }
+
+  /** Compose outer(inner(p)): applies inner first, then outer. */
+  static constexpr NsMat2D compose(const NsMat2D& outer, const NsMat2D& inner) {
+    return {
+      outer.xx * inner.xx + outer.xy * inner.yx,
+      outer.yx * inner.xx + outer.yy * inner.yx,
+      outer.xx * inner.xy + outer.xy * inner.yy,
+      outer.yx * inner.xy + outer.yy * inner.yy,
+      outer.xx * inner.x0 + outer.xy * inner.y0 + outer.x0,
+      outer.yx * inner.x0 + outer.yy * inner.y0 + outer.y0,
+    };
+  }
+
+  /** Build local transform: T(tx + ox, ty + oy) * R(rotDeg) * S(sx, sy) * T(-ox, -oy). */
+  static NsMat2D fromTransform(
+    double tx, double ty, double sx, double sy, double rotDeg, double ox, double oy
+  ) {
+    if (sx == 1.0 && sy == 1.0 && rotDeg == 0.0) {
+      return translation(tx, ty);
+    }
+    NsMat2D m = translation(-ox, -oy);
+    m = compose(scale(sx, sy), m);
+    m = compose(rotationDeg(rotDeg), m);
+    m = compose(translation(tx + ox, ty + oy), m);
+    return m;
+  }
+
+  NsPoint transformPoint(double x, double y) const {
+    return {
+      static_cast<float>(xx * x + xy * y + x0),
+      static_cast<float>(yx * x + yy * y + y0),
+    };
+  }
+
+  bool invert(NsMat2D& out) const {
+    double det = xx * yy - xy * yx;
+    if (std::fabs(det) < 1e-12) return false;
+    double invDet = 1.0 / det;
+    out.xx = yy * invDet;
+    out.yx = -yx * invDet;
+    out.xy = -xy * invDet;
+    out.yy = xx * invDet;
+    out.x0 = -(out.xx * x0 + out.xy * y0);
+    out.y0 = -(out.yx * x0 + out.yy * y0);
+    return true;
+  }
 };
 
-struct WinD2DNode {
+struct NsDesktopNode {
   uint32_t id = 0;
   uint32_t parentId = 0;
   std::vector<uint32_t> children;
@@ -373,8 +515,8 @@ struct WinD2DNode {
   int orientation = 0;
 
   // Flexbox
-  int flexDirection = 0; // 0=row, 1=column, 2=row-reverse, 3=column-reverse
-  int flexWrap = 0;      // 0=nowrap, 1=wrap, 2=wrap-reverse
+  int flexDirection = 0;  // 0=row, 1=column, 2=row-reverse, 3=column-reverse
+  int flexWrap = 0;       // 0=nowrap, 1=wrap, 2=wrap-reverse
   int justifyContent = 0; // 0=start, 1=end, 2=center, 3=space-between, 4=space-around, 5=space-evenly
   int alignItems = 0;     // 0=stretch, 1=start, 2=end, 3=center
   int alignSelf = 0;      // 0=auto, 1=stretch, 2=start, 3=end, 4=center
@@ -433,9 +575,9 @@ struct WinD2DNode {
   float originX = 0.5f;
   float originY = 0.5f;
 
-  // Text / Button / Input
-  std::wstring text;
-  std::wstring fontFamily = L"Segoe UI Variable Text";
+  // Text / Button / Input (UTF-8)
+  std::string text;
+  std::string fontFamily; // Empty => backend default UI font
   float fontSize = 14.0f;
   uint32_t textColor = 0xffffffffu;
   int fontWeight = 400;
@@ -446,16 +588,16 @@ struct WinD2DNode {
   int maxLines = 0;
 
   // Input / TextField
-  std::wstring hint;
+  std::string hint;
   uint32_t placeholderColor = 0x9ca3afccu;
   bool editable = true;
   bool secure = false;
   int maxLength = 0;
-  size_t caretPos = 0;
+  size_t caretBytePos = 0;
 
   // Switch
   bool checked = false;
-  uint32_t accentColor = 0x0078d4ffu;
+  uint32_t accentColor = 0x00000000u; // 0 => theme default accent
   uint32_t offBgColor = 0x00000000u;
   float thumbAnim = 0.0f;
 
@@ -476,195 +618,107 @@ struct WinD2DNode {
   float contentHeight = 0.0f;
   bool showScrollbar = true;
 
-  // Image
-  std::wstring imageSrc;
+  // Image (opaque to shared engine; decoded/cached by platform backend by `imageSrc`)
+  std::string imageSrc;
   int imageStretch = 1; // 0=none, 1=aspectFit, 2=aspectFill, 3=fill
   uint32_t tintColor = 0x00000000u;
   bool imageDirty = false;
   float imageNaturalW = 0.0f;
   float imageNaturalH = 0.0f;
-  Microsoft::WRL::ComPtr<IWICBitmapSource> wicBitmap;
-  Microsoft::WRL::ComPtr<ID2D1Bitmap> d2dBitmap;
 
   // Interaction & render state
   bool tapEnabled = false;
   bool everRendered = false;
 };
 
-class NsWin32D2DHost {
-public:
-  NsWin32D2DHost();
-  ~NsWin32D2DHost();
+namespace utf8 {
 
-  NsWin32D2DHost(const NsWin32D2DHost&) = delete;
-  NsWin32D2DHost& operator=(const NsWin32D2DHost&) = delete;
+inline size_t prevBoundary(const std::string& s, size_t pos) {
+  if (pos == 0 || s.empty()) return 0;
+  size_t i = std::min(pos, s.size()) - 1;
+  while (i > 0 && (static_cast<unsigned char>(s[i]) & 0xc0u) == 0x80u) {
+    --i;
+  }
+  return i;
+}
 
-  bool Create(const WinWindowCreateOptions& options, std::string& errOut);
-  void Destroy();
+inline size_t nextBoundary(const std::string& s, size_t pos) {
+  if (pos >= s.size()) return s.size();
+  size_t i = pos + 1;
+  while (i < s.size() && (static_cast<unsigned char>(s[i]) & 0xc0u) == 0x80u) {
+    ++i;
+  }
+  return i;
+}
 
-  uint32_t FlushRing(void* data, size_t byteLen, std::string& errOut);
-  bool PumpMessages(std::vector<WinHostEvent>& outEvents);
-  void Render();
+inline size_t countCodepoints(const std::string& s, size_t maxBytes = std::string::npos) {
+  size_t limit = std::min(maxBytes, s.size());
+  size_t count = 0;
+  for (size_t i = 0; i < limit; ++i) {
+    if ((static_cast<unsigned char>(s[i]) & 0xc0u) != 0x80u) ++count;
+  }
+  return count;
+}
 
-  void SetTitle(const std::string& utf8Title);
-  void SetDarkMode(bool dark);
-  void Resize(int dipWidth, int dipHeight);
+inline void appendCodepoint(std::string& out, uint32_t cp) {
+  if (cp <= 0x7fu) {
+    out.push_back(static_cast<char>(cp));
+  } else if (cp <= 0x7ffu) {
+    out.push_back(static_cast<char>(0xc0u | (cp >> 6)));
+    out.push_back(static_cast<char>(0x80u | (cp & 0x3fu)));
+  } else if (cp <= 0xffffu) {
+    out.push_back(static_cast<char>(0xe0u | (cp >> 12)));
+    out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3fu)));
+    out.push_back(static_cast<char>(0x80u | (cp & 0x3fu)));
+  } else if (cp <= 0x10ffffu) {
+    out.push_back(static_cast<char>(0xf0u | (cp >> 18)));
+    out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3fu)));
+    out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3fu)));
+    out.push_back(static_cast<char>(0x80u | (cp & 0x3fu)));
+  }
+}
 
-  WinHostStats GetStats() const;
-  bool GetNodeRect(uint32_t nodeId, float& x, float& y, float& w, float& h) const;
-  WinTextMetrics MeasureText(
-    const std::string& utf8Text,
-    float fontSize,
-    const std::string& fontFamily,
-    int fontWeight,
-    bool italic,
-    float maxWidth
-  );
+/** Decode one UTF-8 codepoint starting at `pos` and advance `pos`. */
+inline uint32_t decodeNext(const std::string& s, size_t& pos) {
+  if (pos >= s.size()) return 0u;
+  unsigned char b0 = static_cast<unsigned char>(s[pos]);
+  if (b0 < 0x80u) {
+    pos += 1;
+    return b0;
+  }
+  if ((b0 & 0xe0u) == 0xc0u && pos + 1 < s.size()) {
+    unsigned char b1 = static_cast<unsigned char>(s[pos + 1]);
+    if ((b1 & 0xc0u) == 0x80u) {
+      pos += 2;
+      return ((static_cast<uint32_t>(b0 & 0x1fu) << 6) | static_cast<uint32_t>(b1 & 0x3fu));
+    }
+  }
+  if ((b0 & 0xf0u) == 0xe0u && pos + 2 < s.size()) {
+    unsigned char b1 = static_cast<unsigned char>(s[pos + 1]);
+    unsigned char b2 = static_cast<unsigned char>(s[pos + 2]);
+    if ((b1 & 0xc0u) == 0x80u && (b2 & 0xc0u) == 0x80u) {
+      pos += 3;
+      return ((static_cast<uint32_t>(b0 & 0x0fu) << 12) |
+              (static_cast<uint32_t>(b1 & 0x3fu) << 6) |
+              static_cast<uint32_t>(b2 & 0x3fu));
+    }
+  }
+  if ((b0 & 0xf8u) == 0xf0u && pos + 3 < s.size()) {
+    unsigned char b1 = static_cast<unsigned char>(s[pos + 1]);
+    unsigned char b2 = static_cast<unsigned char>(s[pos + 2]);
+    unsigned char b3 = static_cast<unsigned char>(s[pos + 3]);
+    if ((b1 & 0xc0u) == 0x80u && (b2 & 0xc0u) == 0x80u && (b3 & 0xc0u) == 0x80u) {
+      pos += 4;
+      return ((static_cast<uint32_t>(b0 & 0x07u) << 18) |
+              (static_cast<uint32_t>(b1 & 0x3fu) << 12) |
+              (static_cast<uint32_t>(b2 & 0x3fu) << 6) |
+              static_cast<uint32_t>(b3 & 0x3fu));
+    }
+  }
+  pos += 1;
+  return 0xfffdu;
+}
 
-  bool CaptureScreenshot(const std::string& utf8PngPath, std::string& errOut);
+} // namespace utf8
 
-  void SimulateClick(float x, float y);
-  void SimulateMove(float x, float y);
-  void SimulateScroll(float x, float y, float deltaY, float deltaX);
-  void SimulateText(const std::string& utf8Text);
-  void SimulateKey(uint32_t vkCode);
-
-private:
-  static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
-  LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
-
-  bool EnsureFactories(std::string& errOut);
-  bool EnsureRenderTarget();
-  void DiscardRenderTarget();
-  void ApplyDwmDarkMode();
-
-  // SAB command dispatch
-  void DispatchCommand(
-    uint8_t opcode,
-    uint8_t flags,
-    uint16_t propId,
-    uint32_t nodeId,
-    uint32_t arg0,
-    uint32_t arg1,
-    const uint8_t* slabData,
-    uint32_t slabLen
-  );
-  void DestroyNodeRecursive(uint32_t nodeId);
-  void DetachFromParent(uint32_t nodeId);
-
-  // Native C++17 Layout Engine (NsWin32Layout.cpp)
-  void RunLayoutPass(float viewportW, float viewportH);
-  void EnsureLayoutUpToDate();
-  void MeasureNode(uint32_t nodeId, float availW, MeasureMode wMode, float availH, MeasureMode hMode);
-  void LayoutNode(uint32_t nodeId, float left, float top, float right, float bottom);
-  void LayoutChildAligned(uint32_t childId, float left, float top, float right, float bottom);
-  void ZeroSubtree(uint32_t nodeId);
-  bool IsNodeCollapsed(const WinD2DNode& node) const;
-  WinTextMetrics MeasureNodeTextIntrinsic(const WinD2DNode& node, float maxWidth);
-  static std::vector<GridTrackSpec> ParseGridTrackSpecs(const std::string& spec);
-  static float ResolveDim(const DimValue& dim, float parentAvail, bool& isExplicit);
-  static float ClampMinMax(const WinD2DNode& node, float val, bool isWidth, float parentAvail);
-
-  // Rendering
-  void RenderToTarget(ID2D1RenderTarget* rt, float vpW, float vpH, bool isOffscreen);
-  void RenderNode(
-    ID2D1RenderTarget* rt,
-    ID2D1SolidColorBrush* brush,
-    uint32_t nodeId,
-    const D2D1::Matrix3x2F& parentTransform,
-    float inheritedOpacity,
-    bool isOffscreen
-  );
-  void RenderTextContent(
-    ID2D1RenderTarget* rt,
-    ID2D1SolidColorBrush* brush,
-    const WinD2DNode& node,
-    const std::wstring& displayText,
-    uint32_t colorRgba,
-    float effectiveOpacity,
-    bool drawCaret
-  );
-  void RenderSwitch(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, const WinD2DNode& node, float opacity);
-  void RenderSlider(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, const WinD2DNode& node, float opacity);
-  void RenderProgress(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, const WinD2DNode& node, float opacity);
-  void RenderActivityIndicator(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, const WinD2DNode& node, float opacity);
-  void RenderImage(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, WinD2DNode& node, float opacity, bool isOffscreen);
-  void RenderScrollbars(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* brush, const WinD2DNode& node, float opacity);
-
-  Microsoft::WRL::ComPtr<IDWriteTextFormat> CreateTextFormat(
-    const std::wstring& family,
-    float fontSize,
-    int fontWeight,
-    bool italic,
-    int textAlign,
-    int verticalAlign,
-    bool textWrap
-  );
-  void LoadNodeImage(WinD2DNode& node);
-
-  // Hit-testing & input
-  uint32_t HitTest(float x, float y) const;
-  uint32_t HitTestNode(uint32_t nodeId, float x, float y, const D2D1::Matrix3x2F& parentTransform) const;
-  uint32_t FindAncestorOfKind(uint32_t startId, NodeKind kind) const;
-  uint32_t FindInteractiveTarget(uint32_t hitId) const;
-  bool ComputeNodeWorldRect(uint32_t nodeId, D2D1_RECT_F& outRect) const;
-  void UpdateSliderFromPoint(uint32_t nodeId, float x);
-  void ClampScrollOffsets(WinD2DNode& node);
-  void HandlePointerMove(float x, float y);
-  void HandlePointerDown(float x, float y);
-  void HandlePointerUp(float x, float y);
-  void HandleWheel(float x, float y, float deltaY, float deltaX);
-  void HandleCharInput(wchar_t ch);
-  void HandleKeyDown(uint32_t vkCode);
-  void UpdateCursorForNode(uint32_t nodeId);
-  void StepAnimations();
-  bool HasActiveAnimations() const;
-  void PushEvent(const WinHostEvent& ev);
-
-  // Helpers
-  static std::wstring Utf8ToWide(const char* data, size_t len);
-  static std::string WideToUtf8(const std::wstring& w);
-  static D2D1_COLOR_F RgbaToD2D(uint32_t rgba, float opacityMul = 1.0f);
-  static float BitsToFloat(uint32_t bits);
-  static NodeKind KindForOpcode(uint8_t opcode);
-  static LayoutKind LayoutKindForOpcode(uint8_t opcode);
-
-  HWND hwnd_ = nullptr;
-  bool comInitialized_ = false;
-  bool open_ = false;
-  bool darkMode_ = true;
-  bool dirty_ = true;
-  bool layoutDirty_ = true;
-  bool trackingMouseLeave_ = false;
-
-  int minWidth_ = 480;
-  int minHeight_ = 360;
-  float clientWidthDip_ = 1200.0f;
-  float clientHeightDip_ = 800.0f;
-  float dpiScale_ = 1.0f;
-  uint32_t windowBgColor_ = 0x1e1e1effu;
-
-  uint32_t rootId_ = 0;
-  std::unordered_map<uint32_t, WinD2DNode> nodes_;
-
-  uint32_t hoveredNodeId_ = 0;
-  uint32_t pressedNodeId_ = 0;
-  uint32_t focusedNodeId_ = 0;
-  uint32_t activeSliderId_ = 0;
-
-  uint64_t frameCount_ = 0;
-  double lastLayoutMs_ = 0.0;
-  ULONGLONG lastAnimTickMs_ = 0;
-  ULONGLONG caretResetMs_ = 0;
-  float spinnerAngleDeg_ = 0.0f;
-
-  std::vector<WinHostEvent> pendingEvents_;
-
-  Microsoft::WRL::ComPtr<ID2D1Factory> d2dFactory_;
-  Microsoft::WRL::ComPtr<IDWriteFactory> dwriteFactory_;
-  Microsoft::WRL::ComPtr<IWICImagingFactory> wicFactory_;
-  Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> renderTarget_;
-  Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> solidBrush_;
-};
-
-} // namespace ns::win32
+} // namespace ns::desktop

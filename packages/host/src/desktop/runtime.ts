@@ -1,11 +1,28 @@
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { CommandProducer, CommandRingBuffer, type Rect } from '@ns-experiment/kernel';
-import { parseWindowsColorRgba } from './protocol.js';
+import { parseDesktopColorRgba } from './protocol.js';
 
-export interface WindowsHostEvent {
+export type DesktopHostPlatform = 'windows' | 'linux' | 'macos';
+
+export interface DesktopHostDescriptor {
+  readonly platform: DesktopHostPlatform;
+  readonly defaultAddonPath: string;
+  readonly defaultTitle: string;
+  readonly defaultDarkBg: string;
+  readonly defaultLightBg: string;
+  readonly defaultDisplayBackend: string;
+  readonly addonCandidates?: readonly string[];
+  readonly buildHint?: string;
+  readonly defaultDarkTextColor?: string | number;
+  readonly defaultLightTextColor?: string | number;
+  readonly defaultDarkAccentColor?: string | number;
+  readonly defaultLightAccentColor?: string | number;
+  readonly defaultActivityAccentColor?: string | number;
+}
+
+export interface DesktopHostEvent {
   type:
     | 'tap'
     | 'hover'
@@ -29,7 +46,7 @@ export interface WindowsHostEvent {
   scrollY?: number;
 }
 
-export interface WindowsWindowOptions {
+export interface DesktopWindowOptions {
   title?: string;
   width?: number;
   height?: number;
@@ -39,9 +56,10 @@ export interface WindowsWindowOptions {
   backgroundColor?: string | number;
   hidden?: boolean;
   frameIntervalMs?: number;
+  addonPath?: string;
 }
 
-export interface WindowsRuntimeStats {
+export interface DesktopRuntimeStats {
   totalCommandsFlushed: number;
   lastFlushCommands: number;
   lastLayoutMs: number;
@@ -50,14 +68,15 @@ export interface WindowsRuntimeStats {
   width: number;
   height: number;
   dpiScale: number;
+  displayBackend: string;
 }
 
-export interface WindowsTextMetrics {
+export interface DesktopTextMetrics {
   width: number;
   height: number;
 }
 
-export interface NativeHostStatsRaw {
+export interface DesktopNativeHostStatsRaw {
   open: boolean;
   nodeCount: number;
   frameCount: number;
@@ -65,9 +84,10 @@ export interface NativeHostStatsRaw {
   height: number;
   dpiScale: number;
   lastLayoutMs: number;
+  displayBackend?: string;
 }
 
-export interface WindowsNativeHostAddon {
+export interface DesktopNativeHostAddon {
   createWindow(options?: {
     title?: string;
     width?: number;
@@ -82,14 +102,15 @@ export interface WindowsNativeHostAddon {
   flushRing(handle: unknown, ringBytes: Uint8Array | SharedArrayBuffer): number;
   pumpEvents(handle: unknown): {
     open: boolean;
-    events: WindowsHostEvent[];
-    stats: NativeHostStatsRaw;
+    events: DesktopHostEvent[];
+    stats: DesktopNativeHostStatsRaw;
   };
+  pollEvents?(handle: unknown): DesktopHostEvent[];
   render(handle: unknown): void;
   setTitle(handle: unknown, title: string): void;
   setDarkMode(handle: unknown, dark: boolean): void;
   resize(handle: unknown, width: number, height: number): void;
-  getStats(handle: unknown): NativeHostStatsRaw;
+  getStats(handle: unknown): DesktopNativeHostStatsRaw;
   getNodeRect(handle: unknown, nodeId: number): Rect | undefined;
   measureText(
     handle: unknown,
@@ -99,16 +120,17 @@ export interface WindowsNativeHostAddon {
     fontWeight?: number,
     italic?: boolean,
     maxWidth?: number,
-  ): WindowsTextMetrics;
+  ): DesktopTextMetrics;
   captureScreenshot(handle: unknown, pngPath: string): boolean;
   simulateClick(handle: unknown, x: number, y: number): void;
   simulateMove(handle: unknown, x: number, y: number): void;
   simulateScroll(handle: unknown, x: number, y: number, deltaY: number, deltaX?: number): void;
   simulateText(handle: unknown, text: string): void;
-  simulateKey(handle: unknown, vkCode: number): void;
+  simulateKey(handle: unknown, keyCode: number): void;
 }
 
-export interface WindowsDesktopRuntime {
+export interface DesktopRuntime {
+  readonly platform: DesktopHostPlatform;
   readonly ring: CommandRingBuffer;
   readonly producer: CommandProducer;
   readonly width: number;
@@ -125,69 +147,95 @@ export interface WindowsDesktopRuntime {
     text: string,
     fontSize: number,
     options?: { fontFamily?: string; fontWeight?: number; italic?: boolean; maxWidth?: number },
-  ): WindowsTextMetrics;
+  ): DesktopTextMetrics;
   getNodeRect(nodeId: number): Rect | null;
-  onEvent(listener: (event: WindowsHostEvent) => void): () => void;
-  getStats(): WindowsRuntimeStats;
+  onEvent(listener: (event: DesktopHostEvent) => void): () => void;
+  getStats(): DesktopRuntimeStats;
   captureScreenshot(pngPath: string): void;
   simulateClick(x: number, y: number): void;
   simulateMove(x: number, y: number): void;
   simulateScroll(x: number, y: number, deltaY: number, deltaX?: number): void;
   simulateText(text: string): void;
-  simulateKey(vkCode: number): void;
+  simulateKey(keyCode: number): void;
   waitFrames(frames?: number): Promise<void>;
   runUntilClosed(): Promise<void>;
   close(): void;
 }
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const nodeRequire = createRequire(import.meta.url);
+const cachedAddons = new Map<string, DesktopNativeHostAddon>();
 
-let cachedAddon: { path: string; addon: WindowsNativeHostAddon } | null = null;
+function matchesNodePlatform(platform: DesktopHostPlatform): boolean {
+  if (platform === 'windows') return process.platform === 'win32';
+  if (platform === 'linux') return process.platform === 'linux';
+  if (platform === 'macos') return process.platform === 'darwin';
+  return false;
+}
 
-export function resolveWindowsNativeHostAddonPath(explicitPath?: string): string {
+/** Resolve the native `.node` addon path from a descriptor or explicit override. */
+export function resolveDesktopNativeAddonPath(
+  descriptorOrPath: DesktopHostDescriptor | string,
+  explicitPath?: string,
+): string {
   if (explicitPath) return path.resolve(explicitPath);
+  if (typeof descriptorOrPath === 'string') return path.resolve(descriptorOrPath);
   const candidates = [
-    path.resolve(__dirname, '../build/ns_windows_host.node'),
-    path.resolve(__dirname, '../../build/ns_windows_host.node'),
-    path.resolve(process.cwd(), 'packages/host-windows/build/ns_windows_host.node'),
+    descriptorOrPath.defaultAddonPath,
+    ...(descriptorOrPath.addonCandidates ?? []),
   ];
   for (const c of candidates) {
-    if (existsSync(c)) return c;
+    const resolved = path.resolve(c);
+    if (existsSync(resolved)) return resolved;
   }
-  return candidates[0]!;
+  return path.resolve(descriptorOrPath.defaultAddonPath);
 }
 
-export function isWindowsNativeHostAvailable(addonPath?: string): boolean {
-  if (process.platform !== 'win32') return false;
-  return existsSync(resolveWindowsNativeHostAddonPath(addonPath));
+/** Check whether a native desktop `.node` addon exists (and matches OS when given a descriptor). */
+export function isDesktopNativeAddonAvailable(
+  addonPathOrDescriptor: string | DesktopHostDescriptor,
+  explicitPath?: string,
+): boolean {
+  if (typeof addonPathOrDescriptor === 'string') {
+    return existsSync(path.resolve(addonPathOrDescriptor));
+  }
+  if (!matchesNodePlatform(addonPathOrDescriptor.platform)) return false;
+  return existsSync(resolveDesktopNativeAddonPath(addonPathOrDescriptor, explicitPath));
 }
 
-export function loadWindowsNativeHostAddon(addonPath?: string): WindowsNativeHostAddon {
-  const resolved = resolveWindowsNativeHostAddonPath(addonPath);
-  if (cachedAddon && cachedAddon.path === resolved) {
-    return cachedAddon.addon;
-  }
+/** Load and cache a compiled desktop Node-API `.node` addon by path. */
+export function loadDesktopNativeAddon(
+  addonPath: string,
+  buildHint?: string,
+): DesktopNativeHostAddon {
+  const resolved = path.resolve(addonPath);
+  const existing = cachedAddons.get(resolved);
+  if (existing) return existing;
   if (!existsSync(resolved)) {
-    throw new Error(
-      `Native Windows host addon not found at ${resolved}. Build it with: node scripts/build-windows-host.mjs`,
-    );
+    const hint = buildHint ? ` Build it with: ${buildHint}` : '';
+    throw new Error(`Native desktop host addon not found at ${resolved}.${hint}`);
   }
-  const addon = nodeRequire(resolved) as WindowsNativeHostAddon;
-  cachedAddon = { path: resolved, addon };
+  const addon = nodeRequire(resolved) as DesktopNativeHostAddon;
+  cachedAddons.set(resolved, addon);
   return addon;
 }
 
-export function createWindowsDesktopRuntime(options: WindowsWindowOptions = {}): WindowsDesktopRuntime {
-  const addonPath = resolveWindowsNativeHostAddonPath();
-  const addon = loadWindowsNativeHostAddon(addonPath);
+/**
+ * Create a SAB-backed desktop runtime driving the shared compiled C++17 desktop engine
+ * through a platform-specific `DesktopHostDescriptor`.
+ */
+export function createDesktopRuntime(
+  descriptor: DesktopHostDescriptor,
+  options: DesktopWindowOptions = {},
+): DesktopRuntime {
+  const addonPath = resolveDesktopNativeAddonPath(descriptor, options.addonPath);
+  const addon = loadDesktopNativeAddon(addonPath, descriptor.buildHint);
 
   const ring = CommandRingBuffer.create({ capacity: 16384, slabCapacity: 256 * 1024 });
   let handle: unknown = null;
   let open = false;
   let totalCommandsFlushed = 0;
   let lastFlushCommands = 0;
-  let lastNativeStats: NativeHostStatsRaw = {
+  let lastNativeStats: DesktopNativeHostStatsRaw = {
     open: true,
     nodeCount: 0,
     frameCount: 0,
@@ -195,9 +243,10 @@ export function createWindowsDesktopRuntime(options: WindowsWindowOptions = {}):
     height: options.height ?? 800,
     dpiScale: 1,
     lastLayoutMs: 0,
+    displayBackend: descriptor.defaultDisplayBackend,
   };
 
-  const listeners = new Set<(event: WindowsHostEvent) => void>();
+  const listeners = new Set<(event: DesktopHostEvent) => void>();
   const closeResolvers: Array<() => void> = [];
   const frameWaiters: Array<{ remaining: number; resolve: () => void }> = [];
 
@@ -219,15 +268,17 @@ export function createWindowsDesktopRuntime(options: WindowsWindowOptions = {}):
     },
   });
 
+  const darkDefaultRgba = parseDesktopColorRgba(descriptor.defaultDarkBg, 0x1e1e1eff);
+  const lightDefaultRgba = parseDesktopColorRgba(descriptor.defaultLightBg, 0xf3f3f3ff);
   const bgRgba =
     options.backgroundColor !== undefined
-      ? parseWindowsColorRgba(options.backgroundColor, 0x1e1e1eff)
+      ? parseDesktopColorRgba(options.backgroundColor, darkDefaultRgba)
       : options.darkMode === false
-        ? 0xf3f3f3ff
-        : 0x1e1e1eff;
+        ? lightDefaultRgba
+        : darkDefaultRgba;
 
   handle = addon.createWindow({
-    title: options.title ?? 'NativeScript Windows',
+    title: options.title ?? descriptor.defaultTitle,
     width: options.width ?? 1200,
     height: options.height ?? 800,
     minWidth: options.minWidth ?? 480,
@@ -239,7 +290,7 @@ export function createWindowsDesktopRuntime(options: WindowsWindowOptions = {}):
   open = true;
   lastNativeStats = addon.getStats(handle);
 
-  const emitEvents = (events: WindowsHostEvent[]): void => {
+  const emitEvents = (events: DesktopHostEvent[]): void => {
     for (const ev of events) {
       if (ev.type === 'close') {
         open = false;
@@ -315,6 +366,7 @@ export function createWindowsDesktopRuntime(options: WindowsWindowOptions = {}):
   };
 
   return {
+    platform: descriptor.platform,
     ring,
     producer,
     addonPath,
@@ -369,7 +421,7 @@ export function createWindowsDesktopRuntime(options: WindowsWindowOptions = {}):
         listeners.delete(listener);
       };
     },
-    getStats(): WindowsRuntimeStats {
+    getStats(): DesktopRuntimeStats {
       if (handle && open) {
         lastNativeStats = addon.getStats(handle);
       }
@@ -382,10 +434,13 @@ export function createWindowsDesktopRuntime(options: WindowsWindowOptions = {}):
         width: lastNativeStats.width,
         height: lastNativeStats.height,
         dpiScale: lastNativeStats.dpiScale,
+        displayBackend: lastNativeStats.displayBackend ?? descriptor.defaultDisplayBackend,
       };
     },
     captureScreenshot(pngPath: string) {
-      if (!handle) throw new Error('Cannot capture screenshot: Windows host window is closed');
+      if (!handle) {
+        throw new Error(`Cannot capture screenshot: ${descriptor.platform} host window is closed`);
+      }
       flushImpl();
       addon.captureScreenshot(handle, path.resolve(pngPath));
     },
@@ -413,10 +468,10 @@ export function createWindowsDesktopRuntime(options: WindowsWindowOptions = {}):
       addon.simulateText(handle, text);
       pumpEvents();
     },
-    simulateKey(vkCode: number) {
+    simulateKey(keyCode: number) {
       if (!handle || !open) return;
       flushImpl();
-      addon.simulateKey(handle, vkCode);
+      addon.simulateKey(handle, keyCode);
       pumpEvents();
     },
     waitFrames(frames = 2): Promise<void> {
