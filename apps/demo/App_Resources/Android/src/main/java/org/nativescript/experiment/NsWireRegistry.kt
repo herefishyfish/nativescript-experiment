@@ -87,6 +87,10 @@ class NsWidgetBuilder internal constructor(
     val density: Float
         get() = hostProvider()?.getDensity() ?: 1f
 
+    /** Resolves any active native [View] in the runtime by its [nodeId] (cross-backend safe). */
+    fun resolveNodeView(nodeId: Int): View? =
+        if (nodeId != 0) hostProvider()?.resolveNodeView(nodeId) else null
+
     /** Emits a named UI event (e.g. `"tap"`) for [nodeId] to JS via `NsUiEventListener`. */
     fun emitEvent(nodeId: Int, eventName: String) {
         if (nodeId != 0) {

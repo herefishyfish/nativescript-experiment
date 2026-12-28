@@ -49,9 +49,27 @@ export const CollectionViewWidget = defineNativeWidget(COLLECTION_VIEW_WIDGET_NA
     scrollToIndex: 'i32',
     backgroundColor: 'color',
     recyclePoolSize: 'i32',
+    contentInsetTop: 'f32',
+    contentInsetBottom: 'f32',
+    scrollLinkedJson: 'json',
   },
   events: COLLECTION_VIEW_EVENTS,
 });
+
+/**
+ * Native UI-thread scroll-driven transform binding evaluated synchronously inside
+ * `RecyclerView.OnScrollListener.onScrolled` (zero JS round-trips, zero layout passes).
+ */
+export interface CollectionScrollLinkBinding {
+  readonly targetNodeId: number;
+  readonly inputStartDp: number;
+  readonly inputEndDp: number;
+  readonly translateX?: readonly [number, number] | undefined;
+  readonly translateY?: readonly [number, number] | undefined;
+  readonly scaleX?: readonly [number, number] | undefined;
+  readonly scaleY?: readonly [number, number] | undefined;
+  readonly opacity?: readonly [number, number] | undefined;
+}
 
 /** Atomic incremental diff operations accepted by `patchItemsJson`. */
 export type CollectionPatchOp<TItem = Record<string, unknown>> =

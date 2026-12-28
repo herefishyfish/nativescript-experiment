@@ -185,6 +185,8 @@ function BlueskyTabsScreen({
   const cursorRef = useRef<string | undefined>(undefined);
   const loadingMoreRef = useRef(false);
   const feedOfflineRef = useRef(false);
+  const feedRequestSeqRef = useRef(0);
+  const feedCacheRef = useRef(new Map<string, { posts: BskyPost[]; cursor?: string; offline: boolean }>());
   const [activeFeed, setActiveFeed] = useState<FeedTabDef>(DEFAULT_FEEDS[0]!);
   const [feedLoading, setFeedLoading] = useState(true);
   const [feedBanner, setFeedBanner] = useState<string>('');
@@ -308,41 +310,69 @@ function BlueskyTabsScreen({
   }, [prependDraftsRef, syncFeedList, syncFeedRef]);
 
   const loadFeed = useCallback(
-    async (feed: FeedTabDef, append: boolean) => {
+    async (feed: FeedTabDef, append: boolean, backgroundPrefetch = false) => {
       if (append && (loadingMoreRef.current || !cursorRef.current)) return;
       loadingMoreRef.current = append;
+      const reqSeq = append ? feedRequestSeqRef.current : ++feedRequestSeqRef.current;
+
       if (!append) {
         cursorRef.current = undefined;
-        setFeedLoading(true);
+        const cached = feedCacheRef.current.get(feed.id);
+        if (cached && cached.posts.length > 0) {
+          feedOfflineRef.current = cached.offline;
+          cursorRef.current = cached.cursor;
+          loadedPostsRef.current = cached.posts;
+          syncFeedList();
+          setFeedLoading(false);
+        } else {
+          setFeedLoading(true);
+        }
         setFeedBanner('');
       }
+
+      const pageLimit = append ? 40 : 50;
       let fetched: BskyPost[] = [];
       let nextCursor: string | undefined;
       let offline = false;
       try {
         if (feed.requiresAuth) {
           if (appStore.session) {
-            const res = await fetchTimeline(appStore.session, 25, append ? cursorRef.current : undefined);
+            const res = await fetchTimeline(appStore.session, pageLimit, append ? cursorRef.current : undefined);
             fetched = res.posts;
             nextCursor = res.cursor;
           } else {
-            const res = await fetchFeed(DEFAULT_FEEDS[0]!.feedUri!, 25, append ? cursorRef.current : undefined);
+            const res = await fetchFeed(
+              DEFAULT_FEEDS[0]!.feedUri!,
+              pageLimit,
+              append ? cursorRef.current : undefined,
+            );
             fetched = res.posts;
             nextCursor = res.cursor;
           }
         } else if (feed.feedUri) {
-          const res = await fetchFeed(feed.feedUri, 25, append ? cursorRef.current : undefined);
+          const res = await fetchFeed(feed.feedUri, pageLimit, append ? cursorRef.current : undefined);
           fetched = res.posts;
           nextCursor = res.cursor;
         }
       } catch {
+        if (append) {
+          loadingMoreRef.current = false;
+          return;
+        }
         offline = true;
-        fetched = buildFallbackFeed(25);
+        fetched = buildFallbackFeed(30);
         nextCursor = undefined;
       } finally {
-        loadingMoreRef.current = false;
-        setFeedLoading(false);
+        if (append) {
+          loadingMoreRef.current = false;
+        }
+        if (reqSeq === feedRequestSeqRef.current) {
+          setFeedLoading(false);
+        }
       }
+
+      // Drop stale responses if user switched feeds while request was in flight
+      if (reqSeq !== feedRequestSeqRef.current) return;
 
       feedOfflineRef.current = offline;
       cursorRef.current = nextCursor;
@@ -352,18 +382,34 @@ function BlueskyTabsScreen({
         const unique = fetched.filter((p) => !seen.has(p.uri));
         if (unique.length > 0) {
           loadedPostsRef.current = [...loadedPostsRef.current, ...unique];
+          feedCacheRef.current.set(feed.id, {
+            posts: loadedPostsRef.current,
+            cursor: nextCursor,
+            offline,
+          });
           const visNew = unique.filter((p) => !appStore.isHidden(p.uri));
           if (visNew.length > 0) {
             visibleFeedRef.current = [...visibleFeedRef.current, ...visNew];
             feedCvRef.current?.appendItems(visNew.map(toFeedItem));
-            if (!offline) prefetchPostImages(visNew, 15);
+            if (!offline) prefetchPostImages(visNew, 30);
           }
         }
       } else {
         const drafts = appStore.getLocalPosts();
         loadedPostsRef.current = [...drafts, ...fetched];
+        feedCacheRef.current.set(feed.id, {
+          posts: loadedPostsRef.current,
+          cursor: nextCursor,
+          offline,
+        });
         syncFeedList();
-        if (!offline) prefetchPostImages(fetched, 20);
+        if (!offline) {
+          prefetchPostImages(fetched, 35);
+          // Eagerly prefetch page 2 in the background so scrolling never hits a loading stall
+          if (nextCursor && !backgroundPrefetch) {
+            void loadFeed(feed, true, true);
+          }
+        }
       }
 
       if (offline) {
@@ -961,8 +1007,8 @@ function BlueskyTabsScreen({
               ref={feedCvRef}
               templates={postTemplates}
               backgroundColor={palette.bg}
-              loadMoreThreshold={4}
-              recyclePoolSize={24}
+              loadMoreThreshold={18}
+              recyclePoolSize={32}
               onItemTap={handleFeedTap}
               onItemAction={handleFeedAction}
               onLoadMore={handleLoadMore}

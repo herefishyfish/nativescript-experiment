@@ -372,6 +372,46 @@ describe('@ns-experiment/widget-collection-view', () => {
       expect(cmds[2]!.arg1).toBe(1);
       ctrl.destroy();
     });
+
+    it('emits contentInsetTop, contentInsetBottom, and scrollLinkedJson for UI-thread scroll linking', () => {
+      const { ring, producer } = createTestProducer();
+      const links = [
+        {
+          targetNodeId: 42,
+          inputStartDp: 0,
+          inputEndDp: 180,
+          translateY: [0, -180] as readonly [number, number],
+          opacity: [1, 0] as readonly [number, number],
+        },
+        {
+          targetNodeId: 43,
+          inputStartDp: 0,
+          inputEndDp: 180,
+          scaleX: [1, 0.48] as readonly [number, number],
+          scaleY: [1, 0.48] as readonly [number, number],
+        },
+      ];
+      const ctrl = new CollectionViewController<FeedItem>(producer, {
+        contentInsetTop: 280,
+        contentInsetBottom: 24,
+        scrollLinks: links,
+      });
+
+      const initCmds = drainAll(ring);
+      const props = CollectionViewWidget.propIds;
+      const byProp = new Map(initCmds.slice(1).map((c) => [c.propId, c]));
+      expect(u32ToF32(byProp.get(props.contentInsetTop)!.arg0)).toBeCloseTo(280);
+      expect(u32ToF32(byProp.get(props.contentInsetBottom)!.arg0)).toBeCloseTo(24);
+      expect(JSON.parse(byProp.get(props.scrollLinkedJson)!.payloadText!)).toEqual(links);
+
+      ctrl.setContentInsetTop(320).setContentInsetBottom(0).setScrollLinks([]);
+      const updateCmds = drainAll(ring);
+      expect(updateCmds).toHaveLength(3);
+      expect(u32ToF32(updateCmds[0]!.arg0)).toBeCloseTo(320);
+      expect(u32ToF32(updateCmds[1]!.arg0)).toBeCloseTo(0);
+      expect(JSON.parse(updateCmds[2]!.payloadText!)).toEqual([]);
+      ctrl.destroy();
+    });
   });
 
   describe('ObservableArray auto-diff bridge', () => {

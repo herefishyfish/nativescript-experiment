@@ -18,6 +18,7 @@ import {
   type CollectionItemTapEvent,
   type CollectionLoadMoreEvent,
   type CollectionScrollEvent,
+  type CollectionScrollLinkBinding,
   type CollectionTemplateDefinition,
   type CollectionTemplateMap,
 } from '@ns-experiment/widget-collection-view';
@@ -27,6 +28,7 @@ export interface NativeCollectionViewHandle<TItem = Record<string, unknown>> {
   appendItems(items: readonly TItem[]): void;
   updateItem(index: number, item: TItem): void;
   scrollToIndex(index: number, animated?: boolean): void;
+  setScrollLinks(links: readonly CollectionScrollLinkBinding[]): void;
 }
 
 export interface NativeCollectionViewProps<TItem = Record<string, unknown>> {
@@ -36,6 +38,8 @@ export interface NativeCollectionViewProps<TItem = Record<string, unknown>> {
   readonly backgroundColor?: string | undefined;
   readonly loadMoreThreshold?: number | undefined;
   readonly recyclePoolSize?: number | undefined;
+  readonly contentInsetTop?: number | undefined;
+  readonly contentInsetBottom?: number | undefined;
   readonly scrollThrottleMs?: number | undefined;
   readonly style?: NsReactStyle | undefined;
   readonly onItemTap?: ((event: CollectionItemTapEvent<TItem>) => void) | undefined;
@@ -57,6 +61,8 @@ export function NativeCollectionView<TItem = Record<string, unknown>>({
   backgroundColor,
   loadMoreThreshold = 4,
   recyclePoolSize = 20,
+  contentInsetTop,
+  contentInsetBottom,
   scrollThrottleMs = 24,
   style,
   onItemTap,
@@ -81,6 +87,7 @@ export function NativeCollectionView<TItem = Record<string, unknown>>({
   if (items !== undefined) {
     pendingItemsRef.current = items;
   }
+  const pendingScrollLinksRef = useRef<readonly CollectionScrollLinkBinding[] | undefined>(undefined);
 
   useImperativeHandle(
     ref,
@@ -117,6 +124,14 @@ export function NativeCollectionView<TItem = Record<string, unknown>>({
           host.flush();
         }
       },
+      setScrollLinks(links: readonly CollectionScrollLinkBinding[]) {
+        pendingScrollLinksRef.current = links;
+        const ctrl = ctrlRef.current;
+        if (ctrl && host) {
+          ctrl.setScrollLinks(links);
+          host.flush();
+        }
+      },
     }),
     [host],
   );
@@ -135,6 +150,8 @@ export function NativeCollectionView<TItem = Record<string, unknown>>({
       orientation: 'vertical',
       loadMoreThreshold,
       recyclePoolSize,
+      contentInsetTop,
+      contentInsetBottom,
       scrollThrottleMs,
       backgroundColor,
       templates,
@@ -165,6 +182,10 @@ export function NativeCollectionView<TItem = Record<string, unknown>>({
 
     if (pendingItemsRef.current && pendingItemsRef.current.length > 0) {
       ctrl.setItems(pendingItemsRef.current);
+      host.flush();
+    }
+    if (pendingScrollLinksRef.current && pendingScrollLinksRef.current.length > 0) {
+      ctrl.setScrollLinks(pendingScrollLinksRef.current);
       host.flush();
     }
 
@@ -206,6 +227,20 @@ export function NativeCollectionView<TItem = Record<string, unknown>>({
     ctrl.setBackgroundColor(backgroundColor);
     host.flush();
   }, [host, backgroundColor]);
+
+  // Sync updated content insets (e.g. dynamic collapsible profile header height)
+  const firstInsetMount = useRef(true);
+  useEffect(() => {
+    if (firstInsetMount.current) {
+      firstInsetMount.current = false;
+      return;
+    }
+    const ctrl = ctrlRef.current;
+    if (!ctrl || !host) return;
+    if (contentInsetTop !== undefined) ctrl.setContentInsetTop(contentInsetTop);
+    if (contentInsetBottom !== undefined) ctrl.setContentInsetBottom(contentInsetBottom);
+    host.flush();
+  }, [host, contentInsetTop, contentInsetBottom]);
 
   // Sync controlled `items` prop when passed declaratively
   const prevItemsRef = useRef<readonly TItem[] | undefined>(items);

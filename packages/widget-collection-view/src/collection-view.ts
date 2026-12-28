@@ -8,6 +8,7 @@ import {
   parseScrollPayload,
   scrollCollectionViewToIndex,
   type CollectionPatchOp,
+  type CollectionScrollLinkBinding,
   type CollectionScrollMetrics,
   type CollectionViewOrientationInput,
 } from './protocol.js';
@@ -157,6 +158,9 @@ export interface CollectionViewOptions<TItem = Record<string, unknown>> {
   readonly scrollThrottleMs?: number | undefined;
   readonly backgroundColor?: number | string | undefined;
   readonly recyclePoolSize?: number | undefined;
+  readonly contentInsetTop?: number | undefined;
+  readonly contentInsetBottom?: number | undefined;
+  readonly scrollLinks?: readonly CollectionScrollLinkBinding[] | undefined;
 }
 
 // Active controller registry for 1-line routing from any framework's `NsUiEventListener`
@@ -265,6 +269,15 @@ export class CollectionViewController<TItem = Record<string, unknown>> {
     }
     if (options.recyclePoolSize !== undefined) {
       this.setRecyclePoolSize(options.recyclePoolSize);
+    }
+    if (options.contentInsetTop !== undefined) {
+      this.setContentInsetTop(options.contentInsetTop);
+    }
+    if (options.contentInsetBottom !== undefined) {
+      this.setContentInsetBottom(options.contentInsetBottom);
+    }
+    if (options.scrollLinks !== undefined) {
+      this.setScrollLinks(options.scrollLinks);
     }
     if (options.templates !== undefined) {
       this.setTemplates(options.templates);
@@ -695,6 +708,34 @@ export class CollectionViewController<TItem = Record<string, unknown>> {
       'recyclePoolSize',
       Math.max(2, Math.trunc(size)),
     );
+    return this;
+  }
+
+  setContentInsetTop(dp: number): this {
+    this.assertAlive();
+    CollectionViewWidget.set(
+      this.producer,
+      this.nodeId,
+      'contentInsetTop',
+      Number.isFinite(dp) ? Math.max(0, dp) : 0,
+    );
+    return this;
+  }
+
+  setContentInsetBottom(dp: number): this {
+    this.assertAlive();
+    CollectionViewWidget.set(
+      this.producer,
+      this.nodeId,
+      'contentInsetBottom',
+      Number.isFinite(dp) ? Math.max(0, dp) : 0,
+    );
+    return this;
+  }
+
+  setScrollLinks(links: readonly CollectionScrollLinkBinding[]): this {
+    this.assertAlive();
+    CollectionViewWidget.set(this.producer, this.nodeId, 'scrollLinkedJson', links);
     return this;
   }
 

@@ -338,10 +338,24 @@ internal class NsCollectionViewAdapter(
  * `ItemDecoration`, `loadMoreItems` threshold, opt-in throttled `scroll` events,
  * `scrollToIndex`, and leak-free `destroy()` cleanup.
  */
+internal class ScrollLinkEntry(
+    val targetNodeId: Int,
+    val inputStartDp: Float,
+    val inputSpanDp: Float,
+    val hasTx: Boolean, val txFromPx: Float, val txDeltaPx: Float,
+    val hasTy: Boolean, val tyFromPx: Float, val tyDeltaPx: Float,
+    val hasSx: Boolean, val sxFrom: Float, val sxDelta: Float,
+    val hasSy: Boolean, val syFrom: Float, val syDelta: Float,
+    val hasOpacity: Boolean, val opacityFrom: Float, val opacityDelta: Float,
+) {
+    var cachedView: View? = null
+}
+
 internal class NsCollectionViewController(
     val recyclerView: RecyclerView,
     val nodeId: Int,
     private val emitValueEvent: (eventName: String, value: String) -> Unit,
+    private val resolveNodeView: (targetNodeId: Int) -> View? = { null },
 ) {
     private val density: Float = recyclerView.resources.displayMetrics.density.coerceAtLeast(1f)
     private val itemDecoration = NsCollectionItemDecoration()
@@ -359,6 +373,9 @@ internal class NsCollectionViewController(
     private var lastScrollEmitMs: Long = 0L
     private var pendingScrollEmit: Boolean = false
     private var recyclePoolSize: Int = 16
+    private var contentInsetTopPx: Int = 0
+    private var contentInsetBottomPx: Int = 0
+    private var scrollLinks: Array<ScrollLinkEntry> = emptyArray()
     private var destroyed: Boolean = false
 
     private val layoutChangeListener = View.OnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
@@ -381,6 +398,9 @@ internal class NsCollectionViewController(
     private val scrollListener = object : RecyclerView.OnScrollListener() {
         override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
             if (destroyed) return
+            if (scrollLinks.isNotEmpty()) {
+                applyScrollLinks(rv)
+            }
             val lm = rv.layoutManager as? LinearLayoutManager ?: return
             val firstVisible = lm.findFirstVisibleItemPosition()
             val lastVisible = lm.findLastVisibleItemPosition()
@@ -543,6 +563,11 @@ internal class NsCollectionViewController(
     fun setItemsJson(json: String) {
         adapter.setItemsJson(json)
         invalidateSpanCaches()
+        if (scrollLinks.isNotEmpty()) {
+            recyclerView.post {
+                if (!destroyed) applyScrollLinks(recyclerView)
+            }
+        }
     }
 
     fun applyPatchesJson(json: String) {
@@ -619,20 +644,176 @@ internal class NsCollectionViewController(
         syncPoolLimits()
     }
 
+    fun setContentInsetTopDp(dp: Float) {
+        val px = if (dp.isFinite() && dp > 0f) (dp * density).roundToInt() else 0
+        if (px == contentInsetTopPx) return
+        val wasAtTop = computeExactScrollYDp(recyclerView) <= 1f
+        contentInsetTopPx = px
+        recyclerView.setPadding(
+            recyclerView.paddingLeft,
+            contentInsetTopPx,
+            recyclerView.paddingRight,
+            contentInsetBottomPx,
+        )
+        if (wasAtTop && adapter.itemCount > 0) {
+            (recyclerView.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
+        }
+        if (scrollLinks.isNotEmpty()) {
+            recyclerView.post {
+                if (!destroyed) applyScrollLinks(recyclerView)
+            }
+        }
+    }
+
+    fun setContentInsetBottomDp(dp: Float) {
+        val px = if (dp.isFinite() && dp > 0f) (dp * density).roundToInt() else 0
+        if (px == contentInsetBottomPx) return
+        contentInsetBottomPx = px
+        recyclerView.setPadding(
+            recyclerView.paddingLeft,
+            contentInsetTopPx,
+            recyclerView.paddingRight,
+            contentInsetBottomPx,
+        )
+    }
+
+    fun setScrollLinkedJson(json: String) {
+        val trimmed = json.trim()
+        if (trimmed.isEmpty() || !trimmed.startsWith("[")) {
+            scrollLinks = emptyArray()
+            return
+        }
+        try {
+            val arr = JSONArray(trimmed)
+            val parsed = ArrayList<ScrollLinkEntry>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val targetId = obj.optInt("targetNodeId", 0)
+                if (targetId == 0) continue
+                val startDp = obj.optDouble("inputStartDp", 0.0).toFloat()
+                val endDp = obj.optDouble("inputEndDp", 1.0).toFloat()
+                val spanDp = (endDp - startDp).let { if (it > 0.001f) it else 1f }
+
+                val tx = obj.optJSONArray("translateX")
+                val hasTx = tx != null && tx.length() >= 2
+                val tx0 = if (hasTx) tx!!.optDouble(0, 0.0).toFloat() * density else 0f
+                val tx1 = if (hasTx) tx!!.optDouble(1, 0.0).toFloat() * density else 0f
+
+                val ty = obj.optJSONArray("translateY")
+                val hasTy = ty != null && ty.length() >= 2
+                val ty0 = if (hasTy) ty!!.optDouble(0, 0.0).toFloat() * density else 0f
+                val ty1 = if (hasTy) ty!!.optDouble(1, 0.0).toFloat() * density else 0f
+
+                val sx = obj.optJSONArray("scaleX")
+                val hasSx = sx != null && sx.length() >= 2
+                val sx0 = if (hasSx) sx!!.optDouble(0, 1.0).toFloat() else 1f
+                val sx1 = if (hasSx) sx!!.optDouble(1, 1.0).toFloat() else 1f
+
+                val sy = obj.optJSONArray("scaleY")
+                val hasSy = sy != null && sy.length() >= 2
+                val sy0 = if (hasSy) sy!!.optDouble(0, 1.0).toFloat() else 1f
+                val sy1 = if (hasSy) sy!!.optDouble(1, 1.0).toFloat() else 1f
+
+                val op = obj.optJSONArray("opacity")
+                val hasOp = op != null && op.length() >= 2
+                val op0 = if (hasOp) op!!.optDouble(0, 1.0).toFloat() else 1f
+                val op1 = if (hasOp) op!!.optDouble(1, 1.0).toFloat() else 1f
+
+                parsed.add(
+                    ScrollLinkEntry(
+                        targetNodeId = targetId,
+                        inputStartDp = startDp,
+                        inputSpanDp = spanDp,
+                        hasTx = hasTx, txFromPx = tx0, txDeltaPx = tx1 - tx0,
+                        hasTy = hasTy, tyFromPx = ty0, tyDeltaPx = ty1 - ty0,
+                        hasSx = hasSx, sxFrom = sx0, sxDelta = sx1 - sx0,
+                        hasSy = hasSy, syFrom = sy0, syDelta = sy1 - sy0,
+                        hasOpacity = hasOp, opacityFrom = op0, opacityDelta = op1 - op0,
+                    ),
+                )
+            }
+            scrollLinks = parsed.toTypedArray()
+        } catch (_: Throwable) {
+            scrollLinks = emptyArray()
+        }
+        if (scrollLinks.isNotEmpty()) {
+            applyScrollLinks(recyclerView)
+            recyclerView.post {
+                if (!destroyed) applyScrollLinks(recyclerView)
+            }
+        }
+    }
+
+    private fun computeExactScrollYDp(rv: RecyclerView): Float {
+        if (adapter.itemCount <= 0) return 0f
+        val lm = rv.layoutManager as? LinearLayoutManager ?: return 0f
+        // Because clipToPadding = false, child 0 stays laid out in [0..rv.height] for the entire
+        // header collapse range (all the way down to scrollY = paddingTop + child0.height).
+        // Checking findViewByPosition(0) directly avoids findFirstVisibleItemPosition() flipping
+        // to 1 while child 0 is still sliding through the top padding region.
+        val child0 = lm.findViewByPosition(0)
+        if (child0 != null) {
+            val scrolledPx = (rv.paddingTop - child0.top).toFloat().coerceAtLeast(0f)
+            return scrolledPx / density
+        }
+        val firstPos = lm.findFirstVisibleItemPosition()
+        if (firstPos == RecyclerView.NO_POSITION) return 0f
+        val estPx = rv.computeVerticalScrollOffset().toFloat()
+        val floorPastItem0Px = rv.paddingTop.toFloat() + 10000f
+        return max(estPx, floorPastItem0Px) / density
+    }
+
+    private fun applyScrollLinks(rv: RecyclerView) {
+        val links = scrollLinks
+        if (links.isEmpty()) return
+        val scrollYDp = computeExactScrollYDp(rv)
+        for (i in links.indices) {
+            val link = links[i]
+            var target = link.cachedView
+            if (target == null || !target.isAttachedToWindow) {
+                target = resolveNodeView(link.targetNodeId)
+                link.cachedView = target
+            }
+            if (target == null) continue
+            val t = ((scrollYDp - link.inputStartDp) / link.inputSpanDp).coerceIn(0f, 1f)
+            if (link.hasTx) target.translationX = link.txFromPx + link.txDeltaPx * t
+            if (link.hasTy) target.translationY = link.tyFromPx + link.tyDeltaPx * t
+            if (link.hasSx) target.scaleX = link.sxFrom + link.sxDelta * t
+            if (link.hasSy) target.scaleY = link.syFrom + link.syDelta * t
+            if (link.hasOpacity) target.alpha = link.opacityFrom + link.opacityDelta * t
+        }
+    }
+
     fun scrollToIndex(index: Int, animated: Boolean) {
         val count = adapter.itemCount
-        if (count <= 0) return
+        if (count <= 0) {
+            if (index == 0 && scrollLinks.isNotEmpty()) {
+                applyScrollLinks(recyclerView)
+            }
+            return
+        }
         val clamped = index.coerceIn(0, count - 1)
         if (animated) {
             recyclerView.smoothScrollToPosition(clamped)
         } else {
-            recyclerView.scrollToPosition(clamped)
+            val lm = recyclerView.layoutManager as? LinearLayoutManager
+            if (lm != null) {
+                lm.scrollToPositionWithOffset(clamped, 0)
+            } else {
+                recyclerView.scrollToPosition(clamped)
+            }
+            if (scrollLinks.isNotEmpty()) {
+                recyclerView.post {
+                    if (!destroyed) applyScrollLinks(recyclerView)
+                }
+            }
         }
     }
 
     fun destroy() {
         if (destroyed) return
         destroyed = true
+        scrollLinks = emptyArray()
         // Cancel all active NsHttpHelper image loads on attached ViewHolders and child views
         for (i in 0 until recyclerView.childCount) {
             val child = recyclerView.getChildAt(i)

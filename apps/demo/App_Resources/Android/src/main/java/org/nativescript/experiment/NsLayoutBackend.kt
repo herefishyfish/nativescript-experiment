@@ -81,6 +81,7 @@ interface NsBackendHost {
     fun onNodeViewReplaced(nodeId: Int, newView: View)
     fun onRootViewReady(nodeId: Int)
     fun isSubtreeRoot(nodeId: Int): Boolean = false
+    fun resolveNodeView(nodeId: Int): View? = null
 }
 
 /**

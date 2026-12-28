@@ -47,6 +47,9 @@ class NsCollectionViewPlugin : NsWidgetPlugin {
                     emitValueEvent = { eventName, value ->
                         emitValueEvent(nodeId, eventName, value)
                     },
+                    resolveNodeView = { targetId ->
+                        resolveNodeView(targetId)
+                    },
                 )
                 rv.setTag(TAG_KEY_CONTROLLER, ctrl)
                 rv
@@ -110,6 +113,18 @@ class NsCollectionViewPlugin : NsWidgetPlugin {
 
             onI32Prop("recyclePoolSize") { view, value ->
                 controllerOf(view)?.setRecyclePoolSize(value)
+            }
+
+            onF32Prop("contentInsetTop") { view, value ->
+                controllerOf(view)?.setContentInsetTopDp(value)
+            }
+
+            onF32Prop("contentInsetBottom") { view, value ->
+                controllerOf(view)?.setContentInsetBottomDp(value)
+            }
+
+            onStrProp("scrollLinkedJson") { view, value ->
+                controllerOf(view)?.setScrollLinkedJson(value)
             }
 
             onDestroy { view: View ->

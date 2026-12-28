@@ -8,16 +8,13 @@ import {
   type NsReactInstance,
 } from '@ns-experiment/react';
 import {
-  SPRING_BOUNCY,
   SPRING_SCREEN,
-  SPRING_SHEET,
-  animateBatch,
   animateInstance,
 } from '../services/animations.js';
 import type {
   CollectionItemActionEvent,
   CollectionItemTapEvent,
-  CollectionScrollEvent,
+  CollectionScrollLinkBinding,
 } from '@ns-experiment/widget-collection-view';
 import {
   NativeCollectionView,
@@ -73,9 +70,8 @@ export interface ProfileViewProps {
 
 const BANNER_EXPANDED_H = 104;
 const BANNER_COLLAPSED_H = 58;
-const COLLAPSE_SCROLL_THRESHOLD_DP = 52;
-const EXPAND_SCROLL_THRESHOLD_DP = 12;
-const COLLAPSE_TOGGLE_COOLDOWN_MS = 320;
+const BANNER_COLLAPSE_DELTA = BANNER_EXPANDED_H - BANNER_COLLAPSED_H;
+const FILTER_BAR_H = 46;
 
 function estimateExpandedBioHeight(description: string | undefined): number {
   const text = description?.trim() ?? '';
@@ -104,20 +100,24 @@ export function ProfileView({
   const host = useNsReactHost();
   const nav = useOptionalNavigation();
   const rootRef = useRef<NsReactInstance | null>(null);
-  const bannerRef = useRef<NsReactInstance | null>(null);
+  const bannerClipRef = useRef<NsReactInstance | null>(null);
   const bannerImgRef = useRef<NsReactInstance | null>(null);
   const bannerScrimRef = useRef<NsReactInstance | null>(null);
   const compactBarRef = useRef<NsReactInstance | null>(null);
   const bioRef = useRef<NsReactInstance | null>(null);
+  const filterBarWrapRef = useRef<NsReactInstance | null>(null);
   const avatarRingRef = useRef<NsReactInstance | null>(null);
   const followBtnRef = useRef<NsReactInstance | null>(null);
   const closingRef = useRef(false);
-  const headerCollapsedRef = useRef(false);
-  const lastHeaderToggleMsRef = useRef(0);
   const internalRef = useRef<NativeCollectionViewHandle<PostCvItem>>(null);
   const cvRef = collectionRef ?? internalRef;
   const postsRef = useRef<BskyPost[]>([]);
+  const cursorRef = useRef<string | undefined>(undefined);
+  const loadingMoreRef = useRef(false);
+  const feedReqSeqRef = useRef(0);
   const offlineRef = useRef(false);
+  const paletteRef = useRef(palette);
+  paletteRef.current = palette;
 
   const [profile, setProfile] = useState<BskyAuthor | null>(null);
   const [filter, setFilter] = useState<ProfileFilter>('posts_no_replies');
@@ -128,113 +128,80 @@ export function ProfileView({
     () => estimateExpandedBioHeight(profile?.description),
     [profile?.description],
   );
-  const expandedBioHeightRef = useRef(expandedBioHeight);
-  expandedBioHeightRef.current = expandedBioHeight;
+  const headerTotalHeight = BANNER_EXPANDED_H + expandedBioHeight + FILTER_BAR_H;
+  const collapseRangeDp = BANNER_COLLAPSE_DELTA + expandedBioHeight;
 
-  const setHeaderCollapsed = useCallback(
-    (nextCollapsed: boolean, force = false) => {
-      if (!force && headerCollapsedRef.current === nextCollapsed) return;
-      headerCollapsedRef.current = nextCollapsed;
-      lastHeaderToggleMsRef.current = Date.now();
-      if (!host) return;
-
-      const targetBioH = nextCollapsed ? 0 : expandedBioHeightRef.current;
-      animateBatch(host, [
-        {
-          instance: bannerRef.current,
-          spec: {
-            ...SPRING_SHEET,
-            fill: 'forwards',
-            to: { height: nextCollapsed ? BANNER_COLLAPSED_H : BANNER_EXPANDED_H },
-          },
-        },
-        {
-          instance: bannerImgRef.current,
-          spec: {
-            ...SPRING_SHEET,
-            fill: 'forwards',
-            to: {
-              scaleX: nextCollapsed ? 1.12 : 1,
-              scaleY: nextCollapsed ? 1.12 : 1,
-              translateY: nextCollapsed ? -12 : 0,
-            },
-          },
-        },
-        {
-          instance: bannerScrimRef.current,
-          spec: {
-            kind: 'timing',
-            durationMs: nextCollapsed ? 220 : 180,
-            curve: 'easeOut',
-            fill: 'forwards',
-            to: { opacity: nextCollapsed ? 0.62 : 0 },
-          },
-        },
-        {
-          instance: compactBarRef.current,
-          spec: {
-            ...SPRING_SHEET,
-            delayMs: nextCollapsed ? 50 : 0,
-            fill: 'forwards',
-            to: {
-              opacity: nextCollapsed ? 1 : 0,
-              translateY: nextCollapsed ? 0 : 12,
-            },
-          },
-        },
-        {
-          instance: bioRef.current,
-          spec: {
-            ...SPRING_SHEET,
-            fill: 'forwards',
-            to: {
-              height: targetBioH,
-              opacity: nextCollapsed ? 0 : 1,
-              translateY: nextCollapsed ? -16 : 0,
-            },
-          },
-        },
-        {
-          instance: avatarRingRef.current,
-          spec: {
-            ...SPRING_SHEET,
-            fill: 'forwards',
-            to: {
-              scaleX: nextCollapsed ? 0.48 : 1,
-              scaleY: nextCollapsed ? 0.48 : 1,
-              translateX: nextCollapsed ? -22 : 0,
-              translateY: nextCollapsed ? -76 : 0,
-            },
-          },
-        },
-      ]);
-    },
-    [host],
-  );
-
-  const handleFeedScroll = useCallback(
-    (ev: CollectionScrollEvent) => {
-      const now = Date.now();
-      if (now - lastHeaderToggleMsRef.current < COLLAPSE_TOGGLE_COOLDOWN_MS) return;
-      if (!headerCollapsedRef.current && ev.offsetY >= COLLAPSE_SCROLL_THRESHOLD_DP) {
-        // Avoid collapsing on very short lists where enlarging the viewport immediately resets offsetY to 0.
-        if (postsRef.current.length >= 4 || ev.offsetY >= 120) {
-          setHeaderCollapsed(true);
-        }
-      } else if (headerCollapsedRef.current && ev.offsetY <= EXPAND_SCROLL_THRESHOLD_DP) {
-        setHeaderCollapsed(false);
+  // Bind every header element directly to the native RecyclerView scroll offset on the Android UI thread
+  // (1:1 finger-locked 90Hz transforms with 0 JS round-trips and 0 layout passes during scroll).
+  useEffect(() => {
+    const links: CollectionScrollLinkBinding[] = [];
+    const pushLink = (
+      inst: NsReactInstance | null,
+      binding: Omit<CollectionScrollLinkBinding, 'targetNodeId'>,
+    ) => {
+      if (inst && inst.id) {
+        links.push({ targetNodeId: Number(inst.id), ...binding });
       }
-    },
-    [setHeaderCollapsed],
-  );
+    };
+
+    pushLink(bioRef.current, {
+      inputStartDp: 0,
+      inputEndDp: collapseRangeDp,
+      translateY: [0, -collapseRangeDp],
+    });
+    pushLink(bioRef.current, {
+      inputStartDp: 0,
+      inputEndDp: Math.max(1, collapseRangeDp * 0.68),
+      opacity: [1, 0],
+    });
+    pushLink(filterBarWrapRef.current, {
+      inputStartDp: 0,
+      inputEndDp: collapseRangeDp,
+      translateY: [0, -collapseRangeDp],
+    });
+    pushLink(bannerClipRef.current, {
+      inputStartDp: 0,
+      inputEndDp: collapseRangeDp,
+      translateY: [0, -BANNER_COLLAPSE_DELTA],
+    });
+    pushLink(bannerImgRef.current, {
+      inputStartDp: 0,
+      inputEndDp: collapseRangeDp,
+      translateY: [0, 22],
+      scaleX: [1, 1.1],
+      scaleY: [1, 1.1],
+    });
+    pushLink(bannerScrimRef.current, {
+      inputStartDp: 0,
+      inputEndDp: collapseRangeDp,
+      opacity: [0, 0.62],
+    });
+    pushLink(compactBarRef.current, {
+      inputStartDp: collapseRangeDp * 0.55,
+      inputEndDp: collapseRangeDp,
+      opacity: [0, 1],
+      translateY: [10, 0],
+    });
+    pushLink(avatarRingRef.current, {
+      inputStartDp: 0,
+      inputEndDp: collapseRangeDp,
+      scaleX: [1, 0.48],
+      scaleY: [1, 0.48],
+      translateX: [0, -22],
+      translateY: [0, -76],
+    });
+
+    if (links.length > 0) {
+      cvRef.current?.setScrollLinks(links);
+    }
+  }, [collapseRangeDp, cvRef, profile?.banner]);
 
   const handleCompactHeaderTap = useCallback(() => {
-    if (!headerCollapsedRef.current) return;
     cvRef.current?.scrollToIndex(0, true);
-    setHeaderCollapsed(false);
-  }, [cvRef, setHeaderCollapsed]);
+  }, [cvRef]);
 
   useEffect(() => {
+    cvRef.current?.scrollToIndex(0, false);
     if (!host) return;
     // When hosted inside <NavigationStack>, native Fragment / NSA1 stack transitions own screen motion.
     if (showBackHeader && !nav) {
@@ -245,16 +212,7 @@ export function ProfileView({
         to: { translateX: 0, scaleX: 1, scaleY: 1, opacity: 1 },
       });
     }
-    // Reset header to expanded when switching actors
-    headerCollapsedRef.current = false;
-    animateInstance(host, avatarRingRef.current, {
-      ...SPRING_BOUNCY,
-      delayMs: showBackHeader ? 70 : 0,
-      fill: 'both',
-      from: { scaleX: 0.55, scaleY: 0.55, translateX: 0, translateY: 0, opacity: 0 },
-      to: { scaleX: 1, scaleY: 1, translateX: 0, translateY: 0, opacity: 1 },
-    });
-  }, [host, nav, showBackHeader, actor]);
+  }, [host, nav, showBackHeader, actor, cvRef]);
 
   const handleAnimatedBack = useCallback(() => {
     if (!onBack || closingRef.current) return;
@@ -297,34 +255,88 @@ export function ProfileView({
     };
   }, [actor]);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    void (async () => {
+  const loadProfileFeed = useCallback(
+    async (append: boolean, backgroundPrefetch = false) => {
+      if (append && (loadingMoreRef.current || !cursorRef.current)) return;
+      loadingMoreRef.current = append;
+      const reqSeq = append ? feedReqSeqRef.current : ++feedReqSeqRef.current;
+
+      if (!append) {
+        cursorRef.current = undefined;
+        setLoading(true);
+      }
+
+      const limit = append ? 35 : 40;
       let posts: BskyPost[] = [];
-      offlineRef.current = false;
+      let nextCursor: string | undefined;
+      let offline = false;
       try {
-        const res = await fetchAuthorFeed(actor, filter, 20);
+        const res = await fetchAuthorFeed(actor, filter, limit, append ? cursorRef.current : undefined);
         posts = res.posts;
+        nextCursor = res.cursor;
       } catch {
-        offlineRef.current = true;
-        posts = buildFallbackFeed(10);
+        if (append) {
+          loadingMoreRef.current = false;
+          return;
+        }
+        offline = true;
+        posts = buildFallbackFeed(16);
+        nextCursor = undefined;
       } finally {
-        if (active) setLoading(false);
+        if (append) {
+          loadingMoreRef.current = false;
+        }
+        if (reqSeq === feedReqSeqRef.current) {
+          setLoading(false);
+        }
       }
-      if (!active) return;
-      postsRef.current = posts;
+
+      if (reqSeq !== feedReqSeqRef.current) return;
+      offlineRef.current = offline;
+      cursorRef.current = nextCursor;
+
+      if (append) {
+        const seen = new Set(postsRef.current.map((p) => p.uri));
+        const unique = posts.filter((p) => !seen.has(p.uri));
+        if (unique.length > 0) {
+          postsRef.current = [...postsRef.current, ...unique];
+          cvRef.current?.appendItems(
+            unique.map((p) => toPostCvItem(p, paletteRef.current, { loadRemoteImages: !offline })),
+          );
+          if (!offline) prefetchPostImages(unique, 28);
+        }
+      } else {
+        postsRef.current = posts;
+        cvRef.current?.setItems(
+          posts.map((p) => toPostCvItem(p, paletteRef.current, { loadRemoteImages: !offline })),
+        );
+        if (!offline) {
+          prefetchPostImages(posts, 30);
+          if (nextCursor && !backgroundPrefetch) {
+            void loadProfileFeed(true, true);
+          }
+        }
+      }
+    },
+    [actor, cvRef, filter],
+  );
+
+  useEffect(() => {
+    void loadProfileFeed(false);
+  }, [loadProfileFeed]);
+
+  // Re-skin existing rows on theme change without hitting the network again
+  useEffect(() => {
+    if (postsRef.current.length > 0) {
       cvRef.current?.setItems(
-        posts.map((p) => toPostCvItem(p, palette, { loadRemoteImages: !offlineRef.current })),
+        postsRef.current.map((p) => toPostCvItem(p, palette, { loadRemoteImages: !offlineRef.current })),
       );
-      if (!offlineRef.current) {
-        prefetchPostImages(posts, 15);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [actor, filter, palette, cvRef]);
+    }
+  }, [cvRef, palette]);
+
+  const handleLoadMore = useCallback(() => {
+    void loadProfileFeed(true);
+  }, [loadProfileFeed]);
 
   const handleToggleFollow = useCallback(() => {
     if (!profile) return;
@@ -449,104 +461,63 @@ export function ProfileView({
         </>
       ) : null}
 
-      {/* Collapsible Hero Banner + Bio + Overlapping Avatar */}
-      <View style={{ flexShrink: 0, width: '100%', backgroundColor: palette.bg }}>
-        {/* Banner shrinks smoothly 104dp -> 58dp on scroll */}
-        <View
-          ref={bannerRef}
-          onTap={handleCompactHeaderTap}
-          style={{
-            width: '100%',
-            height: BANNER_EXPANDED_H,
-            backgroundColor: '#0F2D4F',
-            overflow: 'hidden',
-          }}
-        >
-          {profile?.banner ? (
-            <Image
-              ref={bannerImgRef}
-              src={profile.banner}
-              stretch="aspectFill"
-              style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }}
-            />
-          ) : null}
+      {/* Unified Scroll Canvas: full-height RecyclerView with clipToPadding=false + 1:1 UI-thread scroll-linked header */}
+      <View style={{ flex: 1, width: '100%', flexDirection: 'column', overflow: 'hidden', backgroundColor: palette.bg }}>
+        {/* Full-bleed Author Feed — top padding reserves exact header height and scrolls away 1:1 with items */}
+        <NativeCollectionView
+          ref={cvRef}
+          templates={templates}
+          backgroundColor={palette.bg}
+          contentInsetTop={headerTotalHeight}
+          loadMoreThreshold={14}
+          recyclePoolSize={28}
+          onItemTap={handleItemTap}
+          onItemAction={handleItemAction}
+          onLoadMore={handleLoadMore}
+        />
 
-          {/* Dark contrast scrim that fades in as banner collapses */}
+        {loading ? (
           <View
-            ref={bannerScrimRef}
             style={{
               position: 'absolute',
               left: 0,
-              top: 0,
+              top: headerTotalHeight + 18,
               right: 0,
-              bottom: 0,
-              backgroundColor: '#0B1220',
-              opacity: 0,
-            }}
-          />
-
-          {/* Compact sticky profile bar that slides in next to the docked circular avatar */}
-          <View
-            ref={compactBarRef}
-            style={{
-              position: 'absolute',
-              left: 0,
-              top: 0,
-              right: 0,
-              bottom: 0,
-              flexDirection: 'row',
               alignItems: 'center',
-              paddingLeft: 62,
-              paddingRight: 14,
-              opacity: 0,
             }}
           >
-            <View style={{ flex: 1, flexDirection: 'column' }}>
-              <Text
-                text={displayName}
-                style={{ fontSize: 15, fontWeight: 'bold', color: '#FFFFFF', maxLines: 1 }}
-              />
-              <Text
-                text={`@${handle}  ·  ${formatCount(profile?.followersCount ?? 0) || '0'} followers`}
-                style={{ fontSize: 12, color: '#CBD5E1', marginTop: 1, maxLines: 1 }}
-              />
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                backgroundColor: palette.surface,
+                borderRadius: 16,
+                borderWidth: 1,
+                borderColor: palette.border,
+                paddingTop: 6,
+                paddingBottom: 6,
+                paddingLeft: 14,
+                paddingRight: 14,
+              }}
+            >
+              <NativeActivityIndicator busy={true} color={palette.accent} size={16} />
+              <Text text="Loading posts..." style={{ fontSize: 13, color: palette.textSecondary }} />
             </View>
-            {showBackHeader ? (
-              <View
-                onTap={() => {
-                  if (!headerCollapsedRef.current) return;
-                  handleToggleFollow();
-                }}
-                style={{
-                  backgroundColor: following ? palette.surfaceElevated : palette.accent,
-                  borderRadius: 14,
-                  paddingTop: 5,
-                  paddingBottom: 5,
-                  paddingLeft: 12,
-                  paddingRight: 12,
-                  marginLeft: 8,
-                }}
-              >
-                <Text
-                  text={following ? 'Following ✓' : 'Follow'}
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 'bold',
-                    color: following ? palette.textPrimary : '#FFFFFF',
-                  }}
-                />
-              </View>
-            ) : null}
           </View>
-        </View>
+        ) : null}
 
-        {/* Collapsible Bio + Stats Block (springs height -> 0 on scroll) */}
+        {/* Bio + Stats Block — translates 1:1 with RecyclerView item 0 and fades smoothly behind sticky banner */}
         <View
           ref={bioRef}
           style={{
-            width: '100%',
+            position: 'absolute',
+            left: 0,
+            top: BANNER_EXPANDED_H,
+            right: 0,
             height: expandedBioHeight,
             overflow: 'hidden',
+            backgroundColor: palette.bg,
           }}
         >
           <View
@@ -610,7 +581,128 @@ export function ProfileView({
           </View>
         </View>
 
-        {/* Overlapping Circular Avatar Ring (scales 1 -> 0.48 and docks inside shrunk 58dp banner) */}
+        {/* Sticky Segmented Filter Bar — moves 1:1 with list and pins flush at y=58dp below collapsed banner */}
+        <View
+          ref={filterBarWrapRef}
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: BANNER_EXPANDED_H + expandedBioHeight,
+            right: 0,
+            height: FILTER_BAR_H,
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            backgroundColor: palette.bg,
+          }}
+        >
+          <View
+            style={{
+              flex: 1,
+              flexDirection: 'row',
+              alignItems: 'center',
+              paddingTop: 4,
+              paddingBottom: 7,
+              paddingLeft: 14,
+              paddingRight: 14,
+              gap: 6,
+            }}
+          >
+            {FILTER_TABS.map((t) => {
+              const active = t.key === filter;
+              return (
+                <View
+                  key={t.key}
+                  onTap={() => {
+                    if (t.key !== filter) {
+                      setFilter(t.key);
+                      cvRef.current?.scrollToIndex(0, false);
+                    }
+                  }}
+                  style={{
+                    flex: 1,
+                    alignItems: 'center',
+                    paddingTop: 7,
+                    paddingBottom: 7,
+                    borderRadius: 16,
+                    backgroundColor: active ? palette.accent : palette.surface,
+                  }}
+                >
+                  <Text
+                    text={t.label}
+                    style={{ fontSize: 13, fontWeight: 'bold', color: active ? '#FFFFFF' : palette.textSecondary }}
+                  />
+                </View>
+              );
+            })}
+          </View>
+          <View style={{ width: '100%', height: 1, backgroundColor: palette.border }} />
+        </View>
+
+        {/* Sticky Top Banner Overlay (rendered last so it always paints cleanly over bio & scrolling posts) */}
+        <View
+          ref={bannerClipRef}
+          onTap={handleCompactHeaderTap}
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            right: 0,
+            height: BANNER_EXPANDED_H,
+            backgroundColor: '#0F2D4F',
+            overflow: 'hidden',
+          }}
+        >
+          {profile?.banner ? (
+            <Image
+              ref={bannerImgRef}
+              src={profile.banner}
+              stretch="aspectFill"
+              style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }}
+            />
+          ) : null}
+
+          <View
+            ref={bannerScrimRef}
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              right: 0,
+              bottom: 0,
+              backgroundColor: '#0B1220',
+              opacity: 0,
+            }}
+          />
+
+          <View
+            ref={compactBarRef}
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: BANNER_COLLAPSED_H,
+              flexDirection: 'row',
+              alignItems: 'center',
+              paddingLeft: 62,
+              paddingRight: 14,
+              opacity: 0,
+            }}
+          >
+            <View style={{ flex: 1, flexDirection: 'column' }}>
+              <Text
+                text={displayName}
+                style={{ fontSize: 15, fontWeight: 'bold', color: '#FFFFFF', maxLines: 1 }}
+              />
+              <Text
+                text={`@${handle}  ·  ${formatCount(profile?.followersCount ?? 0) || '0'} followers`}
+                style={{ fontSize: 12, color: '#CBD5E1', marginTop: 1, maxLines: 1 }}
+              />
+            </View>
+          </View>
+        </View>
+
+        {/* Overlapping Circular Avatar Ring — scales 1 -> 0.48 and docks inside shrunk 58dp banner 1:1 with scroll */}
         <View
           ref={avatarRingRef}
           onTap={handleCompactHeaderTap}
@@ -652,86 +744,6 @@ export function ProfileView({
             )}
           </View>
         </View>
-      </View>
-
-      {/* Segmented Filter Bar */}
-      <View
-        style={{
-          flexShrink: 0,
-          flexDirection: 'row',
-          paddingTop: 4,
-          paddingBottom: 8,
-          paddingLeft: 14,
-          paddingRight: 14,
-          gap: 6,
-          backgroundColor: palette.bg,
-        }}
-      >
-        {FILTER_TABS.map((t) => {
-          const active = t.key === filter;
-          return (
-            <View
-              key={t.key}
-              onTap={() => {
-                if (t.key !== filter) {
-                  setFilter(t.key);
-                  cvRef.current?.scrollToIndex(0, false);
-                  setHeaderCollapsed(false);
-                }
-              }}
-              style={{
-                flex: 1,
-                alignItems: 'center',
-                paddingTop: 7,
-                paddingBottom: 7,
-                borderRadius: 16,
-                backgroundColor: active ? palette.accent : palette.surface,
-              }}
-            >
-              <Text
-                text={t.label}
-                style={{ fontSize: 13, fontWeight: 'bold', color: active ? '#FFFFFF' : palette.textSecondary }}
-              />
-            </View>
-          );
-        })}
-      </View>
-      <View style={{ flexShrink: 0, width: '100%', height: 1, backgroundColor: palette.border }} />
-
-      {/* Author Feed */}
-      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, height: 0, width: '100%' }}>
-        <NativeCollectionView
-          ref={cvRef}
-          templates={templates}
-          backgroundColor={palette.bg}
-          recyclePoolSize={18}
-          scrollThrottleMs={24}
-          onItemTap={handleItemTap}
-          onItemAction={handleItemAction}
-          onScroll={handleFeedScroll}
-        />
-        {loading ? (
-          <View style={{ position: 'absolute', left: 0, top: 20, right: 0, alignItems: 'center' }}>
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 8,
-                backgroundColor: palette.surface,
-                borderRadius: 16,
-                borderWidth: 1,
-                borderColor: palette.border,
-                paddingTop: 6,
-                paddingBottom: 6,
-                paddingLeft: 14,
-                paddingRight: 14,
-              }}
-            >
-              <NativeActivityIndicator busy={true} color={palette.accent} size={16} />
-              <Text text="Loading posts..." style={{ fontSize: 13, color: palette.textSecondary }} />
-            </View>
-          </View>
-        ) : null}
       </View>
     </View>
   );

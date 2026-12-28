@@ -5,7 +5,7 @@ import type { BskyPost } from '../models/bluesky.js';
  * Pre-warms Glide's persistent disk + memory cache for upcoming post avatars
  * and embedded thumbnails so rows pop in immediately while scrolling.
  */
-export function prefetchPostImages(posts: readonly BskyPost[], limit = 18): void {
+export function prefetchPostImages(posts: readonly BskyPost[], limit = 32): void {
   if (!ImageCacheIt.isAvailable() || posts.length === 0) return;
 
   const avatarUrls: string[] = [];
@@ -19,7 +19,7 @@ export function prefetchPostImages(posts: readonly BskyPost[], limit = 18): void
     if (quoteAvatar) avatarUrls.push(quoteAvatar);
     const images = post.embed?.images;
     if (images && images.length > 0) {
-      for (let j = 0; j < Math.min(images.length, 2); j++) {
+      for (let j = 0; j < Math.min(images.length, 4); j++) {
         const img = images[j];
         if (img?.thumb) mediaUrls.push(img.thumb);
       }

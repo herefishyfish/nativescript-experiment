@@ -1862,6 +1862,8 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         return dm.heightPixels / d
     }
 
+    override fun resolveNodeView(nodeId: Int): View? = getNativeView(nodeId)
+
     /** Registers a listener notified whenever the safe-area viewport size (in dp) changes. */
     fun setViewportListener(listener: NsViewportListener?) {
         viewportListener = listener
