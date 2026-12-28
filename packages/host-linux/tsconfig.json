@@ -5,6 +5,8 @@
     "outDir": "dist",
     "types": ["node"],
     "paths": {
+      "@ns-experiment/host": ["../host/dist/index.d.ts"],
+      "@ns-experiment/host/desktop": ["../host/dist/desktop/index.d.ts"],
       "@ns-experiment/kernel": ["../kernel/dist/index.d.ts"]
     }
   },

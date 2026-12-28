@@ -17,6 +17,7 @@
     }
   },
   "dependencies": {
+    "@ns-experiment/host": "workspace:*",
     "@ns-experiment/kernel": "workspace:*"
   },
   "scripts": {

@@ -7,12 +7,25 @@ import {
   FlexDirection,
   HostVisibility,
   StyleProp,
+  StyleUnit,
   WidgetOpcode,
   createKernel,
   f32ToU32,
 } from '@ns-experiment/kernel';
 import { createMasonLayoutEngine } from '@ns-experiment/layout-mason';
-import { createLinuxHostAdapter, type Gtk4NativeBridge } from '../src/index.js';
+import {
+  LinuxWidgetOpcode,
+  createLinuxDesktopRuntime,
+  createLinuxHostAdapter,
+  isLinuxNativeHostAvailable,
+  loadLinuxNativeHostAddon,
+  mountLinuxCompatRoot,
+  parseLinuxColorRgba,
+  parseLinuxDim,
+  parseLinuxEdgePx,
+  resolveLinuxNativeHostAddonPath,
+  type Gtk4NativeBridge,
+} from '../src/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -81,12 +94,55 @@ describe('@ns-experiment/host-linux GTK4 HostAdapter', () => {
 
     expect(bridge.applyFrame).toHaveBeenCalledWith(pic, 10, 40, 480, 80);
 
-    // GTK4 C11 native source shell exists
+    // GTK4 C11 + thin C++17 GTK4/Cairo/PangoCairo backend source exist (duplicated core files removed)
     expect(
       existsSync(path.resolve(__dirname, '../platforms/linux/src/ns_gtk4_host.h')),
     ).toBe(true);
     expect(
       existsSync(path.resolve(__dirname, '../platforms/linux/src/ns_gtk4_host.c')),
     ).toBe(true);
+    expect(
+      existsSync(path.resolve(__dirname, '../platforms/linux/src/NsGtkCairoBackend.cpp')),
+    ).toBe(true);
+    expect(
+      existsSync(path.resolve(__dirname, '../platforms/linux/src/NsGtkCairoHost.h')),
+    ).toBe(false);
+    expect(
+      existsSync(path.resolve(__dirname, '../platforms/linux/src/NsLinuxLayout.cpp')),
+    ).toBe(false);
+    expect(
+      existsSync(path.resolve(__dirname, '../platforms/linux/src/NsGtkCairoHost.cpp')),
+    ).toBe(false);
+    expect(
+      existsSync(path.resolve(__dirname, '../platforms/linux/src/NsLinuxNapi.cpp')),
+    ).toBe(false);
+  });
+
+  it('parses Linux protocol colors, dimensions, edges, and exposes native desktop API', () => {
+    expect(parseLinuxColorRgba('#3584E4')).toBe(0x3584e4ff);
+    expect(parseLinuxColorRgba('#abc')).toBe(0xaabbccff);
+    expect(parseLinuxColorRgba('rgba(30, 30, 36, 0.5)')).toBe(0x1e1e2480);
+    expect(parseLinuxColorRgba({ r: 28, g: 113, b: 216, a: 255 })).toBe(0x1c71d8ff);
+    expect(parseLinuxColorRgba('transparent')).toBe(0x00000000);
+
+    expect(parseLinuxDim('auto')).toEqual({ unit: StyleUnit.AUTO, value: 0 });
+    expect(parseLinuxDim(240)).toEqual({ unit: StyleUnit.POINTS, value: 240 });
+    expect(parseLinuxDim('50%')).toEqual({ unit: StyleUnit.PERCENT, value: 0.5 });
+    expect(parseLinuxDim('128dp')).toEqual({ unit: StyleUnit.POINTS, value: 128 });
+    expect(parseLinuxEdgePx('16px')).toBe(16);
+
+    expect(LinuxWidgetOpcode.STACK_LAYOUT).toBe(0xb1);
+    expect(LinuxWidgetOpcode.GRID_LAYOUT).toBe(0xb2);
+    expect(LinuxWidgetOpcode.FLEXBOX_LAYOUT).toBe(0xb3);
+    expect(LinuxWidgetOpcode.SCROLL_VIEW).toBe(0xb7);
+    expect(LinuxWidgetOpcode.STD_SWITCH).toBe(0xbe);
+
+    expect(typeof loadLinuxNativeHostAddon).toBe('function');
+    expect(typeof createLinuxDesktopRuntime).toBe('function');
+    expect(typeof mountLinuxCompatRoot).toBe('function');
+    expect(resolveLinuxNativeHostAddonPath()).toContain('ns_linux_host.node');
+    if (process.platform !== 'linux') {
+      expect(isLinuxNativeHostAvailable()).toBe(false);
+    }
   });
 });
