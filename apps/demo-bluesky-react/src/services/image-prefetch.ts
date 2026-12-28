@@ -24,6 +24,10 @@ export function prefetchPostImages(posts: readonly BskyPost[], limit = 32): void
         if (img?.thumb) mediaUrls.push(img.thumb);
       }
     }
+    const videoThumb = post.embed?.video?.thumbnail;
+    if (videoThumb) {
+      mediaUrls.push(videoThumb);
+    }
     const extThumb = post.embed?.external?.thumb;
     if (extThumb) {
       mediaUrls.push(extThumb);

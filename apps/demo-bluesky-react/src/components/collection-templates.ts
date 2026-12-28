@@ -58,6 +58,10 @@ export interface PostCvItem {
   m3Url: string;
   m3Vis: boolean;
   m3Alt: boolean;
+  hasVideo: boolean;
+  videoThumbUrl: string;
+  videoHasThumb: boolean;
+  videoAlt: boolean;
   hasQuote: boolean;
   qAvatarBg: string;
   qAvatarUrl: string;
@@ -144,9 +148,10 @@ export function toPostCvItem(
 ): PostCvItem {
   const loadRemoteImages = opts.loadRemoteImages !== false;
   const imgs = loadRemoteImages && post.embed?.images ? post.embed.images.slice(0, 4) : [];
+  const video = post.embed?.video;
   const quote = post.embed?.quote;
   const ext = post.embed?.external;
-  const hasMedia = imgs.length > 0 || Boolean(quote) || Boolean(ext);
+  const hasMedia = imgs.length > 0 || Boolean(video) || Boolean(quote) || Boolean(ext);
 
   const indentPx = Math.min(3, Math.max(0, opts.indentLevel ?? 0)) * 16;
   const rel = formatRelativeTime(post.createdAt);
@@ -161,6 +166,7 @@ export function toPostCvItem(
   const qRel = quote ? formatRelativeTime(quote.createdAt) : '';
   const qAvatarUrl = loadRemoteImages && quote?.author.avatar ? quote.author.avatar : '';
   const extThumbUrl = loadRemoteImages && ext?.thumb ? ext.thumb : '';
+  const videoThumbUrl = loadRemoteImages && video?.thumbnail ? video.thumbnail : '';
 
   return {
     _template: hasMedia ? 'post-media' : 'post-text',
@@ -197,6 +203,10 @@ export function toPostCvItem(
     m3Url: imgs.length >= 4 ? (imgs[3]?.thumb ?? '') : '',
     m3Vis: imgs.length >= 4,
     m3Alt: imgs.length >= 4 && Boolean(imgs[3]?.alt?.trim()),
+    hasVideo: Boolean(video?.playlist),
+    videoThumbUrl,
+    videoHasThumb: videoThumbUrl.length > 0,
+    videoAlt: Boolean(video?.alt && video.alt.trim().length > 0),
     hasQuote: Boolean(quote),
     qAvatarBg: quote ? avatarColorForHandle(quote.author.handle) : palette.surfaceElevated,
     qAvatarUrl,
@@ -428,6 +438,74 @@ function buildPostCardRoot(
           buildPhotoTileNode('m2Url', 'm2Alt', 'm2Vis', 132, 10, 'photo2', palette, 1),
           buildPhotoTileNode('m3Url', 'm3Alt', 'm3Vis', 132, 10, 'photo3', palette, 1),
         ),
+      ),
+    );
+    contentChildren.push(
+      cvBox(
+        {
+          width: 'match',
+          height: 224,
+          cornerRadius: 12,
+          borderWidth: 1,
+          borderColor: palette.border,
+          bgColor: '#0F172A',
+          visibleBind: 'hasVideo',
+          marginTop: 2,
+          marginBottom: 4,
+          tapAction: 'video',
+        },
+        cvImage({
+          bind: 'videoThumbUrl',
+          visibleBind: 'videoHasThumb',
+          width: 'match',
+          height: 'match',
+          scaleType: 'centerCrop',
+          cornerRadius: 12,
+        }),
+        cvBox(
+          {
+            width: 56,
+            height: 56,
+            cornerRadius: 28,
+            bgColor: '#B8000000',
+            borderWidth: 2,
+            borderColor: '#CCFFFFFF',
+            alignSelf: 'center',
+          },
+          cvImage({
+            src: 'res://ic_play',
+            width: 28,
+            height: 28,
+            tintColor: '#FFFFFF',
+            scaleType: 'aspectFit',
+            alignSelf: 'center',
+          }),
+        ),
+        cvBadge({
+          text: 'VIDEO',
+          hideWhenEmpty: false,
+          fontSize: 10,
+          bold: true,
+          color: '#FFFFFF',
+          bgColor: '#C4000000',
+          cornerRadius: 4,
+          padding: [2, 6],
+          margin: 8,
+          alignSelf: 'bottom-end',
+        }),
+        cvBadge({
+          text: 'ALT',
+          visibleBind: 'videoAlt',
+          hideWhenEmpty: false,
+          fontSize: 10,
+          bold: true,
+          color: '#FFFFFF',
+          bgColor: '#B3000000',
+          cornerRadius: 4,
+          padding: [2, 5],
+          margin: 8,
+          alignSelf: 'bottom-start',
+        }),
       ),
     );
     contentChildren.push(

@@ -50,6 +50,10 @@ export default defineConfig({
         __dirname,
         '../../packages/widget-gestures/src/index.ts',
       ),
+      '@ns-experiment/widget-media': path.resolve(
+        __dirname,
+        '../../packages/widget-media/src/index.ts',
+      ),
       '@ns-experiment/widget-navigation': path.resolve(
         __dirname,
         '../../packages/widget-navigation/src/index.ts',

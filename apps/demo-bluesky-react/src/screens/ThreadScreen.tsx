@@ -30,7 +30,7 @@ import {
   toPostCvItem,
   type ThreadCvItem,
 } from '../components/collection-templates.js';
-import type { BskyImageEmbed, BskyPost, BskyThreadNode } from '../models/bluesky.js';
+import type { BskyImageEmbed, BskyPost, BskyThreadNode, BskyVideoEmbed } from '../models/bluesky.js';
 import {
   fetchPostThread,
   publishPost,
@@ -61,6 +61,7 @@ export interface ThreadScreenProps {
   readonly onOpenProfile: (actor: string) => void;
   readonly onOpenHashtag?: (hashtag: string) => void;
   readonly onOpenLightbox: (images: BskyImageEmbed[], index: number) => void;
+  readonly onOpenVideo?: (video: BskyVideoEmbed, post?: BskyPost) => void;
   readonly onOpenCompose: (opts: { replyTo?: BskyPost; quoteTo?: BskyPost }) => void;
   readonly onOpenRepostSheet: (post: BskyPost, onToggleRepost: () => void) => void;
   readonly onOpenMoreSheet: (post: BskyPost, onToggleBookmark: () => void) => void;
@@ -77,6 +78,7 @@ export function ThreadScreen({
   onOpenProfile,
   onOpenHashtag,
   onOpenLightbox,
+  onOpenVideo,
   onOpenCompose,
   onOpenRepostSheet,
   onOpenMoreSheet,
@@ -275,6 +277,13 @@ export function ThreadScreen({
           }
           return;
         }
+        case 'video': {
+          const vid = target.embed?.video;
+          if (vid) {
+            onOpenVideo?.(vid, target);
+          }
+          return;
+        }
         case 'reply':
           onOpenCompose({ replyTo: target });
           return;
@@ -330,7 +339,7 @@ export function ThreadScreen({
         }
       }
     },
-    [onOpenCompose, onOpenLightbox, onOpenMoreSheet, onOpenProfile, onOpenRepostSheet, onToast, rowToCvItem],
+    [onOpenCompose, onOpenLightbox, onOpenMoreSheet, onOpenProfile, onOpenRepostSheet, onOpenVideo, onToast, rowToCvItem],
   );
 
   const handleQuickReply = useCallback(async () => {
@@ -511,6 +520,44 @@ export function ThreadScreen({
                 />
               </View>
             ))}
+          </View>
+        ) : null}
+
+        {anchorPost.embed?.video?.playlist ? (
+          <View
+            onTap={() => onOpenVideo?.(anchorPost.embed!.video!, anchorPost)}
+            style={{
+              height: 156,
+              borderRadius: 12,
+              overflow: 'hidden',
+              borderWidth: 1,
+              borderColor: palette.border,
+              backgroundColor: '#0F172A',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            {anchorPost.embed.video.thumbnail ? (
+              <Image
+                src={anchorPost.embed.video.thumbnail}
+                stretch="aspectFill"
+                style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }}
+              />
+            ) : null}
+            <View
+              style={{
+                width: 50,
+                height: 50,
+                borderRadius: 25,
+                backgroundColor: '#B8000000',
+                borderWidth: 2,
+                borderColor: '#CCFFFFFF',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Image src="res://ic_play" stretch="aspectFit" tintColor="#FFFFFF" style={{ width: 24, height: 24 }} />
+            </View>
           </View>
         ) : null}
 

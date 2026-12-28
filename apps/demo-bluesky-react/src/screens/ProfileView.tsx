@@ -26,7 +26,7 @@ import {
   toPostCvItem,
   type PostCvItem,
 } from '../components/collection-templates.js';
-import type { BskyAuthor, BskyImageEmbed, BskyPost } from '../models/bluesky.js';
+import type { BskyAuthor, BskyImageEmbed, BskyPost, BskyVideoEmbed } from '../models/bluesky.js';
 import {
   fetchAuthorFeed,
   fetchProfile,
@@ -61,6 +61,7 @@ export interface ProfileViewProps {
   readonly onOpenProfile?: (actor: string) => void;
   readonly onOpenHashtag?: (hashtag: string) => void;
   readonly onOpenLightbox: (images: BskyImageEmbed[], index: number) => void;
+  readonly onOpenVideo?: (video: BskyVideoEmbed, post?: BskyPost) => void;
   readonly onOpenCompose: (opts: { replyTo?: BskyPost; quoteTo?: BskyPost }) => void;
   readonly onOpenRepostSheet: (post: BskyPost, onToggleRepost: () => void) => void;
   readonly onOpenMoreSheet: (post: BskyPost, onToggleBookmark: () => void) => void;
@@ -91,6 +92,7 @@ export function ProfileView({
   onOpenProfile,
   onOpenHashtag,
   onOpenLightbox,
+  onOpenVideo,
   onOpenCompose,
   onOpenRepostSheet,
   onOpenMoreSheet,
@@ -375,6 +377,11 @@ export function ProfileView({
           if (imgs && imgs.length > photoIdx) onOpenLightbox(imgs, photoIdx);
           return;
         }
+        case 'video': {
+          const vid = target.embed?.video;
+          if (vid) onOpenVideo?.(vid, target);
+          return;
+        }
         case 'reply':
           onOpenCompose({ replyTo: target });
           return;
@@ -422,7 +429,7 @@ export function ProfileView({
         }
       }
     },
-    [cvRef, onOpenCompose, onOpenLightbox, onOpenMoreSheet, onOpenRepostSheet, onToast, palette],
+    [cvRef, onOpenCompose, onOpenLightbox, onOpenMoreSheet, onOpenRepostSheet, onOpenVideo, onToast, palette],
   );
 
   const handle = profile?.handle || actor;

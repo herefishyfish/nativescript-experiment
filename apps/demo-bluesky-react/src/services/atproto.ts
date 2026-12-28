@@ -97,6 +97,14 @@ function mapEmbed(rawEmbed: any): BskyEmbedView | undefined {
       alt: String(img.alt ?? ''),
       aspectRatio: img.aspectRatio,
     }));
+  } else if (type.includes('video#view') && rawEmbed.playlist) {
+    out.video = {
+      cid: String(rawEmbed.cid ?? ''),
+      playlist: String(rawEmbed.playlist ?? ''),
+      thumbnail: rawEmbed.thumbnail ? String(rawEmbed.thumbnail) : undefined,
+      alt: rawEmbed.alt ? String(rawEmbed.alt) : undefined,
+      aspectRatio: rawEmbed.aspectRatio,
+    };
   } else if (type.includes('external#view') && rawEmbed.external) {
     out.external = {
       uri: String(rawEmbed.external.uri ?? ''),
@@ -115,6 +123,7 @@ function mapEmbed(rawEmbed: any): BskyEmbedView | undefined {
   } else if (type.includes('recordWithMedia#view')) {
     const media = mapEmbed(rawEmbed.media);
     if (media?.images) out.images = media.images;
+    if (media?.video) out.video = media.video;
     if (media?.external) out.external = media.external;
     if (rawEmbed.record?.record?.author) {
       out.quote = {
@@ -129,7 +138,7 @@ function mapEmbed(rawEmbed: any): BskyEmbedView | undefined {
     }
   }
 
-  return out.images || out.external || out.quote ? out : undefined;
+  return out.images || out.video || out.external || out.quote ? out : undefined;
 }
 
 function mapPostView(rawPost: any, reason?: any, reply?: any): BskyPost {

@@ -42,6 +42,7 @@ import {
   ActionSheetOverlay,
   LightboxOverlay,
   SnackbarOverlay,
+  VideoLightboxOverlay,
   buildRepostSheetActions,
   type SheetAction,
   type ToastState,
@@ -65,6 +66,7 @@ import {
   type BskyImageEmbed,
   type BskyNotification,
   type BskyPost,
+  type BskyVideoEmbed,
   type FeedTabDef,
   type ThemeMode,
 } from './models/bluesky.js';
@@ -131,6 +133,7 @@ interface BlueskyTabsScreenProps {
   readonly sessionHandle: string | null;
   readonly onChangeSessionHandle: (handle: string | null) => void;
   readonly onOpenLightbox: (images: readonly BskyImageEmbed[], index: number) => void;
+  readonly onOpenVideo: (video: BskyVideoEmbed, post?: BskyPost) => void;
   readonly onOpenRepostSheet: (post: BskyPost, onToggleRepost: () => void) => void;
   readonly onOpenMoreSheet: (
     post: BskyPost,
@@ -153,6 +156,7 @@ function BlueskyTabsScreen({
   sessionHandle,
   onChangeSessionHandle,
   onOpenLightbox,
+  onOpenVideo,
   onOpenRepostSheet,
   onOpenMoreSheet,
   onShowToast,
@@ -521,6 +525,15 @@ function BlueskyTabsScreen({
           }
           return;
         }
+        case 'video': {
+          const video = post.embed?.video;
+          if (video) {
+            onOpenVideo(video, post);
+          } else {
+            pushThread(post);
+          }
+          return;
+        }
         case 'reply':
           pushCompose({ replyTo: post });
           return;
@@ -584,6 +597,7 @@ function BlueskyTabsScreen({
     },
     [
       onOpenLightbox,
+      onOpenVideo,
       onOpenMoreSheet,
       onOpenRepostSheet,
       onShowToast,
@@ -1325,6 +1339,7 @@ function BlueskyTabsScreen({
                 void runSearch(tag, 'posts');
               }}
               onOpenLightbox={onOpenLightbox}
+              onOpenVideo={onOpenVideo}
               onOpenCompose={pushCompose}
               onOpenRepostSheet={onOpenRepostSheet}
               onOpenMoreSheet={(post, toggleBm) => onOpenMoreSheet(post, toggleBm, false)}
@@ -1715,6 +1730,11 @@ export function App() {
     images: readonly BskyImageEmbed[];
     index: number;
   } | null>(null);
+  const [videoLightbox, setVideoLightbox] = useState<{
+    video: BskyVideoEmbed;
+    authorName?: string;
+    authorHandle?: string;
+  } | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [burst, setBurst] = useState<CelebrationBurst | null>(null);
@@ -1764,6 +1784,14 @@ export function App() {
 
   const openLightbox = useCallback((images: readonly BskyImageEmbed[], index: number) => {
     setLightbox({ images, index });
+  }, []);
+
+  const openVideo = useCallback((video: BskyVideoEmbed, post?: BskyPost) => {
+    setVideoLightbox({
+      video,
+      authorName: post?.author.displayName || post?.author.handle,
+      authorHandle: post?.author.handle,
+    });
   }, []);
 
   const pushThreadFromRef = useCallback((post: BskyPost) => {
@@ -1873,6 +1901,7 @@ export function App() {
             onOpenProfile={pushProfile}
             onOpenHashtag={openHashtag}
             onOpenLightbox={openLightbox}
+            onOpenVideo={openVideo}
             onOpenCompose={pushCompose}
             onOpenRepostSheet={openRepostSheet}
             onOpenMoreSheet={(post, toggleBm) => openMoreSheet(post, toggleBm, false)}
@@ -1894,6 +1923,7 @@ export function App() {
             onOpenProfile={pushProfile}
             onOpenHashtag={openHashtag}
             onOpenLightbox={openLightbox}
+            onOpenVideo={openVideo}
             onOpenCompose={pushCompose}
             onOpenRepostSheet={openRepostSheet}
             onOpenMoreSheet={(post, toggleBm) => openMoreSheet(post, toggleBm, false)}
@@ -1929,6 +1959,7 @@ export function App() {
           sessionHandle={sessionHandle}
           onChangeSessionHandle={setSessionHandle}
           onOpenLightbox={openLightbox}
+          onOpenVideo={openVideo}
           onOpenRepostSheet={openRepostSheet}
           onOpenMoreSheet={openMoreSheet}
           onShowToast={showToast}
@@ -1942,6 +1973,7 @@ export function App() {
     [
       compact,
       openLightbox,
+      openVideo,
       openMoreSheet,
       openRepostSheet,
       palette,
@@ -1992,6 +2024,16 @@ export function App() {
           registerBackInterceptor={registerBackInterceptor}
           onChangeIndex={(next) => setLightbox((cur) => (cur ? { ...cur, index: next } : null))}
           onClose={() => setLightbox(null)}
+        />
+      ) : null}
+
+      {videoLightbox ? (
+        <VideoLightboxOverlay
+          video={videoLightbox.video}
+          authorName={videoLightbox.authorName}
+          authorHandle={videoLightbox.authorHandle}
+          registerBackInterceptor={registerBackInterceptor}
+          onClose={() => setVideoLightbox(null)}
         />
       ) : null}
 

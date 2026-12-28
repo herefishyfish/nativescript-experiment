@@ -43,6 +43,14 @@ export interface BskyImageEmbed {
   aspectRatio?: { width: number; height: number };
 }
 
+export interface BskyVideoEmbed {
+  cid: string;
+  playlist: string;
+  thumbnail?: string;
+  alt?: string;
+  aspectRatio?: { width: number; height: number };
+}
+
 export interface BskyExternalEmbed {
   uri: string;
   title: string;
@@ -60,6 +68,7 @@ export interface BskyQuotedPost {
 
 export interface BskyEmbedView {
   images?: BskyImageEmbed[];
+  video?: BskyVideoEmbed;
   external?: BskyExternalEmbed;
   quote?: BskyQuotedPost;
 }
