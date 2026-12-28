@@ -1,0 +1,23 @@
+{
+  "name": "@ns-experiment/demo-windows",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node run.mjs",
+    "smoke": "node run.mjs --smoke",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ns-experiment/compat": "workspace:*",
+    "@ns-experiment/core": "workspace:*",
+    "@ns-experiment/host-windows": "workspace:*",
+    "@ns-experiment/kernel": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

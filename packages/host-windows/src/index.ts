@@ -189,3 +189,40 @@ export function createWindowsHostAdapter(
 ): WindowsWinUIHostAdapter {
   return new WindowsWinUIHostAdapter(bridge);
 }
+
+export {
+  WindowsActivityProp,
+  WindowsImageProp,
+  WindowsInputProp,
+  WindowsProgressProp,
+  WindowsScrollProp,
+  WindowsSliderProp,
+  WindowsStyleProp,
+  WindowsSwitchProp,
+  WindowsTextProp,
+  WindowsViewProp,
+  WindowsWidgetOpcode,
+  parseWindowsColorRgba,
+  parseWindowsDim,
+  parseWindowsEdgePx,
+} from './protocol.js';
+
+export {
+  createWindowsDesktopRuntime,
+  isWindowsNativeHostAvailable,
+  loadWindowsNativeHostAddon,
+  resolveWindowsNativeHostAddonPath,
+  type NativeHostStatsRaw,
+  type WindowsDesktopRuntime,
+  type WindowsHostEvent,
+  type WindowsNativeHostAddon,
+  type WindowsRuntimeStats,
+  type WindowsTextMetrics,
+  type WindowsWindowOptions,
+} from './desktop-runtime.js';
+
+export {
+  mountWindowsCompatRoot,
+  type WindowsCompatAppHandle,
+  type WindowsCompatMountOptions,
+} from './compat-mount.js';
