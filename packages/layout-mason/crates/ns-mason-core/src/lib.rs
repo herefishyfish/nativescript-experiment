@@ -1382,4 +1382,126 @@ mod tests {
         assert_eq!(r_px - l_px, 1017, "text width px must match measureNode (1017px)");
         assert_eq!(b_px - t_px, 158, "text height px must match measureNode (158px)");
     }
+
+    #[test]
+    fn test_tree_fanout_m_resize_incremental() {
+        let mut eng = MasonEngine::new(1200);
+        let density = 2.625_f32;
+        let vp_w_dp = 1080.0_f32 / density;
+        let vp_h_dp = 2400.0_f32 / density;
+        eng.set_viewport_basis(vp_w_dp, vp_h_dp, 16.0, density);
+
+        let mut next_id: u32 = 1;
+        fn make_view(eng: &mut MasonEngine, next_id: &mut u32, flags: u32) -> u32 {
+            let id = *next_id;
+            *next_id += 1;
+            eng.create_node(id, LayoutMode::CssFlex, flags);
+            eng.set_style_i32(id, PROP_BOX_SIZING, 0);
+            eng.set_style_i32(id, PROP_FLEX_DIRECTION, 1); // Column
+            eng.set_style_i32(id, PROP_ALIGN_ITEMS, 0); // Stretch
+            id
+        }
+
+        // Shell: root -> scroll -> outer -> frame -> [treeRoot, sentinel]
+        let root = make_view(&mut eng, &mut next_id, NS_MASON_NODE_IS_ROOT | NS_MASON_NODE_HAS_PAINT);
+        eng.set_style_f32(root, PROP_WIDTH, 100.0, NS_MASON_UNIT_PERCENT);
+        eng.set_style_f32(root, PROP_HEIGHT, 100.0, NS_MASON_UNIT_PERCENT);
+
+        let scroll = make_view(&mut eng, &mut next_id, NS_MASON_NODE_HAS_PAINT | NS_MASON_NODE_CLIPS);
+        eng.set_style_f32(scroll, PROP_FLEX_GROW, 1.0, NS_MASON_UNIT_POINTS);
+        eng.set_style_f32(scroll, PROP_FLEX_SHRINK, 1.0, NS_MASON_UNIT_POINTS);
+        eng.set_style_f32(scroll, PROP_FLEX_BASIS, 0.0, NS_MASON_UNIT_POINTS);
+        eng.set_style_f32(scroll, PROP_MIN_HEIGHT, 0.0, NS_MASON_UNIT_POINTS);
+        eng.set_style_i32(scroll, PROP_OVERFLOW_X, 2);
+        eng.set_style_i32(scroll, PROP_OVERFLOW_Y, 3);
+        eng.append_child(root, scroll);
+
+        let outer = make_view(&mut eng, &mut next_id, NS_MASON_NODE_LAYOUT_ONLY);
+        eng.set_style_f32(outer, PROP_WIDTH, 100.0, NS_MASON_UNIT_PERCENT);
+        eng.set_style_f32(outer, PROP_FLEX_SHRINK, 0.0, NS_MASON_UNIT_POINTS);
+        eng.set_style_i32(outer, PROP_ALIGN_ITEMS, 1); // FlexStart
+        eng.append_child(scroll, outer);
+
+        let frame = make_view(&mut eng, &mut next_id, NS_MASON_NODE_LAYOUT_ONLY);
+        eng.set_style_f32(frame, PROP_WIDTH, 100.0, NS_MASON_UNIT_PERCENT);
+        eng.set_style_f32(frame, PROP_FLEX_SHRINK, 0.0, NS_MASON_UNIT_POINTS);
+        eng.append_child(outer, frame);
+
+        fn build_tree(eng: &mut MasonEngine, next_id: &mut u32, depth: u32, max_depth: u32, in_row: bool) -> u32 {
+            let id = *next_id;
+            *next_id += 1;
+            eng.create_node(id, LayoutMode::CssFlex, NS_MASON_NODE_HAS_PAINT);
+            eng.set_style_i32(id, PROP_BOX_SIZING, 0);
+            eng.set_style_i32(id, PROP_FLEX_DIRECTION, 1);
+            eng.set_style_i32(id, PROP_ALIGN_ITEMS, 0);
+            if in_row {
+                eng.set_style_f32(id, PROP_FLEX_GROW, 1.0, NS_MASON_UNIT_POINTS);
+                eng.set_style_f32(id, PROP_FLEX_SHRINK, 1.0, NS_MASON_UNIT_POINTS);
+                eng.set_style_f32(id, PROP_FLEX_BASIS, 0.0, NS_MASON_UNIT_POINTS);
+                eng.set_style_f32(id, PROP_MIN_WIDTH, 0.0, NS_MASON_UNIT_POINTS);
+            }
+            if depth == max_depth {
+                eng.set_style_f32(id, PROP_HEIGHT, 12.0, NS_MASON_UNIT_POINTS);
+                return id;
+            }
+            eng.set_edge_f32(id, PROP_PADDING, 0x0f, 1.0, NS_MASON_UNIT_POINTS);
+            eng.set_edge_f32(id, PROP_BORDER, 0x0f, 1.0, NS_MASON_UNIT_POINTS);
+            let is_row = depth % 2 == 0;
+            if is_row {
+                eng.set_style_i32(id, PROP_FLEX_DIRECTION, 0); // Row
+            }
+            for _ in 0..3 {
+                let c = build_tree(eng, next_id, depth + 1, max_depth, is_row);
+                eng.append_child(id, c);
+            }
+            id
+        }
+
+        let tree_root = build_tree(&mut eng, &mut next_id, 0, 6, false);
+        eng.append_child(frame, tree_root);
+        let sentinel = make_view(&mut eng, &mut next_id, NS_MASON_NODE_HAS_PAINT);
+        eng.set_style_f32(sentinel, PROP_HEIGHT, 1.0, NS_MASON_UNIT_POINTS);
+        eng.set_style_f32(sentinel, PROP_FLEX_SHRINK, 0.0, NS_MASON_UNIT_POINTS);
+        eng.append_child(frame, sentinel);
+
+        let mut rects = vec![NsLayoutRect::default(); 2048];
+        eng.dbg_calls = 0; eng.dbg_cache_hits = 0; eng.dbg_compute_size_misses = 0; eng.dbg_perform_layout_misses = 0;
+        let d1 = eng.compute_and_collect(root, vp_w_dp, vp_h_dp, Some(&mut rects));
+        let st1 = eng.get_stats();
+        let m_dbg = (eng.dbg_calls, eng.dbg_cache_hits, eng.dbg_compute_size_misses, eng.dbg_perform_layout_misses);
+        let w_before = eng.get_rect(frame).unwrap().width;
+        assert_eq!((w_before * density).round() as i32, 1080);
+
+        eng.set_style_f32(frame, PROP_WIDTH, 80.0, NS_MASON_UNIT_PERCENT);
+        eng.dbg_calls = 0; eng.dbg_cache_hits = 0; eng.dbg_compute_size_misses = 0; eng.dbg_perform_layout_misses = 0;
+        let d2 = eng.compute_and_collect(root, vp_w_dp, vp_h_dp, Some(&mut rects));
+        let st2 = eng.get_stats();
+        let s_dbg = (eng.dbg_calls, eng.dbg_cache_hits, eng.dbg_compute_size_misses, eng.dbg_perform_layout_misses);
+        let w_shrink = eng.get_rect(frame).unwrap().width;
+        assert_eq!((w_shrink * density).round() as i32, 864);
+
+        eng.set_style_f32(frame, PROP_WIDTH, 100.0, NS_MASON_UNIT_PERCENT);
+        eng.dbg_calls = 0; eng.dbg_cache_hits = 0; eng.dbg_compute_size_misses = 0; eng.dbg_perform_layout_misses = 0;
+        let d3 = eng.compute_and_collect(root, vp_w_dp, vp_h_dp, Some(&mut rects));
+        let st3 = eng.get_stats();
+        let g_dbg = (eng.dbg_calls, eng.dbg_cache_hits, eng.dbg_compute_size_misses, eng.dbg_perform_layout_misses);
+        let w_grow = eng.get_rect(frame).unwrap().width;
+        assert_eq!((w_grow * density).round() as i32, 1080);
+
+        assert_eq!(d1, 1098);
+        assert_eq!(d2, 1095);
+        assert_eq!(d3, 1095);
+        // Guard against Taffy 1-way cache slot thrashing (was 18,810 shrink / 9,008 grow misses!)
+        assert!(
+            s_dbg.2 < 4000,
+            "shrink ComputeSize misses regressed (expected < 4000, got {})",
+            s_dbg.2
+        );
+        assert!(
+            g_dbg.2 < 100,
+            "grow ComputeSize misses regressed (expected < 100, got {})",
+            g_dbg.2
+        );
+        let _ = (st1, st2, st3, m_dbg);
+    }
 }

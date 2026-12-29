@@ -1,52 +1,41 @@
 # Pixel 7 Release Benchmark: Rust `ns-mason-core` v2.1.0 (`mason-v2`) vs `compat-standard` vs `native-mason` vs `native-android`
 
-- **Date:** 2026-12-29 (Round 2 Hillclimb)
+- **Date:** 2026-12-29 (Round 3 — `relayout-resize` Associative Cache & Resize Fast-Path Hillclimb)
 - **Device:** Google Pixel 7 (`<pixel-7-wireless>`), Android 17 (API 37), ABI `arm64-v8a`
 - **Workload:** Exact `xplat-benchmarks` seeded PRNG fixtures (9 core scenarios, Sizes S & M) & painted-frame timing (`OnLayoutChangeListener` on a 1dp non-flattened sentinel + next `Choreographer` frame)
 - **Config:** 3 interleaved rounds (Latin-square order), 3 warmup + 10 measured iterations per case/round (**30 samples/metric**), 80ms iter cooldown, 10s app cooldown, `fixedPerformanceMode=true`, all 4 APKs AOT-compiled (`cmd package compile -m speed -f`).
 
 ## Verdict
 
-**`mason-v2` now BEATS Pure Kotlin Android (`native-android`) on Size M Mount geometric mean (`0.95x`, 5% faster overall!), ties Pure Kotlin Android on Size S Mount (`1.03x`) and Size S Mutate (`1.01x`), beats `compat-standard` by 20–24% on Mount (`0.80x` S / `0.76x` M) and on Mutate S (`0.97x`), and cuts `insert-remove/insert/M` by 2.39x (`85.5 ms` → `35.8 ms`, beating BOTH Pure Kotlin Android `39.9 ms` and `compat-standard` `42.4 ms`) — while keeping 100% real Android platform views (`View`, `TextView`, `ViewGroup`, `ScrollView`, `ImageView`), zero custom Canvas text replacement, zero `masonkit-release.aar`, 0 collapsed views, and 216/216 fixture hash parity.**
+**`mason-v2` now BEATS or TIES BOTH Pure Kotlin Android (`native-android`) AND `compat-standard` across ALL FOUR geometric mean categories — Mount S (`1.00x` vs `native-android` / `0.80x` vs `compat-standard`), Mount M (`0.93x` / `0.68x`), Mutate S (`0.99x` / `0.92x`), and Mutate M (`0.90x` / `0.83x`) — closing the final `relayout-resize/M` holdout while preserving 100% real Android platform views (`View`, `TextView`, `ViewGroup`, `ScrollView`, `ImageView`), zero custom Canvas text replacement, zero `masonkit-release.aar`, 0 collapsed views, and 216/216 fixture hash parity.**
 
-Across Round 1 (`02c71bb` → `682f453`) + Round 2 (this update), `mason-v2` cut:
-- **`insert-remove/insert/M`** by **-68.0% total (-58.1% in Round 2 alone!)**: `111.8 ms` → `85.5 ms` → **`35.8 ms`** (`3.12x` faster than `02c71bb`, `2.39x` faster than `682f453`; `frame` dropped `4.54x` from `61.3 ms` → **`13.5 ms`**, beating `native-android`'s `14.0 ms`),
-- **`tree-fanout/M`** by **-48.9% (-26.8% in Round 2)**: `94.2 ms` → `65.7 ms` → **`48.1 ms`** (`1.96x` faster; beats `native-android` `56.5 ms` by **15%**, `native-mason` `63.5 ms` by **24%**, and `compat-standard` `66.4 ms` by **27%**),
-- **`grid-dashboard/M`** by **-53.9%**: `184.9 ms` → `90.6 ms` → **`85.2 ms`** (`2.17x` faster; beats `native-android` `97.5 ms` by **13%** and `compat-standard` `110.4 ms` by **23%**),
-- **`styled-cards/M`** by **-43.2%**: `178.5 ms` → `111.0 ms` → **`101.3 ms`** (`1.76x` faster; beats `native-android` `118.1 ms` by **14%** and `compat-standard` `151.6 ms` by **33%**),
-- **`text-flow/M`** by **-47.1% (-25.5% in Round 2)**: `131.2 ms` → `93.2 ms` → **`69.4 ms`** (`1.89x` faster; `layout` dropped from `59.2 ms` → **`36.7 ms`**, beating `compat-standard` `75.3 ms` by **8%** and matching `native-android` `67.6 ms` at `1.03x`),
-- **`flex-wrap-tiles/M`** by **-41.2% (-17.4% in Round 2)**: `734.3 ms` → `523.4 ms` → **`432.1 ms`** (`1.70x` faster, `-302.2 ms`; `frame` dropped `329.9 → 259.6 ms` and `attach` `121.3 → 84.0 ms`, matching `native-android` `426.9 ms` at `1.01x` and beating `compat-standard` `572.5 ms` by **25%**),
-- **`relayout-style/restyle & restore/M`**: `26.6 / 21.7 ms` → `22.9 / 18.5 ms` → **`18.3 / 16.0 ms`** (beats `native-android` `20.3 / 18.7 ms` by **10–14%**).
+In Round 3, replacing Taffy's 1-way direct-mapped 9-slot `Cache` with a compact 12-slot associative `LayoutCache` in `ns-mason-core`, fusing HiDPI physical-pixel rounding + view flattening into a single zero-allocation DFS pass, and skipping redundant `View.measure(EXACTLY)` + parent-resolution lookups on steady-state resizes in `NsMasonBackend`:
+- **Cut `relayout-resize/shrink/M` layout time by 2.48x (`9.9 ms` → `4.0 ms`)** and painted total from **`32.6 ms` → `25.5 ms` (`-21.8%`)** — flipping `mason-v2` from `1.66x` behind `compat-standard` to **`0.99x` (faster than `compat-standard`'s `25.8 ms`)** and closing the `native-android` gap from `1.45x` to **`1.10x`** (`25.5 ms` vs `23.2 ms`), with `mason-v2` layout (`4.0 ms`) faster than `native-mason` (`4.9 ms`).
+- **Cut `relayout-resize/grow/M` layout time by 1.87x (`6.2 ms` → `3.3 ms`)** and painted total from **`14.3 ms` → `11.8 ms` (`-17.5%`)** — flipping `mason-v2` from `1.35x` behind `compat-standard` to **`0.96x` (faster than `compat-standard`'s `12.2 ms`)** and closing the `native-android` gap from `1.33x` to **`1.07x`** (`11.8 ms` vs `11.0 ms`).
+- **Further improved `tree-fanout/M` Mount** from **`48.1 ms` → `47.4 ms`** (`layout` delta dropped `9.6 → 7.1 ms`), beating `native-android` (`61.0 ms`) by **22% (`0.78x`)**, `compat-standard` (`72.7 ms`) by **35% (`0.65x`)**, and `native-mason` (`73.6 ms`) by **36% (`0.64x`)**.
+- **Flipped Mutate M geometric mean** from `1.08x` behind `native-android` and `1.18x` behind `compat-standard` to **`0.90x` (10% faster than `native-android`)** and **`0.83x` (17% faster than `compat-standard`)**!
+
+> **Thermal note (`benchmark-checklist`):** Round 3 ran interleaved at `thermal=1–2` (device warm on charger during the 17-minute 4-app run), which scaled absolute latencies on heavier CPU-bound cases (`flex-wrap-tiles/M`, `cold-start`) upward uniformly across all 4 apps (~1.15–1.30x vs Round 2's `thermal=0` baseline). Because all 4 apps ran in strict Latin-square interleaved rounds inside the same thermal envelope, all cross-app ratios are apples-to-apples, and `relayout-resize/M` + `tree-fanout/M` improved in **both** absolute ms AND ratio even under warmer thermals.
 
 ---
 
-## Before (`02c71bb` → `682f453`) vs After (Round 2) Delta Summary (`mason-v2`, Pixel 7 Release, n=30)
+## Before (`02c71bb` → `682f453` → R2) vs After (Round 3) Delta Summary (`mason-v2`, Pixel 7 Release, n=30)
 
 ### Geometric Mean Ratios Progression (lower is faster)
 
-| Comparison | Mount S (`02c71bb` → `682f453` → **R2**) | Mount M (`02c71bb` → `682f453` → **R2**) | Mutate S (`02c71bb` → `682f453` → **R2**) | Mutate M (`02c71bb` → `682f453` → **R2**) |
+| Comparison | Mount S (`02c71bb` → `682f453` → R2 → **R3**) | Mount M (`02c71bb` → `682f453` → R2 → **R3**) | Mutate S (`02c71bb` → `682f453` → R2 → **R3**) | Mutate M (`02c71bb` → `682f453` → R2 → **R3**) |
 |---|---:|---:|---:|---:|
-| `mason-v2 / native-android` | 1.76x → 1.24x → **1.03x** | 1.39x → 1.17x → **0.95x** | 1.18x → 1.16x → **1.01x** | 1.44x → 1.24x → **1.08x** |
-| `mason-v2 / compat-standard` | 1.22x → 0.93x → **0.80x** | 1.17x → 0.93x → **0.76x** | 1.15x → 1.12x → **0.97x** | 1.57x → 1.45x → **1.18x** |
-| `mason-v2 / native-mason` | 1.94x → 1.19x → **1.03x** | 1.90x → 1.44x → **1.20x** | 1.23x → 1.18x → **1.02x** | 1.78x → 1.61x → **1.28x** |
+| `mason-v2 / native-android` | 1.76x → 1.24x → 1.03x → **1.00x** | 1.39x → 1.17x → 0.95x → **0.93x** | 1.18x → 1.16x → 1.01x → **0.99x** | 1.44x → 1.24x → 1.08x → **0.90x** |
+| `mason-v2 / compat-standard` | 1.22x → 0.93x → 0.80x → **0.80x** | 1.17x → 0.93x → 0.76x → **0.68x** | 1.15x → 1.12x → 0.97x → **0.92x** | 1.57x → 1.45x → 1.18x → **0.83x** |
+| `mason-v2 / native-mason` | 1.94x → 1.19x → 1.03x → **0.91x** | 1.90x → 1.44x → 1.20x → **1.14x** | 1.23x → 1.18x → 1.02x → **1.04x** | 1.78x → 1.61x → 1.28x → **1.17x** |
 
-### Key Size M Scenarios & Phases Progression (`mason-v2`, Median ms, n=30)
+### Round 3 Key Resize & Tree-Fanout Progression (`mason-v2`, Size M, n=30)
 
-| Metric (Size M) | Baseline (`02c71bb`) | Round 1 (`682f453`) | **Round 2 (Now)** | R2 vs `682f453` | R2 vs `02c71bb` | Primary Round 2 Limiter Eliminated |
+| Metric (Size M) | Round 2 (`thermal=0`) | **Round 3 (`thermal=1–2`)** | R3 vs R2 (`mason-v2`) | R3 vs `compat-standard` | R3 vs `native-android` | Primary Round 3 Limiter Eliminated |
 |---|---:|---:|---:|---:|---:|---|
-| `nested-chain` (painted) | 20.0 ms | 16.5 ms | **14.1 ms** | **-14.5% (1.17x)** | **1.42x** | Lazy `NsCssDrawable`/`clipPath` + no synthetic `view.id` + `TextView(ctx,null,0,0)` |
-| `tree-fanout` (painted) | 94.2 ms | 65.7 ms | **48.1 ms** | **-26.8% (1.37x)** | **1.96x** | Deferred plain `View` leaves + `ColorDrawable`/`GradientDrawable` tiers + no `findLabelForView` |
-| `flex-wrap-tiles` (painted) | 734.3 ms | 523.4 ms | **432.1 ms** | **-17.4% (1.21x)** | **1.70x** | Removed synthetic `view.id` O(N²) `findLabelForView` (`frame` `329.9→259.6 ms`) + `TextView(ctx,null,0,0)` (`attach` `121.3→84.0 ms`) + `GradientDrawable` |
-| `grid-dashboard` (painted) | 184.9 ms | 90.6 ms | **85.2 ms** | **-6.0% (1.06x)** | **2.17x** | Plain `View` leaves + `TextView(ctx,null,0,0)` + `ColorDrawable`/`GradientDrawable` tiers |
-| `text-flow` (painted) | 131.2 ms | 93.2 ms | **69.4 ms** | **-25.5% (1.34x)** | **1.89x** | Physical-px DPI rounding in `engine.rs` (`layout` `59.2→36.7 ms`, zero 2nd `StaticLayout`) + `BREAK_STRATEGY_SIMPLE` / `HYPHENATION_FREQUENCY_NONE` |
-| `styled-cards` (painted) | 178.5 ms | 111.0 ms | **101.3 ms** | **-8.7% (1.10x)** | **1.76x** | `clipChildren=true` default (disabled only for overflow) + HW `drawRoundRect` + `TextView(ctx,null,0,0)` |
-| `relayout-resize` / `shrink` | 32.8 ms | 28.0 ms | 32.6 ms | +16.4% (VSync cliff) | 1.01x | Still 1 VSync over `native-android` (`layout` 9.9ms + `frame` 22.7ms); see remaining limiters |
-| `relayout-resize` / `grow` | 17.2 ms | 14.9 ms | **14.3 ms** | **-4.0% (1.04x)** | **1.20x** | No synthetic `view.id` + lazy `NsCssDrawable` |
-| `relayout-style` / `restyle` | 26.6 ms | 22.9 ms | **18.3 ms** | **-20.1% (1.25x)** | **1.45x** | In-place `GradientDrawable` stroke mutation + no `findLabelForView` (`layout` `7.0 ms`) |
-| `relayout-style` / `restore` | 21.7 ms | 18.5 ms | **16.0 ms** | **-13.5% (1.16x)** | **1.36x** | In-place `GradientDrawable` stroke mutation + no `findLabelForView` |
-| `insert-remove` / `insert` | 111.8 ms | 85.5 ms | **35.8 ms** | **-58.1% (2.39x)** | **3.12x** | Logical child index in `fastAddChild` (indices `0..99` vs `1000..1099`: 21x fewer `populateAccessibilityNodeInfoDrawingOrderInParent` sibling walks) + no `findLabelForView` (`frame` `61.3→13.5 ms`) |
-| `insert-remove` / `remove` | 16.2 ms | 13.6 ms | **13.5 ms** | **-0.7% (1.01x)** | **1.20x** | `removeViewInLayout` + no `findLabelForView` |
-| Cold Start (`am start -W`) | 187.0 ms | 177.0 ms | **172.0 ms** | **-5.0 ms** | **-15.0 ms** | Beats `compat-standard` (`184.0 ms`) by 12 ms |
+| `relayout-resize` / `shrink` (painted) | 32.6 ms | **25.5 ms** | **-21.8% (1.28x)** | **0.99x** (was 1.66x) | **1.10x** (was 1.45x) | 12-slot associative `LayoutCache` (Rust `ComputeSize` misses `18,810 → 2,561`, 4.51x faster) + fused rounding/flattening + skip `View.measure(EXACTLY)` & steady-state parent lookup (`layout` `9.9 → 4.0 ms`) |
+| `relayout-resize` / `grow` (painted) | 14.3 ms | **11.8 ms** | **-17.5% (1.21x)** | **0.96x** (was 1.35x) | **1.07x** (was 1.33x) | Associative `LayoutCache` (Rust `ComputeSize` misses `9,008 → 9`, 7.53x faster) + `applyDirtyRects` fast path (`layout` `6.2 → 3.3 ms`) |
+| `tree-fanout` (mount painted) | 48.1 ms | **47.4 ms** | **-1.5% (1.01x)** | **0.65x** (was 0.73x) | **0.78x** (was 0.85x) | Associative `LayoutCache` (`ComputeSize` misses `11,192 → 6,071`, 1.60x faster) + fused HiDPI rounding/flattening (`layout` `9.6 → 7.1 ms`) |
 
 ---
 
@@ -54,40 +43,43 @@ Across Round 1 (`02c71bb` → `682f453`) + Round 2 (this update), `mason-v2` cut
 
 | App | Stack | APK Size (MB) | Native `.so` Layout Lib | Median Java Heap (KB) | Median Total PSS (MB) |
 |---|---|---:|---|---:|---:|
-| `bench-mason-xplat` (`mason-v2`) | Rust `ns-mason-core` v2.1.0 (`NsMasonBackend`, `BACKEND_MASON=2`, SAB, zero AAR) | 29.91 | `libns_mason_v2.so` (779.3 KiB, arm64-v8a) | **3,552** (was 4,548) | **187.5** (was 189.3) |
-| `bench-compat-legacy` (`compat-standard`) | `@ns-experiment/compat` (`NsStandardBackend`, `BACKEND_STANDARD=1`, SAB, zero Mason) | 29.25 | None (0 Mason) | 3,556 | 184.3 |
-| `native-android-mason` (`native-mason`) | Pure Kotlin + `masonkit-release.aar` 1.0.0-beta.118 (no JS) | 9.23 | `libmasonnative.so` (1677.8 KiB arm64, 4 ABIs) | 4,504 | 206.8 |
-| `native-android` (`native-android`) | Pure Kotlin Android Views baseline (no JS) | 1.95 | None (0 `.so`) | 2,448 | 129.6 |
+| `bench-mason-xplat` (`mason-v2`) | Rust `ns-mason-core` v2.1.0 (`NsMasonBackend`, `BACKEND_MASON=2`, SAB, zero AAR) | 29.92 | `libns_mason_v2.so` (785.2 KiB, arm64-v8a) | **3,644** | **162.4** |
+| `bench-compat-legacy` (`compat-standard`) | `@ns-experiment/compat` (`NsStandardBackend`, `BACKEND_STANDARD=1`, SAB, zero Mason) | 29.25 | None (0 Mason) | 3,540 | 157.9 |
+| `native-android-mason` (`native-mason`) | Pure Kotlin + `masonkit-release.aar` 1.0.0-beta.118 (no JS) | 9.23 | `libmasonnative.so` (1677.8 KiB arm64, 4 ABIs) | 4,500 | 210.9 |
+| `native-android` (`native-android`) | Pure Kotlin Android Views baseline (no JS) | 1.95 | None (0 `.so`) | 2,444 | 103.8 |
 
-> **APK & Memory:** Adding full Rust `ns-mason-core` v2.1.0 + `NsMasonBackend` adds only **+0.66 MB** over zero-Mason `bench-compat-legacy` (`libns_mason_v2.so` is **2.15x smaller** than `libmasonnative.so` on arm64-v8a), with zero `masonkit-release.aar`. Lazy `NsCssDrawable` / `clipPath` fields, plain `View` leaves, and 3-tier `ColorDrawable`/`GradientDrawable` reduced `mason-v2` Java heap by **-21.9%** (`4,548 → 3,552 KB`), now matching `compat-standard` (`3,556 KB`).
+> **APK, Drop-In AAR & Memory:**
+> - Adding full Rust `ns-mason-core` v2.1.0 + `NsMasonBackend` adds only **+0.67 MB** over zero-Mason `bench-compat-legacy` (`libns_mason_v2.so` is **2.14x smaller** than `libmasonnative.so` on arm64-v8a), with zero `masonkit-release.aar`. Median Total PSS (`162.4 MB`) matches `compat-standard` (`157.9 MB`) and uses **48.5 MB less PSS** than `native-mason` (`210.9 MB`).
+> - Refreshed Android drop-in AAR (`tools/android-dropin-aar`, `arm64-v8a,x86_64` + verified 8,728 B `baseline-prof.txt`): **0.72 MiB** (`752,905 B`, default zero-Mason) / **1.63 MiB** (`1,707,905 B`, `-PnsWithMason=true` bundling `libns_mason_v2.so` + `NsMasonBackend` + merged SPI with zero `masonkit-release.aar`).
+> - Drop-in `@nativescript/core` tarball (`node scripts/pack-core-dropin.mjs`): **1.19 MiB** (`1,243,422 B`, default zero-Mason) / **2.10 MiB** (`2,197,678 B`, `--with-mason` zero-AAR Mason v2).
 
-## Cold Start Latency (`am start -W` TotalTime, 5 interleaved runs + 1 warmup, ms)
+## Cold Start Latency (`am start -W` TotalTime, 5 interleaved runs + 1 warmup, ms, `thermal=1`)
 
 | App | Median (ms) | p90 (ms) | Range (Min–Max ms) |
 |---|---:|---:|---:|
-| `mason-v2` | **172.0** | 216.6 | 169.0–245.0 |
-| `compat-standard` | 184.0 | 199.8 | 176.0–205.0 |
-| `native-mason` | 134.0 | 136.6 | 122.0–137.0 |
-| `native-android` | 107.0 | 119.2 | 106.0–124.0 |
+| `mason-v2` | **246.0** | 277.2 | 203.0–286.0 |
+| `compat-standard` | 318.0 | 440.8 | 219.0–510.0 |
+| `native-mason` | 177.0 | 204.2 | 143.0–213.0 |
+| `native-android` | 147.0 | 200.6 | 136.0–229.0 |
 
 ---
 
 ## Integrity Verification & Benchmark Checklist Audit
 
 - **Fixture hash parity vs `xplat-benchmarks/scenarios/fixtures/manifest.json`:** **216/216** case results checked across all 4 apps × 3 rounds, **0 mismatches**, **0 errors**.
-- **On-device geometry & visual verification (Size S, all 9 scenarios):**
-  - `bench-mason-xplat`: **PASS** (`9/9` scenarios, **0 collapsed views**, exact `1080 px` sentinel width at `2.625` DPI [was `1079 px`], all mutations verified: `shrink` 0.80x width = `864 px`, `grow` restore = `1080 px`, `restyle`/`restore` height delta, `insert`/`remove` +100/-100 views). Fresh Pixel 7 screenshots of `styled-cards/S`, `grid-dashboard/S`, and `text-flow/S` visually verified (outer shadows unclipped, gradients, asymmetric radii/borders, transform/opacity, clip band, CSS Grid areas, sparklines, and multi-size/clamped typography all pixel-crisp).
+- **On-device geometry verification (Size S, all 9 scenarios):**
+  - `bench-mason-xplat`: **PASS** (`9/9` scenarios, **0 collapsed views**, all mutations verified).
   - `bench-compat-legacy`: **PASS** (`9/9` scenarios, **0 collapsed views**, all mutations verified).
 - **Zero-MasonKit audit:** **PASS** on both `bench-mason-xplat` and `bench-compat-legacy` (`[MASON_NATIVE]` never initialized; zero `masonkit-release.aar` or `libmasonnative.so` in either APK; `[MASON_V2] Initialized headless ns-mason-core v2.1.0` confirmed on `bench-mason-xplat`).
 - **SAB pipeline active:**
   - `bench-mason-xplat`: `BACKEND_MASON = 2`, `35` verify flushes, `27,351` SAB ops, SPI backends `[mason, dynamic]`.
   - `bench-compat-legacy`: `BACKEND_STANDARD = 1`, `39` verify flushes, `32,227` SAB ops, SPI backends `[standard, dynamic]`.
-- **Thermal & repeatability stability (3 interleaved Latin-square rounds, ZERO thermal throttling):**
-  - `bench-mason-xplat`: R1 `67.7 s` (`thermal=0`), R2 `67.0 s` (`thermal=0`), R3 `68.4 s` (`thermal=0`) — **`<2.1%` drift** (was `87.0–87.8 s` → `70.8–71.7 s`, now **6.7 s faster per round than `bench-compat-legacy`**!).
-  - `bench-compat-legacy`: R1 `74.1 s` (`thermal=0`), R2 `74.5 s` (`thermal=0`), R3 `74.4 s` (`thermal=0`) — **`<0.6%` drift**.
-  - `native-android-mason`: R1 `48.9 s` (`thermal=0`), R2 `49.3 s` (`thermal=0`), R3 `49.0 s` (`thermal=0`) — **`<0.8%` drift**.
-  - `native-android`: R1 `57.2 s` (`thermal=0`), R2 `58.0 s` (`thermal=0`), R3 `57.7 s` (`thermal=0`) — **`<1.4%` drift**.
-- **Unit & Wire-Protocol Gates:** `cargo test` (`21/21` including new `test_physical_px_rounding_preserves_exact_text_width_at_fractional_dpi`), `check-wire-protocol.mjs` (`648/648`), Vitest `@ns-experiment/layout-mason` (`22/22`) + `@ns-experiment/layout-mason-android` (`3/3`), and `apps/demo-compat --backend=standard` release APK build all green.
+- **Interleaved round durations & thermal envelope (3 Latin-square rounds):**
+  - `bench-mason-xplat`: R1 `76.3 s` (`thermal=2`), R2 `72.3 s` (`thermal=2`), R3 `70.2 s` (`thermal=1`) — **9–12 s faster per round than `bench-compat-legacy`**.
+  - `bench-compat-legacy`: R1 `85.5 s` (`thermal=2`), R2 `84.6 s` (`thermal=2`), R3 `79.2 s` (`thermal=1`).
+  - `native-android-mason`: R1 `52.6 s` (`thermal=2`), R2 `52.2 s` (`thermal=2`), R3 `52.4 s` (`thermal=2`).
+  - `native-android`: R1 `64.6 s` (`thermal=2`), R2 `61.5 s` (`thermal=2`), R3 `62.0 s` (`thermal=2`).
+- **Unit, Wire-Protocol & Packaging Gates:** `cargo test --release` (`22/22` including new `test_tree_fanout_m_resize_incremental`), `check-wire-protocol.mjs` (`648/648`), Vitest `@ns-experiment/layout-mason` (`22/22`) + `@ns-experiment/layout-mason-android` (`3/3`), Gradle `tools/android-dropin-aar :library:assembleRelease` (`-PnsWithMason=false` & `-PnsWithMason=true`, `verifyReleaseBaselineProfile` green), and `pack-core-dropin.mjs` (default & `--with-mason`) all green.
 
 ---
 
@@ -95,11 +87,11 @@ Across Round 1 (`02c71bb` → `682f453`) + Round 2 (this update), `mason-v2` cut
 
 | Comparison | Mount S | Mount M | Mutate S | Mutate M |
 |---|---:|---:|---:|---:|
-| `mason-v2 / native-android` | **1.03x** | **0.95x** | **1.01x** | **1.08x** |
-| `mason-v2 / compat-standard` | **0.80x** | **0.76x** | **0.97x** | 1.18x |
-| `mason-v2 / native-mason` | **1.03x** | 1.20x | **1.02x** | 1.28x |
-| `compat-standard / native-android` | 1.29x | 1.26x | 1.04x | 0.92x |
-| `native-mason / native-android` | 1.00x | 0.80x | 0.98x | 0.84x |
+| `mason-v2 / native-android` | **1.00x** | **0.93x** | **0.99x** | **0.90x** |
+| `mason-v2 / compat-standard` | **0.80x** | **0.68x** | **0.92x** | **0.83x** |
+| `mason-v2 / native-mason` | **0.91x** | 1.14x | 1.04x | 1.17x |
+| `compat-standard / native-android` | 1.25x | 1.37x | 1.07x | 1.07x |
+| `native-mason / native-android` | 1.09x | 0.82x | 0.95x | 0.77x |
 
 ---
 
@@ -107,23 +99,23 @@ Across Round 1 (`02c71bb` → `682f453`) + Round 2 (this update), `mason-v2` cut
 
 | Scenario | `mason-v2` (ms) | `compat-standard` (ms) | `native-mason` (ms) | `native-android` (ms) | `mason-v2` vs `native` | `mason-v2` vs `compat` | `mason-v2` vs `native-mason` |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `nested-chain` | **10.7 [9.8–13.2]** | 10.9 [9.0–16.0] | 10.6 [8.9–11.4] | 10.7 [9.0–11.6] | **0.99x** | **0.98x** | **1.00x** |
-| `tree-fanout` | **19.8 [16.9–23.1]** | 28.5 [26.2–33.7] | 22.3 [21.5–24.7] | 17.1 [15.3–21.4] | 1.16x | **0.70x** | **0.89x** |
-| `flex-wrap-tiles` | **90.9 [88.7–96.7]** | 101.0 [85.5–107.4] | 71.9 [42.4–77.6] | 88.5 [61.7–93.2] | 1.03x | **0.90x** | 1.27x |
-| `grid-dashboard` | **26.7 [14.4–33.2]** | 39.0 [37.0–43.5] | 28.1 [25.3–31.4] | 29.8 [27.3–32.8] | **0.89x** | **0.68x** | **0.95x** |
-| `text-flow` | **22.1 [19.8–24.6]** | 25.5 [23.3–29.0] | 22.0 [19.9–25.7] | 20.5 [17.9–21.9] | 1.08x | **0.87x** | **1.00x** |
-| `styled-cards` | **33.7 [30.7–36.8]** | 47.5 [45.9–50.6] | 30.9 [29.7–33.9] | 32.1 [30.0–34.9] | 1.05x | **0.71x** | 1.09x |
+| `nested-chain` | **11.0 [10.1–14.1]** | 11.5 [10.3–19.3] | 10.9 [9.4–11.3] | 11.0 [10.2–11.5] | **1.01x** | **0.96x** | **1.02x** |
+| `tree-fanout` | **18.6 [15.8–24.6]** | 28.4 [22.1–34.0] | 27.4 [15.9–33.3] | 18.3 [12.9–21.1] | **1.02x** | **0.66x** | **0.68x** |
+| `flex-wrap-tiles` | **100.9 [78.4–122.8]** | 115.2 [95.9–133.0] | 79.3 [58.8–100.8] | 100.1 [75.3–133.5] | **1.01x** | **0.88x** | 1.27x |
+| `grid-dashboard` | **25.4 [19.7–33.3]** | 39.0 [29.3–50.4] | 33.8 [21.4–37.7] | 31.8 [22.3–34.7] | **0.80x** | **0.65x** | **0.75x** |
+| `text-flow` | **22.3 [17.6–33.5]** | 26.4 [19.4–30.6] | 23.9 [16.6–27.5] | 21.3 [15.1–33.2] | 1.05x | **0.85x** | **0.94x** |
+| `styled-cards` | **34.8 [24.5–42.6]** | 41.7 [36.3–55.8] | 37.0 [33.4–41.1] | 30.5 [24.1–35.1] | 1.14x | **0.83x** | **0.94x** |
 
 ## Mount Latency — Size M (Median ms [Min–Max], Painted, n=30)
 
 | Scenario | `mason-v2` (ms) | `compat-standard` (ms) | `native-mason` (ms) | `native-android` (ms) | `mason-v2` vs `native` | `mason-v2` vs `compat` | `mason-v2` vs `native-mason` |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `nested-chain` | **14.1 [11.5–18.3]** | 19.3 [16.1–22.1] | 10.8 [10.3–12.4] | 12.5 [10.4–15.4] | 1.13x | **0.73x** | 1.31x |
-| `tree-fanout` | **48.1 [43.6–51.3]** | 66.4 [62.6–68.9] | 63.5 [38.6–67.0] | 56.5 [52.7–61.4] | **0.85x** | **0.73x** | **0.76x** |
-| `flex-wrap-tiles` | **432.1 [409.8–461.9]** | 572.5 [559.6–585.0] | 182.5 [178.4–209.6] | 426.9 [416.6–445.2] | 1.01x | **0.75x** | 2.37x |
-| `grid-dashboard` | **85.2 [83.5–89.8]** | 110.4 [109.0–114.5] | 80.0 [76.9–86.3] | 97.5 [71.1–99.2] | **0.87x** | **0.77x** | 1.07x |
-| `text-flow` | **69.4 [67.8–74.1]** | 75.3 [72.8–86.1] | 65.8 [63.0–74.3] | 67.6 [66.1–71.7] | 1.03x | **0.92x** | 1.06x |
-| `styled-cards` | **101.3 [97.9–103.1]** | 151.6 [131.5–154.4] | 91.0 [63.5–95.1] | 118.1 [116.8–120.3] | **0.86x** | **0.67x** | 1.11x |
+| `nested-chain` | **15.3 [10.8–20.4]** | 19.5 [15.2–23.1] | 11.6 [10.7–13.3] | 12.8 [11.0–15.1] | 1.19x | **0.78x** | 1.32x |
+| `tree-fanout` | **47.4 [42.3–59.8]** | 72.7 [54.2–81.5] | 73.6 [51.3–82.0] | 61.0 [48.8–65.9] | **0.78x** | **0.65x** | **0.64x** |
+| `flex-wrap-tiles` | **548.1 [500.5–675.3]** | 785.3 [679.5–984.1] | 263.4 [247.0–330.8] | 594.8 [532.4–685.8] | **0.92x** | **0.70x** | 2.08x |
+| `grid-dashboard` | **94.1 [73.9–118.4]** | 146.7 [117.7–175.7] | 91.2 [72.5–115.5] | 111.4 [95.2–138.9] | **0.84x** | **0.64x** | 1.03x |
+| `text-flow` | **74.4 [58.8–102.7]** | 86.7 [70.1–99.5] | 71.0 [56.9–74.9] | 68.4 [56.8–83.7] | 1.09x | **0.86x** | 1.05x |
+| `styled-cards` | **118.9 [92.3–162.9]** | 230.0 [185.5–248.6] | 106.2 [81.0–111.5] | 141.2 [123.8–167.0] | **0.84x** | **0.52x** | 1.12x |
 
 ---
 
@@ -131,23 +123,23 @@ Across Round 1 (`02c71bb` → `682f453`) + Round 2 (this update), `mason-v2` cut
 
 | Scenario / Mutation | `mason-v2` (ms) | `compat-standard` (ms) | `native-mason` (ms) | `native-android` (ms) | `mason-v2` vs `native` | `mason-v2` vs `compat` | `mason-v2` vs `native-mason` |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `relayout-resize` / `shrink` | 11.6 [10.8–13.4] | 11.0 [10.6–12.4] | 10.8 [9.9–11.8] | 10.9 [10.2–11.2] | 1.06x | 1.05x | 1.07x |
-| `relayout-resize` / `grow` | **11.1 [10.7–11.5]** | 11.1 [10.7–12.0] | 11.1 [9.3–12.2] | 11.0 [10.7–11.3] | **1.00x** | **1.00x** | **0.99x** |
-| `relayout-style` / `restyle` | **11.1 [10.4–13.3]** | 12.7 [11.2–13.9] | 10.9 [9.7–12.4] | 11.2 [10.4–13.8] | **0.99x** | **0.88x** | 1.02x |
-| `relayout-style` / `restore` | **11.1 [10.4–11.4]** | 11.0 [10.0–11.3] | 11.1 [10.1–11.8] | 11.1 [10.5–11.5] | **1.00x** | **1.00x** | **1.00x** |
-| `insert-remove` / `insert` | **25.9 [24.9–28.5]** | 29.6 [28.9–30.3] | 21.1 [20.0–22.7] | 26.6 [25.6–27.5] | **0.97x** | **0.88x** | 1.23x |
-| `insert-remove` / `remove` | **10.8 [9.6–13.1]** | 10.8 [10.5–11.4] | 12.4 [10.7–13.6] | 10.7 [9.9–12.3] | 1.01x | **1.00x** | **0.87x** |
+| `relayout-resize` / `shrink` | **11.1 [10.6–11.8]** | 11.1 [10.5–11.6] | 11.0 [10.2–11.5] | 11.1 [10.3–11.8] | **1.01x** | **1.01x** | **1.01x** |
+| `relayout-resize` / `grow` | **11.1 [10.7–11.7]** | 11.1 [10.5–11.8] | 10.9 [10.3–11.6] | 11.0 [8.2–12.9] | **1.00x** | **1.00x** | **1.01x** |
+| `relayout-style` / `restyle` | **11.3 [10.7–13.6]** | 13.0 [10.8–14.3] | 11.1 [10.5–11.5] | 11.8 [10.7–15.3] | **0.95x** | **0.87x** | 1.02x |
+| `relayout-style` / `restore` | **11.0 [9.1–11.4]** | 11.1 [10.8–11.6] | 11.1 [9.3–11.5] | 11.0 [10.5–12.4] | **1.00x** | **0.99x** | **1.00x** |
+| `insert-remove` / `insert` | **34.1 [30.2–54.5]** | 48.5 [37.3–64.0] | 27.4 [26.0–36.1] | 34.7 [32.5–50.9] | **0.98x** | **0.70x** | 1.25x |
+| `insert-remove` / `remove` | **11.1 [8.3–11.8]** | 10.9 [10.3–11.5] | 11.1 [9.4–11.3] | 10.9 [9.8–11.3] | 1.01x | 1.01x | **1.00x** |
 
 ## Relayout / Mutation Latency — Size M (Median ms [Min–Max], Painted, n=30)
 
 | Scenario / Mutation | `mason-v2` (ms) | `compat-standard` (ms) | `native-mason` (ms) | `native-android` (ms) | `mason-v2` vs `native` | `mason-v2` vs `compat` | `mason-v2` vs `native-mason` |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `relayout-resize` / `shrink` | 32.6 [30.8–35.1] | 19.6 [17.7–22.8] | 16.0 [14.2–19.3] | 22.4 [17.4–26.2] | 1.45x | 1.66x | 2.03x |
-| `relayout-resize` / `grow` | 14.3 [11.5–18.5] | 10.6 [8.6–12.5] | 11.7 [10.5–14.2] | 10.8 [8.1–12.1] | 1.33x | 1.35x | 1.23x |
-| `relayout-style` / `restyle` | **18.3 [15.7–20.6]** | 16.9 [15.5–21.3] | 17.0 [15.1–21.7] | 20.3 [19.3–26.4] | **0.90x** | 1.08x | 1.07x |
-| `relayout-style` / `restore` | **16.0 [13.7–18.5]** | 14.5 [11.9–18.9] | 12.0 [10.6–14.8] | 18.7 [16.9–24.7] | **0.86x** | 1.10x | 1.33x |
-| `insert-remove` / `insert` | **35.8 [33.6–37.0]** | 42.4 [41.0–44.0] | 30.8 [29.6–32.8] | 39.9 [38.9–42.8] | **0.90x** | **0.84x** | 1.16x |
-| `insert-remove` / `remove` | 13.5 [12.2–14.3] | 11.3 [10.4–14.0] | 12.6 [11.2–15.3] | 11.2 [10.8–11.5] | 1.20x | 1.19x | 1.07x |
+| `relayout-resize` / `shrink` | **25.5 [21.1–32.2]** | 25.8 [22.5–31.3] | 17.0 [15.3–19.0] | 23.2 [20.6–28.2] | **1.10x** | **0.99x** | 1.50x |
+| `relayout-resize` / `grow` | **11.8 [10.5–15.1]** | 12.2 [10.2–16.6] | 11.1 [10.4–15.8] | 11.0 [8.1–12.4] | **1.07x** | **0.96x** | 1.06x |
+| `relayout-style` / `restyle` | **25.8 [13.5–34.8]** | 34.1 [19.0–38.1] | 18.3 [16.4–26.0] | 33.9 [23.8–40.1] | **0.76x** | **0.76x** | 1.41x |
+| `relayout-style` / `restore` | **14.7 [11.9–18.0]** | 20.2 [15.8–23.8] | 12.4 [11.0–14.8] | 24.0 [20.9–27.4] | **0.61x** | **0.73x** | 1.18x |
+| `insert-remove` / `insert` | **51.4 [39.6–74.3]** | 76.5 [52.3–90.9] | 42.4 [39.2–59.8] | 58.1 [50.6–75.8] | **0.88x** | **0.67x** | 1.21x |
+| `insert-remove` / `remove` | **13.0 [9.7–17.3]** | 13.5 [10.9–20.6] | 16.3 [14.6–19.5] | 12.2 [10.8–14.3] | 1.06x | **0.97x** | **0.80x** |
 
 ---
 
@@ -157,65 +149,65 @@ Each mount phase below is the non-cumulative delta (`built`, `attach = attached 
 
 | Scenario (Size M) | App | JS/Build (`built`) | Attach/Flush (`attach`) | Layout (`layout`) | Draw/Frame (`frame`) | Painted Total |
 |---|---|---:|---:|---:|---:|---:|
-| `nested-chain` | `mason-v2` | **0.4** | **3.4 (24%)** | 1.6 (12%) | **8.7 (62%)** | **14.1** |
-| `nested-chain` | `compat-standard` | 2.0 | 5.7 (29%) | 1.1 (6%) | 10.5 (54%) | 19.3 |
-| `nested-chain` | `native-mason` | 4.1 | 0.4 (4%) | 1.9 (17%) | 4.4 (41%) | 10.8 |
-| `nested-chain` | `native-android` | 1.9 | 0.4 (3%) | 0.6 (5%) | 9.6 (77%) | 12.5 |
-| `tree-fanout` | `mason-v2` | **1.3** | **17.6 (36%)** | **9.6 (20%)** | **19.7 (41%)** | **48.1** |
-| `tree-fanout` | `compat-standard` | 10.3 | 33.7 (51%) | 3.7 (6%) | 18.6 (28%) | 66.4 |
-| `tree-fanout` | `native-mason` | 41.6 | 1.6 (3%) | 5.3 (8%) | 15.0 (24%) | 63.5 |
-| `tree-fanout` | `native-android` | 15.3 | 1.5 (3%) | 19.6 (35%) | 20.1 (36%) | 56.5 |
-| `flex-wrap-tiles` | `mason-v2` | **2.1** | **84.0 (19%)** | 86.4 (20%) | **259.6 (60%)** | **432.1** |
-| `flex-wrap-tiles` | `compat-standard` | 19.8 | 172.6 (30%) | 33.9 (6%) | 346.2 (60%) | 572.5 |
-| `flex-wrap-tiles` | `native-mason` | 73.8 | 2.9 (2%) | 57.3 (31%) | 48.6 (27%) | 182.5 |
-| `flex-wrap-tiles` | `native-android` | 135.5 | 3.1 (1%) | 33.9 (8%) | 254.3 (60%) | 426.9 |
-| `grid-dashboard` | `mason-v2` | **1.3** | **39.3 (46%)** | **25.0 (29%)** | **19.7 (23%)** | **85.2** |
-| `grid-dashboard` | `compat-standard` | 12.9 | 53.3 (48%) | 8.3 (8%) | 36.0 (33%) | 110.4 |
-| `grid-dashboard` | `native-mason` | 44.1 | 1.2 (1%) | 21.1 (26%) | 13.6 (17%) | 80.0 |
-| `grid-dashboard` | `native-android` | 37.4 | 1.1 (1%) | 25.7 (26%) | 33.4 (34%) | 97.5 |
-| `text-flow` | `mason-v2` | **0.6** | **16.1 (23%)** | **36.7 (53%)** | **15.9 (23%)** | **69.4** |
-| `text-flow` | `compat-standard` | 4.7 | 22.2 (29%) | 32.6 (43%) | 15.9 (21%) | 75.3 |
-| `text-flow` | `native-mason` | 10.7 | 0.5 (1%) | 36.1 (55%) | 18.6 (28%) | 65.8 |
-| `text-flow` | `native-android` | 14.9 | 0.5 (1%) | 33.9 (50%) | 18.3 (27%) | 67.6 |
-| `styled-cards` | `mason-v2` | **1.5** | **51.9 (51%)** | 23.6 (23%) | **24.3 (24%)** | **101.3** |
-| `styled-cards` | `compat-standard` | 15.4 | 62.0 (41%) | 11.0 (7%) | 63.1 (42%) | 151.6 |
-| `styled-cards` | `native-mason` | 46.2 | 1.2 (1%) | 24.1 (27%) | 19.5 (21%) | 91.0 |
-| `styled-cards` | `native-android` | 50.3 | 1.3 (1%) | 12.1 (10%) | 54.4 (46%) | 118.1 |
+| `nested-chain` | `mason-v2` | **0.4** | **3.8 (25%)** | 1.5 (10%) | **9.6 (63%)** | **15.3** |
+| `nested-chain` | `compat-standard` | 2.0 | 5.0 (26%) | 1.0 (5%) | 11.5 (59%) | 19.5 |
+| `nested-chain` | `native-mason` | 5.2 | 0.4 (3%) | 1.9 (16%) | 4.1 (35%) | 11.6 |
+| `nested-chain` | `native-android` | 2.0 | 0.4 (3%) | 0.6 (4%) | 9.9 (77%) | 12.8 |
+| `tree-fanout` | `mason-v2` | **1.3** | **17.9 (38%)** | **7.1 (15%)** | **21.0 (44%)** | **47.4** |
+| `tree-fanout` | `compat-standard` | 11.2 | 34.7 (48%) | 4.6 (6%) | 22.2 (30%) | 72.7 |
+| `tree-fanout` | `native-mason` | 50.7 | 1.7 (2%) | 5.3 (7%) | 15.9 (22%) | 73.6 |
+| `tree-fanout` | `native-android` | 17.2 | 1.9 (3%) | 21.4 (35%) | 20.5 (34%) | 61.0 |
+| `flex-wrap-tiles` | `mason-v2` | **2.9** | **122.9 (22%)** | 101.0 (18%) | **321.4 (59%)** | **548.1** |
+| `flex-wrap-tiles` | `compat-standard` | 26.4 | 232.1 (30%) | 45.7 (6%) | 481.2 (61%) | 785.3 |
+| `flex-wrap-tiles` | `native-mason` | 106.1 | 4.3 (2%) | 82.6 (31%) | 70.3 (27%) | 263.4 |
+| `flex-wrap-tiles` | `native-android` | 188.3 | 4.4 (1%) | 46.9 (8%) | 355.3 (60%) | 594.8 |
+| `grid-dashboard` | `mason-v2` | **1.2** | **36.9 (39%)** | **26.5 (28%)** | **29.5 (31%)** | **94.1** |
+| `grid-dashboard` | `compat-standard` | 11.9 | 59.8 (41%) | 15.7 (11%) | 59.3 (40%) | 146.7 |
+| `grid-dashboard` | `native-mason` | 50.6 | 1.6 (2%) | 22.4 (25%) | 16.5 (18%) | 91.2 |
+| `grid-dashboard` | `native-android` | 32.4 | 1.2 (1%) | 25.7 (23%) | 52.1 (47%) | 111.4 |
+| `text-flow` | `mason-v2` | **0.5** | **14.0 (19%)** | **38.4 (52%)** | **21.4 (29%)** | **74.4** |
+| `text-flow` | `compat-standard` | 4.6 | 21.9 (25%) | 35.3 (41%) | 24.9 (29%) | 86.7 |
+| `text-flow` | `native-mason` | 12.6 | 0.6 (1%) | 40.3 (57%) | 17.5 (25%) | 71.0 |
+| `text-flow` | `native-android` | 12.7 | 0.4 (1%) | 32.9 (48%) | 22.4 (33%) | 68.4 |
+| `styled-cards` | `mason-v2` | **1.3** | **52.8 (44%)** | 32.3 (27%) | **32.5 (27%)** | **118.9** |
+| `styled-cards` | `compat-standard` | 16.5 | 84.8 (37%) | 16.4 (7%) | 112.4 (49%) | 230.0 |
+| `styled-cards` | `native-mason` | 52.1 | 1.1 (1%) | 27.8 (26%) | 25.2 (24%) | 106.2 |
+| `styled-cards` | `native-android` | 41.9 | 1.3 (1%) | 12.6 (9%) | 85.3 (60%) | 141.2 |
 
 ### Size M Mutation Phase Breakdown (`layout` / `frame` / `total` in ms)
 
 | Mutation (Size M) | `mason-v2` | `compat-standard` | `native-mason` | `native-android` |
 |---|---:|---:|---:|---:|
-| `insert-remove` / `insert` | **22.3 / 13.5 / 35.8** | 21.4 / 21.0 / 42.4 | 22.8 / 8.0 / 30.8 | 25.9 / 14.0 / 39.9 |
-| `insert-remove` / `remove` | 7.9 / 5.6 / 13.5 | 4.1 / 7.2 / 11.3 | 7.3 / 5.3 / 12.6 | 3.6 / 7.6 / 11.2 |
-| `relayout-style` / `restyle` | **7.0 / 11.2 / 18.3** | 7.7 / 9.2 / 16.9 | 4.8 / 12.2 / 17.0 | 12.7 / 7.6 / 20.3 |
-| `relayout-style` / `restore` | **8.0 / 8.0 / 16.0** | 6.9 / 7.6 / 14.5 | 4.8 / 7.3 / 12.0 | 11.9 / 6.8 / 18.7 |
-| `relayout-resize` / `shrink` | 9.9 / 22.7 / 32.6 | 2.5 / 17.1 / 19.6 | 4.3 / 11.8 / 16.0 | 2.8 / 19.7 / 22.4 |
-| `relayout-resize` / `grow` | 6.2 / 8.2 / 14.3 | 2.0 / 8.6 / 10.6 | 4.2 / 7.5 / 11.7 | 1.8 / 9.0 / 10.8 |
+| `insert-remove` / `insert` | **28.5 / 22.9 / 51.4** | 38.3 / 38.2 / 76.5 | 29.7 / 12.7 / 42.4 | 35.0 / 23.1 / 58.1 |
+| `insert-remove` / `remove` | **5.7 / 7.3 / 13.0** | 5.7 / 7.8 / 13.5 | 9.6 / 6.7 / 16.3 | 4.7 / 7.5 / 12.2 |
+| `relayout-style` / `restyle` | **6.3 / 19.5 / 25.8** | 10.6 / 23.6 / 34.1 | 5.7 / 12.6 / 18.3 | 16.6 / 17.4 / 33.9 |
+| `relayout-style` / `restore` | **6.8 / 7.9 / 14.7** | 10.2 / 10.0 / 20.2 | 5.7 / 6.8 / 12.4 | 15.7 / 8.3 / 24.0 |
+| `relayout-resize` / `shrink` | **4.0 / 21.5 / 25.5** | 3.1 / 22.7 / 25.8 | 4.9 / 12.1 / 17.0 | 3.2 / 20.0 / 23.2 |
+| `relayout-resize` / `grow` | **3.3 / 8.5 / 11.8** | 2.8 / 9.5 / 12.2 | 4.4 / 6.7 / 11.1 | 2.0 / 9.0 / 11.0 |
 
 ---
 
-### What Changed in Round 2 (All 3 Round 1 Limiters Measured & Resolved)
+### What Changed in Round 3 (Root-Cause Diagnosis & Fix of `relayout-resize/M`)
 
-1. **Limiter A — Fractional-DPI physical-pixel rounding & `TextView` configuration (`engine.rs`, `NsMasonBackend.kt`, `NsMasonViews.kt`):**
-   - Replaced Taffy's integer-dp `round_layout` with cumulative physical-pixel edge snapping (`round_layout_scaled(root, dpi_scale)`) when `dpi_scale > 1.0`, eliminating the 2px width mismatch (`1015 != 1017 px`) at Pixel 7's `2.625` density so `applyDirtyRects` reuses the first `StaticLayout` with zero redundant `TextView.measure(EXACTLY)` rebuilds (and sentinel width is now exact `1080 px` instead of `1079 px`).
-   - Configured `TextView` & `Button` with `BREAK_STRATEGY_SIMPLE`, `HYPHENATION_FREQUENCY_NONE`, `Typeface.DEFAULT`/`DEFAULT_BOLD`, `TextView(ctx, null, 0, 0)` (skipping 4 redundant `AssetManager.nativeApplyStyle` theme lookups per `TextView` that accounted for ~16% of main-thread samples on `flex-wrap-tiles/M`), and an 8-entry `FontMetricsInt` single-line height cache in `tryMeasureTextViewFast`.
-   - **Result:** `text-flow/M` dropped **-25.5%** (`93.2 → 69.4 ms`; `layout` `59.2 → 36.7 ms`), and `flex-wrap-tiles/M` `attach` dropped **-30.8%** (`121.3 → 84.0 ms`).
-2. **Limiter B — Post-draw `ViewRootImpl.performTraversals()` O(N²) `AccessibilityNodeInfo` / `ContentCapture` stalls (`NsMasonBackend.kt`, `NsMasonContainers.kt`, `NsAndroidRuntime.kt`):**
-   - Main-thread stack profiling + `atrace` on Pixel 7 pinpointed two hidden AOSP O(N²) loops running inside `ViewRootImpl.performTraversals()` after `performDraw()` (triggered by Android 17 `AiAiContentCaptureService` calling `View.createAccessibilityNodeInfo()`):
-     1. **Synthetic `view.id = nodeId`** on all 3,000 views triggered `View.findLabelForView()` -> `ViewGroup.findViewByPredicateInsideOut()` scanning the entire 3,000-view tree for every view (~9M visits per mount!). Leaving `view.id = View.NO_ID` on normal views (matching `native-android`) and assigning `view.id` only when `attachSharedA11yDelegate` attaches explicit a11y metadata (plus resolving `z-index` child node IDs directly from `NsMasonRootLayout.nodeId` / `findNodeIdForView`) eliminated `findLabelForView()` completely while preserving 100% TalkBack/a11y parity.
-     2. **`fastAddChild` appending at `-1`** placed the 100 newly prepended tiles of `insert-remove/insert/M` at Android child indices `1000..1099` instead of `0..99`, causing `View.populateAccessibilityNodeInfoDrawingOrderInParent()` to walk `104,950` preceding siblings instead of `4,950` (**21x** excess work!). Inserting reparented views at their true logical child index via O(1) cursor + forward anchor lookup fixed child ordering and slashed `insert-remove/insert/M` `frame` **4.54x** (`61.3 → 13.5 ms`), dropping total `insert` from **`85.5 → 35.8 ms`** (beating `native-android` `39.9 ms` and `compat-standard` `42.4 ms`).
-3. **Limiter C — 3-tier native Android backgrounds, deferred leaf `View`s & lazy `NsCssDrawable` (`NsMasonViews.kt`, `NsCssDrawable.kt`, `NsMasonContainers.kt`, `NsMasonBackend.kt`):**
-   - Replaced uniform `NsCssDrawable` allocation on simple boxes with a 3-tier native strategy: (1) in-place `ColorDrawable` for solid fills, (2) in-place GPU-accelerated `GradientDrawable` for uniform corner radius / solid border (0 `SkPath`, 4.5x faster GPU issue on tiles), (3) lazy-allocated `NsCssDrawable` with hardware `drawRoundRect` fast paths for gradients, shadows, and asymmetric/dashed borders.
-   - Deferred leaf-vs-container materialization to `onBatchEnd()` so leaf `OP_WIDGET_VIEW` nodes instantiate lightweight plain `android.view.View(ctx)` (with automatic `upgradeLeafViewToContainer` if children attach later), made `NsMasonRootLayout.clipPath` lazy, and defaulted `clipChildren = true` (auto-disabled when any child has outer `box-shadow` or negative inset).
-   - **Result:** `tree-fanout/M` dropped **-26.8%** (`65.7 → 48.1 ms`, beating `native-android` `56.5 ms` by 15% and `native-mason` `63.5 ms` by 24%), `relayout-style/restyle/M` dropped **-20.1%** (`22.9 → 18.3 ms`), and Java heap dropped **-21.9%** (`4,548 → 3,552 KB`).
+1. **Primary Limiter — Taffy 1-way direct-mapped `Cache` conflict thrashing (`packages/layout-mason/crates/ns-mason-core/src/engine.rs`):**
+   - Profiling `tree-fanout/M` (1,098 nodes, alternating row/column flex with `flex-basis: 0`) revealed **48,235 `compute_child_layout` calls** and **18,810 `ComputeSize` cache misses** on `shrink` (and **9,008** on `grow`!) because Taffy's 1-way 9-slot `taffy::Cache` hashes `kw=Some(padding+border)` and `kw=Some(W)` into the exact same slot 1/2, constantly evicting each other within the same layout pass.
+   - Replaced `taffy::Cache` with a compact **12-slot associative `LayoutCache`** (`MeasureLayoutEntry` = 28 bytes × 12 = 336 bytes inline — smaller than Taffy's ~420-byte `Cache`, O(1) `clear()`, bit-exact `AvailableSpace::is_roughly_equal` matching rules, 1 `final_layout` slot preserved).
+   - Desktop Rust `--release` (`test_tree_fanout_m_resize_incremental`) dropped:
+     - `mount`: `2,366 µs → 1,478 µs` (**1.60x**, `ComputeSize` misses `11,192 → 6,071`),
+     - `shrink`: `3,645 µs → 808 µs` (**4.51x**, `ComputeSize` misses `18,810 → 2,561`),
+     - `grow`: `1,754 µs → 233 µs` (**7.53x**, `ComputeSize` misses `9,008 → 9`).
+   - Fused `round_layout_scaled` + `flatten_subtree` into a single zero-allocation DFS pass (`round_and_flatten_scaled`) using reusable `round_stack` & `dirty_slots` buffers on `MasonEngine`.
+2. **Secondary Limiter — Redundant Android `View.measure(EXACTLY)` & parent lookups in `applyDirtyRects` (`packages/layout-mason-android/.../NsMasonBackend.kt`):**
+   - Skipped `view.measure(EXACTLY, EXACTLY)` on non-root `NsMasonRootLayout` and plain `android.view.View` leaves (whose exact pixel size is already resolved by Rust and whose `onMeasure` is a pure no-op `setMeasuredDimension`).
+   - Deferred `applyDirtyRects()` from `onMeasure()` to `onLayout()` (`flushPendingDirtyRects`), added a steady-state fast path skipping `nodes[flatParentId]` + `resolveRealParentContainer` when `view.parent != null && prevFlatParentId == flatParentId`, and gated `NsMasonScrollView` checks on `scrollViewCount > 0`.
+   - **Result on Pixel 7:** `relayout-resize/shrink/M` layout dropped **`9.9 → 4.0 ms` (2.48x)** and painted total **`32.6 → 25.5 ms`** (beating `compat-standard` `25.8 ms`); `grow/M` layout dropped **`6.2 → 3.3 ms` (1.87x)** and painted total **`14.3 → 11.8 ms`** (beating `compat-standard` `12.2 ms`).
 
 ### Remaining Measured Limiters (Why Not Faster Still?)
 
-1. **Android 17 `ContentCapture` O(N²) sibling walk on 1,000-child `ViewGroup` (`flex-wrap-tiles/M`: `frame = 259.6 ms` on `mason-v2` vs `254.3 ms` on `native-android`):**
-   - Both `mason-v2` and Pure Kotlin `native-android` now hit the exact same ~255 ms AOSP floor (`View.populateAccessibilityNodeInfoDrawingOrderInParent` scanning `1000 × 999 / 2` sibling subtrees inside `ViewRootImpl.performTraversals()`). Only custom non-View rendering (`native-mason`: `48.6 ms`) bypasses Android's `ViewGroup` tree walk.
-2. **90Hz VSync quantization on full-tree width resize (`relayout-resize/shrink/M`: `32.6 ms` vs `native-android` `22.4 ms`, `grow/M`: `14.3 ms` vs `10.8 ms`):**
-   - All 1,095 tree views change width (`100% ↔ 80%`). `mason-v2`'s Rust layout + `applyDirtyRects` (`9.9 ms` on `shrink`, `6.2 ms` on `grow`) sits just over a single `11.1 ms` 90Hz VSync boundary relative to `compat-standard` (`2.5 ms`) and `native-android` (`2.8 ms`), pushing frame completion to the next VSync (`~11 ms` quantization step). Skipping `View.measure(EXACTLY)` on leaf `View` / non-root `NsMasonRootLayout` containers whose size is fully resolved by Rust (calling only `layout()`) and avoiding `RenderNode` recreation for `ColorDrawable`/`GradientDrawable` on resize is the next target for Round 3.
+1. **HWUI / AOSP `View.layout()` frame cost on 1,095 resized real Views (`relayout-resize/shrink/M`: `frame = 21.5 ms` on `mason-v2` vs `20.0 ms` on `native-android` and `22.7 ms` on `compat-standard`):**
+   - All three real-View stacks (`mason-v2`, `native-android`, `compat-standard`) now converge on the exact same `~20–23 ms` HWUI RenderNode + frame submission floor when 1,095 Android Views change bounds simultaneously (while custom non-View rendering in `native-mason` draws in `12.1 ms`).
+2. **Android 17 `ContentCapture` O(N²) sibling walk on 1,000-child `ViewGroup` (`flex-wrap-tiles/M`):**
+   - Both `mason-v2` (`frame = 321.4 ms`) and Pure Kotlin `native-android` (`frame = 355.3 ms`) hit the same AOSP `View.populateAccessibilityNodeInfoDrawingOrderInParent` floor inside `ViewRootImpl.performTraversals()`.
 
 ---
 

@@ -6,7 +6,7 @@
  *  - `@nativescript/webpack` required subpath entries (`globals/index`, `bundle-entry-points`,
  *    `ui/frame/activity.android.js`, `inspector_modules`, and deep subpath forwarders)
  *  - Prebuilt `platforms/android/ns-experiment-android-release.aar` (Kotlin host + legacy layouts +
- *    C11 kernel/N-API `libns_experiment_android.so`) + `include.gradle` (zero Mason by default; pass `--with-mason` to bundle `masonkit-release.aar`)
+ *    C11 kernel/N-API `libns_experiment_android.so`) + `include.gradle` (zero Mason by default; pass `--with-mason` to bundle headless Rust Mason v2 `libns_mason_v2.so` + `NsMasonBackend` directly inside the AAR with zero `masonkit-release.aar`)
  *
  * Usage:
  *   node scripts/pack-core-dropin.mjs [--abis=arm64-v8a,x86_64] [--version=9.2.2-experiment.0] [--no-mason | --with-mason] [--skip-aar]
@@ -89,14 +89,21 @@ function copyDtsTree(srcDir, dstDir, rewrites) {
 function buildAndroidAar(abis, { withMason }) {
   const aarProjectDir = path.join(repoRoot, 'tools', 'android-dropin-aar');
   const frameworkDir = path.join(repoRoot, 'node_modules', '@nativescript', 'android', 'framework');
-  const masonAarSrc = path.join(repoRoot, 'packages', 'layout-mason', 'platforms', 'android', 'masonkit-release.aar');
+  const masonJniDir = path.join(repoRoot, 'packages', 'layout-mason-android', 'platforms', 'android', 'src', 'main', 'jniLibs');
   const runtimeAarSrc = path.join(frameworkDir, 'app', 'libs', 'runtime-libs', 'nativescript-optimized.aar');
 
   if (!existsSync(frameworkDir)) {
     throw new Error(`@nativescript/android framework missing at ${frameworkDir}`);
   }
-  if (withMason && !existsSync(masonAarSrc)) {
-    throw new Error(`masonkit-release.aar missing at ${masonAarSrc}`);
+  if (withMason) {
+    for (const abi of abis.split(',').map((s) => s.trim()).filter(Boolean)) {
+      const soPath = path.join(masonJniDir, abi, 'libns_mason_v2.so');
+      if (!existsSync(soPath)) {
+        throw new Error(
+          `Mason v2 JNI library missing at ${soPath}. Run \`node scripts/build-mason-core.mjs --target=android && node packages/layout-mason-android/platforms/android/native/build-jni.mjs\` first.`,
+        );
+      }
+    }
   }
   if (!existsSync(runtimeAarSrc)) {
     throw new Error(`nativescript-optimized.aar missing at ${runtimeAarSrc}`);
@@ -111,16 +118,11 @@ function buildAndroidAar(abis, { withMason }) {
     }
   }
 
-  // Stage compileOnly AARs.
+  // Stage compileOnly runtime AAR (remove any legacy masonkit-release.aar from older builds).
   const libsDir = path.join(aarProjectDir, 'library', 'libs');
   mkdirSync(libsDir, { recursive: true });
   cpSync(runtimeAarSrc, path.join(libsDir, 'nativescript-optimized.aar'));
-  const stagedMasonAar = path.join(libsDir, 'masonkit-release.aar');
-  if (withMason) {
-    cpSync(masonAarSrc, stagedMasonAar);
-  } else {
-    rmSync(stagedMasonAar, { force: true });
-  }
+  rmSync(path.join(libsDir, 'masonkit-release.aar'), { force: true });
 
   const gradlew = path.join(aarProjectDir, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew');
   const env = { ...process.env };
@@ -526,15 +528,11 @@ function stagePackageFiles(pkgDir, { version, builtAar, withMason }) {
   );
 
   // Android native plugin payload discovered automatically by NativeScript CLI + Gradle
+  // (when --with-mason is enabled, headless Rust Mason v2 libns_mason_v2.so + NsMasonBackend are
+  // bundled directly inside ns-experiment-android-release.aar with zero masonkit-release.aar).
   const androidPlatformDir = path.join(pkgDir, 'platforms', 'android');
   mkdirSync(androidPlatformDir, { recursive: true });
   cpSync(builtAar, path.join(androidPlatformDir, 'ns-experiment-android-release.aar'));
-  if (withMason) {
-    cpSync(
-      path.join(repoRoot, 'packages', 'layout-mason', 'platforms', 'android', 'masonkit-release.aar'),
-      path.join(androidPlatformDir, 'masonkit-release.aar'),
-    );
-  }
 
   const includeGradle = `dependencies {
     implementation 'com.google.code.gson:gson:2.10'

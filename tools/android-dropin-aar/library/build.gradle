@@ -20,6 +20,21 @@ if (nsRuntimeAar.exists() && !new File(nsRuntimeJniDir, "jni/arm64-v8a/libNative
 def nsRuntimeJniDirUnix = nsRuntimeJniDir.absolutePath.replace('\\', '/')
 
 def nsWithMason = (project.findProperty("nsWithMason") ?: "false").toString().toBoolean()
+def nsMasonAndroidDir = new File(nsRepoRoot, "packages/layout-mason-android/platforms/android").canonicalFile
+def nsMergedResourcesDir = file("${project.buildDir}/generated/ns-dropin-resources")
+if (nsWithMason) {
+    def spiDir = new File(nsMergedResourcesDir, "META-INF/services")
+    spiDir.mkdirs()
+    copy {
+        from file("src/main/resources")
+        into nsMergedResourcesDir
+    }
+    def backendSpi = new File(spiDir, "org.nativescript.experiment.NsLayoutBackend")
+    backendSpi.text = [
+        "org.nativescript.experiment.standard.NsStandardBackend",
+        "org.nativescript.experiment.mason.NsMasonBackend",
+    ].join("\n") + "\n"
+}
 
 def requestedAbis = (project.findProperty("nsAbis") ?: "arm64-v8a,x86_64")
     .toString()
@@ -77,13 +92,21 @@ android {
             java {
                 srcDirs += new File(nsRepoRoot, "packages/host-android/platforms/android/src/main/java")
                 srcDirs += new File(nsRepoRoot, "packages/compat/platforms/android/src/main/java")
+                if (nsWithMason) {
+                    srcDirs += new File(nsMasonAndroidDir, "src/main/java")
+                }
                 nsWidgetKotlinDirs.each { dir ->
                     srcDirs += dir
                 }
                 exclude "**/NsExperimentMainActivity.kt"
             }
+            if (nsWithMason) {
+                jniLibs {
+                    srcDirs += new File(nsMasonAndroidDir, "src/main/jniLibs")
+                }
+            }
             resources {
-                srcDirs = ["src/main/resources"]
+                srcDirs = nsWithMason ? [nsMergedResourcesDir] : ["src/main/resources"]
             }
             res {
                 srcDirs += new File(nsRepoRoot, "packages/widget-navigation/platforms/android/src/main/res")
@@ -153,9 +176,7 @@ afterEvaluate {
 
 dependencies {
     compileOnly(name: 'nativescript-optimized', ext: 'aar')
-    if (nsWithMason) {
-        compileOnly(name: 'masonkit-release', ext: 'aar')
-    }
+    // Mason v2 (`nsWithMason=true`) compiles pure Rust `libns_mason_v2.so` + Kotlin `NsMasonBackend` with zero AARs.
 
     compileOnly "androidx.appcompat:appcompat:1.7.0"
     compileOnly "androidx.core:core-ktx:1.15.0"

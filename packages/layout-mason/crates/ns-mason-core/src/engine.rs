@@ -11,7 +11,7 @@ use taffy::geometry::{Point, Size};
 use taffy::style::{AvailableSpace, Dimension, Display, LengthPercentage, LengthPercentageAuto, Style};
 use taffy::style_helpers::TaffyGridLine;
 use taffy::tree::{
-    Cache, Layout, LayoutBlockContainer, LayoutFlexboxContainer, LayoutGridContainer, LayoutInput,
+    Layout, LayoutBlockContainer, LayoutFlexboxContainer, LayoutGridContainer, LayoutInput,
     LayoutOutput, LayoutPartialTree, RequestedAxis, RoundTree, RunMode, SizingMode,
     TraversePartialTree, TraverseTree,
 };
@@ -22,7 +22,7 @@ use crate::css::declarations::apply_css_declarations;
 use crate::css::visual::{
     NsVisualStyle, NS_MASON_VISUAL_HAS_Z_INDEX, NS_MASON_VISUAL_IS_FIXED, NS_MASON_VISUAL_IS_STICKY,
 };
-use crate::flatten::{flatten_subtree, FlattenTree};
+use crate::flatten::{flatten_subtree, is_node_flattened, FlattenTree};
 use crate::measure::{MeasureBinding, MeasureCache, MeasureCacheKey};
 use crate::mobile_layout::{
     compute_absolute_layout, compute_dock_layout, compute_mobile_grid_layout,
@@ -70,6 +70,249 @@ impl EmittedSnapshot {
     }
 }
 
+const LAYOUT_CACHE_CAP: usize = 12;
+
+const ME_HAS_KW: u8 = 1 << 0;
+const ME_HAS_KH: u8 = 1 << 1;
+const ME_AW_SHIFT: u8 = 2;
+const ME_AH_SHIFT: u8 = 4;
+const ME_AVAIL_MASK: u8 = 0x03;
+const AVAIL_DEF: u8 = 0;
+const AVAIL_MIN: u8 = 1;
+const AVAIL_MAX: u8 = 2;
+
+#[inline]
+fn encode_avail_space(a: AvailableSpace) -> (u8, f32) {
+    match a {
+        AvailableSpace::Definite(v) => (AVAIL_DEF, v),
+        AvailableSpace::MinContent => (AVAIL_MIN, 0.0),
+        AvailableSpace::MaxContent => (AVAIL_MAX, 0.0),
+    }
+}
+
+#[derive(Copy, Clone, Debug)]
+struct FinalLayoutEntry {
+    known_dimensions: Size<Option<f32>>,
+    available_space: Size<AvailableSpace>,
+    content: LayoutOutput,
+}
+
+/// Compact 28-byte `ComputeSize` cache entry (vs 40 bytes for uncompressed `Size<Option<f32>>` +
+/// `Size<AvailableSpace>` + `Size<f32>`), fitting 12 associative entries in 336 bytes — smaller
+/// than Taffy's 1-way 9-slot `Cache` while eliminating conflict thrashing on deep flex trees.
+#[derive(Copy, Clone, Debug)]
+struct MeasureLayoutEntry {
+    known_w: f32,
+    known_h: f32,
+    avail_w: f32,
+    avail_h: f32,
+    out_w: f32,
+    out_h: f32,
+    flags: u8,
+}
+
+impl MeasureLayoutEntry {
+    const EMPTY: Self = Self {
+        known_w: 0.0,
+        known_h: 0.0,
+        avail_w: 0.0,
+        avail_h: 0.0,
+        out_w: 0.0,
+        out_h: 0.0,
+        flags: 0,
+    };
+
+    #[inline]
+    fn from_parts(
+        known: Size<Option<f32>>,
+        avail: Size<AvailableSpace>,
+        size: Size<f32>,
+    ) -> Self {
+        let mut flags = 0u8;
+        let known_w = match known.width {
+            Some(v) => {
+                flags |= ME_HAS_KW;
+                v
+            }
+            None => 0.0,
+        };
+        let known_h = match known.height {
+            Some(v) => {
+                flags |= ME_HAS_KH;
+                v
+            }
+            None => 0.0,
+        };
+        let (aw_kind, avail_w) = encode_avail_space(avail.width);
+        let (ah_kind, avail_h) = encode_avail_space(avail.height);
+        flags |= (aw_kind << ME_AW_SHIFT) | (ah_kind << ME_AH_SHIFT);
+        Self {
+            known_w,
+            known_h,
+            avail_w,
+            avail_h,
+            out_w: size.width,
+            out_h: size.height,
+            flags,
+        }
+    }
+
+    #[inline]
+    fn matches(
+        &self,
+        kw: Option<f32>,
+        kh: Option<f32>,
+        aw_kind: u8,
+        aw_val: f32,
+        ah_kind: u8,
+        ah_val: f32,
+    ) -> bool {
+        let f = self.flags;
+        let w_match = match kw {
+            Some(w) => ((f & ME_HAS_KW) != 0 && self.known_w == w) || self.out_w == w,
+            None => {
+                (f & ME_HAS_KW) == 0 && {
+                    let ek = (f >> ME_AW_SHIFT) & ME_AVAIL_MASK;
+                    ek == aw_kind && (ek != AVAIL_DEF || (self.avail_w - aw_val).abs() < f32::EPSILON)
+                }
+            }
+        };
+        if !w_match {
+            return false;
+        }
+        match kh {
+            Some(h) => ((f & ME_HAS_KH) != 0 && self.known_h == h) || self.out_h == h,
+            None => {
+                (f & ME_HAS_KH) == 0 && {
+                    let ek = (f >> ME_AH_SHIFT) & ME_AVAIL_MASK;
+                    ek == ah_kind && (ek != AVAIL_DEF || (self.avail_h - ah_val).abs() < f32::EPSILON)
+                }
+            }
+        }
+    }
+}
+
+/// Associative per-node layout cache replacing Taffy's 1-way direct-mapped 9-slot `Cache`.
+///
+/// Eliminates severe slot-1/slot-2 conflict thrashing in nested alternating row/column flex
+/// trees (where `flex-basis: 0` probes `kw=Some(padding+border)` alongside `kw=Some(W)` and
+/// `avail_h=Definite(H)` alongside `avail_h=MaxContent` in the same layout pass) while
+/// preserving Taffy's exact matching semantics and O(1) `clear()`.
+struct LayoutCache {
+    final_layout: Option<FinalLayoutEntry>,
+    measure_len: u8,
+    measure_next: u8,
+    measure_entries: [MeasureLayoutEntry; LAYOUT_CACHE_CAP],
+}
+
+impl LayoutCache {
+    #[inline]
+    const fn new() -> Self {
+        Self {
+            final_layout: None,
+            measure_len: 0,
+            measure_next: 0,
+            measure_entries: [MeasureLayoutEntry::EMPTY; LAYOUT_CACHE_CAP],
+        }
+    }
+
+    #[inline]
+    fn get(
+        &self,
+        known_dimensions: Size<Option<f32>>,
+        available_space: Size<AvailableSpace>,
+        run_mode: RunMode,
+    ) -> Option<LayoutOutput> {
+        match run_mode {
+            RunMode::PerformLayout => {
+                let entry = self.final_layout?;
+                let cached_size = entry.content.size;
+                if (known_dimensions.width == entry.known_dimensions.width
+                    || known_dimensions.width == Some(cached_size.width))
+                    && (known_dimensions.height == entry.known_dimensions.height
+                        || known_dimensions.height == Some(cached_size.height))
+                    && (known_dimensions.width.is_some()
+                        || entry.available_space.width.is_roughly_equal(available_space.width))
+                    && (known_dimensions.height.is_some()
+                        || entry.available_space.height.is_roughly_equal(available_space.height))
+                {
+                    Some(entry.content)
+                } else {
+                    None
+                }
+            }
+            RunMode::ComputeSize => {
+                let n = self.measure_len as usize;
+                if n == 0 {
+                    return None;
+                }
+                let kw = known_dimensions.width;
+                let kh = known_dimensions.height;
+                let (aw_kind, aw_val) = encode_avail_space(available_space.width);
+                let (ah_kind, ah_val) = encode_avail_space(available_space.height);
+                for i in 0..n {
+                    let entry = &self.measure_entries[i];
+                    if entry.matches(kw, kh, aw_kind, aw_val, ah_kind, ah_val) {
+                        return Some(LayoutOutput::from_outer_size(Size {
+                            width: entry.out_w,
+                            height: entry.out_h,
+                        }));
+                    }
+                }
+                None
+            }
+            RunMode::PerformHiddenLayout => None,
+        }
+    }
+
+    #[inline]
+    fn store(
+        &mut self,
+        known_dimensions: Size<Option<f32>>,
+        available_space: Size<AvailableSpace>,
+        run_mode: RunMode,
+        layout_output: LayoutOutput,
+    ) {
+        match run_mode {
+            RunMode::PerformLayout => {
+                self.final_layout = Some(FinalLayoutEntry {
+                    known_dimensions,
+                    available_space,
+                    content: layout_output,
+                });
+            }
+            RunMode::ComputeSize => {
+                let n = self.measure_len as usize;
+                let entry = MeasureLayoutEntry::from_parts(
+                    known_dimensions,
+                    available_space,
+                    layout_output.size,
+                );
+                if n < LAYOUT_CACHE_CAP {
+                    self.measure_entries[n] = entry;
+                    self.measure_len = (n + 1) as u8;
+                } else {
+                    let idx = self.measure_next as usize;
+                    self.measure_entries[idx] = entry;
+                    self.measure_next = if idx + 1 == LAYOUT_CACHE_CAP {
+                        0
+                    } else {
+                        (idx + 1) as u8
+                    };
+                }
+            }
+            RunMode::PerformHiddenLayout => {}
+        }
+    }
+
+    #[inline]
+    fn clear(&mut self) {
+        self.final_layout = None;
+        self.measure_len = 0;
+        self.measure_next = 0;
+    }
+}
+
 struct NodeEntry {
     alive: bool,
     id: NodeId,
@@ -82,7 +325,7 @@ struct NodeEntry {
     style_gen: u32,
     measure: Option<MeasureBinding>,
     measure_cache: MeasureCache,
-    taffy_cache: Cache,
+    taffy_cache: LayoutCache,
     unrounded_layout: Layout,
     final_layout: Layout,
     flat_parent_id: NodeId,
@@ -106,7 +349,7 @@ impl NodeEntry {
             style_gen: 1,
             measure: None,
             measure_cache: MeasureCache::default(),
-            taffy_cache: Cache::new(),
+            taffy_cache: LayoutCache::new(),
             unrounded_layout: Layout::new(),
             final_layout: Layout::new(),
             flat_parent_id: 0,
@@ -202,8 +445,18 @@ pub struct MasonEngine {
     /// Fast-path flags avoiding tree pre/post-passes when no nodes use mixed `calc()` or `position: fixed`.
     has_calc_nodes: bool,
     has_fixed_nodes: bool,
-    /// Reusable traversal buffer for collecting dirty rects without per-frame heap churn.
+    /// Reusable traversal buffers avoiding per-frame heap churn.
     collect_stack: Vec<usize>,
+    dirty_slots: Vec<usize>,
+    round_stack: Vec<(usize, f32, f32, f32, f32, NodeId, f32, f32)>,
+    #[cfg(test)]
+    pub(crate) dbg_calls: u32,
+    #[cfg(test)]
+    pub(crate) dbg_cache_hits: u32,
+    #[cfg(test)]
+    pub(crate) dbg_compute_size_misses: u32,
+    #[cfg(test)]
+    pub(crate) dbg_perform_layout_misses: u32,
 }
 
 const DIRECT_ID_TABLE_LIMIT: usize = 65_536;
@@ -225,6 +478,16 @@ impl MasonEngine {
             has_calc_nodes: false,
             has_fixed_nodes: false,
             collect_stack: Vec::with_capacity(64),
+            dirty_slots: Vec::with_capacity(64),
+            round_stack: Vec::with_capacity(64),
+            #[cfg(test)]
+            dbg_calls: 0,
+            #[cfg(test)]
+            dbg_cache_hits: 0,
+            #[cfg(test)]
+            dbg_compute_size_misses: 0,
+            #[cfg(test)]
+            dbg_perform_layout_misses: 0,
         }
     }
 
@@ -878,13 +1141,12 @@ impl MasonEngine {
 
         compute_root_layout(self, root_taffy_id, available_space);
         let dpi_scale = self.viewport_basis.dpi_scale;
-        if dpi_scale.is_finite() && dpi_scale > 1.0 + 1e-4 {
-            self.round_layout_scaled(root_slot, dpi_scale);
+        let flattened = if dpi_scale.is_finite() && dpi_scale > 1.0 + 1e-4 {
+            self.round_and_flatten_scaled(root_slot, dpi_scale)
         } else {
             round_layout(self, root_taffy_id);
-        }
-
-        let flattened = flatten_subtree(self, root_slot);
+            flatten_subtree(self, root_slot)
+        };
 
         if self.has_fixed_nodes {
             let vp_w = if avail_width.is_finite() && avail_width >= 0.0 {
@@ -937,7 +1199,9 @@ impl MasonEngine {
         let mut dirty_total = 0u32;
 
         let mut stack = core::mem::take(&mut self.collect_stack);
+        let mut dirty_slots = core::mem::take(&mut self.dirty_slots);
         stack.clear();
+        dirty_slots.clear();
         stack.push(root_slot);
 
         while let Some(slot) = stack.pop() {
@@ -947,8 +1211,9 @@ impl MasonEngine {
                 stack.push(c);
             }
 
-            let snap = self.nodes[slot].snapshot();
-            let changed = match self.nodes[slot].last_emitted {
+            let node = &self.nodes[slot];
+            let snap = node.snapshot();
+            let changed = match node.last_emitted {
                 Some(prev) => !prev.approx_eq(&snap),
                 None => true,
             };
@@ -957,8 +1222,9 @@ impl MasonEngine {
                 dirty_total += 1;
                 if let Some(ref mut slice) = out_slice {
                     if written < slice.len() {
-                        slice[written] = self.nodes[slot].to_layout_rect(true);
+                        slice[written] = node.to_layout_rect(true);
                         written += 1;
+                        dirty_slots.push(slot);
                     }
                 }
             }
@@ -967,16 +1233,13 @@ impl MasonEngine {
         // Only commit emitted snapshots when the entire dirty set fit in `out_slice`.
         // Otherwise leave `last_emitted` untouched so a grow-and-retry pass collects all rects.
         if commit && (dirty_total as usize) <= written {
-            if let Some(slice) = out_slice {
-                for rect in &slice[..written] {
-                    if let Some(slot) = self.slot_of(rect.node_id) {
-                        self.nodes[slot].last_emitted = Some(self.nodes[slot].snapshot());
-                    }
-                }
+            for &slot in &dirty_slots {
+                self.nodes[slot].last_emitted = Some(self.nodes[slot].snapshot());
             }
         }
 
         self.collect_stack = stack;
+        self.dirty_slots = dirty_slots;
         self.stats.dirty_rect_count = dirty_total;
         dirty_total.min(i32::MAX as u32) as i32
     }
@@ -1225,11 +1488,11 @@ impl MasonEngine {
                 );
                 let dpi_scale = self.viewport_basis.dpi_scale;
                 if dpi_scale.is_finite() && dpi_scale > 1.0 + 1e-4 {
-                    self.round_layout_scaled(slot, dpi_scale);
+                    let _ = self.round_and_flatten_scaled(slot, dpi_scale);
                 } else {
                     round_layout(self, tid);
+                    let _ = flatten_subtree(self, slot);
                 }
-                let _ = flatten_subtree(self, slot);
             }
 
             let dpi_scale = self.viewport_basis.dpi_scale;
@@ -1256,18 +1519,30 @@ impl MasonEngine {
         }
     }
 
-    /// Cumulative edge-snapping layout rounding in physical pixels (`scale = dpi_scale`),
-    /// matching Taffy's `round_layout` gap-free semantics without truncating HiDPI dp widths
-    /// to coarse integer dp (which otherwise causes 1-2px width mismatches vs native TextView
-    /// measurements on fractional-density screens like 2.625x Pixel 7).
-    fn round_layout_scaled(&mut self, root_slot: usize, scale: f32) {
+    /// Fused cumulative edge-snapping layout rounding (in physical pixels, `scale = dpi_scale`)
+    /// and top-down view flattening in a single zero-allocation DFS pass.
+    fn round_and_flatten_scaled(&mut self, root_slot: usize, scale: f32) -> u32 {
         let inv_scale = 1.0 / scale;
-        // Explicit stack: (slot, parent_cum_x_dp, parent_cum_y_dp, parent_snapped_x_px, parent_snapped_y_px)
-        let mut stack: Vec<(usize, f32, f32, f32, f32)> = Vec::with_capacity(64);
-        stack.push((root_slot, 0.0, 0.0, 0.0, 0.0));
+        let mut flattened_count: u32 = 0;
+        let mut stack = core::mem::take(&mut self.round_stack);
+        stack.clear();
+        // Tuple: (slot, parent_cum_x_dp, parent_cum_y_dp, parent_snapped_x_px, parent_snapped_y_px,
+        //         flat_parent_id, flat_offset_x, flat_offset_y)
+        stack.push((root_slot, 0.0, 0.0, 0.0, 0.0, 0, 0.0, 0.0));
 
-        while let Some((slot, cum_x, cum_y, parent_x_px, parent_y_px)) = stack.pop() {
-            let unrounded = self.nodes[slot].unrounded_layout;
+        while let Some((
+            slot,
+            cum_x,
+            cum_y,
+            parent_x_px,
+            parent_y_px,
+            flat_parent_id,
+            offset_x,
+            offset_y,
+        )) = stack.pop()
+        {
+            let node = &mut self.nodes[slot];
+            let unrounded = node.unrounded_layout;
             let abs_x = cum_x + unrounded.location.x;
             let abs_y = cum_y + unrounded.location.y;
 
@@ -1276,9 +1551,12 @@ impl MasonEngine {
             let node_r_px = ((abs_x + unrounded.size.width) * scale).round();
             let node_b_px = ((abs_y + unrounded.size.height) * scale).round();
 
+            let loc_x = (node_l_px - parent_x_px) * inv_scale;
+            let loc_y = (node_t_px - parent_y_px) * inv_scale;
+
             let mut final_layout = unrounded;
-            final_layout.location.x = (node_l_px - parent_x_px) * inv_scale;
-            final_layout.location.y = (node_t_px - parent_y_px) * inv_scale;
+            final_layout.location.x = loc_x;
+            final_layout.location.y = loc_y;
             final_layout.size.width = (node_r_px - node_l_px).max(0.0) * inv_scale;
             final_layout.size.height = (node_b_px - node_t_px).max(0.0) * inv_scale;
 
@@ -1291,14 +1569,39 @@ impl MasonEngine {
             final_layout.border.top = (unrounded.border.top * scale).round() * inv_scale;
             final_layout.border.bottom = (unrounded.border.bottom * scale).round() * inv_scale;
 
-            self.nodes[slot].final_layout = final_layout;
+            node.final_layout = final_layout;
 
-            let child_cnt = self.nodes[slot].children.len();
+            let (next_parent, next_ox, next_oy) = if slot == root_slot {
+                node.flat_parent_id = 0;
+                node.flat_x = loc_x;
+                node.flat_y = loc_y;
+                node.flattened = false;
+                (node.id, 0.0, 0.0)
+            } else {
+                let flat_x = offset_x + loc_x;
+                let flat_y = offset_y + loc_y;
+                let flattened = is_node_flattened(node.flags);
+                node.flat_parent_id = flat_parent_id;
+                node.flat_x = flat_x;
+                node.flat_y = flat_y;
+                node.flattened = flattened;
+                if flattened {
+                    flattened_count += 1;
+                    (flat_parent_id, flat_x, flat_y)
+                } else {
+                    (node.id, 0.0, 0.0)
+                }
+            };
+
+            let child_cnt = node.children.len();
             for i in (0..child_cnt).rev() {
-                let c = self.nodes[slot].children[i];
-                stack.push((c, abs_x, abs_y, node_l_px, node_t_px));
+                let c = node.children[i];
+                stack.push((c, abs_x, abs_y, node_l_px, node_t_px, next_parent, next_ox, next_oy));
             }
         }
+
+        self.round_stack = stack;
+        flattened_count
     }
 
     #[inline]
@@ -1453,6 +1756,10 @@ impl LayoutPartialTree for MasonEngine {
     }
 
     fn compute_child_layout(&mut self, node_id: taffy::NodeId, inputs: LayoutInput) -> LayoutOutput {
+        #[cfg(test)]
+        {
+            self.dbg_calls += 1;
+        }
         if inputs.run_mode == RunMode::PerformHiddenLayout {
             return compute_hidden_layout(self, node_id);
         }
@@ -1463,11 +1770,23 @@ impl LayoutPartialTree for MasonEngine {
             inputs.available_space,
             inputs.run_mode,
         ) {
+            #[cfg(test)]
+            {
+                self.dbg_cache_hits += 1;
+            }
             let slot = to_slot(node_id);
             if self.nodes[slot].children.is_empty() && self.resolve_measure_binding(slot).is_some() {
                 self.stats.measure_cache_hits += 1;
             }
             return cached;
+        }
+        #[cfg(test)]
+        {
+            if inputs.run_mode == RunMode::ComputeSize {
+                self.dbg_compute_size_misses += 1;
+            } else {
+                self.dbg_perform_layout_misses += 1;
+            }
         }
 
         let output = {

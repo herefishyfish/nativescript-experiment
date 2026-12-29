@@ -174,6 +174,7 @@ class NsMasonBackend :
     private val touchedZParents = ArrayList<Int>(8)
     private val dirtySimpleBgNodes = ArrayList<NodeRecord>(64)
     private var nextExternalRustId = EXTERNAL_ID_BASE
+    private var scrollViewCount: Int = 0
 
     @Volatile
     private var enginePtr: Long = 0L
@@ -211,6 +212,9 @@ class NsMasonBackend :
     private var lastRootAvailH: Float = Float.NaN
     private var lastRootLayoutW: Int = -1
     private var lastRootLayoutH: Int = -1
+    private var pendingDirtyRootId: Int = 0
+    private var pendingDirtyCount: Int = 0
+    private var pendingDirtyDensity: Float = 1f
     private var lastViewportW: Float = Float.NaN
     private var lastViewportH: Float = Float.NaN
     private var lastViewportDpi: Float = Float.NaN
@@ -434,6 +438,7 @@ class NsMasonBackend :
     fun getLastStats(): IntArray = statsInts.clone()
 
     override fun onBatchBegin() {
+        flushPendingDirtyRects()
         cachedId = 0
         cachedRec = null
         batchPreDrained = false
@@ -599,6 +604,7 @@ class NsMasonBackend :
                 nodeFlags = NsMasonV2Native.NODE_HAS_PAINT or NsMasonV2Native.NODE_CLIPS
                 view = NsMasonViews.createWidgetView(ctx, this, nodeId, op, d)
                 isLayoutOnly = false
+                scrollViewCount++
             }
             NsAndroidRuntime.OP_WIDGET_INPUT,
             NsAndroidRuntime.OP_WIDGET_SWITCH,
@@ -787,6 +793,9 @@ class NsMasonBackend :
             cachedRec = null
         }
         val rec = nodes.remove(nodeId) ?: return
+        if (rec.widgetOpcode == NsAndroidRuntime.OP_WIDGET_SCROLL) {
+            scrollViewCount = (scrollViewCount - 1).coerceAtLeast(0)
+        }
         rec.simpleBgQueued = false
         layoutDirty = true
         if (rec.parentId != 0) {
@@ -1526,8 +1535,9 @@ class NsMasonBackend :
         if (rootView is NsMasonRootLayout) {
             rootView.measure(wSpec, hSpec)
             rootView.layout(rootView.left, rootView.top, rootView.left + rootView.measuredWidth, rootView.top + rootView.measuredHeight)
+            flushPendingDirtyRects()
         } else {
-            computeAndApplyRootLayout(rootId, wSpec, hSpec)
+            computeAndApplyRootLayout(rootId, wSpec, hSpec, applyNow = true)
         }
     }
 
@@ -1571,7 +1581,31 @@ class NsMasonBackend :
      * One-Call-Per-Frame Rust Layout & Flat Dirty-Rect Application
      * ============================================================================ */
 
-    internal fun computeAndApplyRootLayout(rootId: Int, widthMeasureSpec: Int, heightMeasureSpec: Int): Long {
+    internal fun flushPendingDirtyRects() {
+        val count = pendingDirtyCount
+        if (count <= 0) return
+        val rId = pendingDirtyRootId
+        val d = pendingDirtyDensity
+        pendingDirtyCount = 0
+        pendingDirtyRootId = 0
+        val prof = Log.isLoggable(NsAndroidRuntime.PHASE_TAG, Log.DEBUG)
+        val t0 = if (prof) System.nanoTime() else 0L
+        applyDirtyRects(rId, count, d)
+        if (prof) {
+            val tEnd = System.nanoTime()
+            Log.d(
+                NsAndroidRuntime.PHASE_TAG,
+                "mason apply(onLayout) dirty=$count applyMs=${String.format(Locale.US, "%.2f", (tEnd - t0) / 1e6)}",
+            )
+        }
+    }
+
+    internal fun computeAndApplyRootLayout(
+        rootId: Int,
+        widthMeasureSpec: Int,
+        heightMeasureSpec: Int,
+        applyNow: Boolean = false,
+    ): Long {
         val ptr = ensureEngine()
         val d = host.getDensity().coerceAtLeast(1f)
         val wMode = View.MeasureSpec.getMode(widthMeasureSpec)
@@ -1613,6 +1647,12 @@ class NsMasonBackend :
 
         val sizeChanged = rootId != lastRootId || availW != lastRootAvailW || availH != lastRootAvailH
         if (layoutDirty || sizeChanged) {
+            // If an earlier speculative measure left unapplied dirty rects, flush them before overwriting rectBuf.
+            if (pendingDirtyCount > 0) {
+                flushPendingDirtyRects()
+            }
+            val prof = Log.isLoggable(NsAndroidRuntime.PHASE_TAG, Log.DEBUG)
+            val tJni0 = if (prof) System.nanoTime() else 0L
             var dirtyCount = NsMasonV2Native.nativeComputeAndCollect(
                 ptr, rootId, availW, availH, rectBuf, rectBufCap, statsInts, this,
             )
@@ -1622,18 +1662,47 @@ class NsMasonBackend :
                     ptr, rootId, availW, availH, rectBuf, rectBufCap, statsInts, this,
                 )
             }
+            val tApply0 = if (prof) System.nanoTime() else 0L
             if (dirtyCount > 0) {
-                applyDirtyRects(rootId, dirtyCount, d)
+                if (applyNow) {
+                    applyDirtyRects(rootId, dirtyCount, d)
+                } else {
+                    pendingDirtyRootId = rootId
+                    pendingDirtyCount = dirtyCount
+                    pendingDirtyDensity = d
+                }
+            }
+            if (prof) {
+                val tEnd = System.nanoTime()
+                Log.d(
+                    NsAndroidRuntime.PHASE_TAG,
+                    "mason dirty=$dirtyCount rustUs=${statsInts[5]} jniMs=${String.format(Locale.US, "%.2f", (tApply0 - tJni0) / 1e6)} applyMs=${String.format(Locale.US, "%.2f", (tEnd - tApply0) / 1e6)}",
+                )
             }
             lastRootId = rootId
             lastRootAvailW = availW
             lastRootAvailH = availH
             layoutDirty = false
+        } else if (applyNow && pendingDirtyCount > 0) {
+            flushPendingDirtyRects()
         }
 
         val rootRec = nodes[rootId]
-        val wPx = if (rootRec != null) (rootRec.rectW * d).roundToInt() else 0
-        val hPx = if (rootRec != null) (rootRec.rectH * d).roundToInt() else 0
+        val wPx: Int
+        val hPx: Int
+        if (pendingDirtyCount > 0 && NsMasonV2Native.nativeGetRect(ptr, rootId, rectScratch)) {
+            if (rootRec != null) {
+                rootRec.rectX = rectScratch[0]
+                rootRec.rectY = rectScratch[1]
+                rootRec.rectW = rectScratch[2]
+                rootRec.rectH = rectScratch[3]
+            }
+            wPx = (rectScratch[2] * d).roundToInt()
+            hPx = (rectScratch[3] * d).roundToInt()
+        } else {
+            wPx = if (rootRec != null) (rootRec.rectW * d).roundToInt() else 0
+            hPx = if (rootRec != null) (rootRec.rectH * d).roundToInt() else 0
+        }
         lastRootLayoutW = wPx
         lastRootLayoutH = hPx
         return (wPx.toLong() shl 32) or (hPx.toLong() and 0xFFFFFFFFL)
@@ -1641,11 +1710,14 @@ class NsMasonBackend :
 
     internal fun ensureRootLaidOut(rootId: Int, actualW: Int, actualH: Int) {
         if (!layoutDirty && rootId == lastRootId && actualW == lastRootLayoutW && actualH == lastRootLayoutH) {
+            if (pendingDirtyCount > 0 && pendingDirtyRootId == rootId) {
+                flushPendingDirtyRects()
+            }
             return
         }
         val wSpec = View.MeasureSpec.makeMeasureSpec(actualW, View.MeasureSpec.EXACTLY)
         val hSpec = View.MeasureSpec.makeMeasureSpec(actualH, View.MeasureSpec.EXACTLY)
-        computeAndApplyRootLayout(rootId, wSpec, hSpec)
+        computeAndApplyRootLayout(rootId, wSpec, hSpec, applyNow = true)
     }
 
     private fun growRectBuffer(needed: Int) {
@@ -1667,6 +1739,9 @@ class NsMasonBackend :
         var lastInsLogicalParentId = 0
         var lastInsChildIdx = -1
         var lastInsSiblingPos = -1
+        var lastFlatParentId = 0
+        var lastParentRec: NodeRecord? = null
+        var lastTargetParent: ViewGroup? = null
         isApplyingLayout = true
         try {
             var off = 0
@@ -1684,6 +1759,7 @@ class NsMasonBackend :
 
                 val ext = if (nodeId >= EXTERNAL_ID_BASE) externalViewsByRustId[nodeId] else null
                 val rec = if (ext == null) nodes[nodeId] else null
+                val prevFlatParentId = rec?.flatParentId ?: 0
                 if (rec != null) {
                     rec.rectX = x
                     rec.rectY = y
@@ -1704,19 +1780,40 @@ class NsMasonBackend :
                 val view = ext?.view ?: rec?.view ?: continue
                 if (nodeId == rootId) {
                     // Root itself is measured & positioned by its Android host parent (FrameLayout / NsStandardBackend)
-                    if (view is NsMasonScrollView) {
+                    if (scrollViewCount > 0 && view is NsMasonScrollView) {
                         touchedScrollNodes.add(view)
                     }
                     rec?.transformSpec?.let { NsMasonViews.applyViewTransform(view, it, density) }
                     continue
                 }
 
-                // Resolve nearest real native ancestor ViewGroup (skipping any flattened intermediates!)
-                val parentRec = nodes[flatParentId]
-                val targetParent = resolveRealParentContainer(parentRec) ?: continue
-                val reparented = view.parent !== targetParent
+                // Fast path for steady-state resize/relayout: view is already attached under its
+                // unchanged flatParentId, so skip nodes[flatParentId] + resolveRealParentContainer.
+                val parentRec: NodeRecord?
+                val targetParent: ViewGroup
+                val reparented: Boolean
+                val existingParent = view.parent
+                if (rec != null && prevFlatParentId == flatParentId && flatParentId != 0 && existingParent is ViewGroup) {
+                    parentRec = if (scrollViewCount > 0) nodes[flatParentId] else null
+                    targetParent = existingParent
+                    reparented = false
+                } else {
+                    // Resolve nearest real native ancestor ViewGroup (skipping any flattened intermediates!)
+                    if (flatParentId == lastFlatParentId && lastTargetParent != null) {
+                        parentRec = lastParentRec
+                        targetParent = lastTargetParent!!
+                    } else {
+                        parentRec = nodes[flatParentId]
+                        val resolved = resolveRealParentContainer(parentRec) ?: continue
+                        lastFlatParentId = flatParentId
+                        lastParentRec = parentRec
+                        lastTargetParent = resolved
+                        targetParent = resolved
+                    }
+                    reparented = existingParent !== targetParent
+                }
                 if (reparented) {
-                    val oldParent = view.parent as? ViewGroup
+                    val oldParent = existingParent as? ViewGroup
                     if (oldParent != null) {
                         if (oldParent is NsMasonRootLayout) {
                             oldParent.removeViewInLayout(view)
@@ -1780,9 +1877,12 @@ class NsMasonBackend :
                     targetParent.disableClipChildrenForOverflow()
                 }
 
+                // Non-root NsMasonRootLayout and plain View leaves have their exact size resolved
+                // by Rust; their onMeasure() is a pure no-op setMeasuredDimension(), so calling
+                // layout() directly avoids 1,000+ redundant View.measure() + mMeasureCache passes.
                 val needMeasure = if (rec != null) {
                     if (view is NsMasonRootLayout || view.javaClass == View::class.java) {
-                        wPx != rec.lastMeasuredW || hPx != rec.lastMeasuredH
+                        false
                     } else if (view is TextView && view.javaClass == TextView::class.java) {
                         val lay = view.layout
                         val hGravity = view.gravity and Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK
@@ -1850,12 +1950,14 @@ class NsMasonBackend :
                 }
 
                 // Track scrollable content extents for any scroll ancestor
-                val scrollParent = parentRec?.view as? NsMasonScrollView
-                if (scrollParent != null && !touchedScrollNodes.contains(scrollParent)) {
-                    touchedScrollNodes.add(scrollParent)
-                }
-                if (view is NsMasonScrollView && !touchedScrollNodes.contains(view)) {
-                    touchedScrollNodes.add(view)
+                if (scrollViewCount > 0) {
+                    val scrollParent = parentRec?.view as? NsMasonScrollView
+                    if (scrollParent != null && !touchedScrollNodes.contains(scrollParent)) {
+                        touchedScrollNodes.add(scrollParent)
+                    }
+                    if (view is NsMasonScrollView && !touchedScrollNodes.contains(view)) {
+                        touchedScrollNodes.add(view)
+                    }
                 }
             }
 
