@@ -8,11 +8,16 @@ import {
   decodeSlabUtf8,
   type Rect,
 } from '@ns-experiment/kernel';
+import { createKernelHostRuntime } from '@ns-experiment/host';
 import {
   runNativeScriptReactApp,
   type PlatformHostDriver,
   type PlatformHostUiEvent,
 } from '@ns-experiment/react';
+import {
+  CollectionViewWidget,
+  mountCollectionViewOnHost,
+} from '@ns-experiment/widget-collection-view';
 import { buildDemoDesktopApp } from '../src/app-shell.js';
 import { DesktopReactShowcase, type DesktopReactShowcaseRefs } from '../src/react-showcase.js';
 import { ADWAITA_DARK, FLUENT_DARK } from '../src/theme.js';
@@ -246,6 +251,88 @@ describe('@ns-experiment/demo-desktop unified cross-platform UI shell & pages', 
       expect(refs.getSliderValue()).toBe(90);
 
       ctx!.destroy();
+    }
+  });
+
+  it('mounts @ns-experiment/widget-collection-view through PlatformHostDriver on Windows and Linux', () => {
+    for (const [platform, nativeClass] of [
+      ['windows', 'SysListView32'],
+      ['linux', 'GtkScrolledWindow'],
+    ] as const) {
+      const dynamicNodes = new Set<number>();
+      const dynamicStrings: Array<{ nodeId: number; propId: number; value: string }> = [];
+      const valueListeners = new Set<(nodeId: number, eventName: string, rawValue: string) => void>();
+
+      const driver: PlatformHostDriver = {
+        platform,
+        flushRing(ringBytes: Uint8Array): number {
+          const reader = CommandRingReader.attach(ringBytes.buffer as SharedArrayBuffer);
+          return reader.drain((cmd) => {
+            if (cmd.opcode === Opcode.CREATE_DYNAMIC) {
+              dynamicNodes.add(cmd.nodeId);
+            } else if (cmd.opcode === WidgetOpcode.DYNAMIC && cmd.slabBytes) {
+              dynamicStrings.push({
+                nodeId: cmd.nodeId,
+                propId: cmd.propId,
+                value: decodeSlabUtf8(cmd.slabBytes),
+              });
+            }
+          });
+        },
+        getBoundingClientRect(nodeId: number): Rect | null {
+          return dynamicNodes.has(nodeId) ? { x: 0, y: 0, width: 640, height: 320 } : null;
+        },
+        getViewport: () => ({ width: 1180, height: 760 }),
+        onUiEvent: () => () => {},
+        onNodeValueEvent(listener) {
+          valueListeners.add(listener);
+          return () => valueListeners.delete(listener);
+        },
+        capabilities: {
+          getNativeViewClass(nodeId: number): string | null {
+            return dynamicNodes.has(nodeId) ? nativeClass : null;
+          },
+        },
+      };
+
+      const host = createKernelHostRuntime({ driver, viewport: { width: 1180, height: 760 } });
+      const rootId = host.kernel.createNode(WidgetOpcode.VIEW, 0);
+      host.kernel.setRoot(rootId);
+
+      const tapped: number[] = [];
+      const cv = mountCollectionViewOnHost({
+        host: {
+          kernel: host.kernel,
+          flush: () => host.kernel.flush(),
+          registerNodeValueListener: (nodeId, listener) =>
+            host.registerNodeValueListener(nodeId, listener),
+        },
+        parent: rootId,
+        items: [
+          { title: 'Row A', subtitle: 'First' },
+          { title: 'Row B', subtitle: 'Second' },
+        ],
+        onItemTap(ev) {
+          tapped.push(ev.index);
+        },
+      });
+
+      expect(dynamicNodes.has(Number(cv.nodeId))).toBe(true);
+      expect(driver.capabilities?.getNativeViewClass?.(Number(cv.nodeId))).toBe(nativeClass);
+      const itemsCmd = dynamicStrings.find(
+        (c) =>
+          c.nodeId === Number(cv.nodeId) &&
+          c.propId === CollectionViewWidget.propIds.itemsJson,
+      );
+      expect(itemsCmd?.value).toContain('Row A');
+
+      for (const fn of valueListeners) {
+        fn(Number(cv.nodeId), 'itemTap', '1');
+      }
+      expect(tapped).toEqual([1]);
+
+      cv.destroy();
+      host.destroy();
     }
   });
 });

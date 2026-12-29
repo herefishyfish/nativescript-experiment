@@ -1030,12 +1030,14 @@ export function discoverNativePlatformPackages(
     readonly widgetPackages?: readonly string[];
     readonly layoutPackages?: readonly string[];
     readonly includeDevDependencies?: boolean;
+    readonly includeWorkspacePackages?: boolean;
   },
 ): NativePlatformPackageInfo[] {
   const root = resolve(projectRoot);
   const extraWidgets = new Set(options?.widgetPackages ?? []);
   const extraLayouts = new Set(options?.layoutPackages ?? []);
   const includeRootDev = options?.includeDevDependencies ?? true;
+  const includeWorkspacePackages = options?.includeWorkspacePackages ?? false;
 
   const workspaceCache = new Map<string, Map<string, string>>();
   const visitedRealDirs = new Set<string>([safeRealpath(root)]);
@@ -1059,6 +1061,38 @@ export function discoverNativePlatformPackages(
   };
 
   enqueueDeps(join(root, 'package.json'), root, includeRootDev);
+
+  if (includeWorkspacePackages) {
+    const workspacePackagesDir = join(root, 'packages');
+    if (existsSync(workspacePackagesDir)) {
+      try {
+        const entries = readdirSync(workspacePackagesDir, {
+          withFileTypes: true,
+        }).sort((a, b) => compareAscii(a.name, b.name));
+        for (const entry of entries) {
+          if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+          const pkgJsonPath = join(workspacePackagesDir, entry.name, 'package.json');
+          if (!existsSync(pkgJsonPath)) continue;
+          try {
+            const parsed = JSON.parse(
+              readFileSync(pkgJsonPath, 'utf8'),
+            ) as RawPackageJson;
+            if (typeof parsed.name === 'string') {
+              const pairKey = `${root}\0${parsed.name}`;
+              if (!queuedPairs.has(pairKey)) {
+                queuedPairs.add(pairKey);
+                queue.push({ name: parsed.name, fromDir: root });
+              }
+            }
+          } catch {
+            // Ignore malformed workspace package.json
+          }
+        }
+      } catch {
+        // Ignore unreadable workspace directory
+      }
+    }
+  }
 
   while (queue.length > 0) {
     const { name, fromDir } = queue.shift()!;
@@ -1485,6 +1519,7 @@ export function buildWireManifest(
     readonly widgetPackages?: readonly string[];
     readonly layoutPackages?: readonly string[];
     readonly includeDevDependencies?: boolean;
+    readonly includeWorkspacePackages?: boolean;
   },
 ): WireManifest {
   const nativePackages = discoverNativePlatformPackages(

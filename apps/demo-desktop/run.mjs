@@ -135,7 +135,12 @@ function convertArgsForWsl(args) {
       out.push(`--screenshot=${windowsToWslPath(arg.slice('--screenshot='.length))}`);
     } else if (arg.startsWith('--react-screenshot=')) {
       out.push(`--react-screenshot=${windowsToWslPath(arg.slice('--react-screenshot='.length))}`);
-    } else if ((arg === '--screenshot' || arg === '--react-screenshot') && i + 1 < args.length) {
+    } else if (arg.startsWith('--plugin-screenshot=')) {
+      out.push(`--plugin-screenshot=${windowsToWslPath(arg.slice('--plugin-screenshot='.length))}`);
+    } else if (
+      (arg === '--screenshot' || arg === '--react-screenshot' || arg === '--plugin-screenshot') &&
+      i + 1 < args.length
+    ) {
       out.push(arg, windowsToWslPath(args[++i]));
     } else {
       out.push(arg);
@@ -144,20 +149,30 @@ function convertArgsForWsl(args) {
   return out;
 }
 
-// 1. Ensure native host addon exists
+// 1. Ensure native host addon exists (built with zero-manifest plugin auto-discovery for demo-desktop)
 if (forceRebuild || !fs.existsSync(addonPath)) {
   if (!fs.existsSync(buildAddonScript)) {
     console.error(`[demo-desktop/run] Missing native addon ${addonPath} and build script ${buildAddonScript}`);
     process.exit(1);
   }
   console.log(`[demo-desktop/run] Building native host addon (${path.basename(addonPath)})...`);
-  runNodeStep(path.basename(buildAddonScript), [buildAddonScript]);
+  runNodeStep(path.basename(buildAddonScript), [buildAddonScript, '--app=apps/demo-desktop']);
 }
 
 // 2. Ensure workspace TS packages are built
 const kernelMtime = ensureBuilt('@ns-experiment/kernel', path.join(repoRoot, 'packages', 'kernel'), 'dist/index.js');
 const hostMtime = ensureBuilt('@ns-experiment/host', path.join(repoRoot, 'packages', 'host'), 'dist/desktop/index.js');
 const reactMtime = ensureBuilt('@ns-experiment/react', path.join(repoRoot, 'packages', 'react'), 'dist/index.js');
+const animMtime = ensureBuilt(
+  '@ns-experiment/widget-animations',
+  path.join(repoRoot, 'packages', 'widget-animations'),
+  'dist/index.js',
+);
+const collectionMtime = ensureBuilt(
+  '@ns-experiment/widget-collection-view',
+  path.join(repoRoot, 'packages', 'widget-collection-view'),
+  'dist/index.js',
+);
 const osHostMtime = ensureBuilt(
   isLinuxTarget ? '@ns-experiment/host-linux' : '@ns-experiment/host-windows',
   hostPkgDir,
@@ -165,7 +180,15 @@ const osHostMtime = ensureBuilt(
 );
 
 // 3. Compile apps/demo-desktop when missing or stale
-const depLatest = Math.max(kernelMtime, hostMtime, reactMtime, osHostMtime, latestMtimeMs(appSrcDir));
+const depLatest = Math.max(
+  kernelMtime,
+  hostMtime,
+  reactMtime,
+  animMtime,
+  collectionMtime,
+  osHostMtime,
+  latestMtimeMs(appSrcDir),
+);
 const appDistMtime = fs.existsSync(appDistEntry) ? fs.statSync(appDistEntry).mtimeMs : 0;
 if (forceRebuild || !fs.existsSync(appDistEntry) || depLatest > appDistMtime) {
   console.log('[demo-desktop/run] Compiling apps/demo-desktop...');

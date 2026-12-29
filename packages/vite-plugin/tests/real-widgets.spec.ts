@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
   PlatformMismatchError,
   assignDeterministicOpcodes,
+  buildWireManifestFromPackages,
+  discoverNativePlatformPackages,
+  emitNativePluginRegistry,
   inspectPackage,
+  nsExperimentPlugin,
+  resolveProjectDependencies,
   validatePlatformSupport,
 } from '../src/index.js';
 
@@ -103,5 +108,105 @@ describe('zero-manifest inspection of real workspace widget packages', () => {
     expect(() =>
       validatePlatformSupport([corePkg, compatPkg, hostLinuxPkg], 'linux'),
     ).not.toThrow();
+  });
+
+  it('auto-discovers real Windows/Linux CollectionView companion plugins and validates apps/demo-desktop on both desktop OSes', () => {
+    const repoRoot = resolve(packagesRoot, '..');
+    const demoDesktopRoot = resolve(repoRoot, 'apps', 'demo-desktop');
+
+    const winCompanion = inspectPackage(
+      resolve(packagesRoot, 'widget-collection-view-windows'),
+    );
+    const linuxCompanion = inspectPackage(
+      resolve(packagesRoot, 'widget-collection-view-linux'),
+    );
+    const baseCollection = inspectPackage(
+      resolve(packagesRoot, 'widget-collection-view'),
+    );
+
+    expect(winCompanion.platforms).toEqual(['windows']);
+    expect(winCompanion.signals.nativePluginIds).toContain('ns/CollectionView');
+    expect(winCompanion.signals.nativePluginIds).toContain('NsWin32CollectionViewPlugin');
+
+    expect(linuxCompanion.platforms).toEqual(['linux']);
+    expect(linuxCompanion.signals.nativePluginIds).toContain('ns/CollectionView');
+    expect(linuxCompanion.signals.nativePluginIds).toContain('NsGtk4CollectionViewPlugin');
+
+    // Companion pool satisfies Windows & Linux for @ns-experiment/widget-collection-view
+    expect(() =>
+      validatePlatformSupport(
+        [baseCollection],
+        'windows',
+        [baseCollection, winCompanion],
+      ),
+    ).not.toThrow();
+    expect(() =>
+      validatePlatformSupport(
+        [baseCollection],
+        'linux',
+        [baseCollection, linuxCompanion],
+      ),
+    ).not.toThrow();
+
+    // Real apps/demo-desktop dependency graph resolves companions and passes validation on BOTH windows and linux!
+    const demoDeps = resolveProjectDependencies(demoDesktopRoot);
+    const resolvedCollection = demoDeps.get('@ns-experiment/widget-collection-view');
+    expect(resolvedCollection).toBeDefined();
+    expect(resolvedCollection!.platforms).toEqual(['android', 'linux', 'windows']);
+    expect(resolvedCollection!.signals.companionPackages).toEqual([
+      '@ns-experiment/widget-collection-view-linux',
+      '@ns-experiment/widget-collection-view-windows',
+    ]);
+
+    const winPlugin = nsExperimentPlugin({
+      platform: 'windows',
+      root: demoDesktopRoot,
+    });
+    expect(() => winPlugin.getRegistrySnapshot()).not.toThrow();
+
+    const linuxPlugin = nsExperimentPlugin({
+      platform: 'linux',
+      root: demoDesktopRoot,
+    });
+    expect(() => linuxPlugin.getRegistrySnapshot()).not.toThrow();
+
+    // Zero-manifest native discovery finds the Win32 & GTK4 plugins and emits C++ registries
+    const winNativePkgs = discoverNativePlatformPackages(demoDesktopRoot, 'windows').filter(
+      (p) => p.packageName !== '@ns-experiment/host-windows' && p.widgetPlugins.length > 0,
+    );
+    expect(winNativePkgs.map((p) => p.packageName)).toContain(
+      '@ns-experiment/widget-collection-view-windows',
+    );
+    const winReg = emitNativePluginRegistry(
+      buildWireManifestFromPackages('windows', winNativePkgs),
+      'windows',
+    );
+    expect(winReg.code).toContain('ns_create_widget_plugin_NsWin32CollectionViewPlugin');
+
+    const linuxNativePkgs = discoverNativePlatformPackages(demoDesktopRoot, 'linux').filter(
+      (p) => p.packageName !== '@ns-experiment/host-linux' && p.widgetPlugins.length > 0,
+    );
+    expect(linuxNativePkgs.map((p) => p.packageName)).toContain(
+      '@ns-experiment/widget-collection-view-linux',
+    );
+    const linuxReg = emitNativePluginRegistry(
+      buildWireManifestFromPackages('linux', linuxNativePkgs),
+      'linux',
+    );
+    expect(linuxReg.code).toContain('ns_create_widget_plugin_NsGtk4CollectionViewPlugin');
+
+    // Workspace-root discovery also finds both plugins without hardcoding
+    const wsWin = discoverNativePlatformPackages(repoRoot, 'windows', {
+      includeWorkspacePackages: true,
+    });
+    expect(wsWin.map((p) => p.packageName)).toContain(
+      '@ns-experiment/widget-collection-view-windows',
+    );
+    const wsLinux = discoverNativePlatformPackages(repoRoot, 'linux', {
+      includeWorkspacePackages: true,
+    });
+    expect(wsLinux.map((p) => p.packageName)).toContain(
+      '@ns-experiment/widget-collection-view-linux',
+    );
   });
 });

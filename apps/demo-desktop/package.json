@@ -20,7 +20,13 @@
     "@ns-experiment/host-windows": "workspace:*",
     "@ns-experiment/kernel": "workspace:*",
     "@ns-experiment/react": "workspace:*",
+    "@ns-experiment/widget-animations": "workspace:*",
+    "@ns-experiment/widget-collection-view": "workspace:*",
     "react": "^19.3.1"
+  },
+  "optionalDependencies": {
+    "@ns-experiment/widget-collection-view-linux": "workspace:*",
+    "@ns-experiment/widget-collection-view-windows": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",

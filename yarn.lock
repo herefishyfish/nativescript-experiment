@@ -1307,10 +1307,19 @@ __metadata:
     "@ns-experiment/host-windows": "workspace:*"
     "@ns-experiment/kernel": "workspace:*"
     "@ns-experiment/react": "workspace:*"
+    "@ns-experiment/widget-animations": "workspace:*"
+    "@ns-experiment/widget-collection-view": "workspace:*"
+    "@ns-experiment/widget-collection-view-linux": "workspace:*"
+    "@ns-experiment/widget-collection-view-windows": "workspace:*"
     "@types/react": "npm:^19.3.3"
     react: "npm:^19.3.1"
     typescript: "npm:^5.9.3"
     vitest: "npm:^5.1.2"
+  dependenciesMeta:
+    "@ns-experiment/widget-collection-view-linux":
+      optional: true
+    "@ns-experiment/widget-collection-view-windows":
+      optional: true
   languageName: unknown
   linkType: soft
 
@@ -1545,13 +1554,56 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@ns-experiment/layout-mason-android@workspace:*, @ns-experiment/layout-mason-android@workspace:packages/layout-mason-android":
+  version: 0.0.0-use.local
+  resolution: "@ns-experiment/layout-mason-android@workspace:packages/layout-mason-android"
+  peerDependencies:
+    vitest: ^5.0.0
+  peerDependenciesMeta:
+    vitest:
+      optional: true
+  languageName: unknown
+  linkType: soft
+
+"@ns-experiment/layout-mason-linux@workspace:*, @ns-experiment/layout-mason-linux@workspace:packages/layout-mason-linux":
+  version: 0.0.0-use.local
+  resolution: "@ns-experiment/layout-mason-linux@workspace:packages/layout-mason-linux"
+  peerDependencies:
+    vitest: ^5.0.0
+  peerDependenciesMeta:
+    vitest:
+      optional: true
+  languageName: unknown
+  linkType: soft
+
+"@ns-experiment/layout-mason-windows@workspace:*, @ns-experiment/layout-mason-windows@workspace:packages/layout-mason-windows":
+  version: 0.0.0-use.local
+  resolution: "@ns-experiment/layout-mason-windows@workspace:packages/layout-mason-windows"
+  peerDependencies:
+    vitest: ^5.0.0
+  peerDependenciesMeta:
+    vitest:
+      optional: true
+  languageName: unknown
+  linkType: soft
+
 "@ns-experiment/layout-mason@workspace:*, @ns-experiment/layout-mason@workspace:packages/layout-mason":
   version: 0.0.0-use.local
   resolution: "@ns-experiment/layout-mason@workspace:packages/layout-mason"
   dependencies:
     "@ns-experiment/kernel": "workspace:*"
+    "@ns-experiment/layout-mason-android": "workspace:*"
+    "@ns-experiment/layout-mason-linux": "workspace:*"
+    "@ns-experiment/layout-mason-windows": "workspace:*"
   peerDependencies:
     vitest: ^5.0.0
+  dependenciesMeta:
+    "@ns-experiment/layout-mason-android":
+      optional: true
+    "@ns-experiment/layout-mason-linux":
+      optional: true
+    "@ns-experiment/layout-mason-windows":
+      optional: true
   peerDependenciesMeta:
     vitest:
       optional: true
@@ -1761,6 +1813,34 @@ __metadata:
 "@ns-experiment/widget-canvas@workspace:packages/widget-canvas":
   version: 0.0.0-use.local
   resolution: "@ns-experiment/widget-canvas@workspace:packages/widget-canvas"
+  languageName: unknown
+  linkType: soft
+
+"@ns-experiment/widget-collection-view-linux@workspace:*, @ns-experiment/widget-collection-view-linux@workspace:packages/widget-collection-view-linux":
+  version: 0.0.0-use.local
+  resolution: "@ns-experiment/widget-collection-view-linux@workspace:packages/widget-collection-view-linux"
+  dependencies:
+    typescript: "npm:^5.9.3"
+    vitest: "npm:^5.1.2"
+  peerDependencies:
+    "@ns-experiment/widget-collection-view": "workspace:*"
+  peerDependenciesMeta:
+    "@ns-experiment/widget-collection-view":
+      optional: true
+  languageName: unknown
+  linkType: soft
+
+"@ns-experiment/widget-collection-view-windows@workspace:*, @ns-experiment/widget-collection-view-windows@workspace:packages/widget-collection-view-windows":
+  version: 0.0.0-use.local
+  resolution: "@ns-experiment/widget-collection-view-windows@workspace:packages/widget-collection-view-windows"
+  dependencies:
+    typescript: "npm:^5.9.3"
+    vitest: "npm:^5.1.2"
+  peerDependencies:
+    "@ns-experiment/widget-collection-view": "workspace:*"
+  peerDependenciesMeta:
+    "@ns-experiment/widget-collection-view":
+      optional: true
   languageName: unknown
   linkType: soft
 

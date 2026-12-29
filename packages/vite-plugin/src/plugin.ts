@@ -105,7 +105,7 @@ export function nsExperimentPlugin(
   function ensurePreScannedIfEmpty(): void {
     if (!preScanned && liveImportedPackages.size === 0) {
       preScanned = true;
-      const scan = scanAppImports(projectRoot, options.entries);
+      const scan = scanAppImports(projectRoot, options.entries, targetPlatform);
       for (const pkg of scan.importedPackages) {
         liveImportedPackages.add(pkg);
       }
@@ -195,7 +195,7 @@ export function nsExperimentPlugin(
 
       // Pre-scan explicit entries (if configured) so platform mismatches fail fast
       if (options.entries && options.entries.length > 0) {
-        const scan = scanAppImports(projectRoot, options.entries);
+        const scan = scanAppImports(projectRoot, options.entries, targetPlatform);
         preScanned = true;
         for (const pkg of scan.importedPackages) {
           liveImportedPackages.add(pkg);

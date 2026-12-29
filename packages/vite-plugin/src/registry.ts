@@ -9,6 +9,7 @@ import {
 import { assignDeterministicOpcodes } from './opcodes.js';
 import {
   classifyPackageKind,
+  resolvePlatformSuffixedFile,
   validatePlatformSupport,
 } from './platform-inference.js';
 import type {
@@ -25,9 +26,28 @@ export const VIRTUAL_REGISTRY_ID = 'virtual:ns-experiment/registry';
 export const RESOLVED_VIRTUAL_REGISTRY_ID = '\0virtual:ns-experiment/registry';
 
 const LOCAL_EXTENSIONS = ['.ts', '.tsx', '.mts', '.js', '.jsx', '.mjs'];
+const PLATFORM_SUFFIX_RE =
+  /\.(android|ios|macos|windows|linux)\.(?:ts|tsx|mts|js|jsx|mjs)$/i;
 
-function resolveLocalImport(fromFile: string, specifier: string): string | null {
+function isOtherPlatformSuffixedFile(
+  fileName: string,
+  targetPlatform?: TargetPlatform,
+): boolean {
+  if (!targetPlatform) return false;
+  const match = PLATFORM_SUFFIX_RE.exec(fileName);
+  return Boolean(match && match[1] && match[1].toLowerCase() !== targetPlatform);
+}
+
+function resolveLocalImport(
+  fromFile: string,
+  specifier: string,
+  targetPlatform?: TargetPlatform,
+): string | null {
   const base = resolve(dirname(fromFile), specifier);
+  if (targetPlatform) {
+    const suffixed = resolvePlatformSuffixedFile(base, targetPlatform);
+    if (suffixed) return suffixed;
+  }
   const candidates: string[] = [base];
   if (base.endsWith('.js')) {
     candidates.push(`${base.slice(0, -3)}.ts`, `${base.slice(0, -3)}.tsx`);
@@ -58,6 +78,7 @@ export interface AppImportScanResult {
 export function scanAppImports(
   projectRoot: string,
   entryFiles?: readonly string[],
+  targetPlatform?: TargetPlatform,
 ): AppImportScanResult {
   const visitedFiles = new Set<string>();
   const importedPackages = new Set<string>();
@@ -102,7 +123,8 @@ export function scanAppImports(
             LOCAL_EXTENSIONS.includes(ext) &&
             !entry.name.endsWith('.d.ts') &&
             !entry.name.endsWith('.spec.ts') &&
-            !entry.name.endsWith('.test.ts')
+            !entry.name.endsWith('.test.ts') &&
+            !isOtherPlatformSuffixedFile(entry.name, targetPlatform)
           ) {
             queue.push(full);
           }
@@ -128,7 +150,7 @@ export function scanAppImports(
 
     for (const spec of extractStaticImports(source)) {
       if (spec.startsWith('.')) {
-        const local = resolveLocalImport(file, spec);
+        const local = resolveLocalImport(file, spec, targetPlatform);
         if (local && !visitedFiles.has(local)) {
           queue.push(local);
         }

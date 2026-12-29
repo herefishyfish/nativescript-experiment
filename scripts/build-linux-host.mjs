@@ -3,30 +3,53 @@
  * Builds the compiled C++17 Linux GTK4 native platform-view Node-API addon
  * (`packages/host-linux/build/ns_linux_host.node`).
  *
+ * Zero-manifest native plugin auto-compilation:
+ *  - Discovers external `platforms/linux/` widget plugins via `@ns-experiment/vite-plugin`
+ *    (`discoverNativePlatformPackages` + `emitNativePluginRegistry`) with ZERO hardcoded plugin names.
+ *  - Pass `--app=<relative-or-abs-app-dir>` (e.g. `--app=apps/demo-desktop`) to scope discovery to
+ *    a specific app's dependency graph, or omit to discover all workspace Linux plugins.
+ *
  * Works seamlessly both:
  *  - directly inside native Linux / WSL2 Ubuntu (`g++` + `pkg-config gtk4`)
  *  - from Windows PowerShell / cmd (delegates to `wsl -d Ubuntu` automatically)
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  getMasonNativeIncludeDir,
+  resolveMasonPrebuiltLib,
+} from '../packages/layout-mason/native/resolve-prebuilt.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
+const hostPackageName = '@ns-experiment/host-linux';
 const hostPkgDir = path.join(repoRoot, 'packages', 'host-linux');
 const sharedDesktopDir = path.join(repoRoot, 'packages', 'host', 'native', 'desktop');
-const masonNativeIncludeDir = path.join(repoRoot, 'packages', 'layout-mason', 'native');
-const masonLinuxStaticLib = path.join(
-  masonNativeIncludeDir,
-  'prebuilt',
-  'linux-x86_64',
-  'libns_mason_core.a',
-);
+const masonNativeIncludeDir = getMasonNativeIncludeDir();
 const srcDir = path.join(hostPkgDir, 'platforms', 'linux', 'src');
 const napiIncludeDir = path.join(repoRoot, 'native', 'kernel-napi', 'include');
 const buildDir = path.join(hostPkgDir, 'build');
 const outAddon = path.join(buildDir, 'ns_linux_host.node');
+const generatedPluginsHeader = path.join(buildDir, 'ns_generated_plugins.h');
+
+const COMPILABLE_CPP_RE = /\.(?:cpp|cc|cxx|c)$/i;
+
+function parseArgs(argv) {
+  let appDir = null;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg.startsWith('--app=')) {
+      appDir = arg.slice('--app='.length).trim() || null;
+    } else if (arg === '--app' && i + 1 < argv.length) {
+      appDir = argv[++i].trim() || null;
+    } else if (arg.startsWith('--project=')) {
+      appDir = arg.slice('--project='.length).trim() || null;
+    }
+  }
+  return { appDir };
+}
 
 function toWslPath(winPath) {
   const normalized = path.resolve(winPath).replace(/\\/g, '/');
@@ -41,29 +64,92 @@ function shellQuote(str) {
   return `'${str.replace(/'/g, "'\\''")}'`;
 }
 
-function buildNativeLinux() {
+async function loadVitePluginDiscovery() {
+  const vitePluginDir = path.join(repoRoot, 'packages', 'vite-plugin');
+  const distEntry = path.join(vitePluginDir, 'dist', 'index.js');
+  const srcInference = path.join(vitePluginDir, 'src', 'platform-inference.ts');
+  const needsBuild =
+    !existsSync(distEntry) ||
+    (existsSync(srcInference) && statSync(srcInference).mtimeMs > statSync(distEntry).mtimeMs);
+  if (needsBuild) {
+    const tscBin = path.join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
+    execFileSync(process.execPath, [tscBin, '-p', path.join(vitePluginDir, 'tsconfig.json')], {
+      cwd: repoRoot,
+      stdio: 'inherit',
+    });
+  }
+  return import(pathToFileURL(distEntry).href);
+}
+
+async function discoverAndEmitLinuxPlugins(appDirArg) {
+  const {
+    discoverNativePlatformPackages,
+    buildWireManifestFromPackages,
+    emitNativePluginRegistry,
+  } = await loadVitePluginDiscovery();
+
+  const discoveryRoot = appDirArg ? path.resolve(repoRoot, appDirArg) : repoRoot;
+  const discovered = discoverNativePlatformPackages(discoveryRoot, 'linux', {
+    includeWorkspacePackages: !appDirArg,
+  });
+
+  const pluginPackages = discovered.filter(
+    (pkg) => pkg.packageName !== hostPackageName && pkg.widgetPlugins.length > 0,
+  );
+
+  const pluginManifest = buildWireManifestFromPackages('linux', pluginPackages);
+  const registry = emitNativePluginRegistry(pluginManifest, 'linux');
+
+  mkdirSync(buildDir, { recursive: true });
+  writeFileSync(generatedPluginsHeader, registry.code, 'utf8');
+
+  const pluginSources = [];
+  const pluginIncludeDirs = new Set();
+  for (const pkg of pluginPackages) {
+    pluginIncludeDirs.add(pkg.platformDir);
+    const pkgSrcDir = path.join(pkg.platformDir, 'src');
+    if (existsSync(pkgSrcDir)) {
+      pluginIncludeDirs.add(pkgSrcDir);
+    }
+    for (const rel of pkg.nativeSources) {
+      if (COMPILABLE_CPP_RE.test(rel)) {
+        pluginSources.push(path.join(pkg.platformDir, ...rel.split('/')));
+      }
+    }
+  }
+
+  return {
+    discoveryRoot,
+    pluginPackages,
+    pluginSources,
+    pluginIncludeDirs: [...pluginIncludeDirs],
+  };
+}
+
+async function buildNativeLinux() {
+  const { appDir } = parseArgs(process.argv.slice(2));
   if (!existsSync(napiIncludeDir)) {
     throw new Error(`Missing Node-API headers at ${napiIncludeDir}`);
   }
-  if (!existsSync(masonLinuxStaticLib)) {
-    throw new Error(
-      `Missing Rust Mason v2 static library at ${masonLinuxStaticLib}. Run: node scripts/build-mason-core.mjs --target=linux`,
-    );
-  }
+  const masonLinuxStaticLib = resolveMasonPrebuiltLib('linux', { required: true });
+
+  mkdirSync(buildDir, { recursive: true });
+
+  const { pluginPackages, pluginSources, pluginIncludeDirs } =
+    await discoverAndEmitLinuxPlugins(appDir);
 
   const sources = [
     path.join(sharedDesktopDir, 'NsDesktopLayout.cpp'),
     path.join(sharedDesktopDir, 'NsDesktopEngine.cpp'),
     path.join(sharedDesktopDir, 'NsDesktopNapi.cpp'),
     path.join(srcDir, 'NsGtk4Backend.cpp'),
+    ...pluginSources,
   ];
   for (const s of sources) {
     if (!existsSync(s)) {
       throw new Error(`Missing C++ source: ${s}`);
     }
   }
-
-  mkdirSync(buildDir, { recursive: true });
 
   const pkgCflags = execFileSync('pkg-config', ['--cflags', 'gtk4'], {
     encoding: 'utf8',
@@ -89,10 +175,13 @@ function buildNativeLinux() {
     '-Wno-unused-parameter',
     '-DBUILDING_NODE_EXTENSION',
     '-DNAPI_VERSION=8',
+    '-DNS_HAS_GENERATED_PLUGINS',
+    `-I${buildDir}`,
     `-I${napiIncludeDir}`,
     `-I${sharedDesktopDir}`,
     `-I${masonNativeIncludeDir}`,
     `-I${srcDir}`,
+    ...pluginIncludeDirs.map((dir) => `-I${dir}`),
     ...pkgCflags,
     ...sources,
     '-o',
@@ -104,6 +193,13 @@ function buildNativeLinux() {
     '-lm',
   ];
 
+  console.log(`[build-linux-host] Mason static lib: ${masonLinuxStaticLib}`);
+  console.log(
+    `[build-linux-host] Auto-discovered plugins (${pluginPackages.length}): ` +
+      (pluginPackages.length > 0
+        ? pluginPackages.map((p) => `${p.packageName}[${p.widgetPlugins.join(',')}]`).join(', ')
+        : 'none'),
+  );
   console.log(`[build-linux-host] Compiling C++17 GTK4 native platform-view addon -> ${outAddon}`);
   const t0 = performance.now();
   execFileSync(cxx, args, { cwd: repoRoot, stdio: 'inherit' });
@@ -119,7 +215,21 @@ function buildViaWsl() {
   const distro = process.env.NS_WSL_DISTRO || 'Ubuntu';
   const wslRepo = toWslPath(repoRoot);
   const wslScript = toWslPath(path.join(repoRoot, 'scripts', 'build-linux-host.mjs'));
-  const cmd = `cd ${shellQuote(wslRepo)} && node ${shellQuote(wslScript)}`;
+  const forwardedArgs = process.argv.slice(2).map((arg) => {
+    if (arg.startsWith('--app=')) {
+      const val = arg.slice('--app='.length);
+      return `--app=${path.isAbsolute(val) ? toWslPath(val) : val.replace(/\\/g, '/')}`;
+    }
+    if (arg.startsWith('--project=')) {
+      const val = arg.slice('--project='.length);
+      return `--project=${path.isAbsolute(val) ? toWslPath(val) : val.replace(/\\/g, '/')}`;
+    }
+    return arg;
+  });
+  const cmd = [
+    `cd ${shellQuote(wslRepo)}`,
+    `node ${shellQuote(wslScript)} ${forwardedArgs.map(shellQuote).join(' ')}`.trim(),
+  ].join(' && ');
   console.log(`[build-linux-host] Delegating Linux build to WSL (${distro})...`);
   execFileSync('wsl', ['-d', distro, 'bash', '-lc', cmd], {
     cwd: repoRoot,
@@ -130,9 +240,9 @@ function buildViaWsl() {
   }
 }
 
-function main() {
+async function main() {
   if (process.platform === 'linux') {
-    buildNativeLinux();
+    await buildNativeLinux();
   } else if (process.platform === 'win32') {
     buildViaWsl();
   } else {
@@ -142,4 +252,7 @@ function main() {
   }
 }
 
-main();
+main().catch((err) => {
+  console.error('[build-linux-host] Failed:', err instanceof Error ? err.message : err);
+  process.exit(1);
+});
