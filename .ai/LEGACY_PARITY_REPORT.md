@@ -1,6 +1,6 @@
 # Legacy `@nativescript/core` Automated Test Parity Report
 
-- **Generated at:** `2026-12-18T07:41:24.819Z`
+- **Generated at:** `2026-12-29T13:25:17.695Z`
 - **Legacy reference:** `next/.ai/research/NativeScript/apps/automated/src`
 - **Runner command:** `node scripts/legacy-parity-report.mjs`
 - **Methodology:** Unmodified legacy suites from `@nativescript/core` `apps/automated/src` are executed directly in headless Vitest with `@nativescript/core` strictly isolated and aliased to `@ns-experiment/core` + `@ns-experiment/compat` (unimplemented `@nativescript/core/*` subpaths fail immediately and can never fall back to upstream `node_modules/@nativescript/core`), and `tk-unit` shimmed via `@ns-experiment/test-harness/tk-unit`. Suites whose tests all no-op behind iOS/Android platform guards are classified as `skipped (platform-native-ui)` rather than vacuous passes.
@@ -9,25 +9,35 @@
 
 | Metric | Count | Share |
 | --- | ---: | ---: |
-| **Total legacy suites discovered** | **94** | 100.0% |
-| Registered in `test-runner.ts` (upstream enabled / commented) | 89 (83 / 6) | 94.7% |
+| **Total legacy suites discovered** | **95** | 100.0% |
+| Registered in `test-runner.ts` (upstream enabled / commented) | 90 (85 / 5) | 94.7% |
 | Standalone legacy suites (not in `test-runner.ts`) | 5 | 5.3% |
-| **Passing (unmodified, 100% green)** | **54** | **57.4%** (77.1% of runnable) |
-| **Failing (compat / runtime gaps)** | **16** | **17.0%** (22.9% of runnable) |
-| **Skipped (platform / UI-native / upstream-disabled / live-network)** | **24** | **25.5%** |
-| Passing tests / executed tests (in loaded suites) | 1340 / 1416 | 94.6% |
-| Ported suites active in workspace `apps/automated/tests/` | 24 | — |
+| **Passing (unmodified, 100% green)** | **55** | **57.9%** (76.4% of runnable) |
+| **Failing (compat / runtime gaps)** | **17** | **17.9%** (23.6% of runnable) |
+| **Skipped (platform / UI-native / upstream-disabled / live-network)** | **23** | **24.2%** |
+| Passing tests / executed tests (in loaded suites) | 1368 / 1462 | 93.6% |
+| Ported suites active in workspace `apps/automated/tests/` | 25 | — |
+| **NativeScript 9.2 parity feature checks** | **4/4** | **100.0%** |
+
+## NativeScript 9.2 Parity Checks
+
+| Feature | Status | Test Suites |
+| --- | --- | --- |
+| CSS @layer cascade layers + !important reversal | **implemented & tested** | `packages/compat/tests/ns-9-2-parity.spec.ts`, `packages/host/tests/css-layer-parity.spec.ts`, `apps/automated/tests/ns-9-2-parity-tests.ts` |
+| CSS :root pseudo-class & memoized media-query / selector caching | **implemented & tested** | `packages/compat/tests/ns-9-2-parity.spec.ts`, `packages/host/tests/css-layer-parity.spec.ts`, `apps/automated/tests/ns-9-2-parity-tests.ts` |
+| Animation.rejectOnCancel | **implemented & tested** | `packages/compat/tests/ns-9-2-parity.spec.ts`, `apps/automated/tests/ns-9-2-parity-tests.ts` |
+| Spec-correct corner-shape & -ios-corner-shape: continuous | **implemented & tested** | `packages/compat/tests/ns-9-2-parity.spec.ts`, `apps/automated/tests/ns-9-2-parity-tests.ts` |
 
 ### Failure Breakdown
 
 - **Module / export load failures (blocked before running tests):** 0
-- **Loaded suites with runtime/assertion failures:** 16
+- **Loaded suites with runtime/assertion failures:** 17
 
 ### Skipped Breakdown
 
 - `live-network-only`: 1
 - `platform-native-ui`: 12
-- `upstream-disabled`: 6
+- `upstream-disabled`: 5
 - `platform-ios-only`: 5
 
 ## Ranked Compat Backlog: Top Missing `@nativescript/core` Exports
@@ -36,6 +46,7 @@ _Counts reflect direct runtime (non-type-only) imports across failing legacy sui
 
 | Rank | Missing Export | Blocking Suites | Example Suites |
 | ---: | --- | ---: | --- |
+| 1 | `@nativescript/core/ui/core/view/view-common::_rootModalViews` | 1 | `ui/styling/root-views-css-classes-tests.ts` |
 
 ## Ranked Compat Backlog: Top Missing `@nativescript/core/*` Subpath Modules
 
@@ -57,6 +68,7 @@ _Counts reflect direct runtime (non-type-only) imports across failing legacy sui
 | 9 | `typeerror:Cannot read properties of undefined (reading 'width')` | 1 | testLoadFromBase64Encode_PNG: TypeError: Cannot read properties of undefined (reading 'width') |
 | 10 | `typeerror:page.actionBar.nativeView.isShown is not a function` | 1 | test_ActionBarVisibility_Always_ShouldShownHiddenActionBar: TypeError: page.actionBar.nativeView.isShown is not a function |
 | 11 | `typeerror:page.nativeViewProtected.getBackground is not a function` | 1 | test_page_backgroundColor: TypeError: page.nativeViewProtected.getBackground is not a function |
+| 12 | `typeerror:scheduleRunnerStep is not a function` | 1 | test_AnimateExtent_Should_AcceptNumberValuesAsDip: TypeError: __vite_ssr_import_0__.scheduleRunnerStep is not a function |
 
 ## Passing Unmodified Legacy Suites
 
@@ -99,11 +111,12 @@ _Counts reflect direct runtime (non-type-only) imports across failing legacy sui
 | `BUILDER` | `ui/builder/builder-tests.ts` | 7/7 | test-runner.ts |
 | `BUILDER-QUALIFIERS` | `ui/builder/builder-file-qualifiers-tests.ts` | 22/22 | test-runner.ts |
 | `TAB-VIEW-NEW` | `ui/tab-view/tab-view-tests-new.ts` | 1/1 | test-runner.ts |
-| `IMAGE` | `ui/image/image-tests.ts` | 17/17 | test-runner.ts |
+| `IMAGE` | `ui/image/image-tests.ts` | 18/18 | test-runner.ts |
 | `IMAGE-CACHE` | `ui/image-cache/image-cache-tests.ts` | 2/2 | test-runner.ts |
 | `PLACEHOLDER` | `ui/placeholder/placeholder-tests.ts` | 2/2 | test-runner.ts |
 | `HTML-VIEW` | `ui/html-view/html-view-tests.ts` | 2/2 | test-runner.ts |
 | `REPEATER` | `ui/repeater/repeater-tests.ts` | 25/25 | test-runner.ts |
+| `ROOT-LAYOUT` | `ui/root-layout/root-layout-tests.ts` | 4/4 | test-runner.ts |
 | `LIFECYCLE` | `ui/lifecycle/lifecycle-tests.ts` | 5/5 | test-runner.ts |
 | `CSS-ANIMATION` | `ui/animation/css-animation-tests.ts` | 35/35 | test-runner.ts |
 | `TRANSITIONS` | `navigation/transition-tests.ts` | 3/3 | test-runner.ts |
@@ -136,6 +149,7 @@ _Counts reflect direct runtime (non-type-only) imports across failing legacy sui
 | `PAGE` | `ui/page/page-tests-common.ts` | 32/34 | test_WhenModalPageShownShowModalEventsRaisedOnRootModalTabView: Error: Single host frame should be instantiated at this point! |
 | `LISTVIEW` | `ui/list-view/list-view-tests.ts` | 31/51 | test_layout_is_done_on_items_when_requested: Error: templateViews[0].measureCount |
 | `ACTIVITY-INDICATOR` | `ui/activity-indicator/activity-indicator-tests.ts` | 3/5 | test_default_native_values: Error: Default native indicator.busy |
+| `ANIMATION` | `ui/animation/animation-tests.ts` | 23/41 | test_AnimateBackgroundColor_ShouldThrow_IfNotValidColorStringOrColor: Error: Setting backgroundColor to a not valid color string or Color should throw. |
 | `UTILS` | `utils/utils-tests.ts` | 5/6 | test_releaseNativeObject_canBeCalledWithNativeObject: ReferenceError: java is not defined |
 
 ## All Suites Classification
@@ -185,7 +199,7 @@ _Counts reflect direct runtime (non-type-only) imports across failing legacy sui
 | `SAFEAREA-SCROLL-VIEW` | `ui/scroll-view/scroll-view-safe-area-tests.ts` | **skipped** | — (~13) | platform-ios-only: Explicitly gated on __APPLE__ && Utils.SDK_VERSION > 10 (iOS safe-area) |
 | `SAFEAREA-REPEATER` | `ui/repeater/repeater-safe-area-tests.ts` | **skipped** | — (~5) | platform-ios-only: Explicitly gated on __APPLE__ && Utils.SDK_VERSION > 10 (iOS safe-area) |
 | `SAFEAREA-WEBVIEW` | `ui/web-view/web-view-safe-area-tests.ts` | **skipped** | — (~5) | platform-ios-only: Explicitly gated on __APPLE__ && Utils.SDK_VERSION > 10 (iOS safe-area) |
-| `ROOT-VIEWS-CSS-CLASSES` | `ui/styling/root-views-css-classes-tests.ts` | **failed** | 14/24 | test_modal_root_view_class_name_preserve_orientation_css_class: TypeError: Cannot read properties of undefined (reading 'orientation') |
+| `ROOT-VIEWS-CSS-CLASSES` | `ui/styling/root-views-css-classes-tests.ts` | **failed** | 14/24 | exports: @nativescript/core/ui/core/view/view-common::_rootModalViews |
 | `STYLE-PROPERTIES` | `ui/styling/style-properties-tests.ts` | **passed** | 116/116 | All tests passed unmodified |
 | `FRAME` | `ui/frame/frame-tests-common.ts` | **passed** | 6/6 | All tests passed unmodified |
 | `VIEW` | `ui/view/view-tests-common.ts` | **passed** | 79/79 | All tests passed unmodified |
@@ -201,7 +215,7 @@ _Counts reflect direct runtime (non-type-only) imports across failing legacy sui
 | `TAB-VIEW` | `ui/tab-view/tab-view-tests.ts` | **skipped** | — (~1) | platform-native-ui: Imports platform-specific *-tests-native.{android,ios}.ts native widget assertions |
 | `TAB-VIEW-NEW` | `ui/tab-view/tab-view-tests-new.ts` | **passed** | 1/1 | All tests passed unmodified |
 | `TAB-VIEW-NAVIGATION` | `ui/tab-view/tab-view-navigation-tests.ts` | **failed** | 2/3 | testWhenNavigatingBackToANonCachedPageContainingATabViewWithAListViewTheListViewIsThere: TypeError: Cannot read properties of undefined (rea |
-| `IMAGE` | `ui/image/image-tests.ts` | **passed** | 17/17 | All tests passed unmodified |
+| `IMAGE` | `ui/image/image-tests.ts` | **passed** | 18/18 | All tests passed unmodified |
 | `IMAGE-CACHE` | `ui/image-cache/image-cache-tests.ts` | **passed** | 2/2 | All tests passed unmodified |
 | `SLIDER` | `ui/slider/slider-tests.ts` | **failed** | 24/29 | test_default_native_values: Error: Default native slider.value |
 | `SWITCH` | `ui/switch/switch-tests.ts` | **failed** | 5/9 | test_default_native_values: Error: Default native switch.checked |
@@ -220,7 +234,8 @@ _Counts reflect direct runtime (non-type-only) imports across failing legacy sui
 | `HTML-VIEW` | `ui/html-view/html-view-tests.ts` | **passed** | 2/2 | All tests passed unmodified |
 | `REPEATER` | `ui/repeater/repeater-tests.ts` | **passed** | 25/25 | All tests passed unmodified |
 | `SEGMENTED-BAR` | `ui/segmented-bar/segmented-bar-tests.ts` | **skipped** | — (~20) | platform-native-ui: Imports platform-specific *-tests-native.{android,ios}.ts native widget assertions |
-| `ANIMATION` | `ui/animation/animation-tests.ts` | **skipped** | — (~31) | upstream-disabled: Commented out / disabled in upstream @nativescript/core test-runner.ts |
+| `ANIMATION` | `ui/animation/animation-tests.ts` | **failed** | 23/41 | test_AnimateBackgroundColor_ShouldThrow_IfNotValidColorStringOrColor: Error: Setting backgroundColor to a not valid color string or Color sh |
+| `ROOT-LAYOUT` | `ui/root-layout/root-layout-tests.ts` | **passed** | 4/4 | All tests passed unmodified |
 | `LIFECYCLE` | `ui/lifecycle/lifecycle-tests.ts` | **passed** | 5/5 | All tests passed unmodified |
 | `CSS-ANIMATION` | `ui/animation/css-animation-tests.ts` | **passed** | 35/35 | All tests passed unmodified |
 | `TRANSITIONS` | `navigation/transition-tests.ts` | **passed** | 3/3 | All tests passed unmodified |

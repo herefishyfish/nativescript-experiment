@@ -14,6 +14,7 @@ import { LayoutBase } from '../layouts/layout-base.js';
 import { Property, getInheritedProperties } from '../properties.js';
 import { StandardSabOpcode, isSabBuiltin } from '../sab-android.js';
 import { View, type ViewBase } from '../view.js';
+import { attachWinUIChild, detachWinUIChild, isWinUIPanel } from '../windows-winui.js';
 
 ensureViewBaseBindingSupport();
 
@@ -104,6 +105,17 @@ function ensureAncestorNativeIndexTranslation(ancestor: ViewBase): void {
     const childNative = child.nativeViewProtected;
     if (
       parentNative &&
+      isWinUIPanel(parentNative) &&
+      childNative !== undefined &&
+      !(typeof childNative === 'object' && childNative !== null && 'widgetOpcode' in childNative)
+    ) {
+      const nativeIndex =
+        atIndex !== undefined && atIndex >= 0 ? computeNativeIndexBefore(this, atIndex) : undefined;
+      attachWinUIChild(parentNative, childNative, nativeIndex);
+      return;
+    }
+    if (
+      parentNative &&
       typeof parentNative.addView === 'function' &&
       childNative !== undefined &&
       !(typeof childNative === 'object' && childNative !== null && 'widgetOpcode' in childNative)
@@ -166,9 +178,9 @@ export class ProxyViewContainer extends LayoutBase {
     return result;
   }
 
-  _childIndexToNativeChildIndex(index: number): number {
+  override _childIndexToNativeChildIndex(index?: number): number {
     let result = 0;
-    const limit = Math.min(index, this._children.length);
+    const limit = Math.min(index === undefined || index < 0 ? this._children.length : index, this._children.length);
     for (let i = 0; i < limit; i++) {
       result += getNativeViewsCountFor(this._children[i]!);
     }
@@ -263,10 +275,26 @@ export class ProxyViewContainer extends LayoutBase {
       return;
     }
 
+    // Allow custom container subclasses (e.g. MasonKit Div/Scroll/List) that override
+    // `_addViewToNativeVisualTree` to attach proxied children natively at the flattened index.
+    if (ancestor._addViewToNativeVisualTree !== View.prototype._addViewToNativeVisualTree) {
+      ancestor._addViewToNativeVisualTree(child, atNativeIndex);
+      return;
+    }
+
     const parentNative = ancestor.nativeViewProtected as
       | { addView?: (v: unknown, idx?: number) => void; getChildCount?: () => number }
       | undefined;
     const childNative = child.nativeViewProtected;
+    if (
+      parentNative &&
+      isWinUIPanel(parentNative) &&
+      childNative !== undefined &&
+      !(typeof childNative === 'object' && childNative !== null && 'widgetOpcode' in childNative)
+    ) {
+      attachWinUIChild(parentNative, childNative, atNativeIndex);
+      return;
+    }
     if (
       parentNative &&
       typeof parentNative.addView === 'function' &&
@@ -293,10 +321,18 @@ export class ProxyViewContainer extends LayoutBase {
       host.removeChild(ancestor.nodeId, child.nodeId);
       return;
     }
+    if (ancestor._removeViewFromNativeVisualTree !== View.prototype._removeViewFromNativeVisualTree) {
+      ancestor._removeViewFromNativeVisualTree(child);
+      return;
+    }
     const parentNative = ancestor.nativeViewProtected as
       | { removeView?: (v: unknown) => void }
       | undefined;
     const childNative = child.nativeViewProtected;
+    if (parentNative && isWinUIPanel(parentNative) && childNative !== undefined) {
+      detachWinUIChild(parentNative, childNative);
+      return;
+    }
     if (
       parentNative &&
       !isAndroidAdapterView(parentNative) &&
@@ -459,6 +495,7 @@ export class ProxyViewContainer extends LayoutBase {
     const clampedIndex = Math.max(0, Math.min(atIndex, this._children.length));
     this._children.splice(clampedIndex, 0, child);
     child.parent = this;
+    child._parentChanged(undefined);
 
     for (const inheritedProp of getInheritedProperties(this)) {
       inheritedProp.propagateToChild(this, child);
@@ -504,6 +541,7 @@ export class ProxyViewContainer extends LayoutBase {
     }
     this._children.splice(idx, 1);
     child.parent = null;
+    child._parentChanged(this);
   }
 
   _changedLayoutProperty(propName: string, value: unknown): void {

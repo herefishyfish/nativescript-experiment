@@ -1,31 +1,31 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-18T07:41:24.819Z",
+  "generatedAt": "2026-12-29T13:25:17.695Z",
   "legacySourceLabel": "next/.ai/research/NativeScript/apps/automated/src",
   "summary": {
-    "totalSuites": 94,
-    "registeredInTestRunner": 89,
-    "upstreamEnabled": 83,
-    "upstreamDisabled": 6,
+    "totalSuites": 95,
+    "registeredInTestRunner": 90,
+    "upstreamEnabled": 85,
+    "upstreamDisabled": 5,
     "standaloneSuites": 5,
-    "runnableSuites": 70,
-    "passingSuites": 54,
-    "failingSuites": 16,
-    "skippedSuites": 24,
+    "runnableSuites": 72,
+    "passingSuites": 55,
+    "failingSuites": 17,
+    "skippedSuites": 23,
     "loadFailureSuites": 0,
-    "runtimeFailureSuites": 16,
-    "passedTests": 1340,
-    "executedTests": 1416,
+    "runtimeFailureSuites": 17,
+    "passedTests": 1368,
+    "executedTests": 1462,
     "skipCategories": {
       "live-network-only": 1,
       "platform-native-ui": 12,
-      "upstream-disabled": 6,
+      "upstream-disabled": 5,
       "platform-ios-only": 5
     }
   },
   "implementedApi": {
-    "coreExportsCount": 218,
-    "compatExportsCount": 494,
+    "coreExportsCount": 263,
+    "compatExportsCount": 713,
     "subpaths": [
       "@nativescript/core/application",
       "@nativescript/core/application-settings",
@@ -33,11 +33,13 @@
       "@nativescript/core/color",
       "@nativescript/core/connectivity",
       "@nativescript/core/core-types",
+      "@nativescript/core/css/cascade-layer",
       "@nativescript/core/data/observable",
       "@nativescript/core/data/observable-array",
       "@nativescript/core/data/virtual-array",
       "@nativescript/core/debugger/devtools-elements",
       "@nativescript/core/debugger/dom-types",
+      "@nativescript/core/dev-api",
       "@nativescript/core/file-system",
       "@nativescript/core/fps-meter",
       "@nativescript/core/globals",
@@ -56,6 +58,8 @@
       "@nativescript/core/ui",
       "@nativescript/core/ui/action-bar",
       "@nativescript/core/ui/activity-indicator",
+      "@nativescript/core/ui/animation",
+      "@nativescript/core/ui/animation/animation-shared",
       "@nativescript/core/ui/animation/keyframe-animation",
       "@nativescript/core/ui/builder",
       "@nativescript/core/ui/builder/binding-builder",
@@ -69,6 +73,7 @@
       "@nativescript/core/ui/dialogs",
       "@nativescript/core/ui/frame",
       "@nativescript/core/ui/gestures",
+      "@nativescript/core/ui/gestures/touch-manager",
       "@nativescript/core/ui/html-view",
       "@nativescript/core/ui/image",
       "@nativescript/core/ui/image-cache",
@@ -78,6 +83,7 @@
       "@nativescript/core/ui/layouts/flexbox-layout",
       "@nativescript/core/ui/layouts/grid-layout",
       "@nativescript/core/ui/layouts/layout-base",
+      "@nativescript/core/ui/layouts/root-layout",
       "@nativescript/core/ui/layouts/stack-layout",
       "@nativescript/core/ui/layouts/wrap-layout",
       "@nativescript/core/ui/list-view",
@@ -103,6 +109,9 @@
       "@nativescript/core/ui/transition",
       "@nativescript/core/ui/web-view",
       "@nativescript/core/utils",
+      "@nativescript/core/utils/android-runtime-version",
+      "@nativescript/core/utils/file-path",
+      "@nativescript/core/utils/file-url",
       "@nativescript/core/utils/lazy",
       "@nativescript/core/utils/types",
       "@nativescript/core/xhr",
@@ -128,6 +137,7 @@
     "legacy-unmodified/trace-error-tests.ts",
     "legacy-unmodified/trace-tests.ts",
     "legacy-unmodified/utils-legacy-tests.ts",
+    "ns-9-2-parity-tests.ts",
     "observable-array-tests.ts",
     "observable-tests.ts",
     "platform-tests.ts",
@@ -135,8 +145,60 @@
     "utils-tests.ts",
     "view-lifecycle-tests.ts"
   ],
+  "ns92Parity": {
+    "passedCount": 4,
+    "totalCount": 4,
+    "checks": [
+      {
+        "id": "css-cascade-layers",
+        "label": "CSS @layer cascade layers + !important reversal",
+        "implemented": true,
+        "suites": [
+          "packages/compat/tests/ns-9-2-parity.spec.ts",
+          "packages/host/tests/css-layer-parity.spec.ts",
+          "apps/automated/tests/ns-9-2-parity-tests.ts"
+        ]
+      },
+      {
+        "id": "css-root-and-caching",
+        "label": "CSS :root pseudo-class & memoized media-query / selector caching",
+        "implemented": true,
+        "suites": [
+          "packages/compat/tests/ns-9-2-parity.spec.ts",
+          "packages/host/tests/css-layer-parity.spec.ts",
+          "apps/automated/tests/ns-9-2-parity-tests.ts"
+        ]
+      },
+      {
+        "id": "animation-reject-on-cancel",
+        "label": "Animation.rejectOnCancel",
+        "implemented": true,
+        "suites": [
+          "packages/compat/tests/ns-9-2-parity.spec.ts",
+          "apps/automated/tests/ns-9-2-parity-tests.ts"
+        ]
+      },
+      {
+        "id": "corner-shape-and-ios-corner-shape",
+        "label": "Spec-correct corner-shape & -ios-corner-shape: continuous",
+        "implemented": true,
+        "suites": [
+          "packages/compat/tests/ns-9-2-parity.spec.ts",
+          "apps/automated/tests/ns-9-2-parity-tests.ts"
+        ]
+      }
+    ]
+  },
   "backlog": {
-    "topMissingExports": [],
+    "topMissingExports": [
+      {
+        "name": "@nativescript/core/ui/core/view/view-common::_rootModalViews",
+        "suiteCount": 1,
+        "suites": [
+          "ui/styling/root-views-css-classes-tests.ts"
+        ]
+      }
+    ],
     "topMissingModules": [],
     "topRuntimeErrors": [
       {
@@ -227,6 +289,14 @@
           "ui/page/page-tests-common.ts"
         ],
         "sample": "test_page_backgroundColor: TypeError: page.nativeViewProtected.getBackground is not a function"
+      },
+      {
+        "name": "typeerror:scheduleRunnerStep is not a function",
+        "suiteCount": 1,
+        "suites": [
+          "ui/animation/animation-tests.ts"
+        ],
+        "sample": "test_AnimateExtent_Should_AcceptNumberValuesAsDip: TypeError: __vite_ssr_import_0__.scheduleRunnerStep is not a function"
       }
     ]
   },
@@ -268,7 +338,7 @@
       "passedTests": 16,
       "failedTests": 0,
       "totalTests": 16,
-      "durationMs": 12,
+      "durationMs": 8,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -289,7 +359,7 @@
       "passedTests": 2,
       "failedTests": 1,
       "totalTests": 3,
-      "durationMs": 6,
+      "durationMs": 5,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -336,7 +406,7 @@
       "passedTests": 44,
       "failedTests": 0,
       "totalTests": 44,
-      "durationMs": 1729,
+      "durationMs": 1995,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -357,7 +427,7 @@
       "passedTests": 33,
       "failedTests": 0,
       "totalTests": 33,
-      "durationMs": 438,
+      "durationMs": 719,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -398,7 +468,7 @@
       "passedTests": 13,
       "failedTests": 8,
       "totalTests": 21,
-      "durationMs": 1393,
+      "durationMs": 1375,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -425,7 +495,7 @@
       "passedTests": 11,
       "failedTests": 0,
       "totalTests": 11,
-      "durationMs": 14,
+      "durationMs": 12,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -466,7 +536,7 @@
       "passedTests": 12,
       "failedTests": 0,
       "totalTests": 12,
-      "durationMs": 4,
+      "durationMs": 3,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -508,7 +578,7 @@
       "passedTests": 19,
       "failedTests": 1,
       "totalTests": 20,
-      "durationMs": 363,
+      "durationMs": 369,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -531,7 +601,7 @@
       "passedTests": 77,
       "failedTests": 0,
       "totalTests": 77,
-      "durationMs": 17,
+      "durationMs": 11,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -552,7 +622,7 @@
       "passedTests": 9,
       "failedTests": 0,
       "totalTests": 9,
-      "durationMs": 4,
+      "durationMs": 3,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -573,7 +643,7 @@
       "passedTests": 29,
       "failedTests": 0,
       "totalTests": 29,
-      "durationMs": 9,
+      "durationMs": 6,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -617,7 +687,7 @@
       "passedTests": 10,
       "failedTests": 0,
       "totalTests": 10,
-      "durationMs": 7,
+      "durationMs": 5,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -638,7 +708,7 @@
       "passedTests": 55,
       "failedTests": 0,
       "totalTests": 55,
-      "durationMs": 44,
+      "durationMs": 60,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -679,7 +749,7 @@
       "passedTests": 12,
       "failedTests": 0,
       "totalTests": 12,
-      "durationMs": 12,
+      "durationMs": 76,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -700,7 +770,7 @@
       "passedTests": 4,
       "failedTests": 0,
       "totalTests": 4,
-      "durationMs": 5,
+      "durationMs": 4,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -742,7 +812,7 @@
       "passedTests": 17,
       "failedTests": 0,
       "totalTests": 17,
-      "durationMs": 7,
+      "durationMs": 5,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -784,7 +854,7 @@
       "passedTests": 10,
       "failedTests": 0,
       "totalTests": 10,
-      "durationMs": 4,
+      "durationMs": 3,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -805,7 +875,7 @@
       "passedTests": 4,
       "failedTests": 0,
       "totalTests": 4,
-      "durationMs": 4,
+      "durationMs": 3,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -826,7 +896,7 @@
       "passedTests": 2,
       "failedTests": 0,
       "totalTests": 2,
-      "durationMs": 2,
+      "durationMs": 1,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -847,7 +917,7 @@
       "passedTests": 5,
       "failedTests": 9,
       "totalTests": 14,
-      "durationMs": 34,
+      "durationMs": 32,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -874,7 +944,7 @@
       "passedTests": 20,
       "failedTests": 5,
       "totalTests": 25,
-      "durationMs": 29,
+      "durationMs": 26,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -901,7 +971,7 @@
       "passedTests": 21,
       "failedTests": 3,
       "totalTests": 24,
-      "durationMs": 30,
+      "durationMs": 53,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -948,7 +1018,7 @@
       "passedTests": 15,
       "failedTests": 0,
       "totalTests": 15,
-      "durationMs": 20,
+      "durationMs": 24,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -969,7 +1039,7 @@
       "passedTests": 17,
       "failedTests": 0,
       "totalTests": 17,
-      "durationMs": 28,
+      "durationMs": 27,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -990,7 +1060,7 @@
       "passedTests": 6,
       "failedTests": 0,
       "totalTests": 6,
-      "durationMs": 15,
+      "durationMs": 16,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1011,7 +1081,7 @@
       "passedTests": 63,
       "failedTests": 0,
       "totalTests": 63,
-      "durationMs": 70,
+      "durationMs": 55,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1032,7 +1102,7 @@
       "passedTests": 19,
       "failedTests": 0,
       "totalTests": 19,
-      "durationMs": 23,
+      "durationMs": 24,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1053,7 +1123,7 @@
       "passedTests": 95,
       "failedTests": 0,
       "totalTests": 95,
-      "durationMs": 211,
+      "durationMs": 210,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1174,9 +1244,11 @@
       "passedTests": 14,
       "failedTests": 10,
       "totalTests": 24,
-      "durationMs": 21,
+      "durationMs": 18,
       "missingModules": [],
-      "missingExports": [],
+      "missingExports": [
+        "@nativescript/core/ui/core/view/view-common::_rootModalViews"
+      ],
       "errors": [
         "test_modal_root_view_class_name_preserve_orientation_css_class: TypeError: Cannot read properties of undefined (reading 'orientation')",
         "test_modal_root_view_class_name_preserve_system_appearance_css_class: TypeError: Cannot read properties of undefined (reading 'systemAppearance')",
@@ -1201,7 +1273,7 @@
       "passedTests": 116,
       "failedTests": 0,
       "totalTests": 116,
-      "durationMs": 70,
+      "durationMs": 57,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1222,7 +1294,7 @@
       "passedTests": 6,
       "failedTests": 0,
       "totalTests": 6,
-      "durationMs": 10,
+      "durationMs": 5,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1243,7 +1315,7 @@
       "passedTests": 79,
       "failedTests": 0,
       "totalTests": 79,
-      "durationMs": 48,
+      "durationMs": 45,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1264,7 +1336,7 @@
       "passedTests": 8,
       "failedTests": 0,
       "totalTests": 8,
-      "durationMs": 16,
+      "durationMs": 15,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1285,7 +1357,7 @@
       "passedTests": 121,
       "failedTests": 0,
       "totalTests": 121,
-      "durationMs": 124,
+      "durationMs": 128,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1306,7 +1378,7 @@
       "passedTests": 5,
       "failedTests": 0,
       "totalTests": 5,
-      "durationMs": 15,
+      "durationMs": 13,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1327,7 +1399,7 @@
       "passedTests": 8,
       "failedTests": 0,
       "totalTests": 8,
-      "durationMs": 17,
+      "durationMs": 13,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1348,7 +1420,7 @@
       "passedTests": 4,
       "failedTests": 0,
       "totalTests": 4,
-      "durationMs": 13,
+      "durationMs": 10,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1369,7 +1441,7 @@
       "passedTests": 7,
       "failedTests": 0,
       "totalTests": 7,
-      "durationMs": 8,
+      "durationMs": 11,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1390,7 +1462,7 @@
       "passedTests": 22,
       "failedTests": 0,
       "totalTests": 22,
-      "durationMs": 39,
+      "durationMs": 33,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1471,7 +1543,7 @@
       "passedTests": 1,
       "failedTests": 0,
       "totalTests": 1,
-      "durationMs": 6,
+      "durationMs": 4,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1492,7 +1564,7 @@
       "passedTests": 2,
       "failedTests": 1,
       "totalTests": 3,
-      "durationMs": 16,
+      "durationMs": 15,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1507,15 +1579,15 @@
       "platformSplit": false,
       "usesUiHelper": true,
       "usesNativeGlobals": true,
-      "staticTestCount": 20,
+      "staticTestCount": 21,
       "status": "passed",
       "skipCategory": null,
       "skipReason": null,
       "loadFailed": false,
-      "passedTests": 17,
+      "passedTests": 18,
       "failedTests": 0,
-      "totalTests": 17,
-      "durationMs": 337,
+      "totalTests": 18,
+      "durationMs": 360,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1536,7 +1608,7 @@
       "passedTests": 2,
       "failedTests": 0,
       "totalTests": 2,
-      "durationMs": 1028,
+      "durationMs": 1317,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1557,7 +1629,7 @@
       "passedTests": 24,
       "failedTests": 5,
       "totalTests": 29,
-      "durationMs": 29,
+      "durationMs": 25,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1584,7 +1656,7 @@
       "passedTests": 5,
       "failedTests": 4,
       "totalTests": 9,
-      "durationMs": 14,
+      "durationMs": 13,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1610,7 +1682,7 @@
       "passedTests": 7,
       "failedTests": 2,
       "totalTests": 9,
-      "durationMs": 15,
+      "durationMs": 12,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1634,7 +1706,7 @@
       "passedTests": 2,
       "failedTests": 0,
       "totalTests": 2,
-      "durationMs": 6,
+      "durationMs": 5,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1655,7 +1727,7 @@
       "passedTests": 32,
       "failedTests": 2,
       "totalTests": 34,
-      "durationMs": 58,
+      "durationMs": 81,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1679,7 +1751,7 @@
       "passedTests": 31,
       "failedTests": 20,
       "totalTests": 51,
-      "durationMs": 176,
+      "durationMs": 232,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1706,7 +1778,7 @@
       "passedTests": 3,
       "failedTests": 2,
       "totalTests": 5,
-      "durationMs": 10,
+      "durationMs": 9,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -1897,7 +1969,7 @@
       "passedTests": 25,
       "failedTests": 0,
       "totalTests": 25,
-      "durationMs": 60,
+      "durationMs": 62,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1926,24 +1998,48 @@
       "id": "ANIMATION",
       "relPath": "ui/animation/animation-tests.ts",
       "registeredInTestRunner": true,
-      "upstreamEnabled": false,
+      "upstreamEnabled": true,
       "platformSplit": false,
       "usesUiHelper": true,
       "usesNativeGlobals": false,
-      "staticTestCount": 31,
-      "status": "skipped",
-      "skipCategory": "upstream-disabled",
-      "skipReason": "Commented out / disabled in upstream @nativescript/core test-runner.ts",
+      "staticTestCount": 41,
+      "status": "failed",
+      "skipCategory": null,
+      "skipReason": null,
       "loadFailed": false,
-      "passedTests": 0,
+      "passedTests": 23,
+      "failedTests": 18,
+      "totalTests": 41,
+      "durationMs": 5074,
+      "missingModules": [],
+      "missingExports": [],
+      "errors": [
+        "test_AnimateBackgroundColor_ShouldThrow_IfNotValidColorStringOrColor: Error: Setting backgroundColor to a not valid color string or Color should throw.",
+        "test_AnimateDelay_ShouldThrow_IfNotNumber: Error: Setting delay to a non number should throw.",
+        "test_AnimateDuration_ShouldThrow_IfNotNumber: Error: Setting duration to a non number should throw.",
+        "test_AnimateExtent_Should_AcceptNumberValuesAsDip: TypeError: __vite_ssr_import_0__.scheduleRunnerStep is not a function",
+        "test_AnimateExtent_Should_AcceptStringPixelValues: TypeError: __vite_ssr_import_0__.scheduleRunnerStep is not a function"
+      ]
+    },
+    {
+      "id": "ROOT-LAYOUT",
+      "relPath": "ui/root-layout/root-layout-tests.ts",
+      "registeredInTestRunner": true,
+      "upstreamEnabled": true,
+      "platformSplit": false,
+      "usesUiHelper": true,
+      "usesNativeGlobals": false,
+      "staticTestCount": 4,
+      "status": "passed",
+      "skipCategory": null,
+      "skipReason": null,
+      "loadFailed": false,
+      "passedTests": 4,
       "failedTests": 0,
-      "totalTests": 0,
-      "missingModules": [
-        "@nativescript/core/ui/animation"
-      ],
-      "missingExports": [
-        "Animation"
-      ],
+      "totalTests": 4,
+      "durationMs": 572,
+      "missingModules": [],
+      "missingExports": [],
       "errors": []
     },
     {
@@ -1962,7 +2058,7 @@
       "passedTests": 5,
       "failedTests": 0,
       "totalTests": 5,
-      "durationMs": 55,
+      "durationMs": 75,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -1983,7 +2079,7 @@
       "passedTests": 35,
       "failedTests": 0,
       "totalTests": 35,
-      "durationMs": 19,
+      "durationMs": 24,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2045,7 +2141,7 @@
       "passedTests": 15,
       "failedTests": 0,
       "totalTests": 15,
-      "durationMs": 17,
+      "durationMs": 14,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2086,7 +2182,7 @@
       "passedTests": 3,
       "failedTests": 0,
       "totalTests": 3,
-      "durationMs": 9,
+      "durationMs": 6,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2107,7 +2203,7 @@
       "passedTests": 6,
       "failedTests": 0,
       "totalTests": 6,
-      "durationMs": 14,
+      "durationMs": 10,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2128,7 +2224,7 @@
       "passedTests": 6,
       "failedTests": 0,
       "totalTests": 6,
-      "durationMs": 26,
+      "durationMs": 68,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2149,7 +2245,7 @@
       "passedTests": 5,
       "failedTests": 1,
       "totalTests": 6,
-      "durationMs": 6,
+      "durationMs": 5,
       "missingModules": [],
       "missingExports": [],
       "errors": [
@@ -2172,7 +2268,7 @@
       "passedTests": 5,
       "failedTests": 0,
       "totalTests": 5,
-      "durationMs": 12,
+      "durationMs": 5,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2214,7 +2310,7 @@
       "passedTests": 3,
       "failedTests": 0,
       "totalTests": 3,
-      "durationMs": 2,
+      "durationMs": 1,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2235,7 +2331,7 @@
       "passedTests": 5,
       "failedTests": 0,
       "totalTests": 5,
-      "durationMs": 4,
+      "durationMs": 3,
       "missingModules": [],
       "missingExports": [],
       "errors": []
@@ -2256,7 +2352,7 @@
       "passedTests": 9,
       "failedTests": 0,
       "totalTests": 9,
-      "durationMs": 4,
+      "durationMs": 3,
       "missingModules": [],
       "missingExports": [],
       "errors": []

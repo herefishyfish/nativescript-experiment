@@ -14,6 +14,7 @@ import type { EventData } from '../observable.js';
 import { Property } from '../properties.js';
 import { StandardSabOpcode, markSabBuiltin } from '../sab-android.js';
 import { View, type ViewBase } from '../view.js';
+import { attachWinUIChild, clearWinUIChildren, isWinUIPanel } from '../windows-winui.js';
 import { Page } from './page.js';
 import {
   SharedTransition,
@@ -402,6 +403,14 @@ export class Frame extends View {
       | undefined;
     if (native && typeof native.setContent === 'function') {
       native.setContent(page?.nativeViewProtected ?? null);
+      return;
+    }
+    if (native && isWinUIPanel(native)) {
+      clearWinUIChildren(native);
+      const pageNative = page?.nativeViewProtected;
+      if (pageNative) {
+        attachWinUIChild(native, pageNative);
+      }
     }
   }
 

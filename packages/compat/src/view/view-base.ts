@@ -35,6 +35,15 @@ import {
   type StandardSabSession,
 } from '../sab-android.js';
 import {
+  attachWinUIChild,
+  createWinUIGrid,
+  detachWinUIChild,
+  getActiveNativeWindow,
+  isWinUIPanel,
+  isWindowsWinUIRuntime,
+  type WindowsNativeWindow,
+} from '../windows-winui.js';
+import {
   addViewToViewBase,
   attachToParentInKernel,
   attachToParentInSab,
@@ -108,6 +117,7 @@ export class ViewBase extends Observable implements PropertyHost {
   declare readonly defaultVisualState: string;
   declare private _id: string;
   declare private _className: string;
+  declare private _cssType: string | undefined;
   declare private _cssClasses: Set<string> | undefined;
   declare private _systemCssClasses: Set<string> | undefined;
   declare protected _style: Style | undefined;
@@ -123,6 +133,7 @@ export class ViewBase extends Observable implements PropertyHost {
 
   /** Native view currently hosted in this node by the platform runtime. */
   /** @internal */ declare _hostedNativeView: unknown;
+  /** @internal */ declare _nativeWindow: WindowsNativeWindow | undefined;
 
   get parent(): ViewBase | null {
     return this._parent as unknown as ViewBase | null;
@@ -277,7 +288,11 @@ export class ViewBase extends Observable implements PropertyHost {
   }
 
   get cssType(): string {
-    return this.typeName.toLowerCase();
+    return this._cssType ?? this.typeName.toLowerCase();
+  }
+
+  set cssType(value: string | undefined) {
+    this._cssType = value ? String(value).toLowerCase() : undefined;
   }
 
   get typeName(): string {
@@ -360,6 +375,9 @@ export class ViewBase extends Observable implements PropertyHost {
   /** @internal Propagate cached ancestor `CssScope` down to children that do not own their own scope. */
   _propagateActiveCssScope(scope: CssScope | undefined): void {
     const visit = (child: ViewBase): boolean => {
+      if (!child || typeof child._propagateActiveCssScope !== 'function') {
+        return true;
+      }
       if (child._styleScope !== undefined) {
         return true;
       }
@@ -453,11 +471,28 @@ export class ViewBase extends Observable implements PropertyHost {
   }
 
   addPseudoClass(name: string): void {
-    cssAddPseudoClass(this, name, this._getActiveCssScope());
+    this.addSinglePseudoClass(name);
   }
 
   deletePseudoClass(name: string): void {
+    this.deleteSinglePseudoClass(name);
+  }
+
+  addSinglePseudoClass(name: string): void {
+    if (!name) return;
+    cssAddPseudoClass(this, name, this._getActiveCssScope());
+  }
+
+  deleteSinglePseudoClass(name: string): void {
+    if (!name) return;
     cssDeletePseudoClass(this, name, this._getActiveCssScope());
+  }
+
+  _inheritStyleScope(scope: CssScope | undefined): void {
+    if (this._styleScope !== undefined) {
+      return;
+    }
+    this._setPropagatedCssScope(scope);
   }
 
   goToVisualState(state: string | null | undefined): void {
@@ -489,9 +524,15 @@ export class ViewBase extends Observable implements PropertyHost {
   eachDescendant(callback: (child: ViewBase) => boolean): void {
     let stopped = false;
     const visit = (node: ViewBase): void => {
+      if (!node || typeof node.eachChild !== 'function') {
+        return;
+      }
       node.eachChild((child) => {
         if (stopped) {
           return false;
+        }
+        if (!child || typeof child !== 'object') {
+          return true;
         }
         if (callback(child) === false) {
           stopped = true;
@@ -571,6 +612,21 @@ export class ViewBase extends Observable implements PropertyHost {
     return viewState.nativeViewBridge?.platform === 'ios' ? this.nativeViewProtected : undefined;
   }
 
+  get windows(): any {
+    return isWindowsWinUIRuntime() ? this.nativeViewProtected : undefined;
+  }
+
+  getNativeWindow(): WindowsNativeWindow | undefined {
+    let cursor: ViewBase | undefined = this;
+    while (cursor) {
+      if (cursor._nativeWindow) {
+        return cursor._nativeWindow;
+      }
+      cursor = cursor._parent;
+    }
+    return isWindowsWinUIRuntime() ? (getActiveNativeWindow() ?? undefined) : undefined;
+  }
+
   /**
    * Legacy core entry point for swapping the native view. Plugins may store their view anywhere
    * (`#native`, `_android`, ...); only the value passed here or returned from
@@ -631,6 +687,12 @@ export class ViewBase extends Observable implements PropertyHost {
   }
 
   createNativeView(): unknown {
+    if (this.kernelHost === null && isWindowsWinUIRuntime()) {
+      const grid = createWinUIGrid();
+      if (grid !== undefined) {
+        return grid;
+      }
+    }
     const placeholder: NativeViewPlaceholder = {
       nodeId: this.nodeId,
       widgetOpcode: this._widgetOpcode,
@@ -658,7 +720,9 @@ export class ViewBase extends Observable implements PropertyHost {
       object: this,
     });
     for (const child of this._children) {
-      child.onLoaded();
+      if (child && typeof child.onLoaded === 'function') {
+        child.onLoaded();
+      }
     }
   }
 
@@ -667,7 +731,9 @@ export class ViewBase extends Observable implements PropertyHost {
       return;
     }
     for (const child of this._children) {
-      child.onUnloaded();
+      if (child && typeof child.onUnloaded === 'function') {
+        child.onUnloaded();
+      }
     }
     this.isLoaded = false;
     this.notify({
@@ -716,6 +782,18 @@ export class ViewBase extends Observable implements PropertyHost {
 
   _resumeNativeUpdates(syncAllSetProperties = false): void {
     resumeViewBaseNativeUpdates.call(this, syncAllSetProperties);
+  }
+
+  onResumeNativeUpdates(): void {
+    // Subclasses (e.g. MasonKit) may override to react when suspended native updates resume.
+  }
+
+  _parentChanged(_oldParent: ViewBase | null | undefined): void {
+    // Subclasses may override to react to parent reassignment.
+  }
+
+  _resetValue(): void {
+    // Subclasses (e.g. form/input controls) may override to reset their value.
   }
 
   /** Hook overridden by `View` to coalesce Android native style/padding/layout syncs during `_setupUI`. */
@@ -797,6 +875,14 @@ export class ViewBase extends Observable implements PropertyHost {
       | undefined;
     const childNative = child.nativeViewProtected;
     if (
+      parentNative &&
+      isWinUIPanel(parentNative) &&
+      isHostableNativeView(childNative, parentNative)
+    ) {
+      attachWinUIChild(parentNative, childNative, atIndex);
+      return;
+    }
+    if (
       !parentNative ||
       typeof parentNative.addView !== 'function' ||
       isAdapterContainerNativeView(parentNative) ||
@@ -820,6 +906,14 @@ export class ViewBase extends Observable implements PropertyHost {
       | { removeView?: (v: unknown) => void }
       | undefined;
     const childNative = child.nativeViewProtected;
+    if (
+      parentNative &&
+      isWinUIPanel(parentNative) &&
+      isHostableNativeView(childNative, parentNative)
+    ) {
+      detachWinUIChild(parentNative, childNative);
+      return;
+    }
     if (
       !parentNative ||
       typeof parentNative.removeView !== 'function' ||
@@ -895,10 +989,18 @@ export class ViewBase extends Observable implements PropertyHost {
   }
 
   _addView(view: ViewBase, atIndex?: number): void {
+    this._addViewCore(view, atIndex);
+  }
+
+  _addViewCore(view: ViewBase, atIndex?: number): void {
     addViewToViewBase.call(this, view, atIndex);
   }
 
   _removeView(view: ViewBase): void {
+    this._removeViewCore(view);
+  }
+
+  _removeViewCore(view: ViewBase): void {
     removeViewFromViewBase.call(this, view);
   }
 
@@ -907,12 +1009,25 @@ export class ViewBase extends Observable implements PropertyHost {
     requestLayoutFromStructuralMutation.call(this);
   }
 
-  _addViewToNativeVisualTree(child: ViewBase, atIndex?: number): boolean {
-    if (child._isAddedToNativeVisualTree) {
-      throw new Error('Child already added to the native visual tree.');
+  _childIndexToNativeChildIndex(index?: number): number {
+    const target = index === undefined || index < 0 ? this._children.length : Math.min(index, this._children.length);
+    let nativeIdx = 0;
+    for (let i = 0; i < target; i++) {
+      const child = this._children[i] as (ViewBase & { _getNativeViewsCount?: () => number }) | undefined;
+      if (!child) continue;
+      nativeIdx += typeof child._getNativeViewsCount === 'function' ? child._getNativeViewsCount() : 1;
     }
-    child._setupUI(this.kernelHost, atIndex);
+    return nativeIdx;
+  }
+
+  _addViewToNativeVisualTree(child: ViewBase, atIndex?: number): boolean {
+    this._attachChildNativeView(child, atIndex);
     return true;
+  }
+
+  _removeViewFromNativeVisualTree(child: ViewBase): void {
+    this._detachChildNativeView(child);
+    child._isAddedToNativeVisualTree = false;
   }
 
   /** @internal */
@@ -958,6 +1073,7 @@ export class ViewBase extends Observable implements PropertyHost {
 (ViewBase.prototype as unknown as Record<string, unknown>)['defaultVisualState'] = 'normal';
 (ViewBase.prototype as unknown as Record<string, unknown>)['_id'] = '';
 (ViewBase.prototype as unknown as Record<string, unknown>)['_className'] = '';
+(ViewBase.prototype as unknown as Record<string, unknown>)['_cssType'] = undefined;
 (ViewBase.prototype as unknown as Record<string, unknown>)['_cssClasses'] = undefined;
 (ViewBase.prototype as unknown as Record<string, unknown>)['_systemCssClasses'] = undefined;
 (ViewBase.prototype as unknown as Record<string, unknown>)['_style'] = undefined;
@@ -971,6 +1087,7 @@ ViewBase.prototype.recycleNativeView = 'auto';
 (ViewBase.prototype as unknown as Record<string, unknown>)['_isModalRootView'] = false;
 (ViewBase.prototype as unknown as Record<string, unknown>)['_closeModalCallback'] = undefined;
 (ViewBase.prototype as unknown as Record<string, unknown>)['_hostedNativeView'] = undefined;
+(ViewBase.prototype as unknown as Record<string, unknown>)['_nativeWindow'] = undefined;
 (ViewBase.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] = 0;
 (ViewBase.prototype.eachChild as { _usesChildrenArray?: boolean })._usesChildrenArray = true;
 markSabBuiltin(ViewBase.prototype.createNativeView);

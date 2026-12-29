@@ -940,8 +940,320 @@ function createAndroidFileSystemBackend(): FileSystemBackend | null {
   }
 }
 
+function createWindowsFileSystemBackend(): FileSystemBackend | null {
+  try {
+    const g = globalThis as Record<string, any>;
+    const Storage = g.Windows?.Storage;
+    if (!Storage?.StorageFolder || !Storage?.StorageFile) {
+      return null;
+    }
+
+    const SYNC_TIMEOUT_MS = 30000;
+    const toWinPath = (p: string): string => {
+      const normalized = String(p).replace(/\//g, '\\');
+      return normalized.length > 3 && normalized.endsWith('\\')
+        ? normalized.slice(0, -1)
+        : normalized;
+    };
+    const getWinParent = (p: string): string => {
+      const wp = toWinPath(p);
+      const idx = wp.lastIndexOf('\\');
+      if (idx < 0) return '';
+      return idx === 2 && wp[1] === ':' ? wp.substring(0, 3) : wp.substring(0, idx);
+    };
+    const getWinName = (p: string): string => {
+      const wp = toWinPath(p);
+      const idx = wp.lastIndexOf('\\');
+      return idx < 0 ? wp : wp.substring(idx + 1);
+    };
+    const awaitSync = <T = any>(op: any): T => {
+      const deadline = Date.now() + SYNC_TIMEOUT_MS;
+      while (Number(op.Status) === 0 && Date.now() < deadline) {
+        // spin until thread-pool storage op completes
+      }
+      const status = Number(op.Status);
+      if (status === 1) {
+        return op.GetResults() as T;
+      }
+      if (status === 2) {
+        throw new Error('WinRT async storage operation was canceled');
+      }
+      if (status === 3) {
+        const code = op.ErrorCode;
+        const hr = typeof code === 'number' ? code : Number(code?.Value);
+        throw new Error(
+          Number.isNaN(hr)
+            ? 'WinRT async storage operation failed'
+            : `WinRT async storage operation failed (HRESULT 0x${(hr >>> 0).toString(16).padStart(8, '0')})`,
+        );
+      }
+      throw new Error(`WinRT async storage operation timed out after ${SYNC_TIMEOUT_MS}ms`);
+    };
+
+    const toIBuffer = (data: Uint8Array): any => {
+      const writer = new Storage.Streams.DataWriter();
+      writer.WriteBytes(data);
+      return writer.DetachBuffer();
+    };
+    const fromIBuffer = (buf: any): Uint8Array => {
+      const len = Number(buf?.Length ?? 0);
+      if (len <= 0) return new Uint8Array(0);
+      const out = new Uint8Array(len);
+      Storage.Streams.DataReader.FromBuffer(buf).ReadBytes(out);
+      return out;
+    };
+    const isFolderItem = (item: any): boolean =>
+      Boolean(item?.IsOfType?.(Storage.StorageItemTypes.Folder));
+
+    const getItem = (targetPath: string): any => {
+      if (!targetPath) return null;
+      const wp = toWinPath(targetPath);
+      const parent = getWinParent(wp);
+      try {
+        if (!parent || parent === wp) {
+          return awaitSync(Storage.StorageFolder.GetFolderFromPathAsync(wp));
+        }
+        const folder = awaitSync(Storage.StorageFolder.GetFolderFromPathAsync(parent));
+        return awaitSync(folder.TryGetItemAsync(getWinName(wp)));
+      } catch {
+        return null;
+      }
+    };
+
+    const ensureFolderRec = (folderPath: string): any => {
+      const wp = toWinPath(folderPath);
+      const existing = getItem(wp);
+      if (existing && isFolderItem(existing)) {
+        return existing;
+      }
+      const parent = getWinParent(wp);
+      if (!parent || parent === wp) {
+        throw new Error(`Cannot create folder '${folderPath}'`);
+      }
+      return awaitSync(
+        ensureFolderRec(parent).CreateFolderAsync(
+          getWinName(wp),
+          Storage.CreationCollisionOption.OpenIfExists,
+        ),
+      );
+    };
+
+    const openOrCreateFile = (filePath: string): any => {
+      const wp = toWinPath(filePath);
+      const parent = ensureFolderRec(getWinParent(wp));
+      return awaitSync(
+        parent.CreateFileAsync(getWinName(wp), Storage.CreationCollisionOption.OpenIfExists),
+      );
+    };
+
+    const resolveDocumentsPath = (): string => {
+      try {
+        const p = Storage.ApplicationData?.Current?.LocalFolder?.Path;
+        if (p) return normalizeHostPath(String(p));
+      } catch {
+        // Unpackaged WinUI fallback
+      }
+      try {
+        const exe = String(
+          g.Windows?.System?.Diagnostics?.ProcessDiagnosticInfo?.GetForCurrentProcess?.()
+            ?.ExecutableFileName ?? 'NativeScriptApp',
+        ).replace(/\.exe$/i, '');
+        const localAppData = String(Storage.UserDataPaths?.GetDefault?.()?.LocalAppData ?? '');
+        if (localAppData) {
+          return normalizeHostPath(`${localAppData}\\${exe}`);
+        }
+      } catch {
+        // ignore
+      }
+      return '/documents';
+    };
+
+    const resolveTempPath = (): string => {
+      try {
+        const p = Storage.ApplicationData?.Current?.TemporaryFolder?.Path;
+        if (p) return normalizeHostPath(String(p));
+      } catch {
+        // Unpackaged WinUI fallback
+      }
+      try {
+        const localAppData = String(Storage.UserDataPaths?.GetDefault?.()?.LocalAppData ?? '');
+        if (localAppData) {
+          return normalizeHostPath(`${localAppData}\\Temp`);
+        }
+      } catch {
+        // ignore
+      }
+      return '/temp';
+    };
+
+    const resolveCurrentAppPath = (): string => {
+      try {
+        const p = g.Windows?.ApplicationModel?.Package?.Current?.InstalledLocation?.Path;
+        if (p) return normalizeHostPath(`${String(p)}\\app`);
+      } catch {
+        // Unpackaged WinUI fallback
+      }
+      if (typeof g.__dirname === 'string' && g.__dirname.length > 0) {
+        return normalizeHostPath(g.__dirname);
+      }
+      return '/app';
+    };
+
+    const documentsPath = resolveDocumentsPath();
+    const externalDocumentsPath = documentsPath;
+    const tempPath = resolveTempPath();
+    const currentAppPath = resolveCurrentAppPath();
+
+    return {
+      documentsPath,
+      externalDocumentsPath,
+      tempPath,
+      currentAppPath,
+
+      exists(targetPath: string): boolean {
+        return Boolean(getItem(targetPath));
+      },
+
+      isFolder(targetPath: string): boolean {
+        const item = getItem(targetPath);
+        return Boolean(item && isFolderItem(item));
+      },
+
+      isFile(targetPath: string): boolean {
+        const item = getItem(targetPath);
+        return Boolean(item && !isFolderItem(item));
+      },
+
+      ensureFolder(folderPath: string): void {
+        ensureFolderRec(folderPath);
+      },
+
+      ensureFile(filePath: string): void {
+        if (!getItem(filePath)) {
+          openOrCreateFile(filePath);
+        }
+      },
+
+      readBytes(filePath: string): Uint8Array {
+        return fromIBuffer(awaitSync(Storage.PathIO.ReadBufferAsync(toWinPath(filePath))));
+      },
+
+      writeBytes(filePath: string, data: Uint8Array): void {
+        awaitSync(Storage.FileIO.WriteBufferAsync(openOrCreateFile(filePath), toIBuffer(data)));
+      },
+
+      appendBytes(filePath: string, data: Uint8Array): void {
+        const stream = awaitSync(openOrCreateFile(filePath).OpenAsync(Storage.FileAccessMode.ReadWrite));
+        try {
+          stream.Seek(stream.Size);
+          awaitSync(stream.WriteAsync(toIBuffer(data)));
+          awaitSync(stream.FlushAsync());
+        } finally {
+          stream.Close();
+        }
+      },
+
+      readText(filePath: string): string {
+        return String(awaitSync(Storage.PathIO.ReadTextAsync(toWinPath(filePath))));
+      },
+
+      writeText(filePath: string, content: string): void {
+        awaitSync(Storage.FileIO.WriteTextAsync(openOrCreateFile(filePath), content));
+      },
+
+      appendText(filePath: string, content: string): void {
+        awaitSync(Storage.FileIO.AppendTextAsync(openOrCreateFile(filePath), content));
+      },
+
+      copyFile(srcPath: string, destPath: string): void {
+        const src = awaitSync(Storage.StorageFile.GetFileFromPathAsync(toWinPath(srcPath)));
+        const dstFolder = ensureFolderRec(getWinParent(destPath));
+        awaitSync(
+          src.CopyAsync(
+            dstFolder,
+            getWinName(destPath),
+            Storage.NameCollisionOption.ReplaceExisting,
+          ),
+        );
+      },
+
+      rename(oldPath: string, newPath: string): void {
+        const item = getItem(oldPath);
+        if (!item) {
+          throw new Error(`No file or folder at '${oldPath}'`);
+        }
+        const newName = getWinName(newPath);
+        const oldParent = getWinParent(oldPath).toLowerCase();
+        const newParent = getWinParent(newPath);
+        const fail = Storage.NameCollisionOption.FailIfExists;
+        if (newParent.toLowerCase() === oldParent) {
+          awaitSync(item.RenameAsync(newName, fail));
+        } else if (!isFolderItem(item)) {
+          const dstFolder = ensureFolderRec(newParent);
+          awaitSync(item.MoveAsync(dstFolder, newName, fail));
+        } else {
+          throw new Error('Moving a folder to another folder is not supported on Windows');
+        }
+      },
+
+      remove(targetPath: string): void {
+        const item = getItem(targetPath);
+        if (item) {
+          awaitSync(item.DeleteAsync(Storage.StorageDeleteOption.PermanentDelete));
+        }
+      },
+
+      clearFolder(folderPath: string): void {
+        const folder = awaitSync(Storage.StorageFolder.GetFolderFromPathAsync(toWinPath(folderPath)));
+        const items = awaitSync(folder.GetItemsAsync());
+        const size = Number(items?.Size ?? 0);
+        for (let i = 0; i < size; i++) {
+          awaitSync(items.GetAt(i).DeleteAsync(Storage.StorageDeleteOption.PermanentDelete));
+        }
+      },
+
+      listEntries(folderPath: string): Array<{ name: string; path: string; isFolder: boolean }> {
+        const folder = awaitSync(Storage.StorageFolder.GetFolderFromPathAsync(toWinPath(folderPath)));
+        const items = awaitSync(folder.GetItemsAsync());
+        const size = Number(items?.Size ?? 0);
+        const result: Array<{ name: string; path: string; isFolder: boolean }> = [];
+        for (let i = 0; i < size; i++) {
+          const item = items.GetAt(i);
+          result.push({
+            name: String(item.Name),
+            path: normalizeHostPath(String(item.Path)),
+            isFolder: isFolderItem(item),
+          });
+        }
+        return result;
+      },
+
+      getSize(filePath: string): number {
+        const item = getItem(filePath);
+        if (!item || isFolderItem(item)) return 0;
+        return Number(awaitSync(item.GetBasicPropertiesAsync()).Size);
+      },
+
+      getLastModified(targetPath: string): Date {
+        const item = getItem(targetPath);
+        if (!item) return new Date();
+        const raw = awaitSync(item.GetBasicPropertiesAsync()).DateModified;
+        if (raw instanceof Date) return raw;
+        const ticks = Number(raw?.UniversalTime ?? raw);
+        return Number.isFinite(ticks) ? new Date(ticks / 10000 - 11644473600000) : new Date();
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
 function createDefaultBackend(): FileSystemBackend {
-  return createAndroidFileSystemBackend() ?? createMemoryFileSystemBackend();
+  return (
+    createAndroidFileSystemBackend() ??
+    createWindowsFileSystemBackend() ??
+    createMemoryFileSystemBackend()
+  );
 }
 
 let activeBackend: FileSystemBackend = createDefaultBackend();
@@ -1204,7 +1516,7 @@ export class File extends FileSystemEntity {
     }
   }
 
-  readSync(onError?: (error: unknown) => void): Uint8Array {
+  readSync(onError?: (error: any) => any): any {
     try {
       return activeBackend.readBytes(this._path);
     } catch (err) {
@@ -1216,7 +1528,7 @@ export class File extends FileSystemEntity {
     }
   }
 
-  async read(): Promise<Uint8Array> {
+  async read(): Promise<any> {
     this._isLocked = true;
     try {
       return activeBackend.readBytes(this._path);
@@ -1226,8 +1538,8 @@ export class File extends FileSystemEntity {
   }
 
   writeSync(
-    content: Uint8Array | ArrayBuffer | ArrayBufferView | string,
-    onError?: (error: unknown) => void,
+    content: any,
+    onError?: (error: any) => any,
   ): void {
     try {
       activeBackend.writeBytes(this._path, toBytes(content));
@@ -1240,7 +1552,7 @@ export class File extends FileSystemEntity {
     }
   }
 
-  async write(content: Uint8Array | ArrayBuffer | ArrayBufferView | string): Promise<void> {
+  async write(content: any): Promise<void> {
     this._isLocked = true;
     try {
       activeBackend.writeBytes(this._path, toBytes(content));
@@ -1250,8 +1562,8 @@ export class File extends FileSystemEntity {
   }
 
   appendSync(
-    content: Uint8Array | ArrayBuffer | ArrayBufferView | string,
-    onError?: (error: unknown) => void,
+    content: any,
+    onError?: (error: any) => any,
   ): void {
     try {
       activeBackend.appendBytes(this._path, toBytes(content));
@@ -1264,7 +1576,7 @@ export class File extends FileSystemEntity {
     }
   }
 
-  async append(content: Uint8Array | ArrayBuffer | ArrayBufferView | string): Promise<void> {
+  async append(content: any): Promise<void> {
     this._isLocked = true;
     try {
       activeBackend.appendBytes(this._path, toBytes(content));

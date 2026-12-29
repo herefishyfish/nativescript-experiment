@@ -194,6 +194,24 @@ function buildDtsDeclarations(pkgDir) {
         '    orientation?: () => DeviceOrientation;',
         '    systemAppearance?: () => SystemAppearance;',
         '    layoutDirection?: () => LayoutDirection;',
+        '    on: (eventNames: string, callback: (args: any) => void, thisArg?: any) => void;',
+        '    once: (eventNames: string, callback: (args: any) => void, thisArg?: any) => void;',
+        '    off: (eventNames: string, callback?: (args: any) => void, thisArg?: any) => void;',
+        '    addEventListener: (eventNames: string, callback: (args: any) => void, thisArg?: any) => void;',
+        '    removeEventListener: (eventNames: string, callback?: (args: any) => void, thisArg?: any) => void;',
+        '    notify: (data: any) => void;',
+        '    hasListeners: (eventName: string) => boolean;',
+        "    readonly activityCreatedEvent: 'activityCreated';",
+        "    readonly activityDestroyedEvent: 'activityDestroyed';",
+        "    readonly activityStartedEvent: 'activityStarted';",
+        "    readonly activityPausedEvent: 'activityPaused';",
+        "    readonly activityResumedEvent: 'activityResumed';",
+        "    readonly activityStoppedEvent: 'activityStopped';",
+        "    readonly saveActivityStateEvent: 'saveActivityState';",
+        "    readonly activityResultEvent: 'activityResult';",
+        "    readonly activityBackPressedEvent: 'activityBackPressed';",
+        "    readonly activityNewIntentEvent: 'activityNewIntent';",
+        "    readonly activityRequestPermissionsEvent: 'activityRequestPermissions';",
         '    [key: string]: any;',
         '}',
       ].join('\n'),
@@ -320,6 +338,9 @@ function stagePackageFiles(pkgDir, { version, builtAar, withMason }) {
     'accessibility/accessibility-properties/index.js',
     'accessibility/accessibility-properties.js',
     'application/index.js',
+    'application/window-helper/index.js',
+    'application/window-helper.js',
+    'application/window-helper.windows.js',
     'application-settings/index.js',
     'color/index.js',
     'config/index.js',
@@ -345,6 +366,8 @@ function stagePackageFiles(pkgDir, { version, builtAar, withMason }) {
     'ui/animation/index.js',
     'ui/animation/animation-shared/index.js',
     'ui/animation/animation-shared.js',
+    'ui/animation/keyframe-animation/index.js',
+    'ui/animation/keyframe-animation.js',
     'ui/builder/index.js',
     'ui/button/index.js',
     'ui/collection-view/index.js',
@@ -354,10 +377,14 @@ function stagePackageFiles(pkgDir, { version, builtAar, withMason }) {
     'ui/core/view/index.js',
     'ui/core/view/view-common/index.js',
     'ui/core/view/view-common.js',
+    'ui/core/view/gtk-layout/index.js',
+    'ui/core/view/gtk-layout.js',
     'ui/core/view-base/index.js',
     'ui/dialogs/index.js',
     'ui/editable-text-base/index.js',
     'ui/editable-text-base.js',
+    'ui/editable-text-base/editable-text-base-common/index.js',
+    'ui/editable-text-base/editable-text-base-common.js',
     'ui/gestures/index.js',
     'ui/gestures/touch-manager/index.js',
     'ui/gestures/touch-manager.js',
@@ -379,9 +406,23 @@ function stagePackageFiles(pkgDir, { version, builtAar, withMason }) {
     'ui/search-bar/index.js',
     'ui/segmented-bar/index.js',
     'ui/slider/index.js',
+    'ui/split-view/index.js',
+    'ui/split-view.js',
+    'ui/split-view/split-view-common/index.js',
+    'ui/split-view/split-view-common.js',
     'ui/styling/background/index.js',
+    'ui/styling/css-selector/index.js',
+    'ui/styling/css-selector.js',
+    'ui/styling/css-shadow/index.js',
+    'ui/styling/css-shadow.js',
+    'ui/styling/css-transform/index.js',
+    'ui/styling/css-transform.js',
     'ui/styling/font/index.js',
+    'ui/styling/font-common/index.js',
+    'ui/styling/font-common.js',
     'ui/styling/style/index.js',
+    'ui/styling/style-properties/index.js',
+    'ui/styling/style-properties.js',
     'ui/styling/style-scope/index.js',
     'ui/styling/style-scope.js',
     'ui/switch/index.js',
@@ -410,6 +451,52 @@ function stagePackageFiles(pkgDir, { version, builtAar, withMason }) {
   for (const rel of deepSubpaths) {
     writeForwarder(pkgDir, rel);
   }
+
+  // Dedicated `abortcontroller` subpath exporting default `AbortController` + named `{ AbortController, AbortSignal }`
+  // (required by `@nativescript/angular/polyfills`).
+  const abortCtrlRoot = [
+    "import { AbortController, AbortSignal } from './index.js';",
+    'export { AbortController, AbortSignal };',
+    'export default AbortController;',
+    '',
+  ].join('\n');
+  mkdirSync(path.join(pkgDir, 'abortcontroller'), { recursive: true });
+  writeFileSync(path.join(pkgDir, 'abortcontroller.js'), abortCtrlRoot, 'utf8');
+  writeFileSync(
+    path.join(pkgDir, 'abortcontroller', 'index.js'),
+    abortCtrlRoot.replace("'./index.js'", "'../index.js'"),
+    'utf8',
+  );
+  writeFileSync(
+    path.join(pkgDir, 'abortcontroller.d.ts'),
+    "import { AbortController, AbortSignal } from './index.js';\nexport { AbortController, AbortSignal };\nexport default AbortController;\n",
+    'utf8',
+  );
+  writeFileSync(
+    path.join(pkgDir, 'abortcontroller', 'index.d.ts'),
+    "import { AbortController, AbortSignal } from '../index.js';\nexport { AbortController, AbortSignal };\nexport default AbortController;\n",
+    'utf8',
+  );
+
+  // Dedicated `ui/slider/slider-common` subpath required by `@nativescript-community/ui-slider`
+  // (maps `valueProperty`, `minValueProperty`, `maxValueProperty` to Slider's properties).
+  const sliderCommonContent = [
+    "export * from '../../index.js';",
+    'export {',
+    '  Slider as SliderBase,',
+    '  sliderValueProperty as valueProperty,',
+    '  sliderMinValueProperty as minValueProperty,',
+    '  sliderMaxValueProperty as maxValueProperty,',
+    "} from '../../index.js';",
+    '',
+  ].join('\n');
+  mkdirSync(path.join(pkgDir, 'ui', 'slider', 'slider-common'), { recursive: true });
+  writeFileSync(path.join(pkgDir, 'ui', 'slider', 'slider-common.js'), sliderCommonContent, 'utf8');
+  writeFileSync(
+    path.join(pkgDir, 'ui', 'slider', 'slider-common', 'index.js'),
+    sliderCommonContent.replaceAll("'../../index.js'", "'../../../index.js'"),
+    'utf8',
+  );
 
   // Dedicated `ui/segmented-bar/segmented-bar-common` subpath required by `@nativescript-community/ui-segmentedbar`
   // (maps `itemsProperty` & `selectedIndexProperty` to SegmentedBar's properties rather than TabView's).
@@ -497,6 +584,7 @@ android {
     nativescript: {
       platforms: {
         android: '9.0.0',
+        windows: '9.1.0',
       },
     },
     license: 'Apache-2.0',

@@ -37,6 +37,8 @@ export function resumeViewBaseNativeUpdates(this: ViewBase, syncAllSetProperties
   const pending = this._suspendedUpdates;
   this._suspendedUpdates = null;
 
+  this.onResumeNativeUpdates();
+
   if (!syncAllSetProperties) {
     if (pending !== null) {
       const batched = this._beginAndroidResumeBatch();
@@ -205,7 +207,7 @@ export function setupViewBaseUI(this: ViewBase, context?: CompatKernelHost<any> 
           ) {
             deferSabParentAttach = true;
           } else {
-            this.parent._attachChildNativeView(this, atIndex);
+            this.parent._addViewToNativeVisualTree(this, atIndex);
           }
         }
         // Record flag on local variable outside inner try via outer scope below
@@ -232,7 +234,7 @@ export function setupViewBaseUI(this: ViewBase, context?: CompatKernelHost<any> 
         if (host !== null && this.parent != null && this.parent.nodeId !== 0 && this.nodeId !== 0) {
           this._attachToParentInKernel(host, this.parent, atIndex);
         } else if (host === null && this.parent != null) {
-          this.parent._attachChildNativeView(this, atIndex);
+          this.parent._addViewToNativeVisualTree(this, atIndex);
         }
       }
 
@@ -264,8 +266,10 @@ export function setupViewBaseUI(this: ViewBase, context?: CompatKernelHost<any> 
     }
 
     for (let i = 0; i < this._children.length; i++) {
-      const child = this._children[i]!;
-      child._setupUI(host, i);
+      const child = this._children[i];
+      if (child && typeof child._setupUI === 'function') {
+        child._setupUI(host, i);
+      }
     }
 
     if (pendingSabParentAttach && sabSession !== null && this.parent != null) {
@@ -283,11 +287,11 @@ export function setupViewBaseUI(this: ViewBase, context?: CompatKernelHost<any> 
 }
 
 export function findFirstMountedSabAnchor(node: ViewBase, exclude: ViewBase): number {
-  if (node === exclude) return 0;
+  if (!node || typeof node !== 'object' || node === exclude) return 0;
   if (node._sabNodeId !== 0 && node._isAddedToNativeVisualTree) {
     return node._sabNodeId;
   }
-  if (node._sabNodeId === 0 && node._children.length > 0) {
+  if (node._sabNodeId === 0 && Array.isArray(node._children) && node._children.length > 0) {
     for (let i = 0; i < node._children.length; i++) {
       const found = findFirstMountedSabAnchor(node._children[i]!, exclude);
       if (found !== 0) return found;
@@ -338,7 +342,10 @@ export function tearDownViewBaseUI(this: ViewBase, _force?: boolean): void {
   }
 
   for (let i = this._children.length - 1; i >= 0; i--) {
-    this._children[i]!._tearDownUI(true);
+    const child = this._children[i];
+    if (child && typeof child._tearDownUI === 'function') {
+      child._tearDownUI(true);
+    }
   }
 
   const host = this.kernelHost;
@@ -366,10 +373,10 @@ export function tearDownViewBaseUI(this: ViewBase, _force?: boolean): void {
       this._isAddedToNativeVisualTree &&
       this._nativeView !== undefined
     ) {
-      this.parent._detachChildNativeView(this);
+      this.parent._removeViewFromNativeVisualTree(this);
     }
   } else if (host === null && this.parent != null && this._isAddedToNativeVisualTree) {
-    this.parent._detachChildNativeView(this);
+    this.parent._removeViewFromNativeVisualTree(this);
   }
 
   if (this._nativeView !== undefined) {
@@ -509,6 +516,7 @@ export function addViewToViewBase(this: ViewBase, view: ViewBase, atIndex?: numb
     throw new Error(`View already has a parent. View: ${view} Parent: ${view.parent}`);
   }
   view.parent = this;
+  view._parentChanged(undefined);
 
   if (this._hasInheritedProps || view._hasInheritedFromParent) {
     const inheritedProps = getInheritedProperties(this);
@@ -549,6 +557,7 @@ export function removeViewFromViewBase(this: ViewBase, view: ViewBase): void {
     view.onUnloaded();
   }
   view.parent = undefined;
+  view._parentChanged(this);
   if (hasAnyCssScopesOrAppCss() && view._activeCssScope !== undefined && view._styleScope === undefined) {
     view._setPropagatedCssScope(undefined);
   }
@@ -595,6 +604,7 @@ export function insertChildInViewBase(this: ViewBase, child: ViewBase, atIndex: 
     this._children.splice(clampedIndex, 0, child);
   }
   child._parent = this;
+  child._parentChanged(undefined);
 
   // Propagate inherited properties from parent to newly attached child (zero work when
   // neither parent has inherited properties nor child carries a prior inherited value).
@@ -642,6 +652,7 @@ export function removeChildFromViewBase(this: ViewBase, child: ViewBase): void {
 
   this._children.splice(idx, 1);
   child._parent = undefined;
+  child._parentChanged(this);
   if (
     hasAnyCssScopesOrAppCss() &&
     child._activeCssScope !== undefined &&

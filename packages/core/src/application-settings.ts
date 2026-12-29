@@ -184,6 +184,43 @@ function resolveSharedPreferences(): AndroidSharedPreferences | null {
   return null;
 }
 
+interface WindowsPropertySetLike {
+  HasKey(key: string): boolean;
+  Lookup(key: string): unknown;
+  Insert(key: string, value: unknown): boolean;
+  Remove(key: string): void;
+  Clear(): void;
+  First(): { HasCurrent: boolean; Current: { Key: string }; MoveNext(): boolean } | null;
+}
+
+function resolveWindowsLocalSettings(): WindowsPropertySetLike | null {
+  if (customSharedPreferences) {
+    return null;
+  }
+  try {
+    const g = globalThis as unknown as {
+      Windows?: {
+        Storage?: {
+          ApplicationData?: {
+            Current?: {
+              LocalSettings?: {
+                Values?: WindowsPropertySetLike;
+              };
+            };
+          };
+        };
+      };
+    };
+    const values = g.Windows?.Storage?.ApplicationData?.Current?.LocalSettings?.Values;
+    if (values && typeof values.HasKey === 'function') {
+      return values;
+    }
+  } catch {
+    // Unpackaged WinUI apps may throw when accessing ApplicationData.Current; fall back cleanly.
+  }
+  return null;
+}
+
 function assertValidKey(key: string): void {
   if (typeof key !== 'string') {
     throw new TypeError(`key: '${String(key)}' must be a string`);
@@ -206,6 +243,10 @@ export function hasKey(key: string): boolean {
   if (prefs) {
     return prefs.contains(key);
   }
+  const winValues = resolveWindowsLocalSettings();
+  if (winValues) {
+    return Boolean(winValues.HasKey(key));
+  }
   return memoryStore.has(key);
 }
 
@@ -225,6 +266,10 @@ export function getBoolean(key: string, defaultValue?: boolean): boolean {
       return prefs.getBoolean(key, false);
     }
     return defaultValue as boolean;
+  }
+  const winValues = resolveWindowsLocalSettings();
+  if (winValues) {
+    return winValues.HasKey(key) ? Boolean(winValues.Lookup(key)) : (defaultValue as boolean);
   }
   if (memoryStore.has(key)) {
     return Boolean(memoryStore.get(key));
@@ -247,6 +292,11 @@ export function setBoolean(key: string, value: boolean): void {
     editor.apply();
     return;
   }
+  const winValues = resolveWindowsLocalSettings();
+  if (winValues) {
+    winValues.Insert(key, value);
+    return;
+  }
   memoryStore.set(key, value);
 }
 
@@ -263,6 +313,10 @@ export function getString(key: string, defaultValue?: string): string {
       return prefs.getString(key, '');
     }
     return defaultValue as string;
+  }
+  const winValues = resolveWindowsLocalSettings();
+  if (winValues) {
+    return winValues.HasKey(key) ? String(winValues.Lookup(key)) : (defaultValue as string);
   }
   if (memoryStore.has(key)) {
     return String(memoryStore.get(key));
@@ -283,6 +337,11 @@ export function setString(key: string, value: string): void {
     const editor = prefs.edit();
     editor.putString(key, value);
     editor.apply();
+    return;
+  }
+  const winValues = resolveWindowsLocalSettings();
+  if (winValues) {
+    winValues.Insert(key, value);
     return;
   }
   memoryStore.set(key, value);
@@ -324,6 +383,10 @@ export function getNumber(key: string, defaultValue?: number): number {
     }
     return defaultValue as number;
   }
+  const winValues = resolveWindowsLocalSettings();
+  if (winValues) {
+    return winValues.HasKey(key) ? Number(winValues.Lookup(key)) : (defaultValue as number);
+  }
   if (memoryStore.has(key)) {
     return Number(memoryStore.get(key));
   }
@@ -354,6 +417,11 @@ export function setNumber(key: string, value: number): void {
     editor.apply();
     return;
   }
+  const winValues = resolveWindowsLocalSettings();
+  if (winValues) {
+    winValues.Insert(key, value);
+    return;
+  }
   memoryStore.set(key, value);
 }
 
@@ -371,6 +439,13 @@ export function remove(key: string): void {
     editor.apply();
     return;
   }
+  const winValues = resolveWindowsLocalSettings();
+  if (winValues) {
+    if (winValues.HasKey(key)) {
+      winValues.Remove(key);
+    }
+    return;
+  }
   memoryStore.delete(key);
 }
 
@@ -385,6 +460,11 @@ export function clear(): void {
     prefs.edit().clear().apply();
     return;
   }
+  const winValues = resolveWindowsLocalSettings();
+  if (winValues) {
+    winValues.Clear();
+    return;
+  }
   memoryStore.clear();
 }
 
@@ -396,6 +476,9 @@ export function flush(): boolean {
   const prefs = resolveSharedPreferences();
   if (prefs) {
     return Boolean(prefs.edit().commit());
+  }
+  if (resolveWindowsLocalSettings()) {
+    return true;
   }
   return true;
 }
@@ -415,6 +498,16 @@ export function getAllKeys(): string[] {
       while (iterator.hasNext()) {
         result.push(String(iterator.next()));
       }
+    }
+    return result;
+  }
+  const winValues = resolveWindowsLocalSettings();
+  if (winValues) {
+    const iterator = winValues.First();
+    const result: string[] = [];
+    while (iterator && iterator.HasCurrent) {
+      result.push(String(iterator.Current.Key));
+      iterator.MoveNext();
     }
     return result;
   }

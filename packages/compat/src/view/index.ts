@@ -57,4 +57,4 @@ export { ViewBase } from './view-base.js';
 export * from './view-box-properties.js';
 export * from './view-style-properties.js';
 export { View } from './view.js';
-export { AndroidHelper, eachDescendant, getViewById } from './view-helpers.js';
+export { AndroidHelper, PseudoClassHandler, eachDescendant, getViewById } from './view-helpers.js';

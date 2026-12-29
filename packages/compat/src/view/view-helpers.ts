@@ -7,6 +7,30 @@ import { parseCssColorValue, type CssColorLike } from '../css/style.js';
 import type { ViewBase } from './view-base.js';
 
 /**
+ * Method decorator matching `@nativescript/core`'s `PseudoClassHandler(...pseudoClasses)`
+ * (used by `@triniwiz/nativescript-masonkit` to subscribe to `:hover`, `:active`, `:focus`, etc.).
+ */
+export function PseudoClassHandler(...pseudoClasses: string[]): MethodDecorator {
+  const stateEventNames = pseudoClasses.map((s) => `:${s}`);
+  return (target: object, propertyKey: string | symbol): void => {
+    const subscribeKey = Symbol(`${String(propertyKey)}_flag`);
+    const onSubscribe = function (this: Record<string | symbol, any>, subscribe: boolean): void {
+      if (subscribe != Boolean(this[subscribeKey])) {
+        this[subscribeKey] = subscribe;
+        const handler = this[propertyKey];
+        if (typeof handler === 'function') {
+          handler.call(this, subscribe);
+        }
+      }
+    };
+    const proto = target as Record<string, unknown>;
+    for (let i = 0; i < stateEventNames.length; i++) {
+      proto[stateEventNames[i]!] = onSubscribe;
+    }
+  };
+}
+
+/**
  * Traverse every descendant of `view` in depth-first order.
  * Mirrors `@nativescript/core`'s standalone `eachDescendant(view, callback)` export.
  */

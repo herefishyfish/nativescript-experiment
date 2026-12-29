@@ -29,6 +29,11 @@ import {
 import { getAndroidExperimentNamespace } from './android-legacy.js';
 import { LayoutBase } from './layout-base.js';
 import { isViewCollapsed } from './layout-utils.js';
+import {
+  isWindowsWinUIRuntime,
+  syncWinUIGridChildCell,
+  syncWinUIGridSpecs,
+} from '../windows-winui.js';
 
 export type GridUnitType = 'pixel' | 'star' | 'auto';
 
@@ -1051,6 +1056,10 @@ export class GridLayout extends LayoutBase {
         }
       | undefined;
     if (!native) return;
+    if (isWindowsWinUIRuntime()) {
+      syncWinUIGridSpecs(native, this._rows, this._cols);
+      return;
+    }
     const rowsSpec = this._rows.length > 0 ? this._rows.map((s) => s.toSpecString()).join(',') : null;
     const colsSpec = this._cols.length > 0 ? this._cols.map((s) => s.toSpecString()).join(',') : null;
     if (typeof native.setSpecs === 'function') {
@@ -1110,6 +1119,16 @@ export class GridLayout extends LayoutBase {
     const native = this._nativeView as
       | { setChildCell?: (c: unknown, r: number, col: number, rs: number, cs: number) => void }
       | undefined;
+    if (isWindowsWinUIRuntime() && child._nativeView !== undefined) {
+      syncWinUIGridChildCell(
+        child._nativeView,
+        child.row,
+        child.col,
+        child.rowSpan,
+        child.colSpan,
+      );
+      return;
+    }
     if (
       native &&
       typeof native.setChildCell === 'function' &&
@@ -1144,6 +1163,10 @@ export class GridLayout extends LayoutBase {
       return;
     }
     const native = this._nativeView as { setRows?: (s: string) => void } | undefined;
+    if (isWindowsWinUIRuntime() && native) {
+      syncWinUIGridSpecs(native, this._rows, this._cols);
+      return;
+    }
     native?.setRows?.(value ?? '');
   }
 
@@ -1158,6 +1181,10 @@ export class GridLayout extends LayoutBase {
       return;
     }
     const native = this._nativeView as { setColumns?: (s: string) => void } | undefined;
+    if (isWindowsWinUIRuntime() && native) {
+      syncWinUIGridSpecs(native, this._rows, this._cols);
+      return;
+    }
     native?.setColumns?.(value ?? '');
   }
 

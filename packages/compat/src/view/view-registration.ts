@@ -4,10 +4,12 @@
  */
 
 import { applyCssPropertyValue } from '../css/css-tree.js';
+import { Style } from '../css/style.js';
 import {
   CssProperty,
   InheritedCssProperty,
   ShorthandProperty,
+  _getStyleProperties,
 } from '../properties.js';
 import { StandardSabOpcode, markSabBuiltin } from '../sab-android.js';
 import {
@@ -77,11 +79,15 @@ import {
   flexWrapProperty,
   fontFamilyProperty,
   fontProperty,
+  fontScaleInternalProperty,
   fontSizeProperty,
   fontStyleProperty,
   fontWeightProperty,
   gapProperty,
   horizontalAlignmentProperty,
+  iosAccessibilityAdjustsFontSizeProperty,
+  iosAccessibilityMaxFontScaleProperty,
+  iosAccessibilityMinFontScaleProperty,
   iosCornerShapeProperty,
   isEnabledProperty,
   isUserInteractionEnabledProperty,
@@ -93,6 +99,7 @@ import {
   orderProperty,
   originXProperty,
   originYProperty,
+  perspectiveProperty,
   rotateProperty,
   rotateXProperty,
   rotateYProperty,
@@ -105,6 +112,7 @@ import {
   textAlignmentProperty,
   textDecorationProperty,
   textOverflowProperty,
+  textShadowProperty,
   textTransformProperty,
   topProperty,
   translateXProperty,
@@ -307,6 +315,12 @@ export function registerViewClass(ViewClass: typeof View): void {
   clipPathProperty.register(ViewClass);
   zIndexProperty.register(ViewClass);
   boxShadowProperty.register(ViewClass);
+  textShadowProperty.register(ViewClass);
+  perspectiveProperty.register(ViewClass);
+  fontScaleInternalProperty.register(ViewClass);
+  iosAccessibilityAdjustsFontSizeProperty.register(ViewClass);
+  iosAccessibilityMinFontScaleProperty.register(ViewClass);
+  iosAccessibilityMaxFontScaleProperty.register(ViewClass);
   directionProperty.register(ViewClass);
   cornerShapeProperty.register(ViewClass);
   iosCornerShapeProperty.register(ViewClass);
@@ -413,5 +427,46 @@ export function registerViewClass(ViewClass: typeof View): void {
     maxHeightProperty,
   ]) {
     installCssKeywordInterception(ViewClass, cssProp);
+  }
+
+  // Mirror `keyframe:<name>` and `cssLocalName` accessors onto `Style.prototype` so
+  // CSS transition/keyframe engines (e.g. MasonKit) can read/write `style[prop.keyframe]`
+  // and wrap `Style.prototype[prop.cssLocalName]` seamlessly.
+  const styleProto = Style.prototype as unknown as Record<string, unknown>;
+  for (const prop of _getStyleProperties()) {
+    const p = prop as unknown as {
+      name: string;
+      cssName?: string;
+      cssLocalName?: string;
+      keyframe?: string;
+    };
+    const keyframeKey = p.keyframe;
+    if (keyframeKey && !Object.getOwnPropertyDescriptor(styleProto, keyframeKey)) {
+      Object.defineProperty(styleProto, keyframeKey, {
+        configurable: true,
+        enumerable: false,
+        get(this: Style) {
+          const owner = this.view as unknown as Record<string, unknown> | undefined;
+          return owner ? owner[keyframeKey] : undefined;
+        },
+        set(this: Style, value: unknown) {
+          const owner = this.view as unknown as Record<string, unknown> | undefined;
+          if (owner) {
+            owner[keyframeKey] = value;
+          }
+        },
+      });
+    }
+    const localName = p.cssLocalName;
+    if (
+      localName &&
+      localName !== p.name &&
+      !Object.getOwnPropertyDescriptor(styleProto, localName)
+    ) {
+      const nameDesc = Object.getOwnPropertyDescriptor(styleProto, p.name);
+      if (nameDesc) {
+        Object.defineProperty(styleProto, localName, nameDesc);
+      }
+    }
   }
 }

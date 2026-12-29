@@ -94,7 +94,24 @@ export {
   Color,
   knownColors,
   type IColor,
+  type WindowsColorStruct,
 } from './color/index.js';
+
+export {
+  AbortController,
+  AbortSignal,
+} from './abortcontroller.js';
+
+export type {
+  BundlerType,
+  IAndroidConfig,
+  IConfigEmbed,
+  IIOSConfig,
+  ILinuxConfig,
+  IWindowsConfig,
+  NativeScriptConfig,
+  UncaughtErrorPolicy,
+} from './config.js';
 
 export {
   Device,
@@ -142,6 +159,8 @@ export {
   clearInterval,
   clearTimeout,
   convertString,
+  dataDeserialize,
+  dataSerialize,
   debounce,
   dispatchToMainThread,
   dispatchToUIThread,
@@ -168,6 +187,7 @@ export {
   layout,
   mainThreadify,
   openUrl,
+  queueMacrotask,
   releaseNativeObject,
   resolveFilePath,
   runtimeCopiesTypedArraysToByteArrays,

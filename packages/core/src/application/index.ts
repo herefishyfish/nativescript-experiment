@@ -96,10 +96,53 @@ export interface PlatformHostSlot {
   readonly platform: PlatformHostKey;
   nativeApp?: unknown;
   context?: unknown;
+  startActivity?: unknown;
+  foregroundActivity?: unknown;
   foregroundWindow?: unknown;
+  paused?: boolean;
+  init?: (nativeApp: unknown) => void;
+  getNativeApplication?: () => unknown;
   orientation?: () => DeviceOrientation;
   systemAppearance?: () => SystemAppearance;
   layoutDirection?: () => LayoutDirection;
+  on?: <T extends ApplicationEventData = ApplicationEventData>(
+    eventNames: string,
+    callback: ApplicationEventCallback<T>,
+    thisArg?: unknown,
+  ) => void;
+  once?: <T extends ApplicationEventData = ApplicationEventData>(
+    eventNames: string,
+    callback: ApplicationEventCallback<T>,
+    thisArg?: unknown,
+  ) => void;
+  off?: <T extends ApplicationEventData = ApplicationEventData>(
+    eventNames: string,
+    callback?: ApplicationEventCallback<T>,
+    thisArg?: unknown,
+  ) => void;
+  addEventListener?: <T extends ApplicationEventData = ApplicationEventData>(
+    eventNames: string,
+    callback: ApplicationEventCallback<T>,
+    thisArg?: unknown,
+  ) => void;
+  removeEventListener?: <T extends ApplicationEventData = ApplicationEventData>(
+    eventNames: string,
+    callback?: ApplicationEventCallback<T>,
+    thisArg?: unknown,
+  ) => void;
+  notify?: <T extends ApplicationEventData>(data: T) => void;
+  hasListeners?: (eventName: string) => boolean;
+  readonly activityCreatedEvent?: 'activityCreated';
+  readonly activityDestroyedEvent?: 'activityDestroyed';
+  readonly activityStartedEvent?: 'activityStarted';
+  readonly activityPausedEvent?: 'activityPaused';
+  readonly activityResumedEvent?: 'activityResumed';
+  readonly activityStoppedEvent?: 'activityStopped';
+  readonly saveActivityStateEvent?: 'saveActivityState';
+  readonly activityResultEvent?: 'activityResult';
+  readonly activityBackPressedEvent?: 'activityBackPressed';
+  readonly activityNewIntentEvent?: 'activityNewIntent';
+  readonly activityRequestPermissionsEvent?: 'activityRequestPermissions';
   [key: string]: unknown;
 }
 
@@ -273,6 +316,43 @@ export class ApplicationManager {
     }
     if (typeof decorated.layoutDirection !== 'function') {
       decorated.layoutDirection = () => this.layoutDirection();
+    }
+    if (typeof decorated.on !== 'function') {
+      decorated.on = (eventNames, callback, thisArg) => this.on(eventNames, callback, thisArg);
+    }
+    if (typeof decorated.once !== 'function') {
+      decorated.once = (eventNames, callback, thisArg) => this.once(eventNames, callback, thisArg);
+    }
+    if (typeof decorated.off !== 'function') {
+      decorated.off = (eventNames, callback, thisArg) => this.off(eventNames, callback, thisArg);
+    }
+    if (typeof decorated.addEventListener !== 'function') {
+      decorated.addEventListener = (eventNames, callback, thisArg) =>
+        this.on(eventNames, callback, thisArg);
+    }
+    if (typeof decorated.removeEventListener !== 'function') {
+      decorated.removeEventListener = (eventNames, callback, thisArg) =>
+        this.off(eventNames, callback, thisArg);
+    }
+    if (typeof decorated.notify !== 'function') {
+      decorated.notify = (data) => this.notify(data);
+    }
+    if (typeof decorated.hasListeners !== 'function') {
+      decorated.hasListeners = (eventName) => this.hasListeners(eventName);
+    }
+    if (decorated.platform === 'android') {
+      const slot = decorated as Record<string, unknown>;
+      slot['activityCreatedEvent'] ??= 'activityCreated';
+      slot['activityDestroyedEvent'] ??= 'activityDestroyed';
+      slot['activityStartedEvent'] ??= 'activityStarted';
+      slot['activityPausedEvent'] ??= 'activityPaused';
+      slot['activityResumedEvent'] ??= 'activityResumed';
+      slot['activityStoppedEvent'] ??= 'activityStopped';
+      slot['saveActivityStateEvent'] ??= 'saveActivityState';
+      slot['activityResultEvent'] ??= 'activityResult';
+      slot['activityBackPressedEvent'] ??= 'activityBackPressed';
+      slot['activityNewIntentEvent'] ??= 'activityNewIntent';
+      slot['activityRequestPermissionsEvent'] ??= 'activityRequestPermissions';
     }
     return decorated;
   }
@@ -508,6 +588,12 @@ export class ApplicationManager {
     return this._hasLaunched;
   }
 
+  /** @internal Mark the application as launched/running when driven by a platform host bridge. */
+  _markLaunched(): void {
+    this._isRunning = true;
+    this._hasLaunched = true;
+  }
+
   hasDisplayed(): boolean {
     return this._displayedFired;
   }
@@ -520,7 +606,7 @@ export class ApplicationManager {
     this._mainEntry = entry;
   }
 
-  getRootView<T = unknown>(): T | undefined {
+  getRootView<T = any>(): T | undefined {
     return this._rootView as T | undefined;
   }
 
@@ -827,7 +913,7 @@ export function setNativeApp(app: unknown): void {
   Application.setNativeApplication(app);
 }
 
-export function getRootView<T = unknown>(): T | undefined {
+export function getRootView<T = any>(): T | undefined {
   return Application.getRootView<T>();
 }
 

@@ -11,6 +11,7 @@ import {
   WrapLayout,
 } from '../layouts/index.js';
 import { DatePicker, ListPicker, TimePicker } from '../pickers.js';
+import { SplitView } from '../navigation/split-view.js';
 import { registerElement } from '../registry.js';
 import { View } from '../view.js';
 import { FormattedString, Span } from './formatted-string.js';
@@ -58,6 +59,7 @@ export function registerCoreElements(): void {
   registerElement('DockLayout', () => DockLayout, layoutMeta);
   registerElement('WrapLayout', () => WrapLayout, layoutMeta);
   registerElement('AbsoluteLayout', () => AbsoluteLayout, layoutMeta);
+  registerElement('SplitView', () => SplitView, layoutMeta);
 
   registerElement('Label', () => Label, {
     widgetOpcode: CompatWidgetOpcode.TEXT,

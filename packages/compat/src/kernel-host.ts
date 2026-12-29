@@ -58,8 +58,8 @@ export interface CompatKernelHost<TNode extends number = number> {
  * order with the node's create/destroy commands.
  */
 export interface CompatNativeViewBridge {
-  readonly platform: 'android' | 'ios';
-  /** Value exposed as `view._context` (Android `Context`; unused on iOS). */
+  readonly platform: 'android' | 'ios' | 'windows' | 'linux' | 'macos';
+  /** Value exposed as `view._context` (Android `Context` or desktop host handle; unused on iOS). */
   readonly context: unknown;
   /** Park `nativeView` in the platform runtime and return a non-zero handle. */
   registerNativeView(nativeView: unknown): number;

@@ -41,6 +41,7 @@ import type { View } from './view.js';
 
 export const opacityProperty = new CoercibleProperty<View, number>({
   name: 'opacity',
+  cssName: 'opacity',
   defaultValue: 1,
   valueConverter: (v) => {
     const parsed = Number.parseFloat(v);
@@ -336,6 +337,59 @@ export const boxShadowProperty = new CssProperty<View, string | undefined>({
   name: 'boxShadow',
   cssName: 'box-shadow',
   defaultValue: undefined,
+});
+
+export const textShadowProperty = new CssProperty<View, any>({
+  name: 'textShadow',
+  cssName: 'text-shadow',
+  defaultValue: undefined,
+});
+
+export const perspectiveProperty = new CssProperty<View, number>({
+  name: 'perspective',
+  cssName: 'perspective',
+  defaultValue: 300,
+  valueConverter: (v) => {
+    const n = Number.parseFloat(v);
+    return Number.isFinite(n) ? n : 300;
+  },
+});
+
+export const fontScaleInternalProperty = new InheritedCssProperty<View, number>({
+  name: 'fontScaleInternal',
+  cssName: 'font-scale-internal',
+  defaultValue: 1,
+  valueConverter: (v) => {
+    const n = Number.parseFloat(v);
+    return Number.isFinite(n) && n > 0 ? n : 1;
+  },
+});
+
+export const iosAccessibilityAdjustsFontSizeProperty = new InheritedCssProperty<View, boolean>({
+  name: 'iosAccessibilityAdjustsFontSize',
+  cssName: 'ios-accessibility-adjusts-font-size',
+  defaultValue: false,
+  valueConverter: booleanConverter,
+});
+
+export const iosAccessibilityMinFontScaleProperty = new InheritedCssProperty<View, number>({
+  name: 'iosAccessibilityMinFontScale',
+  cssName: 'ios-accessibility-min-font-scale',
+  defaultValue: 0,
+  valueConverter: (v) => {
+    const n = Number.parseFloat(v);
+    return Number.isFinite(n) ? n : 0;
+  },
+});
+
+export const iosAccessibilityMaxFontScaleProperty = new InheritedCssProperty<View, number>({
+  name: 'iosAccessibilityMaxFontScale',
+  cssName: 'ios-accessibility-max-font-scale',
+  defaultValue: 0,
+  valueConverter: (v) => {
+    const n = Number.parseFloat(v);
+    return Number.isFinite(n) ? n : 0;
+  },
 });
 
 export const directionProperty = new CssProperty<View, string | undefined>({

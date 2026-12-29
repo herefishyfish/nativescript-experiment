@@ -41,7 +41,11 @@ export interface ResizeOptions {
 export interface AndroidBitmapLike {
   getWidth(): number;
   getHeight(): number;
+  getPixel(x: number, y: number): number;
   compress?(format: unknown, quality: number, stream: unknown): boolean;
+  recycle?(): void;
+  isRecycled?(): boolean;
+  [key: string]: any;
 }
 
 interface NsImageHelperLike {
@@ -1614,15 +1618,16 @@ export class ImageSource {
     return Promise.resolve(this.toBase64String(format, quality));
   }
 
-  public resize(maxSize: number, options?: ResizeOptions): ImageSource {
+  public resize(maxSize: number, options?: boolean | ResizeOptions): ImageSource {
     if (Number.isNaN(this.width) || Number.isNaN(this.height)) {
       throw new Error('Cannot resize an empty ImageSource.');
     }
     const dim = getScaledDimensions(this.width, this.height, maxSize);
-    return this._createResizedExact(dim.width, dim.height, Boolean(options?.filter));
+    const filter = typeof options === 'boolean' ? options : Boolean(options?.filter);
+    return this._createResizedExact(dim.width, dim.height, filter);
   }
 
-  public resizeAsync(maxSize: number, options?: ResizeOptions): Promise<ImageSource> {
+  public resizeAsync(maxSize: number, options?: boolean | ResizeOptions): Promise<ImageSource> {
     return Promise.resolve(this.resize(maxSize, options));
   }
 }

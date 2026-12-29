@@ -99,6 +99,11 @@ function detectHostOs(): PlatformName {
   if (g['__WINDOWS__'] === true) {
     return platformNames.windows;
   }
+  if (
+    typeof (g['Microsoft'] as { UI?: { Xaml?: unknown } } | undefined)?.UI?.Xaml !== 'undefined'
+  ) {
+    return platformNames.windows;
+  }
   if (g['__LINUX__'] === true) {
     return platformNames.linux;
   }

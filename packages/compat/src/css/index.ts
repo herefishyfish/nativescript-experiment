@@ -38,6 +38,7 @@ export {
 } from './parser.js';
 
 export {
+  CSSHelper,
   SelectorCore,
   SelectorTier,
   calculateSpecificity,
@@ -45,6 +46,8 @@ export {
   compareSelectors,
   compareSpecificity,
   computeCascadeLayerRanks,
+  createSelector,
+  fromAstNode,
   layerPathToKey,
   matchesParsedSelector,
   matchesSelector,
@@ -56,6 +59,7 @@ export {
   type AttributeOperator,
   type AttributeSelectorPart,
   type CombinatorType,
+  type CompiledCssSelectorLike,
   type CompoundSelector,
   type CssNode,
   type ParsedSelector,
@@ -63,6 +67,8 @@ export {
   type RuleSet,
   type SpecificityTuple,
 } from './selector.js';
+
+export { parseCSSShadow, type ShadowCSSValues } from './css-shadow.js';
 
 export {
   CssAnimationParser,
@@ -96,6 +102,7 @@ export {
 
 export {
   CssScope,
+  CssState,
   StyleScope,
   ValueSource,
   _evaluateCssExpressions,

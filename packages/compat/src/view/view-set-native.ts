@@ -15,6 +15,12 @@ import {
 } from '../kernel-host.js';
 import { applyAndroidFontWeight } from '../layouts/android-legacy.js';
 import {
+  applyWinUIViewBackground,
+  applyWinUIViewOpacity,
+  applyWinUIViewVisibility,
+  isWindowsWinUIRuntime,
+} from '../windows-winui.js';
+import {
   StandardA11yProp,
   StandardLayoutF32Prop,
   StandardLayoutI32Prop,
@@ -373,6 +379,19 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
   proto[backgroundColorProperty.setNative] = function (this: View, value: string | number | CssColorLike | undefined): void {
     if (this.kernelHost !== null && this.nodeId !== 0) {
       this.kernelHost.setHostBgColor(this.nodeId, parseColorToRgba(colorToPrimitive(value)));
+      return;
+    }
+    if (this.kernelHost === null && isWindowsWinUIRuntime() && this._nativeView !== undefined) {
+      const argb =
+        value === undefined
+          ? null
+          : typeof value === 'object' && value !== null && 'argb' in value
+            ? (value as CssColorLike).argb
+            : (() => {
+                const rgba = parseColorToRgba(colorToPrimitive(value));
+                return ((((rgba & 0xff) << 24) | (rgba >>> 8)) >>> 0);
+              })();
+      applyWinUIViewBackground(this._nativeView, argb);
     }
   };
 
@@ -453,6 +472,10 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
     const native = this._nativeView as { setAlpha?: (a: number) => void } | undefined;
     if (native && typeof native.setAlpha === 'function') {
       native.setAlpha(value);
+      return;
+    }
+    if (this.kernelHost === null && isWindowsWinUIRuntime() && native) {
+      applyWinUIViewOpacity(native, value);
     }
   };
 
@@ -479,6 +502,10 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       const androidVis =
         normalized === 'hidden' ? 4 : normalized === 'collapse' || normalized === 'collapsed' ? 8 : 0;
       native.setVisibility(androidVis);
+      return;
+    }
+    if (this.kernelHost === null && isWindowsWinUIRuntime() && native) {
+      applyWinUIViewVisibility(native, value);
     }
   };
 

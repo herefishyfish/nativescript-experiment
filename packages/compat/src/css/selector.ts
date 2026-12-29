@@ -990,3 +990,56 @@ export function matchesSelectorList(
   }
   return false;
 }
+
+/**
+ * Compatibility wrapper matching `@nativescript/core/ui/styling/css-selector`'s
+ * `CSSHelper.createSelector(rawSelector)` used by `@nativescript/angular` animation driver.
+ */
+export interface CompiledCssSelectorLike {
+  readonly selector: string;
+  readonly parsed: ParsedSelector[];
+  readonly dynamic: boolean;
+  match(node: CssNode): boolean;
+}
+
+export function createSelector(rawSelector: string): CompiledCssSelectorLike {
+  const text = String(rawSelector ?? '').trim();
+  const parsed = parseSelectorList(text);
+  const dynamic = parsed.some((s) => s.dynamic);
+  return {
+    selector: text,
+    parsed,
+    dynamic,
+    match(node: CssNode): boolean {
+      if (!node) return false;
+      return matchesSelectorList(node, parsed);
+    },
+  };
+}
+
+/**
+ * Compatibility helper matching `@nativescript/core/ui/styling/css-selector`'s `fromAstNode()`
+ * used by `@triniwiz/nativescript-masonkit` container queries.
+ */
+export function fromAstNode(node: {
+  type?: string;
+  selectors?: string[];
+  declarations?: Array<{ type?: string; property?: string; value?: string }>;
+}): { selectors: string[]; declarations: Array<{ property: string; value: string }> } {
+  const selectors = Array.isArray(node?.selectors) ? node.selectors.slice() : [];
+  const rawDecls = Array.isArray(node?.declarations) ? node.declarations : [];
+  const declarations: Array<{ property: string; value: string }> = [];
+  for (let i = 0; i < rawDecls.length; i++) {
+    const d = rawDecls[i];
+    if (d && typeof d.property === 'string' && typeof d.value === 'string') {
+      declarations.push({ property: d.property, value: d.value });
+    }
+  }
+  return { selectors, declarations };
+}
+
+export const CSSHelper = {
+  createSelector,
+  SelectorCore,
+  fromAstNode,
+} as const;

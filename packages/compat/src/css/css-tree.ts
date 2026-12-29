@@ -2225,3 +2225,40 @@ export function resolveFileNameFromUrl(
 
   return null;
 }
+
+/**
+ * Compatibility `CssState` class matching `@nativescript/core/ui/styling/style-scope`'s
+ * `CssState` prototype surface (extended/monkey-patched by `@triniwiz/nativescript-masonkit`
+ * container-queries and generated-content modules).
+ */
+export class CssState {
+  readonly viewRef: WeakRef<ViewBase>;
+  _match: { selectors: unknown[] } | null = null;
+  _asksContainers = false;
+
+  constructor(view: ViewBase) {
+    this.viewRef = new WeakRef(view);
+  }
+
+  updateMatch(): void {
+    // Subclasses / plugins (e.g. MasonKit) may wrap this method on CssState.prototype.
+  }
+
+  updateDynamicState(): void {
+    const view = this.viewRef.deref();
+    view?._onCssStateChange();
+  }
+
+  onDynamicStateChange(): void {
+    this.updateDynamicState();
+  }
+
+  onLoaded(): void {
+    this.updateMatch();
+    this.updateDynamicState();
+  }
+
+  onUnloaded(): void {
+    this._match = null;
+  }
+}

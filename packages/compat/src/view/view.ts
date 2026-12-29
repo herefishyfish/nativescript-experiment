@@ -166,6 +166,12 @@ export class View extends ViewBase {
   declare clipPath: string | undefined;
   declare zIndex: number;
   declare boxShadow: string | undefined;
+  declare textShadow: any;
+  declare perspective: number;
+  declare fontScaleInternal: number;
+  declare iosAccessibilityAdjustsFontSize: boolean;
+  declare iosAccessibilityMinFontScale: number;
+  declare iosAccessibilityMaxFontScale: number;
   declare direction: string | undefined;
   declare cornerShape: CoreTypes.CornerShapeType | undefined;
   declare iosCornerShape: CoreTypes.IosCornerShapeType | undefined;
@@ -537,6 +543,10 @@ export class View extends ViewBase {
       right: this._oldRight,
       bottom: this._oldBottom,
     };
+  }
+
+  _setDefaultPaddings(_insets?: unknown): void {
+    // Subclasses (e.g. MasonKit) may override to apply default safe-area insets.
   }
 
   _setCurrentLayoutBounds(

@@ -2,6 +2,13 @@ import { getKnownColor, isKnownName, knownColors } from './known-colors.js';
 
 export { knownColors };
 
+export interface WindowsColorStruct {
+  readonly A: number;
+  readonly R: number;
+  readonly G: number;
+  readonly B: number;
+}
+
 export interface IColor {
   readonly a: number;
   readonly r: number;
@@ -9,6 +16,8 @@ export interface IColor {
   readonly b: number;
   readonly argb: number;
   readonly android: number;
+  readonly windows: WindowsColorStruct;
+  readonly windowsArgb: number;
   readonly hex: string;
   readonly name: string | undefined;
   equals(value: IColor | null | undefined): boolean;
@@ -608,6 +617,28 @@ export class Color implements IColor {
 
   get android(): number {
     return this._argb | 0;
+  }
+
+  private _windows: WindowsColorStruct | undefined;
+
+  get windows(): WindowsColorStruct {
+    if (!this._windows) {
+      this._windows = {
+        A: this.a,
+        R: this.r,
+        G: this.g,
+        B: this.b,
+      };
+    }
+    return this._windows;
+  }
+
+  get windowsArgb(): number {
+    return this._argb;
+  }
+
+  static fromWindowsColor(value: WindowsColorStruct): Color {
+    return new Color(Math.round(value.A), Math.round(value.R), Math.round(value.G), Math.round(value.B));
   }
 
   get hex(): string {

@@ -297,6 +297,20 @@ export class Page extends ContentView {
     }
   }
 
+  protected override _attachChildNativeView(child: ViewBase, atIndex?: number): void {
+    if (this._actionBar && child === this._actionBar) {
+      return;
+    }
+    super._attachChildNativeView(child, atIndex);
+  }
+
+  protected override _detachChildNativeView(child: ViewBase): void {
+    if (this._actionBar && child === this._actionBar) {
+      return;
+    }
+    super._detachChildNativeView(child);
+  }
+
   override _tearDownUI(force?: boolean): void {
     if (this._actionBar && this._actionBar._isAddedToNativeVisualTree) {
       this._actionBar._tearDownUI(force);

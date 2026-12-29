@@ -74,6 +74,21 @@ export {
 
 export { ProxyViewContainer } from './proxy-view-container.js';
 
+export {
+  SplitView,
+  SplitViewBase,
+  displayModeProperty,
+  navigationBarTintColorProperty,
+  preferredInspectorColumnWidthFractionProperty,
+  preferredPrimaryColumnWidthFractionProperty,
+  preferredSupplementaryColumnWidthFractionProperty,
+  splitBehaviorProperty,
+  splitRoleProperty,
+  type SplitBehavior,
+  type SplitDisplayMode,
+  type SplitRole,
+} from './split-view.js';
+
 export { Placeholder, type CreateViewEventData } from './placeholder.js';
 
 export {

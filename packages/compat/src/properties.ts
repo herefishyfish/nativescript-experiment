@@ -55,6 +55,7 @@ export interface PropertyOptions<T extends PropertyHost, U> {
 export interface CoerciblePropertyOptions<T extends PropertyHost, U>
   extends PropertyOptions<T, U> {
   coerceValue: (target: T, value: U) => U;
+  cssName?: string | undefined;
 }
 
 export interface CssPropertyOptions<T extends PropertyHost, U>
@@ -103,6 +104,20 @@ export function booleanConverter(value: string | boolean): boolean {
 const registeredPropsByProto = new WeakMap<object, PropertyDescriptorLike[]>();
 const registeredDescsByProto = new WeakMap<object, Map<string, PropertyDescriptor>>();
 const inheritedPropsByProto = new WeakMap<object, InheritedPropertyDescriptorLike[]>();
+const registeredStyleProperties: PropertyDescriptorLike[] = [];
+const knownSourceKeys = new Set<symbol>();
+
+/** @internal Copy any tracked `ValueSource` symbol slots from an owner view onto its newly-created `Style`. */
+export function _syncOwnerSourceKeysToStyle(owner: PropertyHost | null | undefined, style: PropertyHost): void {
+  if (!owner || owner === style) return;
+  const syms = Object.getOwnPropertySymbols(owner);
+  for (let i = 0; i < syms.length; i++) {
+    const sym = syms[i]!;
+    if (knownSourceKeys.has(sym) && !(sym in style)) {
+      style[sym] = owner[sym];
+    }
+  }
+}
 
 let registeredPropsVersion = 0;
 let inheritedPropsVersion = 0;
@@ -319,6 +334,7 @@ function deleteSymbolSlot(target: PropertyHost, key: symbol): void {
 export class Property<T extends PropertyHost, U> {
   readonly name: string;
   readonly key: symbol;
+  readonly sourceKey: symbol;
   readonly getDefault: symbol;
   readonly setNative: symbol;
   readonly defaultValueKey: symbol;
@@ -336,6 +352,8 @@ export class Property<T extends PropertyHost, U> {
     this.name = options.name;
     this._changeEventName = `${options.name}Change`;
     this.key = Symbol(`${options.name}:propertyKey`);
+    this.sourceKey = Symbol(`${options.name}:valueSource`);
+    knownSourceKeys.add(this.sourceKey);
     this.getDefault = Symbol(`${options.name}:getDefault`);
     this.setNative = Symbol(`${options.name}:setNative`);
     this.defaultValueKey = Symbol(`${options.name}:nativeDefaultValue`);
@@ -477,8 +495,26 @@ export class Property<T extends PropertyHost, U> {
         deleteSymbolSlot(target, this.key);
         untrackSetNativeProp(target, this);
       }
+      if (this.sourceKey in target) {
+        deleteSymbolSlot(target, this.sourceKey);
+      }
+      if (this.isStyleProperty) {
+        const styleObj = (target as unknown as { _style?: PropertyHost | undefined })._style;
+        if (styleObj && styleObj !== target && this.sourceKey in styleObj) {
+          deleteSymbolSlot(styleObj, this.sourceKey);
+        }
+      }
     } else {
       setSymbolSlot(target, this.key, value);
+      const sourceCode =
+        origin === 'inherited' ? 1 : origin === 'css' ? 2 : origin === 'animation' ? 4 : 3;
+      setSymbolSlot(target, this.sourceKey, sourceCode);
+      if (this.isStyleProperty) {
+        const styleObj = (target as unknown as { _style?: PropertyHost | undefined })._style;
+        if (styleObj && styleObj !== target) {
+          setSymbolSlot(styleObj, this.sourceKey, sourceCode);
+        }
+      }
       if (!wasSet && typeof target[this.setNative] === 'function') {
         trackSetNativeProp(target, this);
       }
@@ -599,12 +635,24 @@ export class Property<T extends PropertyHost, U> {
 
 export class CoercibleProperty<T extends PropertyHost, U> extends Property<T, U> {
   readonly coerceKey: symbol;
+  readonly cssName?: string | undefined;
+  readonly cssLocalName?: string | undefined;
+  readonly keyframe?: string | undefined;
+  override readonly isStyleProperty: boolean;
   private readonly _coerceCallback: (target: T, value: U) => U;
 
   constructor(options: CoerciblePropertyOptions<T, U>) {
     super(options);
     this.coerceKey = Symbol(`${options.name}:coerceKey`);
     this._coerceCallback = options.coerceValue;
+    if (options.cssName) {
+      this.cssName = options.cssName;
+      this.cssLocalName = options.cssName.toLowerCase();
+      this.keyframe = `keyframe:${options.name}`;
+      this.isStyleProperty = true;
+    } else {
+      this.isStyleProperty = false;
+    }
   }
 
   protected override _setValue(
@@ -641,20 +689,85 @@ export class CoercibleProperty<T extends PropertyHost, U> extends Property<T, U>
     const coerced = this._coerceCallback(target, rawValue);
     super._setValue(target, coerced, 'script');
   }
+
+  override register(cls: { prototype: T }): void {
+    super.register(cls);
+    if (this.cssName) {
+      registeredStyleProperties.push(this);
+      const descriptor = Object.getOwnPropertyDescriptor(cls.prototype, this.name);
+      if (descriptor) {
+        if (this.cssName !== this.name) {
+          Object.defineProperty(cls.prototype, this.cssName, descriptor);
+          registeredDescsByProto.get(cls.prototype)?.set(this.cssName, descriptor);
+          registeredPropsVersion++;
+        }
+        if (this.cssLocalName && this.cssLocalName !== this.name && this.cssLocalName !== this.cssName) {
+          Object.defineProperty(cls.prototype, this.cssLocalName, descriptor);
+          registeredDescsByProto.get(cls.prototype)?.set(this.cssLocalName, descriptor);
+          registeredPropsVersion++;
+        }
+      }
+      if (this.keyframe) {
+        const property = this;
+        Object.defineProperty(cls.prototype, this.keyframe, {
+          configurable: true,
+          enumerable: false,
+          get(this: T): U {
+            return property._getValue(this);
+          },
+          set(this: T, value: U | UnsetValue): void {
+            property._setValue(this, value, 'animation');
+          },
+        });
+      }
+    }
+  }
 }
 
 export class CssProperty<T extends PropertyHost, U> extends Property<T, U> {
   readonly cssName: string;
+  readonly cssLocalName: string;
+  readonly keyframe: string;
   override readonly isStyleProperty: boolean = true;
 
   protected readonly _cssKey: symbol;
   protected readonly _localKey: symbol;
+  protected readonly _keyframeKey: symbol;
 
   constructor(options: CssPropertyOptions<T, U>) {
     super(options);
     this.cssName = options.cssName;
+    this.cssLocalName = options.cssName.toLowerCase();
+    this.keyframe = `keyframe:${options.name}`;
     this._cssKey = Symbol(`${options.name}:cssValue`);
     this._localKey = Symbol(`${options.name}:localValue`);
+    this._keyframeKey = Symbol(`${options.name}:keyframeValue`);
+  }
+
+  setKeyframeValue(target: T, value: U | UnsetValue): void {
+    const reset = isResetValue(value);
+    if (reset) {
+      if (this._keyframeKey in target) {
+        deleteSymbolSlot(target, this._keyframeKey);
+      }
+      if (this._localKey in target) {
+        this._commitValue(target, target[this._localKey] as U, 'script');
+      } else if (this._cssKey in target) {
+        this._commitValue(target, target[this._cssKey] as U, 'css');
+      } else {
+        this._commitValue(target, unsetValue, 'animation');
+      }
+      return;
+    }
+    if (this.isLocalValueSet(target) && !(this._localKey in target)) {
+      setSymbolSlot(target, this._localKey, target[this.key]);
+    }
+    let converted = value as U;
+    if (this._valueConverter && typeof converted === 'string') {
+      converted = this._valueConverter.call(target, converted);
+    }
+    setSymbolSlot(target, this._keyframeKey, converted);
+    this._commitValue(target, converted, 'animation');
   }
 
   isLocalValueSet(target: T): boolean {
@@ -725,14 +838,31 @@ export class CssProperty<T extends PropertyHost, U> extends Property<T, U> {
 
   override register(cls: { prototype: T }): void {
     super.register(cls);
-    if (this.cssName && this.cssName !== this.name) {
-      const descriptor = Object.getOwnPropertyDescriptor(cls.prototype, this.name);
-      if (descriptor) {
+    registeredStyleProperties.push(this);
+    const descriptor = Object.getOwnPropertyDescriptor(cls.prototype, this.name);
+    if (descriptor) {
+      if (this.cssName && this.cssName !== this.name) {
         Object.defineProperty(cls.prototype, this.cssName, descriptor);
         registeredDescsByProto.get(cls.prototype)?.set(this.cssName, descriptor);
         registeredPropsVersion++;
       }
+      if (this.cssLocalName && this.cssLocalName !== this.name && this.cssLocalName !== this.cssName) {
+        Object.defineProperty(cls.prototype, this.cssLocalName, descriptor);
+        registeredDescsByProto.get(cls.prototype)?.set(this.cssLocalName, descriptor);
+        registeredPropsVersion++;
+      }
     }
+    const property = this;
+    Object.defineProperty(cls.prototype, this.keyframe, {
+      configurable: true,
+      enumerable: false,
+      get(this: T): U {
+        return property._getValue(this);
+      },
+      set(this: T, value: U | UnsetValue): void {
+        property.setKeyframeValue(this, value);
+      },
+    });
   }
 }
 
@@ -818,7 +948,9 @@ export class InheritedCssProperty<T extends PropertyHost, U> extends CssProperty
   }
 
   private _resolveEffectiveAndPropagate(target: T, fallbackOrigin: PropertyChangeOrigin): void {
-    if (this._localKey in target) {
+    if (this._keyframeKey in target) {
+      this._commitValue(target, target[this._keyframeKey] as U, 'animation');
+    } else if (this._localKey in target) {
       this._commitValue(target, target[this._localKey] as U, 'script');
     } else if (this._cssKey in target) {
       this._commitValue(target, target[this._cssKey] as U, 'css');
@@ -827,6 +959,27 @@ export class InheritedCssProperty<T extends PropertyHost, U> extends CssProperty
     } else {
       this._commitValue(target, unsetValue, fallbackOrigin);
     }
+    this._propagateChildren(target);
+  }
+
+  override setKeyframeValue(target: T, value: U | UnsetValue): void {
+    const reset = isResetValue(value);
+    if (reset) {
+      if (this._keyframeKey in target) {
+        deleteSymbolSlot(target, this._keyframeKey);
+      }
+      this._resolveEffectiveAndPropagate(target, 'animation');
+      return;
+    }
+    if (this.isLocalValueSet(target) && !(this._localKey in target)) {
+      setSymbolSlot(target, this._localKey, target[this.key]);
+    }
+    let converted = value as U;
+    if (this._valueConverter && typeof converted === 'string') {
+      converted = this._valueConverter.call(target, converted);
+    }
+    setSymbolSlot(target, this._keyframeKey, converted);
+    this._commitValue(target, converted, 'animation');
     this._propagateChildren(target);
   }
 
@@ -955,7 +1108,10 @@ export class InheritedCssProperty<T extends PropertyHost, U> extends CssProperty
 export class ShorthandProperty<T extends PropertyHost, U> implements PropertyDescriptorLike {
   readonly name: string;
   readonly cssName: string;
+  readonly cssLocalName: string;
+  readonly keyframe: string;
   readonly key: symbol;
+  readonly sourceKey: symbol;
   readonly getDefault: symbol;
   readonly setNative: symbol;
   readonly defaultValueKey: symbol;
@@ -975,7 +1131,11 @@ export class ShorthandProperty<T extends PropertyHost, U> implements PropertyDes
   constructor(options: ShorthandPropertyOptions<T, U>) {
     this.name = options.name;
     this.cssName = options.cssName;
+    this.cssLocalName = options.cssName.toLowerCase();
+    this.keyframe = `keyframe:${options.name}`;
     this.key = Symbol(`${options.name}:shorthandKey`);
+    this.sourceKey = Symbol(`${options.name}:valueSource`);
+    knownSourceKeys.add(this.sourceKey);
     this.getDefault = Symbol(`${options.name}:getDefault`);
     this.setNative = Symbol(`${options.name}:setNative`);
     this.defaultValueKey = Symbol(`${options.name}:nativeDefaultValue`);
@@ -1156,7 +1316,45 @@ export class ShorthandProperty<T extends PropertyHost, U> implements PropertyDes
     if (this.cssName && this.cssName !== this.name) {
       Object.defineProperty(cls.prototype, this.cssName, descriptor);
     }
+    if (this.cssLocalName && this.cssLocalName !== this.name && this.cssLocalName !== this.cssName) {
+      Object.defineProperty(cls.prototype, this.cssLocalName, descriptor);
+    }
 
     recordRegisteredProperty(cls.prototype, this, descriptor, this.cssName);
+  }
+}
+
+/**
+ * Compatibility helper matching `@nativescript/core/ui/core/properties`'s `_getStyleProperties()`.
+ * Returns all registered `CssProperty` / `InheritedCssProperty` descriptors.
+ */
+export function _getStyleProperties(): PropertyDescriptorLike[] {
+  return registeredStyleProperties.slice();
+}
+
+/**
+ * Compatibility helper matching `@nativescript/core/ui/core/properties`'s `applyAllNativeSetters(view)`.
+ * Synchronizes every set property on `target` (and `target.style` if present) to its native setter.
+ */
+export function applyAllNativeSetters(target: PropertyHost | null | undefined): void {
+  if (!target || typeof target !== 'object') {
+    return;
+  }
+  const props = getRegisteredProperties(target);
+  for (let i = 0; i < props.length; i++) {
+    const prop = props[i]!;
+    if (prop.isSet(target)) {
+      prop._syncToNative(target);
+    }
+  }
+  const style = (target as unknown as { _style?: PropertyHost })._style;
+  if (style && style !== target) {
+    const styleProps = getRegisteredProperties(style);
+    for (let i = 0; i < styleProps.length; i++) {
+      const prop = styleProps[i]!;
+      if (prop.isSet(style)) {
+        prop._syncToNative(style);
+      }
+    }
   }
 }

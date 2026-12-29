@@ -1,7 +1,18 @@
 import '../globals.js';
 import { Application } from '../application/index.js';
 import { knownFolders, path as fsPath } from '../file-system/index.js';
-import { Device, Screen, isIOS } from '../platform/index.js';
+import {
+  Device,
+  Screen,
+  isAndroid,
+  isApple,
+  isDesktop,
+  isIOS,
+  isLinux,
+  isMacOS,
+  isMobile,
+  isWindows,
+} from '../platform/index.js';
 import {
   clearInterval,
   clearTimeout,
@@ -779,6 +790,97 @@ export function releaseNativeObject(object: unknown): void {
   }
 }
 
+export function queueMacrotask(task: () => void): void {
+  if (typeof task !== 'function') {
+    return;
+  }
+  const g = globalThis as unknown as {
+    setImmediate?: (fn: () => void) => unknown;
+  };
+  if (typeof g.setImmediate === 'function') {
+    g.setImmediate(task);
+    return;
+  }
+  setTimeout(task, 0);
+}
+
+export function dataSerialize(data?: any, wrapPrimitives = false): any {
+  const g = globalThis as Record<string, any>;
+  if (data === null || data === undefined) {
+    return null;
+  }
+  if (typeof g['java'] !== 'undefined') {
+    const javaLang = g['java']?.lang;
+    const javaUtil = g['java']?.util;
+    if (typeof data === 'string') return data;
+    if (typeof data === 'boolean') {
+      return wrapPrimitives && javaLang?.Boolean ? new javaLang.Boolean(data) : data;
+    }
+    if (typeof data === 'number') {
+      if (!wrapPrimitives) return data;
+      if (Number.isInteger(data) && javaLang?.Integer) return new javaLang.Integer(data);
+      if (javaLang?.Double) return new javaLang.Double(data);
+      return data;
+    }
+    if (Array.isArray(data) && javaUtil?.ArrayList) {
+      const list = new javaUtil.ArrayList();
+      for (let i = 0; i < data.length; i++) {
+        list.add(dataSerialize(data[i], true));
+      }
+      return list;
+    }
+    if (typeof data === 'object' && javaUtil?.HashMap) {
+      const map = new javaUtil.HashMap();
+      for (const key of Object.keys(data)) {
+        map.put(key, dataSerialize(data[key], true));
+      }
+      return map;
+    }
+  }
+  return data;
+}
+
+export function dataDeserialize(nativeData?: any): any {
+  if (nativeData === null || nativeData === undefined) {
+    return nativeData;
+  }
+  if (typeof nativeData !== 'object') {
+    return nativeData;
+  }
+  const g = globalThis as Record<string, any>;
+  if (typeof g['java'] !== 'undefined') {
+    const javaUtil = g['java']?.util;
+    const javaLang = g['java']?.lang;
+    if (javaLang?.Boolean && nativeData instanceof javaLang.Boolean) {
+      return Boolean(nativeData.booleanValue());
+    }
+    if (javaLang?.Number && nativeData instanceof javaLang.Number) {
+      return Number(nativeData.doubleValue());
+    }
+    if (javaLang?.String && nativeData instanceof javaLang.String) {
+      return String(nativeData);
+    }
+    if (javaUtil?.List && nativeData instanceof javaUtil.List) {
+      const len = Number(nativeData.size());
+      const out: any[] = [];
+      for (let i = 0; i < len; i++) {
+        out.push(dataDeserialize(nativeData.get(i)));
+      }
+      return out;
+    }
+    if (javaUtil?.Map && nativeData instanceof javaUtil.Map) {
+      const out: Record<string, any> = {};
+      const it = nativeData.keySet().iterator();
+      while (it.hasNext()) {
+        const k = String(it.next());
+        out[k] = dataDeserialize(nativeData.get(k));
+      }
+      return out;
+    }
+  }
+  return nativeData;
+}
+
 export const Utils = {
   FILE_PREFIX,
   FONT_PREFIX,
@@ -789,6 +891,34 @@ export const Utils = {
   },
   ios,
   android,
+  platform: {
+    get isAndroid() {
+      return isAndroid;
+    },
+    get isIOS() {
+      return isIOS;
+    },
+    get isWindows() {
+      return isWindows;
+    },
+    get isLinux() {
+      return isLinux;
+    },
+    get isMacOS() {
+      return isMacOS;
+    },
+    get isDesktop() {
+      return isDesktop;
+    },
+    get isMobile() {
+      return isMobile;
+    },
+    get isApple() {
+      return isApple;
+    },
+    Device,
+    Screen,
+  },
   isNullOrUndefined,
   isDefined,
   isUndefined,
@@ -812,6 +942,9 @@ export const Utils = {
   clearInterval,
   setTimeout,
   clearTimeout,
+  queueMacrotask,
+  dataSerialize,
+  dataDeserialize,
   setMainThreadHooks,
   isMainThread,
   dispatchToMainThread,

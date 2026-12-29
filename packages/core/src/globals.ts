@@ -210,7 +210,7 @@ export const System = {
           resolve(g.require(modulePath));
           return;
         }
-        import(modulePath).then(resolve, reject);
+        import(/* webpackIgnore: true */ modulePath).then(resolve, reject);
       } catch (err) {
         reject(err);
       }

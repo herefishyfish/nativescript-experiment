@@ -23,6 +23,7 @@ import {
   CssProperty,
   InheritedCssProperty,
   ShorthandProperty,
+  _syncOwnerSourceKeysToStyle,
   getRegisteredProperties,
   getRegisteredPropertyDescriptor,
   unsetValue,
@@ -33,6 +34,7 @@ import {
 import type { ViewBase } from '../view.js';
 import {
   ValueSource,
+  _evaluateCssExpressions,
   applyCssPropertyValue,
   applyInlineStyle,
   getCssVariable,
@@ -1171,6 +1173,8 @@ export class Style extends Observable implements PropertyHost {
   private _inlineCssText = '';
   private _extraProps: Map<string, unknown> | null = null;
   private _percentEdges: Map<string, PercentLengthType> | null = null;
+  private _varExprs: Map<string, { cssName: string; expr: string }> | null = null;
+  private _isReapplyingCssVars = false;
 
   [key: symbol]: any;
 
@@ -1186,6 +1190,7 @@ export class Style extends Observable implements PropertyHost {
       this.viewRef = new WeakRef(ownerView as ViewBase);
     }
     this.PropertyBag = Style.prototype.PropertyBag;
+    _syncOwnerSourceKeysToStyle(this._owner, this);
   }
 
   get view(): ViewBase | undefined {
@@ -1222,7 +1227,10 @@ export class Style extends Observable implements PropertyHost {
   }
 
   eachChild(callback: (child: PropertyHost) => boolean): void {
-    this.view?.eachChild((child) => callback(child.style));
+    this.view?.eachChild((child) => {
+      if (!child || !child.style) return true;
+      return callback(child.style);
+    });
   }
 
   override toString(): string {
@@ -1232,24 +1240,98 @@ export class Style extends Observable implements PropertyHost {
 
   /* ---- CSS Variables ---- */
 
+  private _resolveCssVarInput(
+    propName: string,
+    cssName: string,
+    value: unknown,
+  ): { resolved: unknown; unresolved: boolean } {
+    if (typeof value === 'string' && (value.includes('var(') || value.includes('calc('))) {
+      if (!this._isReapplyingCssVars) {
+        if (!this._varExprs) this._varExprs = new Map();
+        this._varExprs.set(propName, { cssName, expr: value });
+      }
+      const v = this.view;
+      if (!v) {
+        return { resolved: undefined, unresolved: true };
+      }
+      const evaluated = _evaluateCssExpressions(v, cssName, value);
+      if (
+        evaluated === unsetValue ||
+        typeof evaluated !== 'string' ||
+        evaluated.trim() === '' ||
+        evaluated.includes('var(')
+      ) {
+        return { resolved: undefined, unresolved: true };
+      }
+      return { resolved: evaluated, unresolved: false };
+    }
+    if (!this._isReapplyingCssVars && this._varExprs?.has(propName)) {
+      this._varExprs.delete(propName);
+    }
+    return { resolved: value, unresolved: false };
+  }
+
+  /** @internal Re-evaluate direct `Style` properties that were bound to `var(--...)` / `calc(...)`. */
+  _reapplyCssVarProps(): void {
+    if (!this._varExprs || this._varExprs.size === 0 || this._isReapplyingCssVars) {
+      return;
+    }
+    this._isReapplyingCssVars = true;
+    try {
+      const self = this as unknown as Record<string, unknown>;
+      for (const [propName, { expr }] of this._varExprs) {
+        try {
+          self[propName] = expr;
+        } catch {
+          // Ignore while referenced custom property is not yet defined
+        }
+      }
+    } finally {
+      this._isReapplyingCssVars = false;
+    }
+  }
+
+  private _refreshSubtreeCssVarProps(): void {
+    this._reapplyCssVarProps();
+    const v = this.view;
+    if (!v || typeof v.eachDescendant !== 'function') return;
+    v.eachDescendant((desc) => {
+      const descStyle = (desc as unknown as { _style?: Style })._style;
+      descStyle?._reapplyCssVarProps();
+      return true;
+    });
+  }
+
   setScopedCssVariable(varName: string, value: string): void {
     const v = this.view;
-    if (v) setCssVariable(v, varName, value, false);
+    if (v) {
+      setCssVariable(v, varName, value, false);
+      this._refreshSubtreeCssVarProps();
+    }
   }
 
   setUnscopedCssVariable(varName: string, value: string): void {
     const v = this.view;
-    if (v) setCssVariable(v, varName, value, true);
+    if (v) {
+      setCssVariable(v, varName, value, true);
+      this._refreshSubtreeCssVarProps();
+    }
   }
 
   removeScopedCssVariable(varName: string): void {
     const v = this.view;
-    if (v) setCssVariable(v, varName, null, false);
+    if (v) {
+      setCssVariable(v, varName, null, false);
+      this._refreshSubtreeCssVarProps();
+    }
   }
 
   removeUnscopedCssVariable(varName: string): void {
     const v = this.view;
-    if (v) setCssVariable(v, varName, null, true);
+    if (v) {
+      setCssVariable(v, varName, null, true);
+      this._refreshSubtreeCssVarProps();
+    }
   }
 
   getCssVariable(varName: string): string | null {
@@ -1259,12 +1341,18 @@ export class Style extends Observable implements PropertyHost {
 
   resetScopedCssVariables(): void {
     const v = this.view;
-    if (v) resetScopedCssVariables(v);
+    if (v) {
+      resetScopedCssVariables(v);
+      this._refreshSubtreeCssVarProps();
+    }
   }
 
   resetUnscopedCssVariables(): void {
     const v = this.view;
-    if (v) resetInlineCssVariables(v);
+    if (v) {
+      resetInlineCssVariables(v);
+      this._refreshSubtreeCssVarProps();
+    }
   }
 
   /* ---- cssText ---- */
@@ -1455,16 +1543,22 @@ export class Style extends Observable implements PropertyHost {
   private _writeColor(propName: string, cssName: string, value: unknown): void {
     const oldVal = this._readColor(propName);
     if (value === unsetValue || value === undefined) {
+      if (!this._isReapplyingCssVars) this._varExprs?.delete(propName);
       this._setViewProp(propName, cssName, unsetValue);
       this._notifyChange(propName, this._readColor(propName), oldVal);
       return;
     }
     if (isCssWideKeyword(value)) {
+      if (!this._isReapplyingCssVars) this._varExprs?.delete(propName);
       this._setViewProp(propName, cssName, value);
       this._notifyChange(propName, this._readColor(propName), oldVal);
       return;
     }
-    const parsed = parseCssColorValue(value);
+    const { resolved, unresolved } = this._resolveCssVarInput(propName, cssName, value);
+    if (unresolved) {
+      return;
+    }
+    const parsed = parseCssColorValue(resolved);
     if (valuesEqual(oldVal, parsed)) {
       // Ensure local override is still recorded even if equal to inherited/CSS
       const src = this.getValueSource(propName);
@@ -1549,11 +1643,16 @@ export class Style extends Observable implements PropertyHost {
   set borderColor(value: CssColorLike | string | UnsetValue | undefined) {
     const oldVal = this.borderColor;
     if (value === unsetValue || value === undefined || isCssWideKeyword(value)) {
+      if (!this._isReapplyingCssVars) this._varExprs?.delete('borderColor');
       this._setViewProp('borderColor', 'border-color', value);
       this._notifyChange('borderColor', this.borderColor, oldVal);
       return;
     }
-    const [t, r, b, l] = splitColorShorthand(value);
+    const { resolved, unresolved } = this._resolveCssVarInput('borderColor', 'border-color', value);
+    if (unresolved) {
+      return;
+    }
+    const [t, r, b, l] = splitColorShorthand(resolved as CssColorLike | string);
     this._batchViewUpdate(() => {
       this.borderTopColor = t;
       this.borderRightColor = r;
@@ -1786,9 +1885,12 @@ export class Style extends Observable implements PropertyHost {
   set width(value: PercentLengthType | string | UnsetValue | undefined) {
     const oldVal = this.width;
     if (value === unsetValue || value === undefined || isCssWideKeyword(value)) {
+      if (!this._isReapplyingCssVars) this._varExprs?.delete('width');
       this._setViewProp('width', 'width', value);
     } else {
-      const parsed = typeof value === 'string' ? PercentLength.parse(value) : value;
+      const { resolved, unresolved } = this._resolveCssVarInput('width', 'width', value);
+      if (unresolved) return;
+      const parsed = typeof resolved === 'string' ? PercentLength.parse(resolved) : resolved;
       this._setViewProp('width', 'width', parsed);
     }
     this._notifyChange('width', this.width, oldVal);
@@ -1800,9 +1902,12 @@ export class Style extends Observable implements PropertyHost {
   set height(value: PercentLengthType | string | UnsetValue | undefined) {
     const oldVal = this.height;
     if (value === unsetValue || value === undefined || isCssWideKeyword(value)) {
+      if (!this._isReapplyingCssVars) this._varExprs?.delete('height');
       this._setViewProp('height', 'height', value);
     } else {
-      const parsed = typeof value === 'string' ? PercentLength.parse(value) : value;
+      const { resolved, unresolved } = this._resolveCssVarInput('height', 'height', value);
+      if (unresolved) return;
+      const parsed = typeof resolved === 'string' ? PercentLength.parse(resolved) : resolved;
       this._setViewProp('height', 'height', parsed);
     }
     this._notifyChange('height', this.height, oldVal);
@@ -1877,10 +1982,13 @@ export class Style extends Observable implements PropertyHost {
   private _writeMarginEdge(propName: string, cssName: string, value: unknown): void {
     const oldVal = this._readMarginEdge(propName);
     if (value === unsetValue || value === undefined || isCssWideKeyword(value)) {
+      if (!this._isReapplyingCssVars) this._varExprs?.delete(propName);
       this._percentEdges?.delete(propName);
       this._setViewProp(propName, cssName, value);
     } else {
-      const parsed = typeof value === 'string' ? PercentLength.parse(value) : (value as PercentLengthType);
+      const { resolved, unresolved } = this._resolveCssVarInput(propName, cssName, value);
+      if (unresolved) return;
+      const parsed = typeof resolved === 'string' ? PercentLength.parse(resolved) : (resolved as PercentLengthType);
       if (parsed && typeof parsed === 'object' && 'unit' in parsed) {
         this._setPercentEdge(propName, parsed);
         this._setViewProp(propName, cssName, toNumericDip(parsed));
@@ -1971,10 +2079,13 @@ export class Style extends Observable implements PropertyHost {
   private _writeLengthEdge(propName: string, cssName: string, value: unknown): void {
     const oldVal = this._readLengthEdge(propName);
     if (value === unsetValue || value === undefined || isCssWideKeyword(value)) {
+      if (!this._isReapplyingCssVars) this._varExprs?.delete(propName);
       this._percentEdges?.delete(propName);
       this._setViewProp(propName, cssName, value);
     } else {
-      const parsed = typeof value === 'string' ? Length.parse(value) : (value as LengthType);
+      const { resolved, unresolved } = this._resolveCssVarInput(propName, cssName, value);
+      if (unresolved) return;
+      const parsed = typeof resolved === 'string' ? Length.parse(resolved) : (resolved as LengthType);
       if (parsed && typeof parsed === 'object' && 'unit' in parsed) {
         this._setPercentEdge(propName, parsed);
         this._setViewProp(propName, cssName, toNumericDip(parsed));
@@ -2186,15 +2297,20 @@ export class Style extends Observable implements PropertyHost {
   set fontSize(value: number | string | UnsetValue | undefined) {
     const oldVal = this.fontSize;
     if (value === unsetValue || value === undefined || isCssWideKeyword(value)) {
+      if (!this._isReapplyingCssVars) this._varExprs?.delete('fontSize');
       this._setViewProp('fontSize', 'font-size', value);
-    } else if (typeof value === 'string') {
-      const n = Number.parseFloat(value.trim().replace(/(dip|px|dp|pt)$/, ''));
-      if (!Number.isFinite(n)) {
-        throw new Error(`Invalid font-size value: ${value}`);
-      }
-      this._setViewProp('fontSize', 'font-size', n);
     } else {
-      this._setViewProp('fontSize', 'font-size', value);
+      const { resolved, unresolved } = this._resolveCssVarInput('fontSize', 'font-size', value);
+      if (unresolved) return;
+      if (typeof resolved === 'string') {
+        const n = Number.parseFloat(resolved.trim().replace(/(dip|px|dp|pt)$/, ''));
+        if (!Number.isFinite(n)) {
+          throw new Error(`Invalid font-size value: ${resolved}`);
+        }
+        this._setViewProp('fontSize', 'font-size', n);
+      } else {
+        this._setViewProp('fontSize', 'font-size', resolved);
+      }
     }
     this._notifyChange('fontSize', this.fontSize, oldVal);
   }
