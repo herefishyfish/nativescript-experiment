@@ -32,6 +32,10 @@
     "./desktop": {
       "types": "./dist/desktop/index.d.ts",
       "default": "./dist/desktop/index.js"
+    },
+    "./capabilities": {
+      "types": "./dist/capabilities.d.ts",
+      "default": "./dist/capabilities.js"
     }
   },
   "dependencies": {

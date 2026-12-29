@@ -107,6 +107,16 @@ export interface NsExperimentPluginOptions {
   readonly entries?: readonly string[];
   /** Override target package/path for `@nativescript/core` compat aliasing (defaults to `'@ns-experiment/compat'`). */
   readonly compatAliasTarget?: string;
+  /** CSS capability parity mode against `hostCapabilities` (`'warn'` | `'strict'` | `'off'`). Defaults to `'warn'`. */
+  readonly cssParity?: 'warn' | 'strict' | 'off';
+  /** Target host capability map (e.g. `HOST_CAPABILITIES` from `@ns-experiment/host-windows`). */
+  readonly hostCapabilities?: {
+    readonly platform: string;
+    readonly css: Readonly<Record<string, 'supported' | 'partial' | 'unsupported'>>;
+    readonly notes?: Readonly<Partial<Record<string, string>>>;
+  };
+  /** Report `'partial'` CSS properties in addition to `'unsupported'` ones. Defaults to `false`. */
+  readonly reportPartialCss?: boolean;
 }
 
 export type LegacyCompatDetectionReason =

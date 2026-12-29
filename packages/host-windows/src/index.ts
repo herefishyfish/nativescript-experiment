@@ -98,3 +98,5 @@ export function mountWindowsCompatRoot(
 ): WindowsCompatAppHandle {
   return mountDesktopCompatRoot(WINDOWS_DESKTOP_HOST_DESCRIPTOR, initialRootView, options);
 }
+
+export { HOST_CAPABILITIES, WINDOWS_HOST_CAPABILITIES } from './capabilities.js';

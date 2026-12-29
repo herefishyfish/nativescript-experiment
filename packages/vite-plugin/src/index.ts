@@ -112,3 +112,12 @@ export {
   nsCssHmrPlugin,
   type NsCssHmrPluginOptions,
 } from './css-hmr.js';
+
+export {
+  CssParityError,
+  checkCssParity,
+  type CssCapabilitySupport,
+  type CssParityDiagnostic,
+  type CssParityMode,
+  type HostCssCapabilitiesLike,
+} from './css-parity.js';

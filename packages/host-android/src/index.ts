@@ -91,3 +91,5 @@ export function createAndroidKernelHostRuntime(
     driver,
   });
 }
+
+export { ANDROID_HOST_CAPABILITIES, HOST_CAPABILITIES } from './capabilities.js';

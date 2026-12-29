@@ -13,6 +13,11 @@ import {
   detectLegacyCompatUsage,
 } from './compat-alias.js';
 import {
+  CssParityError,
+  checkCssParity,
+  type CssParityDiagnostic,
+} from './css-parity.js';
+import {
   RESOLVED_VIRTUAL_WIRE_MANIFEST_ID,
   VIRTUAL_WIRE_MANIFEST_ID,
   buildWireManifest,
@@ -52,6 +57,8 @@ export interface NsExperimentPluginInstance extends Plugin {
   isCompatAliasEnabled(): boolean;
   /** Exposes the detailed legacy compat detection result. */
   getLegacyCompatDetection(): LegacyCompatDetectionResult;
+  /** Exposes CSS parity diagnostics collected against `hostCapabilities`. */
+  getCssParityDiagnostics(): readonly CssParityDiagnostic[];
 }
 
 /**
@@ -68,6 +75,10 @@ export function nsExperimentPlugin(
   const targetPlatform = options.platform;
   const strictPlatformCheck = options.strictPlatformCheck ?? true;
   const compatAliasTarget = options.compatAliasTarget ?? COMPAT_PACKAGE;
+  const cssParityMode = options.cssParity ?? 'warn';
+  const hostCapabilities = options.hostCapabilities ?? null;
+  const reportPartialCss = options.reportPartialCss ?? false;
+  const cssParityDiagnostics: CssParityDiagnostic[] = [];
   const extraWidgets = new Set(options.widgetPackages ?? []);
   const extraLayouts = new Set(options.layoutPackages ?? []);
 
@@ -265,6 +276,28 @@ export function nsExperimentPlugin(
       const cleanId = id.split('?')[0] ?? id;
       const lowerCleanId = cleanId.toLowerCase();
       if (
+        lowerCleanId.endsWith('.css') &&
+        !id.startsWith('\0') &&
+        !id.includes('node_modules') &&
+        hostCapabilities &&
+        cssParityMode !== 'off'
+      ) {
+        const diags = checkCssParity(code, targetPlatform, hostCapabilities, {
+          filePath: cleanId,
+          reportPartial: reportPartialCss,
+        });
+        if (diags.length > 0) {
+          cssParityDiagnostics.push(...diags);
+          if (cssParityMode === 'strict') {
+            throw new CssParityError(diags);
+          }
+          for (const d of diags) {
+            console.warn(`${cleanId}: ${d.message}`);
+          }
+        }
+        return null;
+      }
+      if (
         id.startsWith('\0') ||
         id.includes('node_modules') ||
         lowerCleanId.endsWith('.json') ||
@@ -328,6 +361,10 @@ export function nsExperimentPlugin(
 
     getLegacyCompatDetection(): LegacyCompatDetectionResult {
       return ensureLegacyCompatDetected();
+    },
+
+    getCssParityDiagnostics(): readonly CssParityDiagnostic[] {
+      return [...cssParityDiagnostics];
     },
   };
 

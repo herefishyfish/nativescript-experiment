@@ -189,3 +189,16 @@ export {
   type DesktopTextMetrics,
   type DesktopWindowOptions,
 } from './desktop/index.js';
+
+export {
+  CSS_CAPABILITY_KEYS,
+  CSS_PROPERTY_TO_CAPABILITY,
+  checkCssAgainstCapabilities,
+  defineHostCapabilities,
+  resolveCssCapabilityKey,
+  type CapabilitySupport,
+  type CssCapabilityKey,
+  type CssParityDiagnostic,
+  type CssParityMode,
+  type HostCapabilities,
+} from './capabilities.js';
