@@ -1,41 +1,23 @@
 package org.nativescript.experiment.mason
 
 import android.annotation.SuppressLint
-import android.app.Activity
-import android.content.Context
-import android.content.res.ColorStateList
-import android.graphics.Color
-import android.graphics.Outline
-import android.graphics.PorterDuff
-import android.text.Editable
-import android.text.InputFilter
-import android.text.InputType
-import android.text.Layout
 import android.text.Spanned
 import android.text.StaticLayout
-import android.text.TextWatcher
-import android.text.method.PasswordTransformationMethod
 import android.util.Log
 import android.view.Gravity
-import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.ViewOutlineProvider
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
-import android.widget.SeekBar
-import androidx.appcompat.widget.SwitchCompat
+import android.widget.ImageView
+import android.widget.TextView
 import org.nativescript.experiment.NodeTable
 import org.nativescript.experiment.NsAndroidRuntime
 import org.nativescript.experiment.NsBackendHost
 import org.nativescript.experiment.NsBackendIds
 import org.nativescript.experiment.NsBackendVerifyResult
+import org.nativescript.experiment.NsDirectRectBackend
 import org.nativescript.experiment.NsDynamicLayoutMeta
 import org.nativescript.experiment.NsDynamicWidgetBackend
-import org.nativescript.experiment.NsFormattedTextHelper
 import org.nativescript.experiment.NsHostOpBackend
 import org.nativescript.experiment.NsLayoutBackend
 import org.nativescript.experiment.NsLayoutOpBackend
@@ -43,441 +25,122 @@ import org.nativescript.experiment.NsNodeSnapshot
 import org.nativescript.experiment.NsRect
 import org.nativescript.experiment.NsRootLayoutBackend
 import org.nativescript.experiment.NsWidgetOpBackend
-import org.nativescript.fontmanager.FontWeight
-import org.nativescript.mason.masonkit.Dimension
-import org.nativescript.mason.masonkit.Element
-import org.nativescript.mason.masonkit.LengthPercentage
-import org.nativescript.mason.masonkit.LengthPercentageAuto
-import org.nativescript.mason.masonkit.Mason
-import org.nativescript.mason.masonkit.MasonLayoutTree
-import org.nativescript.mason.masonkit.Node
-import org.nativescript.mason.masonkit.Point
-import org.nativescript.mason.masonkit.Rect as MasonRect
-import org.nativescript.mason.masonkit.enums.AlignItems
-import org.nativescript.mason.masonkit.enums.AlignSelf
-import org.nativescript.mason.masonkit.enums.BorderStyle
-import org.nativescript.mason.masonkit.enums.BoxSizing
-import org.nativescript.mason.masonkit.enums.Display
-import org.nativescript.mason.masonkit.enums.FlexDirection
-import org.nativescript.mason.masonkit.enums.FlexWrap
-import org.nativescript.mason.masonkit.enums.GridAutoFlow
-import org.nativescript.mason.masonkit.enums.JustifyContent
-import org.nativescript.mason.masonkit.enums.ObjectFit
-import org.nativescript.mason.masonkit.enums.Overflow
-import org.nativescript.mason.masonkit.enums.Position
-import org.nativescript.mason.masonkit.enums.TextAlign
-import org.nativescript.mason.masonkit.Button as MasonButton
-import org.nativescript.mason.masonkit.Img as MasonImg
-import org.nativescript.mason.masonkit.Scroll as MasonScroll
-import org.nativescript.mason.masonkit.TextView as MasonTextView
-import org.nativescript.mason.masonkit.View as MasonView
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.IdentityHashMap
 import java.util.Locale
-import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Synchronously detaches [view] from its current Android [ViewGroup] parent, working around
- * `MasonView.removeView()` queuing Android child removal asynchronously on the first call.
- */
-private fun forceRemoveFromParent(view: View) {
-    val firstParent = view.parent
-    if (firstParent is ViewGroup) {
-        firstParent.removeView(view)
-        val secondParent = view.parent
-        if (secondParent is ViewGroup) {
-            secondParent.removeView(view)
-        }
-        val finalParent = view.parent
-        if (finalParent is ViewGroup) {
-            finalParent.removeViewInLayout(view)
-        }
-    }
-}
-
-/**
- * Node element hosting a view created outside MasonKit (legacy plugin `createNativeView()` or
- * cross-backend child from another [NsLayoutBackend], such as `BACKEND_DYNAMIC` widgets like
- * `"ns/FragmentHost"` and `"ns/ActionBar"`). Synchronizes the hosted view's `LayoutParams`,
- * `minimumWidth`/`minimumHeight`, margins, and visibility onto its own Mason `style` so Rust
- * MasonKit allocates the exact intended box instead of collapsing to 0x0.
- */
-private class NsHostedViewBox(
-    context: Context,
-    mason: Mason,
-    private val syncFromHostedLayoutParams: Boolean = false,
-) : MasonView(context, mason) {
-    var hosted: View? = null
-        private set
-
-    var onStyleMutated: (() -> Unit)? = null
-    var onMarkStyleDirty: ((Element, Boolean) -> Unit)? = null
-
-    private var syncingHostedStyle = false
-    private var hasSyncedStyle = false
-    private var lastLpWidth = Int.MIN_VALUE
-    private var lastLpHeight = Int.MIN_VALUE
-    private var lastMinWidth = Int.MIN_VALUE
-    private var lastMinHeight = Int.MIN_VALUE
-    private var lastMarginLeft = Int.MIN_VALUE
-    private var lastMarginTop = Int.MIN_VALUE
-    private var lastMarginRight = Int.MIN_VALUE
-    private var lastMarginBottom = Int.MIN_VALUE
-    private var lastVisibility = Int.MIN_VALUE
-    private var lastMetaVersion = Int.MIN_VALUE
-
-    fun setHosted(view: View?, inBatch: Boolean = false) {
-        if (hosted === view) {
-            if (view != null && syncFromHostedLayoutParams) {
-                syncHostedStyle(inBatch = inBatch)
-            }
-            return
-        }
-        hosted?.let { removeViewInLayout(it) }
-        hosted = view
-        hasSyncedStyle = false
-        if (view != null) {
-            forceRemoveFromParent(view)
-            val preservedLp = view.layoutParams ?: generateDefaultLayoutParams()
-            addViewInLayout(view, -1, preservedLp, true)
-            if (syncFromHostedLayoutParams) {
-                syncHostedStyle(inBatch = inBatch)
-            }
-        }
-        super.requestLayout()
-    }
-
-    fun syncHostedStyle(inBatch: Boolean = false) {
-        val view = hosted ?: return
-        if (syncingHostedStyle) return
-        val lp = view.layoutParams
-        val w = lp?.width ?: ViewGroup.LayoutParams.WRAP_CONTENT
-        val h = lp?.height ?: ViewGroup.LayoutParams.WRAP_CONTENT
-        val minW = view.minimumWidth.coerceAtLeast(0)
-        val minH = view.minimumHeight.coerceAtLeast(0)
-        val mlp = lp as? ViewGroup.MarginLayoutParams
-        val ml = mlp?.leftMargin ?: 0
-        val mt = mlp?.topMargin ?: 0
-        val mr = mlp?.rightMargin ?: 0
-        val mb = mlp?.bottomMargin ?: 0
-        val vis = view.visibility
-        val dynMeta = view.getTag(NsDynamicWidgetBackend.TAG_KEY_DYNAMIC_LAYOUT_META) as? NsDynamicLayoutMeta
-        val metaVer = dynMeta?.version ?: -1
-
-        if (hasSyncedStyle &&
-            w == lastLpWidth &&
-            h == lastLpHeight &&
-            minW == lastMinWidth &&
-            minH == lastMinHeight &&
-            ml == lastMarginLeft &&
-            mt == lastMarginTop &&
-            mr == lastMarginRight &&
-            mb == lastMarginBottom &&
-            vis == lastVisibility &&
-            metaVer == lastMetaVersion
-        ) {
-            return
-        }
-
-        hasSyncedStyle = true
-        lastLpWidth = w
-        lastLpHeight = h
-        lastMinWidth = minW
-        lastMinHeight = minH
-        lastMarginLeft = ml
-        lastMarginTop = mt
-        lastMarginRight = mr
-        lastMarginBottom = mb
-        lastVisibility = vis
-        lastMetaVersion = metaVer
-
-        syncingHostedStyle = true
-        try {
-            onMarkStyleDirty?.invoke(this, inBatch)
-            val s = this.style
-            s.display = if (vis == View.GONE) Display.None else Display.Block
-            s.boxSizing = BoxSizing.BorderBox
-
-            var wrapMeasured = false
-            fun ensureWrapMeasured() {
-                if (wrapMeasured) return
-                wrapMeasured = true
-                val parentW = (parent as? View)?.width ?: 0
-                val wSpec = when {
-                    w > 0 -> MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
-                    w == ViewGroup.LayoutParams.MATCH_PARENT && parentW > 0 ->
-                        MeasureSpec.makeMeasureSpec(parentW, MeasureSpec.EXACTLY)
-                    parentW > 0 -> MeasureSpec.makeMeasureSpec(parentW, MeasureSpec.AT_MOST)
-                    else -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-                }
-                val hSpec = when {
-                    h > 0 -> MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
-                    else -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-                }
-                view.measure(wSpec, hSpec)
-            }
-
-            when {
-                w == ViewGroup.LayoutParams.MATCH_PARENT -> {
-                    s.setSizeWidth(Dimension.Percent(1f))
-                    s.setMinSizeWidth(if (minW > 0) Dimension.Points(minW.toFloat()) else Dimension.Points(0f))
-                }
-                w > 0 -> {
-                    s.setSizeWidth(Dimension.Points(w.toFloat()))
-                    s.setMinSizeWidth(if (minW > 0) Dimension.Points(minW.toFloat()) else Dimension.Auto)
-                }
-                else -> {
-                    ensureWrapMeasured()
-                    val mw = maxOf(view.measuredWidth, minW)
-                    if (mw > 0) {
-                        s.setSizeWidth(Dimension.Points(mw.toFloat()))
-                    } else {
-                        s.setSizeWidth(Dimension.Percent(1f))
-                    }
-                    s.setMinSizeWidth(if (minW > 0) Dimension.Points(minW.toFloat()) else Dimension.Auto)
-                }
-            }
-
-            when {
-                h == ViewGroup.LayoutParams.MATCH_PARENT -> {
-                    s.setSizeHeight(Dimension.Percent(1f))
-                    s.flexGrow = 1f
-                    s.flexShrink = 1f
-                    s.setMinSizeHeight(if (minH > 0) Dimension.Points(minH.toFloat()) else Dimension.Points(0f))
-                }
-                h > 0 -> {
-                    s.setSizeHeight(Dimension.Points(h.toFloat()))
-                    s.flexGrow = 0f
-                    s.flexShrink = 0f
-                    s.setMinSizeHeight(if (minH > 0) Dimension.Points(minH.toFloat()) else Dimension.Auto)
-                }
-                else -> {
-                    ensureWrapMeasured()
-                    val mh = maxOf(view.measuredHeight, minH)
-                    if (mh > 0) {
-                        s.setSizeHeight(Dimension.Points(mh.toFloat()))
-                        s.flexGrow = 0f
-                        s.flexShrink = 0f
-                    } else {
-                        s.setSizeHeight(Dimension.Auto)
-                        s.flexGrow = 0f
-                        s.flexShrink = 1f
-                    }
-                    s.setMinSizeHeight(if (minH > 0) Dimension.Points(minH.toFloat()) else Dimension.Auto)
-                }
-            }
-
-            s.setMarginLeft(ml.toFloat(), LengthPercentageAuto.Kind.Points.value)
-            s.setMarginTop(mt.toFloat(), LengthPercentageAuto.Kind.Points.value)
-            s.setMarginRight(mr.toFloat(), LengthPercentageAuto.Kind.Points.value)
-            s.setMarginBottom(mb.toFloat(), LengthPercentageAuto.Kind.Points.value)
-
-            if (dynMeta != null) {
-                s.position = if (dynMeta.positionAbsolute) Position.Absolute else Position.Relative
-                if (dynMeta.insetLeftPx != Int.MIN_VALUE) {
-                    s.setInsetLeft(dynMeta.insetLeftPx.toFloat(), LengthPercentageAuto.Kind.Points.value)
-                } else {
-                    s.setInsetLeft(0f, LengthPercentageAuto.Kind.Auto.value)
-                }
-                if (dynMeta.insetTopPx != Int.MIN_VALUE) {
-                    s.setInsetTop(dynMeta.insetTopPx.toFloat(), LengthPercentageAuto.Kind.Points.value)
-                } else {
-                    s.setInsetTop(0f, LengthPercentageAuto.Kind.Auto.value)
-                }
-                if (dynMeta.insetRightPx != Int.MIN_VALUE) {
-                    s.setInsetRight(dynMeta.insetRightPx.toFloat(), LengthPercentageAuto.Kind.Points.value)
-                } else {
-                    s.setInsetRight(0f, LengthPercentageAuto.Kind.Auto.value)
-                }
-                if (dynMeta.insetBottomPx != Int.MIN_VALUE) {
-                    s.setInsetBottom(dynMeta.insetBottomPx.toFloat(), LengthPercentageAuto.Kind.Points.value)
-                } else {
-                    s.setInsetBottom(0f, LengthPercentageAuto.Kind.Auto.value)
-                }
-                if (dynMeta.hasFlexItem) {
-                    s.flexGrow = dynMeta.flexGrow
-                    s.flexShrink = dynMeta.flexShrink
-                }
-            }
-            onStyleMutated?.invoke()
-        } finally {
-            syncingHostedStyle = false
-        }
-    }
-
-    override fun requestLayout() {
-        if (hosted != null && !syncingHostedStyle) {
-            if (syncFromHostedLayoutParams) {
-                syncHostedStyle(inBatch = false)
-            }
-            onStyleMutated?.invoke()
-        }
-        super.requestLayout()
-    }
-
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        super.onLayout(changed, l, t, r, b)
-        val view = hosted ?: return
-        val innerW = (r - l - paddingLeft - paddingRight).coerceAtLeast(0)
-        val innerH = (b - t - paddingTop - paddingBottom).coerceAtLeast(0)
-        view.measure(
-            MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(innerH, MeasureSpec.EXACTLY),
-        )
-        view.layout(paddingLeft, paddingTop, paddingLeft + innerW, paddingTop + innerH)
-    }
-}
-
-/**
- * Leaf `MasonView` box hosting a standard Android form control (`EditText`, `SwitchCompat`,
- * `SeekBar`) as a pure Android child via `addViewInLayout` so Rust MasonKit computes box
- * layout, background, borders, radius, and shadows without creating an extra Mason child node.
- */
-private class NsNativeControlBox(
-    context: Context,
-    mason: Mason,
-    val control: View,
-    private val centerControl: Boolean = false,
-) : MasonView(context, mason) {
-    init {
-        addViewInLayout(control, -1, generateDefaultLayoutParams(), true)
-    }
-
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        super.onLayout(changed, l, t, r, b)
-        val w = (r - l).coerceAtLeast(0)
-        val h = (b - t).coerceAtLeast(0)
-        val padL = paddingLeft
-        val padT = paddingTop
-        val padR = paddingRight
-        val padB = paddingBottom
-        val innerW = (w - padL - padR).coerceAtLeast(0)
-        val innerH = (h - padT - padB).coerceAtLeast(0)
-        if (centerControl) {
-            control.measure(
-                MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.AT_MOST),
-                MeasureSpec.makeMeasureSpec(innerH, MeasureSpec.AT_MOST),
-            )
-            val cw = control.measuredWidth.coerceAtMost(innerW)
-            val ch = control.measuredHeight.coerceAtMost(innerH)
-            val left = padL + ((innerW - cw) / 2)
-            val top = padT + ((innerH - ch) / 2)
-            control.layout(left, top, left + cw, top + ch)
-        } else {
-            control.measure(
-                MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(innerH, MeasureSpec.EXACTLY),
-            )
-            control.layout(padL, padT, padL + innerW, padT + innerH)
-        }
-    }
-}
-
-/**
- * Native Rust MasonKit backend (`org.nativescript.mason.masonkit.*` + `libmasonnative.so`)
- * packaged cleanly inside `@ns-experiment/layout-mason`.
+ * Headless Rust + Taffy Mason Core v2 Android backend (`libns_mason_v2.so`).
  *
- * Auto-discovered via `META-INF/services/org.nativescript.experiment.NsLayoutBackend` ONLY when
- * `@ns-experiment/layout-mason` is in the app's dependency graph. Defers `Mason.shared`
- * initialization until the first Mason node is actually created, so hybrid apps stay zero-Mason
- * on legacy-only screens.
+ * Completely eliminates `masonkit-release.aar`, `MasonView` wrappers, `NsHostedViewBox`,
+ * `NsNativeControlBox`, and per-property Kotlin object churn:
+ *  - Drives REAL native Android `View`/`ViewGroup`/`TextView`/`Button`/`EditText`/
+ *    `ImageView`/`ScrollView`/`SwitchCompat`/`SeekBar` directly.
+ *  - Supports true view flattening: layout-only `<View>` nodes allocate ZERO Android `ViewGroup`s;
+ *    painted children attach directly to their nearest real ancestor via `(flatX, flatY)`.
+ *  - Computes incremental layout in ONE JNI call per frame (`nativeComputeAndCollect`) writing
+ *    ONLY dirty rects straight into a reused direct `ByteBuffer`.
+ *  - Coexists seamlessly with `NsStandardBackend` and `BACKEND_DYNAMIC` widgets with ZERO wrapper views.
  */
 class NsMasonBackend :
     NsLayoutBackend,
     NsHostOpBackend,
     NsWidgetOpBackend,
     NsLayoutOpBackend,
-    NsRootLayoutBackend {
+    NsDirectRectBackend,
+    NsRootLayoutBackend,
+    NsMasonMeasureCallback {
 
     companion object {
-        // Input widget prop IDs (0xA4) matching packages/widget-input/src/index.ts
-        private const val INPUT_PROP_TEXT = 1
-        private const val INPUT_PROP_HINT = 2
-        private const val INPUT_PROP_KEYBOARD_TYPE = 3
-        private const val INPUT_PROP_SECURE = 4
-        private const val INPUT_PROP_EDITABLE = 5
-        private const val INPUT_PROP_MAX_LENGTH = 6
-        private const val INPUT_PROP_FOCUS = 7
-        private const val INPUT_PROP_FONT_SIZE = 8
-        private const val INPUT_PROP_COLOR = 9
-        private const val INPUT_PROP_HINT_COLOR = 10
-
-        // Switch widget prop IDs (0xAB)
-        private const val SWITCH_PROP_CHECKED = 1
-        private const val SWITCH_PROP_ENABLED = 2
-        private const val SWITCH_PROP_COLOR = 3
-        private const val SWITCH_PROP_OFF_COLOR = 4
-
-        // Slider widget prop IDs (0xAC)
-        private const val SLIDER_PROP_VALUE = 1
-        private const val SLIDER_PROP_MIN_VALUE = 2
-        private const val SLIDER_PROP_MAX_VALUE = 3
-        private const val SLIDER_PROP_STEP = 4
-        private const val SLIDER_PROP_ENABLED = 5
-        private const val SLIDER_PROP_COLOR = 6
-
-        // Canonical StyleProp IDs matching packages/kernel/src/abi.ts
-        private const val STYLE_DISPLAY = 1
-        private const val STYLE_FLEX_DIRECTION = 2
-        private const val STYLE_FLEX_WRAP = 3
-        private const val STYLE_JUSTIFY_CONTENT = 4
-        private const val STYLE_ALIGN_ITEMS = 5
-        private const val STYLE_ALIGN_SELF = 6
-        private const val STYLE_POSITION_TYPE = 7
-
-        private const val STYLE_WIDTH = 10
-        private const val STYLE_HEIGHT = 11
-        private const val STYLE_MIN_WIDTH = 12
-        private const val STYLE_MIN_HEIGHT = 13
-        private const val STYLE_MAX_WIDTH = 14
-        private const val STYLE_MAX_HEIGHT = 15
-        private const val STYLE_FLEX_GROW = 16
-        private const val STYLE_FLEX_SHRINK = 17
-        private const val STYLE_FLEX_BASIS = 18
-        private const val STYLE_GAP = 19
-        private const val STYLE_ROW_GAP = 20
-        private const val STYLE_COLUMN_GAP = 21
-        private const val STYLE_ASPECT_RATIO = 22
-
-        private const val STYLE_MARGIN = 30
-        private const val STYLE_PADDING = 31
-        private const val STYLE_BORDER = 32
-        private const val STYLE_INSET = 33
-
-        // StyleUnit values matching packages/kernel/src/abi.ts
-        private const val UNIT_AUTO = 0
-        private const val UNIT_POINTS = 1
-        private const val UNIT_PERCENT = 2
+        private const val EXTERNAL_ID_BASE = 0x40000000
+        private const val INITIAL_RECT_CAP = 256
+        // Canonical Mason v2 / ns_kernel.h layout opcodes
+        const val OP_LAYOUT_SET_STR = 0x24
+        const val OP_APPLY_CSS_BLOCK = 0x25
+        // Legacy widget string prop IDs (still accepted for backwards compatibility)
+        private const val STR_PROP_CSS_BLOCK = 113
+        private const val STR_PROP_GRID_TEMPLATE_AREAS = 114
+        private const val STR_PROP_GRID_AREA = 115
     }
 
-    private data class NodeRecord(
+    internal class NodeRecord(
         val nodeId: Int,
         val widgetOpcode: Int,
+        var view: View?,
+        var isLayoutOnly: Boolean,
+    ) {
+        var parentId: Int = 0
+        val children = ArrayList<Int>(4)
+        var lastRect: NsRect = NsRect()
+        var flatParentId: Int = 0
+        var flatX: Float = 0f
+        var flatY: Float = 0f
+        var rectFlags: Int = 0
+        var hasNativeLayout: Boolean = false
+        var displayNone: Boolean = false
+
+        var lastText: String? = null
+        var lastImageSrc: String? = null
+        var bgColorArgb: Int = 0
+        var borderWidthPx: Int = 0
+        var borderColorArgb: Int = 0
+        var cornerRadiusPx: Float = 0f
+        var baseOpacity: Float = 1f
+        var visibility: Int = View.VISIBLE
+
+        // Mason v2.1 Rust visual style state
+        var hasRustVisual: Boolean = false
+        var zIndex: Int = 0
+        var hasClipOutline: Boolean = false
+        var clipPathSpec: NsCssVisualData.ClipPathSpec? = null
+        var transformSpec: NsCssVisualData.TransformSpec? = null
+        var hasCssFilter: Boolean = false
+        var hasFilterLayer: Boolean = false
+        var pointerEventsNone: Boolean = false
+        var textTransform: Int = NsMasonV2Native.TEXT_TRANSFORM_NONE
+        var hasObjectFitStyle: Boolean = false
+        var objectFit: Int = NsMasonV2Native.OBJECT_FIT_FILL
+        var objectPosX: Float = 0.5f
+        var objectPosY: Float = 0.5f
+        var objectPosIsPctX: Boolean = true
+        var objectPosIsPctY: Boolean = true
+
+        var suppressEvents: Boolean = false
+        var inputKeyboardType: Int = 0
+        var inputSecure: Boolean = false
+        var switchOnColor: Int = 0xFF00B894.toInt()
+        var switchOffColor: Int = 0xFF475569.toInt()
+        var sliderMin: Float = 0f
+        var sliderMax: Float = 100f
+        var sliderStep: Float = 1f
+        var sliderValue: Float = 0f
+
+        var formattedSpannable: Spanned? = null
+        var hasSpanLinks: Boolean = false
+        var cachedLinkLayout: StaticLayout? = null
+        var cachedLinkLayoutWidth: Int = -1
+    }
+
+    private class ExternalChildRecord(
+        val rustId: Int,
         val view: View,
-        val element: Element,
-        var lastRect: NsRect = NsRect(),
-        var hasNativeLayout: Boolean = false,
-        var lastText: String? = null,
-        var lastImageSrc: String? = null,
-        var bgColorRgba: Int = 0,
-        var baseOpacity: Float = 1f,
-        var suppressEvents: Boolean = false,
-        var inputKeyboardType: Int = 0,
-        var inputSecure: Boolean = false,
-        var switchOnColor: Int = 0xFF00B894.toInt(),
-        var switchOffColor: Int = 0xFF475569.toInt(),
-        var sliderMin: Float = 0f,
-        var sliderMax: Float = 100f,
-        var sliderStep: Float = 1f,
-        var sliderValue: Float = 0f,
-        var hostedBox: NsHostedViewBox? = null,
-        var cornerRadiusPx: Float = 0f,
-        var hasShadowOutline: Boolean = false,
-        var formattedSpannable: Spanned? = null,
-        var hasSpanLinks: Boolean = false,
-        var cachedLinkLayout: StaticLayout? = null,
-        var cachedLinkLayoutWidth: Int = -1,
-    )
+        var parentId: Int,
+    ) {
+        var lastLpW: Int = Int.MIN_VALUE
+        var lastLpH: Int = Int.MIN_VALUE
+        var lastMinW: Int = Int.MIN_VALUE
+        var lastMinH: Int = Int.MIN_VALUE
+        var lastML: Int = Int.MIN_VALUE
+        var lastMT: Int = Int.MIN_VALUE
+        var lastMR: Int = Int.MIN_VALUE
+        var lastMB: Int = Int.MIN_VALUE
+        var lastVis: Int = Int.MIN_VALUE
+        var lastMetaVersion: Int = Int.MIN_VALUE
+    }
 
     override val backendId: Int = NsBackendIds.BACKEND_MASON
     override val backendName: String = "mason"
@@ -485,21 +148,45 @@ class NsMasonBackend :
 
     private lateinit var host: NsBackendHost
     private val nodes = NodeTable<NodeRecord>()
-    private val dirtyStyleElements = ArrayList<Element>(64)
-    private val destroyedDirtyElements = HashSet<Element>()
-    private val externalChildWrappers = IdentityHashMap<View, NsHostedViewBox>()
+    private val externalViewsByRustId = NodeTable<ExternalChildRecord>()
+    private val externalIdByView = IdentityHashMap<View, Int>()
+    private val touchedScrollNodes = ArrayList<NsMasonScrollView>(8)
+    private val touchedZParents = ArrayList<Int>(8)
+    private var nextExternalRustId = EXTERNAL_ID_BASE
 
     @Volatile
-    private var masonInitialized: Boolean = false
-
-    @Volatile
-    private var inBatch: Boolean = false
+    private var enginePtr: Long = 0L
 
     @Volatile
     private var layoutDirty: Boolean = true
 
-    private var lastRootWidthSpec: Int = -1
-    private var lastRootHeightSpec: Int = -1
+    @Volatile
+    private var ringVisualsDirty: Boolean = false
+
+    @Volatile
+    internal var isApplyingLayout: Boolean = false
+
+    private var sentinelView: View? = null
+    private var rectBuf: ByteBuffer = ByteBuffer
+        .allocateDirect(INITIAL_RECT_CAP * NsMasonV2Native.RECT_STRIDE_BYTES)
+        .order(ByteOrder.nativeOrder())
+    private var rectBufCap: Int = INITIAL_RECT_CAP
+    private val visualBuf: ByteBuffer = ByteBuffer
+        .allocateDirect(NsMasonV2Native.VISUAL_STYLE_BYTES)
+        .order(ByteOrder.nativeOrder())
+    private val visualScratch = NsCssVisualData()
+    private var paintOrderScratch = IntArray(64)
+    private val statsInts = IntArray(6)
+    private val rectScratch = FloatArray(4)
+
+    private var lastRootId: Int = 0
+    private var lastRootAvailW: Float = Float.NaN
+    private var lastRootAvailH: Float = Float.NaN
+    private var lastRootLayoutW: Int = -1
+    private var lastRootLayoutH: Int = -1
+    private var lastViewportW: Float = Float.NaN
+    private var lastViewportH: Float = Float.NaN
+    private var lastViewportDpi: Float = Float.NaN
 
     // Single-entry lookup cache for hot batch replay
     private var cachedId: Int = 0
@@ -507,6 +194,27 @@ class NsMasonBackend :
 
     override fun initialize(host: NsBackendHost) {
         this.host = host
+    }
+
+    private fun ensureEngine(): Long {
+        val p = enginePtr
+        if (p != 0L) return p
+        synchronized(this) {
+            if (enginePtr == 0L) {
+                NsMasonV2Native.ensureLoaded()
+                enginePtr = NsMasonV2Native.nativeCreate(256)
+                val ver = NsMasonV2Native.nativeVersion()
+                Log.i(
+                    NsAndroidRuntime.VERIFY_TAG,
+                    "[MASON_V2] Initialized headless ns-mason-core v${(ver ushr 16) and 0xFF}.${(ver ushr 8) and 0xFF}.${ver and 0xFF} (zero-AAR, real native Android views)",
+                )
+            }
+            return enginePtr
+        }
+    }
+
+    private fun getFlattenableSentinel(): View {
+        return sentinelView ?: View(host.getContext().applicationContext).also { sentinelView = it }
     }
 
     private fun lookup(id: Int): NodeRecord? {
@@ -517,50 +225,144 @@ class NsMasonBackend :
         return rec
     }
 
-    private fun ensureMasonInitialized() {
-        if (masonInitialized) return
-        synchronized(this) {
-            if (masonInitialized) return
-            val mason = Mason.shared
-            mason.preflight = true
-            val d = host.getDensity()
-            mason.setDeviceScale(d)
-            mason.setViewport(host.getViewportWidthDp(), host.getViewportHeightDp(), false)
-            host.getHostActivity()?.let { activity ->
-                mason.watchViewport(activity)
-            }
-            masonInitialized = true
-            Log.i(
-                NsAndroidRuntime.VERIFY_TAG,
-                "[MASON_NATIVE] Initialized Mason.shared (preflight=true, scale=$d)",
-            )
+    /** Direct zero-copy SharedArrayBuffer ring drain straight into Rust `ns-mason-core`. */
+    fun drainRing(directByteBuffer: ByteBuffer, byteLen: Int): Int {
+        val ptr = ensureEngine()
+        val processed = NsMasonV2Native.nativeDrainRing(ptr, directByteBuffer, byteLen)
+        if (processed > 0) {
+            layoutDirty = true
+            ringVisualsDirty = true
+        }
+        return processed
+    }
+
+    /** Configures viewport width/height (dp), root font size (sp), and DPI scale for CSS units. */
+    fun setViewportBasis(
+        vw: Float,
+        vh: Float,
+        rootFontPx: Float = 16f,
+        dpiScale: Float = host.getDensity(),
+    ): Int {
+        val ptr = ensureEngine()
+        val d = dpiScale.coerceAtLeast(1f)
+        lastViewportW = vw
+        lastViewportH = vh
+        lastViewportDpi = d
+        return NsMasonV2Native.nativeSetViewportBasis(ptr, vw, vh, rootFontPx, d)
+    }
+
+    /**
+     * Parses and applies a full W3C CSS declaration block via headless Rust `ns-mason-core` v2.1,
+     * immediately synchronizing resolved visual & typography properties onto the real Android View.
+     */
+    fun applyCssBlock(nodeId: Int, css: String): Int {
+        val rec = lookup(nodeId) ?: return -2
+        val ptr = ensureEngine()
+        val rc = NsMasonV2Native.nativeApplyCssBlock(ptr, nodeId, css)
+        if (rc == 0) {
+            layoutDirty = true
+            syncNodeVisualStyle(ptr, rec)
+        }
+        return rc
+    }
+
+    private fun applyCssDeclaration(ptr: Long, rec: NodeRecord, property: String, value: String) {
+        val rc = NsMasonV2Native.nativeApplyCssBlock(ptr, rec.nodeId, "$property: $value")
+        if (rc == 0) {
+            layoutDirty = true
+            syncNodeVisualStyle(ptr, rec)
         }
     }
 
-    override fun onActivityAttached(activity: Activity) {
-        if (masonInitialized) {
-            Mason.shared.watchViewport(activity)
+    private fun syncNodeVisualStyle(ptr: Long, rec: NodeRecord) {
+        val rc = NsMasonV2Native.nativeGetVisualStyle(ptr, rec.nodeId, visualBuf)
+        if (rc != 0) return
+        val flags = visualBuf.getInt(0)
+        val pe = visualBuf.get(30).toInt() and 0xFF
+        val ofit = visualBuf.get(29).toInt() and 0xFF
+        val dir = visualBuf.get(35).toInt() and 0xFF
+        val vis = visualBuf.get(28).toInt() and 0xFF
+        val hasAny = flags != 0 || pe != 0 || ofit != 0 || dir != 0 || vis != 0
+        if (!hasAny && !rec.hasRustVisual) return
+
+        visualScratch.readFromBuffer(visualBuf)
+        rec.hasRustVisual = hasAny
+
+        var requiredNodeFlags = 0
+        if ((flags and (
+                NsMasonV2Native.VISUAL_HAS_BG_COLOR or
+                    NsMasonV2Native.VISUAL_HAS_GRADIENT or
+                    NsMasonV2Native.VISUAL_HAS_BORDER or
+                    NsMasonV2Native.VISUAL_HAS_RADIUS or
+                    NsMasonV2Native.VISUAL_HAS_BOX_SHADOW or
+                    NsMasonV2Native.VISUAL_HAS_FILTER or
+                    NsMasonV2Native.VISUAL_HAS_BACKDROP or
+                    NsMasonV2Native.VISUAL_HAS_Z_INDEX
+                )) != 0
+        ) {
+            requiredNodeFlags = requiredNodeFlags or NsMasonV2Native.NODE_HAS_PAINT
+        }
+        if ((flags and NsMasonV2Native.VISUAL_HAS_CLIP_PATH) != 0) {
+            requiredNodeFlags = requiredNodeFlags or NsMasonV2Native.NODE_CLIPS
+        }
+        if ((flags and NsMasonV2Native.VISUAL_HAS_TRANSFORM) != 0) {
+            requiredNodeFlags = requiredNodeFlags or NsMasonV2Native.NODE_HAS_TRANSFORM
+        }
+        if ((flags and NsMasonV2Native.VISUAL_HAS_OPACITY) != 0) {
+            requiredNodeFlags = requiredNodeFlags or NsMasonV2Native.NODE_HAS_OPACITY
+        }
+
+        val prevZ = rec.zIndex
+        val view = if (requiredNodeFlags != 0) {
+            materializeView(rec, requiredNodeFlags)
+        } else {
+            rec.view
+        } ?: return
+
+        NsMasonViews.applyVisualStyle(view, rec, visualScratch, host.getDensity(), host)
+
+        if (view is TextView && (flags and NsMasonV2Native.VISUAL_HAS_TEXT_STYLE) != 0) {
+            NsMasonV2Native.nativeMarkDirty(ptr, rec.nodeId)
+        }
+        if (rec.zIndex != prevZ && rec.parentId != 0) {
+            syncParentPaintOrder(ptr, rec.parentId)
         }
     }
 
-    override fun onViewportChanged(widthDp: Float, heightDp: Float, density: Float) {
-        if (masonInitialized) {
-            Mason.shared.setDeviceScale(density)
-            Mason.shared.setViewport(widthDp, heightDp, false)
+    private fun syncParentPaintOrder(ptr: Long, parentId: Int) {
+        val parentRec = nodes[parentId] ?: return
+        val container = when (val pv = parentRec.view) {
+            is NsMasonScrollView -> pv.contentHost
+            is NsMasonRootLayout -> pv
+            else -> return
+        }
+        if (container.childCount <= 1) {
+            container.updatePaintOrder(null, 0)
+            return
+        }
+        var total = NsMasonV2Native.nativeGetPaintOrder(ptr, parentId, paintOrderScratch)
+        if (total > paintOrderScratch.size) {
+            var next = paintOrderScratch.size
+            while (next < total) next = next shl 1
+            paintOrderScratch = IntArray(next)
+            total = NsMasonV2Native.nativeGetPaintOrder(ptr, parentId, paintOrderScratch)
+        }
+        if (total > 1) {
+            container.updatePaintOrder(paintOrderScratch, total)
+        } else {
+            container.updatePaintOrder(null, 0)
         }
     }
+
+    /** Returns latest `[nodeCount, dirtyRectCount, measureCalls, measureCacheHits, flattenedNodes, layoutUs]`. */
+    fun getLastStats(): IntArray = statsInts.clone()
 
     override fun onBatchBegin() {
-        inBatch = true
-        dirtyStyleElements.clear()
-        destroyedDirtyElements.clear()
         cachedId = 0
         cachedRec = null
     }
 
     override fun onBatchEnd(isUiRoot: Boolean, rootNodeId: Int) {
-        flushDirtyStyles()
-        inBatch = false
         cachedId = 0
         cachedRec = null
     }
@@ -571,92 +373,164 @@ class NsMasonBackend :
         layoutDirty = true
     }
 
+    override fun onRootNodeAttached(rootNodeId: Int) {
+        val rec = lookup(rootNodeId) ?: return
+        materializeView(rec, NsMasonV2Native.NODE_IS_ROOT)
+        layoutDirty = true
+    }
+
     override fun getNodeCount(): Int = nodes.size
 
-    override fun getNativeView(nodeId: Int): View? = nodes[nodeId]?.view
+    override fun getNativeView(nodeId: Int): View? {
+        val rec = nodes[nodeId] ?: return null
+        return rec.view ?: materializeView(rec, NsMasonV2Native.NODE_HAS_PAINT)
+    }
+
+    /* ============================================================================
+     * Node Lifecycle & Tree Structure
+     * ============================================================================ */
 
     override fun createView(nodeId: Int, widgetOpcode: Int, flags: Int, inBatch: Boolean): View? {
-        if (nodeId == 0 || nodes.containsKey(nodeId)) return nodes[nodeId]?.view
-        ensureMasonInitialized()
-        val mason = Mason.shared
+        if (nodeId == 0) return null
+        nodes[nodeId]?.let { existing ->
+            return existing.view ?: getFlattenableSentinel()
+        }
+        val ptr = ensureEngine()
+        val op = widgetOpcode and 0xFF
         val ctx = host.getContext()
         val d = host.getDensity()
-        val op = widgetOpcode and 0xFF
 
-        val element: Element = when (op) {
-            NsAndroidRuntime.OP_WIDGET_TEXT -> {
-                MasonTextView(ctx, mason).also { tv ->
-                    markStyleDirty(tv, inBatch)
-                    tv.style.display = Display.Block
-                    tv.style.boxSizing = BoxSizing.BorderBox
-                }
+        val layoutMode: Int
+        val nodeFlags: Int
+        val view: View?
+        val isLayoutOnly: Boolean
+
+        when (op) {
+            NsAndroidRuntime.OP_WIDGET_VIEW -> {
+                layoutMode = NsMasonV2Native.LAYOUT_CSS_FLEX
+                nodeFlags = NsMasonV2Native.NODE_LAYOUT_ONLY
+                view = null // Flattened until painted, clipped, interactive, or root!
+                isLayoutOnly = true
             }
-            NsAndroidRuntime.OP_WIDGET_IMAGE -> {
-                MasonImg(ctx, mason).also { img ->
-                    markStyleDirty(img, inBatch)
-                    img.style.display = Display.Block
-                    img.style.boxSizing = BoxSizing.BorderBox
-                    img.objectFit = ObjectFit.Contain
-                }
-            }
-            NsAndroidRuntime.OP_WIDGET_SCROLL -> {
-                MasonScroll(ctx, mason).also { scroll ->
-                    markStyleDirty(scroll, inBatch)
-                    scroll.style.display = Display.Flex
-                    scroll.style.flexDirection = FlexDirection.Column
-                    scroll.style.alignItems = AlignItems.Stretch
-                    scroll.style.flexShrink = 1f
-                    scroll.style.setMinSizeWidth(Dimension.Points(0f))
-                    scroll.style.setMinSizeHeight(Dimension.Points(0f))
-                    scroll.style.overflowX = Overflow.Hidden
-                    scroll.style.overflowY = Overflow.Scroll
-                    scroll.style.boxSizing = BoxSizing.BorderBox
-                    scroll.visibleOverflowScrolls = true
-                    scroll.enableScrollX = false
-                    scroll.enableScrollY = true
-                }
+            NsAndroidRuntime.OP_WIDGET_TEXT, NsAndroidRuntime.OP_WIDGET_IMAGE -> {
+                layoutMode = NsMasonV2Native.LAYOUT_CSS_BLOCK
+                nodeFlags = NsMasonV2Native.NODE_HAS_PAINT or NsMasonV2Native.NODE_CUSTOM_MEASURE
+                view = NsMasonViews.createWidgetView(ctx, this, nodeId, op, d)
+                isLayoutOnly = false
             }
             NsAndroidRuntime.OP_WIDGET_BUTTON -> {
-                MasonButton(ctx, mason).also { btn ->
-                    markStyleDirty(btn, inBatch)
-                    btn.style.display = Display.Flex
-                    btn.style.alignItems = AlignItems.Center
-                    btn.style.justifyContent = JustifyContent.Center
-                    btn.style.textAlign = TextAlign.Center
-                    btn.style.boxSizing = BoxSizing.BorderBox
-                }
+                layoutMode = NsMasonV2Native.LAYOUT_CSS_FLEX
+                nodeFlags = NsMasonV2Native.NODE_HAS_PAINT or
+                    NsMasonV2Native.NODE_INTERACTIVE or
+                    NsMasonV2Native.NODE_CUSTOM_MEASURE
+                view = NsMasonViews.createWidgetView(ctx, this, nodeId, op, d)
+                isLayoutOnly = false
+            }
+            NsAndroidRuntime.OP_WIDGET_SCROLL -> {
+                layoutMode = NsMasonV2Native.LAYOUT_CSS_FLEX
+                nodeFlags = NsMasonV2Native.NODE_HAS_PAINT or NsMasonV2Native.NODE_CLIPS
+                view = NsMasonViews.createWidgetView(ctx, this, nodeId, op, d)
+                isLayoutOnly = false
             }
             NsAndroidRuntime.OP_WIDGET_INPUT,
             NsAndroidRuntime.OP_WIDGET_SWITCH,
             NsAndroidRuntime.OP_WIDGET_SLIDER -> {
-                createNativeControlElement(ctx, mason, op, d, inBatch)
+                layoutMode = NsMasonV2Native.LAYOUT_CSS_BLOCK
+                nodeFlags = NsMasonV2Native.NODE_HAS_PAINT or
+                    NsMasonV2Native.NODE_INTERACTIVE or
+                    NsMasonV2Native.NODE_CUSTOM_MEASURE
+                view = NsMasonViews.createWidgetView(ctx, this, nodeId, op, d)
+                isLayoutOnly = false
             }
             else -> {
-                MasonView(ctx, mason).also { v ->
-                    markStyleDirty(v, inBatch)
-                    v.style.display = Display.Flex
-                    v.style.flexDirection = FlexDirection.Column
-                    v.style.alignItems = AlignItems.Stretch
-                    v.style.boxSizing = BoxSizing.BorderBox
-                }
+                layoutMode = NsMasonV2Native.LAYOUT_CSS_FLEX
+                nodeFlags = NsMasonV2Native.NODE_LAYOUT_ONLY
+                view = null
+                isLayoutOnly = true
             }
         }
 
-        val view = element.view
-        view.id = nodeId
-        val record = NodeRecord(
-            nodeId = nodeId,
-            widgetOpcode = op,
-            view = view,
-            element = element,
-        )
-        wireNativeControlListeners(record)
-        nodes[nodeId] = record
+        NsMasonV2Native.nativeCreateNode(ptr, nodeId, layoutMode, nodeFlags)
+        applyDefaultNodeStyle(ptr, nodeId, op)
+
+        view?.id = nodeId
+        val rec = NodeRecord(nodeId, op, view, isLayoutOnly)
+        if (view != null) {
+            NsMasonViews.wireControlListeners(rec, host)
+        }
+        nodes[nodeId] = rec
         cachedId = nodeId
-        cachedRec = record
+        cachedRec = rec
         layoutDirty = true
-        commitIfImmediate(element, inBatch)
-        return view
+        return view ?: getFlattenableSentinel()
+    }
+
+    private fun applyDefaultNodeStyle(ptr: Long, nodeId: Int, op: Int) {
+        NsMasonV2Native.nativeSetStyleI32(ptr, nodeId, NsMasonV2Native.PROP_BOX_SIZING, 0) // BorderBox
+        when (op) {
+            NsAndroidRuntime.OP_WIDGET_VIEW -> {
+                NsMasonV2Native.nativeSetStyleI32(ptr, nodeId, NsMasonV2Native.PROP_FLEX_DIRECTION, 1) // Column
+                NsMasonV2Native.nativeSetStyleI32(ptr, nodeId, NsMasonV2Native.PROP_ALIGN_ITEMS, 0) // Stretch
+            }
+            NsAndroidRuntime.OP_WIDGET_SCROLL -> {
+                NsMasonV2Native.nativeSetStyleI32(ptr, nodeId, NsMasonV2Native.PROP_FLEX_DIRECTION, 1) // Column
+                NsMasonV2Native.nativeSetStyleI32(ptr, nodeId, NsMasonV2Native.PROP_ALIGN_ITEMS, 0) // Stretch
+                NsMasonV2Native.nativeSetStyleF32(ptr, nodeId, NsMasonV2Native.PROP_FLEX_SHRINK, 1f, NsMasonV2Native.UNIT_POINTS)
+                NsMasonV2Native.nativeSetStyleF32(ptr, nodeId, NsMasonV2Native.PROP_MIN_WIDTH, 0f, NsMasonV2Native.UNIT_POINTS)
+                NsMasonV2Native.nativeSetStyleF32(ptr, nodeId, NsMasonV2Native.PROP_MIN_HEIGHT, 0f, NsMasonV2Native.UNIT_POINTS)
+                NsMasonV2Native.nativeSetStyleI32(ptr, nodeId, NsMasonV2Native.PROP_OVERFLOW_X, 2) // Hidden
+                NsMasonV2Native.nativeSetStyleI32(ptr, nodeId, NsMasonV2Native.PROP_OVERFLOW_Y, 3) // Scroll
+            }
+            NsAndroidRuntime.OP_WIDGET_BUTTON -> {
+                NsMasonV2Native.nativeSetStyleI32(ptr, nodeId, NsMasonV2Native.PROP_ALIGN_ITEMS, 3) // Center
+                NsMasonV2Native.nativeSetStyleI32(ptr, nodeId, NsMasonV2Native.PROP_JUSTIFY_CONTENT, 2) // Center
+            }
+            NsAndroidRuntime.OP_WIDGET_INPUT -> {
+                NsMasonV2Native.nativeSetStyleF32(ptr, nodeId, NsMasonV2Native.PROP_HEIGHT, 46f, NsMasonV2Native.UNIT_POINTS)
+                NsMasonV2Native.nativeSetStyleF32(ptr, nodeId, NsMasonV2Native.PROP_MIN_HEIGHT, 36f, NsMasonV2Native.UNIT_POINTS)
+            }
+            NsAndroidRuntime.OP_WIDGET_SWITCH -> {
+                NsMasonV2Native.nativeSetStyleF32(ptr, nodeId, NsMasonV2Native.PROP_WIDTH, 56f, NsMasonV2Native.UNIT_POINTS)
+                NsMasonV2Native.nativeSetStyleF32(ptr, nodeId, NsMasonV2Native.PROP_HEIGHT, 34f, NsMasonV2Native.UNIT_POINTS)
+            }
+            NsAndroidRuntime.OP_WIDGET_SLIDER -> {
+                NsMasonV2Native.nativeSetStyleF32(ptr, nodeId, NsMasonV2Native.PROP_FLEX_SHRINK, 1f, NsMasonV2Native.UNIT_POINTS)
+                NsMasonV2Native.nativeSetStyleF32(ptr, nodeId, NsMasonV2Native.PROP_HEIGHT, 36f, NsMasonV2Native.UNIT_POINTS)
+                NsMasonV2Native.nativeSetStyleF32(ptr, nodeId, NsMasonV2Native.PROP_MIN_WIDTH, 80f, NsMasonV2Native.UNIT_POINTS)
+            }
+        }
+    }
+
+    private fun materializeView(rec: NodeRecord, extraFlags: Int): View {
+        val ptr = ensureEngine()
+        val existing = rec.view
+        if (existing != null) {
+            if (extraFlags != 0) {
+                NsMasonV2Native.nativeSetNodeFlags(ptr, rec.nodeId, extraFlags, NsMasonV2Native.NODE_LAYOUT_ONLY)
+            }
+            rec.isLayoutOnly = false
+            return existing
+        }
+        val realView = NsMasonRootLayout(host.getContext(), this, rec.nodeId).apply {
+            id = rec.nodeId
+            alpha = rec.baseOpacity
+            visibility = rec.visibility
+        }
+        rec.view = realView
+        rec.isLayoutOnly = false
+        NsMasonV2Native.nativeSetNodeFlags(
+            ptr,
+            rec.nodeId,
+            extraFlags or NsMasonV2Native.NODE_HAS_PAINT,
+            NsMasonV2Native.NODE_LAYOUT_ONLY,
+        )
+        NsMasonViews.applySimpleBackgroundDrawable(realView, rec, host.getDensity())
+        host.attachA11yDelegateIfNeeded(rec.nodeId, realView)
+        if (host.isNodeClickable(rec.nodeId)) {
+            applyClickable(rec, realView, true)
+        }
+        layoutDirty = true
+        return realView
     }
 
     override fun destroyView(nodeId: Int) {
@@ -664,136 +538,172 @@ class NsMasonBackend :
             cachedId = 0
             cachedRec = null
         }
-        val record = nodes.remove(nodeId) ?: return
+        val rec = nodes.remove(nodeId) ?: return
         layoutDirty = true
-        releaseHostedView(record)
-        if (record.element.style.inBatch) {
-            destroyedDirtyElements.add(record.element)
+        if (rec.parentId != 0) {
+            nodes[rec.parentId]?.children?.remove(nodeId)
         }
-        val parent = record.view.parent
-        if (parent is ViewGroup) {
-            parent.removeView(record.view)
-        } else {
-            record.element.node.parent?.removeChild(record.element.node)
+        detachSubtreeViews(rec)
+        if (enginePtr != 0L) {
+            NsMasonV2Native.nativeDestroyNode(enginePtr, nodeId)
+        }
+    }
+
+    private fun detachSubtreeViews(rec: NodeRecord) {
+        val v = rec.view
+        if (v != null) {
+            (v.parent as? ViewGroup)?.removeView(v)
+        }
+        for (i in 0 until rec.children.size) {
+            val childId = rec.children[i]
+            val ext = externalViewsByRustId[childId]
+            if (ext != null) {
+                (ext.view.parent as? ViewGroup)?.removeView(ext.view)
+            } else {
+                nodes[childId]?.let { detachSubtreeViews(it) }
+            }
         }
     }
 
     override fun attachChild(parentId: Int, childId: Int, index: Int) {
         val parentRec = lookup(parentId) ?: return
         val childRec = nodes[childId] ?: return
-        val parentGroup = parentRec.view as? ViewGroup ?: return
-        val childView = childRec.view
-        if (parentGroup === childView) return
+        if (parentId == childId) return
+        val ptr = ensureEngine()
 
+        if (childRec.parentId != 0) {
+            nodes[childRec.parentId]?.children?.remove(childId)
+            NsMasonV2Native.nativeRemoveChild(ptr, childRec.parentId, childId)
+        }
+        childRec.parentId = parentId
+
+        if (index < 0 || index >= parentRec.children.size) {
+            parentRec.children.add(childId)
+            NsMasonV2Native.nativeAppendChild(ptr, parentId, childId)
+        } else {
+            val refId = parentRec.children[index]
+            parentRec.children.add(index, childId)
+            NsMasonV2Native.nativeInsertBefore(ptr, parentId, childId, refId)
+        }
         layoutDirty = true
-        val existingParent = childView.parent
-        if (existingParent is ViewGroup) {
-            existingParent.removeView(childView)
-        } else {
-            childRec.element.node.parent?.removeChild(childRec.element.node)
-        }
-        val currentCount = parentRec.element.node.getChildCount()
-        if (index < 0 || index >= currentCount) {
-            parentGroup.addView(childView)
-        } else {
-            parentGroup.addView(childView, index)
-        }
     }
 
     override fun detachChild(parentId: Int, childId: Int) {
         val parentRec = lookup(parentId) ?: return
         val childRec = nodes[childId] ?: return
-        val parentGroup = parentRec.view as? ViewGroup ?: return
+        parentRec.children.remove(childId)
+        if (childRec.parentId == parentId) {
+            childRec.parentId = 0
+        }
+        if (enginePtr != 0L) {
+            NsMasonV2Native.nativeRemoveChild(enginePtr, parentId, childId)
+        }
+        detachSubtreeViews(childRec)
         layoutDirty = true
-        parentGroup.removeView(childRec.view)
     }
 
     override fun attachExternalChild(parentId: Int, childView: View, index: Int) {
         val parentRec = lookup(parentId) ?: return
-        val parentGroup = parentRec.view as? ViewGroup ?: return
-        if (parentGroup === childView) return
-        ensureMasonInitialized()
+        val ptr = ensureEngine()
 
-        layoutDirty = true
-        val wrapper = externalChildWrappers[childView] ?: NsHostedViewBox(
-            parentGroup.context,
-            Mason.shared,
-            syncFromHostedLayoutParams = true,
-        ).also { box ->
-            box.onStyleMutated = { layoutDirty = true }
-            box.onMarkStyleDirty = { el, batch -> markStyleDirty(el, batch) }
-            markStyleDirty(box, inBatch)
-            box.style.display = Display.Block
-            box.style.boxSizing = BoxSizing.BorderBox
-            externalChildWrappers[childView] = box
-        }
-        wrapper.setHosted(childView, inBatch)
-        forceRemoveFromParent(wrapper)
-
-        val currentCount = parentRec.element.node.getChildCount()
-        if (index < 0 || index >= currentCount) {
-            parentGroup.addView(wrapper)
+        val existingRustId = externalIdByView[childView]
+        val extRec: ExternalChildRecord
+        if (existingRustId != null) {
+            extRec = externalViewsByRustId[existingRustId]!!
+            if (extRec.parentId != 0) {
+                nodes[extRec.parentId]?.children?.remove(existingRustId)
+                NsMasonV2Native.nativeRemoveChild(ptr, extRec.parentId, existingRustId)
+            }
+            extRec.parentId = parentId
         } else {
-            parentGroup.addView(wrapper, index)
+            val rustId = nextExternalRustId++
+            NsMasonV2Native.nativeCreateNode(
+                ptr,
+                rustId,
+                NsMasonV2Native.LAYOUT_CSS_BLOCK,
+                NsMasonV2Native.NODE_HAS_PAINT or NsMasonV2Native.NODE_CUSTOM_MEASURE,
+            )
+            NsMasonV2Native.nativeSetStyleI32(ptr, rustId, NsMasonV2Native.PROP_BOX_SIZING, 0)
+            extRec = ExternalChildRecord(rustId, childView, parentId)
+            externalIdByView[childView] = rustId
+            externalViewsByRustId[rustId] = extRec
         }
+
+        syncExternalChildStyle(ptr, extRec)
+
+        if (index < 0 || index >= parentRec.children.size) {
+            parentRec.children.add(extRec.rustId)
+            NsMasonV2Native.nativeAppendChild(ptr, parentId, extRec.rustId)
+        } else {
+            val refId = parentRec.children[index]
+            parentRec.children.add(index, extRec.rustId)
+            NsMasonV2Native.nativeInsertBefore(ptr, parentId, extRec.rustId, refId)
+        }
+        layoutDirty = true
     }
 
     override fun detachExternalChild(parentId: Int, childView: View) {
-        val parentRec = lookup(parentId) ?: return
-        val parentGroup = parentRec.view as? ViewGroup ?: return
-        val wrapper = externalChildWrappers.remove(childView)
-        layoutDirty = true
-        if (wrapper != null) {
-            wrapper.setHosted(null)
-            parentGroup.removeView(wrapper)
-        } else {
-            parentGroup.removeView(childView)
+        val parentRec = lookup(parentId)
+        val rustId = externalIdByView.remove(childView)
+        if (rustId != null) {
+            externalViewsByRustId.remove(rustId)
+            parentRec?.children?.remove(rustId)
+            if (enginePtr != 0L) {
+                NsMasonV2Native.nativeRemoveChild(enginePtr, parentId, rustId)
+                NsMasonV2Native.nativeDestroyNode(enginePtr, rustId)
+            }
         }
+        (childView.parent as? ViewGroup)?.removeView(childView)
+        layoutDirty = true
+    }
+
+    override fun onNodeAttachedToExternalParent(nodeId: Int) {
+        val rec = nodes[nodeId] ?: return
+        materializeView(rec, NsMasonV2Native.NODE_IS_ROOT)
+        layoutDirty = true
     }
 
     override fun onAccessibilityServiceChanged(enabled: Boolean) {
         if (!enabled) return
         val delegate = host.getSharedAccessibilityDelegate()
         for (rec in nodes.values) {
-            if (rec.view.accessibilityDelegate !== delegate) {
-                host.attachA11yDelegateIfNeeded(rec.nodeId, rec.view)
+            val v = rec.view ?: continue
+            if (v.accessibilityDelegate !== delegate) {
+                host.attachA11yDelegateIfNeeded(rec.nodeId, v)
             }
         }
     }
 
     override fun onNodeA11yLabelChanged(nodeId: Int, label: String?) {
+        nodes[nodeId]?.view?.contentDescription = label
+    }
+
+    override fun onNodeClickableChanged(nodeId: Int, clickable: Boolean) {
         val rec = nodes[nodeId] ?: return
-        val box = rec.view as? NsNativeControlBox ?: return
-        box.control.contentDescription = label
+        if (!clickable && rec.view == null) return
+        val v = if (clickable) materializeView(rec, NsMasonV2Native.NODE_INTERACTIVE) else rec.view ?: return
+        applyClickable(rec, v, clickable)
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    override fun onNodeClickableChanged(nodeId: Int, clickable: Boolean) {
-        val record = nodes[nodeId] ?: return
-        val view = record.view
+    private fun applyClickable(rec: NodeRecord, view: View, clickable: Boolean) {
         if (clickable) {
             view.isClickable = true
             view.isFocusable = true
-            view.setOnClickListener {
-                host.emitNodeEvent(record.nodeId, "tap")
-            }
+            view.setOnClickListener { host.emitNodeEvent(rec.nodeId, "tap") }
             view.setOnTouchListener { v, event ->
                 when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        v.alpha = (record.baseOpacity * 0.72f).coerceIn(0f, 1f)
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        v.alpha = record.baseOpacity
-                    }
+                    MotionEvent.ACTION_DOWN -> v.alpha = (rec.baseOpacity * 0.72f).coerceIn(0f, 1f)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.alpha = rec.baseOpacity
                 }
                 false
             }
         } else {
             view.setOnClickListener(null)
-            view.setOnTouchListener(null)
+            if (!rec.hasSpanLinks) view.setOnTouchListener(null)
             view.isClickable = false
             view.isFocusable = false
-            view.alpha = record.baseOpacity
+            view.alpha = rec.baseOpacity
         }
     }
 
@@ -809,101 +719,97 @@ class NsMasonBackend :
         arg1: Int,
         inBatch: Boolean,
     ) {
-        val record = lookup(nodeId)
+        val rec = lookup(nodeId)
         if ((opcode and 0xFF) == NsAndroidRuntime.OP_HOST_ADOPT_VIEW) {
-            adoptHostedView(record, arg0, inBatch)
+            adoptHostedView(rec, arg0)
             cachedId = 0
             cachedRec = null
             return
         }
-        if (record == null) return
-        val view = record.view
-        val element = record.element
+        if (rec == null) return
+        val ptr = ensureEngine()
         when (opcode and 0xFF) {
             NsAndroidRuntime.OP_HOST_SET_BG_COLOR -> {
-                record.bgColorRgba = arg0
-                markStyleDirty(element, inBatch)
-                element.style.backgroundColor = NsAndroidRuntime.rgbaToAndroidColor(arg0)
-                commitIfImmediate(element, inBatch)
+                val argb = NsAndroidRuntime.rgbaToAndroidColor(arg0)
+                rec.bgColorArgb = argb
+                val v = if (argb != 0) materializeView(rec, NsMasonV2Native.NODE_HAS_PAINT) else rec.view
+                if (v != null) {
+                    if (rec.hasRustVisual) {
+                        syncNodeVisualStyle(ptr, rec)
+                    } else {
+                        NsMasonViews.applySimpleBackgroundDrawable(v, rec, host.getDensity())
+                    }
+                }
             }
             NsAndroidRuntime.OP_HOST_SET_OPACITY -> {
                 val opacity = Float.fromBits(arg0).coerceIn(0f, 1f)
-                record.baseOpacity = opacity
-                view.alpha = opacity
+                rec.baseOpacity = opacity
+                val v = if (opacity < 0.999f) materializeView(rec, NsMasonV2Native.NODE_HAS_OPACITY) else rec.view
+                v?.alpha = opacity
             }
             NsAndroidRuntime.OP_HOST_SET_VISIBILITY -> {
                 layoutDirty = true
-                view.visibility = when (arg0) {
+                val vis = when (arg0) {
                     1 -> View.INVISIBLE
                     2 -> View.GONE
                     else -> View.VISIBLE
                 }
-                if (!inBatch) view.requestLayout()
+                rec.visibility = vis
+                rec.view?.visibility = vis
+                if (vis == View.GONE) {
+                    NsMasonV2Native.nativeSetNodeFlags(ptr, nodeId, NsMasonV2Native.NODE_COLLAPSED, 0)
+                } else {
+                    NsMasonV2Native.nativeSetNodeFlags(ptr, nodeId, 0, NsMasonV2Native.NODE_COLLAPSED)
+                }
             }
             NsAndroidRuntime.OP_HOST_SET_CLIP -> {
                 layoutDirty = true
                 val clip = arg0 != 0
-                markStyleDirty(element, inBatch)
-                if (clip) {
-                    if (element !is MasonScroll) {
-                        element.style.overflowX = Overflow.Hidden
-                        element.style.overflowY = Overflow.Hidden
+                val v = if (clip) materializeView(rec, NsMasonV2Native.NODE_CLIPS) else rec.view
+                val ov = if (clip) 2 else 0 // Hidden : Visible
+                if (rec.widgetOpcode != NsAndroidRuntime.OP_WIDGET_SCROLL) {
+                    NsMasonV2Native.nativeSetStyleI32(ptr, nodeId, NsMasonV2Native.PROP_OVERFLOW_X, ov)
+                    NsMasonV2Native.nativeSetStyleI32(ptr, nodeId, NsMasonV2Native.PROP_OVERFLOW_Y, ov)
+                }
+                if (v != null) {
+                    v.clipToOutline = clip
+                    if (v is ViewGroup) {
+                        v.clipChildren = clip
+                        v.clipToPadding = clip
                     }
-                } else if (element !is MasonScroll) {
-                    element.style.overflowX = Overflow.Visible
-                    element.style.overflowY = Overflow.Visible
                 }
-                view.clipToOutline = clip
-                if (view is ViewGroup) {
-                    view.clipChildren = clip
-                    view.clipToPadding = clip
-                }
-                commitIfImmediate(element, inBatch)
             }
         }
     }
 
-    private fun adoptHostedView(record: NodeRecord?, handle: Int, inBatch: Boolean) {
-        val view = if (handle == 0) null else host.takeHostedView(handle)
-        if (record == null) return
-        val existing = record.hostedBox
-        if (existing != null) {
-            existing.setHosted(view)
-            layoutDirty = true
-            return
-        }
-        if (view == null) return
-        if (record.element.node.getChildCount() > 0) {
-            Log.w(
-                NsAndroidRuntime.VERIFY_TAG,
-                "[HOSTED_VIEW] node ${record.nodeId} already has children; plugin view not hosted",
-            )
-            return
-        }
-        ensureMasonInitialized()
-        val parent = record.view.parent as? ViewGroup
-        val index = parent?.indexOfChild(record.view) ?: -1
-        parent?.removeView(record.view)
-        val box = NsHostedViewBox(record.view.context, Mason.shared)
-        markStyleDirty(box, inBatch)
-        box.style.display = Display.Block
-        box.style.boxSizing = BoxSizing.BorderBox
-        box.setHosted(view)
-        box.id = record.nodeId
-        val swapped = record.copy(view = box, element = box, hostedBox = box)
-        nodes[record.nodeId] = swapped
-        if (host.isNodeClickable(record.nodeId)) {
-            onNodeClickableChanged(record.nodeId, true)
-        }
-        if (parent != null) {
-            if (index >= 0) parent.addView(box, index) else parent.addView(box)
-        }
-        host.onNodeViewReplaced(record.nodeId, box)
-        layoutDirty = true
-    }
+    private fun adoptHostedView(rec: NodeRecord?, handle: Int) {
+        val adopted = if (handle == 0) null else host.takeHostedView(handle)
+        if (rec == null || adopted == null) return
+        val ptr = ensureEngine()
+        val oldView = rec.view
+        val oldParent = oldView?.parent as? ViewGroup
+        val idx = if (oldView != null && oldParent != null) oldParent.indexOfChild(oldView) else -1
+        if (oldView != null) oldParent?.removeView(oldView)
+        (adopted.parent as? ViewGroup)?.removeView(adopted)
 
-    private fun releaseHostedView(record: NodeRecord) {
-        record.hostedBox?.setHosted(null)
+        adopted.id = rec.nodeId
+        rec.view = adopted
+        rec.isLayoutOnly = false
+        NsMasonV2Native.nativeSetNodeFlags(
+            ptr,
+            rec.nodeId,
+            NsMasonV2Native.NODE_HAS_PAINT or NsMasonV2Native.NODE_CUSTOM_MEASURE,
+            NsMasonV2Native.NODE_LAYOUT_ONLY,
+        )
+        NsMasonV2Native.nativeMarkDirty(ptr, rec.nodeId)
+        if (oldParent != null) {
+            if (idx >= 0) oldParent.addView(adopted, idx) else oldParent.addView(adopted)
+        }
+        if (host.isNodeClickable(rec.nodeId)) {
+            applyClickable(rec, adopted, true)
+        }
+        host.onNodeViewReplaced(rec.nodeId, adopted)
+        layoutDirty = true
     }
 
     /* ============================================================================
@@ -918,116 +824,83 @@ class NsMasonBackend :
         arg1: Int,
         inBatch: Boolean,
     ) {
-        val record = lookup(nodeId) ?: return
-        val element = record.element
-        val style = element.style
+        val rec = lookup(nodeId) ?: return
+        val ptr = ensureEngine()
         val d = host.getDensity()
         when (opcode and 0xFF) {
             NsAndroidRuntime.OP_WIDGET_VIEW, NsAndroidRuntime.OP_WIDGET_SCROLL -> {
                 when (propId) {
-                    1 -> { // CORNER_RADIUS (f32 dp)
+                    1 -> { // CORNER_RADIUS (dp)
                         val px = Float.fromBits(arg0).coerceAtLeast(0f) * d
-                        record.cornerRadiusPx = px
-                        val lp = if (px > 0f) LengthPercentage.Points(px) else LengthPercentage.Zero
-                        val pt = Point(lp, lp)
-                        markStyleDirty(element, inBatch)
-                        style.borderTopLeftRadius = pt
-                        style.borderTopRightRadius = pt
-                        style.borderBottomRightRadius = pt
-                        style.borderBottomLeftRadius = pt
-                        commitIfImmediate(element, inBatch)
-                        if (record.hasShadowOutline) {
-                            record.view.invalidateOutline()
+                        rec.cornerRadiusPx = px
+                        val v = if (px > 0f) materializeView(rec, NsMasonV2Native.NODE_HAS_PAINT) else rec.view
+                        if (v != null) {
+                            if (rec.hasRustVisual) syncNodeVisualStyle(ptr, rec)
+                            else NsMasonViews.applySimpleBackgroundDrawable(v, rec, d)
                         }
                     }
-                    2 -> { // BORDER_WIDTH (f32 dp)
+                    2 -> { // BORDER_WIDTH (dp)
                         layoutDirty = true
-                        val px = Float.fromBits(arg0).coerceAtLeast(0f) * d
-                        val lp = if (px > 0f) LengthPercentage.Points(px) else LengthPercentage.Zero
-                        markStyleDirty(element, inBatch)
-                        style.borderWidth = MasonRect.uniform(lp)
-                        style.setBorderStyle(if (px > 0f) BorderStyle.Solid else BorderStyle.None)
-                        commitIfImmediate(element, inBatch)
+                        val dp = Float.fromBits(arg0).coerceAtLeast(0f)
+                        rec.borderWidthPx = (dp * d).roundToInt().coerceAtLeast(0)
+                        NsMasonV2Native.nativeSetEdgeF32(
+                            ptr, nodeId, NsMasonV2Native.PROP_BORDER, NsMasonV2Native.EDGE_ALL, dp, NsMasonV2Native.UNIT_POINTS,
+                        )
+                        val v = if (dp > 0f) materializeView(rec, NsMasonV2Native.NODE_HAS_PAINT) else rec.view
+                        if (v != null) {
+                            if (rec.hasRustVisual) syncNodeVisualStyle(ptr, rec)
+                            else NsMasonViews.applySimpleBackgroundDrawable(v, rec, d)
+                        }
                     }
                     3 -> { // BORDER_COLOR (0xRRGGBBAA)
-                        markStyleDirty(element, inBatch)
-                        style.setBorderColor(NsAndroidRuntime.rgbaToAndroidColor(arg0))
-                        commitIfImmediate(element, inBatch)
+                        rec.borderColorArgb = NsAndroidRuntime.rgbaToAndroidColor(arg0)
+                        val v = if (rec.borderColorArgb != 0) materializeView(rec, NsMasonV2Native.NODE_HAS_PAINT) else rec.view
+                        if (v != null) {
+                            if (rec.hasRustVisual) syncNodeVisualStyle(ptr, rec)
+                            else NsMasonViews.applySimpleBackgroundDrawable(v, rec, d)
+                        }
                     }
                 }
             }
             NsAndroidRuntime.OP_WIDGET_TEXT, NsAndroidRuntime.OP_WIDGET_BUTTON -> {
+                val tv = rec.view as? TextView ?: return
                 when (propId) {
                     2 -> { // FONT_SIZE
+                        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Float.fromBits(arg0).coerceAtLeast(1f))
+                        NsMasonV2Native.nativeMarkDirty(ptr, nodeId)
                         layoutDirty = true
-                        markStyleDirty(element, inBatch)
-                        style.fontSize = Float.fromBits(arg0).coerceAtLeast(1f)
-                        commitIfImmediate(element, inBatch)
                     }
-                    3 -> { // COLOR (0xRRGGBBAA)
-                        markStyleDirty(element, inBatch)
-                        style.color = NsAndroidRuntime.rgbaToAndroidColor(arg0)
-                        commitIfImmediate(element, inBatch)
-                    }
+                    3 -> tv.setTextColor(NsAndroidRuntime.rgbaToAndroidColor(arg0))
                     4 -> { // TEXT_ALIGN
-                        markStyleDirty(element, inBatch)
-                        style.textAlign = when (arg0) {
-                            1 -> TextAlign.Center
-                            2 -> TextAlign.Right
-                            else -> TextAlign.Left
+                        tv.gravity = when (arg0) {
+                            1 -> Gravity.CENTER_HORIZONTAL or (if (rec.widgetOpcode == NsAndroidRuntime.OP_WIDGET_BUTTON) Gravity.CENTER_VERTICAL else Gravity.TOP)
+                            2 -> Gravity.END or (if (rec.widgetOpcode == NsAndroidRuntime.OP_WIDGET_BUTTON) Gravity.CENTER_VERTICAL else Gravity.TOP)
+                            else -> Gravity.START or (if (rec.widgetOpcode == NsAndroidRuntime.OP_WIDGET_BUTTON) Gravity.CENTER_VERTICAL else Gravity.TOP)
                         }
-                        commitIfImmediate(element, inBatch)
                     }
                     5 -> { // MAX_LINES
+                        NsMasonViews.applyTextMaxLines(tv, arg0)
+                        NsMasonV2Native.nativeMarkDirty(ptr, nodeId)
                         layoutDirty = true
-                        markStyleDirty(element, inBatch)
-                        style.lineClamp = arg0.coerceAtLeast(0)
-                        commitIfImmediate(element, inBatch)
                     }
                     6 -> { // BOLD / font-weight
+                        NsMasonViews.applyTextWeight(tv, arg0)
+                        NsMasonV2Native.nativeMarkDirty(ptr, nodeId)
                         layoutDirty = true
-                        markStyleDirty(element, inBatch)
-                        style.fontWeight = when {
-                            arg0 == 0 -> FontWeight.Normal
-                            arg0 == 1 -> FontWeight.Bold
-                            arg0 >= 100 -> FontWeight.from(arg0)
-                            else -> FontWeight.Normal
-                        }
-                        commitIfImmediate(element, inBatch)
                     }
                 }
             }
             NsAndroidRuntime.OP_WIDGET_IMAGE -> {
-                val img = record.view as? MasonImg ?: return
+                val img = rec.view as? ImageView ?: return
                 when (propId) {
-                    2 -> {
-                        markStyleDirty(element, inBatch)
-                        img.objectFit = when (arg0) {
-                            0 -> ObjectFit.None
-                            2 -> ObjectFit.Cover
-                            3 -> ObjectFit.Fill
-                            4 -> ObjectFit.ScaleDown
-                            else -> ObjectFit.Contain
-                        }
-                        commitIfImmediate(element, inBatch)
-                    }
-                    3 -> {
-                        if (arg0 == 0) {
-                            img.clearColorFilter()
-                        } else {
-                            img.setColorFilter(
-                                NsAndroidRuntime.rgbaToAndroidColor(arg0),
-                                PorterDuff.Mode.SRC_IN,
-                            )
-                        }
-                        img.invalidate()
-                    }
+                    2 -> NsMasonViews.applyImageScaleType(img, arg0)
+                    3 -> NsMasonViews.applyImageTint(img, arg0)
                 }
             }
             NsAndroidRuntime.OP_WIDGET_INPUT,
             NsAndroidRuntime.OP_WIDGET_SWITCH,
             NsAndroidRuntime.OP_WIDGET_SLIDER -> {
-                applyControlWidgetProp(record, opcode and 0xFF, propId, arg0)
+                NsMasonViews.applyControlProp(rec, opcode and 0xFF, propId, arg0)
             }
         }
     }
@@ -1039,378 +912,158 @@ class NsMasonBackend :
         value: String,
         inBatch: Boolean,
     ) {
-        val record = lookup(nodeId) ?: return
+        val rec = lookup(nodeId) ?: return
+        val ptr = ensureEngine()
         val op = opcode and 0xFF
         if ((op == NsAndroidRuntime.OP_WIDGET_TEXT || op == NsAndroidRuntime.OP_WIDGET_BUTTON) &&
             propId == NsAndroidRuntime.TEXT_PROP_FORMATTED_SPANS
         ) {
-            applyFormattedSpans(record, value)
+            val tv = rec.view as? TextView ?: return
+            NsMasonViews.applyFormattedSpans(rec, tv, value, host)
+            NsMasonV2Native.nativeMarkDirty(ptr, nodeId)
+            layoutDirty = true
             return
         }
-        if (propId >= NsAndroidRuntime.STR_PROP_GRID_TEMPLATE_COLUMNS &&
-            propId <= NsAndroidRuntime.STR_PROP_GRID_AUTO_COLUMNS
-        ) {
-            applyMasonStringStyleProp(record, propId, value, inBatch)
+        if (propId in NsAndroidRuntime.STR_PROP_GRID_TEMPLATE_COLUMNS..STR_PROP_GRID_AREA) {
+            applyStringStyleProp(ptr, rec, propId, value)
             return
         }
         when (op) {
             NsAndroidRuntime.OP_WIDGET_TEXT, NsAndroidRuntime.OP_WIDGET_BUTTON -> {
                 if (propId == 1) {
-                    record.lastText = value
-                    record.formattedSpannable = null
-                    record.hasSpanLinks = false
-                    record.cachedLinkLayout = null
-                    val tv = record.view as? MasonTextView
-                    if (tv != null) {
-                        if (!host.isNodeClickable(nodeId)) {
-                            tv.setOnTouchListener(null)
-                        }
-                        tv.textContent = value
-                        val sz = tv.style.size
-                        if (sz.width == Dimension.Auto || sz.height == Dimension.Auto) {
-                            layoutDirty = true
-                        } else {
-                            tv.invalidate()
-                        }
+                    rec.lastText = value
+                    rec.formattedSpannable = null
+                    rec.hasSpanLinks = false
+                    rec.cachedLinkLayout = null
+                    val tv = rec.view as? TextView ?: return
+                    if (!host.isNodeClickable(nodeId)) tv.setOnTouchListener(null)
+                    val display = NsMasonViews.transformText(value, rec.textTransform)
+                    if (tv.text?.toString() != display) {
+                        tv.text = display
+                        NsMasonV2Native.nativeMarkDirty(ptr, nodeId)
+                        layoutDirty = true
                     }
                 }
             }
             NsAndroidRuntime.OP_WIDGET_IMAGE -> {
                 if (propId == 1) {
-                    record.lastImageSrc = value
-                    val img = record.view as? MasonImg
-                    if (img != null) {
-                        applyImageSrc(img, value)
+                    rec.lastImageSrc = value
+                    val img = rec.view as? ImageView ?: return
+                    NsMasonViews.applyImageSrc(img, value)
+                    if (rec.hasObjectFitStyle) {
+                        NsMasonViews.applyImageObjectFit(img, rec, host.getDensity())
                     }
+                    NsMasonV2Native.nativeMarkDirty(ptr, nodeId)
+                    layoutDirty = true
                 }
             }
-            NsAndroidRuntime.OP_WIDGET_INPUT -> {
-                applyControlWidgetStr(record, NsAndroidRuntime.OP_WIDGET_INPUT, propId, value)
-            }
+            NsAndroidRuntime.OP_WIDGET_INPUT -> NsMasonViews.applyControlStr(rec, propId, value)
         }
     }
 
-    private fun applyImageSrc(img: MasonImg, src: String) {
-        if (src.isEmpty()) {
-            img.setImageDrawable(null)
-            return
-        }
-        if (src.startsWith("res://")) {
-            val resName = src.removePrefix("res://")
-            val ctx = img.context
-            val resId = ctx.resources.getIdentifier(resName, "drawable", ctx.packageName)
-            if (resId != 0) {
-                img.setImageResource(resId)
-                return
-            }
-        }
-        img.src = src
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun applyFormattedSpans(record: NodeRecord, spansJson: String) {
-        val tv = record.view as? MasonTextView ?: return
-        val result = NsFormattedTextHelper.buildSpannable(spansJson, host.getDensity()) { link ->
-            host.emitNodeValueEvent(record.nodeId, "spanTap", link)
-        } ?: return
-        record.lastText = result.plainText
-        record.formattedSpannable = result.spannable
-        record.hasSpanLinks = result.hasLinks
-        record.cachedLinkLayout = null
-        record.cachedLinkLayoutWidth = -1
-        tv.text = result.spannable
-        layoutDirty = true
-        tv.requestLayout()
-        tv.invalidate()
-
-        if (result.hasLinks) {
-            val slop = ViewConfiguration.get(tv.context).scaledTouchSlop.toFloat().coerceAtLeast(8f)
-            var downX = 0f
-            var downY = 0f
-            tv.setOnTouchListener { v, event ->
-                val spanned = record.formattedSpannable ?: return@setOnTouchListener false
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        downX = event.x
-                        downY = event.y
-                        // Only claim DOWN if view isn't clickable so ACTION_UP arrives; if clickable,
-                        // Android already delivers ACTION_UP to this listener.
-                        !v.isClickable
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        if (abs(event.x - downX) <= slop && abs(event.y - downY) <= slop) {
-                            val innerW = (tv.width - tv.paddingLeft - tv.paddingRight).coerceAtLeast(1)
-                            val layout = if (record.cachedLinkLayout != null && record.cachedLinkLayoutWidth == innerW) {
-                                record.cachedLinkLayout
-                            } else {
-                                StaticLayout.Builder
-                                    .obtain(spanned, 0, spanned.length, tv.paint, innerW)
-                                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                                    .build()
-                                    .also {
-                                        record.cachedLinkLayout = it
-                                        record.cachedLinkLayoutWidth = innerW
-                                    }
-                            }
-                            val lx = event.x - tv.paddingLeft
-                            val ly = event.y - tv.paddingTop
-                            NsFormattedTextHelper.hitTestClickableSpan(layout, spanned, lx, ly, v)
-                        } else {
-                            false
-                        }
-                    }
-                    else -> false
-                }
-            }
-        } else if (!host.isNodeClickable(record.nodeId)) {
-            tv.setOnTouchListener(null)
-        }
-    }
-
-    private fun applyBoxShadowElevation(record: NodeRecord, raw: String, d: Float) {
-        val view = record.view
-        val s = raw.trim().lowercase(Locale.US)
-        if (s.isEmpty() || s == "none") {
-            view.elevation = 0f
-            if (record.hasShadowOutline) {
-                record.hasShadowOutline = false
-                view.outlineProvider = ViewOutlineProvider.BACKGROUND
-                view.invalidateOutline()
-            }
-            return
-        }
-        val nums = ArrayList<Float>(4)
-        for (tok in s.split(Regex("\\s+"))) {
-            if (tok.startsWith("rgb") || tok.startsWith("#") || tok == "inset") break
-            val v = tok.removeSuffix("px").removeSuffix("dp").removeSuffix("dip").toFloatOrNull()
-            if (v != null) nums.add(abs(v))
-        }
-        val blur = nums.getOrNull(2) ?: nums.getOrNull(1) ?: 4f
-        val elevDp = (blur * 0.25f).coerceIn(0f, 10f)
-        view.elevation = elevDp * d
-        if (elevDp > 0f) {
-            if (!record.hasShadowOutline) {
-                record.hasShadowOutline = true
-                view.outlineProvider = object : ViewOutlineProvider() {
-                    override fun getOutline(v: View, outline: Outline) {
-                        val w = v.width
-                        val h = v.height
-                        if (w <= 0 || h <= 0) {
-                            outline.setEmpty()
-                            return
-                        }
-                        val maxR = minOf(w, h) * 0.5f
-                        val r = record.cornerRadiusPx.coerceIn(0f, maxR)
-                        outline.setRoundRect(0, 0, w, h, r)
-                        outline.alpha = 1f
-                    }
-                }
-            }
-            view.invalidateOutline()
-        } else if (record.hasShadowOutline) {
-            record.hasShadowOutline = false
-            view.outlineProvider = ViewOutlineProvider.BACKGROUND
-            view.invalidateOutline()
-        }
-    }
-
-    private fun applyMasonStringStyleProp(
-        record: NodeRecord,
-        propId: Int,
-        value: String,
-        inBatch: Boolean,
-    ) {
-        val element = record.element
-        val style = element.style
-        val d = host.getDensity()
-        if (propId == NsAndroidRuntime.STR_PROP_BOX_SHADOW) {
-            // Use Android RenderThread elevation + rounded outline instead of MasonKit's
-            // style.boxShadow, which suppresses MasonView backgroundColor fill on Android.
-            applyBoxShadowElevation(record, value, d)
-            return
-        }
-        markStyleDirty(element, inBatch)
+    private fun applyStringStyleProp(ptr: Long, rec: NodeRecord, propId: Int, value: String) {
         when (propId) {
-            NsAndroidRuntime.STR_PROP_GRID_TEMPLATE_COLUMNS -> { layoutDirty = true; style.gridTemplateColumns = value }
-            NsAndroidRuntime.STR_PROP_GRID_TEMPLATE_ROWS -> { layoutDirty = true; style.gridTemplateRows = value }
-            NsAndroidRuntime.STR_PROP_GRID_COLUMN -> { layoutDirty = true; style.gridColumn = value }
-            NsAndroidRuntime.STR_PROP_GRID_ROW -> { layoutDirty = true; style.gridRow = value }
-            NsAndroidRuntime.STR_PROP_BACKGROUND -> style.background = value
-            NsAndroidRuntime.STR_PROP_BORDER_RADIUS -> {
-                style.borderRadius = value
-                val firstRadiusDp = value.trim().split(Regex("\\s+")).firstOrNull()
-                    ?.removeSuffix("px")?.removeSuffix("dp")?.removeSuffix("dip")?.toFloatOrNull()
-                if (firstRadiusDp != null && firstRadiusDp.isFinite()) {
-                    record.cornerRadiusPx = firstRadiusDp.coerceAtLeast(0f) * d
-                    if (record.hasShadowOutline) {
-                        record.view.invalidateOutline()
-                    }
-                }
-            }
-            NsAndroidRuntime.STR_PROP_BORDER -> { layoutDirty = true; style.border = value }
-            NsAndroidRuntime.STR_PROP_OVERFLOW_X -> {
+            NsAndroidRuntime.STR_PROP_GRID_TEMPLATE_COLUMNS -> {
+                NsMasonV2Native.nativeSetStyleStr(ptr, rec.nodeId, NsMasonV2Native.PROP_GRID_TEMPLATE_COLS, value)
                 layoutDirty = true
+            }
+            NsAndroidRuntime.STR_PROP_GRID_TEMPLATE_ROWS -> {
+                NsMasonV2Native.nativeSetStyleStr(ptr, rec.nodeId, NsMasonV2Native.PROP_GRID_TEMPLATE_ROWS, value)
+                layoutDirty = true
+            }
+            NsAndroidRuntime.STR_PROP_GRID_COLUMN -> {
+                NsMasonV2Native.nativeSetStyleStr(ptr, rec.nodeId, NsMasonV2Native.PROP_GRID_COLUMN, value)
+                layoutDirty = true
+            }
+            NsAndroidRuntime.STR_PROP_GRID_ROW -> {
+                NsMasonV2Native.nativeSetStyleStr(ptr, rec.nodeId, NsMasonV2Native.PROP_GRID_ROW_SHORTHAND, value)
+                layoutDirty = true
+            }
+            NsAndroidRuntime.STR_PROP_GRID_AUTO_FLOW -> {
+                NsMasonV2Native.nativeSetStyleStr(ptr, rec.nodeId, NsMasonV2Native.PROP_GRID_AUTO_FLOW, value)
+                layoutDirty = true
+            }
+            NsAndroidRuntime.STR_PROP_GRID_AUTO_ROWS -> {
+                NsMasonV2Native.nativeSetStyleStr(ptr, rec.nodeId, NsMasonV2Native.PROP_GRID_AUTO_ROWS, value)
+                layoutDirty = true
+            }
+            NsAndroidRuntime.STR_PROP_GRID_AUTO_COLUMNS -> {
+                NsMasonV2Native.nativeSetStyleStr(ptr, rec.nodeId, NsMasonV2Native.PROP_GRID_AUTO_COLS, value)
+                layoutDirty = true
+            }
+            NsAndroidRuntime.STR_PROP_BOX_SHADOW -> {
+                applyCssDeclaration(ptr, rec, "box-shadow", value)
+            }
+            NsAndroidRuntime.STR_PROP_BACKGROUND -> {
+                applyCssDeclaration(ptr, rec, "background", value)
+            }
+            NsAndroidRuntime.STR_PROP_BORDER_RADIUS -> {
+                applyCssDeclaration(ptr, rec, "border-radius", value)
+            }
+            NsAndroidRuntime.STR_PROP_BORDER -> {
+                applyCssDeclaration(ptr, rec, "border", value)
+            }
+            STR_PROP_CSS_BLOCK -> {
+                applyCssBlock(rec.nodeId, value)
+            }
+            STR_PROP_GRID_TEMPLATE_AREAS -> {
+                NsMasonV2Native.nativeSetStyleStr(ptr, rec.nodeId, NsMasonV2Native.PROP_GRID_TEMPLATE_AREAS, value)
+                layoutDirty = true
+            }
+            STR_PROP_GRID_AREA -> {
+                NsMasonV2Native.nativeSetStyleStr(ptr, rec.nodeId, NsMasonV2Native.PROP_GRID_AREA, value)
+                layoutDirty = true
+            }
+            NsAndroidRuntime.STR_PROP_OVERFLOW_X -> {
                 val ov = parseOverflow(value)
-                style.overflowX = ov
-                if (element is MasonScroll) {
-                    element.enableScrollX = (ov == Overflow.Scroll || ov == Overflow.Auto)
+                NsMasonV2Native.nativeSetStyleI32(ptr, rec.nodeId, NsMasonV2Native.PROP_OVERFLOW_X, ov)
+                (rec.view as? NsMasonScrollView)?.let {
+                    it.overflowX = value.trim().lowercase(Locale.US)
+                    it.enableScrollX = (ov == 3)
                 }
+                if (ov != 0) materializeView(rec, NsMasonV2Native.NODE_CLIPS)
+                layoutDirty = true
             }
             NsAndroidRuntime.STR_PROP_OVERFLOW_Y -> {
-                layoutDirty = true
                 val ov = parseOverflow(value)
-                style.overflowY = ov
-                if (element is MasonScroll) {
-                    element.enableScrollY = (ov == Overflow.Scroll || ov == Overflow.Auto)
+                NsMasonV2Native.nativeSetStyleI32(ptr, rec.nodeId, NsMasonV2Native.PROP_OVERFLOW_Y, ov)
+                (rec.view as? NsMasonScrollView)?.let {
+                    it.overflowY = value.trim().lowercase(Locale.US)
+                    it.enableScrollY = (ov == 3)
                 }
+                if (ov != 0) materializeView(rec, NsMasonV2Native.NODE_CLIPS)
+                layoutDirty = true
             }
-            NsAndroidRuntime.STR_PROP_GRID_AUTO_FLOW -> { layoutDirty = true; style.gridAutoFlow = parseGridAutoFlow(value) }
-            NsAndroidRuntime.STR_PROP_GRID_AUTO_ROWS -> { layoutDirty = true; style.gridAutoRows = value }
-            NsAndroidRuntime.STR_PROP_GRID_AUTO_COLUMNS -> { layoutDirty = true; style.gridAutoColumns = value }
         }
-        commitIfImmediate(element, inBatch)
     }
 
-    private fun parseOverflow(raw: String): Overflow = when (raw.trim().lowercase(Locale.US)) {
-        "hidden" -> Overflow.Hidden
-        "scroll" -> Overflow.Scroll
-        "clip" -> Overflow.Clip
-        "auto" -> Overflow.Auto
-        else -> Overflow.Visible
-    }
-
-    private fun parseGridAutoFlow(raw: String): GridAutoFlow = when (raw.trim().lowercase(Locale.US)) {
-        "column" -> GridAutoFlow.Column
-        "row dense", "row-dense" -> GridAutoFlow.RowDense
-        "column dense", "column-dense" -> GridAutoFlow.ColumnDense
-        else -> GridAutoFlow.Row
+    private fun parseOverflow(raw: String): Int = when (raw.trim().lowercase(Locale.US)) {
+        "clip" -> 1
+        "hidden" -> 2
+        "scroll", "auto" -> 3
+        else -> 0
     }
 
     /* ============================================================================
-     * NsLayoutOpBackend (Rust MasonKit Style & Compute)
+     * NsLayoutOpBackend (1-to-1 pass-through to headless Rust ns-mason-core in dp!)
      * ============================================================================ */
 
-    private fun toDimension(value: Float, unit: Int, density: Float): Dimension = when (unit) {
-        UNIT_AUTO -> Dimension.Auto
-        UNIT_PERCENT -> Dimension.Percent(value / 100f)
-        UNIT_POINTS -> if (value.isNaN()) Dimension.Auto else Dimension.Points(value * density)
-        else -> if (value.isNaN()) Dimension.Auto else Dimension.Points(value * density)
-    }
-
     override fun setStyleF32(nodeId: Int, propId: Int, value: Float, unit: Int, inBatch: Boolean) {
-        val record = lookup(nodeId) ?: return
+        if (lookup(nodeId) == null) return
+        val ptr = ensureEngine()
+        NsMasonV2Native.nativeSetStyleF32(ptr, nodeId, propId, value, unit)
         layoutDirty = true
-        val element = record.element
-        val style = element.style
-        val d = host.getDensity()
-        markStyleDirty(element, inBatch)
-        when (propId) {
-            STYLE_WIDTH -> style.setSizeWidth(toDimension(value, unit, d))
-            STYLE_HEIGHT -> style.setSizeHeight(toDimension(value, unit, d))
-            STYLE_MIN_WIDTH -> style.setMinSizeWidth(toDimension(value, unit, d))
-            STYLE_MIN_HEIGHT -> style.setMinSizeHeight(toDimension(value, unit, d))
-            STYLE_MAX_WIDTH -> style.setMaxSizeWidth(toDimension(value, unit, d))
-            STYLE_MAX_HEIGHT -> style.setMaxSizeHeight(toDimension(value, unit, d))
-            STYLE_FLEX_GROW -> style.flexGrow = if (value.isNaN()) 0f else value
-            STYLE_FLEX_SHRINK -> style.flexShrink = if (value.isNaN()) 1f else value
-            STYLE_FLEX_BASIS -> style.flexBasis = toDimension(value, unit, d)
-            STYLE_GAP -> {
-                val gapType = if (unit == UNIT_PERCENT) LengthPercentage.Kind.Percent.value else LengthPercentage.Kind.Points.value
-                val gapVal = if (unit == UNIT_PERCENT) value / 100f else if (value.isNaN()) 0f else value * d
-                style.setGap(gapVal, gapType, gapVal, gapType)
-            }
-            STYLE_ROW_GAP -> {
-                val gapType = if (unit == UNIT_PERCENT) LengthPercentage.Kind.Percent.value else LengthPercentage.Kind.Points.value
-                val gapVal = if (unit == UNIT_PERCENT) value / 100f else if (value.isNaN()) 0f else value * d
-                style.setGapRow(gapVal, gapType)
-            }
-            STYLE_COLUMN_GAP -> {
-                val gapType = if (unit == UNIT_PERCENT) LengthPercentage.Kind.Percent.value else LengthPercentage.Kind.Points.value
-                val gapVal = if (unit == UNIT_PERCENT) value / 100f else if (value.isNaN()) 0f else value * d
-                style.setGapColumn(gapVal, gapType)
-            }
-            STYLE_ASPECT_RATIO -> style.aspectRatio = if (value.isNaN() || value <= 0f) null else value
-        }
-        commitIfImmediate(element, inBatch)
     }
 
     override fun setStyleI32(nodeId: Int, propId: Int, value: Int, inBatch: Boolean) {
-        val record = lookup(nodeId) ?: return
-        layoutDirty = true
-        val element = record.element
-        val style = element.style
-        markStyleDirty(element, inBatch)
-        when (propId) {
-            STYLE_DISPLAY -> {
-                val display = when (value) {
-                    0 -> Display.Flex
-                    1 -> Display.Block
-                    2 -> Display.None
-                    3 -> Display.Grid
-                    4 -> Display.Inline
-                    5 -> Display.InlineBlock
-                    6 -> Display.InlineFlex
-                    7 -> Display.InlineGrid
-                    else -> Display.Flex
-                }
-                style.display = display
-                record.view.visibility = if (display == Display.None) View.GONE else View.VISIBLE
-            }
-            STYLE_FLEX_DIRECTION -> {
-                style.flexDirection = when (value) {
-                    0 -> FlexDirection.Row
-                    2 -> FlexDirection.RowReverse
-                    3 -> FlexDirection.ColumnReverse
-                    else -> FlexDirection.Column
-                }
-            }
-            STYLE_FLEX_WRAP -> {
-                style.flexWrap = when (value) {
-                    1 -> FlexWrap.Wrap
-                    2 -> FlexWrap.WrapReverse
-                    else -> FlexWrap.NoWrap
-                }
-            }
-            STYLE_JUSTIFY_CONTENT -> {
-                style.justifyContent = when (value) {
-                    0 -> JustifyContent.FlexStart
-                    1 -> JustifyContent.FlexEnd
-                    2 -> JustifyContent.Center
-                    3 -> JustifyContent.SpaceBetween
-                    4 -> JustifyContent.SpaceAround
-                    5 -> JustifyContent.SpaceEvenly
-                    else -> JustifyContent.FlexStart
-                }
-            }
-            STYLE_ALIGN_ITEMS -> {
-                style.alignItems = when (value) {
-                    0 -> AlignItems.Stretch
-                    1 -> AlignItems.FlexStart
-                    2 -> AlignItems.FlexEnd
-                    3 -> AlignItems.Center
-                    4 -> AlignItems.Baseline
-                    else -> AlignItems.Stretch
-                }
-            }
-            STYLE_ALIGN_SELF -> {
-                style.alignSelf = when (value) {
-                    0 -> AlignSelf.Normal
-                    1 -> AlignSelf.Stretch
-                    2 -> AlignSelf.FlexStart
-                    3 -> AlignSelf.FlexEnd
-                    4 -> AlignSelf.Center
-                    5 -> AlignSelf.Baseline
-                    else -> AlignSelf.Normal
-                }
-            }
-            STYLE_POSITION_TYPE -> {
-                style.position = when (value) {
-                    1 -> Position.Absolute
-                    else -> Position.Relative
-                }
-            }
+        val rec = lookup(nodeId) ?: return
+        val ptr = ensureEngine()
+        NsMasonV2Native.nativeSetStyleI32(ptr, nodeId, propId, value)
+        if (propId == NsMasonV2Native.PROP_DISPLAY) {
+            rec.displayNone = (value == 2)
+            rec.view?.visibility = if (rec.displayNone) View.GONE else rec.visibility
         }
-        commitIfImmediate(element, inBatch)
+        layoutDirty = true
     }
 
     override fun setStyleEdgesF32(
@@ -1420,619 +1073,497 @@ class NsMasonBackend :
         edgeMask: Int,
         inBatch: Boolean,
     ) {
-        val record = lookup(nodeId) ?: return
-        layoutDirty = true
-        val element = record.element
-        val style = element.style
-        val d = host.getDensity()
-        val px = if (value.isNaN()) 0f else value * d
-        val top = (edgeMask and 1) != 0
-        val right = (edgeMask and 2) != 0
-        val bottom = (edgeMask and 4) != 0
-        val left = (edgeMask and 8) != 0
-        val all = top && right && bottom && left
-        markStyleDirty(element, inBatch)
-        when (propId) {
-            STYLE_MARGIN -> {
-                val t = LengthPercentageAuto.Kind.Points.value
-                if (all) {
-                    style.setMarginWithValueType(px, t)
-                } else {
-                    if (top) style.setMarginTop(px, t)
-                    if (right) style.setMarginRight(px, t)
-                    if (bottom) style.setMarginBottom(px, t)
-                    if (left) style.setMarginLeft(px, t)
-                }
-            }
-            STYLE_PADDING -> {
-                val t = LengthPercentage.Kind.Points.value
-                if (all) {
-                    style.setPaddingWithValueType(px, t)
-                } else {
-                    if (top) style.setPaddingTop(px, t)
-                    if (right) style.setPaddingRight(px, t)
-                    if (bottom) style.setPaddingBottom(px, t)
-                    if (left) style.setPaddingLeft(px, t)
-                }
-            }
-            STYLE_BORDER -> {
-                val lp = if (px > 0f) LengthPercentage.Points(px) else LengthPercentage.Zero
-                val bs = if (px > 0f) BorderStyle.Solid else BorderStyle.None
-                if (all) {
-                    style.borderWidth = MasonRect.uniform(lp)
-                    style.setBorderStyle(bs)
-                } else {
-                    if (top) { style.borderTopWidth = lp; style.borderTopStyle = bs }
-                    if (right) { style.borderRightWidth = lp; style.borderRightStyle = bs }
-                    if (bottom) { style.borderBottomWidth = lp; style.borderBottomStyle = bs }
-                    if (left) { style.borderLeftWidth = lp; style.borderLeftStyle = bs }
-                }
-            }
-            STYLE_INSET -> {
-                val t = if (value.isNaN()) LengthPercentageAuto.Kind.Auto.value else LengthPercentageAuto.Kind.Points.value
-                if (all) {
-                    style.setInsetWithValueType(px, t)
-                } else {
-                    if (top) style.setInsetTop(px, t)
-                    if (right) style.setInsetRight(px, t)
-                    if (bottom) style.setInsetBottom(px, t)
-                    if (left) style.setInsetLeft(px, t)
-                }
+        val rec = lookup(nodeId) ?: return
+        val ptr = ensureEngine()
+        val mask = if (edgeMask == 0) NsMasonV2Native.EDGE_ALL else edgeMask
+        val unit = if (value.isNaN()) NsMasonV2Native.UNIT_AUTO else NsMasonV2Native.UNIT_POINTS
+        NsMasonV2Native.nativeSetEdgeF32(ptr, nodeId, propId, mask, value, unit)
+        if (propId == NsMasonV2Native.PROP_PADDING) {
+            val tv = rec.view as? TextView
+            if (tv != null) {
+                val px = if (value.isFinite() && value > 0f) (value * host.getDensity()).roundToInt() else 0
+                val pL = if ((mask and NsMasonV2Native.EDGE_LEFT) != 0) px else tv.paddingLeft
+                val pT = if ((mask and NsMasonV2Native.EDGE_TOP) != 0) px else tv.paddingTop
+                val pR = if ((mask and NsMasonV2Native.EDGE_RIGHT) != 0) px else tv.paddingRight
+                val pB = if ((mask and NsMasonV2Native.EDGE_BOTTOM) != 0) px else tv.paddingBottom
+                tv.setPadding(pL, pT, pR, pB)
             }
         }
-        commitIfImmediate(element, inBatch)
+        layoutDirty = true
     }
 
     override fun resetStyle(nodeId: Int, inBatch: Boolean) {
-        val record = lookup(nodeId) ?: return
+        val rec = lookup(nodeId) ?: return
+        val ptr = ensureEngine()
+        NsMasonV2Native.nativeSetStyleI32(ptr, nodeId, NsMasonV2Native.PROP_DISPLAY, 0)
+        applyDefaultNodeStyle(ptr, nodeId, rec.widgetOpcode)
+        rec.displayNone = false
+        rec.zIndex = 0
+        rec.transformSpec = null
+        rec.pointerEventsNone = false
+        rec.textTransform = NsMasonV2Native.TEXT_TRANSFORM_NONE
+        rec.hasObjectFitStyle = false
+        rec.view?.visibility = rec.visibility
         layoutDirty = true
-        val element = record.element
-        val style = element.style
-        markStyleDirty(element, inBatch)
-        style.display = if (record.widgetOpcode == NsAndroidRuntime.OP_WIDGET_TEXT ||
-            record.widgetOpcode == NsAndroidRuntime.OP_WIDGET_IMAGE
-        ) {
-            Display.Block
-        } else {
-            Display.Flex
+    }
+
+    /**
+     * Handles canonical `NS_OP_LAYOUT_SET_STR` (`0x24`) directly over Rust `ns-mason-core`,
+     * accepting canonical `ns_style_prop_t` IDs (`60..88`) identically to Desktop Win32/GTK4.
+     */
+    override fun setStyleStr(nodeId: Int, propId: Int, value: String, inBatch: Boolean) {
+        val rec = lookup(nodeId) ?: return
+        val ptr = ensureEngine()
+        when (propId) {
+            NsMasonV2Native.PROP_OVERFLOW_X -> {
+                val ov = parseOverflow(value)
+                NsMasonV2Native.nativeSetStyleI32(ptr, nodeId, NsMasonV2Native.PROP_OVERFLOW_X, ov)
+                (rec.view as? NsMasonScrollView)?.let {
+                    it.overflowX = value.trim().lowercase(Locale.US)
+                    it.enableScrollX = (ov == 3)
+                }
+                if (ov != 0) materializeView(rec, NsMasonV2Native.NODE_CLIPS)
+                layoutDirty = true
+            }
+            NsMasonV2Native.PROP_OVERFLOW_Y -> {
+                val ov = parseOverflow(value)
+                NsMasonV2Native.nativeSetStyleI32(ptr, nodeId, NsMasonV2Native.PROP_OVERFLOW_Y, ov)
+                (rec.view as? NsMasonScrollView)?.let {
+                    it.overflowY = value.trim().lowercase(Locale.US)
+                    it.enableScrollY = (ov == 3)
+                }
+                if (ov != 0) materializeView(rec, NsMasonV2Native.NODE_CLIPS)
+                layoutDirty = true
+            }
+            in NsAndroidRuntime.STR_PROP_GRID_TEMPLATE_COLUMNS..STR_PROP_GRID_AREA -> {
+                applyStringStyleProp(ptr, rec, propId, value)
+            }
+            else -> {
+                NsMasonV2Native.nativeSetStyleStr(ptr, nodeId, propId, value)
+                layoutDirty = true
+            }
         }
-        style.flexDirection = FlexDirection.Column
-        style.flexWrap = FlexWrap.NoWrap
-        style.justifyContent = JustifyContent.FlexStart
-        style.alignItems = AlignItems.Stretch
-        style.alignSelf = AlignSelf.Normal
-        style.position = Position.Relative
-        style.setSizeWidth(Dimension.Auto)
-        style.setSizeHeight(Dimension.Auto)
-        if (element is MasonScroll) {
-            style.setMinSizeWidth(Dimension.Points(0f))
-            style.setMinSizeHeight(Dimension.Points(0f))
-            style.overflowX = Overflow.Hidden
-            style.overflowY = Overflow.Scroll
-            element.enableScrollX = false
-            element.enableScrollY = true
-        } else {
-            style.setMinSizeWidth(Dimension.Auto)
-            style.setMinSizeHeight(Dimension.Auto)
-        }
-        style.setMaxSizeWidth(Dimension.Auto)
-        style.setMaxSizeHeight(Dimension.Auto)
-        style.flexGrow = 0f
-        style.flexShrink = 1f
-        style.flexBasis = Dimension.Auto
-        val zeroPt = LengthPercentage.Kind.Points.value
-        style.setGap(0f, zeroPt, 0f, zeroPt)
-        style.aspectRatio = null
-        style.setMarginWithValueType(0f, LengthPercentageAuto.Kind.Points.value)
-        style.setPaddingWithValueType(0f, zeroPt)
-        style.borderWidth = MasonRect.zero
-        style.setBorderStyle(BorderStyle.None)
-        style.setInsetWithValueType(0f, LengthPercentageAuto.Kind.Auto.value)
-        commitIfImmediate(element, inBatch)
+    }
+
+    /**
+     * Handles canonical `NS_OP_APPLY_CSS_BLOCK` (`0x25`) directly over Rust `ns-mason-core`,
+     * matching Desktop Win32/GTK4 wire behavior.
+     */
+    override fun applyCssBlockOp(nodeId: Int, cssBlock: String, inBatch: Boolean) {
+        applyCssBlock(nodeId, cssBlock)
     }
 
     override fun computeLayout(rootId: Int, availableWidth: Float, availableHeight: Float) {
-        val record = lookup(rootId) ?: return
-        flushDirtyStyles()
-        layoutRoot(record, availableWidth, availableHeight, host.getDensity())
-    }
-
-    override fun getRect(nodeId: Int): NsRect? {
-        val record = nodes[nodeId] ?: return null
-        return readNodeRectDp(record)
-    }
-
-    override fun applyFrame(
-        nodeId: Int,
-        x: Float,
-        y: Float,
-        width: Float,
-        height: Float,
-        inBatch: Boolean,
-    ) {
-        val record = nodes[nodeId] ?: return
-        record.lastRect = NsRect(x, y, width, height)
-        val d = host.getDensity()
-        val xPx = x * d
-        val yPx = y * d
-        val wPx = width.coerceAtLeast(0f) * d
-        val hPx = height.coerceAtLeast(0f) * d
-        val style = record.element.style
-        markStyleDirty(record.element, inBatch)
-        if (record.view.parent is Element) {
-            style.position = Position.Absolute
-            style.setInsetLeft(xPx, LengthPercentageAuto.Kind.Points.value)
-            style.setInsetTop(yPx, LengthPercentageAuto.Kind.Points.value)
-        }
-        style.setSizeWidth(Dimension.Points(wPx))
-        style.setSizeHeight(Dimension.Points(hPx))
-        commitIfImmediate(record.element, inBatch)
-
-        val leftPx = xPx.roundToInt()
-        val topPx = yPx.roundToInt()
-        val widthInt = wPx.roundToInt()
-        val heightInt = hPx.roundToInt()
-        val v = record.view
-        v.measure(
-            View.MeasureSpec.makeMeasureSpec(widthInt, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(heightInt, View.MeasureSpec.EXACTLY),
-        )
-        v.layout(leftPx, topPx, leftPx + widthInt, topPx + heightInt)
-    }
-
-    private fun layoutRoot(record: NodeRecord, availW: Float, availH: Float, d: Float) {
-        val rootView = record.view
-        if (rootView.parent is Element) {
-            if (!layoutDirty && record.hasNativeLayout) return
-            val wPx = if (availW.isFinite() && availW > 0f) availW * d else -2f
-            val hPx = if (availH.isFinite() && availH > 0f) availH * d else -2f
-            applyComputedLayout(record.element, record.element.computeAndLayout(wPx, hPx))
-            layoutDirty = false
-            record.hasNativeLayout = true
-            return
-        }
-        val wSpec = rootMeasureSpec(rootView, horizontal = true, availW, d)
-        val hSpec = rootMeasureSpec(rootView, horizontal = false, availH, d)
-        val specsChanged = wSpec != lastRootWidthSpec || hSpec != lastRootHeightSpec
-        if (!layoutDirty && !specsChanged && record.hasNativeLayout && !rootView.isLayoutRequested) return
-        rootView.measure(wSpec, hSpec)
-        val left = rootView.left
-        val top = rootView.top
-        rootView.layout(left, top, left + rootView.measuredWidth, top + rootView.measuredHeight)
-        lastRootWidthSpec = wSpec
-        lastRootHeightSpec = hSpec
-        layoutDirty = false
-        record.hasNativeLayout = true
-    }
-
-    private fun rootMeasureSpec(rootView: View, horizontal: Boolean, availDp: Float, d: Float): Int {
-        val parent = rootView.parent as? ViewGroup
-        val parentSize = if (horizontal) parent?.width ?: 0 else parent?.height ?: 0
-        if (parent != null && parentSize > 0) {
-            val lp = rootView.layoutParams
-            val mlp = lp as? ViewGroup.MarginLayoutParams
-            val used = if (horizontal) {
-                parent.paddingLeft + parent.paddingRight + (mlp?.leftMargin ?: 0) + (mlp?.rightMargin ?: 0)
-            } else {
-                parent.paddingTop + parent.paddingBottom + (mlp?.topMargin ?: 0) + (mlp?.bottomMargin ?: 0)
-            }
-            val childDimension = if (horizontal) {
-                lp?.width ?: ViewGroup.LayoutParams.MATCH_PARENT
-            } else {
-                lp?.height ?: ViewGroup.LayoutParams.MATCH_PARENT
-            }
-            return ViewGroup.getChildMeasureSpec(
-                View.MeasureSpec.makeMeasureSpec(parentSize, View.MeasureSpec.EXACTLY),
-                used,
-                childDimension,
-            )
-        }
-        return if (availDp.isFinite() && availDp > 0f) {
-            View.MeasureSpec.makeMeasureSpec((availDp * d).roundToInt(), View.MeasureSpec.EXACTLY)
+        val rec = lookup(rootId) ?: return
+        val rootView = materializeView(rec, NsMasonV2Native.NODE_IS_ROOT)
+        val d = host.getDensity().coerceAtLeast(1f)
+        val wSpec = if (availableWidth.isFinite() && availableWidth > 0f) {
+            View.MeasureSpec.makeMeasureSpec((availableWidth * d).roundToInt(), View.MeasureSpec.EXACTLY)
         } else {
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         }
-    }
-
-    private fun readNodeRectDp(record: NodeRecord): NsRect {
-        val node = record.element.node
-        val d = host.getDensity().toDouble()
-        val computedW = node.computedWidth
-        val computedH = node.computedHeight
-        val computedX = node.computedX
-        val computedY = node.computedY
-        val hasMasonTree = record.hasNativeLayout ||
-            node.computedWidth > 0f ||
-            node.computedHeight > 0f ||
-            node.computedX != 0f ||
-            node.computedY != 0f
-        if (hasMasonTree && computedW.isFinite() && computedH.isFinite()) {
-            return NsRect(
-                x = (computedX.toDouble() / d).toFloat(),
-                y = (computedY.toDouble() / d).toFloat(),
-                width = (computedW.toDouble() / d).toFloat(),
-                height = (computedH.toDouble() / d).toFloat(),
-            )
-        }
-        return record.lastRect
-    }
-
-    /* ============================================================================
-     * Native Form Controls hosted in MasonView boxes (0xA4 Input, 0xAB Switch, 0xAC Slider)
-     * ============================================================================ */
-
-    private fun createNativeControlElement(
-        ctx: Context,
-        mason: Mason,
-        op: Int,
-        density: Float,
-        inBatch: Boolean,
-    ): Element {
-        val d = density.coerceAtLeast(1f)
-        return when (op) {
-            NsAndroidRuntime.OP_WIDGET_INPUT -> {
-                val et = EditText(ctx).apply {
-                    background = null
-                    setTextColor(0xFFF8FAFC.toInt())
-                    setHintTextColor(0xFF94A3B8.toInt())
-                    textSize = 15f
-                    isSingleLine = true
-                    gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                    imeOptions = EditorInfo.IME_ACTION_DONE
-                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                    val padH = (12f * d).roundToInt()
-                    val padV = (4f * d).roundToInt()
-                    setPadding(padH, padV, padH, padV)
-                }
-                NsNativeControlBox(ctx, mason, et, centerControl = false).also { box ->
-                    markStyleDirty(box, inBatch)
-                    box.style.display = Display.Block
-                    box.style.boxSizing = BoxSizing.BorderBox
-                    box.style.setSizeHeight(Dimension.Points(46f * d))
-                    box.style.setMinSizeHeight(Dimension.Points(36f * d))
-                }
-            }
-            NsAndroidRuntime.OP_WIDGET_SWITCH -> {
-                val sw = SwitchCompat(ctx).apply {
-                    showText = false
-                }
-                NsNativeControlBox(ctx, mason, sw, centerControl = true).also { box ->
-                    markStyleDirty(box, inBatch)
-                    box.style.display = Display.Block
-                    box.style.boxSizing = BoxSizing.BorderBox
-                    box.style.setSizeWidth(Dimension.Points(56f * d))
-                    box.style.setSizeHeight(Dimension.Points(34f * d))
-                }
-            }
-            else -> { // OP_WIDGET_SLIDER
-                val sb = SeekBar(ctx).apply {
-                    max = 100
-                    progress = 0
-                    val tint = ColorStateList.valueOf(0xFF00B894.toInt())
-                    progressTintList = tint
-                    thumbTintList = tint
-                    progressBackgroundTintList = ColorStateList.valueOf(0xFF334155.toInt())
-                }
-                NsNativeControlBox(ctx, mason, sb, centerControl = false).also { box ->
-                    markStyleDirty(box, inBatch)
-                    box.style.display = Display.Block
-                    box.style.boxSizing = BoxSizing.BorderBox
-                    box.style.flexShrink = 1f
-                    box.style.setSizeHeight(Dimension.Points(36f * d))
-                    box.style.setMinSizeWidth(Dimension.Points(80f * d))
-                }
-            }
-        }
-    }
-
-    private fun wireNativeControlListeners(record: NodeRecord) {
-        val box = record.view as? NsNativeControlBox ?: return
-        when (record.widgetOpcode) {
-            NsAndroidRuntime.OP_WIDGET_INPUT -> {
-                val et = box.control as? EditText ?: return
-                et.addTextChangedListener(object : TextWatcher {
-                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                    override fun afterTextChanged(s: Editable?) {
-                        if (record.suppressEvents) return
-                        val next = s?.toString() ?: ""
-                        record.lastText = next
-                        host.emitNodeValueEvent(record.nodeId, "textChange", next)
-                    }
-                })
-                et.setOnEditorActionListener { _, actionId, event ->
-                    val isDone = actionId == EditorInfo.IME_ACTION_DONE ||
-                        actionId == EditorInfo.IME_ACTION_GO ||
-                        actionId == EditorInfo.IME_ACTION_SEARCH ||
-                        actionId == EditorInfo.IME_ACTION_SEND ||
-                        (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
-                    if (isDone) {
-                        val current = et.text?.toString() ?: ""
-                        host.emitNodeValueEvent(record.nodeId, "returnPress", current)
-                    }
-                    false
-                }
-            }
-            NsAndroidRuntime.OP_WIDGET_SWITCH -> {
-                val sw = box.control as? SwitchCompat ?: return
-                applySwitchColors(sw, record.switchOnColor, record.switchOffColor)
-                sw.setOnCheckedChangeListener { _, isChecked ->
-                    if (record.suppressEvents) return@setOnCheckedChangeListener
-                    host.emitNodeValueEvent(
-                        record.nodeId,
-                        "checkedChange",
-                        if (isChecked) "true" else "false",
-                    )
-                }
-            }
-            NsAndroidRuntime.OP_WIDGET_SLIDER -> {
-                val sb = box.control as? SeekBar ?: return
-                syncSeekBarRangeAndValue(record, sb)
-                sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                        if (!fromUser || record.suppressEvents) return
-                        val steps = sb.max.coerceAtLeast(1)
-                        val span = (record.sliderMax - record.sliderMin).coerceAtLeast(0.0001f)
-                        val raw = record.sliderMin + (progress.toFloat() / steps.toFloat()) * span
-                        val value = if (record.sliderStep > 0f) {
-                            val snapped = record.sliderMin +
-                                ((raw - record.sliderMin) / record.sliderStep).roundToInt() * record.sliderStep
-                            snapped.coerceIn(record.sliderMin, record.sliderMax)
-                        } else {
-                            raw.coerceIn(record.sliderMin, record.sliderMax)
-                        }
-                        record.sliderValue = value
-                        val formatted = if (abs(value - value.roundToInt().toFloat()) < 0.0001f) {
-                            value.roundToInt().toString()
-                        } else {
-                            String.format(Locale.US, "%.2f", value)
-                        }
-                        host.emitNodeValueEvent(record.nodeId, "valueChange", formatted)
-                    }
-
-                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-                })
-            }
-        }
-    }
-
-    private fun applyInputType(record: NodeRecord, et: EditText, keyboardType: Int, secure: Boolean) {
-        val selStart = et.selectionStart.coerceAtLeast(0)
-        val selEnd = et.selectionEnd.coerceAtLeast(selStart)
-        val baseType = when (keyboardType) {
-            1 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-            2 -> InputType.TYPE_CLASS_NUMBER
-            3 -> InputType.TYPE_CLASS_PHONE
-            4 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            5 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        }
-        val prevSuppress = record.suppressEvents
-        record.suppressEvents = true
-        try {
-            et.inputType = if (secure) {
-                if (keyboardType == 2 || keyboardType == 5) {
-                    InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-                } else {
-                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                }
-            } else {
-                baseType
-            }
-            et.transformationMethod = if (secure) PasswordTransformationMethod.getInstance() else null
-            val len = et.text?.length ?: 0
-            et.setSelection(selStart.coerceAtMost(len), selEnd.coerceAtMost(len))
-        } finally {
-            record.suppressEvents = prevSuppress
-        }
-    }
-
-    private fun applySwitchColors(sw: SwitchCompat, onColor: Int, offColor: Int) {
-        val states = arrayOf(
-            intArrayOf(android.R.attr.state_checked),
-            intArrayOf(-android.R.attr.state_checked),
-        )
-        val trackOn = Color.argb(128, Color.red(onColor), Color.green(onColor), Color.blue(onColor))
-        val trackOff = Color.argb(150, Color.red(offColor), Color.green(offColor), Color.blue(offColor))
-        sw.thumbTintList = ColorStateList(states, intArrayOf(onColor, 0xFFE2E8F0.toInt()))
-        sw.trackTintList = ColorStateList(states, intArrayOf(trackOn, trackOff))
-    }
-
-    private fun syncSeekBarRangeAndValue(record: NodeRecord, sb: SeekBar) {
-        val minVal = record.sliderMin
-        val maxVal = record.sliderMax.coerceAtLeast(minVal + 0.0001f)
-        val span = maxVal - minVal
-        val steps = if (record.sliderStep > 0f) {
-            (span / record.sliderStep).roundToInt().coerceIn(1, 10000)
+        val hSpec = if (availableHeight.isFinite() && availableHeight > 0f) {
+            View.MeasureSpec.makeMeasureSpec((availableHeight * d).roundToInt(), View.MeasureSpec.EXACTLY)
         } else {
-            1000
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         }
-        val clamped = record.sliderValue.coerceIn(minVal, maxVal)
-        val progress = (((clamped - minVal) / span) * steps).roundToInt().coerceIn(0, steps)
-        record.suppressEvents = true
+        if (rootView is NsMasonRootLayout) {
+            rootView.measure(wSpec, hSpec)
+            rootView.layout(rootView.left, rootView.top, rootView.left + rootView.measuredWidth, rootView.top + rootView.measuredHeight)
+        } else {
+            computeAndApplyRootLayout(rootId, wSpec, hSpec)
+        }
+    }
+
+    override fun getRect(nodeId: Int): NsRect? {
+        val rec = nodes[nodeId] ?: return null
+        if (enginePtr != 0L && NsMasonV2Native.nativeGetRect(enginePtr, nodeId, rectScratch)) {
+            return NsRect(rectScratch[0], rectScratch[1], rectScratch[2], rectScratch[3])
+        }
+        return rec.lastRect
+    }
+
+    override fun writeRectDp(nodeId: Int, outRect: FloatArray): Boolean {
+        val rec = nodes[nodeId] ?: return false
+        if (enginePtr != 0L && NsMasonV2Native.nativeGetRect(enginePtr, nodeId, outRect)) {
+            return true
+        }
+        val r = rec.lastRect
+        outRect[0] = r.x; outRect[1] = r.y; outRect[2] = r.width; outRect[3] = r.height
+        return true
+    }
+
+    override fun applyFrame(nodeId: Int, x: Float, y: Float, width: Float, height: Float, inBatch: Boolean) {
+        val rec = nodes[nodeId] ?: return
+        rec.lastRect = NsRect(x, y, width, height)
+        val ptr = ensureEngine()
+        NsMasonV2Native.nativeSetStyleF32(ptr, nodeId, NsMasonV2Native.PROP_WIDTH, width, NsMasonV2Native.UNIT_POINTS)
+        NsMasonV2Native.nativeSetStyleF32(ptr, nodeId, NsMasonV2Native.PROP_HEIGHT, height, NsMasonV2Native.UNIT_POINTS)
+        val v = rec.view ?: return
+        val d = host.getDensity()
+        val l = (x * d).roundToInt()
+        val t = (y * d).roundToInt()
+        val w = (width.coerceAtLeast(0f) * d).roundToInt()
+        val h = (height.coerceAtLeast(0f) * d).roundToInt()
+        v.measure(
+            View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
+        )
+        v.layout(l, t, l + w, t + h)
+    }
+
+    /* ============================================================================
+     * One-Call-Per-Frame Rust Layout & Flat Dirty-Rect Application
+     * ============================================================================ */
+
+    internal fun computeAndApplyRootLayout(rootId: Int, widthMeasureSpec: Int, heightMeasureSpec: Int): Long {
+        val ptr = ensureEngine()
+        val d = host.getDensity().coerceAtLeast(1f)
+        val wMode = View.MeasureSpec.getMode(widthMeasureSpec)
+        val hMode = View.MeasureSpec.getMode(heightMeasureSpec)
+        val availW = if (wMode == View.MeasureSpec.UNSPECIFIED) {
+            NsMasonV2Native.AVAIL_MAX_CONTENT
+        } else {
+            View.MeasureSpec.getSize(widthMeasureSpec).toFloat() / d
+        }
+        val availH = if (hMode == View.MeasureSpec.UNSPECIFIED) {
+            NsMasonV2Native.AVAIL_MAX_CONTENT
+        } else {
+            View.MeasureSpec.getSize(heightMeasureSpec).toFloat() / d
+        }
+
+        // Keep Rust CSS viewport basis (`vw`, `vh`, `vmin`, `vmax`, `rem`, DPI) synced
+        val vpW = if (availW > 0f && availW.isFinite()) availW else lastViewportW
+        val vpH = if (availH > 0f && availH.isFinite()) availH else lastViewportH
+        if (vpW.isFinite() && vpH.isFinite() && vpW > 0f && vpH > 0f &&
+            (vpW != lastViewportW || vpH != lastViewportH || d != lastViewportDpi)
+        ) {
+            setViewportBasis(vpW, vpH, 16f, d)
+        }
+
+        // Sync visual styles populated via SAB ring (`0x25` APPLY_CSS_BLOCK) before layout/measure
+        if (ringVisualsDirty) {
+            ringVisualsDirty = false
+            for (rec in nodes.values) {
+                syncNodeVisualStyle(ptr, rec)
+            }
+        }
+
+        // Sync any mutated Android LayoutParams / NsDynamicLayoutMeta from cross-backend children
+        if (externalViewsByRustId.size > 0) {
+            for (ext in externalViewsByRustId.values) {
+                if (syncExternalChildStyle(ptr, ext)) layoutDirty = true
+            }
+        }
+
+        val sizeChanged = rootId != lastRootId || availW != lastRootAvailW || availH != lastRootAvailH
+        if (layoutDirty || sizeChanged) {
+            var dirtyCount = NsMasonV2Native.nativeComputeAndCollect(
+                ptr, rootId, availW, availH, rectBuf, rectBufCap, statsInts, this,
+            )
+            if (dirtyCount > rectBufCap) {
+                growRectBuffer(dirtyCount)
+                dirtyCount = NsMasonV2Native.nativeComputeAndCollect(
+                    ptr, rootId, availW, availH, rectBuf, rectBufCap, statsInts, this,
+                )
+            }
+            if (dirtyCount > 0) {
+                applyDirtyRects(rootId, dirtyCount, d)
+            }
+            lastRootId = rootId
+            lastRootAvailW = availW
+            lastRootAvailH = availH
+            layoutDirty = false
+        }
+
+        val rootRec = nodes[rootId]
+        val wPx = if (rootRec != null) (rootRec.lastRect.width * d).roundToInt() else 0
+        val hPx = if (rootRec != null) (rootRec.lastRect.height * d).roundToInt() else 0
+        lastRootLayoutW = wPx
+        lastRootLayoutH = hPx
+        return (wPx.toLong() shl 32) or (hPx.toLong() and 0xFFFFFFFFL)
+    }
+
+    internal fun ensureRootLaidOut(rootId: Int, actualW: Int, actualH: Int) {
+        if (!layoutDirty && rootId == lastRootId && actualW == lastRootLayoutW && actualH == lastRootLayoutH) {
+            return
+        }
+        val wSpec = View.MeasureSpec.makeMeasureSpec(actualW, View.MeasureSpec.EXACTLY)
+        val hSpec = View.MeasureSpec.makeMeasureSpec(actualH, View.MeasureSpec.EXACTLY)
+        computeAndApplyRootLayout(rootId, wSpec, hSpec)
+    }
+
+    private fun growRectBuffer(needed: Int) {
+        var next = rectBufCap
+        while (next < needed) next = next shl 1
+        rectBuf = ByteBuffer
+            .allocateDirect(next * NsMasonV2Native.RECT_STRIDE_BYTES)
+            .order(ByteOrder.nativeOrder())
+        rectBufCap = next
+    }
+
+    private fun applyDirtyRects(rootId: Int, dirtyCount: Int, density: Float) {
+        val buf = rectBuf
+        val ptr = enginePtr
+        touchedScrollNodes.clear()
+        touchedZParents.clear()
+        isApplyingLayout = true
         try {
-            if (sb.max != steps) sb.max = steps
-            if (sb.progress != progress) sb.progress = progress
+            var off = 0
+            for (i in 0 until dirtyCount) {
+                val nodeId = buf.getInt(off)
+                val flatParentId = buf.getInt(off + 4)
+                val x = buf.getFloat(off + 8)
+                val y = buf.getFloat(off + 12)
+                val w = buf.getFloat(off + 16)
+                val h = buf.getFloat(off + 20)
+                val flatX = buf.getFloat(off + 24)
+                val flatY = buf.getFloat(off + 28)
+                val flags = buf.getInt(off + 32)
+                off += NsMasonV2Native.RECT_STRIDE_BYTES
+
+                val ext = if (nodeId >= EXTERNAL_ID_BASE) externalViewsByRustId[nodeId] else null
+                val rec = if (ext == null) nodes[nodeId] else null
+                if (rec != null) {
+                    rec.lastRect = NsRect(x, y, w, h)
+                    rec.flatParentId = flatParentId
+                    rec.flatX = flatX
+                    rec.flatY = flatY
+                    rec.rectFlags = flags
+                    rec.hasNativeLayout = true
+                }
+
+                // Layout-only flattened node: zero Android View created or attached!
+                if ((flags and NsMasonV2Native.RECT_FLATTENED) != 0) {
+                    continue
+                }
+
+                val view = ext?.view ?: rec?.view ?: continue
+                if (nodeId == rootId) {
+                    // Root itself is measured & positioned by its Android host parent (FrameLayout / NsStandardBackend)
+                    if (view is NsMasonScrollView) {
+                        touchedScrollNodes.add(view)
+                    }
+                    rec?.transformSpec?.let { NsMasonViews.applyViewTransform(view, it, density) }
+                    continue
+                }
+
+                // Resolve nearest real native ancestor ViewGroup (skipping any flattened intermediates!)
+                val targetParent = resolveRealParentContainer(flatParentId) ?: continue
+                val reparented = view.parent !== targetParent
+                if (reparented) {
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    targetParent.addView(view)
+                }
+
+                val lPx = (flatX * density).roundToInt()
+                val tPx = (flatY * density).roundToInt()
+                val rPx = ((flatX + w) * density).roundToInt()
+                val bPx = ((flatY + h) * density).roundToInt()
+                val wPx = (rPx - lPx).coerceAtLeast(0)
+                val hPx = (bPx - tPx).coerceAtLeast(0)
+
+                view.measure(
+                    View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(hPx, View.MeasureSpec.EXACTLY),
+                )
+                view.layout(lPx, tPx, lPx + wPx, tPx + hPx)
+
+                // Re-resolve size-dependent CSS transform-origin/% translate and image object-position
+                if (rec != null) {
+                    rec.transformSpec?.let { NsMasonViews.applyViewTransform(view, it, density) }
+                    if (rec.hasObjectFitStyle && view is ImageView) {
+                        NsMasonViews.applyImageObjectFit(view, rec, density)
+                    }
+                    if ((rec.zIndex != 0 || reparented) && flatParentId != 0 && !touchedZParents.contains(flatParentId)) {
+                        touchedZParents.add(flatParentId)
+                    }
+                }
+
+                // Track scrollable content extents for any scroll ancestor
+                val parentRec = nodes[flatParentId]
+                val scrollParent = parentRec?.view as? NsMasonScrollView
+                if (scrollParent != null && !touchedScrollNodes.contains(scrollParent)) {
+                    touchedScrollNodes.add(scrollParent)
+                }
+                if (view is NsMasonScrollView && !touchedScrollNodes.contains(view)) {
+                    touchedScrollNodes.add(view)
+                }
+            }
+
+            // Apply Rust z-index sorted child draw order to affected parent containers
+            if (ptr != 0L && touchedZParents.isNotEmpty()) {
+                for (i in 0 until touchedZParents.size) {
+                    syncParentPaintOrder(ptr, touchedZParents[i])
+                }
+            }
+
+            // Update ScrollView content host sizes from actual Rust-laid-out children
+            for (i in 0 until touchedScrollNodes.size) {
+                val sv = touchedScrollNodes[i]
+                var maxR = 0
+                var maxB = 0
+                val hostGroup = sv.contentHost
+                for (c in 0 until hostGroup.childCount) {
+                    val child = hostGroup.getChildAt(c)
+                    if (child.visibility == View.GONE) continue
+                    maxR = max(maxR, child.right)
+                    maxB = max(maxB, child.bottom)
+                }
+                sv.updateContentBoundsPx(maxR, maxB)
+                val rec = nodes[sv.nodeId]
+                if (rec != null) {
+                    sv.syncContentSizeNow(rec.lastRect.width, rec.lastRect.height, density)
+                }
+            }
         } finally {
-            record.suppressEvents = false
+            isApplyingLayout = false
         }
     }
 
-    private fun applyControlWidgetProp(record: NodeRecord, op: Int, propId: Int, arg0: Int) {
-        val box = record.view as? NsNativeControlBox ?: return
-        when (op) {
-            NsAndroidRuntime.OP_WIDGET_INPUT -> {
-                val et = box.control as? EditText ?: return
-                when (propId) {
-                    INPUT_PROP_KEYBOARD_TYPE -> {
-                        record.inputKeyboardType = arg0
-                        applyInputType(record, et, record.inputKeyboardType, record.inputSecure)
-                    }
-                    INPUT_PROP_SECURE -> {
-                        record.inputSecure = arg0 != 0
-                        applyInputType(record, et, record.inputKeyboardType, record.inputSecure)
-                    }
-                    INPUT_PROP_EDITABLE -> {
-                        val editable = arg0 != 0
-                        et.isEnabled = editable
-                        et.isFocusable = editable
-                        et.isFocusableInTouchMode = editable
-                        et.alpha = if (editable) 1f else 0.55f
-                    }
-                    INPUT_PROP_MAX_LENGTH -> {
-                        et.filters = if (arg0 > 0) arrayOf(InputFilter.LengthFilter(arg0)) else emptyArray()
-                    }
-                    INPUT_PROP_FOCUS -> {
-                        val imm = et.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                        if (arg0 != 0) {
-                            et.requestFocus()
-                            imm?.showSoftInput(et, InputMethodManager.SHOW_IMPLICIT)
-                        } else {
-                            et.clearFocus()
-                            imm?.hideSoftInputFromWindow(et.windowToken, 0)
-                        }
-                    }
-                    INPUT_PROP_FONT_SIZE -> et.textSize = Float.fromBits(arg0).coerceAtLeast(1f)
-                    INPUT_PROP_COLOR -> et.setTextColor(NsAndroidRuntime.rgbaToAndroidColor(arg0))
-                    INPUT_PROP_HINT_COLOR -> et.setHintTextColor(NsAndroidRuntime.rgbaToAndroidColor(arg0))
-                }
-            }
-            NsAndroidRuntime.OP_WIDGET_SWITCH -> {
-                val sw = box.control as? SwitchCompat ?: return
-                when (propId) {
-                    SWITCH_PROP_CHECKED -> {
-                        val checked = arg0 != 0
-                        if (sw.isChecked != checked) {
-                            record.suppressEvents = true
-                            try {
-                                sw.isChecked = checked
-                            } finally {
-                                record.suppressEvents = false
-                            }
-                        }
-                    }
-                    SWITCH_PROP_ENABLED -> {
-                        val enabled = arg0 != 0
-                        sw.isEnabled = enabled
-                        sw.alpha = if (enabled) 1f else 0.45f
-                    }
-                    SWITCH_PROP_COLOR -> {
-                        record.switchOnColor = NsAndroidRuntime.rgbaToAndroidColor(arg0)
-                        applySwitchColors(sw, record.switchOnColor, record.switchOffColor)
-                    }
-                    SWITCH_PROP_OFF_COLOR -> {
-                        record.switchOffColor = NsAndroidRuntime.rgbaToAndroidColor(arg0)
-                        applySwitchColors(sw, record.switchOnColor, record.switchOffColor)
-                    }
-                }
-            }
-            NsAndroidRuntime.OP_WIDGET_SLIDER -> {
-                val sb = box.control as? SeekBar ?: return
-                when (propId) {
-                    SLIDER_PROP_VALUE -> {
-                        val v = Float.fromBits(arg0)
-                        if (v.isFinite()) {
-                            record.sliderValue = v
-                            syncSeekBarRangeAndValue(record, sb)
-                        }
-                    }
-                    SLIDER_PROP_MIN_VALUE -> {
-                        val v = Float.fromBits(arg0)
-                        if (v.isFinite()) {
-                            record.sliderMin = v
-                            syncSeekBarRangeAndValue(record, sb)
-                        }
-                    }
-                    SLIDER_PROP_MAX_VALUE -> {
-                        val v = Float.fromBits(arg0)
-                        if (v.isFinite()) {
-                            record.sliderMax = v
-                            syncSeekBarRangeAndValue(record, sb)
-                        }
-                    }
-                    SLIDER_PROP_STEP -> {
-                        val v = Float.fromBits(arg0)
-                        if (v.isFinite()) {
-                            record.sliderStep = v.coerceAtLeast(0f)
-                            syncSeekBarRangeAndValue(record, sb)
-                        }
-                    }
-                    SLIDER_PROP_ENABLED -> {
-                        val enabled = arg0 != 0
-                        sb.isEnabled = enabled
-                        sb.alpha = if (enabled) 1f else 0.45f
-                    }
-                    SLIDER_PROP_COLOR -> {
-                        val tint = ColorStateList.valueOf(NsAndroidRuntime.rgbaToAndroidColor(arg0))
-                        sb.progressTintList = tint
-                        sb.thumbTintList = tint
-                    }
-                }
-            }
-        }
-    }
-
-    private fun applyControlWidgetStr(record: NodeRecord, op: Int, propId: Int, value: String) {
-        if (op != NsAndroidRuntime.OP_WIDGET_INPUT) return
-        val box = record.view as? NsNativeControlBox ?: return
-        val et = box.control as? EditText ?: return
-        when (propId) {
-            INPUT_PROP_TEXT -> {
-                record.lastText = value
-                val current = et.text?.toString() ?: ""
-                if (current != value) {
-                    record.suppressEvents = true
-                    try {
-                        et.setText(value)
-                        et.setSelection(value.length)
-                    } finally {
-                        record.suppressEvents = false
-                    }
-                }
-            }
-            INPUT_PROP_HINT -> et.hint = value
+    private fun resolveRealParentContainer(flatParentId: Int): ViewGroup? {
+        if (flatParentId == 0) return null
+        val parentView = nodes[flatParentId]?.view ?: return null
+        return when (parentView) {
+            is NsMasonScrollView -> parentView.contentHost
+            is ViewGroup -> parentView
+            else -> null
         }
     }
 
     /* ============================================================================
-     * Style batching & diagnostics
+     * Native Leaf & External Cross-Backend Measurement (Called by Rust on Cache Miss)
      * ============================================================================ */
 
-    private fun markStyleDirty(element: Element, inBatch: Boolean) {
-        if (inBatch || this.inBatch) {
-            val style = element.style
-            if (!style.inBatch) {
-                style.inBatch = true
-                dirtyStyleElements.add(element)
+    override fun measureNode(
+        nodeId: Int,
+        knownWidth: Float,
+        knownHeight: Float,
+        availableWidth: Float,
+        availableHeight: Float,
+    ): Long {
+        val view = if (nodeId >= EXTERNAL_ID_BASE) {
+            externalViewsByRustId[nodeId]?.view
+        } else {
+            nodes[nodeId]?.view
+        } ?: return NsMasonV2Native.packMeasureSize(0f, 0f)
+
+        val d = host.getDensity().coerceAtLeast(1f)
+        val wSpec = toMeasureSpec(knownWidth, availableWidth, d)
+        val hSpec = toMeasureSpec(knownHeight, availableHeight, d)
+        view.measure(wSpec, hSpec)
+        val wDp = ceil(view.measuredWidth.toFloat() / d)
+        val hDp = ceil(view.measuredHeight.toFloat() / d)
+        return NsMasonV2Native.packMeasureSize(wDp, hDp)
+    }
+
+    private fun toMeasureSpec(knownDp: Float, availDp: Float, density: Float): Int = when {
+        knownDp >= 0f && knownDp.isFinite() ->
+            View.MeasureSpec.makeMeasureSpec((knownDp * density).roundToInt(), View.MeasureSpec.EXACTLY)
+        availDp >= 0f && availDp.isFinite() ->
+            View.MeasureSpec.makeMeasureSpec((availDp * density).roundToInt(), View.MeasureSpec.AT_MOST)
+        availDp == NsMasonV2Native.AVAIL_MIN_CONTENT ->
+            View.MeasureSpec.makeMeasureSpec(1, View.MeasureSpec.AT_MOST)
+        else ->
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+    }
+
+    private fun syncExternalChildStyle(ptr: Long, ext: ExternalChildRecord): Boolean {
+        val view = ext.view
+        val lp = view.layoutParams
+        val w = lp?.width ?: ViewGroup.LayoutParams.WRAP_CONTENT
+        val h = lp?.height ?: ViewGroup.LayoutParams.WRAP_CONTENT
+        val minW = view.minimumWidth.coerceAtLeast(0)
+        val minH = view.minimumHeight.coerceAtLeast(0)
+        val mlp = lp as? ViewGroup.MarginLayoutParams
+        val ml = mlp?.leftMargin ?: 0
+        val mt = mlp?.topMargin ?: 0
+        val mr = mlp?.rightMargin ?: 0
+        val mb = mlp?.bottomMargin ?: 0
+        val vis = view.visibility
+        val dynMeta = view.getTag(NsDynamicWidgetBackend.TAG_KEY_DYNAMIC_LAYOUT_META) as? NsDynamicLayoutMeta
+        val metaVer = dynMeta?.version ?: -1
+
+        if (w == ext.lastLpW && h == ext.lastLpH && minW == ext.lastMinW && minH == ext.lastMinH &&
+            ml == ext.lastML && mt == ext.lastMT && mr == ext.lastMR && mb == ext.lastMB &&
+            vis == ext.lastVis && metaVer == ext.lastMetaVersion
+        ) {
+            return false
+        }
+        ext.lastLpW = w; ext.lastLpH = h; ext.lastMinW = minW; ext.lastMinH = minH
+        ext.lastML = ml; ext.lastMT = mt; ext.lastMR = mr; ext.lastMB = mb
+        ext.lastVis = vis; ext.lastMetaVersion = metaVer
+
+        val d = host.getDensity().coerceAtLeast(1f)
+        val id = ext.rustId
+        NsMasonV2Native.nativeSetStyleI32(ptr, id, NsMasonV2Native.PROP_DISPLAY, if (vis == View.GONE) 2 else 1)
+
+        when {
+            w == ViewGroup.LayoutParams.MATCH_PARENT ->
+                NsMasonV2Native.nativeSetStyleF32(ptr, id, NsMasonV2Native.PROP_WIDTH, 100f, NsMasonV2Native.UNIT_PERCENT)
+            w > 0 ->
+                NsMasonV2Native.nativeSetStyleF32(ptr, id, NsMasonV2Native.PROP_WIDTH, w / d, NsMasonV2Native.UNIT_POINTS)
+            else ->
+                NsMasonV2Native.nativeSetStyleF32(ptr, id, NsMasonV2Native.PROP_WIDTH, Float.NaN, NsMasonV2Native.UNIT_AUTO)
+        }
+        when {
+            h == ViewGroup.LayoutParams.MATCH_PARENT -> {
+                NsMasonV2Native.nativeSetStyleF32(ptr, id, NsMasonV2Native.PROP_HEIGHT, 100f, NsMasonV2Native.UNIT_PERCENT)
+                NsMasonV2Native.nativeSetStyleF32(ptr, id, NsMasonV2Native.PROP_FLEX_GROW, 1f, NsMasonV2Native.UNIT_POINTS)
             }
+            h > 0 -> {
+                NsMasonV2Native.nativeSetStyleF32(ptr, id, NsMasonV2Native.PROP_HEIGHT, h / d, NsMasonV2Native.UNIT_POINTS)
+                NsMasonV2Native.nativeSetStyleF32(ptr, id, NsMasonV2Native.PROP_FLEX_GROW, 0f, NsMasonV2Native.UNIT_POINTS)
+            }
+            else -> {
+                NsMasonV2Native.nativeSetStyleF32(ptr, id, NsMasonV2Native.PROP_HEIGHT, Float.NaN, NsMasonV2Native.UNIT_AUTO)
+                NsMasonV2Native.nativeSetStyleF32(ptr, id, NsMasonV2Native.PROP_FLEX_GROW, 0f, NsMasonV2Native.UNIT_POINTS)
+            }
+        }
+        NsMasonV2Native.nativeSetStyleF32(
+            ptr, id, NsMasonV2Native.PROP_MIN_WIDTH,
+            if (minW > 0) minW / d else Float.NaN,
+            if (minW > 0) NsMasonV2Native.UNIT_POINTS else NsMasonV2Native.UNIT_AUTO,
+        )
+        NsMasonV2Native.nativeSetStyleF32(
+            ptr, id, NsMasonV2Native.PROP_MIN_HEIGHT,
+            if (minH > 0) minH / d else Float.NaN,
+            if (minH > 0) NsMasonV2Native.UNIT_POINTS else NsMasonV2Native.UNIT_AUTO,
+        )
+        NsMasonV2Native.nativeSetEdgeF32(ptr, id, NsMasonV2Native.PROP_MARGIN, NsMasonV2Native.EDGE_LEFT, ml / d, NsMasonV2Native.UNIT_POINTS)
+        NsMasonV2Native.nativeSetEdgeF32(ptr, id, NsMasonV2Native.PROP_MARGIN, NsMasonV2Native.EDGE_TOP, mt / d, NsMasonV2Native.UNIT_POINTS)
+        NsMasonV2Native.nativeSetEdgeF32(ptr, id, NsMasonV2Native.PROP_MARGIN, NsMasonV2Native.EDGE_RIGHT, mr / d, NsMasonV2Native.UNIT_POINTS)
+        NsMasonV2Native.nativeSetEdgeF32(ptr, id, NsMasonV2Native.PROP_MARGIN, NsMasonV2Native.EDGE_BOTTOM, mb / d, NsMasonV2Native.UNIT_POINTS)
+
+        if (dynMeta != null) {
+            NsMasonV2Native.nativeSetStyleI32(
+                ptr, id, NsMasonV2Native.PROP_POSITION_TYPE,
+                if (dynMeta.positionAbsolute) 1 else 0,
+            )
+            syncInsetEdge(ptr, id, NsMasonV2Native.EDGE_LEFT, dynMeta.insetLeftPx, d)
+            syncInsetEdge(ptr, id, NsMasonV2Native.EDGE_TOP, dynMeta.insetTopPx, d)
+            syncInsetEdge(ptr, id, NsMasonV2Native.EDGE_RIGHT, dynMeta.insetRightPx, d)
+            syncInsetEdge(ptr, id, NsMasonV2Native.EDGE_BOTTOM, dynMeta.insetBottomPx, d)
+            if (dynMeta.hasFlexItem) {
+                NsMasonV2Native.nativeSetStyleF32(ptr, id, NsMasonV2Native.PROP_FLEX_GROW, dynMeta.flexGrow, NsMasonV2Native.UNIT_POINTS)
+                NsMasonV2Native.nativeSetStyleF32(ptr, id, NsMasonV2Native.PROP_FLEX_SHRINK, dynMeta.flexShrink, NsMasonV2Native.UNIT_POINTS)
+            }
+        }
+        NsMasonV2Native.nativeMarkDirty(ptr, id)
+        return true
+    }
+
+    private fun syncInsetEdge(ptr: Long, id: Int, edgeMask: Int, px: Int, density: Float) {
+        if (px != Int.MIN_VALUE) {
+            NsMasonV2Native.nativeSetEdgeF32(ptr, id, NsMasonV2Native.PROP_INSET, edgeMask, px / density, NsMasonV2Native.UNIT_POINTS)
+        } else {
+            NsMasonV2Native.nativeSetEdgeF32(ptr, id, NsMasonV2Native.PROP_INSET, edgeMask, Float.NaN, NsMasonV2Native.UNIT_AUTO)
         }
     }
 
-    private fun flushDirtyStyles() {
-        val count = dirtyStyleElements.size
-        if (count == 0) return
-        val hasDestroyed = destroyedDirtyElements.isNotEmpty()
-        for (i in 0 until count) {
-            val el = dirtyStyleElements[i]
-            if (hasDestroyed && destroyedDirtyElements.contains(el)) continue
-            val style = el.style
-            if (style.inBatch) {
-                style.inBatch = false
-            }
-        }
-        dirtyStyleElements.clear()
-        if (hasDestroyed) {
-            destroyedDirtyElements.clear()
-        }
-    }
-
-    private fun commitIfImmediate(element: Element, inBatch: Boolean) {
-        if (!inBatch && !this.inBatch) {
-            Mason.shared.requestLayout(element.view)
-            element.view.invalidate()
-        }
-    }
+    /* ============================================================================
+     * Verification & Diagnostics
+     * ============================================================================ */
 
     override fun verifyRenderedNodes(): NsBackendVerifyResult {
         var hasView = false
@@ -2040,17 +1571,14 @@ class NsMasonBackend :
         var anyImage = false
         var hasImage = false
         for (rec in nodes.values) {
-            val r = readNodeRectDp(rec)
+            val r = getRect(rec.nodeId) ?: rec.lastRect
             if (!r.x.isFinite() || !r.y.isFinite() || !r.width.isFinite() || !r.height.isFinite()) {
                 return NsBackendVerifyResult(valid = false)
             }
             if (r.width < 0f || r.height < 0f) {
                 return NsBackendVerifyResult(valid = false)
             }
-            if (rec.view.visibility == View.GONE ||
-                rec.element.style.display == Display.None ||
-                (r.width <= 0f && r.height <= 0f)
-            ) {
+            if (rec.displayNone || rec.visibility == View.GONE || (r.width <= 0f && r.height <= 0f)) {
                 continue
             }
             if (r.width <= 0f || r.height <= 0f) {
@@ -2073,30 +1601,26 @@ class NsMasonBackend :
                 }
             }
         }
-        return NsBackendVerifyResult(
-            valid = true,
-            hasView = hasView,
-            hasText = hasText,
-            anyImage = anyImage,
-            hasImage = hasImage,
-        )
+        return NsBackendVerifyResult(valid = true, hasView = hasView, hasText = hasText, anyImage = anyImage, hasImage = hasImage)
     }
 
     override fun collectNodeSnapshots(out: MutableList<NsNodeSnapshot>) {
+        val sentinel = getFlattenableSentinel()
         for (rec in nodes.values) {
-            val v = rec.view
-            val extraJson = if (v is MasonScroll) {
-                "\"scroll\":{\"scrollY\":${v.scrollY},\"contentHeight\":${v.scrollContentHeight}," +
-                    "\"enableScrollY\":${v.enableScrollY}," +
-                    "\"overflowX\":\"${v.style.overflowX.cssValue}\"," +
-                    "\"overflowY\":\"${v.style.overflowY.cssValue}\"}"
-            } else {
-                null
+            val v = rec.view ?: sentinel
+            val isFlattened = rec.view == null
+            val extraJson = when {
+                v is NsMasonScrollView ->
+                    "\"scroll\":{\"scrollY\":${v.scrollY},\"contentHeight\":${v.scrollContentHeightPx}," +
+                        "\"enableScrollY\":${v.enableScrollY},\"overflowX\":\"${v.overflowX}\",\"overflowY\":\"${v.overflowY}\"}"
+                isFlattened -> "\"flattened\":true,\"flatParentId\":${rec.flatParentId}"
+                else -> null
             }
-            val extraLog = if (v is MasonScroll) {
-                " scroll=(y=${v.scrollY},contentH=${v.scrollContentHeight},enY=${v.enableScrollY},ovY=${v.style.overflowY.cssValue})"
-            } else {
-                null
+            val extraLog = when {
+                v is NsMasonScrollView ->
+                    " scroll=(y=${v.scrollY},contentH=${v.scrollContentHeightPx},enY=${v.enableScrollY})"
+                isFlattened -> " flattened(parent=${rec.flatParentId})"
+                else -> null
             }
             out.add(
                 NsNodeSnapshot(
@@ -2104,35 +1628,13 @@ class NsMasonBackend :
                     backendName = backendName,
                     widgetOpcode = rec.widgetOpcode,
                     view = v,
-                    rect = readNodeRectDp(rec),
+                    rect = getRect(rec.nodeId) ?: rec.lastRect,
                     text = rec.lastText,
                     src = rec.lastImageSrc,
                     extraJson = extraJson,
                     extraLogInfo = extraLog,
                 ),
             )
-        }
-    }
-
-    private val applyLayoutFlatMethod: java.lang.reflect.Method? by lazy {
-        try {
-            Class.forName("org.nativescript.mason.masonkit.ElementKt").getMethod(
-                "applyLayoutFlat",
-                Element::class.java,
-                Node::class.java,
-                MasonLayoutTree::class.java,
-            )
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun applyComputedLayout(rootEl: Element, tree: MasonLayoutTree) {
-        val m = applyLayoutFlatMethod
-        if (m != null && tree.nodeCount > 0) {
-            m.invoke(null, rootEl, rootEl.node, tree)
-        } else {
-            rootEl.attachAndApply()
         }
     }
 }

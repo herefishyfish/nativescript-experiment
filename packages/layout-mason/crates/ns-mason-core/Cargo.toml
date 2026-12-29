@@ -1,0 +1,21 @@
+[package]
+name = "ns-mason-core"
+version = "2.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Pure headless Rust + Taffy layout & CSS engine for NativeScript (CSS Web + Mobile hybrid layout)"
+
+[lib]
+name = "ns_mason_core"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+taffy = { version = "0.7", default-features = false, features = ["flexbox", "grid", "block_layout", "taffy_tree", "std"] }
+csscolorparser = { version = "0.7", default-features = false, features = ["named-colors", "lab"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

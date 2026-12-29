@@ -12,6 +12,14 @@
       "types": "./dist/mason-abi.d.ts",
       "default": "./dist/mason-abi.js"
     },
+    "./mason-v2-protocol": {
+      "types": "./dist/mason-v2-protocol.d.ts",
+      "default": "./dist/mason-v2-protocol.js"
+    },
+    "./mason-v2-adapter": {
+      "types": "./dist/mason-v2-adapter.d.ts",
+      "default": "./dist/mason-v2-adapter.js"
+    },
     "./angular": {
       "types": "./dist/angular.d.ts",
       "default": "./dist/angular.js"
