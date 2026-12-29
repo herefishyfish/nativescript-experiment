@@ -1,22 +1,13 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { StyleUnit } from '@ns-experiment/kernel';
 import {
-  EdgeMask,
-  FlexDirection,
-  HostVisibility,
-  StyleProp,
-  StyleUnit,
-  WidgetOpcode,
-  createKernel,
-  f32ToU32,
-} from '@ns-experiment/kernel';
-import { createMasonLayoutEngine } from '@ns-experiment/layout-mason';
-import {
+  LINUX_HOST_DESCRIPTOR,
   LinuxWidgetOpcode,
   createLinuxDesktopRuntime,
-  createLinuxHostAdapter,
+  createLinuxPlatformDriver,
   isLinuxNativeHostAvailable,
   loadLinuxNativeHostAddon,
   mountLinuxCompatRoot,
@@ -24,101 +15,27 @@ import {
   parseLinuxDim,
   parseLinuxEdgePx,
   resolveLinuxNativeHostAddonPath,
-  type Gtk4NativeBridge,
 } from '../src/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-describe('@ns-experiment/host-linux GTK4 HostAdapter', () => {
-  it('maps kernel ops and MasonKit frames onto GtkFixed, GtkLabel, and GtkPicture', () => {
-    const bridge: Gtk4NativeBridge = {
-      createView: vi.fn(),
-      destroyView: vi.fn(),
-      attachChild: vi.fn(),
-      detachChild: vi.fn(),
-      applyFrame: vi.fn(),
-      dispatchHostOp: vi.fn(),
-      dispatchWidgetProp: vi.fn(),
-      dispatchWidgetStringProp: vi.fn(),
-    };
+describe('@ns-experiment/host-linux GTK4 Native Platform-View Host', () => {
+  it('ships pure GTK4 platform-view source with all dead Phase-4 stubs and Cairo backend removed', () => {
+    const srcDir = path.resolve(__dirname, '../platforms/linux/src');
+    expect(existsSync(path.join(srcDir, 'NsGtk4Backend.cpp'))).toBe(true);
 
-    const host = createLinuxHostAdapter(bridge);
-    const mason = createMasonLayoutEngine();
-    const kernel = createKernel({
-      layout: mason,
-      host,
-      widgets: host.createWidgetHandlers(),
-    });
-
-    const root = kernel.createNode(WidgetOpcode.VIEW);
-    const label = kernel.createNode(WidgetOpcode.TEXT);
-    const pic = kernel.createNode(WidgetOpcode.IMAGE);
-
-    kernel.setRoot(root);
-    kernel.appendChild(root, label);
-    kernel.appendChild(root, pic);
-
-    kernel.setStyleI32(root, StyleProp.FLEX_DIRECTION, FlexDirection.COLUMN);
-    kernel.setStyleEdgesF32(root, StyleProp.PADDING, 10, EdgeMask.ALL);
-    kernel.setStyleF32(root, StyleProp.GAP, 6);
-    kernel.setStyleF32(label, StyleProp.HEIGHT, 24);
-    kernel.setStyleF32(pic, StyleProp.HEIGHT, 80);
-
-    kernel.setHostBgColor(root, 0x303030ff);
-    kernel.setHostOpacity(root, 0.95);
-    kernel.setHostVisibility(pic, HostVisibility.COLLAPSED);
-    kernel.setHostClip(root, true);
-
-    kernel.setWidgetStringProp(label, WidgetOpcode.TEXT, 1, 'Hello GTK4');
-    kernel.setWidgetProp(label, WidgetOpcode.TEXT, 2, f32ToU32(15));
-    kernel.setWidgetStringProp(pic, WidgetOpcode.IMAGE, 1, '/usr/share/icons/ns.png');
-
-    kernel.computeLayout(root, 500, 400);
-    kernel.flush();
-
-    expect(host.platform).toBe('linux');
-    expect(host.getWidget(root)?.widget).toBe('GtkFixed');
-    expect(host.getWidget(root)?.backgroundColor).toBe(0x303030ff);
-    expect(host.getWidget(root)?.opacity).toBeCloseTo(0.95, 5);
-    expect(host.getWidget(root)?.overflowHidden).toBe(true);
-
-    expect(host.getWidget(label)?.widget).toBe('GtkLabel');
-    expect(host.getWidget(label)?.label).toBe('Hello GTK4');
-    expect(host.getWidget(label)?.fontSize).toBeCloseTo(15, 5);
-    expect(host.getWidget(label)?.frame).toEqual({ x: 10, y: 10, width: 480, height: 24 });
-
-    expect(host.getWidget(pic)?.widget).toBe('GtkPicture');
-    expect(host.getWidget(pic)?.visibility).toBe(HostVisibility.COLLAPSED);
-    expect(host.getWidget(pic)?.pictureFilename).toBe('/usr/share/icons/ns.png');
-    expect(host.getWidget(pic)?.frame).toEqual({ x: 10, y: 40, width: 480, height: 80 });
-
-    expect(bridge.applyFrame).toHaveBeenCalledWith(pic, 10, 40, 480, 80);
-
-    // GTK4 C11 + thin C++17 GTK4/Cairo/PangoCairo backend source exist (duplicated core files removed)
-    expect(
-      existsSync(path.resolve(__dirname, '../platforms/linux/src/ns_gtk4_host.h')),
-    ).toBe(true);
-    expect(
-      existsSync(path.resolve(__dirname, '../platforms/linux/src/ns_gtk4_host.c')),
-    ).toBe(true);
-    expect(
-      existsSync(path.resolve(__dirname, '../platforms/linux/src/NsGtkCairoBackend.cpp')),
-    ).toBe(true);
-    expect(
-      existsSync(path.resolve(__dirname, '../platforms/linux/src/NsGtkCairoHost.h')),
-    ).toBe(false);
-    expect(
-      existsSync(path.resolve(__dirname, '../platforms/linux/src/NsLinuxLayout.cpp')),
-    ).toBe(false);
-    expect(
-      existsSync(path.resolve(__dirname, '../platforms/linux/src/NsGtkCairoHost.cpp')),
-    ).toBe(false);
-    expect(
-      existsSync(path.resolve(__dirname, '../platforms/linux/src/NsLinuxNapi.cpp')),
-    ).toBe(false);
+    // Dead Phase-4 stubs and custom Cairo drawing backend must stay deleted
+    expect(existsSync(path.join(srcDir, 'ns_gtk4_host.h'))).toBe(false);
+    expect(existsSync(path.join(srcDir, 'ns_gtk4_host.c'))).toBe(false);
+    expect(existsSync(path.join(srcDir, 'NsGtkCairoBackend.cpp'))).toBe(false);
+    expect(existsSync(path.join(srcDir, 'NsGtkCairoHost.h'))).toBe(false);
+    expect(existsSync(path.join(srcDir, 'NsGtkCairoHost.cpp'))).toBe(false);
+    expect(existsSync(path.join(srcDir, 'NsLinuxLayout.cpp'))).toBe(false);
+    expect(existsSync(path.join(srcDir, 'NsLinuxNapi.cpp'))).toBe(false);
   });
 
   it('parses Linux protocol colors, dimensions, edges, and exposes native desktop API', () => {
+    expect(LINUX_HOST_DESCRIPTOR.platform).toBe('linux');
     expect(parseLinuxColorRgba('#3584E4')).toBe(0x3584e4ff);
     expect(parseLinuxColorRgba('#abc')).toBe(0xaabbccff);
     expect(parseLinuxColorRgba('rgba(30, 30, 36, 0.5)')).toBe(0x1e1e2480);
@@ -139,10 +56,108 @@ describe('@ns-experiment/host-linux GTK4 HostAdapter', () => {
 
     expect(typeof loadLinuxNativeHostAddon).toBe('function');
     expect(typeof createLinuxDesktopRuntime).toBe('function');
+    expect(typeof createLinuxPlatformDriver).toBe('function');
     expect(typeof mountLinuxCompatRoot).toBe('function');
     expect(resolveLinuxNativeHostAddonPath()).toContain('ns_linux_host.node');
     if (process.platform !== 'linux') {
       expect(isLinuxNativeHostAvailable()).toBe(false);
     }
   });
+
+  it.skipIf(!isLinuxNativeHostAvailable())(
+    'creates real GTK4 platform widgets (GtkButton, GtkLabel, GtkEntry, GtkSwitch, GtkScale) and delivers real events',
+    async () => {
+      const runtime = createLinuxDesktopRuntime({
+        title: 'GTK4 Vitest Platform Views',
+        width: 640,
+        height: 480,
+        hidden: true,
+        darkMode: true,
+      });
+
+      try {
+        const driver = createLinuxPlatformDriver(runtime);
+        expect(driver.platform).toBe('linux');
+
+        const p = runtime.producer;
+        const root = p.createNode(LinuxWidgetOpcode.STACK_LAYOUT, 0);
+        p.setRoot(root);
+        const flatBox = p.createNode(LinuxWidgetOpcode.STACK_LAYOUT, 0);
+        const label = p.createNode(LinuxWidgetOpcode.LABEL, 0);
+        const button = p.createNode(LinuxWidgetOpcode.STD_BUTTON, 0);
+        const entry = p.createNode(LinuxWidgetOpcode.TEXT_FIELD, 0);
+        const textView = p.createNode(LinuxWidgetOpcode.TEXT_VIEW, 0);
+        const sw = p.createNode(LinuxWidgetOpcode.STD_SWITCH, 0);
+        const slider = p.createNode(LinuxWidgetOpcode.STD_SLIDER, 0);
+        const progress = p.createNode(LinuxWidgetOpcode.STD_PROGRESS, 0);
+        const spinner = p.createNode(LinuxWidgetOpcode.STD_ACTIVITY_INDICATOR, 0);
+        const scroll = p.createNode(LinuxWidgetOpcode.SCROLL_VIEW, 0);
+        const pic = p.createNode(LinuxWidgetOpcode.STD_IMAGE, 0);
+
+        p.appendChild(root, flatBox);
+        for (const id of [label, button, entry, textView, sw, slider, progress, spinner, scroll, pic]) {
+          p.appendChild(flatBox, id);
+        }
+
+        p.setWidgetStringProp(label, LinuxWidgetOpcode.LABEL, 1, 'Real GtkLabel');
+        p.setWidgetStringProp(button, LinuxWidgetOpcode.STD_BUTTON, 1, 'Click Me');
+        p.setWidgetStringProp(entry, LinuxWidgetOpcode.TEXT_FIELD, 20, 'Enter text...');
+
+        runtime.flush();
+        runtime.render();
+
+        expect(runtime.getNativeViewClass(root)).toBe('GtkFixed');
+        // Layout-only container with no background/border/clip/tap is flattened away!
+        expect(runtime.getNativeViewClass(flatBox)).toBe('');
+        expect(runtime.getNativeViewClass(label)).toBe('GtkLabel');
+        expect(runtime.getNativeViewClass(button)).toBe('GtkButton');
+        expect(runtime.getNativeViewClass(entry)).toBe('GtkEntry');
+        expect(runtime.getNativeViewClass(textView)).toBe('GtkTextView');
+        expect(runtime.getNativeViewClass(sw)).toBe('GtkSwitch');
+        expect(runtime.getNativeViewClass(slider)).toBe('GtkScale');
+        expect(runtime.getNativeViewClass(progress)).toBe('GtkProgressBar');
+        expect(runtime.getNativeViewClass(spinner)).toBe('GtkSpinner');
+        expect(runtime.getNativeViewClass(scroll)).toBe('GtkScrolledWindow');
+        expect(runtime.getNativeViewClass(pic)).toBe('GtkPicture');
+
+        // Verify PlatformHostDriver capability introspection matches
+        expect(driver.capabilities?.getNativeViewClass?.(button)).toBe('GtkButton');
+        expect(driver.capabilities?.getNativeViewClass?.(entry)).toBe('GtkEntry');
+
+        // Verify dynamic widget registry handshake
+        const regJson = runtime.syncWireRegistry();
+        expect(regJson).toBeTruthy();
+        expect(JSON.parse(regJson!).version).toBe(1);
+
+        // Verify real GTK4 event delivery through PlatformHostDriver
+        let tappedNode = 0;
+        let lastText = '';
+        let lastChecked = false;
+        driver.onUiEvent?.((ev) => {
+          if (ev.eventName === 'tap') tappedNode = ev.nodeId;
+        });
+        driver.onNodeValueEvent?.((nodeId, eventName, rawValue) => {
+          if (nodeId === entry && eventName === 'textChange') lastText = rawValue;
+          if (nodeId === sw && eventName === 'checkedChange') lastChecked = rawValue === 'true';
+        });
+
+        const btnRect = runtime.getNodeRect(button)!;
+        runtime.simulateClick(btnRect.x + btnRect.width * 0.5, btnRect.y + btnRect.height * 0.5);
+        expect(tappedNode).toBe(button);
+
+        const entryRect = runtime.getNodeRect(entry)!;
+        runtime.simulateClick(entryRect.x + entryRect.width * 0.5, entryRect.y + entryRect.height * 0.5);
+        runtime.simulateText('GTK4');
+        expect(lastText).toBe('GTK4');
+
+        const swRect = runtime.getNodeRect(sw)!;
+        runtime.simulateClick(swRect.x + swRect.width * 0.5, swRect.y + swRect.height * 0.5);
+        expect(lastChecked).toBe(true);
+
+        driver.destroy?.();
+      } finally {
+        runtime.close();
+      }
+    },
+  );
 });

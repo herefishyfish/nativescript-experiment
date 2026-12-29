@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * Builds the compiled C++17 Linux GTK4 + Cairo + PangoCairo Node-API addon
+ * Builds the compiled C++17 Linux GTK4 native platform-view Node-API addon
  * (`packages/host-linux/build/ns_linux_host.node`).
  *
  * Works seamlessly both:
- *  - directly inside native Linux / WSL2 Ubuntu (`g++` + `pkg-config gtk4 cairo pangocairo`)
+ *  - directly inside native Linux / WSL2 Ubuntu (`g++` + `pkg-config gtk4`)
  *  - from Windows PowerShell / cmd (delegates to `wsl -d Ubuntu` automatically)
  */
 import { execFileSync } from 'node:child_process';
@@ -16,6 +16,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 const hostPkgDir = path.join(repoRoot, 'packages', 'host-linux');
 const sharedDesktopDir = path.join(repoRoot, 'packages', 'host', 'native', 'desktop');
+const masonNativeIncludeDir = path.join(repoRoot, 'packages', 'layout-mason', 'native');
+const masonLinuxStaticLib = path.join(
+  masonNativeIncludeDir,
+  'prebuilt',
+  'linux-x86_64',
+  'libns_mason_core.a',
+);
 const srcDir = path.join(hostPkgDir, 'platforms', 'linux', 'src');
 const napiIncludeDir = path.join(repoRoot, 'native', 'kernel-napi', 'include');
 const buildDir = path.join(hostPkgDir, 'build');
@@ -38,12 +45,17 @@ function buildNativeLinux() {
   if (!existsSync(napiIncludeDir)) {
     throw new Error(`Missing Node-API headers at ${napiIncludeDir}`);
   }
+  if (!existsSync(masonLinuxStaticLib)) {
+    throw new Error(
+      `Missing Rust Mason v2 static library at ${masonLinuxStaticLib}. Run: node scripts/build-mason-core.mjs --target=linux`,
+    );
+  }
 
   const sources = [
     path.join(sharedDesktopDir, 'NsDesktopLayout.cpp'),
     path.join(sharedDesktopDir, 'NsDesktopEngine.cpp'),
     path.join(sharedDesktopDir, 'NsDesktopNapi.cpp'),
-    path.join(srcDir, 'NsGtkCairoBackend.cpp'),
+    path.join(srcDir, 'NsGtk4Backend.cpp'),
   ];
   for (const s of sources) {
     if (!existsSync(s)) {
@@ -53,13 +65,13 @@ function buildNativeLinux() {
 
   mkdirSync(buildDir, { recursive: true });
 
-  const pkgCflags = execFileSync('pkg-config', ['--cflags', 'gtk4', 'cairo', 'pangocairo'], {
+  const pkgCflags = execFileSync('pkg-config', ['--cflags', 'gtk4'], {
     encoding: 'utf8',
   })
     .trim()
     .split(/\s+/)
     .filter(Boolean);
-  const pkgLibs = execFileSync('pkg-config', ['--libs', 'gtk4', 'cairo', 'pangocairo'], {
+  const pkgLibs = execFileSync('pkg-config', ['--libs', 'gtk4'], {
     encoding: 'utf8',
   })
     .trim()
@@ -79,15 +91,20 @@ function buildNativeLinux() {
     '-DNAPI_VERSION=8',
     `-I${napiIncludeDir}`,
     `-I${sharedDesktopDir}`,
+    `-I${masonNativeIncludeDir}`,
     `-I${srcDir}`,
     ...pkgCflags,
     ...sources,
     '-o',
     outAddon,
+    masonLinuxStaticLib,
     ...pkgLibs,
+    '-lpthread',
+    '-ldl',
+    '-lm',
   ];
 
-  console.log(`[build-linux-host] Compiling C++17 GTK4/Cairo/PangoCairo addon -> ${outAddon}`);
+  console.log(`[build-linux-host] Compiling C++17 GTK4 native platform-view addon -> ${outAddon}`);
   const t0 = performance.now();
   execFileSync(cxx, args, { cwd: repoRoot, stdio: 'inherit' });
   const elapsedMs = (performance.now() - t0).toFixed(0);

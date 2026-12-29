@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Builds the zero-dependency C++17 Win32 + Direct2D + DirectWrite + WIC Node-API addon
+ * Builds the zero-dependency C++17 Win32 real-HWND platform-view Node-API addon
  * (`packages/host-windows/build/ns_windows_host.node`) using MSVC `cl.exe` from Visual Studio.
+ * Zero Direct2D / zero custom canvas widget rendering: real Win32 ComCtl32 v6 HWNDs + WIC only.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -12,6 +13,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 const hostPkgDir = path.join(repoRoot, 'packages', 'host-windows');
 const sharedDesktopNativeDir = path.join(repoRoot, 'packages', 'host', 'native', 'desktop');
+const masonNativeIncludeDir = path.join(repoRoot, 'packages', 'layout-mason', 'native');
+const masonWinStaticLib = path.join(
+  masonNativeIncludeDir,
+  'prebuilt',
+  'windows-x86_64',
+  'ns_mason_core.lib',
+);
 const srcDir = path.join(hostPkgDir, 'platforms', 'windows', 'src');
 const defPath = path.join(hostPkgDir, 'platforms', 'windows', 'node_napi.def');
 const napiIncludeDir = path.join(repoRoot, 'native', 'kernel-napi', 'include');
@@ -51,6 +59,11 @@ function main() {
   if (!existsSync(defPath)) {
     throw new Error(`Missing Node-API .def at ${defPath}`);
   }
+  if (!existsSync(masonWinStaticLib)) {
+    throw new Error(
+      `Missing Rust Mason v2 static library at ${masonWinStaticLib}. Run: node scripts/build-mason-core.mjs --target=windows`,
+    );
+  }
 
   mkdirSync(buildDir, { recursive: true });
 
@@ -68,13 +81,19 @@ function main() {
 
   const libs = [
     importLib,
-    'd2d1.lib',
-    'dwrite.lib',
+    masonWinStaticLib,
+    'comctl32.lib',
+    'uxtheme.lib',
     'windowscodecs.lib',
     'dwmapi.lib',
     'user32.lib',
     'gdi32.lib',
     'ole32.lib',
+    'ws2_32.lib',
+    'userenv.lib',
+    'bcrypt.lib',
+    'ntdll.lib',
+    'advapi32.lib',
   ];
 
   // Write a temporary batch file in buildDir to invoke vcvars64 + lib + cl cleanly
@@ -103,6 +122,7 @@ function main() {
       '/DNAPI_VERSION=8',
       `/I${q(napiIncludeDir)}`,
       `/I${q(sharedDesktopNativeDir)}`,
+      `/I${q(masonNativeIncludeDir)}`,
       `/I${q(srcDir)}`,
       `/Fo${q(buildDir + '\\\\')}`,
       `/Fe${q(outAddon)}`,
@@ -119,7 +139,7 @@ function main() {
   writeFileSync(buildBat, batLines.join('\r\n') + '\r\n', 'utf8');
 
   console.log(`[build-windows-host] Using ${vcvars64}`);
-  console.log(`[build-windows-host] Compiling C++17 Win32/Direct2D/DirectWrite addon -> ${outAddon}`);
+  console.log(`[build-windows-host] Compiling C++17 Win32 real-HWND platform-view addon -> ${outAddon}`);
 
   const t0 = performance.now();
   execFileSync('cmd.exe', ['/d', '/s', '/c', buildBat], {
