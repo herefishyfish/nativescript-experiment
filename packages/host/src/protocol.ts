@@ -3,7 +3,9 @@ import {
   decodeSlabUtf8,
   type HostAdapter,
   type NativeKernelAddon,
+  type Rect,
   type WidgetHandler,
+  type WireRegistryHandshake,
 } from '@ns-experiment/kernel';
 
 /* ============================================================================
@@ -281,6 +283,129 @@ export const DEFAULT_TAG_OPCODES: Readonly<Record<string, number>> = Object.free
 });
 
 /* ============================================================================
+ * Platform-Agnostic Host Driver Contract (Android, Windows, Linux, macOS, iOS)
+ * ============================================================================ */
+
+export type HostPlatform =
+  | 'android'
+  | 'ios'
+  | 'windows'
+  | 'linux'
+  | 'macos'
+  | 'headless'
+  | (string & {});
+
+export interface PlatformHostViewport {
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface PlatformHostUiEvent {
+  readonly nodeId: number;
+  readonly eventName: string;
+  readonly value?: unknown;
+  readonly text?: string;
+  readonly x?: number;
+  readonly y?: number;
+  readonly scrollX?: number;
+  readonly scrollY?: number;
+}
+
+export interface PlatformHostCapabilities {
+  /** True when the host supports native AndroidX Fragment navigation (`"ns/FragmentHost"`). */
+  readonly fragmentHost?: boolean | undefined;
+  /** Optional host-specific root container attachment (e.g. Android `Activity`). */
+  readonly attachRootContainer?: ((container: unknown) => void) | undefined;
+  /** Optional subtree layout trigger for hosted pages (e.g. Fragment pages). */
+  readonly layoutSubtreeRoot?: ((nodeId: number, widthDp: number, heightDp: number) => void) | undefined;
+  /** Real native OS view class introspection (e.g. `"Button"`, `"Edit"`, `"GtkButton"`, `"android.widget.Button"`). */
+  readonly getNativeViewClass?: ((nodeId: number) => string | null) | undefined;
+  /** Optional native platform view handle lookup. */
+  readonly getNativeView?: ((nodeId: number) => unknown | null) | undefined;
+}
+
+/**
+ * Platform-agnostic host driver uniting Android (`createAndroidPlatformDriver`),
+ * Windows & Linux (`createDesktopPlatformDriver`), and future iOS/macOS hosts behind
+ * ONE `createKernelHostRuntime({ driver })` entry point.
+ */
+export interface PlatformHostDriver {
+  readonly platform: HostPlatform;
+
+  /**
+   * Direct zero-copy SAB command ring flush into the native platform engine.
+   * When present, `createKernelHostRuntime({ driver })` drives the native platform
+   * directly through the SAB ring with zero JS tree diffing.
+   */
+  flushRing?(ringBytes: Uint8Array): number;
+
+  /** Synchronously query a node's computed layout rectangle in logical pixels / dp. */
+  getBoundingClientRect?(nodeId: number): Rect | null;
+
+  /** Optional JS-side `HostAdapter` + `WidgetHandler` fallback when no native SAB consumer is attached. */
+  createHostBindings?(extraWidgetOpcodes?: readonly number[]): {
+    host: HostAdapter;
+    widgets: Record<number, WidgetHandler>;
+  };
+
+  /** Optional native kernel N-API addon (e.g. Android NDK `libns_kernel_napi.so`). */
+  readonly nativeAddon?: NativeKernelAddon | null | undefined;
+
+  /** Optional legacy Android bridge handle (only set by `createAndroidPlatformDriver`). */
+  readonly androidRuntime?: AndroidRuntimeBridge | null | undefined;
+
+  /** Current host viewport dimensions in logical pixels / dp. */
+  getViewport(): PlatformHostViewport | null;
+
+  /** Subscribe to viewport resize events. Returns an unsubscribe callback. */
+  onViewportChange?(listener: (width: number, height: number) => void): () => void;
+
+  /** Notify the native host of the active root `NodeId`. */
+  setRootNodeId?(rootId: number): void;
+
+  /** Mark a node as clickable / tap-enabled on the native platform view. */
+  setNodeClickable?(nodeId: number, clickable: boolean): void;
+
+  /** Subscribe to discrete UI events (`tap`, `hover`, `focus`, `blur`). Returns an unsubscribe callback. */
+  onUiEvent?(listener: (event: PlatformHostUiEvent) => void): () => void;
+
+  /** Subscribe to value/text/checked/scroll/custom node events. Returns an unsubscribe callback. */
+  onNodeValueEvent?(
+    listener: (nodeId: number, eventName: string, rawValue: string) => void,
+  ): () => void;
+
+  /** Subscribe to native animation lifecycle events (`anim:start`, `anim:finish`, `anim:cancel`). */
+  onAnimationEvent?(
+    listener: (eventName: string, nodeId: number, rawAnimId: unknown) => void,
+  ): () => void;
+
+  /** Install or clear the platform back-press / back-navigation handler. */
+  setBackPressHandler?(handler: (() => void) | null): void;
+
+  /** Wire registry handshake JSON provider (compatible with `syncWireRegistry(driver)`). */
+  getWireRegistryJson?(): string | null;
+
+  /** Synchronize the active `@ns-experiment/kernel` dynamic wire registry against this driver. */
+  syncWireRegistry?(): WireRegistryHandshake | null;
+
+  /** Layout backend configuration & introspection. */
+  setDefaultBackend?(backendId: number): void;
+  getDefaultBackendId?(): number;
+  getRegisteredBackendNames?(): readonly string[];
+
+  /** Optional bootstrap & verification hooks. */
+  installNapiBindings?(): boolean;
+  verifyRenderedTree?(): boolean;
+  emitVerificationLog?(tag?: string): void;
+
+  /** Optional platform-specific capabilities (`fragmentHost`, `attachRootContainer`, view introspection). */
+  readonly capabilities?: PlatformHostCapabilities | undefined;
+
+  /** Detach listeners and optionally release owned native host resources. */
+  destroy?(): void;
+}
+
+/* ============================================================================
  * Android Native Bridge Interfaces & Host Adapter
  * ============================================================================ */
 
@@ -324,6 +449,7 @@ export interface AndroidRuntimeBridge {
   getDefaultBackendId?: () => number;
   getRegisteredBackendNames?: () => readonly string[] | ArrayLike<string>;
   hasBackend?: (backendId: number) => boolean;
+  getWireRegistryJson?: () => string | null;
 }
 
 /** Structural surface of Android / NativeScript runtime globals on `globalThis`. */

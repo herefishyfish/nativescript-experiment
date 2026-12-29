@@ -260,8 +260,12 @@ export function clearHostMediaQueryCache(): void {
 }
 
 function parseHostMediaLength(raw: string): number | null {
-  const trimmed = raw.trim().toLowerCase().replace(/(dip|px|dp)$/, '');
-  const n = Number.parseFloat(trimmed);
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed.endsWith('rem') || trimmed.endsWith('em')) {
+    const n = Number.parseFloat(trimmed.replace(/(rem|em)$/, ''));
+    return Number.isFinite(n) ? n * 16 : null;
+  }
+  const n = Number.parseFloat(trimmed.replace(/(dip|px|dp)$/, ''));
   return Number.isFinite(n) ? n : null;
 }
 

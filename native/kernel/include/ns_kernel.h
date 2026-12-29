@@ -86,6 +86,10 @@ typedef enum ns_opcode {
   NS_OP_LAYOUT_SET_I32       = 0x21,
   NS_OP_LAYOUT_SET_EDGES_F32 = 0x22,
   NS_OP_LAYOUT_RESET_STYLE   = 0x23,
+  /* UTF-8 string layout property (prop_id = ns_style_prop_t, slab = UTF-8 string). */
+  NS_OP_LAYOUT_SET_STR       = 0x24,
+  /* Full CSS declaration block (prop_id = 0, slab = UTF-8 CSS declarations). */
+  NS_OP_APPLY_CSS_BLOCK      = 0x25,
 
   /* Host opcodes: 0x60 - 0x9F */
   NS_OP_HOST_SET_BG_COLOR    = 0x60,
@@ -104,12 +108,108 @@ typedef enum ns_opcode {
   NS_OP_HOST_ANIM_CONTROL    = 0x69,
 
   /* Built-in widget opcodes: 0xA0 - 0xFF */
-  NS_OP_WIDGET_VIEW          = 0xA0,
-  NS_OP_WIDGET_TEXT          = 0xA1,
-  NS_OP_WIDGET_IMAGE         = 0xA2,
+  NS_OP_WIDGET_VIEW               = 0xA0,
+  NS_OP_WIDGET_TEXT               = 0xA1,
+  NS_OP_WIDGET_IMAGE              = 0xA2,
+  NS_OP_WIDGET_SCROLL             = 0xA3,
+  NS_OP_WIDGET_INPUT              = 0xA4,
+  NS_OP_WIDGET_BUTTON             = 0xAA,
+  NS_OP_WIDGET_SWITCH             = 0xAB,
+  NS_OP_WIDGET_SLIDER             = 0xAC,
+  NS_OP_WIDGET_PROGRESS           = 0xAD,
+  NS_OP_WIDGET_ACTIVITY_INDICATOR = 0xAE,
   /* Dynamic wire widget dispatch (16-bit prop_id = 1..65535) */
-  NS_OP_WIDGET_DYNAMIC       = 0xFF
+  NS_OP_WIDGET_DYNAMIC            = 0xFF
 } ns_opcode_t;
+
+/*
+ * Canonical layout style property IDs (word0.prop_id for 0x20..0x24):
+ *    1..33 -> Core flexbox/box style props
+ *   40..59 -> Extended mobile/desktop compat layout props
+ *   60..88 -> Extended CSS Grid & Web layout props (aligned 1-to-1 with ns_mason_v2.h)
+ */
+typedef enum ns_style_prop {
+  /* Core enum / i32 properties (NS_OP_LAYOUT_SET_I32) */
+  NS_STYLE_PROP_DISPLAY              = 1,
+  NS_STYLE_PROP_FLEX_DIRECTION       = 2,
+  NS_STYLE_PROP_FLEX_WRAP            = 3,
+  NS_STYLE_PROP_JUSTIFY_CONTENT      = 4,
+  NS_STYLE_PROP_ALIGN_ITEMS          = 5,
+  NS_STYLE_PROP_ALIGN_SELF           = 6,
+  NS_STYLE_PROP_POSITION_TYPE        = 7,
+
+  /* Core scalar / dimension f32 properties (NS_OP_LAYOUT_SET_F32) */
+  NS_STYLE_PROP_WIDTH                = 10,
+  NS_STYLE_PROP_HEIGHT               = 11,
+  NS_STYLE_PROP_MIN_WIDTH            = 12,
+  NS_STYLE_PROP_MIN_HEIGHT           = 13,
+  NS_STYLE_PROP_MAX_WIDTH            = 14,
+  NS_STYLE_PROP_MAX_HEIGHT           = 15,
+  NS_STYLE_PROP_FLEX_GROW            = 16,
+  NS_STYLE_PROP_FLEX_SHRINK          = 17,
+  NS_STYLE_PROP_FLEX_BASIS           = 18,
+  NS_STYLE_PROP_GAP                  = 19,
+  NS_STYLE_PROP_ROW_GAP              = 20,
+  NS_STYLE_PROP_COLUMN_GAP           = 21,
+  NS_STYLE_PROP_ASPECT_RATIO         = 22,
+
+  /* Core edge f32 properties (NS_OP_LAYOUT_SET_EDGES_F32) */
+  NS_STYLE_PROP_MARGIN               = 30,
+  NS_STYLE_PROP_PADDING              = 31,
+  NS_STYLE_PROP_BORDER               = 32,
+  NS_STYLE_PROP_INSET                = 33,
+
+  /* Extended compat / desktop f32 layout properties (40..43) */
+  NS_STYLE_PROP_ABS_LEFT             = 40,
+  NS_STYLE_PROP_ABS_TOP              = 41,
+  NS_STYLE_PROP_WRAP_ITEM_WIDTH      = 42,
+  NS_STYLE_PROP_WRAP_ITEM_HEIGHT     = 43,
+
+  /* Extended compat / desktop i32 layout properties (50..59) */
+  NS_STYLE_PROP_HORIZONTAL_ALIGNMENT = 50,
+  NS_STYLE_PROP_VERTICAL_ALIGNMENT   = 51,
+  NS_STYLE_PROP_ORIENTATION          = 52,
+  NS_STYLE_PROP_GRID_ROW             = 53,
+  NS_STYLE_PROP_GRID_COL             = 54,
+  NS_STYLE_PROP_GRID_ROW_SPAN        = 55,
+  NS_STYLE_PROP_GRID_COL_SPAN        = 56,
+  NS_STYLE_PROP_DOCK                 = 57,
+  NS_STYLE_PROP_STRETCH_LAST_CHILD   = 58,
+  NS_STYLE_PROP_FLEX_ORDER           = 59,
+
+  /* Extended CSS Grid & Web layout properties (60..81) */
+  NS_STYLE_PROP_GRID_TEMPLATE_COLS   = 60,
+  NS_STYLE_PROP_GRID_TEMPLATE_ROWS   = 61,
+  NS_STYLE_PROP_GRID_AUTO_FLOW       = 62,
+  NS_STYLE_PROP_GRID_AUTO_COLS       = 63,
+  NS_STYLE_PROP_GRID_AUTO_ROWS       = 64,
+  NS_STYLE_PROP_GRID_COL_START       = 65,
+  NS_STYLE_PROP_GRID_COL_END         = 66,
+  NS_STYLE_PROP_GRID_ROW_START       = 67,
+  NS_STYLE_PROP_GRID_ROW_END         = 68,
+  NS_STYLE_PROP_GRID_COLUMN          = 69,
+  NS_STYLE_PROP_GRID_ROW_SHORTHAND   = 70,
+  NS_STYLE_PROP_ALIGN_CONTENT        = 71,
+  NS_STYLE_PROP_JUSTIFY_ITEMS        = 72,
+  NS_STYLE_PROP_JUSTIFY_SELF         = 73,
+  NS_STYLE_PROP_OVERFLOW_X           = 74,
+  NS_STYLE_PROP_OVERFLOW_Y           = 75,
+  NS_STYLE_PROP_LAYOUT_MODE          = 76,
+  NS_STYLE_PROP_IS_LAYOUT_ONLY       = 77,
+  NS_STYLE_PROP_BOX_SIZING           = 78,
+  NS_STYLE_PROP_SCROLLBAR_WIDTH      = 79,
+  NS_STYLE_PROP_GRID_COL_SPAN_EXACT  = 80,
+  NS_STYLE_PROP_GRID_ROW_SPAN_EXACT  = 81,
+
+  /* Extended CSS v2.1.0 layout properties (82..88) */
+  NS_STYLE_PROP_GRID_TEMPLATE_AREAS  = 82,
+  NS_STYLE_PROP_GRID_AREA            = 83,
+  NS_STYLE_PROP_DIRECTION            = 84,
+  NS_STYLE_PROP_WRITING_MODE         = 85,
+  NS_STYLE_PROP_Z_INDEX              = 86,
+  NS_STYLE_PROP_FLOAT                = 87,
+  NS_STYLE_PROP_CLEAR                = 88
+} ns_style_prop_t;
 
 typedef enum ns_cmd_flag {
   NS_CMD_FLAG_NONE         = 0x00,
@@ -311,6 +411,10 @@ typedef struct ns_layout_vtable {
   void (*compute_layout)(void *ctx, ns_node_id_t root_id, float available_width,
                          float available_height);
   ns_result_t (*get_rect)(void *ctx, ns_node_id_t node_id, ns_rect_t *out_rect);
+  void (*set_style_str)(void *ctx, ns_node_id_t node_id, uint16_t prop_id,
+                        const uint8_t *slab_data, uint32_t slab_len);
+  void (*apply_css_block)(void *ctx, ns_node_id_t node_id,
+                          const uint8_t *slab_data, uint32_t slab_len);
 } ns_layout_vtable_t;
 
 /*

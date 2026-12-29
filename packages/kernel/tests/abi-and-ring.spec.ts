@@ -11,19 +11,24 @@ import {
   RING_VERSION,
   RingFlag,
   RingHeaderWord,
+  StyleProp,
   SubsystemKind,
   WidgetOpcode,
+  applyCssBlock,
   calculateRingBufferByteLength,
+  createKernel,
   decodeSlabUtf8,
   f32ToU32,
   getOpcodeSubsystem,
   packCommandWord0,
+  setStyleStr,
   toNodeId,
   u32ToF32,
   unpackFlags,
   unpackOpcode,
   unpackPropId,
   type DecodedCommand,
+  type LayoutEngine,
 } from '../src/index.js';
 
 describe('@ns-experiment/kernel binary ABI & CommandRingBuffer', () => {
@@ -50,20 +55,72 @@ describe('@ns-experiment/kernel binary ABI & CommandRingBuffer', () => {
     expect(Opcode.SET_ROOT).toBe(0x06);
     expect(Opcode.MARK_DIRTY).toBe(0x07);
     expect(Opcode.COMPUTE_LAYOUT).toBe(0x08);
+    expect(Opcode.CREATE_DYNAMIC).toBe(0x09);
 
     expect(Opcode.LAYOUT_SET_F32).toBe(0x20);
     expect(Opcode.LAYOUT_SET_I32).toBe(0x21);
     expect(Opcode.LAYOUT_SET_EDGES_F32).toBe(0x22);
     expect(Opcode.LAYOUT_RESET_STYLE).toBe(0x23);
+    expect(Opcode.LAYOUT_SET_STR).toBe(0x24);
+    expect(Opcode.APPLY_CSS_BLOCK).toBe(0x25);
 
     expect(Opcode.HOST_SET_BG_COLOR).toBe(0x60);
     expect(Opcode.HOST_SET_OPACITY).toBe(0x61);
     expect(Opcode.HOST_SET_VISIBILITY).toBe(0x62);
     expect(Opcode.HOST_SET_CLIP).toBe(0x63);
+    expect(Opcode.HOST_SET_A11Y_I32).toBe(0x64);
+    expect(Opcode.HOST_SET_A11Y_STR).toBe(0x65);
+    expect(Opcode.HOST_ADOPT_VIEW).toBe(0x66);
+    expect(Opcode.HOST_SET_TRANSFORM).toBe(0x67);
+    expect(Opcode.HOST_ANIM_SUBMIT).toBe(0x68);
+    expect(Opcode.HOST_ANIM_CONTROL).toBe(0x69);
 
     expect(WidgetOpcode.VIEW).toBe(0xa0);
     expect(WidgetOpcode.TEXT).toBe(0xa1);
     expect(WidgetOpcode.IMAGE).toBe(0xa2);
+    expect(WidgetOpcode.PROGRESS).toBe(0xad);
+    expect(WidgetOpcode.ACTIVITY_INDICATOR).toBe(0xae);
+    expect(WidgetOpcode.DYNAMIC).toBe(0xff);
+
+    expect(StyleProp.ABS_LEFT).toBe(40);
+    expect(StyleProp.HORIZONTAL_ALIGNMENT).toBe(50);
+    expect(StyleProp.FLEX_ORDER).toBe(59);
+    expect(StyleProp.GRID_TEMPLATE_COLS).toBe(60);
+    expect(StyleProp.GRID_TEMPLATE_AREAS).toBe(82);
+    expect(StyleProp.CLEAR).toBe(88);
+  });
+
+  it('dispatches LAYOUT_SET_STR (0x24) and APPLY_CSS_BLOCK (0x25) to JsKernelBackend LayoutEngine', () => {
+    const strCalls: Array<[number, number, string]> = [];
+    const cssCalls: Array<[number, string]> = [];
+    const mockLayout: LayoutEngine = {
+      createNode() {},
+      destroyNode() {},
+      addChild() {},
+      insertChild() {},
+      removeChild() {},
+      setStyleF32() {},
+      setStyleI32() {},
+      setStyleEdgesF32() {},
+      resetStyle() {},
+      setStyleStr(nodeId, propId, value) {
+        strCalls.push([nodeId, propId, value]);
+      },
+      applyCssBlock(nodeId, css) {
+        cssCalls.push([nodeId, css]);
+      },
+      computeLayout() {},
+      getRect: () => ({ x: 0, y: 0, width: 0, height: 0 }),
+    };
+
+    const kernel = createKernel({ layout: mockLayout });
+    const id = kernel.createNode(WidgetOpcode.VIEW);
+    setStyleStr(kernel, id, StyleProp.GRID_TEMPLATE_COLS, 'repeat(3, 1fr)');
+    applyCssBlock(kernel, id, 'z-index: 4; margin-inline: 8px');
+    expect(kernel.flush()).toBe(3);
+    expect(strCalls).toEqual([[id, StyleProp.GRID_TEMPLATE_COLS, 'repeat(3, 1fr)']]);
+    expect(cssCalls).toEqual([[id, 'z-index: 4; margin-inline: 8px']]);
+    kernel.destroy();
   });
 
   it('packs/unpacks slot word0 and bit-casts float32 accurately', () => {

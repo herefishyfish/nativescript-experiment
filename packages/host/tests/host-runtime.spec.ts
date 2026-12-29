@@ -6,6 +6,7 @@ import {
   type NativeKernelAddon,
 } from '@ns-experiment/kernel';
 import {
+  createAndroidPlatformDriver,
   createKernelHostRuntime,
   getFragmentHostSupport,
   logVerify,
@@ -240,5 +241,48 @@ describe('@ns-experiment/host host-runtime', () => {
     expect(rt.getFragmentHostSupport()).toBe(false);
     rt.layoutSubtreeRoot(pageNodeId, 412, 820);
     expect(bridge.layoutSubtreeRoot).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports explicit createAndroidPlatformDriver({ driver }) with capabilities and view class introspection', () => {
+    const bridge = createMockAndroidBridge();
+    bridge.getNativeView = vi.fn(() => ({
+      getClass: () => ({ getName: () => 'android.widget.Button' }),
+    }));
+    bridge.setNodeClickable = vi.fn();
+    bridge.setDefaultBackend = vi.fn();
+
+    const driver = createAndroidPlatformDriver(bridge);
+    expect(driver.platform).toBe('android');
+    expect(getFragmentHostSupport(driver)).toBe(true);
+
+    const onNodeEvent = vi.fn(() => true);
+    const rt = createKernelHostRuntime({ driver, backend: 'standard', onNodeEvent });
+    expect(bridge.setDefaultBackend).toHaveBeenCalledTimes(1);
+    expect(bridge.setDefaultBackend).toHaveBeenCalledWith(1);
+    expect(rt.platform).toBe('android');
+    expect(rt.driver).toBe(driver);
+    expect(rt.androidRuntime).toBe(bridge);
+    expect(rt.getNativeViewClass(10)).toBe('android.widget.Button');
+
+    rt.setNodeClickable(10, true);
+    expect(bridge.setNodeClickable).toHaveBeenCalledWith(10, true);
+
+    bridge.uiListener?.onNodeEvent(10, 'tap');
+    expect(onNodeEvent).toHaveBeenCalledWith(
+      toNodeId(10),
+      'tap',
+      expect.objectContaining({ nodeId: 10, eventName: 'tap' }),
+    );
+
+    rt.destroy();
+    driver.destroy?.();
+
+    // Legacy { androidRuntime, backend } path must also call setDefaultBackend exactly once
+    const legacyBridge = createMockAndroidBridge();
+    legacyBridge.setDefaultBackend = vi.fn();
+    const legacyRt = createKernelHostRuntime({ androidRuntime: legacyBridge, backend: 'mason' });
+    expect(legacyBridge.setDefaultBackend).toHaveBeenCalledTimes(1);
+    expect(legacyBridge.setDefaultBackend).toHaveBeenCalledWith(2);
+    legacyRt.destroy();
   });
 });

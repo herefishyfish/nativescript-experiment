@@ -121,11 +121,14 @@ export const StandardKernelOpcode = {
   SET_ROOT: 0x06,
   MARK_DIRTY: 0x07,
   COMPUTE_LAYOUT: 0x08,
+  CREATE_DYNAMIC: 0x09,
 
   LAYOUT_SET_F32: 0x20,
   LAYOUT_SET_I32: 0x21,
   LAYOUT_SET_EDGES_F32: 0x22,
   LAYOUT_RESET_STYLE: 0x23,
+  LAYOUT_SET_STR: 0x24,
+  APPLY_CSS_BLOCK: 0x25,
 
   HOST_SET_BG_COLOR: 0x60,
   HOST_SET_OPACITY: 0x61,
@@ -138,6 +141,9 @@ export const StandardKernelOpcode = {
   HOST_ANIM_SUBMIT: 0x68,
   HOST_ANIM_CONTROL: 0x69,
 } as const;
+
+/** Canonical dynamic wire widget dispatch opcode (`0xFF`) matching `ns_kernel.h`. */
+export const SAB_WIDGET_DYNAMIC_OPCODE = 0xff as const;
 
 /** Magic tag `"NSA1"` and version matching `native/kernel/include/ns_kernel.h`. */
 export const ANIM_PROGRAM_MAGIC = 0x4e534131 as const;

@@ -52,6 +52,98 @@ export const DISPLAY_MAP: Readonly<Record<string, number>> = Object.freeze({
   'inline-block': 5,
   'inline-flex': 6,
   'inline-grid': 7,
+  'flow-root': 8,
+});
+
+export const POSITION_MAP: Readonly<Record<string, number>> = Object.freeze({
+  relative: 0,
+  absolute: 1,
+  static: 2,
+  fixed: 3,
+  sticky: 4,
+});
+
+export const ALIGN_CONTENT_MAP: Readonly<Record<string, number>> = Object.freeze({
+  stretch: 0,
+  'flex-start': 1,
+  'flex-end': 2,
+  center: 3,
+  'space-between': 4,
+  'space-around': 5,
+  'space-evenly': 6,
+  start: 7,
+  end: 8,
+});
+
+export const JUSTIFY_ITEMS_MAP: Readonly<Record<string, number>> = Object.freeze({
+  stretch: 0,
+  'flex-start': 1,
+  'flex-end': 2,
+  center: 3,
+  baseline: 4,
+  start: 5,
+  end: 6,
+});
+
+export const JUSTIFY_SELF_MAP: Readonly<Record<string, number>> = Object.freeze({
+  auto: 0,
+  stretch: 1,
+  'flex-start': 2,
+  'flex-end': 3,
+  center: 4,
+  baseline: 5,
+  start: 6,
+  end: 7,
+});
+
+export const OVERFLOW_MAP: Readonly<Record<string, number>> = Object.freeze({
+  visible: 0,
+  clip: 1,
+  hidden: 2,
+  scroll: 3,
+});
+
+export const BOX_SIZING_MAP: Readonly<Record<string, number>> = Object.freeze({
+  'border-box': 0,
+  'content-box': 1,
+});
+
+export const DIRECTION_MAP: Readonly<Record<string, number>> = Object.freeze({
+  ltr: 0,
+  rtl: 1,
+});
+
+export const WRITING_MODE_MAP: Readonly<Record<string, number>> = Object.freeze({
+  'horizontal-tb': 0,
+  'vertical-rl': 1,
+  'vertical-lr': 2,
+});
+
+export const FLOAT_MAP: Readonly<Record<string, number>> = Object.freeze({
+  none: 0,
+  left: 1,
+  right: 2,
+  'inline-start': 3,
+  'inline-end': 4,
+});
+
+export const CLEAR_MAP: Readonly<Record<string, number>> = Object.freeze({
+  none: 0,
+  left: 1,
+  right: 2,
+  both: 3,
+  'inline-start': 4,
+  'inline-end': 5,
+});
+
+export const GRID_AUTO_FLOW_MAP: Readonly<Record<string, number>> = Object.freeze({
+  row: 0,
+  column: 1,
+  'row dense': 2,
+  'row-dense': 2,
+  dense: 2,
+  'column dense': 3,
+  'column-dense': 3,
 });
 
 export const FLEX_DIRECTION_MAP: Readonly<Record<string, FlexDirection>> = Object.freeze({
@@ -114,6 +206,7 @@ export const TEXT_ALIGN_MAP: Readonly<Record<string, number>> = Object.freeze({
   center: 1,
   right: 2,
   end: 2,
+  justify: 3,
 });
 
 export const IMAGE_STRETCH_MAP: Readonly<Record<string, number>> = Object.freeze({
@@ -269,8 +362,38 @@ export const MASON_VIEW_STRING_ATTRS: Readonly<Record<string, number>> = Object.
   boxShadow: MASON_VIEW_STYLE_PROPS.BOX_SHADOW,
 });
 
+/** Extended Mason v2.1.0 style property IDs aligned 1-to-1 with `ns_kernel.h` / `ns_mason_v2.h`. */
+export const MASON_EXT_STYLE_PROPS = Object.freeze({
+  FLEX_ORDER: StyleProp.FLEX_ORDER,
+  GRID_TEMPLATE_COLS: StyleProp.GRID_TEMPLATE_COLS,
+  GRID_TEMPLATE_ROWS: StyleProp.GRID_TEMPLATE_ROWS,
+  GRID_AUTO_FLOW: StyleProp.GRID_AUTO_FLOW,
+  GRID_AUTO_COLS: StyleProp.GRID_AUTO_COLS,
+  GRID_AUTO_ROWS: StyleProp.GRID_AUTO_ROWS,
+  GRID_COL_START: StyleProp.GRID_COL_START,
+  GRID_COL_END: StyleProp.GRID_COL_END,
+  GRID_ROW_START: StyleProp.GRID_ROW_START,
+  GRID_ROW_END: StyleProp.GRID_ROW_END,
+  GRID_COLUMN: StyleProp.GRID_COLUMN,
+  GRID_ROW_SHORTHAND: StyleProp.GRID_ROW_SHORTHAND,
+  ALIGN_CONTENT: StyleProp.ALIGN_CONTENT,
+  JUSTIFY_ITEMS: StyleProp.JUSTIFY_ITEMS,
+  JUSTIFY_SELF: StyleProp.JUSTIFY_SELF,
+  OVERFLOW_X: StyleProp.OVERFLOW_X,
+  OVERFLOW_Y: StyleProp.OVERFLOW_Y,
+  BOX_SIZING: StyleProp.BOX_SIZING,
+  SCROLLBAR_WIDTH: StyleProp.SCROLLBAR_WIDTH,
+  GRID_TEMPLATE_AREAS: StyleProp.GRID_TEMPLATE_AREAS,
+  GRID_AREA: StyleProp.GRID_AREA,
+  DIRECTION: StyleProp.DIRECTION,
+  WRITING_MODE: StyleProp.WRITING_MODE,
+  Z_INDEX: StyleProp.Z_INDEX,
+  FLOAT: StyleProp.FLOAT,
+  CLEAR: StyleProp.CLEAR,
+});
+
 export const ENUM_LAYOUT_PROPS: Readonly<
-  Record<string, { readonly prop: StyleProp; readonly table: Readonly<Record<string, number>> }>
+  Record<string, { readonly prop: number; readonly table: Readonly<Record<string, number>> }>
 > = Object.freeze({
   display: { prop: StyleProp.DISPLAY, table: DISPLAY_MAP },
   flexDirection: { prop: StyleProp.FLEX_DIRECTION, table: FLEX_DIRECTION_MAP },
@@ -278,19 +401,94 @@ export const ENUM_LAYOUT_PROPS: Readonly<
   justifyContent: { prop: StyleProp.JUSTIFY_CONTENT, table: JUSTIFY_CONTENT_MAP },
   alignItems: { prop: StyleProp.ALIGN_ITEMS, table: ALIGN_ITEMS_MAP },
   alignSelf: { prop: StyleProp.ALIGN_SELF, table: ALIGN_SELF_MAP },
+  alignContent: { prop: MASON_EXT_STYLE_PROPS.ALIGN_CONTENT, table: ALIGN_CONTENT_MAP },
+  justifyItems: { prop: MASON_EXT_STYLE_PROPS.JUSTIFY_ITEMS, table: JUSTIFY_ITEMS_MAP },
+  justifySelf: { prop: MASON_EXT_STYLE_PROPS.JUSTIFY_SELF, table: JUSTIFY_SELF_MAP },
+  boxSizing: { prop: MASON_EXT_STYLE_PROPS.BOX_SIZING, table: BOX_SIZING_MAP },
+  direction: { prop: MASON_EXT_STYLE_PROPS.DIRECTION, table: DIRECTION_MAP },
+  writingMode: { prop: MASON_EXT_STYLE_PROPS.WRITING_MODE, table: WRITING_MODE_MAP },
+  float: { prop: MASON_EXT_STYLE_PROPS.FLOAT, table: FLOAT_MAP },
+  clear: { prop: MASON_EXT_STYLE_PROPS.CLEAR, table: CLEAR_MAP },
 });
+
+/**
+ * Full set of camelCase CSS properties routed cleanly to Rust `ns_mason_apply_css_block`
+ * (`NS_MASON_RING_OP_APPLY_CSS_BLOCK = 0x25`) for rich visual, typography, logical,
+ * placement, and math-expression CSS parity.
+ */
+export const CSS_BLOCK_STYLE_PROPS: ReadonlySet<string> = new Set([
+  // Placement & grid areas
+  'placeItems', 'placeSelf', 'placeContent', 'gridTemplateAreas', 'gridArea',
+  'gridColumnStart', 'gridColumnEnd', 'gridRowStart', 'gridRowEnd',
+  // Logical properties (margins, paddings, insets, sizes, borders, radii)
+  'inset', 'insetInline', 'insetInlineStart', 'insetInlineEnd',
+  'insetBlock', 'insetBlockStart', 'insetBlockEnd',
+  'marginInline', 'marginInlineStart', 'marginInlineEnd',
+  'marginBlock', 'marginBlockStart', 'marginBlockEnd',
+  'paddingInline', 'paddingInlineStart', 'paddingInlineEnd',
+  'paddingBlock', 'paddingBlockStart', 'paddingBlockEnd',
+  'inlineSize', 'blockSize', 'minInlineSize', 'minBlockSize', 'maxInlineSize', 'maxBlockSize',
+  'borderInline', 'borderInlineStart', 'borderInlineEnd',
+  'borderInlineWidth', 'borderInlineStartWidth', 'borderInlineEndWidth',
+  'borderInlineColor', 'borderInlineStartColor', 'borderInlineEndColor',
+  'borderInlineStyle', 'borderInlineStartStyle', 'borderInlineEndStyle',
+  'borderBlock', 'borderBlockStart', 'borderBlockEnd',
+  'borderBlockWidth', 'borderBlockStartWidth', 'borderBlockEndWidth',
+  'borderBlockColor', 'borderBlockStartColor', 'borderBlockEndColor',
+  'borderBlockStyle', 'borderBlockStartStyle', 'borderBlockEndStyle',
+  'borderStartStartRadius', 'borderStartEndRadius', 'borderEndStartRadius', 'borderEndEndRadius',
+  // Per-side borders & per-corner radii
+  'borderTop', 'borderRight', 'borderBottom', 'borderLeft',
+  'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
+  'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor',
+  'borderStyle', 'borderTopStyle', 'borderRightStyle', 'borderBottomStyle', 'borderLeftStyle',
+  'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomRightRadius', 'borderBottomLeftRadius',
+  // Backgrounds, gradients, shadows, filters, clip-path, transforms
+  'backgroundImage', 'backgroundSize', 'backgroundPosition', 'backgroundRepeat', 'backgroundClip',
+  'textShadow', 'filter', 'backdropFilter', 'clipPath', 'transform', 'transformOrigin',
+  // Web typography
+  'fontStyle', 'fontStretch', 'fontFamily', 'lineHeight', 'letterSpacing', 'wordSpacing',
+  'textDecoration', 'textDecorationLine', 'textDecorationStyle', 'textDecorationColor', 'textDecorationThickness',
+  'textTransform', 'textOverflow', 'textIndent', 'lineClamp', 'webkitLineClamp',
+  'verticalAlign', 'caretColor', 'fontVariantNumeric',
+  // Misc web visuals & interaction
+  'objectPosition', 'pointerEvents', 'cursor', 'mixBlendMode',
+  'listStyleType', 'listStylePosition', 'listStyle',
+]);
 
 export const LAYOUT_AFFECTING_PROPS: ReadonlySet<string> = new Set([
   'width', 'height', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight',
-  'flex', 'flexGrow', 'flexShrink', 'flexBasis', 'flexDirection', 'flexWrap',
-  'justifyContent', 'alignItems', 'alignSelf', 'display', 'position',
+  'inlineSize', 'blockSize', 'minInlineSize', 'minBlockSize', 'maxInlineSize', 'maxBlockSize',
+  'flex', 'flexGrow', 'flexShrink', 'flexBasis', 'flexDirection', 'flexWrap', 'order', 'flexOrder',
+  'justifyContent', 'alignItems', 'alignSelf', 'alignContent', 'justifyItems', 'justifySelf',
+  'placeItems', 'placeSelf', 'placeContent',
+  'display', 'position', 'boxSizing', 'direction', 'writingMode', 'zIndex', 'float', 'clear',
+  'overflow', 'overflowX', 'overflowY', 'scrollbarWidth',
   'gap', 'rowGap', 'columnGap', 'aspectRatio',
   'padding', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'paddingHorizontal', 'paddingVertical',
+  'paddingInline', 'paddingInlineStart', 'paddingInlineEnd', 'paddingBlock', 'paddingBlockStart', 'paddingBlockEnd',
   'margin', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft', 'marginHorizontal', 'marginVertical',
-  'left', 'top', 'right', 'bottom',
-  'gridTemplateColumns', 'gridTemplateRows', 'gridColumn', 'gridRow',
+  'marginInline', 'marginInlineStart', 'marginInlineEnd', 'marginBlock', 'marginBlockStart', 'marginBlockEnd',
+  'inset', 'left', 'top', 'right', 'bottom',
+  'insetInline', 'insetInlineStart', 'insetInlineEnd', 'insetBlock', 'insetBlockStart', 'insetBlockEnd',
+  'border', 'borderWidth', 'borderTop', 'borderRight', 'borderBottom', 'borderLeft',
+  'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
+  'borderInline', 'borderInlineStart', 'borderInlineEnd', 'borderInlineWidth', 'borderInlineStartWidth', 'borderInlineEndWidth',
+  'borderBlock', 'borderBlockStart', 'borderBlockEnd', 'borderBlockWidth', 'borderBlockStartWidth', 'borderBlockEndWidth',
+  'gridTemplateColumns', 'gridTemplateRows', 'gridTemplateAreas', 'gridArea',
+  'gridColumn', 'gridRow', 'gridColumnStart', 'gridColumnEnd', 'gridRowStart', 'gridRowEnd',
   'gridAutoFlow', 'gridAutoRows', 'gridAutoColumns', 'orientation',
+  'fontSize', 'fontWeight', 'fontStyle', 'fontFamily', 'lineHeight', 'letterSpacing', 'wordSpacing',
+  'whiteSpace', 'textWrap', 'lineClamp', 'maxLines', 'textTransform',
 ]);
+
+/** Converts camelCase style property name to kebab-case CSS property name. */
+export function camelToKebab(key: string): string {
+  if (key.startsWith('webkit') && key.length > 6 && key[6]! >= 'A' && key[6]! <= 'Z') {
+    return '-' + key.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
+  }
+  return key.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
+}
 
 /** Normalizes kebab-case CSS/attribute keys (e.g. `background-color`) to camelCase. */
 export function normalizeStyleKey(key: string): string {
@@ -307,7 +505,118 @@ export function parseBool(value: unknown): boolean {
   return s === '' || s === 'true' || s === '1' || s === 'yes';
 }
 
-/** Parses named colors, `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, or uint32 into `0xRRGGBBAA`. */
+function clampByte(v: number): number {
+  return Math.min(255, Math.max(0, Math.round(v)));
+}
+
+function packRgba(r: number, g: number, b: number, a: number): number {
+  return (((clampByte(r) << 24) | (clampByte(g) << 16) | (clampByte(b) << 8) | clampByte(a)) >>> 0);
+}
+
+function parseCssAngleDeg(raw: string): number | null {
+  const s = raw.trim().toLowerCase();
+  if (s === 'none') return 0;
+  const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(deg|rad|grad|turn)?$/i.exec(s);
+  if (!m) return null;
+  const n = Number.parseFloat(m[1]!);
+  if (!Number.isFinite(n)) return null;
+  switch (m[2]?.toLowerCase()) {
+    case 'rad':
+      return (n * 180) / Math.PI;
+    case 'grad':
+      return n * 0.9;
+    case 'turn':
+      return n * 360;
+    case 'deg':
+    default:
+      return n;
+  }
+}
+
+function parseAlphaToken(raw: string | undefined): number | null {
+  if (raw === undefined) return 255;
+  const s = raw.trim().toLowerCase();
+  if (s === 'none') return 0;
+  if (s.endsWith('%')) {
+    const p = Number.parseFloat(s.slice(0, -1));
+    return Number.isFinite(p) ? clampByte((p / 100) * 255) : null;
+  }
+  const n = Number.parseFloat(s);
+  return Number.isFinite(n) ? clampByte(n * 255) : null;
+}
+
+function parseColorChannel(raw: string, percentScale: number): number | null {
+  const s = raw.trim().toLowerCase();
+  if (s === 'none') return 0;
+  if (s.endsWith('%')) {
+    const p = Number.parseFloat(s.slice(0, -1));
+    return Number.isFinite(p) ? (p / 100) * percentScale : null;
+  }
+  const n = Number.parseFloat(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+function splitColorFuncArgs(inner: string): { readonly comps: string[]; readonly alpha: string | undefined } | null {
+  const trimmed = inner.trim();
+  if (!trimmed) return null;
+  if (trimmed.includes(',')) {
+    const parts = trimmed.split(',').map((p) => p.trim()).filter(Boolean);
+    if (parts.length < 3 || parts.length > 4) return null;
+    return { comps: parts.slice(0, 3), alpha: parts[3] };
+  }
+  const slashIdx = trimmed.indexOf('/');
+  const mainPart = slashIdx === -1 ? trimmed : trimmed.slice(0, slashIdx).trim();
+  const alphaPart = slashIdx === -1 ? undefined : trimmed.slice(slashIdx + 1).trim();
+  if (slashIdx !== -1 && (!alphaPart || alphaPart.includes('/'))) return null;
+  const comps = mainPart.split(/\s+/).filter(Boolean);
+  if (comps.length !== 3) return null;
+  return { comps, alpha: alphaPart };
+}
+
+function hslToRgb(hDeg: number, sPct: number, lPct: number): [number, number, number] {
+  const h = (((hDeg % 360) + 360) % 360) / 60;
+  const s = Math.min(1, Math.max(0, sPct / 100));
+  const l = Math.min(1, Math.max(0, lPct / 100));
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs((h % 2) - 1));
+  const m = l - c / 2;
+  let r = 0, g = 0, b = 0;
+  if (h < 1) { r = c; g = x; }
+  else if (h < 2) { r = x; g = c; }
+  else if (h < 3) { g = c; b = x; }
+  else if (h < 4) { g = x; b = c; }
+  else if (h < 5) { r = x; b = c; }
+  else { r = c; b = x; }
+  return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
+}
+
+function linearToSrgbByte(c: number): number {
+  const v = Math.min(1, Math.max(0, c));
+  const s = v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+  return clampByte(s * 255);
+}
+
+function oklabToRgba(L: number, a: number, b: number, alphaByte: number): number {
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+  const l = l_ * l_ * l_;
+  const m = m_ * m_ * m_;
+  const s = s_ * s_ * s_;
+  const lr = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+  const lg = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+  const lb = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+  return packRgba(linearToSrgbByte(lr), linearToSrgbByte(lg), linearToSrgbByte(lb), alphaByte);
+}
+
+/**
+ * Parses CSS Color 4 strings into packed `0xRRGGBBAA` uint32:
+ * - Compact named colors (`NAMED_COLORS`)
+ * - Hex: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`
+ * - `rgb()` / `rgba()` (legacy comma and modern space + `/ alpha`, numbers & `%`)
+ * - `hsl()` / `hsla()`, `hwb()`, `oklab()`, `oklch()`
+ * (Full 148 CSS named colors are handled natively in Rust via `csscolorparser` over opcode `0x25`.)
+ */
 export function parseRgba(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return value >>> 0;
   if (typeof value !== 'string') return null;
@@ -318,48 +627,400 @@ export function parseRgba(value: unknown): number | null {
 
   if (s.startsWith('#')) {
     const hex = s.slice(1);
+    if (!/^[0-9a-fA-F]+$/.test(hex)) return null;
     if (hex.length === 3) {
       const r = Number.parseInt(hex[0]! + hex[0]!, 16);
       const g = Number.parseInt(hex[1]! + hex[1]!, 16);
       const b = Number.parseInt(hex[2]! + hex[2]!, 16);
-      if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return null;
       return ((r << 24) | (g << 16) | (b << 8) | 0xff) >>> 0;
+    }
+    if (hex.length === 4) {
+      const r = Number.parseInt(hex[0]! + hex[0]!, 16);
+      const g = Number.parseInt(hex[1]! + hex[1]!, 16);
+      const b = Number.parseInt(hex[2]! + hex[2]!, 16);
+      const a = Number.parseInt(hex[3]! + hex[3]!, 16);
+      return ((r << 24) | (g << 16) | (b << 8) | a) >>> 0;
     }
     if (hex.length === 6) {
       const n = Number.parseInt(hex, 16);
-      return Number.isNaN(n) ? null : ((n << 8) | 0xff) >>> 0;
+      return ((n << 8) | 0xff) >>> 0;
     }
     if (hex.length === 8) {
-      const n = Number.parseInt(hex, 16);
-      return Number.isNaN(n) ? null : n >>> 0;
+      return Number.parseInt(hex, 16) >>> 0;
     }
     return null;
   }
 
-  const m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?\s*\)$/i.exec(s);
-  if (m) {
-    const r = Math.min(255, Math.max(0, Number.parseInt(m[1]!, 10)));
-    const g = Math.min(255, Math.max(0, Number.parseInt(m[2]!, 10)));
-    const b = Math.min(255, Math.max(0, Number.parseInt(m[3]!, 10)));
-    const aRaw = m[4] !== undefined ? Number.parseFloat(m[4]) : 1;
-    const a = Math.min(255, Math.max(0, Math.round((Number.isFinite(aRaw) ? aRaw : 1) * 255)));
-    return ((r << 24) | (g << 16) | (b << 8) | a) >>> 0;
+  const fnMatch = /^([a-z]+)\(([^)]+)\)$/i.exec(s);
+  if (!fnMatch) return null;
+  const fnName = fnMatch[1]!.toLowerCase();
+  const parsedArgs = splitColorFuncArgs(fnMatch[2]!);
+  if (!parsedArgs) return null;
+  const { comps, alpha: alphaRaw } = parsedArgs;
+  const alphaByte = parseAlphaToken(alphaRaw);
+  if (alphaByte === null) return null;
+
+  switch (fnName) {
+    case 'rgb':
+    case 'rgba': {
+      const r = parseColorChannel(comps[0]!, 255);
+      const g = parseColorChannel(comps[1]!, 255);
+      const b = parseColorChannel(comps[2]!, 255);
+      if (r === null || g === null || b === null) return null;
+      return packRgba(r, g, b, alphaByte);
+    }
+    case 'hsl':
+    case 'hsla': {
+      const h = parseCssAngleDeg(comps[0]!);
+      const sat = parseColorChannel(comps[1]!, 100);
+      const lig = parseColorChannel(comps[2]!, 100);
+      if (h === null || sat === null || lig === null) return null;
+      const [r, g, b] = hslToRgb(h, sat, lig);
+      return packRgba(r, g, b, alphaByte);
+    }
+    case 'hwb': {
+      const h = parseCssAngleDeg(comps[0]!);
+      const wRaw = parseColorChannel(comps[1]!, 100);
+      const bRaw = parseColorChannel(comps[2]!, 100);
+      if (h === null || wRaw === null || bRaw === null) return null;
+      const w = Math.min(1, Math.max(0, wRaw / 100));
+      const bl = Math.min(1, Math.max(0, bRaw / 100));
+      if (w + bl >= 1) {
+        const gray = (w / (w + bl)) * 255;
+        return packRgba(gray, gray, gray, alphaByte);
+      }
+      const [r0, g0, b0] = hslToRgb(h, 100, 50);
+      const factor = 1 - w - bl;
+      return packRgba(
+        (r0 / 255 * factor + w) * 255,
+        (g0 / 255 * factor + w) * 255,
+        (b0 / 255 * factor + w) * 255,
+        alphaByte,
+      );
+    }
+    case 'oklab': {
+      const L = parseColorChannel(comps[0]!, 1);
+      const a = parseColorChannel(comps[1]!, 0.4);
+      const b = parseColorChannel(comps[2]!, 0.4);
+      if (L === null || a === null || b === null) return null;
+      return oklabToRgba(Math.min(1, Math.max(0, L)), a, b, alphaByte);
+    }
+    case 'oklch': {
+      const L = parseColorChannel(comps[0]!, 1);
+      const C = parseColorChannel(comps[1]!, 0.4);
+      const H = parseCssAngleDeg(comps[2]!);
+      if (L === null || C === null || H === null) return null;
+      const rad = (H * Math.PI) / 180;
+      const cClamped = Math.max(0, C);
+      return oklabToRgba(Math.min(1, Math.max(0, L)), cClamped * Math.cos(rad), cClamped * Math.sin(rad), alphaByte);
+    }
+    default:
+      return null;
   }
-  return null;
 }
 
-/** Parses CSS/NativeScript dimension values into `{ value, unit }`. */
-export function parseDim(value: unknown): { value: number; unit: StyleUnit } | null {
+export interface CssUnitBasis {
+  readonly viewportWidth?: number | undefined;
+  readonly viewportHeight?: number | undefined;
+  readonly rootFontSize?: number | undefined;
+  readonly fontSize?: number | undefined;
+  readonly containerSize?: number | undefined;
+}
+
+export interface ParsedDim {
+  readonly value: number;
+  readonly unit: StyleUnit;
+  readonly keyword?: 'min-content' | 'max-content' | 'fit-content' | undefined;
+  readonly cssExpr?: string | undefined;
+}
+
+interface CalcValue {
+  readonly px: number;
+  readonly pct: number;
+  readonly kind: 'px' | 'pct' | 'num' | 'mixed';
+}
+
+const DEFAULT_VIEWPORT_WIDTH = 390;
+const DEFAULT_VIEWPORT_HEIGHT = 844;
+const DEFAULT_ROOT_FONT_PX = 16;
+
+function resolveSingleLengthToken(token: string, basis: CssUnitBasis): CalcValue | null {
+  const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(px|dp|dip|rem|em|vw|vh|vmin|vmax|pt|pc|in|cm|mm|%)?$/i.exec(
+    token.trim(),
+  );
+  if (!m) return null;
+  const n = Number.parseFloat(m[1]!);
+  if (!Number.isFinite(n)) return null;
+  const unit = (m[2] ?? '').toLowerCase();
+  const vw = basis.viewportWidth ?? DEFAULT_VIEWPORT_WIDTH;
+  const vh = basis.viewportHeight ?? DEFAULT_VIEWPORT_HEIGHT;
+  const rootFs = basis.rootFontSize ?? DEFAULT_ROOT_FONT_PX;
+  const fs = basis.fontSize ?? rootFs;
+
+  switch (unit) {
+    case '':
+      return { px: n, pct: 0, kind: 'num' };
+    case '%':
+      return { px: 0, pct: n, kind: 'pct' };
+    case 'px':
+    case 'dp':
+    case 'dip':
+      return { px: n, pct: 0, kind: 'px' };
+    case 'rem':
+      return { px: n * rootFs, pct: 0, kind: 'px' };
+    case 'em':
+      return { px: n * fs, pct: 0, kind: 'px' };
+    case 'vw':
+      return { px: (n * vw) / 100, pct: 0, kind: 'px' };
+    case 'vh':
+      return { px: (n * vh) / 100, pct: 0, kind: 'px' };
+    case 'vmin':
+      return { px: (n * Math.min(vw, vh)) / 100, pct: 0, kind: 'px' };
+    case 'vmax':
+      return { px: (n * Math.max(vw, vh)) / 100, pct: 0, kind: 'px' };
+    case 'pt':
+      return { px: (n * 96) / 72, pct: 0, kind: 'px' };
+    case 'pc':
+      return { px: n * 16, pct: 0, kind: 'px' };
+    case 'in':
+      return { px: n * 96, pct: 0, kind: 'px' };
+    case 'cm':
+      return { px: (n * 96) / 2.54, pct: 0, kind: 'px' };
+    case 'mm':
+      return { px: (n * 96) / 25.4, pct: 0, kind: 'px' };
+    default:
+      return null;
+  }
+}
+
+function combineCalcKind(a: CalcValue['kind'], b: CalcValue['kind']): CalcValue['kind'] {
+  if (a === 'num') return b;
+  if (b === 'num') return a;
+  return a === b ? a : 'mixed';
+}
+
+function splitTopLevelCommasSimple(input: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < input.length; i++) {
+    const c = input.charCodeAt(i);
+    if (c === 40) depth++;
+    else if (c === 41 && depth > 0) depth--;
+    else if (c === 44 && depth === 0) {
+      out.push(input.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  out.push(input.slice(start).trim());
+  return out;
+}
+
+function evalCssMathExpr(expr: string, basis: CssUnitBasis): CalcValue | null {
+  let pos = 0;
+  const len = expr.length;
+  const skipWs = (): void => {
+    while (pos < len && expr.charCodeAt(pos) <= 32) pos++;
+  };
+
+  const parseAddSub = (): CalcValue | null => {
+    let left = parseMulDiv();
+    if (!left) return null;
+    while (true) {
+      skipWs();
+      if (pos >= len) break;
+      const ch = expr[pos];
+      if (ch !== '+' && ch !== '-') break;
+      // CSS spec requires whitespace around + / - inside calc, or allow unambiguous operator
+      pos++;
+      const right = parseMulDiv();
+      if (!right) return null;
+      const sign = ch === '+' ? 1 : -1;
+      left = {
+        px: left.px + sign * right.px,
+        pct: left.pct + sign * right.pct,
+        kind: combineCalcKind(left.kind, right.kind),
+      };
+    }
+    return left;
+  };
+
+  const parseMulDiv = (): CalcValue | null => {
+    let left = parseUnary();
+    if (!left) return null;
+    while (true) {
+      skipWs();
+      if (pos >= len) break;
+      const ch = expr[pos];
+      if (ch !== '*' && ch !== '/') break;
+      pos++;
+      const right = parseUnary();
+      if (!right) return null;
+      if (ch === '*') {
+        if (left.kind === 'num') {
+          left = { px: left.px * right.px, pct: left.px * right.pct, kind: right.kind };
+        } else if (right.kind === 'num') {
+          left = { px: left.px * right.px, pct: left.pct * right.px, kind: left.kind };
+        } else {
+          return null;
+        }
+      } else {
+        if (right.kind !== 'num' || right.px === 0) return null;
+        left = { px: left.px / right.px, pct: left.pct / right.px, kind: left.kind };
+      }
+    }
+    return left;
+  };
+
+  const parseUnary = (): CalcValue | null => {
+    skipWs();
+    if (pos < len && (expr[pos] === '+' || expr[pos] === '-')) {
+      const neg = expr[pos] === '-';
+      pos++;
+      const inner = parseUnary();
+      if (!inner) return null;
+      return neg ? { px: -inner.px, pct: -inner.pct, kind: inner.kind } : inner;
+    }
+    return parsePrimary();
+  };
+
+  const parsePrimary = (): CalcValue | null => {
+    skipWs();
+    if (pos >= len) return null;
+    if (expr[pos] === '(') {
+      pos++;
+      const inner = parseAddSub();
+      skipWs();
+      if (!inner || expr[pos] !== ')') return null;
+      pos++;
+      return inner;
+    }
+    // Check nested math functions: calc(), min(), max(), clamp()
+    const fnMatch = /^(calc|min|max|clamp)\(/i.exec(expr.slice(pos));
+    if (fnMatch) {
+      const fnName = fnMatch[1]!.toLowerCase();
+      pos += fnMatch[0].length;
+      const startInner = pos;
+      let depth = 1;
+      while (pos < len && depth > 0) {
+        const ch = expr.charCodeAt(pos);
+        if (ch === 40) depth++;
+        else if (ch === 41) depth--;
+        pos++;
+      }
+      if (depth !== 0) return null;
+      const innerText = expr.slice(startInner, pos - 1);
+      if (fnName === 'calc') {
+        return evalCssMathExpr(innerText, basis);
+      }
+      const argStrs = splitTopLevelCommasSimple(innerText);
+      const args: CalcValue[] = [];
+      for (const a of argStrs) {
+        const ev = evalCssMathExpr(a, basis);
+        if (!ev) return null;
+        args.push(ev);
+      }
+      if (args.length === 0) return null;
+      const allPx = args.every((a) => a.kind === 'px' || a.kind === 'num');
+      const allPct = args.every((a) => a.kind === 'pct');
+      const canResolveMixed = basis.containerSize !== undefined;
+      if (!allPx && !allPct && !canResolveMixed) {
+        return { px: 0, pct: 0, kind: 'mixed' };
+      }
+      const toScalar = (v: CalcValue): number => {
+        if (allPct) return v.pct;
+        if (allPx) return v.px;
+        return v.px + (v.pct / 100) * (basis.containerSize ?? 0);
+      };
+      let chosen: number;
+      if (fnName === 'min') {
+        chosen = Math.min(...args.map(toScalar));
+      } else if (fnName === 'max') {
+        chosen = Math.max(...args.map(toScalar));
+      } else {
+        if (args.length !== 3) return null;
+        const lo = toScalar(args[0]!);
+        const mid = toScalar(args[1]!);
+        const hi = toScalar(args[2]!);
+        chosen = Math.max(lo, Math.min(mid, hi));
+      }
+      return allPct ? { px: 0, pct: chosen, kind: 'pct' } : { px: chosen, pct: 0, kind: 'px' };
+    }
+
+    // Numeric token with optional CSS unit
+    const tokMatch = /^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:%|px|dp|dip|rem|em|vw|vh|vmin|vmax|pt|pc|in|cm|mm)?/i.exec(
+      expr.slice(pos),
+    );
+    if (!tokMatch || tokMatch[0].length === 0) return null;
+    pos += tokMatch[0].length;
+    return resolveSingleLengthToken(tokMatch[0], basis);
+  };
+
+  const result = parseAddSub();
+  skipWs();
+  return result && pos === len ? result : null;
+}
+
+/** Returns `true` when a CSS dimension string relies on viewport/font basis, math functions, or intrinsic keywords. */
+export function isNativeCssExpr(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  const s = value.trim().toLowerCase();
+  return (
+    s.startsWith('calc(') ||
+    s.startsWith('min(') ||
+    s.startsWith('max(') ||
+    s.startsWith('clamp(') ||
+    s === 'min-content' ||
+    s === 'max-content' ||
+    s === 'fit-content' ||
+    s.startsWith('fit-content(') ||
+    /(rem|em|vw|vh|vmin|vmax|pt|pc|in|cm|mm)$/.test(s)
+  );
+}
+
+/**
+ * Parses CSS/NativeScript dimension values into `{ value, unit }` (with optional `keyword`/`cssExpr`
+ * for intrinsic sizing and mixed `calc()` expressions).
+ * Supports `px`, `dp`, `dip`, `%`, `auto`, `rem`, `em`, `vw`, `vh`, `vmin`, `vmax`,
+ * `pt`, `pc`, `in`, `cm`, `mm`, `calc()`, `min()`, `max()`, `clamp()`, `min-content`,
+ * `max-content`, and `fit-content`.
+ */
+export function parseDim(value: unknown, basis: CssUnitBasis = {}): ParsedDim | null {
   if (typeof value === 'number' && Number.isFinite(value)) {
     return { value, unit: StyleUnit.POINTS };
   }
   if (typeof value === 'string') {
     const s = value.trim();
     if (!s) return null;
-    if (s === 'auto') return { value: 0, unit: StyleUnit.AUTO };
-    if (s.endsWith('%')) {
-      const n = Number.parseFloat(s.slice(0, -1));
-      if (Number.isFinite(n)) return { value: n, unit: StyleUnit.PERCENT };
+    const lower = s.toLowerCase();
+    if (lower === 'auto') return { value: 0, unit: StyleUnit.AUTO };
+    if (lower === 'min-content' || lower === 'max-content' || lower === 'fit-content') {
+      return { value: 0, unit: StyleUnit.AUTO, keyword: lower, cssExpr: s };
+    }
+    if (lower.startsWith('fit-content(') && lower.endsWith(')')) {
+      return { value: 0, unit: StyleUnit.AUTO, keyword: 'fit-content', cssExpr: s };
+    }
+    if (/^(calc|min|max|clamp)\(/i.test(lower)) {
+      const evaluated = evalCssMathExpr(s, basis);
+      if (!evaluated) return { value: 0, unit: StyleUnit.AUTO, cssExpr: s };
+      if (evaluated.kind === 'mixed') {
+        if (basis.containerSize !== undefined) {
+          return {
+            value: evaluated.px + (evaluated.pct / 100) * basis.containerSize,
+            unit: StyleUnit.POINTS,
+          };
+        }
+        return { value: 0, unit: StyleUnit.AUTO, cssExpr: s };
+      }
+      if (evaluated.kind === 'pct') {
+        return { value: evaluated.pct, unit: StyleUnit.PERCENT };
+      }
+      return { value: evaluated.px, unit: StyleUnit.POINTS };
+    }
+    const single = resolveSingleLengthToken(lower, basis);
+    if (single) {
+      if (single.kind === 'pct') return { value: single.pct, unit: StyleUnit.PERCENT };
+      return { value: single.px, unit: StyleUnit.POINTS };
     }
     const n = Number.parseFloat(s);
     if (Number.isFinite(n)) return { value: n, unit: StyleUnit.POINTS };

@@ -1,12 +1,15 @@
 import {
   AlignItems,
   AlignSelf,
+  DisplayMode,
   EdgeMask,
   FlexDirection,
   FlexWrap,
   HostVisibility,
   JustifyContent,
+  PositionType,
   StyleProp,
+  StyleUnit,
   TransformProp,
   f32ToU32,
   type NodeId,
@@ -16,6 +19,7 @@ import {
   DesktopActivityProp,
   DesktopImageProp,
   DesktopInputProp,
+  DesktopLayoutOpcode,
   DesktopProgressProp,
   DesktopScrollProp,
   DesktopSliderProp,
@@ -110,6 +114,73 @@ interface CompatViewNode {
   itemHeight?: unknown;
   left?: unknown;
   top?: unknown;
+  right?: unknown;
+  bottom?: unknown;
+  // Web / CSS Grid & Mason v2 layout props
+  display?: string;
+  position?: string;
+  aspectRatio?: number;
+  gridTemplateColumns?: string;
+  gridTemplateRows?: string;
+  gridAutoColumns?: string;
+  gridAutoRows?: string;
+  gridAutoFlow?: string;
+  gridColumn?: string | number;
+  gridRow?: string | number;
+  gridColumnStart?: string | number;
+  gridColumnEnd?: string | number;
+  gridRowStart?: string | number;
+  gridRowEnd?: string | number;
+  alignContent?: string;
+  justifyItems?: string;
+  justifySelf?: string;
+  // Mason v2.1 full Web CSS props
+  cssText?: string;
+  gridTemplateAreas?: string;
+  gridArea?: string;
+  direction?: string;
+  writingMode?: string;
+  zIndex?: number | string;
+  background?: string;
+  backgroundImage?: string;
+  boxShadow?: string;
+  textShadow?: string;
+  filter?: string;
+  backdropFilter?: string;
+  clipPath?: string;
+  transform?: string;
+  transformOrigin?: string;
+  border?: string;
+  borderStyle?: string;
+  borderTopStyle?: string;
+  borderRightStyle?: string;
+  borderBottomStyle?: string;
+  borderLeftStyle?: string;
+  borderRadius?: string | number;
+  lineHeight?: number | string;
+  letterSpacing?: number | string;
+  wordSpacing?: number | string;
+  textDecoration?: string;
+  textDecorationLine?: string;
+  textDecorationStyle?: string;
+  textDecorationColor?: string;
+  textDecorationThickness?: number | string;
+  textTransform?: string;
+  textOverflow?: string;
+  whiteSpace?: string;
+  lineClamp?: number;
+  textIndent?: number | string;
+  caretColor?: string;
+  fontVariantNumeric?: string;
+  objectFit?: string;
+  objectPosition?: string;
+  pointerEvents?: string;
+  cursor?: string;
+  mixBlendMode?: string;
+  overflow?: string;
+  overflowX?: string;
+  overflowY?: string;
+  style?: Record<string, unknown>;
   backgroundColor?: unknown;
   borderTopWidth?: number;
   borderTopColor?: unknown;
@@ -211,6 +282,284 @@ function resolveViewOpcode(view: CompatViewNode): number {
     default:
       return typeof view._widgetOpcode === 'number' ? view._widgetOpcode : DesktopWidgetOpcode.VIEW;
   }
+}
+
+function mapDisplay(v: string | undefined): number | null {
+  if (!v) return null;
+  const s = v.trim().toLowerCase();
+  if (s === 'grid') return DisplayMode.GRID;
+  if (s === 'flex') return DisplayMode.FLEX;
+  if (s === 'block') return DisplayMode.BLOCK;
+  if (s === 'none') return DisplayMode.NONE;
+  return null;
+}
+
+function mapPosition(v: string | undefined): number {
+  const s = (v ?? '').trim().toLowerCase();
+  return s === 'absolute' ? PositionType.ABSOLUTE : PositionType.RELATIVE;
+}
+
+function mapAlignContent(v: string | undefined): number | null {
+  if (!v) return null;
+  switch (v.trim().toLowerCase()) {
+    case 'stretch':
+      return 0;
+    case 'flex-start':
+      return 1;
+    case 'flex-end':
+      return 2;
+    case 'center':
+      return 3;
+    case 'space-between':
+      return 4;
+    case 'space-around':
+      return 5;
+    case 'space-evenly':
+      return 6;
+    case 'start':
+      return 7;
+    case 'end':
+      return 8;
+    default:
+      return null;
+  }
+}
+
+function mapJustifyItems(v: string | undefined): number | null {
+  if (!v) return null;
+  switch (v.trim().toLowerCase()) {
+    case 'stretch':
+      return 0;
+    case 'flex-start':
+      return 1;
+    case 'flex-end':
+      return 2;
+    case 'center':
+      return 3;
+    case 'baseline':
+      return 4;
+    case 'start':
+      return 5;
+    case 'end':
+      return 6;
+    default:
+      return null;
+  }
+}
+
+function mapJustifySelf(v: string | undefined): number | null {
+  if (!v) return null;
+  switch (v.trim().toLowerCase()) {
+    case 'auto':
+      return 0;
+    case 'stretch':
+      return 1;
+    case 'flex-start':
+      return 2;
+    case 'flex-end':
+      return 3;
+    case 'center':
+      return 4;
+    case 'baseline':
+      return 5;
+    case 'start':
+      return 6;
+    case 'end':
+      return 7;
+    default:
+      return null;
+  }
+}
+
+function readWebProp<T = unknown>(view: CompatViewNode, key: keyof CompatViewNode): T | undefined {
+  const direct = view[key];
+  if (direct !== undefined) return direct as T;
+  const fromStyle = view.style?.[key as string];
+  return fromStyle as T | undefined;
+}
+
+const CSS_EXPR_RE = /(?:calc|clamp|min|max)\s*\(|\d(?:vw|vh|vmin|vmax|rem|em|pt|pc|in|cm|mm)\b/i;
+
+function isCssExprValue(raw: unknown): raw is string {
+  return typeof raw === 'string' && CSS_EXPR_RE.test(raw);
+}
+
+const WEB_CSS_PROP_MAP: ReadonlyArray<readonly [string, string, boolean?]> = [
+  // Logical & flow props
+  ['marginInline', 'margin-inline', true],
+  ['marginInlineStart', 'margin-inline-start', true],
+  ['marginInlineEnd', 'margin-inline-end', true],
+  ['marginBlock', 'margin-block', true],
+  ['marginBlockStart', 'margin-block-start', true],
+  ['marginBlockEnd', 'margin-block-end', true],
+  ['paddingInline', 'padding-inline', true],
+  ['paddingInlineStart', 'padding-inline-start', true],
+  ['paddingInlineEnd', 'padding-inline-end', true],
+  ['paddingBlock', 'padding-block', true],
+  ['paddingBlockStart', 'padding-block-start', true],
+  ['paddingBlockEnd', 'padding-block-end', true],
+  ['inlineSize', 'inline-size', true],
+  ['blockSize', 'block-size', true],
+  ['minInlineSize', 'min-inline-size', true],
+  ['maxInlineSize', 'max-inline-size', true],
+  ['minBlockSize', 'min-block-size', true],
+  ['maxBlockSize', 'max-block-size', true],
+  ['inset', 'inset', true],
+  ['insetInline', 'inset-inline', true],
+  ['insetInlineStart', 'inset-inline-start', true],
+  ['insetInlineEnd', 'inset-inline-end', true],
+  ['insetBlock', 'inset-block', true],
+  ['insetBlockStart', 'inset-block-start', true],
+  ['insetBlockEnd', 'inset-block-end', true],
+  ['borderInline', 'border-inline'],
+  ['borderInlineStart', 'border-inline-start'],
+  ['borderInlineEnd', 'border-inline-end'],
+  ['borderBlock', 'border-block'],
+  ['borderBlockStart', 'border-block-start'],
+  ['borderBlockEnd', 'border-block-end'],
+  ['placeItems', 'place-items'],
+  ['placeSelf', 'place-self'],
+  ['placeContent', 'place-content'],
+  ['boxSizing', 'box-sizing'],
+  ['overflow', 'overflow'],
+  ['overflowX', 'overflow-x'],
+  ['overflowY', 'overflow-y'],
+  // Visual props
+  ['background', 'background'],
+  ['backgroundImage', 'background-image'],
+  ['backgroundClip', 'background-clip'],
+  ['backgroundSize', 'background-size'],
+  ['boxShadow', 'box-shadow'],
+  ['textShadow', 'text-shadow'],
+  ['filter', 'filter'],
+  ['backdropFilter', 'backdrop-filter'],
+  ['clipPath', 'clip-path'],
+  ['transform', 'transform'],
+  ['transformOrigin', 'transform-origin'],
+  ['border', 'border'],
+  ['borderTop', 'border-top'],
+  ['borderRight', 'border-right'],
+  ['borderBottom', 'border-bottom'],
+  ['borderLeft', 'border-left'],
+  ['borderStyle', 'border-style'],
+  ['borderTopStyle', 'border-top-style'],
+  ['borderRightStyle', 'border-right-style'],
+  ['borderBottomStyle', 'border-bottom-style'],
+  ['borderLeftStyle', 'border-left-style'],
+  ['zIndex', 'z-index'],
+  // Web typography
+  ['lineHeight', 'line-height'],
+  ['letterSpacing', 'letter-spacing', true],
+  ['wordSpacing', 'word-spacing', true],
+  ['textDecoration', 'text-decoration'],
+  ['textDecorationLine', 'text-decoration-line'],
+  ['textDecorationStyle', 'text-decoration-style'],
+  ['textDecorationColor', 'text-decoration-color'],
+  ['textDecorationThickness', 'text-decoration-thickness', true],
+  ['textTransform', 'text-transform'],
+  ['textOverflow', 'text-overflow'],
+  ['whiteSpace', 'white-space'],
+  ['lineClamp', '-webkit-line-clamp'],
+  ['textIndent', 'text-indent', true],
+  ['caretColor', 'caret-color'],
+  ['fontVariantNumeric', 'font-variant-numeric'],
+  // Replaced / interaction / blending
+  ['objectFit', 'object-fit'],
+  ['objectPosition', 'object-position'],
+  ['pointerEvents', 'pointer-events'],
+  ['cursor', 'cursor'],
+  ['mixBlendMode', 'mix-blend-mode'],
+];
+
+function readOwnOrStyleProp(view: CompatViewNode, key: string): unknown {
+  if (Object.prototype.hasOwnProperty.call(view, key)) {
+    return (view as Record<string, unknown>)[key];
+  }
+  const st = view.style as Record<string, unknown> | undefined;
+  if (st && Object.prototype.hasOwnProperty.call(st, key)) {
+    return st[key];
+  }
+  return undefined;
+}
+
+function collectWebCssBlock(view: CompatViewNode, hadCssBlock: boolean): string {
+  const parts: string[] = [];
+
+  const dir = readOwnOrStyleProp(view, 'direction');
+  if (typeof dir === 'string' && dir.trim() && (hadCssBlock || dir.trim().toLowerCase() !== 'ltr')) {
+    parts.push(`direction: ${dir.trim()}`);
+  }
+  const wm = readOwnOrStyleProp(view, 'writingMode');
+  if (typeof wm === 'string' && wm.trim() && (hadCssBlock || wm.trim().toLowerCase() !== 'horizontal-tb')) {
+    parts.push(`writing-mode: ${wm.trim()}`);
+  }
+
+  // Forward CSS calc()/clamp()/vw/rem dimension strings into Rust CSS evaluator
+  const exprDims: ReadonlyArray<readonly [keyof CompatViewNode, string]> = [
+    ['width', 'width'],
+    ['height', 'height'],
+    ['minWidth', 'min-width'],
+    ['minHeight', 'min-height'],
+    ['maxWidth', 'max-width'],
+    ['maxHeight', 'max-height'],
+  ];
+  for (const [key, cssName] of exprDims) {
+    const val = view[key];
+    if (isCssExprValue(val)) {
+      parts.push(`${cssName}: ${val.trim()}`);
+    }
+  }
+
+  // Forward CSS multi-corner / elliptical / percent border-radius strings
+  const rawBorderRadius = readOwnOrStyleProp(view, 'borderRadius');
+  if (
+    typeof rawBorderRadius === 'string' &&
+    (/[%/\s]/.test(rawBorderRadius.trim()) || isCssExprValue(rawBorderRadius))
+  ) {
+    parts.push(`border-radius: ${rawBorderRadius.trim()}`);
+  }
+
+  for (const [jsKey, cssName, appendPxIfNumber] of WEB_CSS_PROP_MAP) {
+    const val = readOwnOrStyleProp(view, jsKey);
+    if (val === undefined || val === null || val === '') continue;
+    if (typeof val === 'number') {
+      if (!Number.isFinite(val)) continue;
+      if (appendPxIfNumber) {
+        parts.push(`${cssName}: ${val}px`);
+      } else {
+        parts.push(`${cssName}: ${val}`);
+      }
+    } else if (typeof val === 'string') {
+      const trimmed = val.trim();
+      if (!trimmed) continue;
+      parts.push(`${cssName}: ${trimmed}`);
+    }
+  }
+
+  // Append explicit cssText LAST so inline CSS declarations always take precedence
+  const rawCssText = readWebProp<string>(view, 'cssText');
+  if (typeof rawCssText === 'string' && rawCssText.trim()) {
+    parts.push(rawCssText.trim().replace(/;+$/, ''));
+  }
+
+  return parts.join('; ');
+}
+
+function mapDirection(v: string | undefined): number | null {
+  if (!v) return null;
+  const s = v.trim().toLowerCase();
+  if (s === 'rtl') return 1;
+  if (s === 'ltr') return 0;
+  return null;
+}
+
+function mapWritingMode(v: string | undefined): number | null {
+  if (!v) return null;
+  const s = v.trim().toLowerCase();
+  if (s === 'horizontal-tb') return 0;
+  if (s === 'vertical-rl') return 1;
+  if (s === 'vertical-lr') return 2;
+  return null;
 }
 
 function mapHAlign(v: string | undefined): number {
@@ -414,6 +763,7 @@ export function mountDesktopCompatRoot(
 
     // 1. Dimensions & min/max
     const emitDim = (key: string, prop: number, raw: unknown): void => {
+      if (isCssExprValue(raw)) return; // Evaluated natively by Rust CSS block (0x25)
       const d = parseDesktopDim(raw);
       const sig = `${d.unit}:${d.value}`;
       setIfChanged(st!, key, sig, () => producer.setStyleF32(id, prop, d.value, d.unit), '0:0');
@@ -534,6 +884,122 @@ export function mountDesktopCompatRoot(
     setIfChanged(st, 'aL', aL, () => producer.setStyleF32(id, DesktopStyleProp.ABS_LEFT, aL), 0);
     setIfChanged(st, 'aT', aT, () => producer.setStyleF32(id, DesktopStyleProp.ABS_TOP, aT), 0);
 
+    // 3b. Web / CSS Grid & Mason v2 layout props
+    const rawDisplay = readWebProp<string>(view, 'display');
+    const dispVal = mapDisplay(rawDisplay);
+    if (dispVal !== null) {
+      setIfChanged(st, 'disp', dispVal, () => producer.setStyleI32(id, StyleProp.DISPLAY, dispVal), -1);
+    }
+
+    const rawPos = readWebProp<string>(view, 'position');
+    const posVal = mapPosition(rawPos);
+    setIfChanged(st, 'pos', posVal, () => producer.setStyleI32(id, StyleProp.POSITION_TYPE, posVal), 0);
+
+    const hasExplicitProp = (key: string, val: unknown): boolean => {
+      if (val === undefined || val === null || val === 'auto') return false;
+      if (val !== 0 && val !== '') return true;
+      return Object.prototype.hasOwnProperty.call(view, key) || view.style?.[key] !== undefined;
+    };
+    const rawTop = readWebProp(view, 'top');
+    const rawRight = readWebProp(view, 'right');
+    const rawBottom = readWebProp(view, 'bottom');
+    const rawLeft = readWebProp(view, 'left');
+    if (posVal === PositionType.ABSOLUTE || rawRight !== undefined || rawBottom !== undefined) {
+      if (hasExplicitProp('top', rawTop)) {
+        const v = parseDesktopEdgePx(rawTop);
+        setIfChanged(st, 'inT', v, () => producer.setStyleEdgesF32(id, StyleProp.INSET, v, EdgeMask.TOP), NaN);
+      }
+      if (hasExplicitProp('right', rawRight)) {
+        const v = parseDesktopEdgePx(rawRight);
+        setIfChanged(st, 'inR', v, () => producer.setStyleEdgesF32(id, StyleProp.INSET, v, EdgeMask.RIGHT), NaN);
+      }
+      if (hasExplicitProp('bottom', rawBottom)) {
+        const v = parseDesktopEdgePx(rawBottom);
+        setIfChanged(st, 'inB', v, () => producer.setStyleEdgesF32(id, StyleProp.INSET, v, EdgeMask.BOTTOM), NaN);
+      }
+      if (hasExplicitProp('left', rawLeft)) {
+        const v = parseDesktopEdgePx(rawLeft);
+        setIfChanged(st, 'inL', v, () => producer.setStyleEdgesF32(id, StyleProp.INSET, v, EdgeMask.LEFT), NaN);
+      }
+    }
+
+    const rawAspect = readWebProp<number>(view, 'aspectRatio');
+    const aspect = typeof rawAspect === 'number' && Number.isFinite(rawAspect) && rawAspect > 0 ? rawAspect : 0;
+    setIfChanged(
+      st,
+      'ar',
+      aspect,
+      () => producer.setStyleF32(id, StyleProp.ASPECT_RATIO, aspect, StyleUnit.POINTS),
+      0,
+    );
+
+    const emitLayoutStr = (key: string, propId: number, raw: unknown): void => {
+      if (raw === undefined || raw === null) return;
+      const str = String(raw).trim();
+      setIfChanged(
+        st!,
+        key,
+        str,
+        () => producer.setWidgetStringProp(id, DesktopLayoutOpcode.LAYOUT_SET_STR, propId, str),
+        '',
+      );
+    };
+
+    emitLayoutStr('gtc', DesktopStyleProp.GRID_TEMPLATE_COLS, readWebProp(view, 'gridTemplateColumns'));
+    emitLayoutStr('gtr', DesktopStyleProp.GRID_TEMPLATE_ROWS, readWebProp(view, 'gridTemplateRows'));
+    emitLayoutStr('gac', DesktopStyleProp.GRID_AUTO_COLS, readWebProp(view, 'gridAutoColumns'));
+    emitLayoutStr('gar', DesktopStyleProp.GRID_AUTO_ROWS, readWebProp(view, 'gridAutoRows'));
+    emitLayoutStr('gaf', DesktopStyleProp.GRID_AUTO_FLOW, readWebProp(view, 'gridAutoFlow'));
+    emitLayoutStr('gcol', DesktopStyleProp.GRID_COLUMN, readWebProp(view, 'gridColumn'));
+    emitLayoutStr('grow', DesktopStyleProp.GRID_ROW_SHORTHAND, readWebProp(view, 'gridRow'));
+    emitLayoutStr('gcs', DesktopStyleProp.GRID_COL_START, readWebProp(view, 'gridColumnStart'));
+    emitLayoutStr('gce', DesktopStyleProp.GRID_COL_END, readWebProp(view, 'gridColumnEnd'));
+    emitLayoutStr('grs', DesktopStyleProp.GRID_ROW_START, readWebProp(view, 'gridRowStart'));
+    emitLayoutStr('gre', DesktopStyleProp.GRID_ROW_END, readWebProp(view, 'gridRowEnd'));
+    emitLayoutStr('gta', DesktopStyleProp.GRID_TEMPLATE_AREAS, readWebProp(view, 'gridTemplateAreas'));
+    emitLayoutStr('ga', DesktopStyleProp.GRID_AREA, readWebProp(view, 'gridArea'));
+
+    const dirVal = mapDirection(readWebProp<string>(view, 'direction'));
+    if (dirVal !== null) {
+      setIfChanged(st, 'dir', dirVal, () => producer.setStyleI32(id, DesktopStyleProp.DIRECTION, dirVal), 0);
+    }
+    const wmVal = mapWritingMode(readWebProp<string>(view, 'writingMode'));
+    if (wmVal !== null) {
+      setIfChanged(st, 'wm', wmVal, () => producer.setStyleI32(id, DesktopStyleProp.WRITING_MODE, wmVal), 0);
+    }
+    const rawZ = readWebProp<number | string>(view, 'zIndex');
+    if (rawZ !== undefined && rawZ !== null && rawZ !== '' && rawZ !== 'auto') {
+      const zNum = typeof rawZ === 'number' ? rawZ : Number.parseInt(String(rawZ), 10);
+      if (Number.isFinite(zNum)) {
+        setIfChanged(st, 'zi', Math.round(zNum), () => producer.setStyleI32(id, DesktopStyleProp.Z_INDEX, Math.round(zNum)), 0);
+      }
+    }
+
+    const ac = mapAlignContent(readWebProp<string>(view, 'alignContent'));
+    if (ac !== null) {
+      setIfChanged(st, 'ac', ac, () => producer.setStyleI32(id, DesktopStyleProp.ALIGN_CONTENT, ac), -1);
+    }
+    const ji = mapJustifyItems(readWebProp<string>(view, 'justifyItems'));
+    if (ji !== null) {
+      setIfChanged(st, 'ji', ji, () => producer.setStyleI32(id, DesktopStyleProp.JUSTIFY_ITEMS, ji), -1);
+    }
+    const js = mapJustifySelf(readWebProp<string>(view, 'justifySelf'));
+    if (js !== null) {
+      setIfChanged(st, 'js', js, () => producer.setStyleI32(id, DesktopStyleProp.JUSTIFY_SELF, js), -1);
+    }
+
+    // 3c. Mason v2.1 full Web CSS declaration block (`NS_MASON_RING_OP_APPLY_CSS_BLOCK = 0x25`)
+    const cssBlock = collectWebCssBlock(view, st.props.has('cssBlk'));
+    if (cssBlock.length > 0 || st.props.has('cssBlk')) {
+      setIfChanged(
+        st,
+        'cssBlk',
+        cssBlock,
+        () => producer.setWidgetStringProp(id, DesktopLayoutOpcode.APPLY_CSS_BLOCK, 0, cssBlock),
+        '',
+      );
+    }
+
     // 4. Host visuals & transforms
     const isSwitch = op === DesktopWidgetOpcode.STD_SWITCH || op === DesktopWidgetOpcode.SWITCH;
     const isProgress = op === DesktopWidgetOpcode.STD_PROGRESS || op === DesktopWidgetOpcode.PROGRESS;
@@ -547,12 +1013,13 @@ export function mountDesktopCompatRoot(
     const vis = mapVisibility(view.visibility);
     setIfChanged(st, 'vis', vis, () => producer.setHostVisibility(id, vis), HostVisibility.VISIBLE);
 
-    const clip = Boolean(view.clipToBounds || view.clipToOutline);
-    setIfChanged(st, 'clip', clip, () => producer.setHostClip(id, clip), false);
-
     const radius = Number(view.borderTopLeftRadius) || 0;
     const bWidth = Number(view.borderTopWidth) || 0;
     const bColor = parseDesktopColorRgba(view.borderTopColor, 0);
+
+    const hasSurfacePaint = hostBg !== 0 || radius > 0 || (bWidth > 0 && bColor !== 0);
+    const clip = Boolean(view.clipToOutline || (view.clipToBounds && hasSurfacePaint));
+    setIfChanged(st, 'clip', clip, () => producer.setHostClip(id, clip), false);
     setIfChanged(
       st,
       'rad',

@@ -259,7 +259,7 @@ export function applyWidgetSpecificProp(
         setWidgetProp(kernel, nodeId, resolveTextOp(opcode), TEXT_WIDGET_PROPS.MAX_LINES, 1);
         return true;
       }
-      if (s === 'normal' || s === 'pre-wrap') {
+      if (s === 'normal' || s === 'pre' || s === 'pre-wrap' || s === 'pre-line' || s === 'break-spaces') {
         setWidgetProp(kernel, nodeId, resolveTextOp(opcode), TEXT_WIDGET_PROPS.MAX_LINES, 0);
         return true;
       }

@@ -23,6 +23,11 @@ typedef struct mock_layout_state {
   float last_edges_val;
   uint32_t last_edges_mask;
   uint32_t reset_style_count;
+  uint32_t style_str_count;
+  uint16_t last_style_str_prop;
+  char last_style_str[128];
+  uint32_t css_block_count;
+  char last_css_block[128];
   uint32_t compute_count;
   ns_node_id_t last_compute_root;
   float last_avail_w;
@@ -140,13 +145,40 @@ static ns_result_t mock_layout_get_rect(void *ctx, ns_node_id_t node_id,
   return NS_OK;
 }
 
+static void mock_layout_set_style_str(void *ctx, ns_node_id_t node_id,
+                                      uint16_t prop_id,
+                                      const uint8_t *slab_data,
+                                      uint32_t slab_len) {
+  mock_layout_state_t *st = (mock_layout_state_t *)ctx;
+  (void)node_id;
+  st->style_str_count++;
+  st->last_style_str_prop = prop_id;
+  if (slab_data != NULL && slab_len < sizeof(st->last_style_str)) {
+    memcpy(st->last_style_str, slab_data, (size_t)slab_len);
+    st->last_style_str[slab_len] = '\0';
+  }
+}
+
+static void mock_layout_apply_css_block(void *ctx, ns_node_id_t node_id,
+                                        const uint8_t *slab_data,
+                                        uint32_t slab_len) {
+  mock_layout_state_t *st = (mock_layout_state_t *)ctx;
+  (void)node_id;
+  st->css_block_count++;
+  if (slab_data != NULL && slab_len < sizeof(st->last_css_block)) {
+    memcpy(st->last_css_block, slab_data, (size_t)slab_len);
+    st->last_css_block[slab_len] = '\0';
+  }
+}
+
 static const ns_layout_vtable_t MOCK_LAYOUT_VTABLE = {
     mock_layout_create_node,      mock_layout_destroy_node,
     mock_layout_add_child,        mock_layout_insert_child,
     mock_layout_remove_child,     mock_layout_set_style_f32,
     mock_layout_set_style_i32,    mock_layout_set_style_edges_f32,
     mock_layout_reset_style,      mock_layout_compute,
-    mock_layout_get_rect};
+    mock_layout_get_rect,         mock_layout_set_style_str,
+    mock_layout_apply_css_block};
 
 /* =========================================================================
  * Mock platform host vtable
@@ -954,6 +986,68 @@ static void test_host_transform_and_animation_dispatch(void) {
   free(buf);
 }
 
+static void test_layout_str_and_css_block_dispatch(void) {
+  mock_layout_state_t layout_st;
+  memset(&layout_st, 0, sizeof(layout_st));
+
+  NS_ASSERT_EQ_U32(0x24u, (uint32_t)NS_OP_LAYOUT_SET_STR);
+  NS_ASSERT_EQ_U32(0x25u, (uint32_t)NS_OP_APPLY_CSS_BLOCK);
+  NS_ASSERT_EQ_INT(NS_SUBSYSTEM_LAYOUT,
+                   ns_opcode_subsystem(NS_OP_LAYOUT_SET_STR));
+  NS_ASSERT_EQ_INT(NS_SUBSYSTEM_LAYOUT,
+                   ns_opcode_subsystem(NS_OP_APPLY_CSS_BLOCK));
+  NS_ASSERT_EQ_U32(40u, (uint32_t)NS_STYLE_PROP_ABS_LEFT);
+  NS_ASSERT_EQ_U32(60u, (uint32_t)NS_STYLE_PROP_GRID_TEMPLATE_COLS);
+  NS_ASSERT_EQ_U32(82u, (uint32_t)NS_STYLE_PROP_GRID_TEMPLATE_AREAS);
+  NS_ASSERT_EQ_U32(88u, (uint32_t)NS_STYLE_PROP_CLEAR);
+
+  ns_kernel_config_t cfg = {0};
+  cfg.layout_vtable = &MOCK_LAYOUT_VTABLE;
+  cfg.layout_ctx = &layout_st;
+
+  ns_kernel_t *k = ns_kernel_create(&cfg);
+  NS_ASSERT_TRUE(k != NULL);
+
+  size_t bytes = ns_cmd_ring_required_bytes(16u, 256u);
+  void *buf = calloc(1u, bytes);
+  NS_ASSERT_TRUE(buf != NULL);
+
+  ns_cmd_ring_t ring;
+  NS_ASSERT_EQ_INT(NS_OK, ns_cmd_ring_init(&ring, buf, bytes, 16u, 256u));
+
+  const char *grid_cols = "repeat(3, 1fr)";
+  const char *css_block = "margin-inline: 12px; z-index: 5";
+
+  NS_ASSERT_EQ_INT(NS_OK,
+                   ns_cmd_ring_push(&ring, NS_OP_CREATE_NODE, 0u, 0u, 1u,
+                                    NS_OP_WIDGET_VIEW, 0u));
+  NS_ASSERT_EQ_INT(
+      NS_OK,
+      ns_cmd_ring_push_slab(&ring, NS_OP_LAYOUT_SET_STR, 0u,
+                            NS_STYLE_PROP_GRID_TEMPLATE_COLS, 1u, grid_cols,
+                            (uint32_t)strlen(grid_cols)));
+  NS_ASSERT_EQ_INT(NS_OK,
+                   ns_cmd_ring_push_slab(&ring, NS_OP_APPLY_CSS_BLOCK, 0u, 0u,
+                                         1u, css_block,
+                                         (uint32_t)strlen(css_block)));
+  /* Out-of-bounds slab payload on layout op must be ignored safely */
+  NS_ASSERT_EQ_INT(NS_OK,
+                   ns_cmd_ring_push(&ring, NS_OP_APPLY_CSS_BLOCK,
+                                    NS_CMD_FLAG_SLAB_PAYLOAD, 0u, 1u, 240u,
+                                    32u));
+
+  NS_ASSERT_EQ_U32(4u, ns_kernel_flush(k, &ring));
+  NS_ASSERT_EQ_U32(1u, layout_st.style_str_count);
+  NS_ASSERT_EQ_U32(NS_STYLE_PROP_GRID_TEMPLATE_COLS,
+                   layout_st.last_style_str_prop);
+  NS_ASSERT_TRUE(strcmp(layout_st.last_style_str, grid_cols) == 0);
+  NS_ASSERT_EQ_U32(1u, layout_st.css_block_count);
+  NS_ASSERT_TRUE(strcmp(layout_st.last_css_block, css_block) == 0);
+
+  ns_kernel_destroy(k);
+  free(buf);
+}
+
 int main(void) {
   NS_RUN_TEST(test_zero_layout_zero_host_zero_widget_boot);
   NS_RUN_TEST(test_full_vtable_and_widget_flush_pipeline);
@@ -962,5 +1056,6 @@ int main(void) {
   NS_RUN_TEST(test_host_a11y_numeric_and_slab_dispatch);
   NS_RUN_TEST(test_dynamic_wire_create_and_widget_dispatch);
   NS_RUN_TEST(test_host_transform_and_animation_dispatch);
+  NS_RUN_TEST(test_layout_str_and_css_block_dispatch);
   NS_TEST_SUMMARY();
 }

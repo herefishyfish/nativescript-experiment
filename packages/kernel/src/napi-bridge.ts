@@ -12,7 +12,7 @@ import {
   type NodeId,
   type Rect,
 } from './abi.js';
-import { CommandRingBuffer, CommandRingReader, type DecodedCommand } from './ring.js';
+import { CommandRingBuffer, CommandRingReader, decodeSlabUtf8, type DecodedCommand } from './ring.js';
 
 /** Swappable layout engine contract matching `ns_layout_vtable_t`. */
 export interface LayoutEngine {
@@ -25,6 +25,8 @@ export interface LayoutEngine {
   setStyleI32(nodeId: NodeId, propId: number, value: number): void;
   setStyleEdgesF32(nodeId: NodeId, propId: number, value: number, edgeMask: number): void;
   resetStyle(nodeId: NodeId): void;
+  setStyleStr?(nodeId: NodeId, propId: number, value: string): void;
+  applyCssBlock?(nodeId: NodeId, css: string): void;
   computeLayout(rootId: NodeId, availableWidth: number, availableHeight: number): void;
   getRect(nodeId: NodeId): Rect;
 }
@@ -421,6 +423,20 @@ export class JsKernelBackend implements KernelBackend {
       case Opcode.LAYOUT_RESET_STYLE: {
         this.layout.resetStyle(cmd.nodeId);
         this.markAncestorsDirty(cmd.nodeId);
+        return;
+      }
+      case Opcode.LAYOUT_SET_STR: {
+        if (cmd.slabBytes !== undefined) {
+          this.layout.setStyleStr?.(cmd.nodeId, cmd.propId, decodeSlabUtf8(cmd.slabBytes));
+          this.markAncestorsDirty(cmd.nodeId);
+        }
+        return;
+      }
+      case Opcode.APPLY_CSS_BLOCK: {
+        if (cmd.slabBytes !== undefined) {
+          this.layout.applyCssBlock?.(cmd.nodeId, decodeSlabUtf8(cmd.slabBytes));
+          this.markAncestorsDirty(cmd.nodeId);
+        }
         return;
       }
     }

@@ -1,7 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CommandProducer, CommandRingBuffer, CommandRingReader, StyleUnit } from '@ns-experiment/kernel';
 import {
+  CommandProducer,
+  CommandRingBuffer,
+  CommandRingReader,
+  Opcode,
+  StyleProp,
+  StyleUnit,
+  WidgetOpcode,
+  resetWireRegistry,
+  type DecodedCommand,
+} from '@ns-experiment/kernel';
+import { createKernelHostRuntime } from '../src/host-runtime.js';
+import {
+  DesktopViewProp,
   DesktopWidgetOpcode,
+  createDesktopPlatformDriver,
   mountDesktopCompatRoot,
   parseDesktopColorRgba,
   parseDesktopDim,
@@ -17,13 +30,21 @@ function createMockDesktopRuntime(platform: 'windows' | 'linux' = 'linux') {
   const reader = CommandRingReader.attach(ring);
   const producer = new CommandProducer(ring);
   const listeners = new Set<(ev: DesktopHostEvent) => void>();
+  const capturedCommands: DecodedCommand[] = [];
+  const viewClasses = new Map<number, string>();
   let open = true;
   let flushedCount = 0;
 
-  const runtime: DesktopRuntime & { emit(ev: DesktopHostEvent): void } = {
+  const runtime: DesktopRuntime & {
+    emit(ev: DesktopHostEvent): void;
+    capturedCommands: DecodedCommand[];
+    viewClasses: Map<number, string>;
+  } = {
     platform,
     ring,
     producer,
+    capturedCommands,
+    viewClasses,
     width: 800,
     height: 600,
     addonPath: '/mock/desktop.node',
@@ -31,7 +52,14 @@ function createMockDesktopRuntime(platform: 'windows' | 'linux' = 'linux') {
       return open;
     },
     flush() {
-      const drained = reader.drain(() => {});
+      const drained = reader.drain((cmd) => capturedCommands.push(cmd));
+      flushedCount += drained;
+      return drained;
+    },
+    flushRing(ringBytes: Uint8Array | SharedArrayBuffer) {
+      const buf = ringBytes instanceof Uint8Array ? ringBytes.buffer : ringBytes;
+      const extReader = CommandRingReader.attach(buf as SharedArrayBuffer);
+      const drained = extReader.drain((cmd) => capturedCommands.push(cmd));
       flushedCount += drained;
       return drained;
     },
@@ -44,6 +72,14 @@ function createMockDesktopRuntime(platform: 'windows' | 'linux' = 'linux') {
     resize: vi.fn(),
     measureText: vi.fn(() => ({ width: 50, height: 18 })),
     getNodeRect: vi.fn(() => ({ x: 10, y: 20, width: 100, height: 40 })),
+    getNativeViewClass: vi.fn((nodeId: number) => viewClasses.get(nodeId) ?? null),
+    getWireRegistryJson: vi.fn(() =>
+      JSON.stringify({
+        version: 1,
+        backends: { mason: 2 },
+        widgets: { 'ns/CustomWidget': { id: 1, backendId: 2, props: { title: 1 } } },
+      }),
+    ),
     onEvent(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
@@ -59,6 +95,10 @@ function createMockDesktopRuntime(platform: 'windows' | 'linux' = 'linux') {
         height: 600,
         dpiScale: 1,
         displayBackend: 'mock',
+        measureCalls: 0,
+        measureCacheHits: 0,
+        flattenedNodes: 0,
+        layoutEngine: 'mason-v2',
       };
     },
     captureScreenshot: vi.fn(),
@@ -154,6 +194,100 @@ describe('@ns-experiment/host/desktop shared core', () => {
       expect(mockRuntime.setDarkMode).toHaveBeenCalledWith(false);
     } finally {
       app.close();
+    }
+  });
+
+  it('drives desktop natively via createDesktopPlatformDriver + createKernelHostRuntime with direct SAB flushing', () => {
+    resetWireRegistry();
+    const mockRuntime = createMockDesktopRuntime('windows');
+    mockRuntime.viewClasses.set(2, 'Button');
+    const driver = createDesktopPlatformDriver(mockRuntime);
+
+    const events: Array<{ nodeId: number; eventName: string; event: unknown }> = [];
+    const onViewportResize = vi.fn(() => 2);
+    const host = createKernelHostRuntime({
+      driver,
+      onNodeEvent: (nodeId, eventName, event) => {
+        events.push({ nodeId: Number(nodeId), eventName, event });
+        return true;
+      },
+      onViewportResize,
+    });
+
+    try {
+      expect(host.platform).toBe('windows');
+      expect(host.isNativeNapiBackend).toBe(true);
+      expect(host.viewport).toEqual({ width: 800, height: 600 });
+      expect(host.getFragmentHostSupport()).toBe(false);
+
+      const rootId = host.kernel.createNode(WidgetOpcode.VIEW);
+      const btnId = host.kernel.createNode(WidgetOpcode.BUTTON);
+      const clickableViewId = host.kernel.createNode(WidgetOpcode.VIEW);
+      host.kernel.appendChild(rootId, btnId);
+      host.kernel.appendChild(rootId, clickableViewId);
+      host.attachRoot(rootId);
+      host.kernel.setStyleF32(btnId, StyleProp.WIDTH, 160, StyleUnit.POINTS);
+      host.kernel.computeLayout(rootId, 800, 600);
+
+      // Call setNodeClickable BEFORE kernel.flush(): must NOT flush ahead of CREATE_NODE!
+      host.setNodeClickable(clickableViewId, true);
+      expect(mockRuntime.capturedCommands.length).toBe(0);
+
+      const drained = host.kernel.flush();
+      expect(drained).toBeGreaterThan(5);
+      expect(mockRuntime.render).toHaveBeenCalledTimes(1);
+
+      const createIdx = mockRuntime.capturedCommands.findIndex(
+        (c) => c.opcode === Opcode.CREATE_NODE && c.nodeId === clickableViewId,
+      );
+      const preFlushTapIdx = mockRuntime.capturedCommands.findIndex(
+        (c) =>
+          c.opcode === DesktopWidgetOpcode.VIEW &&
+          c.nodeId === clickableViewId &&
+          c.propId === DesktopViewProp.TAP_ENABLED &&
+          c.arg0 === 1,
+      );
+      expect(createIdx).toBeGreaterThanOrEqual(0);
+      expect(preFlushTapIdx).toBeGreaterThan(createIdx);
+      expect(mockRuntime.capturedCommands.some((c) => c.opcode === Opcode.COMPUTE_LAYOUT)).toBe(true);
+
+      // Direct geometry & real native OS view class introspection
+      expect(host.getRect(btnId)).toEqual({ x: 10, y: 20, width: 100, height: 40 });
+      expect(host.getNativeViewClass(btnId)).toBe('Button');
+
+      // Post-flush clickability toggle flushes immediately for already-created nodes
+      host.setNodeClickable(btnId, true);
+      expect(
+        mockRuntime.capturedCommands.some(
+          (c) =>
+            c.opcode === DesktopWidgetOpcode.VIEW &&
+            c.nodeId === btnId &&
+            c.propId === DesktopViewProp.TAP_ENABLED &&
+            c.arg0 === 1,
+        ),
+      ).toBe(true);
+
+      // Event routing: tap, textChange, checkedChange, valueChange, resize
+      mockRuntime.emit({ type: 'tap', nodeId: Number(btnId), x: 15, y: 25 });
+      mockRuntime.emit({ type: 'textChange', nodeId: Number(btnId), text: 'Hello Win32' });
+      mockRuntime.emit({ type: 'checkedChange', nodeId: Number(btnId), checked: true });
+      mockRuntime.emit({ type: 'valueChange', nodeId: Number(btnId), value: 42 });
+      mockRuntime.emit({ type: 'resize', nodeId: 0, width: 1024, height: 768 });
+
+      expect(events.map((e) => e.eventName)).toEqual(['tap', 'textChange', 'checkedChange', 'valueChange']);
+      expect(host.viewport).toEqual({ width: 1024, height: 768 });
+      expect(onViewportResize).toHaveBeenCalledWith(1024, 768);
+
+      // Wire registry handshake sync
+      const handshake = host.syncWireRegistry();
+      expect(handshake?.widgets['ns/CustomWidget']?.id).toBe(1);
+    } finally {
+      host.destroy();
+      // Non-owned desktop runtime stays open until caller closes it
+      expect(mockRuntime.isOpen).toBe(true);
+      driver.destroy?.();
+      mockRuntime.close();
+      resetWireRegistry();
     }
   });
 });

@@ -1,8 +1,25 @@
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { CommandProducer, CommandRingBuffer, type Rect } from '@ns-experiment/kernel';
-import { parseDesktopColorRgba } from './protocol.js';
+import {
+  CommandProducer,
+  CommandRingBuffer,
+  Opcode,
+  RING_HEADER_BYTES,
+  RING_HEADER_WORDS,
+  RING_SLOT_WORDS,
+  RingHeaderWord,
+  syncWireRegistry as syncKernelWireRegistry,
+  toNodeId,
+  type Rect,
+  type WireRegistryHandshake,
+} from '@ns-experiment/kernel';
+import type {
+  PlatformHostDriver,
+  PlatformHostUiEvent,
+  PlatformHostViewport,
+} from '../protocol.js';
+import { DesktopViewProp, DesktopWidgetOpcode, parseDesktopColorRgba } from './protocol.js';
 
 export type DesktopHostPlatform = 'windows' | 'linux' | 'macos';
 
@@ -69,6 +86,10 @@ export interface DesktopRuntimeStats {
   height: number;
   dpiScale: number;
   displayBackend: string;
+  measureCalls: number;
+  measureCacheHits: number;
+  flattenedNodes: number;
+  layoutEngine: 'mason-v2' | string;
 }
 
 export interface DesktopTextMetrics {
@@ -85,6 +106,10 @@ export interface DesktopNativeHostStatsRaw {
   dpiScale: number;
   lastLayoutMs: number;
   displayBackend?: string;
+  measureCalls?: number;
+  measureCacheHits?: number;
+  flattenedNodes?: number;
+  layoutEngine?: string;
 }
 
 export interface DesktopNativeHostAddon {
@@ -127,6 +152,14 @@ export interface DesktopNativeHostAddon {
   simulateScroll(handle: unknown, x: number, y: number, deltaY: number, deltaX?: number): void;
   simulateText(handle: unknown, text: string): void;
   simulateKey(handle: unknown, keyCode: number): void;
+  /** Optional real native OS view class introspection (e.g. `"Button"`, `"Edit"`, `"GtkButton"`). */
+  getNativeViewClass?(handle: unknown, nodeId: number): string | undefined;
+  /** Optional native platform view handle lookup (`HWND` / `GtkWidget*`). */
+  getNativeViewHandle?(handle: unknown, nodeId: number): unknown;
+  /** Optional dynamic widget plugin registration & wire-registry handshake. */
+  registerDynamicWidget?(handle: unknown, name: string, spec?: unknown): number;
+  syncWireRegistry?(handle: unknown, json?: string): string;
+  getWireRegistryJson?(handle: unknown): string;
 }
 
 export interface DesktopRuntime {
@@ -138,6 +171,8 @@ export interface DesktopRuntime {
   readonly isOpen: boolean;
   readonly addonPath: string;
   flush(): number;
+  /** Flush an external SAB `CommandRingBuffer` directly into the native desktop engine. */
+  flushRing(ringBytes: Uint8Array | SharedArrayBuffer): number;
   pumpEvents(): boolean;
   render(): void;
   setTitle(title: string): void;
@@ -149,6 +184,11 @@ export interface DesktopRuntime {
     options?: { fontFamily?: string; fontWeight?: number; italic?: boolean; maxWidth?: number },
   ): DesktopTextMetrics;
   getNodeRect(nodeId: number): Rect | null;
+  getNativeViewClass?(nodeId: number): string | null;
+  getNativeViewHandle?(nodeId: number): unknown | null;
+  getWireRegistryJson?(): string | null;
+  syncWireRegistry?(json?: string): string | null;
+  registerDynamicWidget?(name: string, spec?: unknown): number;
   onEvent(listener: (event: DesktopHostEvent) => void): () => void;
   getStats(): DesktopRuntimeStats;
   captureScreenshot(pngPath: string): void;
@@ -244,21 +284,30 @@ export function createDesktopRuntime(
     dpiScale: 1,
     lastLayoutMs: 0,
     displayBackend: descriptor.defaultDisplayBackend,
+    measureCalls: 0,
+    measureCacheHits: 0,
+    flattenedNodes: 0,
+    layoutEngine: 'mason-v2',
   };
 
   const listeners = new Set<(event: DesktopHostEvent) => void>();
   const closeResolvers: Array<() => void> = [];
   const frameWaiters: Array<{ remaining: number; resolve: () => void }> = [];
 
-  const flushImpl = (): number => {
+  const flushExternalRing = (ringBytes: Uint8Array | SharedArrayBuffer): number => {
     if (!handle || !open) return 0;
-    if (ring.available === 0) return 0;
-    const drained = addon.flushRing(handle, ring.bytes);
+    const drained = addon.flushRing(handle, ringBytes);
     if (drained > 0) {
       totalCommandsFlushed += drained;
       lastFlushCommands = drained;
     }
     return drained;
+  };
+
+  const flushImpl = (): number => {
+    if (!handle || !open) return 0;
+    if (ring.available === 0) return 0;
+    return flushExternalRing(ring.bytes);
   };
 
   const producer = new CommandProducer(ring, {
@@ -380,6 +429,7 @@ export function createDesktopRuntime(
       return open;
     },
     flush: flushImpl,
+    flushRing: flushExternalRing,
     pumpEvents,
     render() {
       if (!handle || !open) return;
@@ -415,6 +465,30 @@ export function createDesktopRuntime(
       flushImpl();
       return addon.getNodeRect(handle, nodeId) ?? null;
     },
+    getNativeViewClass(nodeId: number): string | null {
+      if (!handle || !open || !addon.getNativeViewClass) return null;
+      flushImpl();
+      return addon.getNativeViewClass(handle, nodeId) ?? null;
+    },
+    getNativeViewHandle(nodeId: number): unknown | null {
+      if (!handle || !open || !addon.getNativeViewHandle) return null;
+      flushImpl();
+      return addon.getNativeViewHandle(handle, nodeId) ?? null;
+    },
+    getWireRegistryJson(): string | null {
+      if (!handle || !open) return null;
+      if (addon.getWireRegistryJson) return addon.getWireRegistryJson(handle) ?? null;
+      if (addon.syncWireRegistry) return addon.syncWireRegistry(handle) ?? null;
+      return null;
+    },
+    syncWireRegistry(json?: string): string | null {
+      if (!handle || !open || !addon.syncWireRegistry) return null;
+      return addon.syncWireRegistry(handle, json) ?? null;
+    },
+    registerDynamicWidget(name: string, spec?: unknown): number {
+      if (!handle || !open || !addon.registerDynamicWidget) return 0;
+      return addon.registerDynamicWidget(handle, name, spec);
+    },
     onEvent(listener) {
       listeners.add(listener);
       return () => {
@@ -435,6 +509,10 @@ export function createDesktopRuntime(
         height: lastNativeStats.height,
         dpiScale: lastNativeStats.dpiScale,
         displayBackend: lastNativeStats.displayBackend ?? descriptor.defaultDisplayBackend,
+        measureCalls: lastNativeStats.measureCalls ?? 0,
+        measureCacheHits: lastNativeStats.measureCacheHits ?? 0,
+        flattenedNodes: lastNativeStats.flattenedNodes ?? 0,
+        layoutEngine: lastNativeStats.layoutEngine ?? 'mason-v2',
       };
     },
     captureScreenshot(pngPath: string) {
@@ -488,5 +566,246 @@ export function createDesktopRuntime(
       });
     },
     close,
+  };
+}
+
+export interface DesktopPlatformDriverOptions {
+  /** Close the underlying `DesktopRuntime` window when `driver.destroy()` is called. Default: `false`. */
+  readonly ownsRuntime?: boolean | undefined;
+  /** Automatically call `runtime.render()` after flushing non-empty SAB batches. Default: `true`. */
+  readonly autoRenderOnFlush?: boolean | undefined;
+}
+
+/**
+ * Adapts a `DesktopRuntime` (Windows Win32 HWND or Linux GTK4 native host) into the
+ * platform-agnostic `PlatformHostDriver` interface with direct SAB ring flushing so
+ * React, Vue, Angular, Solid, XML, and Compat all drive real native desktop views
+ * directly through `createKernelHostRuntime({ driver })`.
+ */
+export function createDesktopPlatformDriver(
+  runtime: DesktopRuntime,
+  options: DesktopPlatformDriverOptions = {},
+): PlatformHostDriver {
+  const autoRenderOnFlush = options.autoRenderOnFlush ?? true;
+  const ownsRuntime = options.ownsRuntime ?? false;
+
+  const uiListeners = new Set<(event: PlatformHostUiEvent) => void>();
+  const valueListeners = new Set<(nodeId: number, eventName: string, rawValue: string) => void>();
+  const vpListeners = new Set<(width: number, height: number) => void>();
+  const flushedNodes = new Set<number>();
+  const pendingClickable = new Map<number, boolean>();
+
+  const scanRingLifecycleOps = (ringBytes: Uint8Array): void => {
+    if (ringBytes.byteLength < RING_HEADER_BYTES) return;
+    const header = new Uint32Array(ringBytes.buffer, ringBytes.byteOffset, RING_HEADER_WORDS);
+    const capacity = header[RingHeaderWord.CAPACITY] ?? 0;
+    if (capacity < 2 || (capacity & (capacity - 1)) !== 0) return;
+    const slotsByteEnd = RING_HEADER_BYTES + capacity * RING_SLOT_WORDS * 4;
+    if (slotsByteEnd > ringBytes.byteLength) return;
+
+    const isShared =
+      typeof SharedArrayBuffer !== 'undefined' && ringBytes.buffer instanceof SharedArrayBuffer;
+    let readIdx = isShared
+      ? Atomics.load(header, RingHeaderWord.READ_IDX)
+      : (header[RingHeaderWord.READ_IDX] ?? 0);
+    const writeIdx = isShared
+      ? Atomics.load(header, RingHeaderWord.WRITE_IDX)
+      : (header[RingHeaderWord.WRITE_IDX] ?? 0);
+    if (readIdx === writeIdx) return;
+
+    const mask = capacity - 1;
+    const slots = new Uint32Array(
+      ringBytes.buffer,
+      ringBytes.byteOffset + RING_HEADER_BYTES,
+      capacity * RING_SLOT_WORDS,
+    );
+    while (readIdx !== writeIdx) {
+      const base = (readIdx & mask) * RING_SLOT_WORDS;
+      const opcode = (slots[base] ?? 0) & 0xff;
+      const nodeId = slots[base + 1] ?? 0;
+      if (nodeId > 0) {
+        if (opcode === Opcode.CREATE_NODE || opcode === Opcode.CREATE_DYNAMIC) {
+          flushedNodes.add(nodeId);
+        } else if (opcode === Opcode.DESTROY_NODE) {
+          flushedNodes.delete(nodeId);
+          pendingClickable.delete(nodeId);
+        }
+      }
+      readIdx = (readIdx + 1) >>> 0;
+    }
+  };
+
+  const flushPendingClickable = (): number => {
+    if (!runtime.isOpen || pendingClickable.size === 0) return 0;
+    let queued = 0;
+    for (const [nodeId, clickable] of [...pendingClickable.entries()]) {
+      if (!flushedNodes.has(nodeId)) continue;
+      pendingClickable.delete(nodeId);
+      runtime.producer.setWidgetProp(
+        toNodeId(nodeId),
+        DesktopWidgetOpcode.VIEW,
+        DesktopViewProp.TAP_ENABLED,
+        clickable ? 1 : 0,
+      );
+      queued++;
+    }
+    return queued > 0 ? runtime.flush() : 0;
+  };
+
+  const unsubDesktop = runtime.onEvent((ev: DesktopHostEvent) => {
+    switch (ev.type) {
+      case 'resize': {
+        const w = ev.width ?? runtime.width;
+        const h = ev.height ?? runtime.height;
+        if (w > 0 && h > 0) {
+          for (const fn of [...vpListeners]) fn(w, h);
+        }
+        return;
+      }
+      case 'tap':
+      case 'hover':
+      case 'focus':
+      case 'blur': {
+        const uiEv: PlatformHostUiEvent = {
+          nodeId: ev.nodeId,
+          eventName: ev.type,
+          ...(ev.x !== undefined ? { x: ev.x } : {}),
+          ...(ev.y !== undefined ? { y: ev.y } : {}),
+        };
+        for (const fn of [...uiListeners]) fn(uiEv);
+        return;
+      }
+      case 'textChange': {
+        const text = ev.text ?? '';
+        for (const fn of [...valueListeners]) fn(ev.nodeId, 'textChange', text);
+        return;
+      }
+      case 'checkedChange': {
+        const val = ev.checked ? 'true' : 'false';
+        for (const fn of [...valueListeners]) fn(ev.nodeId, 'checkedChange', val);
+        return;
+      }
+      case 'valueChange': {
+        const val = String(ev.value ?? 0);
+        for (const fn of [...valueListeners]) fn(ev.nodeId, 'valueChange', val);
+        return;
+      }
+      case 'scroll': {
+        const val = `${ev.scrollX ?? 0},${ev.scrollY ?? 0}`;
+        for (const fn of [...valueListeners]) fn(ev.nodeId, 'scroll', val);
+        return;
+      }
+      default:
+        return;
+    }
+  });
+
+  return {
+    platform: runtime.platform,
+
+    flushRing(ringBytes: Uint8Array): number {
+      if (!runtime.isOpen) return 0;
+      scanRingLifecycleOps(ringBytes);
+      const drained = runtime.flushRing(ringBytes);
+      const clickableDrained = flushPendingClickable();
+      if ((drained > 0 || clickableDrained > 0) && autoRenderOnFlush) {
+        runtime.render();
+      }
+      return drained;
+    },
+
+    getBoundingClientRect(nodeId: number): Rect | null {
+      return runtime.getNodeRect(nodeId);
+    },
+
+    getViewport(): PlatformHostViewport | null {
+      if (runtime.width > 0 && runtime.height > 0) {
+        return { width: runtime.width, height: runtime.height };
+      }
+      return null;
+    },
+
+    onViewportChange(listener: (width: number, height: number) => void): () => void {
+      vpListeners.add(listener);
+      return () => {
+        vpListeners.delete(listener);
+      };
+    },
+
+    setNodeClickable(nodeId: number, clickable: boolean): void {
+      if (!runtime.isOpen) return;
+      const id = nodeId >>> 0;
+      if (!flushedNodes.has(id)) {
+        pendingClickable.set(id, clickable);
+        return;
+      }
+      pendingClickable.delete(id);
+      runtime.producer.setWidgetProp(
+        toNodeId(id),
+        DesktopWidgetOpcode.VIEW,
+        DesktopViewProp.TAP_ENABLED,
+        clickable ? 1 : 0,
+      );
+      runtime.flush();
+    },
+
+    onUiEvent(listener: (event: PlatformHostUiEvent) => void): () => void {
+      uiListeners.add(listener);
+      return () => {
+        uiListeners.delete(listener);
+      };
+    },
+
+    onNodeValueEvent(
+      listener: (nodeId: number, eventName: string, rawValue: string) => void,
+    ): () => void {
+      valueListeners.add(listener);
+      return () => {
+        valueListeners.delete(listener);
+      };
+    },
+
+    getWireRegistryJson(): string | null {
+      return runtime.getWireRegistryJson?.() ?? null;
+    },
+
+    syncWireRegistry(): WireRegistryHandshake | null {
+      const json = runtime.getWireRegistryJson?.();
+      if (typeof json === 'string' && json.length > 0) {
+        return syncKernelWireRegistry(json);
+      }
+      return syncKernelWireRegistry();
+    },
+
+    getRegisteredBackendNames(): readonly string[] {
+      const engine = runtime.getStats().layoutEngine;
+      return engine ? [engine] : ['mason-v2'];
+    },
+
+    verifyRenderedTree(): boolean {
+      return runtime.isOpen && runtime.getStats().nodeCount > 0;
+    },
+
+    capabilities: {
+      fragmentHost: false,
+      getNativeViewClass(nodeId: number): string | null {
+        return runtime.getNativeViewClass?.(nodeId) ?? null;
+      },
+      getNativeView(nodeId: number): unknown | null {
+        return runtime.getNativeViewHandle?.(nodeId) ?? null;
+      },
+    },
+
+    destroy(): void {
+      unsubDesktop();
+      uiListeners.clear();
+      valueListeners.clear();
+      vpListeners.clear();
+      flushedNodes.clear();
+      pendingClickable.clear();
+      if (ownsRuntime) {
+        runtime.close();
+      }
+    },
   };
 }

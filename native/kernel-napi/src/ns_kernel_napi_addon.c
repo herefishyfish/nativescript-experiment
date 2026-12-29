@@ -21,16 +21,6 @@
 #define NS_NAPI_MAX_TEST_NODES 256u
 #define NS_NAPI_MAX_STR_BYTES  256u
 
-/* Canonical StyleProp IDs matching `packages/kernel/src/abi.ts` */
-enum {
-  NS_STYLE_PROP_FLEX_DIRECTION = 2,
-  NS_STYLE_PROP_WIDTH          = 10,
-  NS_STYLE_PROP_HEIGHT         = 11,
-  NS_STYLE_PROP_GAP            = 19,
-  NS_STYLE_PROP_MARGIN         = 30,
-  NS_STYLE_PROP_PADDING        = 31
-};
-
 typedef struct ns_napi_test_node {
   uint8_t active;
   uint8_t has_width;
@@ -209,7 +199,9 @@ static const ns_layout_vtable_t TEST_LAYOUT_VTABLE = {
     test_layout_set_style_edges_f32,
     NULL,
     test_layout_compute,
-    test_layout_get_rect};
+    test_layout_get_rect,
+    NULL,
+    NULL};
 
 static void test_host_apply_frame(void *ctx, ns_node_id_t node_id,
                                   const ns_rect_t *rect) {

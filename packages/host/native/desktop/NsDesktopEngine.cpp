@@ -2,61 +2,30 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cmath>
 #include <cstring>
+#include <sstream>
 
 namespace ns::desktop {
 
 namespace {
 
-constexpr float kPiF = 3.14159265358979323846f;
-
-// Canonical cross-platform virtual key codes (Win32/DOM VK + X11/GDK keysyms)
-constexpr uint32_t kVkBack = 0x08u;
-constexpr uint32_t kVkEscape = 0x1bu;
-constexpr uint32_t kVkEnd = 0x23u;
-constexpr uint32_t kVkHome = 0x24u;
-constexpr uint32_t kVkLeft = 0x25u;
-constexpr uint32_t kVkRight = 0x27u;
-constexpr uint32_t kVkDelete = 0x2eu;
-
-constexpr uint32_t kGdkBackSpace = 0xff08u;
-constexpr uint32_t kGdkEscape = 0xff1bu;
-constexpr uint32_t kGdkHome = 0xff50u;
-constexpr uint32_t kGdkLeft = 0xff51u;
-constexpr uint32_t kGdkRight = 0xff53u;
-constexpr uint32_t kGdkEnd = 0xff57u;
-constexpr uint32_t kGdkDelete = 0xffffu;
-
 float clamp01(float v) {
   return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
 }
 
-uint32_t lerpRgba(uint32_t c0, uint32_t c1, float t) {
-  auto lerpChan = [t](uint32_t a, uint32_t b, int shift) -> uint32_t {
-    float ca = static_cast<float>((a >> shift) & 0xffu);
-    float cb = static_cast<float>((b >> shift) & 0xffu);
-    return static_cast<uint32_t>(std::round(ca + (cb - ca) * t)) & 0xffu;
-  };
-  return (lerpChan(c0, c1, 24) << 24) |
-         (lerpChan(c0, c1, 16) << 16) |
-         (lerpChan(c0, c1, 8) << 8) |
-         lerpChan(c0, c1, 0);
-}
-
 } // namespace
-
-uint64_t NsDesktopEngine::monotonicMs() {
-  using namespace std::chrono;
-  return static_cast<uint64_t>(
-    duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
-}
 
 float NsDesktopEngine::bitsToFloat(uint32_t bits) {
   float f = 0.0f;
   std::memcpy(&f, &bits, sizeof(float));
   return f;
+}
+
+uint32_t NsDesktopEngine::floatToBits(float v) {
+  uint32_t bits = 0u;
+  std::memcpy(&bits, &v, sizeof(uint32_t));
+  return bits;
 }
 
 NodeKind NsDesktopEngine::kindForOpcode(uint8_t opcode) {
@@ -90,73 +59,114 @@ NodeKind NsDesktopEngine::kindForOpcode(uint8_t opcode) {
     case WOP_IMAGE:
     case WOP_STD_IMAGE:
       return NodeKind::Image;
+    case WOP_DYNAMIC:
+      return NodeKind::Dynamic;
     default:
       return NodeKind::Container;
   }
 }
 
-LayoutKind NsDesktopEngine::layoutKindForOpcode(uint8_t opcode) {
-  switch (opcode) {
-    case WOP_VIEW:
-    case WOP_STD_FLEX:
-    case WOP_STD_VIEW_HOST:
-      return LayoutKind::Flex;
-    case WOP_STD_CONTENT:
-      return LayoutKind::Content;
-    case WOP_STD_STACK:
-      return LayoutKind::Stack;
-    case WOP_STD_GRID:
-      return LayoutKind::Grid;
-    case WOP_STD_DOCK:
-      return LayoutKind::Dock;
-    case WOP_STD_WRAP:
-      return LayoutKind::Wrap;
-    case WOP_STD_ABSOLUTE:
-      return LayoutKind::Absolute;
-    case WOP_SCROLL:
-    case WOP_STD_SCROLL:
-      return LayoutKind::Scroll;
-    default:
-      return LayoutKind::Leaf;
+std::string NsDesktopEngine::escapeJson(const std::string& s) {
+  std::string out;
+  out.reserve(s.size() + 4);
+  for (unsigned char c : s) {
+    switch (c) {
+      case '"': out.append("\\\""); break;
+      case '\\': out.append("\\\\"); break;
+      case '\b': out.append("\\b"); break;
+      case '\f': out.append("\\f"); break;
+      case '\n': out.append("\\n"); break;
+      case '\r': out.append("\\r"); break;
+      case '\t': out.append("\\t"); break;
+      default:
+        if (c < 0x20u) {
+          char buf[8];
+          std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned>(c));
+          out.append(buf);
+        } else {
+          out.push_back(static_cast<char>(c));
+        }
+        break;
+    }
   }
-}
-
-NsMat2D NsDesktopEngine::computeLocalTransform(const NsDesktopNode& n) {
-  return NsMat2D::fromTransform(
-    static_cast<double>(n.x + n.translateX),
-    static_cast<double>(n.y + n.translateY),
-    static_cast<double>(n.scaleX),
-    static_cast<double>(n.scaleY),
-    static_cast<double>(n.rotateDeg),
-    static_cast<double>(n.width * n.originX),
-    static_cast<double>(n.height * n.originY)
-  );
-}
-
-NsTextStyle NsDesktopEngine::makeTextStyle(const NsDesktopNode& n) {
-  NsTextStyle s{};
-  s.fontFamily = n.fontFamily;
-  s.fontSize = n.fontSize > 0.0f ? n.fontSize : 14.0f;
-  s.fontWeight = n.fontWeight;
-  s.italic = n.fontItalic;
-  s.textAlign = n.textAlign;
-  s.verticalAlign = n.verticalAlign;
-  s.textWrap = n.textWrap;
-  s.maxLines = n.maxLines;
-  return s;
-}
-
-NsThemeStyle NsDesktopEngine::themeStyle() const {
-  return backend_ ? backend_->getThemeStyle() : NsThemeStyle::Fluent;
+  return out;
 }
 
 NsDesktopEngine::NsDesktopEngine() {
-  lastAnimTickMs_ = monotonicMs();
-  caretResetMs_ = lastAnimTickMs_;
+  initMasonEngine();
+  importGlobalPlugins();
 }
 
 NsDesktopEngine::~NsDesktopEngine() {
   destroyWindow();
+  if (mason_) {
+    ns_mason_destroy(mason_);
+    mason_ = nullptr;
+  }
+}
+
+void NsDesktopEngine::importGlobalPlugins() {
+  auto plugins = NsDesktopPluginRegistry::instance().listAll();
+  std::sort(plugins.begin(), plugins.end(), [](const auto& a, const auto& b) {
+    return a->qualifiedName() < b->qualifiedName();
+  });
+  for (const auto& p : plugins) {
+    registerDynamicWidget(p->qualifiedName(), p->propNames(), WOP_VIEW, p);
+  }
+}
+
+NsDynamicWidgetRegistration NsDesktopEngine::registerDynamicWidget(
+  const std::string& qualifiedName,
+  const std::vector<std::string>& propNames,
+  uint8_t fallbackOpcode,
+  std::shared_ptr<NsDesktopWidgetPlugin> plugin
+) {
+  auto existing = dynamicNameToId_.find(qualifiedName);
+  if (existing != dynamicNameToId_.end()) {
+    auto& reg = dynamicById_[existing->second];
+    if (plugin) reg.plugin = plugin;
+    if (!propNames.empty()) reg.propNames = propNames;
+    reg.fallbackOpcode = fallbackOpcode;
+    return reg;
+  }
+
+  NsDynamicWidgetRegistration reg{};
+  reg.widgetTypeId = nextDynamicTypeId_++;
+  reg.backendId = plugin ? plugin->backendId() : 0u;
+  reg.qualifiedName = qualifiedName;
+  reg.propNames = propNames;
+  reg.fallbackOpcode = fallbackOpcode;
+  reg.plugin = std::move(plugin);
+
+  dynamicNameToId_[qualifiedName] = reg.widgetTypeId;
+  dynamicById_[reg.widgetTypeId] = reg;
+  return reg;
+}
+
+std::string NsDesktopEngine::getWireRegistryJson() const {
+  std::ostringstream oss;
+  oss << "{\"version\":1,\"backends\":{\"standard\":1,\"mason\":2},\"widgets\":{";
+  std::vector<const NsDynamicWidgetRegistration*> sorted;
+  sorted.reserve(dynamicById_.size());
+  for (const auto& kv : dynamicById_) {
+    sorted.push_back(&kv.second);
+  }
+  std::sort(sorted.begin(), sorted.end(), [](const auto* a, const auto* b) {
+    return a->qualifiedName < b->qualifiedName;
+  });
+  for (size_t i = 0; i < sorted.size(); ++i) {
+    const auto& reg = *sorted[i];
+    if (i > 0) oss << ',';
+    oss << '"' << escapeJson(reg.qualifiedName) << "\":{\"id\":" << reg.widgetTypeId
+        << ",\"backendId\":" << reg.backendId << ",\"props\":{";
+    for (size_t j = 0; j < reg.propNames.size(); ++j) {
+      if (j > 0) oss << ',';
+      oss << '"' << escapeJson(reg.propNames[j]) << "\":" << (j + 1);
+    }
+    oss << "}}";
+  }
+  oss << "}}";
+  return oss.str();
 }
 
 bool NsDesktopEngine::createWindow(const NsWindowCreateOptions& options, std::string& errOut) {
@@ -172,9 +182,9 @@ bool NsDesktopEngine::createWindow(const NsWindowCreateOptions& options, std::st
   clientWidthDip_ = static_cast<float>(std::max(160, options.width));
   clientHeightDip_ = static_cast<float>(std::max(120, options.height));
 
-  backend_ = nsCreatePlatformWindowBackend(this);
+  backend_ = nsCreatePlatformViewBackend(this);
   if (!backend_) {
-    errOut = "nsCreatePlatformWindowBackend returned null";
+    errOut = "nsCreatePlatformViewBackend returned null";
     return false;
   }
 
@@ -196,6 +206,8 @@ bool NsDesktopEngine::createWindow(const NsWindowCreateOptions& options, std::st
     clientHeightDip_ = bh;
   }
 
+  syncViewportBasis(clientWidthDip_, clientHeightDip_);
+
   open_ = backend_->isOpen();
   dirty_ = true;
   layoutDirty_ = true;
@@ -204,12 +216,17 @@ bool NsDesktopEngine::createWindow(const NsWindowCreateOptions& options, std::st
 
 void NsDesktopEngine::destroyWindow() {
   open_ = false;
+  if (backend_) {
+    for (auto& kv : nodes_) {
+      if (kv.second.hasNativeView) {
+        backend_->destroyNativeView(kv.first);
+        kv.second.hasNativeView = false;
+      }
+    }
+  }
   nodes_.clear();
   rootId_ = 0;
-  hoveredNodeId_ = 0;
-  pressedNodeId_ = 0;
-  focusedNodeId_ = 0;
-  activeSliderId_ = 0;
+  resetMasonEngine();
 
   if (backend_) {
     backend_->destroyWindow();
@@ -226,7 +243,6 @@ void NsDesktopEngine::setDarkMode(bool dark) {
   dirty_ = true;
   if (backend_) {
     backend_->setDarkMode(dark);
-    backend_->requestRedraw();
   }
 }
 
@@ -235,11 +251,11 @@ void NsDesktopEngine::resize(int dipWidth, int dipHeight) {
   int h = std::max(minHeight_, dipHeight);
   clientWidthDip_ = static_cast<float>(w);
   clientHeightDip_ = static_cast<float>(h);
+  syncViewportBasis(clientWidthDip_, clientHeightDip_);
   layoutDirty_ = true;
   dirty_ = true;
   if (backend_) {
     backend_->resize(w, h);
-    backend_->requestRedraw();
   }
 }
 
@@ -247,13 +263,36 @@ NsDesktopStats NsDesktopEngine::getStats() const {
   NsDesktopStats s{};
   s.open = open_;
   s.nodeCount = static_cast<uint32_t>(nodes_.size());
+  uint32_t nativeCount = 0;
+  for (const auto& kv : nodes_) {
+    if (kv.second.hasNativeView) ++nativeCount;
+  }
+  s.nativeViewCount = nativeCount;
   s.frameCount = frameCount_;
   s.width = clientWidthDip_;
   s.height = clientHeightDip_;
   s.dpiScale = backend_ ? backend_->getDpiScale() : 1.0f;
   s.lastLayoutMs = lastLayoutMs_;
-  s.displayBackend = backend_ ? backend_->getDisplayBackend() : "offscreen";
+  s.displayBackend = backend_ ? backend_->getDisplayBackend() : "platform";
+  s.measureCalls = masonMeasureCalls_;
+  s.measureCacheHits = masonMeasureCacheHits_;
+  s.flattenedNodes = masonFlattenedNodes_;
+  s.layoutEngine = "mason-v2";
   return s;
+}
+
+std::string NsDesktopEngine::getNativeViewClass(uint32_t nodeId) const {
+  if (!backend_) return {};
+  auto it = nodes_.find(nodeId);
+  if (it == nodes_.end() || !it->second.hasNativeView) return {};
+  return backend_->getNativeViewClass(nodeId);
+}
+
+NsNativeViewHandle NsDesktopEngine::getNativeViewHandle(uint32_t nodeId) const {
+  if (!backend_) return 0;
+  auto it = nodes_.find(nodeId);
+  if (it == nodes_.end() || !it->second.hasNativeView) return 0;
+  return backend_->getNativeViewHandle(nodeId);
 }
 
 NsTextMetrics NsDesktopEngine::measureText(
@@ -264,21 +303,26 @@ NsTextMetrics NsDesktopEngine::measureText(
   bool italic,
   float maxWidth
 ) {
-  NsDesktopNode tmp{};
-  tmp.kind = NodeKind::Text;
-  tmp.text = utf8Text;
-  tmp.fontSize = fontSize > 0.0f ? fontSize : 14.0f;
-  tmp.fontFamily = fontFamily;
-  tmp.fontWeight = fontWeight;
-  tmp.fontItalic = italic;
-  tmp.textWrap = (maxWidth > 0.0f && std::isfinite(maxWidth));
-  return measureNodeTextIntrinsic(tmp, maxWidth);
+  NsTextStyle style{};
+  style.fontFamily = fontFamily;
+  style.fontSize = fontSize > 0.0f ? fontSize : 14.0f;
+  style.fontWeight = fontWeight;
+  style.italic = italic;
+  style.textWrap = (maxWidth > 0.0f && std::isfinite(maxWidth));
+
+  if (backend_) {
+    return backend_->measureText(utf8Text, style, style.textWrap ? maxWidth : -1.0f);
+  }
+  NsTextMetrics m{};
+  m.width = static_cast<float>(utf8::countCodepoints(utf8Text)) * style.fontSize * 0.56f;
+  m.height = style.fontSize * 1.35f;
+  return m;
 }
 
 void NsDesktopEngine::render() {
   ensureLayoutUpToDate();
   if (backend_) {
-    backend_->renderWith(*this);
+    backend_->flushPresentation();
   }
   frameCount_++;
   dirty_ = false;
@@ -290,7 +334,145 @@ bool NsDesktopEngine::captureScreenshot(const std::string& utf8PngPath, std::str
     errOut = "Cannot capture screenshot: window backend is closed";
     return false;
   }
-  return backend_->captureScreenshot(utf8PngPath, *this, errOut);
+  backend_->flushPresentation();
+  return backend_->captureScreenshot(utf8PngPath, errOut);
+}
+
+const NsDesktopNode* NsDesktopEngine::findNode(uint32_t nodeId) const {
+  auto it = nodes_.find(nodeId);
+  return it != nodes_.end() ? &it->second : nullptr;
+}
+
+bool NsDesktopEngine::computeNodeWorldRect(uint32_t nodeId, NsRect& outRect) const {
+  auto it = nodes_.find(nodeId);
+  if (it == nodes_.end()) return false;
+
+  std::vector<uint32_t> chain;
+  uint32_t cur = nodeId;
+  int guard = 0;
+  while (cur != 0 && guard++ < 512) {
+    chain.push_back(cur);
+    auto cit = nodes_.find(cur);
+    if (cit == nodes_.end()) break;
+    if (cur == rootId_) break;
+    cur = cit->second.parentId;
+  }
+
+  float wx = 0.0f;
+  float wy = 0.0f;
+  for (auto rit = chain.rbegin(); rit != chain.rend(); ++rit) {
+    auto nit = nodes_.find(*rit);
+    if (nit == nodes_.end()) continue;
+    const auto& n = nit->second;
+    wx += n.x + n.translateX;
+    wy += n.y + n.translateY;
+    if (*rit != nodeId && n.kind == NodeKind::Scroll) {
+      wx -= n.scrollX;
+      wy -= n.scrollY;
+    }
+  }
+
+  const auto& target = it->second;
+  outRect = {wx, wy, target.width, target.height};
+  return true;
+}
+
+/* ============================================================================
+ * Real Native View Materialization & Flattened Hierarchy Reconciliation
+ * ============================================================================ */
+
+uint32_t NsDesktopEngine::findNearestNativeAncestor(uint32_t nodeId) const {
+  auto it = nodes_.find(nodeId);
+  if (it == nodes_.end()) return 0;
+  uint32_t cur = it->second.parentId;
+  int guard = 0;
+  while (cur != 0 && guard++ < 512) {
+    auto pit = nodes_.find(cur);
+    if (pit == nodes_.end()) break;
+    if (pit->second.hasNativeView) return cur;
+    cur = pit->second.parentId;
+  }
+  return 0;
+}
+
+bool NsDesktopEngine::ensureNativeView(NsDesktopNode& n) {
+  if (n.hasNativeView) return true;
+  if (!backend_) return false;
+
+  bool created = false;
+  if (n.kind == NodeKind::Dynamic) {
+    auto regIt = dynamicById_.find(n.dynamicWidgetTypeId);
+    if (regIt != dynamicById_.end() && regIt->second.plugin) {
+      created = backend_->createDynamicNativeView(n.id, regIt->second.plugin, n.flags);
+    } else {
+      uint8_t fallbackOp = regIt != dynamicById_.end() ? regIt->second.fallbackOpcode : WOP_VIEW;
+      created = backend_->createNativeView(n.id, fallbackOp, n.flags);
+    }
+  } else {
+    created = backend_->createNativeView(n.id, n.widgetOpcode, n.flags);
+  }
+
+  if (!created) return false;
+  n.hasNativeView = true;
+  n.attachedNativeParentId = UINT32_MAX;
+
+  // Replay cached visual/host properties that arrived while container was flattened
+  if ((n.bgColor & 0xffu) != 0u) {
+    backend_->setHostProp(n.id, OP_HOST_SET_BG_COLOR, 0, n.bgColor, 0, nullptr, 0);
+  }
+  if (n.opacity < 0.999f) {
+    backend_->setHostProp(n.id, OP_HOST_SET_OPACITY, 0, floatToBits(n.opacity), 0, nullptr, 0);
+  }
+  if (n.visibility != 0) {
+    backend_->setHostProp(n.id, OP_HOST_SET_VISIBILITY, 0, n.visibility, 0, nullptr, 0);
+  }
+  if (n.clipToBounds) {
+    backend_->setHostProp(n.id, OP_HOST_SET_CLIP, 0, 1u, 0, nullptr, 0);
+  }
+  if (n.cornerRadius > 0.0f) {
+    backend_->setWidgetProp(n.id, WOP_VIEW, VP_CORNER_RADIUS, floatToBits(n.cornerRadius), 0);
+  }
+  if (n.borderWidth > 0.0f) {
+    backend_->setWidgetProp(n.id, WOP_VIEW, VP_BORDER_WIDTH, floatToBits(n.borderWidth), 0);
+  }
+  if ((n.borderColor & 0xffu) != 0u) {
+    backend_->setWidgetProp(n.id, WOP_VIEW, VP_BORDER_COLOR, n.borderColor, 0);
+  }
+  if (n.tapEnabled) {
+    backend_->setWidgetProp(n.id, WOP_VIEW, VP_TAP_ENABLED, 1u, 0);
+  }
+  if (n.hasCssVisual && mason_) {
+    ns_visual_style_t vis{};
+    if (ns_mason_get_visual_style(mason_, n.id, &vis) == NS_MASON_OK) {
+      backend_->applyCssVisualStyle(n.id, vis);
+    }
+  }
+
+  treeHierarchyDirty_ = true;
+  return true;
+}
+
+void NsDesktopEngine::syncNativeAttachmentForSubtree(uint32_t nodeId, uint32_t nearestNativeParentId) {
+  auto it = nodes_.find(nodeId);
+  if (it == nodes_.end()) return;
+  auto& n = it->second;
+
+  uint32_t nextParent = nearestNativeParentId;
+  if (n.hasNativeView && backend_) {
+    if (n.attachedNativeParentId != nearestNativeParentId) {
+      if (n.attachedNativeParentId != UINT32_MAX) {
+        backend_->detachChild(n.attachedNativeParentId, n.id);
+      }
+      backend_->attachChild(nearestNativeParentId, n.id, -1);
+      n.attachedNativeParentId = nearestNativeParentId;
+    }
+    nextParent = n.id;
+  }
+
+  auto childrenCopy = n.children;
+  for (uint32_t cid : childrenCopy) {
+    syncNativeAttachmentForSubtree(cid, nextParent);
+  }
 }
 
 /* ============================================================================
@@ -391,6 +573,7 @@ void NsDesktopEngine::destroyNodeRecursive(uint32_t nodeId) {
   auto it = nodes_.find(nodeId);
   if (it == nodes_.end()) return;
   detachFromParent(nodeId);
+
   auto children = it->second.children;
   it->second.children.clear();
   for (uint32_t cid : children) {
@@ -400,11 +583,27 @@ void NsDesktopEngine::destroyNodeRecursive(uint32_t nodeId) {
       destroyNodeRecursive(cid);
     }
   }
-  if (hoveredNodeId_ == nodeId) hoveredNodeId_ = 0;
-  if (pressedNodeId_ == nodeId) pressedNodeId_ = 0;
-  if (focusedNodeId_ == nodeId) focusedNodeId_ = 0;
-  if (activeSliderId_ == nodeId) activeSliderId_ = 0;
+
+  // Re-lookup after recursive children removals
+  it = nodes_.find(nodeId);
+  if (it != nodes_.end() && it->second.hasNativeView && backend_) {
+    if (it->second.attachedNativeParentId != UINT32_MAX) {
+      backend_->detachChild(it->second.attachedNativeParentId, nodeId);
+      it->second.attachedNativeParentId = UINT32_MAX;
+    }
+    backend_->destroyNativeView(nodeId);
+    it->second.hasNativeView = false;
+  }
+
   if (rootId_ == nodeId) rootId_ = 0;
+  if (lastMasonRootId_ == nodeId) {
+    lastMasonRootId_ = 0;
+    lastRootVpW_ = -1.0f;
+    lastRootVpH_ = -1.0f;
+  }
+  if (mason_) {
+    ns_mason_destroy_node(mason_, nodeId);
+  }
   nodes_.erase(nodeId);
 }
 
@@ -430,21 +629,47 @@ void NsDesktopEngine::dispatchCommand(
       n.widgetOpcode = wop;
       n.flags = arg1;
       n.kind = kindForOpcode(wop);
-      n.layoutKind = layoutKindForOpcode(wop);
-      if (wop == WOP_STD_WRAP) {
-        n.orientation = 1; // WrapLayout defaults to horizontal
-      }
       if (n.kind == NodeKind::Button) {
-        n.textAlign = 1;
-        n.verticalAlign = 1;
         n.tapEnabled = true;
-      } else if (n.kind == NodeKind::Input) {
-        n.textAlign = 0;
-        n.verticalAlign = 1;
       } else if (n.kind == NodeKind::Scroll) {
         n.clipToBounds = true;
       }
-      nodes_.emplace(nodeId, std::move(n));
+      auto [it, _] = nodes_.emplace(nodeId, std::move(n));
+      auto& created = it->second;
+
+      if (mason_) {
+        ns_mason_create_node(mason_, nodeId, masonLayoutModeForOpcode(wop), NS_MASON_NODE_NONE);
+        if (wop == WOP_STD_WRAP) {
+          ns_mason_set_style_i32(mason_, nodeId, NS_MASON_PROP_ORIENTATION, 1);
+        }
+        syncMasonNodeFlags(created);
+      }
+
+      // Immediately allocate a real OS platform view for all leaf widgets & ScrollViews.
+      // Layout-only containers stay flattened until they need painting/clipping/interaction/root!
+      if (!shouldFlattenNode(created)) {
+        ensureNativeView(created);
+      }
+      layoutDirty_ = true;
+      return;
+    }
+
+    case OP_CREATE_DYNAMIC: {
+      if (nodeId == 0 || nodes_.find(nodeId) != nodes_.end()) return;
+      NsDesktopNode n{};
+      n.id = nodeId;
+      n.widgetOpcode = WOP_DYNAMIC;
+      n.dynamicWidgetTypeId = propId;
+      n.flags = arg1;
+      n.kind = NodeKind::Dynamic;
+      auto [it, _] = nodes_.emplace(nodeId, std::move(n));
+      auto& created = it->second;
+
+      if (mason_) {
+        ns_mason_create_node(mason_, nodeId, NS_MASON_LAYOUT_CSS_FLEX, NS_MASON_NODE_NONE);
+        syncMasonNodeFlags(created);
+      }
+      ensureNativeView(created);
       layoutDirty_ = true;
       return;
     }
@@ -452,6 +677,7 @@ void NsDesktopEngine::dispatchCommand(
     case OP_DESTROY_NODE:
       destroyNodeRecursive(nodeId);
       layoutDirty_ = true;
+      treeHierarchyDirty_ = true;
       return;
 
     case OP_APPEND_CHILD: {
@@ -461,6 +687,8 @@ void NsDesktopEngine::dispatchCommand(
       detachFromParent(arg0);
       pit->second.children.push_back(arg0);
       cit->second.parentId = nodeId;
+      if (mason_) ns_mason_append_child(mason_, nodeId, arg0);
+      treeHierarchyDirty_ = true;
       layoutDirty_ = true;
       return;
     }
@@ -474,6 +702,8 @@ void NsDesktopEngine::dispatchCommand(
       auto pos = std::find(ch.begin(), ch.end(), arg1);
       ch.insert(pos, arg0);
       cit->second.parentId = nodeId;
+      if (mason_) ns_mason_insert_before(mason_, nodeId, arg0, arg1);
+      treeHierarchyDirty_ = true;
       layoutDirty_ = true;
       return;
     }
@@ -485,16 +715,38 @@ void NsDesktopEngine::dispatchCommand(
       auto& ch = pit->second.children;
       ch.erase(std::remove(ch.begin(), ch.end(), arg0), ch.end());
       if (cit->second.parentId == nodeId) cit->second.parentId = 0;
+      if (cit->second.hasNativeView && backend_ && cit->second.attachedNativeParentId != UINT32_MAX) {
+        backend_->detachChild(cit->second.attachedNativeParentId, arg0);
+        cit->second.attachedNativeParentId = UINT32_MAX;
+      }
+      if (mason_) ns_mason_remove_child(mason_, nodeId, arg0);
+      treeHierarchyDirty_ = true;
       layoutDirty_ = true;
       return;
     }
 
-    case OP_SET_ROOT:
+    case OP_SET_ROOT: {
+      if (rootId_ != 0 && rootId_ != nodeId) {
+        auto prevIt = nodes_.find(rootId_);
+        if (prevIt != nodes_.end() && prevIt->second.hasNativeView && backend_ &&
+            prevIt->second.attachedNativeParentId == 0u) {
+          backend_->detachChild(0u, rootId_);
+          prevIt->second.attachedNativeParentId = UINT32_MAX;
+        }
+      }
       rootId_ = nodeId;
+      auto it = nodes_.find(rootId_);
+      if (it != nodes_.end()) {
+        syncMasonNodeFlags(it->second);
+        ensureNativeView(it->second);
+      }
+      treeHierarchyDirty_ = true;
       layoutDirty_ = true;
       return;
+    }
 
     case OP_MARK_DIRTY:
+      if (mason_ && nodeId != 0) ns_mason_mark_dirty(mason_, nodeId);
       layoutDirty_ = true;
       dirty_ = true;
       return;
@@ -512,24 +764,15 @@ void NsDesktopEngine::dispatchCommand(
       if (it == nodes_.end()) return;
       auto& n = it->second;
       float v = bitsToFloat(arg0);
-      switch (propId) {
-        case SP_WIDTH: n.styleWidth = {arg1, v}; break;
-        case SP_HEIGHT: n.styleHeight = {arg1, v}; break;
-        case SP_MIN_WIDTH: n.styleMinWidth = {arg1, v}; break;
-        case SP_MIN_HEIGHT: n.styleMinHeight = {arg1, v}; break;
-        case SP_MAX_WIDTH: n.styleMaxWidth = {arg1, v}; break;
-        case SP_MAX_HEIGHT: n.styleMaxHeight = {arg1, v}; break;
-        case SP_FLEX_GROW: n.flexGrow = v; break;
-        case SP_FLEX_SHRINK: n.flexShrink = v; break;
-        case SP_FLEX_BASIS: n.flexBasis = {arg1, v}; break;
-        case SP_GAP: n.gap = std::max(0.0f, v); break;
-        case SP_ROW_GAP: n.rowGap = std::max(0.0f, v); break;
-        case SP_COLUMN_GAP: n.columnGap = std::max(0.0f, v); break;
-        case SP_ABS_LEFT: n.absLeft = v; break;
-        case SP_ABS_TOP: n.absTop = v; break;
-        case SP_WRAP_ITEM_WIDTH: n.wrapItemWidth = v; break;
-        case SP_WRAP_ITEM_HEIGHT: n.wrapItemHeight = v; break;
-        default: break;
+      if (propId == SP_WIDTH) n.styleWidth = {arg1, v};
+      else if (propId == SP_HEIGHT) n.styleHeight = {arg1, v};
+      if (mason_) {
+        float normV = normalizeMasonUnitValue(v, arg1);
+        ns_mason_set_style_f32(mason_, nodeId, propId, normV, arg1);
+        if (nodeId == rootId_) {
+          if (propId == SP_WIDTH) lastRootVpW_ = -1.0f;
+          if (propId == SP_HEIGHT) lastRootVpH_ = -1.0f;
+        }
       }
       layoutDirty_ = true;
       return;
@@ -540,24 +783,17 @@ void NsDesktopEngine::dispatchCommand(
       if (it == nodes_.end()) return;
       auto& n = it->second;
       int iv = static_cast<int32_t>(arg0);
-      switch (propId) {
-        case SP_DISPLAY: n.display = iv; break;
-        case SP_FLEX_DIRECTION: n.flexDirection = iv; break;
-        case SP_FLEX_WRAP: n.flexWrap = iv; break;
-        case SP_JUSTIFY_CONTENT: n.justifyContent = iv; break;
-        case SP_ALIGN_ITEMS: n.alignItems = iv; break;
-        case SP_ALIGN_SELF: n.alignSelf = iv; break;
-        case SP_HORIZONTAL_ALIGNMENT: n.hAlign = iv; break;
-        case SP_VERTICAL_ALIGNMENT: n.vAlign = iv; break;
-        case SP_ORIENTATION: n.orientation = iv; break;
-        case SP_GRID_ROW: n.gridRow = std::max(0, iv); break;
-        case SP_GRID_COL: n.gridCol = std::max(0, iv); break;
-        case SP_GRID_ROW_SPAN: n.gridRowSpan = std::max(1, iv); break;
-        case SP_GRID_COL_SPAN: n.gridColSpan = std::max(1, iv); break;
-        case SP_DOCK: n.dock = iv; break;
-        case SP_STRETCH_LAST_CHILD: n.stretchLastChild = (iv != 0); break;
-        case SP_FLEX_ORDER: n.flexOrder = iv; break;
-        default: break;
+      if (propId == SP_DISPLAY) n.display = iv;
+      else if (propId == SP_Z_INDEX) {
+        n.zIndex = iv;
+        n.hasCssVisual = true;
+      }
+      if (mason_) {
+        ns_mason_set_style_i32(mason_, nodeId, propId, iv);
+        if (propId == SP_DISPLAY || propId == SP_Z_INDEX) {
+          syncMasonNodeFlags(n);
+          if (!shouldFlattenNode(n)) ensureNativeView(n);
+        }
       }
       layoutDirty_ = true;
       return;
@@ -575,14 +811,72 @@ void NsDesktopEngine::dispatchCommand(
         if (mask & EDGE_BOTTOM) n.marginBottom = v;
         if (mask & EDGE_LEFT) n.marginLeft = v;
       } else if (propId == SP_PADDING) {
-        if (mask & EDGE_TOP) n.padTop = std::max(0.0f, v);
-        if (mask & EDGE_RIGHT) n.padRight = std::max(0.0f, v);
-        if (mask & EDGE_BOTTOM) n.padBottom = std::max(0.0f, v);
-        if (mask & EDGE_LEFT) n.padLeft = std::max(0.0f, v);
+        float pv = std::max(0.0f, v);
+        if (mask & EDGE_TOP) n.padTop = pv;
+        if (mask & EDGE_RIGHT) n.padRight = pv;
+        if (mask & EDGE_BOTTOM) n.padBottom = pv;
+        if (mask & EDGE_LEFT) n.padLeft = pv;
       } else if (propId == SP_BORDER) {
         n.borderWidth = std::max(0.0f, v);
       }
+      if (mason_) {
+        float edgeV = (propId == SP_PADDING || propId == SP_BORDER) ? std::max(0.0f, v) : v;
+        ns_mason_set_edge_f32(mason_, nodeId, propId, mask, edgeV, NS_MASON_UNIT_POINTS);
+        if (propId == SP_BORDER) {
+          syncMasonNodeFlags(n);
+          if (!shouldFlattenNode(n)) ensureNativeView(n);
+        }
+      }
       layoutDirty_ = true;
+      return;
+    }
+
+    case OP_LAYOUT_SET_STR: {
+      auto it = nodes_.find(nodeId);
+      if (it == nodes_.end()) return;
+      if (mason_ && slabData) {
+        ns_mason_set_style_str(
+          mason_,
+          nodeId,
+          propId,
+          reinterpret_cast<const char*>(slabData),
+          static_cast<size_t>(slabLen)
+        );
+      }
+      layoutDirty_ = true;
+      return;
+    }
+
+    case OP_APPLY_CSS_BLOCK: {
+      auto it = nodes_.find(nodeId);
+      if (it == nodes_.end()) return;
+      auto& n = it->second;
+      if (mason_ && slabData && slabLen > 0u) {
+        syncViewportBasis(clientWidthDip_, clientHeightDip_);
+        ns_mason_apply_css_block(
+          mason_,
+          nodeId,
+          reinterpret_cast<const char*>(slabData),
+          static_cast<size_t>(slabLen)
+        );
+        n.hasCssVisual = true;
+        ns_visual_style_t vis{};
+        if (ns_mason_get_visual_style(mason_, nodeId, &vis) == NS_MASON_OK) {
+          n.pointerEventsNone = (vis.pointer_events == NS_MASON_POINTER_EVENTS_NONE);
+          n.zIndex = vis.z_index;
+          if ((vis.visual_flags & NS_MASON_VISUAL_HAS_TEXT_STYLE) != 0u) {
+            ns_mason_mark_dirty(mason_, nodeId);
+          }
+          syncMasonNodeFlags(n);
+          if (!shouldFlattenNode(n) && ensureNativeView(n) && backend_) {
+            backend_->applyCssVisualStyle(nodeId, vis);
+          }
+        } else {
+          syncMasonNodeFlags(n);
+        }
+      }
+      layoutDirty_ = true;
+      dirty_ = true;
       return;
     }
 
@@ -594,37 +888,95 @@ void NsDesktopEngine::dispatchCommand(
       n.styleHeight = {};
       n.marginTop = n.marginRight = n.marginBottom = n.marginLeft = 0.0f;
       n.padTop = n.padRight = n.padBottom = n.padLeft = 0.0f;
+      if (mason_) {
+        ns_mason_set_style_f32(mason_, nodeId, NS_MASON_PROP_WIDTH, 0.0f, NS_MASON_UNIT_AUTO);
+        ns_mason_set_style_f32(mason_, nodeId, NS_MASON_PROP_HEIGHT, 0.0f, NS_MASON_UNIT_AUTO);
+        ns_mason_set_edge_f32(mason_, nodeId, NS_MASON_PROP_MARGIN, NS_MASON_EDGE_ALL, 0.0f, NS_MASON_UNIT_POINTS);
+        ns_mason_set_edge_f32(mason_, nodeId, NS_MASON_PROP_PADDING, NS_MASON_EDGE_ALL, 0.0f, NS_MASON_UNIT_POINTS);
+      }
       layoutDirty_ = true;
       return;
     }
 
     case OP_HOST_SET_BG_COLOR: {
       auto it = nodes_.find(nodeId);
-      if (it != nodes_.end()) it->second.bgColor = arg0;
+      if (it == nodes_.end()) return;
+      auto& n = it->second;
+      n.bgColor = arg0;
+      syncMasonNodeFlags(n);
+      if (!shouldFlattenNode(n) && ensureNativeView(n) && backend_) {
+        backend_->setHostProp(nodeId, opcode, propId, arg0, arg1, slabData, slabLen);
+      }
       return;
     }
 
     case OP_HOST_SET_OPACITY: {
       auto it = nodes_.find(nodeId);
-      if (it != nodes_.end()) it->second.opacity = clamp01(bitsToFloat(arg0));
+      if (it == nodes_.end()) return;
+      auto& n = it->second;
+      n.opacity = clamp01(bitsToFloat(arg0));
+      syncMasonNodeFlags(n);
+      if (!shouldFlattenNode(n) && ensureNativeView(n) && backend_) {
+        backend_->setHostProp(nodeId, opcode, propId, floatToBits(n.opacity), arg1, slabData, slabLen);
+      }
       return;
     }
 
     case OP_HOST_SET_VISIBILITY: {
       auto it = nodes_.find(nodeId);
-      if (it != nodes_.end()) {
-        uint8_t nextVis = static_cast<uint8_t>(arg0 & 0xffu);
-        if (it->second.visibility != nextVis) {
-          if (it->second.visibility == 2 || nextVis == 2) layoutDirty_ = true;
-          it->second.visibility = nextVis;
-        }
+      if (it == nodes_.end()) return;
+      auto& n = it->second;
+      uint8_t nextVis = static_cast<uint8_t>(arg0 & 0xffu);
+      if (n.visibility != nextVis) {
+        if (n.visibility == 2 || nextVis == 2) layoutDirty_ = true;
+        n.visibility = nextVis;
+        syncMasonNodeFlags(n);
+      }
+      if (!shouldFlattenNode(n) && ensureNativeView(n) && backend_) {
+        backend_->setHostProp(nodeId, opcode, propId, nextVis, arg1, slabData, slabLen);
       }
       return;
     }
 
     case OP_HOST_SET_CLIP: {
       auto it = nodes_.find(nodeId);
-      if (it != nodes_.end()) it->second.clipToBounds = (arg0 != 0);
+      if (it == nodes_.end()) return;
+      auto& n = it->second;
+      n.clipToBounds = (arg0 != 0);
+      syncMasonNodeFlags(n);
+      if (!shouldFlattenNode(n) && ensureNativeView(n) && backend_) {
+        backend_->setHostProp(nodeId, opcode, propId, arg0, arg1, slabData, slabLen);
+      }
+      return;
+    }
+
+    case OP_HOST_SET_A11Y_I32:
+    case OP_HOST_SET_A11Y_STR:
+    case OP_HOST_ANIM_SUBMIT:
+    case OP_HOST_ANIM_CONTROL: {
+      auto it = nodes_.find(nodeId);
+      if (it == nodes_.end()) return;
+      if (it->second.hasNativeView && backend_) {
+        backend_->setHostProp(nodeId, opcode, propId, arg0, arg1, slabData, slabLen);
+      }
+      return;
+    }
+
+    case OP_HOST_ADOPT_VIEW: {
+      auto it = nodes_.find(nodeId);
+      if (it == nodes_.end() || !backend_) return;
+      auto& n = it->second;
+      NsNativeViewHandle handle = static_cast<NsNativeViewHandle>(
+        (static_cast<uint64_t>(arg1) << 32) | static_cast<uint64_t>(arg0)
+      );
+      if (backend_->adoptNativeView(nodeId, handle)) {
+        n.hasNativeView = (handle != 0);
+        n.isAdoptedView = (handle != 0);
+        n.attachedNativeParentId = UINT32_MAX;
+        syncMasonNodeFlags(n);
+        treeHierarchyDirty_ = true;
+        layoutDirty_ = true;
+      }
       return;
     }
 
@@ -633,25 +985,24 @@ void NsDesktopEngine::dispatchCommand(
       if (it == nodes_.end()) return;
       auto& n = it->second;
       float v = bitsToFloat(arg0);
-      switch (propId) {
-        case TF_TRANSLATE_X: n.translateX = v; break;
-        case TF_TRANSLATE_Y: n.translateY = v; break;
-        case TF_SCALE_X: n.scaleX = v; break;
-        case TF_SCALE_Y: n.scaleY = v; break;
-        case TF_ROTATE: n.rotateDeg = v; break;
-        case TF_ORIGIN_X: n.originX = v; break;
-        case TF_ORIGIN_Y: n.originY = v; break;
-        case TF_RESET:
-          n.translateX = 0.0f;
-          n.translateY = 0.0f;
-          n.scaleX = 1.0f;
-          n.scaleY = 1.0f;
-          n.rotateDeg = 0.0f;
-          n.originX = 0.5f;
-          n.originY = 0.5f;
-          break;
-        default: break;
+      if (propId == TF_TRANSLATE_X) {
+        n.translateX = v;
+        n.hasTransform = true;
+      } else if (propId == TF_TRANSLATE_Y) {
+        n.translateY = v;
+        n.hasTransform = true;
+      } else if (propId == TF_RESET) {
+        n.translateX = 0.0f;
+        n.translateY = 0.0f;
+        n.hasTransform = false;
+      } else {
+        n.hasTransform = true;
       }
+      syncMasonNodeFlags(n);
+      if (!shouldFlattenNode(n) && ensureNativeView(n) && backend_) {
+        backend_->setHostProp(nodeId, opcode, propId, arg0, arg1, slabData, slabLen);
+      }
+      layoutDirty_ = true;
       return;
     }
 
@@ -664,730 +1015,244 @@ void NsDesktopEngine::dispatchCommand(
   if (it == nodes_.end()) return;
   auto& n = it->second;
 
+  if (opcode == WOP_DYNAMIC) {
+    if (ensureNativeView(n) && backend_) {
+      backend_->setDynamicWidgetProp(nodeId, propId, arg0, arg1, slabData, slabLen);
+    }
+    if (mason_) ns_mason_mark_dirty(mason_, nodeId);
+    layoutDirty_ = true;
+    return;
+  }
+
   if (opcode == WOP_VIEW || (opcode >= WOP_STD_CONTENT && opcode <= WOP_STD_ABSOLUTE) || opcode == WOP_STD_VIEW_HOST) {
     switch (propId) {
-      case VP_CORNER_RADIUS: n.cornerRadius = std::max(0.0f, bitsToFloat(arg0)); break;
-      case VP_BORDER_WIDTH: n.borderWidth = std::max(0.0f, bitsToFloat(arg0)); layoutDirty_ = true; break;
-      case VP_BORDER_COLOR: n.borderColor = arg0; break;
+      case VP_CORNER_RADIUS:
+        n.cornerRadius = std::max(0.0f, bitsToFloat(arg0));
+        syncMasonNodeFlags(n);
+        if (!shouldFlattenNode(n) && ensureNativeView(n) && backend_) {
+          backend_->setWidgetProp(nodeId, opcode, propId, floatToBits(n.cornerRadius), arg1);
+        }
+        break;
+      case VP_BORDER_WIDTH:
+        n.borderWidth = std::max(0.0f, bitsToFloat(arg0));
+        if (mason_) {
+          ns_mason_set_edge_f32(
+            mason_, nodeId, NS_MASON_PROP_BORDER, NS_MASON_EDGE_ALL, n.borderWidth, NS_MASON_UNIT_POINTS
+          );
+        }
+        syncMasonNodeFlags(n);
+        if (!shouldFlattenNode(n) && ensureNativeView(n) && backend_) {
+          backend_->setWidgetProp(nodeId, opcode, propId, floatToBits(n.borderWidth), arg1);
+        }
+        layoutDirty_ = true;
+        break;
+      case VP_BORDER_COLOR:
+        n.borderColor = arg0;
+        syncMasonNodeFlags(n);
+        if (!shouldFlattenNode(n) && ensureNativeView(n) && backend_) {
+          backend_->setWidgetProp(nodeId, opcode, propId, arg0, arg1);
+        }
+        break;
       case VP_FRAME_POS:
         n.manualFrame = true;
         n.x = bitsToFloat(arg0);
         n.y = bitsToFloat(arg1);
+        layoutDirty_ = true;
         break;
       case VP_FRAME_SIZE:
         n.manualFrame = true;
         n.width = std::max(0.0f, bitsToFloat(arg0));
         n.height = std::max(0.0f, bitsToFloat(arg1));
+        layoutDirty_ = true;
         break;
-      case VP_TAP_ENABLED: n.tapEnabled = (arg0 != 0); break;
+      case VP_TAP_ENABLED:
+        n.tapEnabled = (arg0 != 0);
+        syncMasonNodeFlags(n);
+        if (!shouldFlattenNode(n) && ensureNativeView(n) && backend_) {
+          backend_->setWidgetProp(nodeId, opcode, propId, arg0, arg1);
+        }
+        break;
       case VP_GRID_ROWS_SPEC:
-        if (slabData) {
-          n.gridRows = parseGridTrackSpecs(std::string(reinterpret_cast<const char*>(slabData), slabLen));
+      case VP_MASON_GRID_TEMPLATE_ROWS:
+        if (slabData && mason_) {
+          ns_mason_set_style_str(
+            mason_, nodeId, NS_MASON_PROP_GRID_TEMPLATE_ROWS,
+            reinterpret_cast<const char*>(slabData), static_cast<size_t>(slabLen)
+          );
           layoutDirty_ = true;
         }
         break;
       case VP_GRID_COLS_SPEC:
-        if (slabData) {
-          n.gridCols = parseGridTrackSpecs(std::string(reinterpret_cast<const char*>(slabData), slabLen));
+      case VP_MASON_GRID_TEMPLATE_COLS:
+        if (slabData && mason_) {
+          ns_mason_set_style_str(
+            mason_, nodeId, NS_MASON_PROP_GRID_TEMPLATE_COLS,
+            reinterpret_cast<const char*>(slabData), static_cast<size_t>(slabLen)
+          );
           layoutDirty_ = true;
         }
         break;
-      default: break;
+      case VP_MASON_GRID_COLUMN:
+        if (slabData && mason_) {
+          ns_mason_set_style_str(mason_, nodeId, NS_MASON_PROP_GRID_COLUMN,
+            reinterpret_cast<const char*>(slabData), static_cast<size_t>(slabLen));
+          layoutDirty_ = true;
+        }
+        break;
+      case VP_MASON_GRID_ROW:
+        if (slabData && mason_) {
+          ns_mason_set_style_str(mason_, nodeId, NS_MASON_PROP_GRID_ROW_SHORTHAND,
+            reinterpret_cast<const char*>(slabData), static_cast<size_t>(slabLen));
+          layoutDirty_ = true;
+        }
+        break;
+      case VP_MASON_GRID_AUTO_FLOW:
+        if (slabData && mason_) {
+          ns_mason_set_style_str(mason_, nodeId, NS_MASON_PROP_GRID_AUTO_FLOW,
+            reinterpret_cast<const char*>(slabData), static_cast<size_t>(slabLen));
+          layoutDirty_ = true;
+        }
+        break;
+      case VP_MASON_GRID_AUTO_ROWS:
+        if (slabData && mason_) {
+          ns_mason_set_style_str(mason_, nodeId, NS_MASON_PROP_GRID_AUTO_ROWS,
+            reinterpret_cast<const char*>(slabData), static_cast<size_t>(slabLen));
+          layoutDirty_ = true;
+        }
+        break;
+      case VP_MASON_GRID_AUTO_COLS:
+        if (slabData && mason_) {
+          ns_mason_set_style_str(mason_, nodeId, NS_MASON_PROP_GRID_AUTO_COLS,
+            reinterpret_cast<const char*>(slabData), static_cast<size_t>(slabLen));
+          layoutDirty_ = true;
+        }
+        break;
+      case VP_MASON_GRID_TEMPLATE_AREAS:
+        if (slabData && mason_) {
+          ns_mason_set_style_str(mason_, nodeId, NS_MASON_PROP_GRID_TEMPLATE_AREAS,
+            reinterpret_cast<const char*>(slabData), static_cast<size_t>(slabLen));
+          layoutDirty_ = true;
+        }
+        break;
+      case VP_MASON_GRID_AREA:
+        if (slabData && mason_) {
+          ns_mason_set_style_str(mason_, nodeId, NS_MASON_PROP_GRID_AREA,
+            reinterpret_cast<const char*>(slabData), static_cast<size_t>(slabLen));
+          layoutDirty_ = true;
+        }
+        break;
+      case VP_MASON_CSS_BLOCK:
+        if (slabData && slabLen > 0u) {
+          dispatchCommand(OP_APPLY_CSS_BLOCK, kCmdFlagSlabPayload, 0, nodeId, arg0, arg1, slabData, slabLen);
+        }
+        break;
+      default:
+        if (n.hasNativeView && backend_) {
+          if (slabData) {
+            backend_->setWidgetStringProp(
+              nodeId, opcode, propId, std::string(reinterpret_cast<const char*>(slabData), slabLen)
+            );
+          } else {
+            backend_->setWidgetProp(nodeId, opcode, propId, arg0, arg1);
+          }
+        }
+        break;
     }
     return;
   }
 
+  // Ensure all leaf widgets & scroll views have their real native view materialized
+  if (!ensureNativeView(n) || !backend_) return;
+
+  // Normalize framework INPUT_WIDGET_PROPS (protocol.ts) onto canonical DesktopTextProp/DesktopInputProp
+  // ONLY for framework-created `WOP_INPUT` nodes (compat-mount creates `WOP_STD_TEXT_FIELD/VIEW/SEARCH_BAR`
+  // and emits `DesktopTextProp` 1..10 + `DesktopInputProp` 20..25 on `WOP_INPUT`).
+  if (opcode == WOP_INPUT && n.widgetOpcode == WOP_INPUT) {
+    if (propId == 2 && slabData != nullptr) {
+      backend_->setWidgetStringProp(
+        nodeId, opcode, IP_HINT, std::string(reinterpret_cast<const char*>(slabData), slabLen)
+      );
+      return;
+    }
+    if (propId == 4) { backend_->setWidgetProp(nodeId, opcode, IP_SECURE, arg0, arg1); return; }
+    if (propId == 5) { backend_->setWidgetProp(nodeId, opcode, IP_EDITABLE, arg0, arg1); return; }
+    if (propId == 6) { backend_->setWidgetProp(nodeId, opcode, IP_MAX_LENGTH, arg0, arg1); return; }
+    if (propId == 7) { backend_->setWidgetProp(nodeId, opcode, IP_FOCUS, arg0, arg1); return; }
+    if (propId == 8) {
+      float fs = bitsToFloat(arg0);
+      if (std::isfinite(fs) && fs >= 4.0f && fs <= 512.0f) {
+        backend_->setWidgetProp(nodeId, opcode, TP_FONT_SIZE, arg0, arg1);
+        if (mason_) ns_mason_mark_dirty(mason_, nodeId);
+        layoutDirty_ = true;
+      } else {
+        backend_->setWidgetProp(nodeId, opcode, TP_TEXT_WRAP, arg0, arg1);
+      }
+      return;
+    }
+    if (propId == 9 && slabData == nullptr) {
+      backend_->setWidgetProp(nodeId, opcode, TP_COLOR, arg0, arg1);
+      return;
+    }
+    if (propId == 10) { backend_->setWidgetProp(nodeId, opcode, IP_PLACEHOLDER_COLOR, arg0, arg1); return; }
+  }
+
+  // ScrollView orientation & offsets also mirror onto NsDesktopNode for Mason layout + world rects
+  if (opcode == WOP_SCROLL || opcode == WOP_STD_SCROLL) {
+    if (propId == SCP_ORIENTATION) {
+      n.scrollOrientation = static_cast<int>(arg0);
+      if (mason_) {
+        ns_mason_set_style_i32(mason_, nodeId, NS_MASON_PROP_ORIENTATION, n.scrollOrientation);
+      }
+      layoutDirty_ = true;
+    } else if (propId == SCP_SCROLL_X) {
+      n.scrollX = std::max(0.0f, bitsToFloat(arg0));
+    } else if (propId == SCP_SCROLL_Y) {
+      n.scrollY = std::max(0.0f, bitsToFloat(arg0));
+    } else if (propId == SCP_SCROLL_TO) {
+      n.scrollX = std::max(0.0f, bitsToFloat(arg0));
+      n.scrollY = std::max(0.0f, bitsToFloat(arg1));
+    } else if (propId == SCP_CONTENT_SIZE) {
+      n.contentWidth = std::max(0.0f, bitsToFloat(arg0));
+      n.contentHeight = std::max(0.0f, bitsToFloat(arg1));
+    }
+  }
+
+  // Forward string or numeric widget property to the real OS platform view
+  if (slabData != nullptr) {
+    std::string str(reinterpret_cast<const char*>(slabData), slabLen);
+    backend_->setWidgetStringProp(nodeId, opcode, propId, str);
+  } else {
+    backend_->setWidgetProp(nodeId, opcode, propId, arg0, arg1);
+  }
+
+  // Mark Mason layout dirty when intrinsic size could change
+  bool affectsMeasure = false;
   if (opcode == WOP_TEXT || opcode == WOP_STD_LABEL ||
       opcode == WOP_BUTTON || opcode == WOP_STD_BUTTON ||
       opcode == WOP_INPUT || opcode == WOP_STD_TEXT_FIELD ||
       opcode == WOP_STD_TEXT_VIEW || opcode == WOP_STD_SEARCH_BAR) {
-    switch (propId) {
-      case TP_TEXT:
-        n.text = slabData ? std::string(reinterpret_cast<const char*>(slabData), slabLen) : "";
-        if (n.caretBytePos > n.text.size()) n.caretBytePos = n.text.size();
-        layoutDirty_ = true;
-        break;
-      case TP_FONT_SIZE:
-        n.fontSize = std::max(6.0f, bitsToFloat(arg0));
-        layoutDirty_ = true;
-        break;
-      case TP_COLOR:
-        n.textColor = arg0;
-        break;
-      case TP_TEXT_ALIGN:
-        n.textAlign = static_cast<int>(arg0);
-        break;
-      case TP_MAX_LINES:
-        n.maxLines = static_cast<int>(arg0);
-        layoutDirty_ = true;
-        break;
-      case TP_FONT_WEIGHT:
-        n.fontWeight = static_cast<int>(arg0);
-        layoutDirty_ = true;
-        break;
-      case TP_FONT_ITALIC:
-        n.fontItalic = (arg0 != 0);
-        break;
-      case TP_TEXT_WRAP:
-        n.textWrap = (arg0 != 0);
-        layoutDirty_ = true;
-        break;
-      case TP_FONT_FAMILY:
-        if (slabData && slabLen > 0) {
-          n.fontFamily.assign(reinterpret_cast<const char*>(slabData), slabLen);
-          layoutDirty_ = true;
-        }
-        break;
-      case TP_VERTICAL_ALIGN:
-        n.verticalAlign = static_cast<int>(arg0);
-        break;
-      case IP_HINT:
-        n.hint = slabData ? std::string(reinterpret_cast<const char*>(slabData), slabLen) : "";
-        break;
-      case IP_PLACEHOLDER_COLOR:
-        n.placeholderColor = arg0;
-        break;
-      case IP_EDITABLE:
-        n.editable = (arg0 != 0);
-        break;
-      case IP_SECURE:
-        n.secure = (arg0 != 0);
-        break;
-      case IP_MAX_LENGTH:
-        n.maxLength = static_cast<int>(arg0);
-        break;
-      default: break;
-    }
-    return;
+    affectsMeasure = (propId == TP_TEXT || propId == TP_FONT_SIZE || propId == TP_FONT_WEIGHT ||
+                      propId == TP_FONT_FAMILY || propId == TP_TEXT_WRAP || propId == TP_MAX_LINES ||
+                      propId == IP_HINT);
+  } else if (opcode == WOP_IMAGE || opcode == WOP_STD_IMAGE) {
+    affectsMeasure = (propId == IMP_SRC);
   }
-
-  if (opcode == WOP_SWITCH || opcode == WOP_STD_SWITCH) {
-    switch (propId) {
-      case SWP_CHECKED:
-        n.checked = (arg0 != 0);
-        if (!n.everRendered) n.thumbAnim = n.checked ? 1.0f : 0.0f;
-        break;
-      case SWP_ACCENT_COLOR:
-        n.accentColor = arg0;
-        break;
-      case SWP_OFF_BG_COLOR:
-        n.offBgColor = arg0;
-        break;
-      default: break;
-    }
-    return;
-  }
-
-  if (opcode == WOP_SLIDER || opcode == WOP_STD_SLIDER) {
-    switch (propId) {
-      case SLP_VALUE: n.value = bitsToFloat(arg0); break;
-      case SLP_MIN_VALUE: n.minValue = bitsToFloat(arg0); break;
-      case SLP_MAX_VALUE: n.maxValue = bitsToFloat(arg0); break;
-      case SLP_ACCENT_COLOR: n.accentColor = arg0; break;
-      default: break;
-    }
-    return;
-  }
-
-  if (opcode == WOP_PROGRESS || opcode == WOP_STD_PROGRESS) {
-    switch (propId) {
-      case PRP_VALUE: n.value = bitsToFloat(arg0); break;
-      case PRP_MAX_VALUE: n.maxValue = std::max(0.0001f, bitsToFloat(arg0)); break;
-      case PRP_ACCENT_COLOR: n.accentColor = arg0; break;
-      case PRP_TRACK_COLOR: n.trackColor = arg0; break;
-      default: break;
-    }
-    return;
-  }
-
-  if (opcode == WOP_ACTIVITY_INDICATOR || opcode == WOP_STD_ACTIVITY) {
-    switch (propId) {
-      case ACP_BUSY: n.busy = (arg0 != 0); break;
-      case ACP_ACCENT_COLOR: n.accentColor = arg0; break;
-      default: break;
-    }
-    return;
-  }
-
-  if (opcode == WOP_SCROLL || opcode == WOP_STD_SCROLL) {
-    switch (propId) {
-      case SCP_ORIENTATION: n.scrollOrientation = static_cast<int>(arg0); layoutDirty_ = true; break;
-      case SCP_SCROLL_X: n.scrollX = bitsToFloat(arg0); clampScrollOffsets(n); break;
-      case SCP_SCROLL_Y: n.scrollY = bitsToFloat(arg0); clampScrollOffsets(n); break;
-      case SCP_SCROLL_TO:
-        n.scrollX = bitsToFloat(arg0);
-        n.scrollY = bitsToFloat(arg1);
-        clampScrollOffsets(n);
-        break;
-      case SCP_SHOW_INDICATOR: n.showScrollbar = (arg0 != 0); break;
-      case SCP_CONTENT_SIZE:
-        n.contentWidth = std::max(0.0f, bitsToFloat(arg0));
-        n.contentHeight = std::max(0.0f, bitsToFloat(arg1));
-        clampScrollOffsets(n);
-        break;
-      default: break;
-    }
-    return;
-  }
-
-  if (opcode == WOP_IMAGE || opcode == WOP_STD_IMAGE) {
-    switch (propId) {
-      case IMP_SRC: {
-        std::string next = slabData ? std::string(reinterpret_cast<const char*>(slabData), slabLen) : "";
-        if (next != n.imageSrc) {
-          n.imageSrc = std::move(next);
-          n.imageDirty = true;
-          n.imageNaturalW = 0.0f;
-          n.imageNaturalH = 0.0f;
-          layoutDirty_ = true;
-        }
-        break;
-      }
-      case IMP_STRETCH: n.imageStretch = static_cast<int>(arg0); break;
-      case IMP_TINT_COLOR: n.tintColor = arg0; break;
-      default: break;
-    }
-    return;
+  if (affectsMeasure) {
+    if (mason_) ns_mason_mark_dirty(mason_, nodeId);
+    layoutDirty_ = true;
   }
 }
 
 /* ============================================================================
- * Shared Fluent / Adwaita Scene Painting (NsCanvas2D)
+ * Real Native OS Event Callbacks & Synthetic Test Forwarders
  * ============================================================================ */
-
-void NsDesktopEngine::paintTree(NsCanvas2D& canvas) {
-  ensureLayoutUpToDate();
-  canvas.clear(NsColorRgba(windowBgColor_));
-  if (rootId_ != 0 && nodes_.find(rootId_) != nodes_.end()) {
-    paintNode(canvas, rootId_);
-  }
-}
-
-void NsDesktopEngine::paintNode(NsCanvas2D& canvas, uint32_t nodeId) {
-  auto it = nodes_.find(nodeId);
-  if (it == nodes_.end()) return;
-  NsDesktopNode& node = it->second;
-  node.everRendered = true;
-  if (node.visibility != 0 || node.display == 2) return;
-  if (node.opacity <= 0.001f || node.width <= 0.0f || node.height <= 0.0f) return;
-
-  const bool isAdwaita = (themeStyle() == NsThemeStyle::Adwaita);
-  const float w = node.width;
-  const float h = node.height;
-  const float radius = std::min(node.cornerRadius, std::min(w, h) * 0.5f);
-
-  canvas.pushOpacity(node.opacity);
-  canvas.pushTransform(
-    node.x + node.translateX,
-    node.y + node.translateY,
-    node.scaleX,
-    node.scaleY,
-    node.rotateDeg,
-    w * node.originX,
-    h * node.originY
-  );
-
-  // 1. Background fill
-  uint32_t bg = node.bgColor;
-  if (node.kind == NodeKind::Button && (bg & 0xffu) == 0u) {
-    bg = isAdwaita
-           ? (darkMode_ ? 0x303038ffu : 0xeaeaefffu)
-           : (darkMode_ ? 0x2d2d30ffu : 0xf3f3f3ffu);
-  } else if (node.kind == NodeKind::Input && (bg & 0xffu) == 0u) {
-    bg = isAdwaita
-           ? (darkMode_ ? 0x26262effu : 0xffffffffu)
-           : (darkMode_ ? 0x2b2b2effu : 0xffffffffu);
-  }
-
-  if ((bg & 0xffu) > 0u) {
-    canvas.fillRoundedRect(0.0f, 0.0f, w, h, radius, radius, NsColorRgba(bg));
-  }
-
-  // Interactive hover / pressed overlay for Buttons & tapEnabled containers
-  if (node.kind == NodeKind::Button || node.tapEnabled) {
-    if (pressedNodeId_ == node.id) {
-      canvas.fillRoundedRect(0.0f, 0.0f, w, h, radius, radius, NsColorRgba(0x00000029u)); // ~16% black
-    } else if (hoveredNodeId_ == node.id) {
-      uint32_t hoverOverlay = darkMode_ ? 0xffffff14u : 0x0000000du; // ~8% white / ~5% black
-      canvas.fillRoundedRect(0.0f, 0.0f, w, h, radius, radius, NsColorRgba(hoverOverlay));
-    }
-  }
-
-  // 2. Border stroke
-  float bw = node.borderWidth;
-  uint32_t bc = node.borderColor;
-  if (node.kind == NodeKind::Input) {
-    if (bw <= 0.0f) bw = 1.0f;
-    if ((bc & 0xffu) == 0u) bc = darkMode_ ? 0x4b5563ffu : 0xd1d5dbffu;
-  }
-  if (bw > 0.0f && (bc & 0xffu) > 0u) {
-    float inset = bw * 0.5f;
-    float rw = std::max(0.0f, w - bw);
-    float rh = std::max(0.0f, h - bw);
-    float br = std::max(0.0f, radius - inset);
-    canvas.strokeRoundedRect(inset, inset, rw, rh, br, br, bw, NsColorRgba(bc));
-  }
-
-  // Platform-authentic focus ring for focused TextField
-  if (node.kind == NodeKind::Input && focusedNodeId_ == node.id) {
-    if (isAdwaita) {
-      uint32_t ringCol = darkMode_ ? 0x3584e4ffu : 0x1c71d8ffu;
-      float r = std::max(radius, 6.0f);
-      canvas.strokeRoundedRect(1.0f, 1.0f, std::max(0.0f, w - 2.0f), std::max(0.0f, h - 2.0f), r, r, 2.0f, NsColorRgba(ringCol));
-    } else {
-      uint32_t ringCol = darkMode_ ? 0x60cdffffu : 0x0078d4ffu;
-      float r = std::max(radius, 4.0f);
-      canvas.strokeRoundedRect(1.0f, 1.0f, std::max(0.0f, w - 2.0f), std::max(0.0f, h - 2.0f), r, r, 1.5f, NsColorRgba(ringCol));
-      float barX = r * 0.5f;
-      float barW = std::max(0.0f, w - r);
-      canvas.fillRoundedRect(barX, std::max(0.0f, h - 2.5f), barW, 2.5f, 0.0f, 0.0f, NsColorRgba(ringCol));
-    }
-  }
-
-  // 3. Widget-specific content
-  switch (node.kind) {
-    case NodeKind::Text:
-    case NodeKind::Button:
-      paintTextContent(canvas, node, node.text, node.textColor, false);
-      break;
-    case NodeKind::Input: {
-      bool showHint = node.text.empty() && !node.hint.empty();
-      std::string display;
-      if (showHint) {
-        display = node.hint;
-      } else if (node.secure && !node.text.empty()) {
-        size_t cnt = utf8::countCodepoints(node.text);
-        display.reserve(cnt * 3);
-        for (size_t i = 0; i < cnt; ++i) display.append("\xe2\x80\xa2");
-      } else {
-        display = node.text;
-      }
-      uint32_t col = showHint ? node.placeholderColor : node.textColor;
-      paintTextContent(canvas, node, display, col, focusedNodeId_ == node.id);
-      break;
-    }
-    case NodeKind::Switch:
-      paintSwitch(canvas, node);
-      break;
-    case NodeKind::Slider:
-      paintSlider(canvas, node);
-      break;
-    case NodeKind::Progress:
-      paintProgress(canvas, node);
-      break;
-    case NodeKind::ActivityIndicator:
-      paintActivityIndicator(canvas, node);
-      break;
-    case NodeKind::Image: {
-      if (node.imageDirty) {
-        node.imageDirty = false;
-        node.imageNaturalW = 0.0f;
-        node.imageNaturalH = 0.0f;
-        if (backend_ && !node.imageSrc.empty()) {
-          backend_->measureImage(node.imageSrc, node.imageNaturalW, node.imageNaturalH);
-        }
-      }
-      if (node.imageSrc.empty()) {
-        uint32_t placeholder = isAdwaita
-                                 ? (darkMode_ ? 0x2a2a32ffu : 0xe5e7ebffu)
-                                 : (darkMode_ ? 0x2a2a30ffu : 0xe5e7ebffu);
-        canvas.fillRoundedRect(0.0f, 0.0f, w, h, 4.0f, 4.0f, NsColorRgba(placeholder));
-      } else {
-        canvas.drawImage(node.imageSrc, 0.0f, 0.0f, w, h, node.imageStretch, radius);
-      }
-      break;
-    }
-    default:
-      break;
-  }
-
-  // 4. Children (with rounded/rect clipping & ScrollView translation)
-  if (!node.children.empty()) {
-    bool clip = node.clipToBounds || node.kind == NodeKind::Scroll;
-    if (clip) {
-      canvas.pushClip(0.0f, 0.0f, w, h, radius);
-    }
-
-    if (node.kind == NodeKind::Scroll) {
-      canvas.pushTransform(-node.scrollX, -node.scrollY, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f);
-    }
-
-    auto childrenCopy = node.children;
-    for (uint32_t cid : childrenCopy) {
-      paintNode(canvas, cid);
-    }
-
-    if (node.kind == NodeKind::Scroll) {
-      canvas.popTransform();
-      if (node.showScrollbar) {
-        paintScrollbars(canvas, node);
-      }
-    }
-
-    if (clip) {
-      canvas.popClip();
-    }
-  }
-
-  canvas.popTransform();
-  canvas.popOpacity();
-}
-
-void NsDesktopEngine::paintTextContent(
-  NsCanvas2D& canvas,
-  const NsDesktopNode& node,
-  const std::string& displayText,
-  uint32_t colorRgba,
-  bool drawCaret
-) {
-  float padL = node.padLeft;
-  float padR = node.padRight;
-  float padT = node.padTop;
-  float padB = node.padBottom;
-  if (node.kind == NodeKind::Input && padL == 0.0f && padR == 0.0f) {
-    padL = 10.0f;
-    padR = 10.0f;
-  }
-  float innerW = std::max(1.0f, node.width - padL - padR);
-  float innerH = std::max(1.0f, node.height - padT - padB);
-
-  NsTextStyle style = makeTextStyle(node);
-
-  canvas.pushClip(padL, padT, innerW, innerH, 0.0f);
-
-  if (!displayText.empty()) {
-    canvas.drawText(displayText, padL, padT, innerW, innerH, style, NsColorRgba(colorRgba));
-  }
-
-  if (drawCaret) {
-    uint64_t elapsed = monotonicMs() - caretResetMs_;
-    bool visible = ((elapsed / 530ULL) % 2ULL) == 0ULL;
-    if (visible) {
-      float cx = padL;
-      float cyH = std::max(12.0f, node.fontSize * 1.25f);
-      float cyTop = padT + (innerH - cyH) * 0.5f;
-
-      if (!node.text.empty() && backend_) {
-        size_t byteIndex = std::min(node.caretBytePos, displayText.size());
-        if (node.secure) {
-          size_t cpCount = utf8::countCodepoints(node.text, node.caretBytePos);
-          byteIndex = std::min(cpCount * 3, displayText.size());
-        }
-        cx = padL + backend_->textMeasurer().measureCaretX(displayText, byteIndex, style, innerW);
-      }
-
-      uint32_t caretCol = darkMode_ ? 0xffffffffu
-                                    : (themeStyle() == NsThemeStyle::Adwaita ? 0x1e1e24ffu : 0x111827ffu);
-      canvas.fillRoundedRect(cx, cyTop, 1.5f, cyH, 0.0f, 0.0f, NsColorRgba(caretCol));
-    }
-  }
-
-  canvas.popClip();
-}
-
-void NsDesktopEngine::paintSwitch(NsCanvas2D& canvas, const NsDesktopNode& node) {
-  const bool isAdwaita = (themeStyle() == NsThemeStyle::Adwaita);
-  float t = clamp01(node.thumbAnim);
-
-  if (isAdwaita) {
-    float trackW = std::min(46.0f, node.width);
-    float trackH = std::min(24.0f, node.height);
-    float tx = (node.width - trackW) * 0.5f;
-    float ty = (node.height - trackH) * 0.5f;
-    float r = trackH * 0.5f;
-
-    uint32_t onCol = (node.accentColor & 0xffu) > 0u ? node.accentColor : (darkMode_ ? 0x3584e4ffu : 0x1c71d8ffu);
-    uint32_t offCol = (node.offBgColor & 0xffu) > 0u ? node.offBgColor : (darkMode_ ? 0x45454effu : 0xd0d0d8ffu);
-    uint32_t trackCol = lerpRgba(offCol, onCol, t);
-
-    canvas.fillRoundedRect(tx, ty, trackW, trackH, r, r, NsColorRgba(trackCol));
-
-    if (t < 0.99f) {
-      NsColorRgba borderCol = NsColorRgba(darkMode_ ? 0x62626effu : 0xb0b0bcffu).withAlphaMul(1.0f - t);
-      canvas.strokeRoundedRect(tx + 0.5f, ty + 0.5f, trackW - 1.0f, trackH - 1.0f, r - 0.5f, r - 0.5f, 1.0f, borderCol);
-    }
-
-    float thumbR = (hoveredNodeId_ == node.id) ? 9.0f : 8.5f;
-    float minX = tx + r;
-    float maxX = tx + trackW - r;
-    float cx = minX + (maxX - minX) * t;
-    float cy = ty + r;
-
-    canvas.fillCircle(cx, cy + 1.0f, thumbR, NsColorRgba(0x0000002eu)); // subtle shadow
-    canvas.fillCircle(cx, cy, thumbR, NsColorRgba(0xffffffffu));
-  } else {
-    float trackW = std::min(44.0f, node.width);
-    float trackH = std::min(22.0f, node.height);
-    float tx = (node.width - trackW) * 0.5f;
-    float ty = (node.height - trackH) * 0.5f;
-    float r = trackH * 0.5f;
-
-    uint32_t onCol = (node.accentColor & 0xffu) > 0u ? node.accentColor : 0x0078d4ffu;
-    uint32_t offCol = (node.offBgColor & 0xffu) > 0u ? node.offBgColor : (darkMode_ ? 0x3a3a3effu : 0xe5e7ebffu);
-
-    canvas.fillRoundedRect(tx, ty, trackW, trackH, r, r, NsColorRgba(t > 0.5f ? onCol : offCol));
-    if (t <= 0.5f) {
-      canvas.strokeRoundedRect(tx, ty, trackW, trackH, r, r, 1.25f, NsColorRgba(darkMode_ ? 0x8e8e93ffu : 0x6b7280ffu));
-    }
-
-    float thumbR = (hoveredNodeId_ == node.id) ? 7.5f : 6.5f;
-    float minX = tx + r;
-    float maxX = tx + trackW - r;
-    float cx = minX + (maxX - minX) * t;
-    float cy = ty + r;
-
-    canvas.fillCircle(cx, cy, thumbR, NsColorRgba((t > 0.5f || darkMode_) ? 0xffffffffu : 0x374151ffu));
-  }
-}
-
-void NsDesktopEngine::paintSlider(NsCanvas2D& canvas, const NsDesktopNode& node) {
-  const bool isAdwaita = (themeStyle() == NsThemeStyle::Adwaita);
-  float thumbOuterR = 9.0f;
-  float pad = thumbOuterR + 1.0f;
-  float trackL = pad;
-  float trackR = std::max(trackL + 1.0f, node.width - pad);
-  float cy = node.height * 0.5f;
-  float trackH = 4.0f;
-  float range = std::max(0.0001f, node.maxValue - node.minValue);
-  float frac = clamp01((node.value - node.minValue) / range);
-  float thumbX = trackL + (trackR - trackL) * frac;
-
-  uint32_t inactiveCol = isAdwaita
-                           ? (darkMode_ ? 0x45454effu : 0xd0d0d8ffu)
-                           : (darkMode_ ? 0x4b5563ffu : 0xd1d5dbffu);
-  uint32_t defaultAccent = isAdwaita
-                             ? (darkMode_ ? 0x3584e4ffu : 0x1c71d8ffu)
-                             : 0x0078d4ffu;
-  uint32_t accent = (node.accentColor & 0xffu) > 0u ? node.accentColor : defaultAccent;
-
-  canvas.fillRoundedRect(trackL, cy - trackH * 0.5f, trackR - trackL, trackH, 2.0f, 2.0f, NsColorRgba(inactiveCol));
-  canvas.fillRoundedRect(trackL, cy - trackH * 0.5f, std::max(0.0f, thumbX - trackL), trackH, 2.0f, 2.0f, NsColorRgba(accent));
-
-  if (isAdwaita) {
-    canvas.fillCircle(thumbX, cy + 1.0f, thumbOuterR, NsColorRgba(0x00000038u));
-    canvas.fillCircle(thumbX, cy, thumbOuterR, NsColorRgba(darkMode_ ? 0xf6f5f4ffu : 0xffffffffu));
-    canvas.strokeCircle(thumbX, cy, thumbOuterR - 0.5f, 1.0f, NsColorRgba(darkMode_ ? 0x5c5c66ffu : 0xc0bfbcffu));
-    float innerR = (activeSliderId_ == node.id) ? 4.2f : (hoveredNodeId_ == node.id ? 5.2f : 3.8f);
-    canvas.fillCircle(thumbX, cy, innerR, NsColorRgba(accent));
-  } else {
-    canvas.fillCircle(thumbX, cy, thumbOuterR, NsColorRgba(darkMode_ ? 0x3f3f46ffu : 0xffffffffu));
-    canvas.strokeCircle(thumbX, cy, thumbOuterR, 1.0f, NsColorRgba(darkMode_ ? 0x71717affu : 0xcbd5e1ffu));
-    float innerR = (activeSliderId_ == node.id) ? 4.5f : (hoveredNodeId_ == node.id ? 6.2f : 5.2f);
-    canvas.fillCircle(thumbX, cy, innerR, NsColorRgba(accent));
-  }
-}
-
-void NsDesktopEngine::paintProgress(NsCanvas2D& canvas, const NsDesktopNode& node) {
-  const bool isAdwaita = (themeStyle() == NsThemeStyle::Adwaita);
-  float maxBarH = isAdwaita ? 10.0f : 12.0f;
-  float h = std::max(4.0f, std::min(node.height, maxBarH));
-  float y = (node.height - h) * 0.5f;
-  float r = h * 0.5f;
-  float frac = clamp01(node.value / std::max(0.0001f, node.maxValue));
-
-  uint32_t defaultTrack = isAdwaita
-                            ? (darkMode_ ? 0x3a3a44ffu : 0xe0e0e6ffu)
-                            : (darkMode_ ? 0x374151ffu : 0xe5e7ebffu);
-  uint32_t trackCol = (node.trackColor & 0xffu) > 0u ? node.trackColor : defaultTrack;
-  canvas.fillRoundedRect(0.0f, y, node.width, h, r, r, NsColorRgba(trackCol));
-
-  if (frac > 0.001f) {
-    uint32_t defaultAccent = isAdwaita
-                               ? (darkMode_ ? 0x3584e4ffu : 0x1c71d8ffu)
-                               : 0x0078d4ffu;
-    uint32_t accent = (node.accentColor & 0xffu) > 0u ? node.accentColor : defaultAccent;
-    float fillW = std::min(node.width, std::max(h, node.width * frac));
-    canvas.fillRoundedRect(0.0f, y, fillW, h, r, r, NsColorRgba(accent));
-  }
-}
-
-void NsDesktopEngine::paintActivityIndicator(NsCanvas2D& canvas, const NsDesktopNode& node) {
-  if (!node.busy) return;
-  const bool isAdwaita = (themeStyle() == NsThemeStyle::Adwaita);
-  float size = std::min(node.width, node.height);
-  float cx = node.width * 0.5f;
-  float cy = node.height * 0.5f;
-  float r = std::max(4.0f, size * 0.38f);
-  float stroke = std::max(2.5f, size * 0.11f);
-
-  canvas.strokeCircle(cx, cy, r, stroke, NsColorRgba(darkMode_ ? 0xffffff22u : 0x0000001au));
-
-  float startRad = spinnerAngleDeg_ * kPiF / 180.0f;
-  float sweepRad = 240.0f * kPiF / 180.0f;
-  uint32_t defaultAccent = isAdwaita
-                             ? (darkMode_ ? 0x3584e4ffu : 0x1c71d8ffu)
-                             : 0x60cdffffu;
-  uint32_t accent = (node.accentColor & 0xffu) > 0u ? node.accentColor : defaultAccent;
-  canvas.strokeArc(cx, cy, r, startRad, sweepRad, stroke, NsColorRgba(accent));
-}
-
-void NsDesktopEngine::paintScrollbars(NsCanvas2D& canvas, const NsDesktopNode& node) {
-  uint32_t col = darkMode_ ? 0xffffff55u : 0x00000044u;
-  if (node.scrollOrientation == 0 && node.contentHeight > node.height + 1.0f) {
-    float barW = 6.0f;
-    float margin = 3.0f;
-    float trackH = std::max(1.0f, node.height - margin * 2.0f);
-    float thumbH = std::max(28.0f, trackH * (node.height / node.contentHeight));
-    float maxScroll = std::max(1.0f, node.contentHeight - node.height);
-    float thumbY = margin + (trackH - thumbH) * clamp01(node.scrollY / maxScroll);
-    canvas.fillRoundedRect(node.width - barW - margin, thumbY, barW, thumbH, 3.0f, 3.0f, NsColorRgba(col));
-  } else if (node.scrollOrientation == 1 && node.contentWidth > node.width + 1.0f) {
-    float barH = 6.0f;
-    float margin = 3.0f;
-    float trackW = std::max(1.0f, node.width - margin * 2.0f);
-    float thumbW = std::max(28.0f, trackW * (node.width / node.contentWidth));
-    float maxScroll = std::max(1.0f, node.contentWidth - node.width);
-    float thumbX = margin + (trackW - thumbW) * clamp01(node.scrollX / maxScroll);
-    canvas.fillRoundedRect(thumbX, node.height - barH - margin, thumbW, barH, 3.0f, 3.0f, NsColorRgba(col));
-  }
-}
-
-/* ============================================================================
- * Hit-Testing, Interaction, Input, & Animations
- * ============================================================================ */
-
-bool NsDesktopEngine::computeNodeWorldRect(uint32_t nodeId, NsRect& outRect) const {
-  auto it = nodes_.find(nodeId);
-  if (it == nodes_.end()) return false;
-
-  std::vector<uint32_t> chain;
-  uint32_t cur = nodeId;
-  while (cur != 0) {
-    chain.push_back(cur);
-    auto cit = nodes_.find(cur);
-    if (cit == nodes_.end()) break;
-    cur = cit->second.parentId;
-  }
-
-  NsMat2D m = NsMat2D::identity();
-  for (auto rit = chain.rbegin(); rit != chain.rend(); ++rit) {
-    const auto& n = nodes_.at(*rit);
-    m = NsMat2D::compose(m, computeLocalTransform(n));
-    if (*rit != nodeId && n.kind == NodeKind::Scroll) {
-      m = NsMat2D::compose(m, NsMat2D::translation(-n.scrollX, -n.scrollY));
-    }
-  }
-
-  const auto& target = it->second;
-  NsPoint p0 = m.transformPoint(0.0, 0.0);
-  NsPoint p1 = m.transformPoint(static_cast<double>(target.width), static_cast<double>(target.height));
-  float minX = std::min(p0.x, p1.x);
-  float minY = std::min(p0.y, p1.y);
-  float maxX = std::max(p0.x, p1.x);
-  float maxY = std::max(p0.y, p1.y);
-  outRect = {minX, minY, maxX - minX, maxY - minY};
-  return true;
-}
-
-uint32_t NsDesktopEngine::hitTest(float x, float y) const {
-  if (rootId_ == 0) return 0;
-  return hitTestNode(rootId_, x, y, NsMat2D::identity());
-}
-
-uint32_t NsDesktopEngine::hitTestNode(
-  uint32_t nodeId, float x, float y, const NsMat2D& parentTransform
-) const {
-  auto it = nodes_.find(nodeId);
-  if (it == nodes_.end()) return 0;
-  const auto& n = it->second;
-  if (n.visibility != 0 || n.display == 2 || n.opacity <= 0.001f) return 0;
-
-  NsMat2D world = NsMat2D::compose(parentTransform, computeLocalTransform(n));
-  NsMat2D inv;
-  if (!world.invert(inv)) return 0;
-  NsPoint local = inv.transformPoint(static_cast<double>(x), static_cast<double>(y));
-  bool inside = (local.x >= 0.0f && local.y >= 0.0f && local.x <= n.width && local.y <= n.height);
-
-  bool clip = n.clipToBounds || n.kind == NodeKind::Scroll;
-  if (clip && !inside) return 0;
-
-  NsMat2D childParent = world;
-  if (n.kind == NodeKind::Scroll) {
-    childParent = NsMat2D::compose(world, NsMat2D::translation(-n.scrollX, -n.scrollY));
-  }
-
-  for (auto rit = n.children.rbegin(); rit != n.children.rend(); ++rit) {
-    uint32_t hit = hitTestNode(*rit, x, y, childParent);
-    if (hit != 0) return hit;
-  }
-
-  return inside ? nodeId : 0;
-}
-
-uint32_t NsDesktopEngine::findAncestorOfKind(uint32_t startId, NodeKind kind) const {
-  uint32_t cur = startId;
-  while (cur != 0) {
-    auto it = nodes_.find(cur);
-    if (it == nodes_.end()) break;
-    if (it->second.kind == kind) return cur;
-    cur = it->second.parentId;
-  }
-  return 0;
-}
-
-uint32_t NsDesktopEngine::findInteractiveTarget(uint32_t hitId) const {
-  uint32_t cur = hitId;
-  while (cur != 0) {
-    auto it = nodes_.find(cur);
-    if (it == nodes_.end()) break;
-    const auto& n = it->second;
-    if (n.kind == NodeKind::Button || n.kind == NodeKind::Switch ||
-        n.kind == NodeKind::Slider || n.kind == NodeKind::Input || n.tapEnabled) {
-      return cur;
-    }
-    cur = n.parentId;
-  }
-  return hitId;
-}
-
-void NsDesktopEngine::clampScrollOffsets(NsDesktopNode& node) {
-  float maxX = std::max(0.0f, node.contentWidth - node.width);
-  float maxY = std::max(0.0f, node.contentHeight - node.height);
-  node.scrollX = std::clamp(node.scrollX, 0.0f, maxX);
-  node.scrollY = std::clamp(node.scrollY, 0.0f, maxY);
-}
-
-void NsDesktopEngine::updateSliderFromPoint(uint32_t nodeId, float x) {
-  auto it = nodes_.find(nodeId);
-  if (it == nodes_.end()) return;
-  NsRect rc{};
-  if (!computeNodeWorldRect(nodeId, rc)) return;
-  float pad = 10.0f;
-  float left = rc.left() + pad;
-  float right = std::max(left + 1.0f, rc.right() - pad);
-  float frac = clamp01((x - left) / (right - left));
-  auto& n = it->second;
-  float next = n.minValue + frac * (n.maxValue - n.minValue);
-  if (std::fabs(next - n.value) > 0.001f) {
-    n.value = next;
-    dirty_ = true;
-    NsDesktopEvent ev{};
-    ev.type = NsDesktopEventType::ValueChange;
-    ev.nodeId = nodeId;
-    ev.value = next;
-    pushEvent(ev);
-  }
-}
-
-void NsDesktopEngine::updateCursorForNode(uint32_t nodeId) {
-  if (!backend_) return;
-  NsCursorKind cursor = NsCursorKind::Default;
-  auto it = nodes_.find(nodeId);
-  if (it != nodes_.end()) {
-    auto k = it->second.kind;
-    if (k == NodeKind::Input) cursor = NsCursorKind::Text;
-    else if (k == NodeKind::Button || k == NodeKind::Switch || k == NodeKind::Slider || it->second.tapEnabled) {
-      cursor = NsCursorKind::Pointer;
-    }
-  }
-  backend_->setCursor(cursor);
-}
 
 void NsDesktopEngine::onResize(float widthDip, float heightDip) {
   if (widthDip <= 0.0f || heightDip <= 0.0f) return;
   if (std::fabs(widthDip - clientWidthDip_) > 0.5f || std::fabs(heightDip - clientHeightDip_) > 0.5f) {
     clientWidthDip_ = widthDip;
     clientHeightDip_ = heightDip;
+    syncViewportBasis(clientWidthDip_, clientHeightDip_);
     layoutDirty_ = true;
     dirty_ = true;
 
@@ -1407,290 +1272,109 @@ void NsDesktopEngine::onCloseRequested() {
   pushEvent(ev);
 }
 
-void NsDesktopEngine::onPointerMove(float x, float y) {
-  ensureLayoutUpToDate();
-  if (activeSliderId_ != 0) {
-    updateSliderFromPoint(activeSliderId_, x);
-    return;
-  }
-  uint32_t hit = hitTest(x, y);
-  uint32_t target = findInteractiveTarget(hit);
-  if (target != hoveredNodeId_) {
-    hoveredNodeId_ = target;
-    dirty_ = true;
-    NsDesktopEvent ev{};
-    ev.type = NsDesktopEventType::Hover;
-    ev.nodeId = target;
-    ev.x = x;
-    ev.y = y;
-    pushEvent(ev);
-  }
-  updateCursorForNode(target);
-}
-
-void NsDesktopEngine::onPointerLeave() {
-  if (hoveredNodeId_ != 0) {
-    hoveredNodeId_ = 0;
-    dirty_ = true;
-  }
-  if (backend_) {
-    backend_->setCursor(NsCursorKind::Default);
-  }
-}
-
-void NsDesktopEngine::onPointerDown(float x, float y) {
-  ensureLayoutUpToDate();
-  uint32_t hit = hitTest(x, y);
-  uint32_t target = findInteractiveTarget(hit);
-  pressedNodeId_ = target;
-  dirty_ = true;
-
-  auto it = nodes_.find(target);
-  if (it != nodes_.end() && it->second.kind == NodeKind::Input && it->second.editable) {
-    if (focusedNodeId_ != target) {
-      if (focusedNodeId_ != 0) {
-        NsDesktopEvent blurEv{};
-        blurEv.type = NsDesktopEventType::Blur;
-        blurEv.nodeId = focusedNodeId_;
-        pushEvent(blurEv);
-      }
-      focusedNodeId_ = target;
-      it->second.caretBytePos = it->second.text.size();
-      caretResetMs_ = monotonicMs();
-      NsDesktopEvent focusEv{};
-      focusEv.type = NsDesktopEventType::Focus;
-      focusEv.nodeId = target;
-      pushEvent(focusEv);
-    }
-  } else if (focusedNodeId_ != 0) {
-    NsDesktopEvent blurEv{};
-    blurEv.type = NsDesktopEventType::Blur;
-    blurEv.nodeId = focusedNodeId_;
-    pushEvent(blurEv);
-    focusedNodeId_ = 0;
-  }
-
-  if (it != nodes_.end() && it->second.kind == NodeKind::Slider) {
-    activeSliderId_ = target;
-    if (backend_) backend_->setPointerCapture(true);
-    updateSliderFromPoint(target, x);
-  }
-}
-
-void NsDesktopEngine::onPointerUp(float x, float y) {
-  ensureLayoutUpToDate();
-  if (activeSliderId_ != 0) {
-    updateSliderFromPoint(activeSliderId_, x);
-    activeSliderId_ = 0;
-    if (backend_) backend_->setPointerCapture(false);
-    pressedNodeId_ = 0;
-    dirty_ = true;
-    return;
-  }
-
-  uint32_t hit = hitTest(x, y);
-  uint32_t target = findInteractiveTarget(hit);
-  uint32_t pressed = pressedNodeId_;
-  pressedNodeId_ = 0;
-  dirty_ = true;
-
-  if (target != 0 && target == pressed) {
-    auto it = nodes_.find(target);
-    if (it != nodes_.end()) {
-      if (it->second.kind == NodeKind::Switch) {
-        it->second.checked = !it->second.checked;
-        NsDesktopEvent ev{};
-        ev.type = NsDesktopEventType::CheckedChange;
-        ev.nodeId = target;
-        ev.checked = it->second.checked;
-        pushEvent(ev);
-      }
-      NsDesktopEvent tap{};
-      tap.type = NsDesktopEventType::Tap;
-      tap.nodeId = target;
-      tap.x = x;
-      tap.y = y;
-      pushEvent(tap);
-    }
-  }
-}
-
-void NsDesktopEngine::onWheel(float x, float y, float deltaY, float deltaX) {
-  ensureLayoutUpToDate();
-  uint32_t hit = hitTest(x, y);
-  uint32_t scrollId = findAncestorOfKind(hit, NodeKind::Scroll);
-  if (scrollId == 0) return;
-  auto it = nodes_.find(scrollId);
-  if (it == nodes_.end()) return;
-  auto& n = it->second;
-  float prevX = n.scrollX, prevY = n.scrollY;
-  if (n.scrollOrientation == 0) {
-    n.scrollY -= deltaY;
-  } else {
-    n.scrollX -= (deltaX != 0.0f ? deltaX : deltaY);
-  }
-  clampScrollOffsets(n);
-  if (n.scrollX != prevX || n.scrollY != prevY) {
-    dirty_ = true;
-    NsDesktopEvent ev{};
-    ev.type = NsDesktopEventType::Scroll;
-    ev.nodeId = scrollId;
-    ev.scrollX = n.scrollX;
-    ev.scrollY = n.scrollY;
-    pushEvent(ev);
-  }
-}
-
-void NsDesktopEngine::onCharInput(uint32_t unicodeCp) {
-  if (focusedNodeId_ == 0) return;
-  auto it = nodes_.find(focusedNodeId_);
-  if (it == nodes_.end() || it->second.kind != NodeKind::Input || !it->second.editable) return;
-  if (unicodeCp < 32u || unicodeCp == 127u) return;
-  auto& n = it->second;
-  if (n.maxLength > 0 && static_cast<int>(utf8::countCodepoints(n.text)) >= n.maxLength) return;
-
-  std::string encoded;
-  utf8::appendCodepoint(encoded, unicodeCp);
-  size_t pos = std::min(n.caretBytePos, n.text.size());
-  n.text.insert(pos, encoded);
-  n.caretBytePos = pos + encoded.size();
-  caretResetMs_ = monotonicMs();
-  dirty_ = true;
-
+void NsDesktopEngine::onNativeTap(uint32_t nodeId, float x, float y) {
   NsDesktopEvent ev{};
-  ev.type = NsDesktopEventType::TextChange;
-  ev.nodeId = focusedNodeId_;
-  ev.text = n.text;
+  ev.type = NsDesktopEventType::Tap;
+  ev.nodeId = nodeId;
+  ev.x = x;
+  ev.y = y;
   pushEvent(ev);
 }
 
-void NsDesktopEngine::onKeyDown(uint32_t keyCode) {
-  if (focusedNodeId_ == 0) return;
-  auto it = nodes_.find(focusedNodeId_);
-  if (it == nodes_.end() || it->second.kind != NodeKind::Input || !it->second.editable) return;
-  auto& n = it->second;
-  bool changed = false;
+void NsDesktopEngine::onNativeHover(uint32_t nodeId, float x, float y) {
+  NsDesktopEvent ev{};
+  ev.type = NsDesktopEventType::Hover;
+  ev.nodeId = nodeId;
+  ev.x = x;
+  ev.y = y;
+  pushEvent(ev);
+}
 
-  if (keyCode == kVkBack || keyCode == kGdkBackSpace) {
-    if (n.caretBytePos > 0 && !n.text.empty()) {
-      size_t endPos = std::min(n.caretBytePos, n.text.size());
-      size_t prevPos = utf8::prevBoundary(n.text, endPos);
-      n.text.erase(prevPos, endPos - prevPos);
-      n.caretBytePos = prevPos;
-      changed = true;
-    }
-  } else if (keyCode == kVkDelete || keyCode == kGdkDelete) {
-    if (n.caretBytePos < n.text.size()) {
-      size_t nextPos = utf8::nextBoundary(n.text, n.caretBytePos);
-      n.text.erase(n.caretBytePos, nextPos - n.caretBytePos);
-      changed = true;
-    }
-  } else if (keyCode == kVkLeft || keyCode == kGdkLeft) {
-    if (n.caretBytePos > 0) {
-      n.caretBytePos = utf8::prevBoundary(n.text, n.caretBytePos);
-      dirty_ = true;
-    }
-  } else if (keyCode == kVkRight || keyCode == kGdkRight) {
-    if (n.caretBytePos < n.text.size()) {
-      n.caretBytePos = utf8::nextBoundary(n.text, n.caretBytePos);
-      dirty_ = true;
-    }
-  } else if (keyCode == kVkHome || keyCode == kGdkHome) {
-    n.caretBytePos = 0;
-    dirty_ = true;
-  } else if (keyCode == kVkEnd || keyCode == kGdkEnd) {
-    n.caretBytePos = n.text.size();
-    dirty_ = true;
-  } else if (keyCode == kVkEscape || keyCode == kGdkEscape) {
-    NsDesktopEvent blurEv{};
-    blurEv.type = NsDesktopEventType::Blur;
-    blurEv.nodeId = focusedNodeId_;
-    pushEvent(blurEv);
-    focusedNodeId_ = 0;
-    dirty_ = true;
-    return;
-  }
+void NsDesktopEngine::onNativeTextChange(uint32_t nodeId, const std::string& utf8Text) {
+  NsDesktopEvent ev{};
+  ev.type = NsDesktopEventType::TextChange;
+  ev.nodeId = nodeId;
+  ev.text = utf8Text;
+  pushEvent(ev);
+}
 
-  caretResetMs_ = monotonicMs();
-  if (changed) {
-    dirty_ = true;
-    NsDesktopEvent ev{};
-    ev.type = NsDesktopEventType::TextChange;
-    ev.nodeId = focusedNodeId_;
-    ev.text = n.text;
-    pushEvent(ev);
+void NsDesktopEngine::onNativeCheckedChange(uint32_t nodeId, bool checked) {
+  NsDesktopEvent ev{};
+  ev.type = NsDesktopEventType::CheckedChange;
+  ev.nodeId = nodeId;
+  ev.checked = checked;
+  pushEvent(ev);
+}
+
+void NsDesktopEngine::onNativeValueChange(uint32_t nodeId, float value) {
+  NsDesktopEvent ev{};
+  ev.type = NsDesktopEventType::ValueChange;
+  ev.nodeId = nodeId;
+  ev.value = value;
+  pushEvent(ev);
+}
+
+void NsDesktopEngine::onNativeScroll(uint32_t nodeId, float scrollX, float scrollY) {
+  auto it = nodes_.find(nodeId);
+  if (it != nodes_.end()) {
+    it->second.scrollX = scrollX;
+    it->second.scrollY = scrollY;
   }
+  NsDesktopEvent ev{};
+  ev.type = NsDesktopEventType::Scroll;
+  ev.nodeId = nodeId;
+  ev.scrollX = scrollX;
+  ev.scrollY = scrollY;
+  pushEvent(ev);
+}
+
+void NsDesktopEngine::onNativeFocus(uint32_t nodeId) {
+  NsDesktopEvent ev{};
+  ev.type = NsDesktopEventType::Focus;
+  ev.nodeId = nodeId;
+  pushEvent(ev);
+}
+
+void NsDesktopEngine::onNativeBlur(uint32_t nodeId) {
+  NsDesktopEvent ev{};
+  ev.type = NsDesktopEventType::Blur;
+  ev.nodeId = nodeId;
+  pushEvent(ev);
+}
+
+void NsDesktopEngine::markNodeDirty(uint32_t nodeId) {
+  if (mason_ && nodeId != 0) ns_mason_mark_dirty(mason_, nodeId);
+  layoutDirty_ = true;
+  dirty_ = true;
 }
 
 void NsDesktopEngine::simulateClick(float x, float y) {
-  onPointerMove(x, y);
-  onPointerDown(x, y);
-  onPointerUp(x, y);
-  // Settle toggled switches immediately for deterministic synthetic click screenshots
-  for (auto& kv : nodes_) {
-    if (kv.second.kind == NodeKind::Switch) {
-      kv.second.thumbAnim = kv.second.checked ? 1.0f : 0.0f;
-    }
-  }
-  if (dirty_) render();
+  ensureLayoutUpToDate();
+  if (backend_) backend_->simulateClick(x, y);
+  if (layoutDirty_ || dirty_) render();
 }
 
 void NsDesktopEngine::simulateMove(float x, float y) {
-  onPointerMove(x, y);
-  if (dirty_) render();
+  ensureLayoutUpToDate();
+  if (backend_) backend_->simulateMove(x, y);
 }
 
 void NsDesktopEngine::simulateScroll(float x, float y, float deltaY, float deltaX) {
-  onWheel(x, y, deltaY, deltaX);
-  if (dirty_) render();
+  ensureLayoutUpToDate();
+  if (backend_) backend_->simulateScroll(x, y, deltaY, deltaX);
+  if (layoutDirty_ || dirty_) render();
 }
 
 void NsDesktopEngine::simulateText(const std::string& utf8Text) {
-  size_t pos = 0;
-  while (pos < utf8Text.size()) {
-    uint32_t cp = utf8::decodeNext(utf8Text, pos);
-    if (cp == '\b') {
-      onKeyDown(kVkBack);
-    } else if (cp != 0u) {
-      onCharInput(cp);
-    }
-  }
-  if (dirty_) render();
+  ensureLayoutUpToDate();
+  if (backend_) backend_->simulateText(utf8Text);
+  if (layoutDirty_ || dirty_) render();
 }
 
 void NsDesktopEngine::simulateKey(uint32_t keyCode) {
-  onKeyDown(keyCode);
-  if (dirty_) render();
-}
-
-void NsDesktopEngine::stepAnimations() {
-  uint64_t now = monotonicMs();
-  float dt = std::min(0.1f, static_cast<float>(now - lastAnimTickMs_) / 1000.0f);
-  lastAnimTickMs_ = now;
-  if (dt <= 0.0f) return;
-
-  bool animating = false;
-  for (auto& kv : nodes_) {
-    auto& n = kv.second;
-    if (n.kind == NodeKind::Switch) {
-      float target = n.checked ? 1.0f : 0.0f;
-      if (std::fabs(n.thumbAnim - target) > 0.005f) {
-        float step = std::min(1.0f, dt * 12.0f);
-        n.thumbAnim += (target - n.thumbAnim) * step;
-        if (std::fabs(n.thumbAnim - target) <= 0.005f) n.thumbAnim = target;
-        animating = true;
-      }
-    } else if (n.kind == NodeKind::ActivityIndicator && n.busy && n.visibility == 0) {
-      animating = true;
-    }
-  }
-  if (animating) {
-    spinnerAngleDeg_ = std::fmod(spinnerAngleDeg_ + dt * 360.0f, 360.0f);
-    dirty_ = true;
-  }
-  if (focusedNodeId_ != 0) {
-    dirty_ = true; // blink caret
-  }
+  ensureLayoutUpToDate();
+  if (backend_) backend_->simulateKey(keyCode);
+  if (layoutDirty_ || dirty_) render();
 }
 
 void NsDesktopEngine::pushEvent(const NsDesktopEvent& ev) {
@@ -1711,8 +1395,7 @@ bool NsDesktopEngine::pumpEvents(std::vector<NsDesktopEvent>& outEvents) {
     }
   }
 
-  stepAnimations();
-  if (open_ && (dirty_ || layoutDirty_)) {
+  if (open_ && (dirty_ || layoutDirty_ || treeHierarchyDirty_)) {
     render();
   }
 

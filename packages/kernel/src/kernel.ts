@@ -44,6 +44,8 @@ export interface CommandSink<TNode extends number = NodeId> {
   setStyleI32(nodeId: TNode, propId: number, value: number): void;
   setStyleEdgesF32(nodeId: TNode, propId: number, value: number, edgeMask: number): void;
   resetStyle(nodeId: TNode): void;
+  setStyleStr?(nodeId: TNode, propId: number, value: string): void;
+  applyCssBlock?(nodeId: TNode, css: string): void;
   computeLayout(rootId: TNode, width: number, height: number): void;
   setHostBgColor(nodeId: TNode, rgba: number): void;
   setHostOpacity(nodeId: TNode, opacity: number): void;
@@ -295,6 +297,16 @@ export class CommandProducer implements CommandSink<NodeId> {
 
   resetStyle(nodeId: NodeId): void {
     this.push(Opcode.LAYOUT_RESET_STYLE, nodeId);
+  }
+
+  /** Set a UTF-8 string layout property (`Opcode.LAYOUT_SET_STR = 0x24`, `propId` = `StyleProp`). */
+  setStyleStr(nodeId: NodeId, propId: number, value: string): void {
+    this.pushString(Opcode.LAYOUT_SET_STR, nodeId, propId & 0xffff, value);
+  }
+
+  /** Emit a UTF-8 CSS declaration block (`Opcode.APPLY_CSS_BLOCK = 0x25`) for native Mason v2 parsing. */
+  applyCssBlock(nodeId: NodeId, css: string): void {
+    this.pushString(Opcode.APPLY_CSS_BLOCK, nodeId, 0, css);
   }
 
   computeLayout(rootId: NodeId, width: number, height: number): void {
@@ -589,6 +601,23 @@ export function setStyleEdgesF32<TNode extends number>(
 
 export function resetStyle<TNode extends number>(sink: CommandSink<TNode>, nodeId: TNode): void {
   sink.resetStyle(nodeId);
+}
+
+export function setStyleStr<TNode extends number>(
+  sink: CommandSink<TNode>,
+  nodeId: TNode,
+  propId: number,
+  value: string,
+): void {
+  sink.setStyleStr?.(nodeId, propId, value);
+}
+
+export function applyCssBlock<TNode extends number>(
+  sink: CommandSink<TNode>,
+  nodeId: TNode,
+  css: string,
+): void {
+  sink.applyCssBlock?.(nodeId, css);
 }
 
 export function computeLayout<TNode extends number>(

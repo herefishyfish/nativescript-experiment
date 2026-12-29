@@ -559,3 +559,18 @@ export function getStyleMatchCacheStats(): { hits: number; misses: number } {
 export function clearStyleMatchCache(): void {
   defaultRegistry.clearStyleMatchCache();
 }
+
+/**
+ * Serialize a matched CSS declaration map (e.g. from `matchElementStyles` or `parseInlineStyle`)
+ * into a single `; `-separated declaration block for `NS_MASON_RING_OP_APPLY_CSS_BLOCK` (`0x25`).
+ */
+export function serializeStyleMapToCssBlock(styles: ReadonlyMap<string, string>): string {
+  const parts: string[] = [];
+  for (const [prop, val] of styles) {
+    if (!prop || prop.startsWith('--')) continue;
+    const trimmed = val.trim();
+    if (!trimmed) continue;
+    parts.push(`${prop}: ${trimmed}`);
+  }
+  return parts.join('; ');
+}

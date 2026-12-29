@@ -1,19 +1,20 @@
-import { StyleUnit } from '@ns-experiment/kernel';
+import { Opcode, StyleProp, StyleUnit, WidgetOpcode } from '@ns-experiment/kernel';
 
 /**
- * Canonical desktop native widget opcodes aligned with `NsDesktopTypes.h` & `@ns-experiment/compat`.
+ * Canonical desktop native widget opcodes aligned with `ns_kernel.h`, `NsDesktopTypes.h` & `@ns-experiment/compat`.
  */
 export const DesktopWidgetOpcode = {
-  VIEW: 0xa0,
-  TEXT: 0xa1,
-  IMAGE: 0xa2,
-  SCROLL: 0xa3,
-  INPUT: 0xa4,
-  BUTTON: 0xaa,
-  SWITCH: 0xab,
-  SLIDER: 0xac,
-  PROGRESS: 0xad,
-  ACTIVITY_INDICATOR: 0xae,
+  VIEW: WidgetOpcode.VIEW,
+  TEXT: WidgetOpcode.TEXT,
+  IMAGE: WidgetOpcode.IMAGE,
+  SCROLL: WidgetOpcode.SCROLL,
+  INPUT: WidgetOpcode.INPUT,
+  BUTTON: WidgetOpcode.BUTTON,
+  SWITCH: WidgetOpcode.SWITCH,
+  SLIDER: WidgetOpcode.SLIDER,
+  PROGRESS: WidgetOpcode.PROGRESS,
+  ACTIVITY_INDICATOR: WidgetOpcode.ACTIVITY_INDICATOR,
+  DYNAMIC: WidgetOpcode.DYNAMIC,
 
   // StandardSabOpcode container & widget opcodes (0xB0..0xC2)
   CONTENT_VIEW: 0xb0,
@@ -37,23 +38,62 @@ export const DesktopWidgetOpcode = {
   SEARCH_BAR: 0xc2,
 } as const;
 
-/** Extended desktop layout style prop IDs aligned with `NsDesktopTypes.h` (`OP_LAYOUT_SET_F32` / `I32`). */
-export const DesktopStyleProp = {
-  ABS_LEFT: 40,
-  ABS_TOP: 41,
-  WRAP_ITEM_WIDTH: 42,
-  WRAP_ITEM_HEIGHT: 43,
+/** Extended desktop layout opcodes aligned with `ns_kernel.h` & `ns_mason_v2.h`. */
+export const DesktopLayoutOpcode = {
+  LAYOUT_SET_STR: Opcode.LAYOUT_SET_STR,
+  APPLY_CSS_BLOCK: Opcode.APPLY_CSS_BLOCK,
+} as const;
 
-  HORIZONTAL_ALIGNMENT: 50,
-  VERTICAL_ALIGNMENT: 51,
-  ORIENTATION: 52,
-  GRID_ROW: 53,
-  GRID_COL: 54,
-  GRID_ROW_SPAN: 55,
-  GRID_COL_SPAN: 56,
-  DOCK: 57,
-  STRETCH_LAST_CHILD: 58,
-  FLEX_ORDER: 59,
+/** Extended desktop layout style prop IDs aligned with `ns_kernel.h`, `NsDesktopTypes.h` & `ns_mason_v2.h`. */
+export const DesktopStyleProp = {
+  ABS_LEFT: StyleProp.ABS_LEFT,
+  ABS_TOP: StyleProp.ABS_TOP,
+  WRAP_ITEM_WIDTH: StyleProp.WRAP_ITEM_WIDTH,
+  WRAP_ITEM_HEIGHT: StyleProp.WRAP_ITEM_HEIGHT,
+
+  HORIZONTAL_ALIGNMENT: StyleProp.HORIZONTAL_ALIGNMENT,
+  VERTICAL_ALIGNMENT: StyleProp.VERTICAL_ALIGNMENT,
+  ORIENTATION: StyleProp.ORIENTATION,
+  GRID_ROW: StyleProp.GRID_ROW,
+  GRID_COL: StyleProp.GRID_COL,
+  GRID_ROW_SPAN: StyleProp.GRID_ROW_SPAN,
+  GRID_COL_SPAN: StyleProp.GRID_COL_SPAN,
+  DOCK: StyleProp.DOCK,
+  STRETCH_LAST_CHILD: StyleProp.STRETCH_LAST_CHILD,
+  FLEX_ORDER: StyleProp.FLEX_ORDER,
+
+  // Extended CSS Grid & Web Layout props (60..81)
+  GRID_TEMPLATE_COLS: StyleProp.GRID_TEMPLATE_COLS,
+  GRID_TEMPLATE_ROWS: StyleProp.GRID_TEMPLATE_ROWS,
+  GRID_AUTO_FLOW: StyleProp.GRID_AUTO_FLOW,
+  GRID_AUTO_COLS: StyleProp.GRID_AUTO_COLS,
+  GRID_AUTO_ROWS: StyleProp.GRID_AUTO_ROWS,
+  GRID_COL_START: StyleProp.GRID_COL_START,
+  GRID_COL_END: StyleProp.GRID_COL_END,
+  GRID_ROW_START: StyleProp.GRID_ROW_START,
+  GRID_ROW_END: StyleProp.GRID_ROW_END,
+  GRID_COLUMN: StyleProp.GRID_COLUMN,
+  GRID_ROW_SHORTHAND: StyleProp.GRID_ROW_SHORTHAND,
+  ALIGN_CONTENT: StyleProp.ALIGN_CONTENT,
+  JUSTIFY_ITEMS: StyleProp.JUSTIFY_ITEMS,
+  JUSTIFY_SELF: StyleProp.JUSTIFY_SELF,
+  OVERFLOW_X: StyleProp.OVERFLOW_X,
+  OVERFLOW_Y: StyleProp.OVERFLOW_Y,
+  LAYOUT_MODE: StyleProp.LAYOUT_MODE,
+  IS_LAYOUT_ONLY: StyleProp.IS_LAYOUT_ONLY,
+  BOX_SIZING: StyleProp.BOX_SIZING,
+  SCROLLBAR_WIDTH: StyleProp.SCROLLBAR_WIDTH,
+  GRID_COL_SPAN_EXACT: StyleProp.GRID_COL_SPAN_EXACT,
+  GRID_ROW_SPAN_EXACT: StyleProp.GRID_ROW_SPAN_EXACT,
+
+  // Extended CSS v2.1.0 layout props (82..88)
+  GRID_TEMPLATE_AREAS: StyleProp.GRID_TEMPLATE_AREAS,
+  GRID_AREA: StyleProp.GRID_AREA,
+  DIRECTION: StyleProp.DIRECTION,
+  WRITING_MODE: StyleProp.WRITING_MODE,
+  Z_INDEX: StyleProp.Z_INDEX,
+  FLOAT: StyleProp.FLOAT,
+  CLEAR: StyleProp.CLEAR,
 } as const;
 
 export const DesktopViewProp = {

@@ -2,6 +2,7 @@ export {
   DesktopActivityProp,
   DesktopImageProp,
   DesktopInputProp,
+  DesktopLayoutOpcode,
   DesktopProgressProp,
   DesktopScrollProp,
   DesktopSliderProp,
@@ -16,6 +17,7 @@ export {
 } from './protocol.js';
 
 export {
+  createDesktopPlatformDriver,
   createDesktopRuntime,
   isDesktopNativeAddonAvailable,
   loadDesktopNativeAddon,
@@ -25,6 +27,7 @@ export {
   type DesktopHostPlatform,
   type DesktopNativeHostAddon,
   type DesktopNativeHostStatsRaw,
+  type DesktopPlatformDriverOptions,
   type DesktopRuntime,
   type DesktopRuntimeStats,
   type DesktopTextMetrics,

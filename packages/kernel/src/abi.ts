@@ -121,6 +121,10 @@ export enum Opcode {
   LAYOUT_SET_I32 = 0x21,
   LAYOUT_SET_EDGES_F32 = 0x22,
   LAYOUT_RESET_STYLE = 0x23,
+  /** UTF-8 string layout property (`prop_id` = `StyleProp`, slab payload = UTF-8 string). */
+  LAYOUT_SET_STR = 0x24,
+  /** Full CSS declaration block (`prop_id` = `0`, slab payload = UTF-8 CSS block). */
+  APPLY_CSS_BLOCK = 0x25,
 
   // Host / Views (0x60 - 0x9F)
   HOST_SET_BG_COLOR = 0x60,
@@ -149,6 +153,8 @@ export enum WidgetOpcode {
   BUTTON = 0xaa,
   SWITCH = 0xab,
   SLIDER = 0xac,
+  PROGRESS = 0xad,
+  ACTIVITY_INDICATOR = 0xae,
   /** Dynamic wire widget dispatch carrying a 16-bit dynamic `propId` (`1..65535`). */
   DYNAMIC = 0xff,
 }
@@ -274,6 +280,57 @@ export enum StyleProp {
   PADDING = 31,
   BORDER = 32,
   INSET = 33,
+
+  // Extended compat / desktop f32 layout properties (40..43)
+  ABS_LEFT = 40,
+  ABS_TOP = 41,
+  WRAP_ITEM_WIDTH = 42,
+  WRAP_ITEM_HEIGHT = 43,
+
+  // Extended compat / desktop i32 layout properties (50..59)
+  HORIZONTAL_ALIGNMENT = 50,
+  VERTICAL_ALIGNMENT = 51,
+  ORIENTATION = 52,
+  GRID_ROW = 53,
+  GRID_COL = 54,
+  GRID_ROW_SPAN = 55,
+  GRID_COL_SPAN = 56,
+  DOCK = 57,
+  STRETCH_LAST_CHILD = 58,
+  FLEX_ORDER = 59,
+
+  // Extended CSS Grid & Web layout properties (60..81, aligned 1-to-1 with ns_mason_v2.h)
+  GRID_TEMPLATE_COLS = 60,
+  GRID_TEMPLATE_ROWS = 61,
+  GRID_AUTO_FLOW = 62,
+  GRID_AUTO_COLS = 63,
+  GRID_AUTO_ROWS = 64,
+  GRID_COL_START = 65,
+  GRID_COL_END = 66,
+  GRID_ROW_START = 67,
+  GRID_ROW_END = 68,
+  GRID_COLUMN = 69,
+  GRID_ROW_SHORTHAND = 70,
+  ALIGN_CONTENT = 71,
+  JUSTIFY_ITEMS = 72,
+  JUSTIFY_SELF = 73,
+  OVERFLOW_X = 74,
+  OVERFLOW_Y = 75,
+  LAYOUT_MODE = 76,
+  IS_LAYOUT_ONLY = 77,
+  BOX_SIZING = 78,
+  SCROLLBAR_WIDTH = 79,
+  GRID_COL_SPAN_EXACT = 80,
+  GRID_ROW_SPAN_EXACT = 81,
+
+  // Extended CSS v2.1.0 layout properties (82..88)
+  GRID_TEMPLATE_AREAS = 82,
+  GRID_AREA = 83,
+  DIRECTION = 84,
+  WRITING_MODE = 85,
+  Z_INDEX = 86,
+  FLOAT = 87,
+  CLEAR = 88,
 }
 
 /** Dimension units matching MasonKit's `CMasonDimensionType` (Auto=0, Points=1, Percent=2). */

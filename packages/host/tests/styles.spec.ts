@@ -16,6 +16,7 @@ import {
   splitTopLevelComma,
   type StyledElementLike,
 } from '../src/index.js';
+import { matchHostMediaQuery, serializeStyleMapToCssBlock } from '../src/styles.js';
 
 function makeEl(partial: Partial<StyledElementLike> & { tag: string }): StyledElementLike {
   return {
@@ -202,5 +203,18 @@ describe('@ns-experiment/host styles', () => {
       scopeIds: new Set(['data-ns-scope-1']),
     });
     expect(matchElementStyles(scopedPill, customSheet).get('border-radius')).toBe('99px');
+  });
+
+  it('serializes matched styles to CSS declaration blocks and evaluates rem media queries', () => {
+    const map = new Map<string, string>([
+      ['background', 'linear-gradient(135deg, #0ea5e9, #6366f1)'],
+      ['--token', '#fff'],
+      ['box-shadow', '0 8px 24px rgb(0 0 0 / 25%)'],
+    ]);
+    expect(serializeStyleMapToCssBlock(map)).toBe(
+      'background: linear-gradient(135deg, #0ea5e9, #6366f1); box-shadow: 0 8px 24px rgb(0 0 0 / 25%)',
+    );
+    expect(matchHostMediaQuery('(min-width: 40rem)', { width: 640 })).toBe(true);
+    expect(matchHostMediaQuery('(min-width: 40rem)', { width: 639 })).toBe(false);
   });
 });

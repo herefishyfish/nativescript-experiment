@@ -1172,6 +1172,38 @@ static void ns_kernel_dispatch_slot(ns_kernel_t *kernel,
             kernel->layout_vtable->reset_style(kernel->layout_ctx, node_id);
           }
           break;
+        case NS_OP_LAYOUT_SET_STR:
+          if (kernel->layout_vtable->set_style_str != NULL &&
+              (flags & (uint8_t)NS_CMD_FLAG_SLAB_PAYLOAD) != 0u) {
+            if (arg0 > ring->slab_capacity ||
+                arg1 > (ring->slab_capacity - arg0)) {
+              break;
+            }
+            {
+              const uint8_t *slab_data = arg1 > 0u
+                                             ? (const uint8_t *)(ring->slab + arg0)
+                                             : (const uint8_t *)"";
+              kernel->layout_vtable->set_style_str(
+                  kernel->layout_ctx, node_id, prop_id, slab_data, arg1);
+            }
+          }
+          break;
+        case NS_OP_APPLY_CSS_BLOCK:
+          if (kernel->layout_vtable->apply_css_block != NULL &&
+              (flags & (uint8_t)NS_CMD_FLAG_SLAB_PAYLOAD) != 0u) {
+            if (arg0 > ring->slab_capacity ||
+                arg1 > (ring->slab_capacity - arg0)) {
+              break;
+            }
+            {
+              const uint8_t *slab_data = arg1 > 0u
+                                             ? (const uint8_t *)(ring->slab + arg0)
+                                             : (const uint8_t *)"";
+              kernel->layout_vtable->apply_css_block(
+                  kernel->layout_ctx, node_id, slab_data, arg1);
+            }
+          }
+          break;
         default:
           break;
       }

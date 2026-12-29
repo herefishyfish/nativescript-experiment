@@ -2,6 +2,7 @@
 
 #include "NsDesktopTypes.h"
 #include "NsPlatformBackend.h"
+#include "ns_mason_v2.h"
 
 #include <memory>
 #include <string>
@@ -10,16 +11,26 @@
 
 namespace ns::desktop {
 
+struct NsDynamicWidgetRegistration {
+  uint16_t widgetTypeId = 0;
+  uint32_t backendId = 0;
+  std::string qualifiedName;
+  std::vector<std::string> propNames;
+  uint8_t fallbackOpcode = WOP_VIEW;
+  std::shared_ptr<NsDesktopWidgetPlugin> plugin;
+};
+
 /**
- * Shared pure-ISO C++17 desktop engine owning:
- * - Lock-free SAB CommandRingBuffer decoding & node tree management
- * - All 8 NativeScript compat layout containers (`NsDesktopLayout.cpp`)
- * - Shared Fluent/Adwaita-aware scene painting (`paintTree(NsCanvas2D&)`)
- * - Hit-testing, hover/pressed state, Switch/Slider drag, TextField editing/caret,
- *   ScrollView wheel/clamping/scrollbars, and smooth animations.
+ * Pure C++17 real platform-view desktop engine (modeled after Android's
+ * `NsMasonBackend` v2 + `NsAndroidRuntime`):
+ * - Lock-free SAB CommandRingBuffer consumer (`flushRing`)
+ * - Headless Rust + Taffy `ns-mason-core` v2 layout & view flattening
+ * - Real native OS view lifecycle, prop forwarding, and dynamic widget plugins
+ *   (`0x09` / `0xFF` + `syncWireRegistry`, `0x66` `HOST_ADOPT_VIEW`)
+ * - ZERO custom canvas painting, custom hit-testing, custom caret, or custom scrollbars.
  *
- * Delegates all OS-specific work strictly through `NsDesktopWindowBackend`,
- * `NsCanvas2D`, and `NsTextMeasurer`.
+ * Delegates all OS-specific views, styling, measurement, events, and screenshots
+ * strictly through `NsPlatformViewBackend`.
  */
 class NsDesktopEngine {
 public:
@@ -44,6 +55,9 @@ public:
 
   NsDesktopStats getStats() const;
   bool getNodeRect(uint32_t nodeId, float& x, float& y, float& w, float& h);
+  std::string getNativeViewClass(uint32_t nodeId) const;
+  NsNativeViewHandle getNativeViewHandle(uint32_t nodeId) const;
+
   NsTextMetrics measureText(
     const std::string& utf8Text,
     float fontSize,
@@ -54,31 +68,45 @@ public:
   );
   bool captureScreenshot(const std::string& utf8PngPath, std::string& errOut);
 
+  // Dynamic widget plugin SPI & WireRegistry handshake
+  NsDynamicWidgetRegistration registerDynamicWidget(
+    const std::string& qualifiedName,
+    const std::vector<std::string>& propNames,
+    uint8_t fallbackOpcode = WOP_VIEW,
+    std::shared_ptr<NsDesktopWidgetPlugin> plugin = nullptr
+  );
+  std::string getWireRegistryJson() const;
+
+  // Synthetic test interaction hooks (forwarded to real OS controls in backend)
   void simulateClick(float x, float y);
   void simulateMove(float x, float y);
   void simulateScroll(float x, float y, float deltaY, float deltaX);
   void simulateText(const std::string& utf8Text);
   void simulateKey(uint32_t keyCode);
 
-  // Backend callbacks (invoked by platform window backends on OS events & paint)
-  void paintTree(NsCanvas2D& canvas);
+  // Layout & backend event callbacks (invoked by NsPlatformViewBackend on real OS events)
   void ensureLayoutUpToDate();
   void onResize(float widthDip, float heightDip);
   void onCloseRequested();
-  void onPointerMove(float x, float y);
-  void onPointerLeave();
-  void onPointerDown(float x, float y);
-  void onPointerUp(float x, float y);
-  void onWheel(float x, float y, float deltaY, float deltaX);
-  void onCharInput(uint32_t unicodeCp);
-  void onKeyDown(uint32_t keyCode);
+  void onNativeTap(uint32_t nodeId, float x = 0.0f, float y = 0.0f);
+  void onNativeHover(uint32_t nodeId, float x = 0.0f, float y = 0.0f);
+  void onNativeTextChange(uint32_t nodeId, const std::string& utf8Text);
+  void onNativeCheckedChange(uint32_t nodeId, bool checked);
+  void onNativeValueChange(uint32_t nodeId, float value);
+  void onNativeScroll(uint32_t nodeId, float scrollX, float scrollY);
+  void onNativeFocus(uint32_t nodeId);
+  void onNativeBlur(uint32_t nodeId);
+  void markNodeDirty(uint32_t nodeId);
 
+  // Read-only state queries for platform backends
   bool isOpen() const { return open_; }
   bool isDarkMode() const { return darkMode_; }
-  bool hasFocusedInput() const { return focusedNodeId_ != 0; }
   float clientWidth() const { return clientWidthDip_; }
   float clientHeight() const { return clientHeightDip_; }
   uint32_t windowBackgroundColor() const { return windowBgColor_; }
+  uint32_t rootId() const { return rootId_; }
+  const NsDesktopNode* findNode(uint32_t nodeId) const;
+  bool computeNodeWorldRect(uint32_t nodeId, NsRect& outRect) const;
 
 private:
   // SAB command dispatch
@@ -95,60 +123,55 @@ private:
   void destroyNodeRecursive(uint32_t nodeId);
   void detachFromParent(uint32_t nodeId);
 
-  // Native C++17 Layout Engine (NsDesktopLayout.cpp)
+  // Real native view materialization & view-flattening reconciliation
+  bool shouldFlattenNode(const NsDesktopNode& node) const;
+  bool ensureNativeView(NsDesktopNode& node);
+  void syncNativeAttachmentForSubtree(uint32_t nodeId, uint32_t nearestNativeParentId);
+  uint32_t findNearestNativeAncestor(uint32_t nodeId) const;
+  void importGlobalPlugins();
+
+  // Rust + Taffy Mason v2 Layout Driver (NsDesktopLayout.cpp)
+  void initMasonEngine();
+  void resetMasonEngine();
+  void syncViewportBasis(float viewportW, float viewportH);
+  void syncMasonNodeFlags(const NsDesktopNode& node);
+  void syncRootViewportDims(float viewportW, float viewportH);
+  void restoreNodeExplicitDims(uint32_t nodeId);
   void runLayoutPass(float viewportW, float viewportH);
-  void measureNode(uint32_t nodeId, float availW, MeasureMode wMode, float availH, MeasureMode hMode);
-  void layoutNode(uint32_t nodeId, float left, float top, float right, float bottom);
-  void layoutChildAligned(uint32_t childId, float left, float top, float right, float bottom);
-  void zeroSubtree(uint32_t nodeId);
+  void updateScrollContentSizes(uint32_t nodeId);
   bool isNodeCollapsed(const NsDesktopNode& node) const;
-  NsTextMetrics measureNodeTextIntrinsic(const NsDesktopNode& node, float maxWidth);
-  static std::vector<GridTrackSpec> parseGridTrackSpecs(const std::string& spec);
-  static float resolveDim(const DimValue& dim, float parentAvail, bool& isExplicit);
-  static float clampMinMax(const NsDesktopNode& node, float val, bool isWidth, float parentAvail);
-
-  // Shared Scene Rendering (NsDesktopEngine.cpp)
-  void paintNode(NsCanvas2D& canvas, uint32_t nodeId);
-  void paintTextContent(
-    NsCanvas2D& canvas,
-    const NsDesktopNode& node,
-    const std::string& displayText,
-    uint32_t colorRgba,
-    bool drawCaret
+  ns_measure_size_t measureLeafForMason(
+    uint32_t nodeId,
+    float knownW,
+    float knownH,
+    float availW,
+    float availH
   );
-  void paintSwitch(NsCanvas2D& canvas, const NsDesktopNode& node);
-  void paintSlider(NsCanvas2D& canvas, const NsDesktopNode& node);
-  void paintProgress(NsCanvas2D& canvas, const NsDesktopNode& node);
-  void paintActivityIndicator(NsCanvas2D& canvas, const NsDesktopNode& node);
-  void paintScrollbars(NsCanvas2D& canvas, const NsDesktopNode& node);
-
-  // Hit-testing & interaction
-  uint32_t hitTest(float x, float y) const;
-  uint32_t hitTestNode(uint32_t nodeId, float x, float y, const NsMat2D& parentTransform) const;
-  uint32_t findAncestorOfKind(uint32_t startId, NodeKind kind) const;
-  uint32_t findInteractiveTarget(uint32_t hitId) const;
-  bool computeNodeWorldRect(uint32_t nodeId, NsRect& outRect) const;
-  void updateSliderFromPoint(uint32_t nodeId, float x);
-  void clampScrollOffsets(NsDesktopNode& node);
-  void updateCursorForNode(uint32_t nodeId);
-  void stepAnimations();
-  void pushEvent(const NsDesktopEvent& ev);
+  static ns_measure_size_t masonMeasureCallback(
+    void* userCtx,
+    uint32_t nodeId,
+    float knownW,
+    float knownH,
+    float availW,
+    float availH
+  );
+  static uint8_t masonLayoutModeForOpcode(uint8_t opcode);
+  static float normalizeMasonUnitValue(float value, uint32_t unit);
 
   // Helpers
-  static uint64_t monotonicMs();
+  void pushEvent(const NsDesktopEvent& ev);
   static float bitsToFloat(uint32_t bits);
+  static uint32_t floatToBits(float v);
   static NodeKind kindForOpcode(uint8_t opcode);
-  static LayoutKind layoutKindForOpcode(uint8_t opcode);
-  static NsMat2D computeLocalTransform(const NsDesktopNode& n);
-  static NsTextStyle makeTextStyle(const NsDesktopNode& n);
-  NsThemeStyle themeStyle() const;
+  static std::string escapeJson(const std::string& s);
 
-  std::unique_ptr<NsDesktopWindowBackend> backend_;
+  std::unique_ptr<NsPlatformViewBackend> backend_;
 
   bool open_ = false;
   bool darkMode_ = true;
   bool dirty_ = true;
   bool layoutDirty_ = true;
+  bool treeHierarchyDirty_ = false;
 
   int minWidth_ = 480;
   int minHeight_ = 360;
@@ -159,16 +182,25 @@ private:
   uint32_t rootId_ = 0;
   std::unordered_map<uint32_t, NsDesktopNode> nodes_;
 
-  uint32_t hoveredNodeId_ = 0;
-  uint32_t pressedNodeId_ = 0;
-  uint32_t focusedNodeId_ = 0;
-  uint32_t activeSliderId_ = 0;
+  // Dynamic widget wire registry (1..65535)
+  uint16_t nextDynamicTypeId_ = 1;
+  std::unordered_map<std::string, uint16_t> dynamicNameToId_;
+  std::unordered_map<uint16_t, NsDynamicWidgetRegistration> dynamicById_;
 
   uint64_t frameCount_ = 0;
   double lastLayoutMs_ = 0.0;
-  uint64_t lastAnimTickMs_ = 0;
-  uint64_t caretResetMs_ = 0;
-  float spinnerAngleDeg_ = 0.0f;
+  uint64_t masonMeasureCalls_ = 0;
+  uint64_t masonMeasureCacheHits_ = 0;
+  uint32_t masonFlattenedNodes_ = 0;
+
+  ns_mason_engine_t* mason_ = nullptr;
+  uint32_t lastMasonRootId_ = 0;
+  float lastRootVpW_ = -1.0f;
+  float lastRootVpH_ = -1.0f;
+  float lastBasisVpW_ = -1.0f;
+  float lastBasisVpH_ = -1.0f;
+  float lastBasisDpi_ = -1.0f;
+  std::vector<ns_layout_rect_t> masonRectBuf_;
 
   std::vector<NsDesktopEvent> pendingEvents_;
 };

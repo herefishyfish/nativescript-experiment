@@ -1,145 +1,153 @@
 #pragma once
 
 #include "NsDesktopTypes.h"
+#include "ns_mason_v2.h"
 
+#include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace ns::desktop {
 
 class NsDesktopEngine;
 
 /**
- * SOLID text measurement abstraction implemented once per OS (DirectWrite on Windows,
- * PangoCairo on Linux, CoreText on macOS).
+ * Opaque native OS platform view handle:
+ * - Windows: `HWND` cast via `reinterpret_cast<uintptr_t>(hwnd)`
+ * - Linux:   `GtkWidget*` cast via `reinterpret_cast<uintptr_t>(widget)`
+ * - `0` indicates no native view (flattened layout-only node or not yet materialized).
  */
-class NsTextMeasurer {
-public:
-  virtual ~NsTextMeasurer() = default;
+using NsNativeViewHandle = uintptr_t;
 
-  /**
-   * Measure UTF-8 `text` rendered with `style`.
-   * If `style.textWrap` is true and `maxWidth > 0`, wrap at `maxWidth` DIPs.
-   */
-  virtual NsTextMetrics measureText(
-    const std::string& text,
-    const NsTextStyle& style,
-    float maxWidth
+/**
+ * Dynamic widget plugin SPI for `NS_OP_CREATE_DYNAMIC (0x09)` and
+ * `NS_OP_WIDGET_DYNAMIC (0xFF)`.
+ *
+ * Plugins create and manage REAL native OS platform views (`HWND` on Windows,
+ * `GtkWidget*` on Linux) and participate in Rust `ns-mason-core` v2 measurement.
+ */
+class NsDesktopWidgetPlugin {
+public:
+  virtual ~NsDesktopWidgetPlugin() = default;
+
+  /** Canonical qualified widget name, e.g. `"ns/DatePicker"`. */
+  virtual std::string qualifiedName() const = 0;
+
+  /** Optional backend ID (`0` = auto/dynamic). */
+  virtual uint32_t backendId() const { return 0u; }
+
+  /** Declared property names mapped deterministically to 1-based wire IDs. */
+  virtual std::vector<std::string> propNames() const { return {}; }
+
+  /** Create a real OS native view (e.g. `HWND` or `GtkWidget*`). */
+  virtual NsNativeViewHandle createView(
+    uint32_t nodeId,
+    NsNativeViewHandle parentHandle,
+    uint32_t createFlags
   ) = 0;
 
-  /**
-   * Return the X offset in DIPs of the caret at UTF-8 byte index `utf8BytePos`.
-   * Backends may override with native hit-testing (DirectWrite / Pango); the default
-   * measures the prefix substring cleanly.
-   */
-  virtual float measureCaretX(
-    const std::string& text,
-    size_t utf8BytePos,
-    const NsTextStyle& style,
-    float /*maxWidth*/
+  /** Destroy the native view previously created by `createView()`. */
+  virtual void destroyView(uint32_t nodeId, NsNativeViewHandle handle) = 0;
+
+  /** Dispatch a dynamic property set (`NS_OP_WIDGET_DYNAMIC = 0xFF`). */
+  virtual void setProp(
+    uint32_t nodeId,
+    NsNativeViewHandle handle,
+    uint16_t propId,
+    uint32_t arg0,
+    uint32_t arg1,
+    const uint8_t* slabData,
+    uint32_t slabLen
+  ) = 0;
+
+  /** Optional intrinsic measurement callback for Rust `ns-mason-core` v2. */
+  virtual ns_measure_size_t measure(
+    uint32_t /*nodeId*/,
+    NsNativeViewHandle /*handle*/,
+    float knownW,
+    float knownH,
+    float /*availW*/,
+    float /*availH*/
   ) {
-    if (utf8BytePos == 0 || text.empty()) return 0.0f;
-    size_t clamped = std::min(utf8BytePos, text.size());
-    NsTextStyle singleLine = style;
-    singleLine.textWrap = false;
-    singleLine.maxLines = 0;
-    return measureText(text.substr(0, clamped), singleLine, -1.0f).width;
+    return {
+      knownW >= 0.0f ? knownW : 80.0f,
+      knownH >= 0.0f ? knownH : 32.0f,
+    };
   }
 };
 
 /**
- * SOLID 2D vector + text + image canvas abstraction implemented once per OS
- * (Direct2D + DirectWrite + WIC on Windows, Cairo + PangoCairo + GdkPixbuf on Linux).
- *
- * State stack invariants:
- * - `pushOpacity(alpha)` multiplies onto an opacity stack starting at 1.0; every draw call
- *   multiplies its color/image alpha by the current top of the opacity stack.
- * - `pushTransform(tx, ty, sx, sy, rotDeg, ox, oy)` composes local transform
- *   `T(tx + ox, ty + oy) * R(rotDeg) * S(sx, sy) * T(-ox, -oy)` onto the current transform stack.
- * - `pushClip(x, y, w, h, radius)` clips subsequent draws to the rounded rectangle `(x, y, w, h, radius)`
- *   in current local coordinates until `popClip()`.
+ * Process-wide registry for statically linked or dynamically loaded C++
+ * `NsDesktopWidgetPlugin` implementations (populated by Vite-generated C++
+ * plugin registries or direct `registerPlugin` calls).
  */
-class NsCanvas2D {
+class NsDesktopPluginRegistry {
 public:
-  virtual ~NsCanvas2D() = default;
-
-  virtual void clear(NsColorRgba rgba) = 0;
-
-  virtual void fillRoundedRect(
-    float x, float y, float w, float h, float rx, float ry, NsColorRgba rgba
-  ) = 0;
-
-  virtual void strokeRoundedRect(
-    float x, float y, float w, float h, float rx, float ry, float width, NsColorRgba rgba
-  ) = 0;
-
-  virtual void fillCircle(float cx, float cy, float r, NsColorRgba rgba) = 0;
-
-  /** Draw a rounded-cap circular arc from `startRad` sweeping `sweepRad` radians clockwise. */
-  virtual void strokeArc(
-    float cx, float cy, float r, float startRad, float sweepRad, float width, NsColorRgba rgba
-  ) = 0;
-
-  /** Draw a full 360-degree stroked circle (backends may override with DrawEllipse / cairo_arc). */
-  virtual void strokeCircle(
-    float cx, float cy, float r, float width, NsColorRgba rgba
-  ) {
-    constexpr float kPi = 3.14159265358979323846f;
-    strokeArc(cx, cy, r, 0.0f, kPi, width, rgba);
-    strokeArc(cx, cy, r, kPi, kPi, width, rgba);
+  static NsDesktopPluginRegistry& instance() {
+    static NsDesktopPluginRegistry reg;
+    return reg;
   }
 
-  virtual void drawText(
-    const std::string& text,
-    float x,
-    float y,
-    float w,
-    float h,
-    const NsTextStyle& style,
-    NsColorRgba rgba
-  ) = 0;
+  void registerPlugin(std::shared_ptr<NsDesktopWidgetPlugin> plugin) {
+    if (!plugin) return;
+    std::lock_guard<std::mutex> lock(mu_);
+    plugins_[plugin->qualifiedName()] = std::move(plugin);
+  }
 
-  virtual void drawImage(
-    const std::string& src,
-    float x,
-    float y,
-    float w,
-    float h,
-    int stretch,
-    float cornerRadius
-  ) = 0;
+  std::shared_ptr<NsDesktopWidgetPlugin> find(const std::string& qualifiedName) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    auto it = plugins_.find(qualifiedName);
+    return it != plugins_.end() ? it->second : nullptr;
+  }
 
-  virtual void pushClip(float x, float y, float w, float h, float radius) = 0;
-  virtual void popClip() = 0;
+  std::vector<std::shared_ptr<NsDesktopWidgetPlugin>> listAll() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    std::vector<std::shared_ptr<NsDesktopWidgetPlugin>> out;
+    out.reserve(plugins_.size());
+    for (const auto& kv : plugins_) {
+      out.push_back(kv.second);
+    }
+    return out;
+  }
 
-  virtual void pushTransform(
-    float tx, float ty, float sx, float sy, float rotDeg, float ox, float oy
-  ) = 0;
-  virtual void popTransform() = 0;
-
-  virtual void pushOpacity(float alpha) = 0;
-  virtual void popOpacity() = 0;
+private:
+  NsDesktopPluginRegistry() = default;
+  mutable std::mutex mu_;
+  std::unordered_map<std::string, std::shared_ptr<NsDesktopWidgetPlugin>> plugins_;
 };
 
 /**
- * SOLID OS windowing & presentation backend abstraction implemented once per OS.
+ * Pure real-platform-view OS backend interface implemented once per desktop OS:
+ * - Windows: Win32 child `HWND` controls (`BUTTON`, `EDIT`, `STATIC`,
+ *   `msctls_trackbar32`, `msctls_progress32`, native scrollbars, WIC bitmaps)
+ * - Linux: GTK4 real `GtkWidget*` controls (`GtkFixed`, `GtkLabel`, `GtkButton`,
+ *   `GtkEntry`, `GtkTextView`, `GtkSwitch`, `GtkScale`, `GtkProgressBar`,
+ *   `GtkSpinner`, `GtkScrolledWindow`, `GtkPicture`)
  *
- * The backend forwards OS input/window events back into the owning `NsDesktopEngine` via:
+ * ZERO custom canvas/GPU widget drawing — real native OS views only.
+ *
+ * Native OS events are forwarded back into the owning `NsDesktopEngine` via:
  *   engine->onResize(w, h)
  *   engine->onCloseRequested()
- *   engine->onPointerMove(x, y)
- *   engine->onPointerLeave()
- *   engine->onPointerDown(x, y)
- *   engine->onPointerUp(x, y)
- *   engine->onWheel(x, y, deltaY, deltaX)
- *   engine->onCharInput(unicodeCp)
- *   engine->onKeyDown(keyCode)
- * and invokes `engine.paintTree(canvas)` inside `renderWith` / native paint callbacks / `captureScreenshot`.
+ *   engine->onNativeTap(nodeId, x, y)
+ *   engine->onNativeHover(nodeId, x, y)
+ *   engine->onNativeTextChange(nodeId, utf8Text)
+ *   engine->onNativeCheckedChange(nodeId, checked)
+ *   engine->onNativeValueChange(nodeId, value)
+ *   engine->onNativeScroll(nodeId, scrollX, scrollY)
+ *   engine->onNativeFocus(nodeId)
+ *   engine->onNativeBlur(nodeId)
  */
-class NsDesktopWindowBackend {
+class NsPlatformViewBackend {
 public:
-  virtual ~NsDesktopWindowBackend() = default;
+  virtual ~NsPlatformViewBackend() = default;
 
+  // --------------------------------------------------------------------------
+  // Window Lifecycle
+  // --------------------------------------------------------------------------
   virtual bool createWindow(const NsWindowCreateOptions& opts, std::string& errOut) = 0;
   virtual void destroyWindow() = 0;
   virtual bool isOpen() const = 0;
@@ -148,34 +156,191 @@ public:
   virtual void setDarkMode(bool dark) = 0;
   virtual void resize(int width, int height) = 0;
 
-  /** Drain pending OS window messages non-blockingly. Returns false if the window closed. */
+  /** Drain pending OS window/control messages non-blockingly. Returns false if closed. */
   virtual bool pumpEvents() = 0;
-  virtual void requestRedraw() = 0;
-  virtual void renderWith(NsDesktopEngine& engine) = 0;
-  virtual bool captureScreenshot(
-    const std::string& pngPath, NsDesktopEngine& engine, std::string& errOut
-  ) = 0;
 
   virtual float getDpiScale() const = 0;
   virtual std::string getDisplayBackend() const = 0;
   virtual float getWidth() const = 0;
   virtual float getHeight() const = 0;
 
-  virtual NsTextMeasurer& textMeasurer() = 0;
+  /** Capture the real native OS window / widget tree to a PNG file. */
+  virtual bool captureScreenshot(const std::string& pngPath, std::string& errOut) = 0;
 
-  // Optional platform hooks with sensible defaults
-  virtual NsThemeStyle getThemeStyle() const { return NsThemeStyle::Fluent; }
-  virtual void setCursor(NsCursorKind /*cursor*/) {}
-  virtual void setPointerCapture(bool /*capture*/) {}
-  virtual bool measureImage(const std::string& /*src*/, float& /*outWidth*/, float& /*outHeight*/) {
+  // --------------------------------------------------------------------------
+  // Real Native Platform View Lifecycle
+  // --------------------------------------------------------------------------
+
+  /** Allocate a real native OS control for `nodeId` matching `widgetOpcode`. */
+  virtual bool createNativeView(uint32_t nodeId, uint8_t widgetOpcode, uint32_t flags) = 0;
+
+  /** Allocate a real native OS control via a registered `NsDesktopWidgetPlugin` (0x09). */
+  virtual bool createDynamicNativeView(
+    uint32_t nodeId,
+    const std::shared_ptr<NsDesktopWidgetPlugin>& plugin,
+    uint32_t createFlags
+  ) {
+    (void)nodeId;
+    (void)plugin;
+    (void)createFlags;
     return false;
   }
+
+  /**
+   * Adopt an externally created native OS view (`OP_HOST_ADOPT_VIEW = 0x66`).
+   * Passing `platformHandle == 0` releases the adoption without destroying the external view.
+   */
+  virtual bool adoptNativeView(uint32_t nodeId, NsNativeViewHandle platformHandle) {
+    (void)nodeId;
+    (void)platformHandle;
+    return false;
+  }
+
+  /** Destroy (or release if adopted) the native OS view for `nodeId`. */
+  virtual void destroyNativeView(uint32_t nodeId) = 0;
+
+  /**
+   * Attach `childId`'s native view inside `parentId`'s native container at `index`
+   * (`index < 0` appends at end; `parentId == 0` attaches `childId` as the window's root view).
+   * Note: with Rust `ns-mason-core` v2 view flattening, `parentId` is the nearest
+   * non-flattened ancestor node ID (or `0` for root).
+   */
+  virtual void attachChild(uint32_t parentId, uint32_t childId, int32_t index) = 0;
+
+  /** Detach `childId`'s native view from `parentId` (or window root if `parentId == 0`). */
+  virtual void detachChild(uint32_t parentId, uint32_t childId) = 0;
+
+  /** Optional batching hooks around a frame's `applyFrame` calls (e.g. Win32 DeferWindowPos). */
+  virtual void beginLayoutBatch() {}
+
+  /**
+   * Position and size `nodeId`'s real native view at `(x, y, w, h)` in DIPs relative to
+   * its attached native parent (`flat_parent_id`), applying clipping if requested.
+   */
+  virtual void applyFrame(
+    uint32_t nodeId,
+    float x,
+    float y,
+    float w,
+    float h,
+    bool clipped
+  ) = 0;
+
+  virtual void endLayoutBatch() {}
+
+  // --------------------------------------------------------------------------
+  // Real Native Property Setters
+  // --------------------------------------------------------------------------
+
+  /** Forward canonical host ops (`0x60..0x69`: bgColor, opacity, visibility, clip, a11y, transform). */
+  virtual void setHostProp(
+    uint32_t nodeId,
+    uint8_t opcode,
+    uint16_t propId,
+    uint32_t arg0,
+    uint32_t arg1,
+    const uint8_t* slabData,
+    uint32_t slabLen
+  ) = 0;
+
+  /** Forward numeric widget properties (`0xA0..0xC2`). */
+  virtual void setWidgetProp(
+    uint32_t nodeId,
+    uint8_t opcode,
+    uint16_t propId,
+    uint32_t arg0,
+    uint32_t arg1
+  ) = 0;
+
+  /** Forward UTF-8 string widget properties (`0xA0..0xC2`). */
+  virtual void setWidgetStringProp(
+    uint32_t nodeId,
+    uint8_t opcode,
+    uint16_t propId,
+    const std::string& value
+  ) = 0;
+
+  /** Apply parsed Rust Mason v2.1 CSS visual & typography style to the real native view. */
+  virtual void applyCssVisualStyle(uint32_t nodeId, const ns_visual_style_t& vis) = 0;
+
+  /** Dispatch dynamic widget property (`NS_OP_WIDGET_DYNAMIC = 0xFF`). */
+  virtual void setDynamicWidgetProp(
+    uint32_t nodeId,
+    uint16_t propId,
+    uint32_t arg0,
+    uint32_t arg1,
+    const uint8_t* slabData,
+    uint32_t slabLen
+  ) {
+    (void)nodeId;
+    (void)propId;
+    (void)arg0;
+    (void)arg1;
+    (void)slabData;
+    (void)slabLen;
+  }
+
+  // --------------------------------------------------------------------------
+  // Native Measurement (for Rust ns-mason-core v2 & public measureText API)
+  // --------------------------------------------------------------------------
+
+  /**
+   * Measure the intrinsic content-box size of `nodeId`'s real native OS control
+   * (e.g. `DrawTextW(DT_CALCRECT)` on Win32, `gtk_widget_measure` on GTK4).
+   * Sentinels match `ns_mason_v2.h`: `< 0` means indefinite / unconstrained.
+   */
+  virtual ns_measure_size_t measureNativeView(
+    uint32_t nodeId,
+    float knownW,
+    float knownH,
+    float availW,
+    float availH
+  ) = 0;
+
+  /** Measure arbitrary UTF-8 text using the OS native font/text engine. */
+  virtual NsTextMetrics measureText(
+    const std::string& text,
+    const NsTextStyle& style,
+    float maxWidth
+  ) = 0;
+
+  // --------------------------------------------------------------------------
+  // Introspection & Testing Hooks
+  // --------------------------------------------------------------------------
+
+  /**
+   * Return the real OS platform widget class name for `nodeId`
+   * (e.g. `"Button"`, `"Edit"`, `"Static"`, `"msctls_trackbar32"`, `"msctls_progress32"`,
+   * `"GtkButton"`, `"GtkLabel"`, `"GtkEntry"`, `"GtkSwitch"`, `"GtkScale"`, etc.).
+   * Returns an empty string if `nodeId` is flattened (no native view allocated) or unknown.
+   */
+  virtual std::string getNativeViewClass(uint32_t nodeId) const = 0;
+
+  /** Return the underlying OS view handle (`HWND` / `GtkWidget*`), or `0` if flattened/unknown. */
+  virtual NsNativeViewHandle getNativeViewHandle(uint32_t nodeId) const {
+    (void)nodeId;
+    return 0;
+  }
+
+  /** Optional hook invoked after layout commits to flush OS window updates/invalidation. */
+  virtual void flushPresentation() {}
+
+  /**
+   * Synthetic interaction hooks for automated E2E tests driving real OS controls
+   * (coordinates are in top-level window client DIPs).
+   */
+  virtual void simulateClick(float /*x*/, float /*y*/) {}
+  virtual void simulateMove(float /*x*/, float /*y*/) {}
+  virtual void simulateScroll(float /*x*/, float /*y*/, float /*deltaY*/, float /*deltaX*/) {}
+  virtual void simulateText(const std::string& /*utf8Text*/) {}
+  virtual void simulateKey(uint32_t /*keyCode*/) {}
 };
 
 /**
- * Platform factory implemented exactly once by each OS host addon
- * (`NsWin32Backend.cpp` on Windows, `NsGtkCairoBackend.cpp` on Linux).
+ * Platform factory implemented exactly once by each OS host addon:
+ * - Windows: `packages/host-windows/platforms/windows/src/NsWin32Backend.cpp`
+ * - Linux:   `packages/host-linux/platforms/linux/src/NsGtk4Backend.cpp`
  */
-std::unique_ptr<NsDesktopWindowBackend> nsCreatePlatformWindowBackend(NsDesktopEngine* engine);
+std::unique_ptr<NsPlatformViewBackend> nsCreatePlatformViewBackend(NsDesktopEngine* engine);
 
 } // namespace ns::desktop
