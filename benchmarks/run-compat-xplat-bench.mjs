@@ -20,10 +20,30 @@ import { parseArgs } from 'node:util';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
-const XPLAT_ROOT = process.env.XPLAT_BENCHMARKS_DIR || 'D:\\Code\\NativeScript\\xplat-benchmarks';
+const XPLAT_ROOT = process.env.XPLAT_BENCHMARKS_DIR || path.resolve(repoRoot, '..', 'xplat-benchmarks');
 const MANIFEST_PATH = path.join(XPLAT_ROOT, 'scenarios', 'fixtures', 'manifest.json');
 
 const APP_DEFS = {
+  'bench-mason-xplat': {
+    id: 'bench-mason-xplat',
+    title: 'Rust ns-mason-core v2.1.0 (SAB NsMasonBackend, zero-AAR)',
+    shortTitle: 'mason-v2',
+    pkg: 'org.nativescript.benchmasonxplat',
+    activity: 'org.nativescript.experiment.NsExperimentMainActivity',
+    apk: path.join(
+      repoRoot,
+      'benchmarks',
+      'bench-mason-xplat',
+      'platforms',
+      'android',
+      'app',
+      'build',
+      'outputs',
+      'apk',
+      'release',
+      'app-release.apk',
+    ),
+  },
   'bench-compat-legacy': {
     id: 'bench-compat-legacy',
     title: '@ns-experiment/compat (Zero-Mason SAB NsStandardBackend)',
@@ -43,6 +63,14 @@ const APP_DEFS = {
       'release',
       'app-release.apk',
     ),
+  },
+  'native-android-mason': {
+    id: 'native-android-mason',
+    title: 'Native Android + MasonKit AAR (Kotlin baseline)',
+    shortTitle: 'native-mason',
+    pkg: 'org.xplatbench.nativeandroidmason',
+    activity: 'org.xplatbench.nativeandroidmason.MainActivity',
+    apk: path.join(XPLAT_ROOT, 'build', 'android', 'native-android-mason.apk'),
   },
   'bench-aot-xplat': {
     id: 'bench-aot-xplat',
@@ -275,7 +303,7 @@ function getDeviceInfo(serial) {
   const thermal = adb(serial, ['shell', 'dumpsys', 'thermalservice'], { allowFail: true });
   const thermalMatch = /Thermal Status:\s*(\d+)/.exec(thermal);
   return {
-    serial: '<redacted>',
+    serial: '<pixel-7-wireless>',
     manufacturer: prop('ro.product.manufacturer'),
     model: prop('ro.product.model'),
     osVersion: prop('ro.build.version.release'),
@@ -302,9 +330,9 @@ function getMemoryInfo(serial, pkg) {
   };
 }
 
-async function verifyCompatApp(serial, manifest) {
-  const app = APP_DEFS['bench-compat-legacy'];
-  log('Running on-device hash, geometry & zero-MasonKit verification on bench-compat-legacy...');
+async function verifySabApp(serial, appId, manifest) {
+  const app = APP_DEFS[appId];
+  log(`Running on-device hash, geometry & zero-MasonKit verification on ${appId}...`);
   adb(serial, ['shell', 'am', 'force-stop', app.pkg], { allowFail: true });
   await sleep(300);
   adb(serial, ['logcat', '-c']);
@@ -341,44 +369,50 @@ async function verifyCompatApp(serial, manifest) {
         entry.expectedHash = expected?.hash ?? null;
         entry.hashMatch = expected ? entry.hash === expected.hash : false;
         scenarioChecks.push(entry);
+        const flatInfo = entry.flattenedNodes != null ? ` rustNodes=${entry.rustNodes} flattened=${entry.flattenedNodes}` : '';
         log(
-          `  verify ${entry.scenario}/${entry.size}: ok=${entry.ok} hashMatch=${entry.hashMatch} (${entry.hash}) views=${entry.totalViews} collapsed=${entry.collapsedViews} mount=${entry.mountMs}ms`,
+          `  verify [${appId}] ${entry.scenario}/${entry.size}: ok=${entry.ok} hashMatch=${entry.hashMatch} (${entry.hash}) views=${entry.totalViews}${flatInfo} collapsed=${entry.collapsedViews} mount=${entry.mountMs}ms`,
         );
       }
     }
     const errLine = lines.find((l) => l.includes('XPLATBENCH_ERROR') || l.includes('FATAL EXCEPTION'));
     if (errLine) {
-      throw new Error(`Verification failed on device: ${errLine}`);
+      throw new Error(`Verification failed on device (${appId}): ${errLine}`);
     }
     const doneLine = lines.find((l) => l.includes('XPLATBENCH_VERIFY_DONE '));
     if (doneLine) {
       const m = /XPLATBENCH_VERIFY_DONE\s+(\{.*\})/.exec(doneLine);
       verifyDone = m ? JSON.parse(m[1]) : { ok: false };
-      const masonInitDetected = logs.includes('[MASON_NATIVE]');
-      verifyDone.masonInitDetected = masonInitDetected;
+      const masonKitInitDetected = logs.includes('[MASON_NATIVE]');
+      const masonV2InitDetected = logs.includes('[MASON_V2]');
+      verifyDone.masonInitDetected = masonKitInitDetected;
+      verifyDone.masonV2InitDetected = masonV2InitDetected;
       break;
     }
   }
 
   adb(serial, ['shell', 'am', 'force-stop', app.pkg], { allowFail: true });
-  if (!verifyDone) throw new Error('Timed out waiting for XPLATBENCH_VERIFY_DONE');
+  if (!verifyDone) throw new Error(`Timed out waiting for XPLATBENCH_VERIFY_DONE (${appId})`);
 
   const allHashesMatch = scenarioChecks.every((c) => c.hashMatch);
   const allGeometryOk = scenarioChecks.every((c) => c.ok && c.collapsedViews === 0);
-  const zeroMason = !verifyDone.masonInitDetected;
+  const zeroMasonKit = !verifyDone.masonInitDetected;
+  const masonV2Active = Boolean(verifyDone.masonV2InitDetected);
   const sabActive = Boolean(verifyDone.sabActive);
   const sabFlushes = Number(verifyDone.sabFlushes ?? 0);
   const sabOps = Number(verifyDone.sabOps ?? 0);
   const backends = Array.isArray(verifyDone.backends) ? verifyDone.backends : [];
 
   log(
-    `Verification summary: scenarios=${scenarioChecks.length} allGeometryOk=${allGeometryOk} allHashesMatch=${allHashesMatch} zeroMasonKit=${zeroMason} sabActive=${sabActive} sabFlushes=${sabFlushes} sabOps=${sabOps} backends=[${backends.join(',')}]`,
+    `Verification summary [${appId}]: scenarios=${scenarioChecks.length} allGeometryOk=${allGeometryOk} allHashesMatch=${allHashesMatch} zeroMasonKit=${zeroMasonKit} masonV2Active=${masonV2Active} sabActive=${sabActive} sabFlushes=${sabFlushes} sabOps=${sabOps} backends=[${backends.join(',')}]`,
   );
   return {
-    ok: Boolean(verifyDone.ok && allHashesMatch && allGeometryOk && zeroMason),
+    app: appId,
+    ok: Boolean(verifyDone.ok && allHashesMatch && allGeometryOk && zeroMasonKit),
     allHashesMatch,
     allGeometryOk,
-    zeroMasonKit: zeroMason,
+    zeroMasonKit,
+    masonV2Active,
     sabActive,
     sabFlushes,
     sabOps,
@@ -478,11 +512,16 @@ function buildMarkdownReport(report) {
   lines.push('## Integrity Verification (Hashes, Geometry & Zero-MasonKit)');
   lines.push('');
   lines.push(`- **Fixture hash parity vs \`xplat-benchmarks/scenarios/fixtures/manifest.json\`:** ${report.hashAudit.checked} case results checked, **${report.hashAudit.mismatches} mismatches**.`);
-  if (report.verification) {
-    lines.push(`- **On-device geometry check (size S, all ${report.verification.scenarios.length} scenarios):** ${report.verification.allGeometryOk ? 'PASS (0 collapsed views, all mutations verified)' : 'FAIL'}`);
-    lines.push(`- **Zero-MasonKit check:** ${report.verification.zeroMasonKit ? 'PASS (`[MASON_NATIVE]` never initialized; MasonKit completely absent from APK)' : 'FAIL'}`);
-    if (report.verification.sabActive !== undefined) {
-      lines.push(`- **Standard SAB batching (\`BACKEND_STANDARD = 1\`):** ${report.verification.sabActive ? `ACTIVE (\`${report.verification.sabFlushes}\` flushes, \`${report.verification.sabOps}\` SAB ops, SPI backends=\`[${(report.verification.backends || []).join(', ')}]\`)` : 'INACTIVE (fallback JNI)'}`);
+  const verList = report.verifications && Object.keys(report.verifications).length
+    ? Object.values(report.verifications)
+    : (report.verification ? [report.verification] : []);
+  for (const v of verList) {
+    const tag = v.app ? `\`${v.app}\`` : 'app';
+    const backendLabel = v.masonV2Active ? 'Mason v2 SAB (`BACKEND_MASON = 2`)' : 'Standard SAB (`BACKEND_STANDARD = 1`)';
+    lines.push(`- **${tag} on-device geometry check (size S, all ${v.scenarios.length} scenarios):** ${v.allGeometryOk ? 'PASS (0 collapsed views, all mutations verified)' : 'FAIL'}`);
+    lines.push(`- **${tag} Zero-MasonKit check:** ${v.zeroMasonKit ? 'PASS (`[MASON_NATIVE]` never initialized; MasonKit completely absent from APK)' : 'FAIL'}`);
+    if (v.sabActive !== undefined) {
+      lines.push(`- **${tag} ${backendLabel}:** ${v.sabActive ? `ACTIVE (\`${v.sabFlushes}\` flushes, \`${v.sabOps}\` SAB ops, SPI backends=\`[${(v.backends || []).join(', ')}]\`)` : 'INACTIVE (fallback JNI)'}`);
     }
   }
   lines.push('');
@@ -500,10 +539,14 @@ function buildMarkdownReport(report) {
   }
 
   const ratioPairs = [
+    ['bench-mason-xplat', 'native-android', '`mason-v2` vs `native`'],
+    ['bench-mason-xplat', 'bench-compat-legacy', '`mason-v2` vs `compat`'],
+    ['bench-mason-xplat', 'native-android-mason', '`mason-v2` vs `native-mason`'],
     ['bench-compat-legacy', 'bench-aot-xplat', '`compat` vs `aot`'],
     ['bench-compat-legacy', 'ns-core', '`compat` vs `ns-core`'],
     ['bench-aot-xplat', 'native-android', '`aot` vs `native`'],
     ['bench-compat-legacy', 'native-android', '`compat` vs `native`'],
+    ['native-android-mason', 'native-android', '`native-mason` vs `native`'],
   ].filter(([a, b]) => apps.includes(a) && apps.includes(b));
 
   for (const size of sizes) {
@@ -582,8 +625,14 @@ function buildMarkdownReport(report) {
   if (apps.includes('bench-aot-xplat')) {
     lines.push('- **`bench-aot-xplat`:** Pure Kotlin/DEX release APK built with `@nstudio/nativescript-compiler@9.2.0-alpha.57` + `@nativescript/core@9.2.0-next.20` (`release.narrowKitKeeps: true`, `0` native `.so` libraries, `0` JS bundles). Runs the exact `xplat-benchmarks` `ns-core-compiled` TypeScript source compiled to Kotlin.');
   }
+  if (apps.includes('bench-mason-xplat')) {
+    lines.push('- **`bench-mason-xplat`:** Stripped single-ABI (`arm64-v8a`) APK with headless Rust `ns-mason-core` v2.1.0 (`libns_mason_v2.so`, zero `masonkit-release.aar`). Drives real Android platform views via `NsMasonBackend` (`BACKEND_MASON = 2`) with view flattening over the 1-N-API + 1-JNI-call SharedArrayBuffer (`ns_kernel_flush` -> `executeBatch`) pipeline.');
+  }
   if (apps.includes('bench-compat-legacy')) {
     lines.push('- **`bench-compat-legacy`:** Stripped single-ABI (`arm64-v8a`) APK with zero MasonKit (`0 libmasonnative.so`, `0 masonkit`, `0 NsMasonBackend`). Boots via `mountAndroidStandardRoot()` into the modular `NsStandardBackend` (`BACKEND_STANDARD = 1`, discovered via `META-INF/services/org.nativescript.experiment.NsLayoutBackend`) over the 1-N-API + 1-JNI-call SharedArrayBuffer (`ns_kernel_flush` -> `executeBatch`) pipeline with lazy `nativeView` proxy materialization.');
+  }
+  if (apps.includes('native-android-mason')) {
+    lines.push('- **`native-android-mason`:** Pure Kotlin Android app from `xplat-benchmarks` using `masonkit-release.aar` (`1.0.0-beta.118`), zero JavaScript.');
   }
   if (apps.includes('ns-core')) {
     lines.push('- **`ns-core`:** Prebuilt `ns-core.apk` (94.42 MB) from `xplat-benchmarks` bundles 4 ABIs (`~27.60 MB` equivalent single-ABI `arm64-v8a`).');
@@ -611,6 +660,7 @@ async function main() {
       verify: { type: 'boolean', default: false },
       'cold-start': { type: 'boolean', default: false },
       'cold-start-runs': { type: 'string', default: '5' },
+      'fixed-performance': { type: 'boolean', default: true },
       'out-json': { type: 'string', default: path.join(repoRoot, 'benchmarks', 'results', 'compat-legacy-xplat-pixel7.json') },
       'out-md': { type: 'string', default: path.join(repoRoot, 'benchmarks', 'results', 'compat-legacy-xplat-pixel7.md') },
     },
@@ -653,11 +703,14 @@ async function main() {
   const prevScreenTimeout = adb(serial, ['shell', 'settings', 'get', 'system', 'screen_off_timeout'], { allowFail: true }).trim();
   adb(serial, ['shell', 'settings', 'put', 'system', 'screen_off_timeout', '1800000'], { allowFail: true });
   adb(serial, ['shell', 'svc', 'power', 'stayon', 'true'], { allowFail: true });
+  if (values['fixed-performance']) {
+    adb(serial, ['shell', 'cmd', 'power', 'set-fixed-performance-mode-enabled', 'true'], { allowFail: true });
+  }
   adb(serial, ['shell', 'input', 'keyevent', 'KEYCODE_WAKEUP'], { allowFail: true });
   adb(serial, ['shell', 'wm', 'dismiss-keyguard'], { allowFail: true });
 
   const device = getDeviceInfo(serial);
-  log(`Target: ${device.manufacturer} ${device.model} (${serial}), Android ${device.osVersion}, ABI ${device.abi}, thermal=${device.thermalStatus}`);
+  log(`Target: ${device.manufacturer} ${device.model} (<pixel-7-wireless>), Android ${device.osVersion}, ABI ${device.abi}, thermal=${device.thermalStatus}`);
 
   if (values.install) {
     for (const id of appIds) {
@@ -671,10 +724,17 @@ async function main() {
   }
 
   let verification = null;
-  if (values.verify && appIds.includes('bench-compat-legacy')) {
-    verification = await verifyCompatApp(serial, manifest);
-    if (!verification.ok) {
-      throw new Error(`On-device verification FAILED: ${JSON.stringify(verification)}`);
+  const verifications = {};
+  if (values.verify) {
+    for (const verifyId of ['bench-mason-xplat', 'bench-compat-legacy']) {
+      if (appIds.includes(verifyId)) {
+        const res = await verifySabApp(serial, verifyId, manifest);
+        verifications[verifyId] = res;
+        if (!verification) verification = res;
+        if (!res.ok) {
+          throw new Error(`On-device verification FAILED (${verifyId}): ${JSON.stringify(res)}`);
+        }
+      }
     }
   }
 
@@ -755,6 +815,9 @@ async function main() {
     }
   } finally {
     await server.close();
+    if (values['fixed-performance']) {
+      adb(serial, ['shell', 'cmd', 'power', 'set-fixed-performance-mode-enabled', 'false'], { allowFail: true });
+    }
     adb(serial, ['shell', 'svc', 'power', 'stayon', 'false'], { allowFail: true });
     if (/^\d+$/.test(prevScreenTimeout)) {
       adb(serial, ['shell', 'settings', 'put', 'system', 'screen_off_timeout', prevScreenTimeout], { allowFail: true });
@@ -839,9 +902,13 @@ async function main() {
 
   const geomeans = {};
   const geomeanPairs = [
+    ['mason-v2 / native-android', 'bench-mason-xplat', 'native-android'],
+    ['mason-v2 / compat-standard', 'bench-mason-xplat', 'bench-compat-legacy'],
+    ['mason-v2 / native-mason', 'bench-mason-xplat', 'native-android-mason'],
+    ['compat-standard / native-android', 'bench-compat-legacy', 'native-android'],
+    ['native-mason / native-android', 'native-android-mason', 'native-android'],
     ['compat-standard / aot-alpha57', 'bench-compat-legacy', 'bench-aot-xplat'],
     ['compat-standard / ns-core', 'bench-compat-legacy', 'ns-core'],
-    ['compat-standard / native-android', 'bench-compat-legacy', 'native-android'],
     ['aot-alpha57 / ns-core', 'bench-aot-xplat', 'ns-core'],
     ['aot-alpha57 / native-android', 'bench-aot-xplat', 'native-android'],
     ['aot-alpha57 / aot-alpha42', 'bench-aot-xplat', 'ns-core-compiled'],
@@ -881,11 +948,22 @@ async function main() {
   const report = {
     generatedAt: new Date().toISOString(),
     device,
-    config: { rounds, warmup, iterations, cooldownMs, appCooldownSec, scenarios, sizes, coldStart: Boolean(values['cold-start']) },
+    config: {
+      rounds,
+      warmup,
+      iterations,
+      cooldownMs,
+      appCooldownSec,
+      scenarios,
+      sizes,
+      coldStart: Boolean(values['cold-start']),
+      fixedPerformanceMode: Boolean(values['fixed-performance']),
+    },
     apps: appIds,
     appMeta,
     coldStart,
     verification,
+    verifications,
     hashAudit,
     geomeans,
     aggregated,

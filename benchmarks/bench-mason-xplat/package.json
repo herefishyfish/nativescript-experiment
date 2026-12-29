@@ -1,0 +1,17 @@
+{
+  "name": "@ns-experiment/bench-mason-xplat",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "nativescript": {
+    "id": "org.nativescript.benchmasonxplat"
+  },
+  "scripts": {
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@ns-experiment/kernel": "workspace:*",
+    "@ns-experiment/layout-mason": "workspace:*",
+    "@ns-experiment/layout-mason-android": "workspace:*"
+  }
+}
