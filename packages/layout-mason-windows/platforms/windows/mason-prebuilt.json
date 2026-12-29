@@ -1,0 +1,11 @@
+{
+  "platform": "windows",
+  "os": "win32",
+  "cpu": "x64",
+  "triple": "x86_64-pc-windows-msvc",
+  "library": "ns_mason_core.lib",
+  "prebuiltRelativePath": "../../native/prebuilt/windows-x86_64/ns_mason_core.lib",
+  "headerPackage": "@ns-experiment/layout-mason",
+  "abiVersion": "2.1.0",
+  "buildCommand": "node scripts/build-mason-core.mjs --target=windows"
+}

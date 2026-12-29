@@ -1,0 +1,11 @@
+{
+  "platform": "linux",
+  "os": "linux",
+  "cpu": "x64",
+  "triple": "x86_64-unknown-linux-gnu",
+  "library": "libns_mason_core.a",
+  "prebuiltRelativePath": "../../native/prebuilt/linux-x86_64/libns_mason_core.a",
+  "headerPackage": "@ns-experiment/layout-mason",
+  "abiVersion": "2.1.0",
+  "buildCommand": "node scripts/build-mason-core.mjs --target=linux"
+}

@@ -8,24 +8,24 @@
  *   node scripts/build-mason-core.mjs --target=android
  *   node scripts/build-mason-core.mjs --target=all
  *
- * Outputs into `packages/layout-mason/native/prebuilt/`:
- *   - windows-x86_64/ns_mason_core.lib
- *   - linux-x86_64/libns_mason_core.a
- *   - android-arm64-v8a/libns_mason_core.a
- *   - android-x86_64/libns_mason_core.a
+ * Outputs into the per-OS companion packages' gitignored `native/prebuilt/` directories:
+ *   - packages/layout-mason-windows/native/prebuilt/windows-x86_64/ns_mason_core.lib
+ *   - packages/layout-mason-linux/native/prebuilt/linux-x86_64/libns_mason_core.a
+ *   - packages/layout-mason-android/native/prebuilt/android-arm64-v8a/libns_mason_core.a
+ *   - packages/layout-mason-android/native/prebuilt/android-x86_64/libns_mason_core.a
  */
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getMasonPrebuiltOutputPath } from '../packages/layout-mason/native/resolve-prebuilt.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
 const CRATE_DIR = path.join(REPO_ROOT, 'packages', 'layout-mason', 'crates', 'ns-mason-core');
 const MANIFEST_PATH = path.join(CRATE_DIR, 'Cargo.toml');
-const PREBUILT_ROOT = path.join(REPO_ROOT, 'packages', 'layout-mason', 'native', 'prebuilt');
 
 function parseArgs(argv) {
   let target = 'all';
@@ -143,14 +143,14 @@ function buildWindows() {
     'release',
     'ns_mason_core.lib',
   );
-  const dst = path.join(PREBUILT_ROOT, 'windows-x86_64', 'ns_mason_core.lib');
+  const dst = getMasonPrebuiltOutputPath('windows');
   return [copyArtifact(src, dst)];
 }
 
 function buildLinux() {
   console.log('\n=== Building ns-mason-core for Linux (x86_64-unknown-linux-gnu) ===');
-  const dstDir = path.join(PREBUILT_ROOT, 'linux-x86_64');
-  const dst = path.join(dstDir, 'libns_mason_core.a');
+  const dst = getMasonPrebuiltOutputPath('linux');
+  const dstDir = path.dirname(dst);
   ensureDir(dstDir);
 
   if (process.platform === 'linux') {
@@ -252,8 +252,8 @@ function buildAndroid() {
     'libns_mason_core.a',
   );
 
-  const arm64Dst = path.join(PREBUILT_ROOT, 'android-arm64-v8a', 'libns_mason_core.a');
-  const x64Dst = path.join(PREBUILT_ROOT, 'android-x86_64', 'libns_mason_core.a');
+  const arm64Dst = getMasonPrebuiltOutputPath('android-arm64');
+  const x64Dst = getMasonPrebuiltOutputPath('android-x86_64');
 
   return [copyArtifact(arm64Src, arm64Dst), copyArtifact(x64Src, x64Dst)];
 }

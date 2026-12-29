@@ -474,14 +474,48 @@ function discoverAllAndroidPackages(appDir, workspaceCache) {
   return [...discoveredByRealDir.values()].sort((a, b) => compareAscii(a.name, b.name));
 }
 
+function discoverAndroidCompanionsForPackage(pkgName, pkgDir, appDir, workspaceCache) {
+  const foundByRealDir = new Map();
+  const foundNames = new Set();
+
+  const tryAdd = (candidateName, fromDir) => {
+    const compDir = resolvePackageDirectory(candidateName, fromDir, appDir, workspaceCache);
+    if (!compDir) return;
+    const inspected = inspectAndroidPackage(candidateName, compDir);
+    if (!inspected) return;
+    if (
+      candidateName !== `${pkgName}-android` &&
+      !isLayoutBackendPackage(inspected)
+    ) {
+      return;
+    }
+    if (!foundByRealDir.has(inspected.realDir) && !foundNames.has(inspected.name)) {
+      foundByRealDir.set(inspected.realDir, inspected);
+      foundNames.add(inspected.name);
+    }
+  };
+
+  // 1. Standard `<pkg>-android` companion naming convention
+  tryAdd(`${pkgName}-android`, pkgDir);
+
+  // 2. Declared `dependencies` / `optionalDependencies` on the base package (esbuild/swc pattern)
+  for (const dep of readPackageDepNames(path.join(pkgDir, 'package.json'), false)) {
+    tryAdd(dep, pkgDir);
+  }
+
+  return [...foundByRealDir.values()].sort((a, b) => compareAscii(a.name, b.name));
+}
+
 /**
  * Recursively walks the app's `package.json` dependency graph across BOTH workspace
  * `packages/*` AND `node_modules/**` (symlink-safe, cycle-safe, deterministic) and returns
  * every discovered package that ships a native `platforms/android/` payload.
  *
  * When `backendsOverride` is provided (e.g. `--backend=standard` or `--backends=...`),
- * it selects the specified layout backend package(s) while preserving all auto-discovered
- * non-layout-backend native packages (such as `NsWidgetPlugin` plugins) from `package.json`.
+ * it selects the specified layout backend package(s) — resolving per-OS companion packages
+ * like `@ns-experiment/layout-mason-android` automatically via `optionalDependencies` or
+ * `<pkg>-android` naming — while preserving all auto-discovered non-layout-backend native
+ * packages (such as `NsWidgetPlugin` plugins) from `package.json`.
  * Passing `--backend=none` / `--backends=none` returns an empty list.
  *
  * Strictly zero custom manifests and zero hardcoded third-party plugin lists.
@@ -515,12 +549,30 @@ export function discoverAndroidPlatformPackages(appDir, backendsOverride = null)
         );
         if (pkgDir) {
           const inspected = inspectAndroidPackage(candidate, pkgDir);
-          if (inspected && !selectedByRealDir.has(inspected.realDir)) {
-            selectedByRealDir.set(inspected.realDir, inspected);
-            selectedNames.add(inspected.name);
+          if (inspected) {
+            if (!selectedByRealDir.has(inspected.realDir)) {
+              selectedByRealDir.set(inspected.realDir, inspected);
+              selectedNames.add(inspected.name);
+            }
+            matched = true;
+            break;
           }
-          matched = true;
-          break;
+          const companions = discoverAndroidCompanionsForPackage(
+            candidate,
+            pkgDir,
+            resolvedAppDir,
+            workspaceCache,
+          );
+          if (companions.length > 0) {
+            for (const comp of companions) {
+              if (!selectedByRealDir.has(comp.realDir) && !selectedNames.has(comp.name)) {
+                selectedByRealDir.set(comp.realDir, comp);
+                selectedNames.add(comp.name);
+              }
+            }
+            matched = true;
+            break;
+          }
         }
       }
       if (!matched) {

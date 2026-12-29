@@ -10,7 +10,7 @@
  *   4. packages/host/src/protocol.ts (+ desktop/protocol.ts, prop-tables.ts)
  *   5. packages/host/native/desktop/NsDesktopTypes.h
  *   6. packages/layout-mason/native/ns_mason_v2.h
- *   7. Android Mason & Runtime Kotlin/C files (packages/layout-mason & host-android/demo)
+ *   7. Android Mason & Runtime Kotlin/C files (packages/layout-mason-android & host-android/demo)
  */
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -443,7 +443,7 @@ if (masonH) {
  * ============================================================================ */
 
 const masonV2Kt = readRepoFile(
-  'packages/layout-mason/platforms/android/src/main/java/org/nativescript/experiment/mason/NsMasonV2Native.kt',
+  'packages/layout-mason-android/platforms/android/src/main/java/org/nativescript/experiment/mason/NsMasonV2Native.kt',
 );
 if (masonV2Kt) {
   const ktConsts = parseKotlinConsts(masonV2Kt);
@@ -460,7 +460,7 @@ if (masonV2Kt) {
 }
 
 const masonBackendKt = readRepoFile(
-  'packages/layout-mason/platforms/android/src/main/java/org/nativescript/experiment/mason/NsMasonBackend.kt',
+  'packages/layout-mason-android/platforms/android/src/main/java/org/nativescript/experiment/mason/NsMasonBackend.kt',
 );
 if (masonBackendKt) {
   const ktConsts = parseKotlinConsts(masonBackendKt);

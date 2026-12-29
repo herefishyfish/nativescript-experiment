@@ -4,19 +4,22 @@
  * from `ns_mason_v2_jni.c` + prebuilt headless Rust `libns_mason_core.a` using Android NDK clang.
  *
  * Output:
- *   packages/layout-mason/platforms/android/src/main/jniLibs/<abi>/libns_mason_v2.so
+ *   packages/layout-mason-android/platforms/android/src/main/jniLibs/<abi>/libns_mason_v2.so
  */
 
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  getMasonNativeIncludeDir,
+  resolveMasonPrebuiltLib,
+} from '../../../../layout-mason/native/resolve-prebuilt.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const androidPlatformDir = path.resolve(__dirname, '..');
-const layoutMasonDir = path.resolve(androidPlatformDir, '..', '..');
-const nativeHeaderDir = path.join(layoutMasonDir, 'native');
-const prebuiltDir = path.join(nativeHeaderDir, 'prebuilt');
+const layoutMasonAndroidDir = path.resolve(androidPlatformDir, '..', '..');
+const nativeHeaderDir = getMasonNativeIncludeDir();
 const jniLibsDir = path.join(androidPlatformDir, 'src', 'main', 'jniLibs');
 const jniSource = path.join(__dirname, 'ns_mason_v2_jni.c');
 
@@ -44,12 +47,12 @@ const TARGETS = [
   {
     abi: 'arm64-v8a',
     triple: `aarch64-linux-android${API_LEVEL}`,
-    staticLib: path.join(prebuiltDir, 'android-arm64-v8a', 'libns_mason_core.a'),
+    staticLib: resolveMasonPrebuiltLib('android-arm64'),
   },
   {
     abi: 'x86_64',
     triple: `x86_64-linux-android${API_LEVEL}`,
-    staticLib: path.join(prebuiltDir, 'android-x86_64', 'libns_mason_core.a'),
+    staticLib: resolveMasonPrebuiltLib('android-x86_64'),
   },
 ];
 
@@ -64,7 +67,9 @@ const llvmStrip = path.join(binDir, process.platform === 'win32' ? 'llvm-strip.e
 
 for (const target of TARGETS) {
   if (!existsSync(target.staticLib)) {
-    throw new Error(`Prebuilt Rust static lib not found: ${target.staticLib}`);
+    throw new Error(
+      `Prebuilt Rust static lib not found: ${target.staticLib}. Run: node scripts/build-mason-core.mjs --target=android`,
+    );
   }
   const outDir = path.join(jniLibsDir, target.abi);
   mkdirSync(outDir, { recursive: true });
@@ -104,7 +109,7 @@ for (const target of TARGETS) {
     '-ldl',
   ];
 
-  console.log(`[build-mason-jni] Compiling ${target.abi} -> ${path.relative(layoutMasonDir, outSo)}`);
+  console.log(`[build-mason-jni] Compiling ${target.abi} -> ${path.relative(layoutMasonAndroidDir, outSo)}`);
   if (process.platform === 'win32') {
     execFileSync('cmd.exe', ['/d', '/s', '/c', clang, ...args], { stdio: 'inherit' });
   } else {

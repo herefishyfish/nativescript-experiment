@@ -23,10 +23,17 @@
     "./angular": {
       "types": "./dist/angular.d.ts",
       "default": "./dist/angular.js"
-    }
+    },
+    "./native/resolve-prebuilt": "./native/resolve-prebuilt.mjs",
+    "./native/resolve-prebuilt.mjs": "./native/resolve-prebuilt.mjs"
   },
   "dependencies": {
     "@ns-experiment/kernel": "workspace:*"
+  },
+  "optionalDependencies": {
+    "@ns-experiment/layout-mason-android": "workspace:*",
+    "@ns-experiment/layout-mason-linux": "workspace:*",
+    "@ns-experiment/layout-mason-windows": "workspace:*"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

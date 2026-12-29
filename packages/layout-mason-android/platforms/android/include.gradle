@@ -1,0 +1,14 @@
+// Native Rust + Taffy Mason Core v2 (libns_mason_v2.so — zero AARs, zero MasonView wrappers)
+android {
+    sourceSets {
+        main {
+            def nsMasonJniLibs = new File(nsRepoRoot, "packages/layout-mason-android/platforms/android/src/main/jniLibs")
+            if (!nsMasonJniLibs.exists()) {
+                nsMasonJniLibs = new File(nsRepoRoot, "node_modules/@ns-experiment/layout-mason-android/platforms/android/src/main/jniLibs")
+            }
+            if (nsMasonJniLibs.exists()) {
+                jniLibs.srcDirs += nsMasonJniLibs
+            }
+        }
+    }
+}

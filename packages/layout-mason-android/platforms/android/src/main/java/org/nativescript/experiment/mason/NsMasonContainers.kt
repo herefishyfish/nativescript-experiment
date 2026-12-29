@@ -30,6 +30,7 @@ class NsMasonRootLayout(
     internal val nodeId: Int,
 ) : ViewGroup(context) {
 
+    private var ctorInitialized: Boolean = false
     private var clipPathSpec: NsCssVisualData.ClipPathSpec? = null
     private var clipPathDensity: Float = 1f
     private val clipPath = Path()
@@ -43,6 +44,7 @@ class NsMasonRootLayout(
     internal var pointerEventsNone: Boolean = false
 
     init {
+        ctorInitialized = true
         clipChildren = false
         clipToPadding = false
     }
@@ -198,7 +200,7 @@ class NsMasonRootLayout(
     }
 
     override fun requestLayout() {
-        if (!backend.isApplyingLayout) {
+        if (ctorInitialized && !backend.isApplyingLayout) {
             backend.markLayoutDirty()
         }
         super.requestLayout()

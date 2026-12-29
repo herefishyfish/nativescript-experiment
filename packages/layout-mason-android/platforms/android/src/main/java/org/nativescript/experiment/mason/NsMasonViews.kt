@@ -30,6 +30,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -98,7 +99,7 @@ internal object NsMasonViews {
         density: Float,
     ): View {
         val d = density.coerceAtLeast(1f)
-        return when (op) {
+        val view: View = when (op) {
             NsAndroidRuntime.OP_WIDGET_TEXT -> TextView(ctx).apply {
                 setTextColor(0xFFF8FAFC.toInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -149,6 +150,13 @@ internal object NsMasonViews {
             }
             else -> NsMasonRootLayout(ctx, backend, nodeId)
         }
+        if (view.layoutParams == null) {
+            view.layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        return view
     }
 
     /**
