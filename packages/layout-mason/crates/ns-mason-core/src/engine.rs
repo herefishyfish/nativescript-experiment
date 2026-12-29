@@ -877,7 +877,12 @@ impl MasonEngine {
         }
 
         compute_root_layout(self, root_taffy_id, available_space);
-        round_layout(self, root_taffy_id);
+        let dpi_scale = self.viewport_basis.dpi_scale;
+        if dpi_scale.is_finite() && dpi_scale > 1.0 + 1e-4 {
+            self.round_layout_scaled(root_slot, dpi_scale);
+        } else {
+            round_layout(self, root_taffy_id);
+        }
 
         let flattened = flatten_subtree(self, root_slot);
 
@@ -1218,22 +1223,81 @@ impl MasonEngine {
                         vertical_margins_are_collapsible: taffy::geometry::Line::FALSE,
                     },
                 );
-                round_layout(self, tid);
+                let dpi_scale = self.viewport_basis.dpi_scale;
+                if dpi_scale.is_finite() && dpi_scale > 1.0 + 1e-4 {
+                    self.round_layout_scaled(slot, dpi_scale);
+                } else {
+                    round_layout(self, tid);
+                }
                 let _ = flatten_subtree(self, slot);
             }
 
-            let node = &mut self.nodes[slot];
-            node.final_layout.location = Point {
-                x: x.round(),
-                y: y.round(),
+            let dpi_scale = self.viewport_basis.dpi_scale;
+            let snap = |v: f32| -> f32 {
+                if dpi_scale.is_finite() && dpi_scale > 1.0 + 1e-4 {
+                    (v * dpi_scale).round() / dpi_scale
+                } else {
+                    v.round()
+                }
             };
+            let node = &mut self.nodes[slot];
+            let sx = snap(x);
+            let sy = snap(y);
+            let sw = snap(w);
+            let sh = snap(h);
+            node.final_layout.location = Point { x: sx, y: sy };
             node.final_layout.size = Size {
-                width: w.round(),
-                height: h.round(),
+                width: sw,
+                height: sh,
             };
             node.flat_parent_id = root_id;
-            node.flat_x = x.round();
-            node.flat_y = y.round();
+            node.flat_x = sx;
+            node.flat_y = sy;
+        }
+    }
+
+    /// Cumulative edge-snapping layout rounding in physical pixels (`scale = dpi_scale`),
+    /// matching Taffy's `round_layout` gap-free semantics without truncating HiDPI dp widths
+    /// to coarse integer dp (which otherwise causes 1-2px width mismatches vs native TextView
+    /// measurements on fractional-density screens like 2.625x Pixel 7).
+    fn round_layout_scaled(&mut self, root_slot: usize, scale: f32) {
+        let inv_scale = 1.0 / scale;
+        // Explicit stack: (slot, parent_cum_x_dp, parent_cum_y_dp, parent_snapped_x_px, parent_snapped_y_px)
+        let mut stack: Vec<(usize, f32, f32, f32, f32)> = Vec::with_capacity(64);
+        stack.push((root_slot, 0.0, 0.0, 0.0, 0.0));
+
+        while let Some((slot, cum_x, cum_y, parent_x_px, parent_y_px)) = stack.pop() {
+            let unrounded = self.nodes[slot].unrounded_layout;
+            let abs_x = cum_x + unrounded.location.x;
+            let abs_y = cum_y + unrounded.location.y;
+
+            let node_l_px = (abs_x * scale).round();
+            let node_t_px = (abs_y * scale).round();
+            let node_r_px = ((abs_x + unrounded.size.width) * scale).round();
+            let node_b_px = ((abs_y + unrounded.size.height) * scale).round();
+
+            let mut final_layout = unrounded;
+            final_layout.location.x = (node_l_px - parent_x_px) * inv_scale;
+            final_layout.location.y = (node_t_px - parent_y_px) * inv_scale;
+            final_layout.size.width = (node_r_px - node_l_px).max(0.0) * inv_scale;
+            final_layout.size.height = (node_b_px - node_t_px).max(0.0) * inv_scale;
+
+            final_layout.padding.left = (unrounded.padding.left * scale).round() * inv_scale;
+            final_layout.padding.right = (unrounded.padding.right * scale).round() * inv_scale;
+            final_layout.padding.top = (unrounded.padding.top * scale).round() * inv_scale;
+            final_layout.padding.bottom = (unrounded.padding.bottom * scale).round() * inv_scale;
+            final_layout.border.left = (unrounded.border.left * scale).round() * inv_scale;
+            final_layout.border.right = (unrounded.border.right * scale).round() * inv_scale;
+            final_layout.border.top = (unrounded.border.top * scale).round() * inv_scale;
+            final_layout.border.bottom = (unrounded.border.bottom * scale).round() * inv_scale;
+
+            self.nodes[slot].final_layout = final_layout;
+
+            let child_cnt = self.nodes[slot].children.len();
+            for i in (0..child_cnt).rev() {
+                let c = self.nodes[slot].children[i];
+                stack.push((c, abs_x, abs_y, node_l_px, node_t_px));
+            }
         }
     }
 

@@ -1315,4 +1315,71 @@ mod tests {
             ns_mason_destroy(eng);
         }
     }
+
+    #[test]
+    fn test_physical_px_rounding_preserves_exact_text_width_at_fractional_dpi() {
+        let mut eng = MasonEngine::new(16);
+        let density = 2.625_f32; // Pixel 7 density (1080px / 2.625 = 411.42856dp)
+        let vp_w_dp = 1080.0_f32 / density;
+        let vp_h_dp = 2400.0_f32 / density;
+        eng.set_viewport_basis(vp_w_dp, vp_h_dp, 16.0, density);
+
+        eng.create_node(1, LayoutMode::CssFlex, NS_MASON_NODE_IS_ROOT | NS_MASON_NODE_HAS_PAINT);
+        eng.set_style_i32(1, PROP_FLEX_DIRECTION, 1); // Column
+        eng.set_style_f32(1, PROP_WIDTH, 100.0, NS_MASON_UNIT_PERCENT);
+
+        // Layout-only padded container (12dp all around -> inner width = 387.42856dp = 1017px)
+        eng.create_node(2, LayoutMode::CssFlex, NS_MASON_NODE_LAYOUT_ONLY);
+        eng.set_style_i32(2, PROP_FLEX_DIRECTION, 1); // Column
+        eng.set_edge_f32(2, PROP_PADDING, 0x0f, 12.0, NS_MASON_UNIT_POINTS);
+        eng.append_child(1, 2);
+
+        // Text leaf measured in exact physical px
+        eng.create_node(
+            3,
+            LayoutMode::CssBlock,
+            NS_MASON_NODE_HAS_PAINT | NS_MASON_NODE_CUSTOM_MEASURE | NS_MASON_NODE_TEXT_MEASURE,
+        );
+        eng.append_child(2, 3);
+
+        extern "C" fn px_exact_measure(
+            _ctx: *mut c_void,
+            _node_id: NodeId,
+            known_w: f32,
+            _known_h: f32,
+            avail_w: f32,
+            _avail_h: f32,
+        ) -> NsMeasureSize {
+            let d = 2.625_f32;
+            let w_dp = if known_w >= 0.0 { known_w } else { avail_w };
+            let w_px = (w_dp * d).round();
+            NsMeasureSize {
+                width: w_px / d,
+                height: 158.0 / d,
+            }
+        }
+        eng.set_measure_callback(
+            3,
+            Some(MeasureBinding {
+                callback: px_exact_measure,
+                user_ctx: core::ptr::null_mut(),
+            }),
+        );
+
+        let mut rects = [NsLayoutRect::default(); 8];
+        let dirty = eng.compute_and_collect(1, vp_w_dp, vp_h_dp, Some(&mut rects));
+        assert_eq!(dirty, 3);
+
+        let r1 = eng.get_rect(1).unwrap();
+        let r3 = eng.get_rect(3).unwrap();
+        // Root width snaps cleanly to full 1080 physical px (not truncated 411dp = 1079px)
+        assert_eq!((r1.width * density).round() as i32, 1080);
+        // Text leaf snaps to exact 1017px (matching measureNode width) and 158px height!
+        let l_px = (r3.flat_x * density).round() as i32;
+        let r_px = ((r3.flat_x + r3.width) * density).round() as i32;
+        let t_px = (r3.flat_y * density).round() as i32;
+        let b_px = ((r3.flat_y + r3.height) * density).round() as i32;
+        assert_eq!(r_px - l_px, 1017, "text width px must match measureNode (1017px)");
+        assert_eq!(b_px - t_px, 158, "text height px must match measureNode (158px)");
+    }
 }

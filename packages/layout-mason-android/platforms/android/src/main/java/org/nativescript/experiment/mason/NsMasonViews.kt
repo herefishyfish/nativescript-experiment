@@ -14,6 +14,8 @@ import android.graphics.PorterDuff
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.graphics.text.LineBreaker
 import android.os.Build
 import android.text.Editable
@@ -70,6 +72,10 @@ internal object NsMasonViews {
 
     private fun getCachedDefaultTypeface(weight: Int, italic: Boolean): Typeface {
         val clamped = weight.coerceIn(100, 900)
+        if (!italic) {
+            if (clamped == 400) return Typeface.DEFAULT
+            if (clamped == 700) return Typeface.DEFAULT_BOLD
+        }
         if (clamped % 100 == 0) {
             val idx = ((clamped / 100) - 1) * 2 + (if (italic) 1 else 0)
             defaultTypefaceCache[idx]?.let { return it }
@@ -137,10 +143,14 @@ internal object NsMasonViews {
     ): View {
         val d = density.coerceAtLeast(1f)
         val view: View = when (op) {
-            NsAndroidRuntime.OP_WIDGET_TEXT -> TextView(ctx).apply {
+            NsAndroidRuntime.OP_WIDGET_TEXT -> TextView(ctx, null, 0, 0).apply {
                 setTextColor(0xFFF8FAFC.toInt())
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
                 includeFontPadding = false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    breakStrategy = Layout.BREAK_STRATEGY_SIMPLE
+                    hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
+                }
                 // Explicit non-INHERIT defaults prevent dispatchAttachedToWindow() ->
                 // onRtlPropertiesChanged() -> nullLayouts() from discarding TextView.mLayout
                 // built during Rust measureNode(). Overridden cleanly for CSS `direction: rtl`.
@@ -161,6 +171,10 @@ internal object NsMasonViews {
                 setTextColor(0xFFF8FAFC.toInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 includeFontPadding = false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    breakStrategy = Layout.BREAK_STRATEGY_SIMPLE
+                    hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
+                }
             }
             NsAndroidRuntime.OP_WIDGET_IMAGE -> ImageView(ctx).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
@@ -203,26 +217,52 @@ internal object NsMasonViews {
     }
 
     /**
-     * Fast path for binary host/widget props (`backgroundColor`, `borderWidth`, `borderColor`,
-     * `cornerRadius`) backed directly by our unified zero-allocation `NsCssDrawable`.
+     * 3-tier native Android background applier for binary host/widget props (`backgroundColor`,
+     * `borderWidth`, `borderColor`, `cornerRadius`):
+     *  - Tier 1 (solid color only): zero-Paint/Path `ColorDrawable` mutated in place
+     *  - Tier 2 (uniform radius and/or uniform solid border): native hardware-accelerated `GradientDrawable`
+     *    mutated in place (draws via GPU `drawRoundRect`/`drawRect`, zero `SkPath` tessellation!)
      */
     fun applySimpleBackgroundDrawable(view: View, rec: NsMasonBackend.NodeRecord, density: Float) {
-        val hasSimple = rec.bgColorArgb != 0 || rec.borderWidthPx > 0 || rec.cornerRadiusPx > 0f
+        val hasBorder = rec.borderWidthPx > 0
+        val hasRadius = rec.cornerRadiusPx > 0f
+        val hasBg = rec.bgColorArgb != 0
+        val hasSimple = hasBg || hasBorder || hasRadius
         if (!hasSimple && !rec.hasRustVisual) {
-            if (view.background is NsCssDrawable) {
+            val cur = view.background
+            if (cur is NsCssDrawable || cur is GradientDrawable || cur is ColorDrawable) {
                 view.background = null
             }
             return
         }
-        val drawable = (view.background as? NsCssDrawable) ?: NsCssDrawable(density).also {
+        if (!hasBorder && !hasRadius) {
+            if (!hasBg) {
+                val cur = view.background
+                if (cur is NsCssDrawable || cur is GradientDrawable || cur is ColorDrawable) {
+                    view.background = null
+                }
+                return
+            }
+            val existing = view.background as? ColorDrawable
+            if (existing != null) {
+                if (existing.color != rec.bgColorArgb) {
+                    existing.color = rec.bgColorArgb
+                }
+            } else {
+                view.background = ColorDrawable(rec.bgColorArgb)
+            }
+            return
+        }
+        val gd = (view.background as? GradientDrawable) ?: GradientDrawable().also {
             view.background = it
         }
-        drawable.updateFromSimple(
-            bgColor = rec.bgColorArgb,
-            borderWidthPx = rec.borderWidthPx,
-            borderColor = rec.borderColorArgb,
-            cornerRadiusPx = rec.cornerRadiusPx,
-        )
+        gd.setColor(rec.bgColorArgb)
+        gd.cornerRadius = rec.cornerRadiusPx
+        if (hasBorder) {
+            gd.setStroke(rec.borderWidthPx, if (rec.borderColorArgb != 0) rec.borderColorArgb else Color.BLACK)
+        } else {
+            gd.setStroke(0, 0)
+        }
         if (view.clipToOutline) {
             view.invalidateOutline()
         }
@@ -244,7 +284,22 @@ internal object NsMasonViews {
         val d = density.coerceAtLeast(1f)
         val flags = visual.visualFlags
 
+        var outerShadow = false
+        if ((flags and NsMasonV2Native.VISUAL_HAS_BOX_SHADOW) != 0) {
+            for (i in 0 until visual.boxShadowCount) {
+                if (!visual.boxShadows[i].inset) {
+                    outerShadow = true
+                    break
+                }
+            }
+        }
+        rec.hasOuterBoxShadow = outerShadow
+
         // 1. Background, gradients, outer/inset box-shadow, per-side borders, elliptical/% radii
+        val hasGradient = (flags and NsMasonV2Native.VISUAL_HAS_GRADIENT) != 0 && visual.gradientCount > 0
+        val hasShadow = (flags and NsMasonV2Native.VISUAL_HAS_BOX_SHADOW) != 0 && visual.boxShadowCount > 0
+        val hasVisBorder = (flags and NsMasonV2Native.VISUAL_HAS_BORDER) != 0
+        val hasVisRadius = (flags and NsMasonV2Native.VISUAL_HAS_RADIUS) != 0
         val needsDrawable =
             (flags and (
                 NsMasonV2Native.VISUAL_HAS_BG_COLOR or
@@ -258,21 +313,101 @@ internal object NsMasonViews {
                 rec.cornerRadiusPx > 0f
 
         if (needsDrawable) {
-            val drawable = (view.background as? NsCssDrawable) ?: NsCssDrawable(d).also {
-                view.background = it
+            // Fast path: when there are no gradients/shadows, radii are uniform non-% circular (or 0),
+            // and borders are none or uniform solid, use lightweight ColorDrawable / GradientDrawable!
+            var useFastDrawable = !hasGradient && !hasShadow
+            var fastBg = if ((flags and NsMasonV2Native.VISUAL_HAS_BG_COLOR) != 0) visual.bgColorArgb else rec.bgColorArgb
+            var fastRadiusPx = rec.cornerRadiusPx
+            var fastBorderPx = rec.borderWidthPx
+            var fastBorderColor = if (rec.borderColorArgb != 0) rec.borderColorArgb else Color.BLACK
+
+            if (useFastDrawable && hasVisRadius) {
+                val r0 = visual.radiusX[0].coerceAtLeast(0f)
+                for (i in 0 until 4) {
+                    if (visual.radiusIsPct[i] ||
+                        abs(visual.radiusX[i] - r0) > 0.01f ||
+                        abs(visual.radiusY[i] - r0) > 0.01f
+                    ) {
+                        useFastDrawable = false
+                        break
+                    }
+                }
+                if (useFastDrawable) fastRadiusPx = r0 * d
             }
-            drawable.updateFromVisual(
-                visual = visual,
-                fallbackBgColor = rec.bgColorArgb,
-                fallbackBorderWidthPx = rec.borderWidthPx,
-                fallbackBorderColor = rec.borderColorArgb,
-                fallbackCornerRadiusPx = rec.cornerRadiusPx,
-            )
-            if (!drawable.hasVisibleContent() && view.background === drawable) {
+            if (useFastDrawable && hasVisBorder) {
+                val bw0 = visual.borderWidth[0].coerceAtLeast(0f)
+                val bs0 = visual.borderStyle[0]
+                val bc0 = visual.borderColorArgb[0]
+                for (i in 0 until 4) {
+                    val st = visual.borderStyle[i]
+                    val bw = visual.borderWidth[i].coerceAtLeast(0f)
+                    if (abs(bw - bw0) > 0.01f || st != bs0 ||
+                        (bw > 0f && (st != NsMasonV2Native.BORDER_SOLID || visual.borderColorArgb[i] != bc0))
+                    ) {
+                        useFastDrawable = false
+                        break
+                    }
+                }
+                if (useFastDrawable) {
+                    fastBorderPx = if (bs0 == NsMasonV2Native.BORDER_SOLID && bw0 > 0f) {
+                        (bw0 * d).roundToInt().coerceAtLeast(1)
+                    } else {
+                        0
+                    }
+                    fastBorderColor = bc0
+                }
+            }
+
+            if (useFastDrawable) {
+                if (fastBorderPx <= 0 && fastRadiusPx <= 0f) {
+                    if (fastBg == 0) {
+                        val cur = view.background
+                        if (cur is NsCssDrawable || cur is GradientDrawable || cur is ColorDrawable) {
+                            view.background = null
+                        }
+                    } else {
+                        val cd = view.background as? ColorDrawable
+                        if (cd != null) {
+                            if (cd.color != fastBg) cd.color = fastBg
+                        } else {
+                            view.background = ColorDrawable(fastBg)
+                        }
+                    }
+                } else {
+                    val gd = (view.background as? GradientDrawable) ?: GradientDrawable().also {
+                        view.background = it
+                    }
+                    gd.setColor(fastBg)
+                    gd.cornerRadius = fastRadiusPx
+                    if (fastBorderPx > 0) {
+                        gd.setStroke(fastBorderPx, fastBorderColor)
+                    } else {
+                        gd.setStroke(0, 0)
+                    }
+                    if (view.clipToOutline) {
+                        view.invalidateOutline()
+                    }
+                }
+            } else {
+                val drawable = (view.background as? NsCssDrawable) ?: NsCssDrawable(d).also {
+                    view.background = it
+                }
+                drawable.updateFromVisual(
+                    visual = visual,
+                    fallbackBgColor = rec.bgColorArgb,
+                    fallbackBorderWidthPx = rec.borderWidthPx,
+                    fallbackBorderColor = rec.borderColorArgb,
+                    fallbackCornerRadiusPx = rec.cornerRadiusPx,
+                )
+                if (!drawable.hasVisibleContent() && view.background === drawable) {
+                    view.background = null
+                }
+            }
+        } else {
+            val cur = view.background
+            if (cur is NsCssDrawable || cur is GradientDrawable || cur is ColorDrawable) {
                 view.background = null
             }
-        } else if (view.background is NsCssDrawable) {
-            view.background = null
         }
 
         // 2. Opacity & visibility

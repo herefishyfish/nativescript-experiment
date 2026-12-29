@@ -2,6 +2,7 @@ package org.nativescript.experiment.mason
 
 import android.annotation.SuppressLint
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.text.Spanned
 import android.text.StaticLayout
 import android.util.Log
@@ -79,7 +80,10 @@ class NsMasonBackend :
     ) {
         var parentId: Int = 0
         val children = ArrayList<Int>(4)
-        var lastRect: NsRect = NsRect()
+        var rectX: Float = 0f
+        var rectY: Float = 0f
+        var rectW: Float = 0f
+        var rectH: Float = 0f
         var flatParentId: Int = 0
         var flatX: Float = 0f
         var flatY: Float = 0f
@@ -87,6 +91,8 @@ class NsMasonBackend :
         var hasNativeLayout: Boolean = false
         var displayNone: Boolean = false
         var rustFlags: Int = 0
+        var pendingMaterializeFlags: Int = 0
+        var clipFlag: Boolean = false
         var lastMeasuredW: Int = -1
         var lastMeasuredH: Int = -1
         var contentDirty: Boolean = true
@@ -106,6 +112,8 @@ class NsMasonBackend :
 
         // Mason v2.1 Rust visual style state
         var hasRustVisual: Boolean = false
+        var hasOuterBoxShadow: Boolean = false
+        var hasZIndexChildren: Boolean = false
         var zIndex: Int = 0
         var hasClipOutline: Boolean = false
         var clipPathSpec: NsCssVisualData.ClipPathSpec? = null
@@ -210,6 +218,15 @@ class NsMasonBackend :
     // Single-entry lookup cache for hot batch replay
     private var cachedId: Int = 0
     private var cachedRec: NodeRecord? = null
+
+    // Tiny flat cache for TextPaint single-line font height (descent - ascent) keyed by
+    // (Typeface identity, textSize float bits). Avoids thousands of Paint.nGetFontMetricsInt
+    // JNI calls across homogeneous text runs.
+    private val fmCacheTypeface = arrayOfNulls<Typeface>(8)
+    private val fmCacheSizeBits = IntArray(8)
+    private val fmCacheLineH = IntArray(8)
+    private var fmCacheCount: Int = 0
+    private var fmCacheNextSlot: Int = 0
 
     override fun initialize(host: NsBackendHost) {
         this.host = host
@@ -381,6 +398,9 @@ class NsMasonBackend :
             NsMasonV2Native.nativeMarkDirty(ptr, rec.nodeId)
         }
         if (rec.zIndex != prevZ && rec.parentId != 0) {
+            if (rec.zIndex != 0) {
+                nodes[rec.parentId]?.hasZIndexChildren = true
+            }
             syncParentPaintOrder(ptr, rec.parentId)
         }
     }
@@ -450,7 +470,13 @@ class NsMasonBackend :
                 val rec = dirtySimpleBgNodes[i]
                 if (!rec.simpleBgQueued) continue
                 rec.simpleBgQueued = false
-                val v = rec.view ?: continue
+                val pend = rec.pendingMaterializeFlags
+                rec.pendingMaterializeFlags = 0
+                val v = if (rec.view == null && pend != 0) {
+                    materializeView(rec, pend, skipNativeFlags = true, deferSimpleBg = true)
+                } else {
+                    rec.view
+                } ?: continue
                 if (rec.hasRustVisual && ptr != 0L) {
                     syncNodeVisualStyle(ptr, rec, alreadyInRust = true)
                 } else {
@@ -476,6 +502,28 @@ class NsMasonBackend :
         } else {
             NsMasonViews.applySimpleBackgroundDrawable(v, rec, host.getDensity())
         }
+    }
+
+    private fun queueDeferredMaterialize(rec: NodeRecord, extraFlags: Int, preDrained: Boolean, inBatch: Boolean): View? {
+        if (inBatch && rec.view == null && rec.widgetOpcode == NsAndroidRuntime.OP_WIDGET_VIEW) {
+            rec.pendingMaterializeFlags = rec.pendingMaterializeFlags or extraFlags
+            if (!preDrained) {
+                val ptr = ensureEngine()
+                val addFlags = extraFlags or NsMasonV2Native.NODE_HAS_PAINT
+                val needed = addFlags and rec.rustFlags.inv()
+                val hadLayoutOnly = (rec.rustFlags and NsMasonV2Native.NODE_LAYOUT_ONLY) != 0
+                if (needed != 0 || hadLayoutOnly) {
+                    rec.rustFlags = (rec.rustFlags or addFlags) and NsMasonV2Native.NODE_LAYOUT_ONLY.inv()
+                    NsMasonV2Native.nativeSetNodeFlags(ptr, rec.nodeId, addFlags, NsMasonV2Native.NODE_LAYOUT_ONLY)
+                }
+            }
+            if (!rec.simpleBgQueued) {
+                rec.simpleBgQueued = true
+                dirtySimpleBgNodes.add(rec)
+            }
+            return null
+        }
+        return materializeView(rec, extraFlags, skipNativeFlags = preDrained, deferSimpleBg = inBatch)
     }
 
     override fun isLayoutDirty(): Boolean = layoutDirty
@@ -575,7 +623,6 @@ class NsMasonBackend :
             applyDefaultNodeStyle(ptr, nodeId, op)
         }
 
-        view?.id = nodeId
         val rec = NodeRecord(nodeId, op, view, isLayoutOnly)
         rec.rustFlags = nodeFlags
         if (view != null) {
@@ -629,6 +676,7 @@ class NsMasonBackend :
         extraFlags: Int,
         skipNativeFlags: Boolean = false,
         deferSimpleBg: Boolean = false,
+        forceContainer: Boolean = false,
     ): View {
         val ptr = ensureEngine()
         val existing = rec.view
@@ -644,12 +692,31 @@ class NsMasonBackend :
                 }
             }
             rec.isLayoutOnly = false
+            if (forceContainer && existing !is ViewGroup) {
+                return upgradeLeafViewToContainer(rec)
+            }
             return existing
         }
-        val realView = NsMasonRootLayout(host.getContext(), this, rec.nodeId).apply {
-            id = rec.nodeId
-            alpha = rec.baseOpacity
-            visibility = rec.visibility
+        val allFlags = rec.rustFlags or extraFlags or rec.pendingMaterializeFlags
+        rec.pendingMaterializeFlags = 0
+        val needsContainer = forceContainer ||
+            rec.children.isNotEmpty() ||
+            (allFlags and NsMasonV2Native.NODE_IS_ROOT) != 0
+        val ctx = host.getContext()
+        val realView: View = if (needsContainer) {
+            NsMasonRootLayout(ctx, this, rec.nodeId)
+        } else {
+            View(ctx)
+        }
+        if (rec.baseOpacity != 1f) realView.alpha = rec.baseOpacity
+        val targetVis = if (rec.displayNone) View.GONE else rec.visibility
+        if (targetVis != View.VISIBLE) realView.visibility = targetVis
+        if (rec.clipFlag) {
+            realView.clipToOutline = true
+            if (realView is ViewGroup) {
+                realView.clipChildren = true
+                realView.clipToPadding = true
+            }
         }
         rec.view = realView
         rec.isLayoutOnly = false
@@ -672,6 +739,46 @@ class NsMasonBackend :
         }
         layoutDirty = true
         return realView
+    }
+
+    /** Seamlessly upgrades a leaf plain `View` to a `NsMasonRootLayout` container when children are later attached. */
+    private fun upgradeLeafViewToContainer(rec: NodeRecord): NsMasonRootLayout {
+        val oldView = rec.view
+        if (oldView is NsMasonRootLayout) return oldView
+        val container = NsMasonRootLayout(host.getContext(), this, rec.nodeId)
+        if (oldView != null) {
+            container.background = oldView.background
+            container.alpha = oldView.alpha
+            container.visibility = oldView.visibility
+            container.clipToOutline = oldView.clipToOutline
+            if (rec.clipFlag) {
+                container.clipChildren = true
+                container.clipToPadding = true
+            }
+            container.translationX = oldView.translationX
+            container.translationY = oldView.translationY
+            container.translationZ = oldView.translationZ
+            container.scaleX = oldView.scaleX
+            container.scaleY = oldView.scaleY
+            container.rotation = oldView.rotation
+            container.contentDescription = oldView.contentDescription
+            val oldParent = oldView.parent as? ViewGroup
+            if (oldParent != null) {
+                val idx = oldParent.indexOfChild(oldView)
+                oldParent.removeView(oldView)
+                if (idx >= 0) oldParent.addView(container, idx) else oldParent.addView(container)
+            }
+        }
+        rec.view = container
+        rec.lastMeasuredW = -1
+        rec.lastMeasuredH = -1
+        host.attachA11yDelegateIfNeeded(rec.nodeId, container)
+        if (host.isNodeClickable(rec.nodeId)) {
+            applyClickable(rec, container, true)
+        }
+        host.onNodeViewReplaced(rec.nodeId, container)
+        layoutDirty = true
+        return container
     }
 
     override fun destroyView(nodeId: Int) {
@@ -736,7 +843,13 @@ class NsMasonBackend :
                 NsMasonV2Native.nativeRemoveChild(ptr, childRec.parentId, childId)
             }
         }
+        if (parentRec.view != null && parentRec.view !is ViewGroup) {
+            upgradeLeafViewToContainer(parentRec)
+        }
         childRec.parentId = parentId
+        if (childRec.zIndex != 0) {
+            parentRec.hasZIndexChildren = true
+        }
 
         if (index < 0 || index >= parentRec.children.size) {
             parentRec.children.add(childId)
@@ -769,6 +882,9 @@ class NsMasonBackend :
 
     override fun attachExternalChild(parentId: Int, childView: View, index: Int) {
         val parentRec = lookup(parentId) ?: return
+        if (parentRec.view != null && parentRec.view !is ViewGroup) {
+            upgradeLeafViewToContainer(parentRec)
+        }
         val ptr = ensureEngine()
 
         val existingRustId = externalIdByView[childView]
@@ -899,7 +1015,7 @@ class NsMasonBackend :
                 val argb = NsAndroidRuntime.rgbaToAndroidColor(arg0)
                 rec.bgColorArgb = argb
                 val v = if (argb != 0) {
-                    materializeView(rec, NsMasonV2Native.NODE_HAS_PAINT, skipNativeFlags = preDrained, deferSimpleBg = inBatch)
+                    queueDeferredMaterialize(rec, NsMasonV2Native.NODE_HAS_PAINT, preDrained, inBatch)
                 } else {
                     rec.view
                 }
@@ -911,7 +1027,7 @@ class NsMasonBackend :
                 val opacity = Float.fromBits(arg0).coerceIn(0f, 1f)
                 rec.baseOpacity = opacity
                 val v = if (opacity < 0.999f) {
-                    materializeView(rec, NsMasonV2Native.NODE_HAS_OPACITY, skipNativeFlags = preDrained, deferSimpleBg = inBatch)
+                    queueDeferredMaterialize(rec, NsMasonV2Native.NODE_HAS_OPACITY, preDrained, inBatch)
                 } else {
                     rec.view
                 }
@@ -937,8 +1053,9 @@ class NsMasonBackend :
             NsAndroidRuntime.OP_HOST_SET_CLIP -> {
                 layoutDirty = true
                 val clip = arg0 != 0
+                rec.clipFlag = clip
                 val v = if (clip) {
-                    materializeView(rec, NsMasonV2Native.NODE_CLIPS, skipNativeFlags = preDrained, deferSimpleBg = inBatch)
+                    queueDeferredMaterialize(rec, NsMasonV2Native.NODE_CLIPS, preDrained, inBatch)
                 } else {
                     rec.view
                 }
@@ -968,7 +1085,6 @@ class NsMasonBackend :
         if (oldView != null) oldParent?.removeView(oldView)
         (adopted.parent as? ViewGroup)?.removeView(adopted)
 
-        adopted.id = rec.nodeId
         rec.view = adopted
         rec.isLayoutOnly = false
         NsMasonV2Native.nativeSetNodeFlags(
@@ -1011,7 +1127,7 @@ class NsMasonBackend :
                         val px = Float.fromBits(arg0).coerceAtLeast(0f) * d
                         rec.cornerRadiusPx = px
                         val v = if (px > 0f) {
-                            materializeView(rec, NsMasonV2Native.NODE_HAS_PAINT, skipNativeFlags = preDrained, deferSimpleBg = inBatch)
+                            queueDeferredMaterialize(rec, NsMasonV2Native.NODE_HAS_PAINT, preDrained, inBatch)
                         } else {
                             rec.view
                         }
@@ -1029,7 +1145,7 @@ class NsMasonBackend :
                             )
                         }
                         val v = if (dp > 0f) {
-                            materializeView(rec, NsMasonV2Native.NODE_HAS_PAINT, skipNativeFlags = preDrained, deferSimpleBg = inBatch)
+                            queueDeferredMaterialize(rec, NsMasonV2Native.NODE_HAS_PAINT, preDrained, inBatch)
                         } else {
                             rec.view
                         }
@@ -1040,7 +1156,7 @@ class NsMasonBackend :
                     3 -> { // BORDER_COLOR (0xRRGGBBAA)
                         rec.borderColorArgb = NsAndroidRuntime.rgbaToAndroidColor(arg0)
                         val v = if (rec.borderColorArgb != 0) {
-                            materializeView(rec, NsMasonV2Native.NODE_HAS_PAINT, skipNativeFlags = preDrained, deferSimpleBg = inBatch)
+                            queueDeferredMaterialize(rec, NsMasonV2Native.NODE_HAS_PAINT, preDrained, inBatch)
                         } else {
                             rec.view
                         }
@@ -1420,7 +1536,7 @@ class NsMasonBackend :
         if (enginePtr != 0L && NsMasonV2Native.nativeGetRect(enginePtr, nodeId, rectScratch)) {
             return NsRect(rectScratch[0], rectScratch[1], rectScratch[2], rectScratch[3])
         }
-        return rec.lastRect
+        return NsRect(rec.rectX, rec.rectY, rec.rectW, rec.rectH)
     }
 
     override fun writeRectDp(nodeId: Int, outRect: FloatArray): Boolean {
@@ -1428,14 +1544,13 @@ class NsMasonBackend :
         if (enginePtr != 0L && NsMasonV2Native.nativeGetRect(enginePtr, nodeId, outRect)) {
             return true
         }
-        val r = rec.lastRect
-        outRect[0] = r.x; outRect[1] = r.y; outRect[2] = r.width; outRect[3] = r.height
+        outRect[0] = rec.rectX; outRect[1] = rec.rectY; outRect[2] = rec.rectW; outRect[3] = rec.rectH
         return true
     }
 
     override fun applyFrame(nodeId: Int, x: Float, y: Float, width: Float, height: Float, inBatch: Boolean) {
         val rec = nodes[nodeId] ?: return
-        rec.lastRect = NsRect(x, y, width, height)
+        rec.rectX = x; rec.rectY = y; rec.rectW = width; rec.rectH = height
         val ptr = ensureEngine()
         NsMasonV2Native.nativeSetStyleF32(ptr, nodeId, NsMasonV2Native.PROP_WIDTH, width, NsMasonV2Native.UNIT_POINTS)
         NsMasonV2Native.nativeSetStyleF32(ptr, nodeId, NsMasonV2Native.PROP_HEIGHT, height, NsMasonV2Native.UNIT_POINTS)
@@ -1517,8 +1632,8 @@ class NsMasonBackend :
         }
 
         val rootRec = nodes[rootId]
-        val wPx = if (rootRec != null) (rootRec.lastRect.width * d).roundToInt() else 0
-        val hPx = if (rootRec != null) (rootRec.lastRect.height * d).roundToInt() else 0
+        val wPx = if (rootRec != null) (rootRec.rectW * d).roundToInt() else 0
+        val hPx = if (rootRec != null) (rootRec.rectH * d).roundToInt() else 0
         lastRootLayoutW = wPx
         lastRootLayoutH = hPx
         return (wPx.toLong() shl 32) or (hPx.toLong() and 0xFFFFFFFFL)
@@ -1548,6 +1663,10 @@ class NsMasonBackend :
         val dCeil = ceil(density).toInt().coerceAtLeast(1)
         touchedScrollNodes.clear()
         touchedZParents.clear()
+        var lastInsParent: ViewGroup? = null
+        var lastInsLogicalParentId = 0
+        var lastInsChildIdx = -1
+        var lastInsSiblingPos = -1
         isApplyingLayout = true
         try {
             var off = 0
@@ -1566,7 +1685,10 @@ class NsMasonBackend :
                 val ext = if (nodeId >= EXTERNAL_ID_BASE) externalViewsByRustId[nodeId] else null
                 val rec = if (ext == null) nodes[nodeId] else null
                 if (rec != null) {
-                    rec.lastRect = NsRect(x, y, w, h)
+                    rec.rectX = x
+                    rec.rectY = y
+                    rec.rectW = w
+                    rec.rectH = h
                     rec.flatParentId = flatParentId
                     rec.flatX = flatX
                     rec.flatY = flatY
@@ -1590,7 +1712,8 @@ class NsMasonBackend :
                 }
 
                 // Resolve nearest real native ancestor ViewGroup (skipping any flattened intermediates!)
-                val targetParent = resolveRealParentContainer(flatParentId) ?: continue
+                val parentRec = nodes[flatParentId]
+                val targetParent = resolveRealParentContainer(parentRec) ?: continue
                 val reparented = view.parent !== targetParent
                 if (reparented) {
                     val oldParent = view.parent as? ViewGroup
@@ -1601,8 +1724,42 @@ class NsMasonBackend :
                             oldParent.removeView(view)
                         }
                     }
+                    var insertIdx = -1
+                    if (targetParent.childCount > 0 && rec != null) {
+                        val logParentId = rec.parentId
+                        val logParent = if (logParentId != 0) nodes[logParentId] else null
+                        val siblings = logParent?.children
+                        if (siblings != null) {
+                            if (targetParent === lastInsParent &&
+                                logParentId == lastInsLogicalParentId &&
+                                lastInsSiblingPos + 1 < siblings.size &&
+                                siblings[lastInsSiblingPos + 1] == nodeId
+                            ) {
+                                insertIdx = lastInsChildIdx + 1
+                                lastInsChildIdx = insertIdx
+                                lastInsSiblingPos++
+                            } else {
+                                val pos = siblings.indexOf(nodeId)
+                                if (pos >= 0 && pos + 1 < siblings.size) {
+                                    val anchor = findFirstAttachedView(siblings, pos + 1, targetParent)
+                                    if (anchor != null) {
+                                        val anchorIdx = targetParent.indexOfChild(anchor)
+                                        if (anchorIdx >= 0) {
+                                            insertIdx = anchorIdx
+                                            lastInsParent = targetParent
+                                            lastInsLogicalParentId = logParentId
+                                            lastInsChildIdx = insertIdx
+                                            lastInsSiblingPos = pos
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (targetParent is NsMasonRootLayout) {
-                        targetParent.fastAddChild(view)
+                        targetParent.fastAddChild(view, insertIdx)
+                    } else if (insertIdx >= 0 && insertIdx <= targetParent.childCount) {
+                        targetParent.addView(view, insertIdx)
                     } else {
                         targetParent.addView(view)
                     }
@@ -1615,13 +1772,27 @@ class NsMasonBackend :
                 val wPx = (rPx - lPx).coerceAtLeast(0)
                 val hPx = (bPx - tPx).coerceAtLeast(0)
 
+                // Disable parent clipChildren ONLY when a child actually paints outside its own
+                // bounds (outer box-shadow or negative inset), keeping HWUI RenderNode culling fast!
+                if (targetParent is NsMasonRootLayout &&
+                    ((rec != null && rec.hasOuterBoxShadow) || lPx < 0 || tPx < 0)
+                ) {
+                    targetParent.disableClipChildrenForOverflow()
+                }
+
                 val needMeasure = if (rec != null) {
-                    if (view is NsMasonRootLayout) {
+                    if (view is NsMasonRootLayout || view.javaClass == View::class.java) {
                         wPx != rec.lastMeasuredW || hPx != rec.lastMeasuredH
                     } else if (view is TextView && view.javaClass == TextView::class.java) {
+                        val lay = view.layout
+                        val hGravity = view.gravity and Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK
+                        val singleLineFit = lay != null &&
+                            lay.lineCount == 1 &&
+                            wPx >= rec.lastMeasuredW &&
+                            (hGravity == Gravity.START || hGravity == Gravity.LEFT)
                         rec.contentDirty ||
-                            view.layout == null ||
-                            wPx != rec.lastMeasuredW ||
+                            lay == null ||
+                            (wPx != rec.lastMeasuredW && !singleLineFit) ||
                             hPx < rec.lastMeasuredH ||
                             hPx > rec.lastMeasuredH + dCeil
                     } else {
@@ -1670,13 +1841,15 @@ class NsMasonBackend :
                     if (rec.hasObjectFitStyle && view is ImageView) {
                         NsMasonViews.applyImageObjectFit(view, rec, density)
                     }
-                    if ((rec.zIndex != 0 || reparented) && flatParentId != 0 && !touchedZParents.contains(flatParentId)) {
+                    if ((rec.zIndex != 0 || (reparented && parentRec?.hasZIndexChildren == true)) &&
+                        flatParentId != 0 &&
+                        !touchedZParents.contains(flatParentId)
+                    ) {
                         touchedZParents.add(flatParentId)
                     }
                 }
 
                 // Track scrollable content extents for any scroll ancestor
-                val parentRec = nodes[flatParentId]
                 val scrollParent = parentRec?.view as? NsMasonScrollView
                 if (scrollParent != null && !touchedScrollNodes.contains(scrollParent)) {
                     touchedScrollNodes.add(scrollParent)
@@ -1708,7 +1881,7 @@ class NsMasonBackend :
                 sv.updateContentBoundsPx(maxR, maxB)
                 val rec = nodes[sv.nodeId]
                 if (rec != null) {
-                    sv.syncContentSizeNow(rec.lastRect.width, rec.lastRect.height, density)
+                    sv.syncContentSizeNow(rec.rectW, rec.rectH, density)
                 }
             }
         } finally {
@@ -1716,14 +1889,84 @@ class NsMasonBackend :
         }
     }
 
-    private fun resolveRealParentContainer(flatParentId: Int): ViewGroup? {
-        if (flatParentId == 0) return null
-        val parentView = nodes[flatParentId]?.view ?: return null
+    private fun resolveRealParentContainer(parentRec: NodeRecord?): ViewGroup? {
+        val parentView = parentRec?.view ?: return null
         return when (parentView) {
             is NsMasonScrollView -> parentView.contentHost
             is ViewGroup -> parentView
-            else -> null
+            else -> upgradeLeafViewToContainer(parentRec)
         }
+    }
+
+    private fun findFirstAttachedView(siblings: List<Int>, startPos: Int, targetParent: ViewGroup): View? {
+        for (k in startPos until siblings.size) {
+            val sid = siblings[k]
+            val srec = nodes[sid]
+            if (srec != null) {
+                val sv = srec.view
+                if (sv != null) {
+                    if (sv.parent === targetParent) return sv
+                } else if (srec.children.isNotEmpty()) {
+                    findFirstAttachedView(srec.children, 0, targetParent)?.let { return it }
+                }
+            } else if (sid >= EXTERNAL_ID_BASE) {
+                val ev = externalViewsByRustId[sid]?.view
+                if (ev != null && ev.parent === targetParent) return ev
+            }
+        }
+        return null
+    }
+
+    internal fun findNodeIdForView(parentNodeId: Int, target: View): Int {
+        val parentRec = nodes[parentNodeId] ?: return View.NO_ID
+        val found = findNodeIdInSubtree(parentRec.children, target)
+        if (found != View.NO_ID) return found
+        for (rec in nodes.values) {
+            if (rec.view === target) return rec.nodeId
+        }
+        return externalIdByView[target] ?: View.NO_ID
+    }
+
+    private fun findNodeIdInSubtree(children: List<Int>, target: View): Int {
+        for (i in 0 until children.size) {
+            val cid = children[i]
+            val crec = nodes[cid]
+            if (crec != null) {
+                val cv = crec.view
+                if (cv === target) return cid
+                if (cv == null && crec.children.isNotEmpty()) {
+                    val nested = findNodeIdInSubtree(crec.children, target)
+                    if (nested != View.NO_ID) return nested
+                }
+            } else if (cid >= EXTERNAL_ID_BASE) {
+                val ev = externalViewsByRustId[cid]?.view
+                if (ev === target) return cid
+            }
+        }
+        return View.NO_ID
+    }
+
+    private fun getCachedSingleLineHeight(paint: android.text.TextPaint): Int {
+        val tf = paint.typeface
+        val szBits = paint.textSize.toRawBits()
+        for (i in 0 until fmCacheCount) {
+            if (fmCacheSizeBits[i] == szBits && fmCacheTypeface[i] === tf) {
+                return fmCacheLineH[i]
+            }
+        }
+        paint.getFontMetricsInt(fmScratch)
+        val lineH = (fmScratch.descent - fmScratch.ascent).coerceAtLeast(1)
+        val slot = if (fmCacheCount < fmCacheSizeBits.size) {
+            fmCacheCount++
+        } else {
+            val s = fmCacheNextSlot
+            fmCacheNextSlot = (s + 1) and 7
+            s
+        }
+        fmCacheTypeface[slot] = tf
+        fmCacheSizeBits[slot] = szBits
+        fmCacheLineH[slot] = lineH
+        return lineH
     }
 
     /* ============================================================================
@@ -1768,12 +2011,12 @@ class NsMasonBackend :
         } else if (availableWidth >= 0f && availableWidth.isFinite() && mw >= (availableWidth * d).roundToInt()) {
             availableWidth
         } else {
-            ceil(mw.toFloat() / d)
+            mw.toFloat() / d
         }
         val hDp = if (knownHeight >= 0f && knownHeight.isFinite()) {
             knownHeight
         } else {
-            ceil(mh.toFloat() / d)
+            mh.toFloat() / d
         }
         return NsMasonV2Native.packMeasureSize(wDp, hDp)
     }
@@ -1807,11 +2050,11 @@ class NsMasonBackend :
                         lay.lineCount == 1 -> (ceil(lay.getLineWidth(0)).toInt() + padH).coerceAtMost(availWPx)
                         else -> availWPx
                     }
-                    val wDp = if (exactWPx >= availWPx) availableWidth else ceil(exactWPx.toFloat() / d)
+                    val wDp = if (exactWPx >= availWPx) availableWidth else exactWPx.toFloat() / d
                     val hDp = if (knownHeight >= 0f && knownHeight.isFinite()) {
                         knownHeight
                     } else {
-                        ceil(rec.lastMeasuredH.toFloat() / d)
+                        rec.lastMeasuredH.toFloat() / d
                     }
                     return NsMasonV2Native.packMeasureSize(wDp, hDp)
                 }
@@ -1835,13 +2078,12 @@ class NsMasonBackend :
         val paint = tv.paint
         val padH = tv.compoundPaddingLeft + tv.compoundPaddingRight
         val padV = tv.compoundPaddingTop + tv.compoundPaddingBottom
-        paint.getFontMetricsInt(fmScratch)
-        val singleLineH = (fmScratch.descent - fmScratch.ascent).coerceAtLeast(1) + padV
+        val singleLineH = getCachedSingleLineHeight(paint) + padV
         val len = text.length
         val hDp = if (knownHeight >= 0f && knownHeight.isFinite()) {
             knownHeight
         } else {
-            ceil(singleLineH.toFloat() / d)
+            singleLineH.toFloat() / d
         }
 
         if (knownWidth < 0f && availableWidth == NsMasonV2Native.AVAIL_MIN_CONTENT) {
@@ -1857,7 +2099,7 @@ class NsMasonBackend :
                 start = end
             }
             val minWPx = ceil(maxWordW).toInt() + padH
-            return NsMasonV2Native.packMeasureSize(ceil(minWPx.toFloat() / d), hDp)
+            return NsMasonV2Native.packMeasureSize(minWPx.toFloat() / d, hDp)
         }
 
         val rawW = if (len == 0) 0 else ceil(paint.measureText(text, 0, len)).toInt()
@@ -1869,12 +2111,12 @@ class NsMasonBackend :
             return Long.MIN_VALUE
         }
         if (availableWidth < 0f || !availableWidth.isFinite()) {
-            return NsMasonV2Native.packMeasureSize(ceil((rawW + padH).toFloat() / d), hDp)
+            return NsMasonV2Native.packMeasureSize((rawW + padH).toFloat() / d, hDp)
         }
         val availWPx = (availableWidth * d).roundToInt()
         if (rawW <= (availWPx - padH).coerceAtLeast(0)) {
             val wPx = rawW + padH
-            val wDp = if (wPx >= availWPx) availableWidth else ceil(wPx.toFloat() / d)
+            val wDp = if (wPx >= availWPx) availableWidth else wPx.toFloat() / d
             return NsMasonV2Native.packMeasureSize(wDp, hDp)
         }
         return Long.MIN_VALUE
@@ -1994,7 +2236,7 @@ class NsMasonBackend :
         var anyImage = false
         var hasImage = false
         for (rec in nodes.values) {
-            val r = getRect(rec.nodeId) ?: rec.lastRect
+            val r = getRect(rec.nodeId) ?: NsRect(rec.rectX, rec.rectY, rec.rectW, rec.rectH)
             if (!r.x.isFinite() || !r.y.isFinite() || !r.width.isFinite() || !r.height.isFinite()) {
                 return NsBackendVerifyResult(valid = false)
             }
@@ -2051,7 +2293,7 @@ class NsMasonBackend :
                     backendName = backendName,
                     widgetOpcode = rec.widgetOpcode,
                     view = v,
-                    rect = getRect(rec.nodeId) ?: rec.lastRect,
+                    rect = getRect(rec.nodeId) ?: NsRect(rec.rectX, rec.rectY, rec.rectW, rec.rectH),
                     text = rec.lastText,
                     src = rec.lastImageSrc,
                     extraJson = extraJson,

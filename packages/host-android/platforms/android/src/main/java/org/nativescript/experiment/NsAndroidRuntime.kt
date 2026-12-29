@@ -1193,7 +1193,8 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
 
     override fun getSharedAccessibilityDelegate(): View.AccessibilityDelegate = sharedA11yDelegate
 
-    override fun isNodeClickable(nodeId: Int): Boolean = clickableNodes.contains(nodeId)
+    override fun isNodeClickable(nodeId: Int): Boolean =
+        clickableNodes.isNotEmpty() && clickableNodes.contains(nodeId)
 
     override fun attachA11yDelegateIfNeeded(nodeId: Int, view: View) {
         if (a11yServiceEnabled || (a11yAnyServiceEnabled && a11yDelegatedNodes.contains(nodeId))) {
@@ -1478,10 +1479,10 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                                     if (a11yServiceEnabled) {
                                         attachSharedA11yDelegate(nodeId, view)
                                     }
-                                    if (clickableNodes.contains(nodeId)) {
+                                    if (clickableNodes.isNotEmpty() && clickableNodes.contains(nodeId)) {
                                         backend.onNodeClickableChanged(nodeId, true)
                                     }
-                                    if (gestureStates.containsKey(nodeId)) {
+                                    if (gestureStates.isNotEmpty() && gestureStates.containsKey(nodeId)) {
                                         attachGestureListenerToView(nodeId, view)
                                     }
                                     if (rootNodeId == nodeId) {
@@ -1499,11 +1500,11 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                             cachedBid = 0
                         }
                         animationEngine.onNodeDestroyed(nodeId)
-                        clickableNodes.remove(nodeId)
-                        a11yMeta.remove(nodeId)
-                        a11yDelegatedNodes.remove(nodeId)
-                        subtreeRootNodes.remove(nodeId)
-                        gestureStates.remove(nodeId)
+                        if (clickableNodes.isNotEmpty()) clickableNodes.remove(nodeId)
+                        if (a11yMeta.isNotEmpty()) a11yMeta.remove(nodeId)
+                        if (a11yDelegatedNodes.isNotEmpty()) a11yDelegatedNodes.remove(nodeId)
+                        if (subtreeRootNodes.isNotEmpty()) subtreeRootNodes.remove(nodeId)
+                        if (gestureStates.isNotEmpty()) gestureStates.remove(nodeId)
                         val bid = nodeBackend.remove(nodeId)
                         if (bid != 0) {
                             backends[bid]?.destroyView(nodeId)
@@ -2872,6 +2873,9 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     }
 
     private fun attachSharedA11yDelegate(nodeId: Int, view: View) {
+        if (view.id == View.NO_ID) {
+            view.id = nodeId
+        }
         if (!a11yDelegatedNodes.add(nodeId) && view.accessibilityDelegate === sharedA11yDelegate) {
             return
         }

@@ -34,7 +34,7 @@ class NsMasonRootLayout(
     private var ctorInitialized: Boolean = false
     private var clipPathSpec: NsCssVisualData.ClipPathSpec? = null
     private var clipPathDensity: Float = 1f
-    private val clipPath = Path()
+    private var clipPath: Path? = null
     private var clipPathW: Int = -1
     private var clipPathH: Int = -1
     private var clipPathDirty: Boolean = false
@@ -46,20 +46,29 @@ class NsMasonRootLayout(
 
     init {
         ctorInitialized = true
-        clipChildren = false
+        // Default clipChildren = true (Android ViewGroup standard) so HWUI RenderThread can
+        // quick-reject off-screen RenderNodes in tall ScrollViews. Containers whose children
+        // paint outer box-shadow or negative overflow automatically disable clipChildren.
         clipToPadding = false
+    }
+
+    internal fun disableClipChildrenForOverflow() {
+        if (clipChildren) {
+            clipChildren = false
+        }
     }
 
     /**
      * Attaches [child] during layout without triggering per-child `requestLayout()` +
      * `invalidate()` cascades up to `ViewRootImpl`.
      */
-    internal fun fastAddChild(child: View) {
+    internal fun fastAddChild(child: View, index: Int = -1) {
         val lp = child.layoutParams ?: LayoutParams(
             LayoutParams.WRAP_CONTENT,
             LayoutParams.WRAP_CONTENT,
         )
-        addViewInLayout(child, -1, lp, true)
+        val clamped = if (index < 0 || index > childCount) -1 else index
+        addViewInLayout(child, clamped, lp, true)
     }
 
     internal fun setClipPath(spec: NsCssVisualData.ClipPathSpec?, density: Float) {
@@ -101,7 +110,12 @@ class NsMasonRootLayout(
         // Compute rank per Android child index based on Rust z-index paint order
         val ranks = IntArray(n)
         for (i in 0 until n) {
-            val cid = getChildAt(i).id
+            val ch = getChildAt(i)
+            val cid = when (ch) {
+                is NsMasonRootLayout -> ch.nodeId
+                is NsMasonScrollView -> ch.nodeId
+                else -> if (ch.id != View.NO_ID) ch.id else backend.findNodeIdForView(nodeId, ch)
+            }
             var found = count + i
             for (k in 0 until count) {
                 if (orderedNodeIds[k] == cid) {
@@ -149,16 +163,19 @@ class NsMasonRootLayout(
         return if (mapped in 0 until childCount) mapped else drawingPosition
     }
 
-    private fun ensureClipPath(): Boolean {
-        val spec = clipPathSpec ?: return false
-        if (spec.kind == NsMasonV2Native.CLIP_NONE || width <= 0 || height <= 0) return false
+    private fun ensureClipPath(): Path? {
+        val spec = clipPathSpec ?: return null
+        if (spec.kind == NsMasonV2Native.CLIP_NONE || width <= 0 || height <= 0) return null
+        val path = clipPath ?: Path().also { clipPath = it }
         if (clipPathDirty || clipPathW != width || clipPathH != height) {
             clipPathW = width
             clipPathH = height
             clipPathDirty = false
-            return NsClipPathHelper.buildClipPath(spec, width.toFloat(), height.toFloat(), clipPathDensity, clipPath)
+            if (!NsClipPathHelper.buildClipPath(spec, width.toFloat(), height.toFloat(), clipPathDensity, path)) {
+                return null
+            }
         }
-        return !clipPath.isEmpty
+        return if (!path.isEmpty) path else null
     }
 
     override fun draw(canvas: Canvas) {
@@ -172,8 +189,8 @@ class NsMasonRootLayout(
         if (skew != null) {
             canvas.concat(skew)
         }
-        if (hasClip && ensureClipPath()) {
-            canvas.clipPath(clipPath)
+        if (hasClip) {
+            ensureClipPath()?.let { canvas.clipPath(it) }
         }
         super.draw(canvas)
         canvas.restoreToCount(save)
@@ -276,11 +293,19 @@ class NsMasonScrollView(
         val h = (b - t - paddingTop - paddingBottom).coerceAtLeast(0)
         val innerW = max(w, scrollContentWidthPx)
         val innerH = max(h, scrollContentHeightPx)
-        contentHost.measure(
-            MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(innerH, MeasureSpec.EXACTLY),
-        )
-        contentHost.layout(paddingLeft, paddingTop, paddingLeft + innerW, paddingTop + innerH)
+        val pL = paddingLeft
+        val pT = paddingTop
+        if (contentHost.measuredWidth != innerW || contentHost.measuredHeight != innerH) {
+            contentHost.measure(
+                MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(innerH, MeasureSpec.EXACTLY),
+            )
+        }
+        if (contentHost.left != pL || contentHost.top != pT ||
+            contentHost.right != pL + innerW || contentHost.bottom != pT + innerH
+        ) {
+            contentHost.layout(pL, pT, pL + innerW, pT + innerH)
+        }
     }
 
     fun syncContentSizeNow(viewportW: Float, viewportH: Float, density: Float) {
@@ -288,10 +313,18 @@ class NsMasonScrollView(
         val vpH = (viewportH * density).roundToInt().coerceAtLeast(0)
         val innerW = max(vpW - paddingLeft - paddingRight, scrollContentWidthPx).coerceAtLeast(0)
         val innerH = max(vpH - paddingTop - paddingBottom, scrollContentHeightPx).coerceAtLeast(0)
-        contentHost.measure(
-            MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(innerH, MeasureSpec.EXACTLY),
-        )
-        contentHost.layout(paddingLeft, paddingTop, paddingLeft + innerW, paddingTop + innerH)
+        val pL = paddingLeft
+        val pT = paddingTop
+        if (contentHost.measuredWidth != innerW || contentHost.measuredHeight != innerH) {
+            contentHost.measure(
+                MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(innerH, MeasureSpec.EXACTLY),
+            )
+        }
+        if (contentHost.left != pL || contentHost.top != pT ||
+            contentHost.right != pL + innerW || contentHost.bottom != pT + innerH
+        ) {
+            contentHost.layout(pL, pT, pL + innerW, pT + innerH)
+        }
     }
 }

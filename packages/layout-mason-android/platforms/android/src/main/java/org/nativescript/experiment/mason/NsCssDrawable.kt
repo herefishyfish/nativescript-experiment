@@ -377,32 +377,51 @@ internal class NsCssDrawable(private val density: Float) : Drawable() {
     private val radiusIsPct = BooleanArray(4)
 
     private var gradientCount: Int = 0
-    private val gradients = Array(NsMasonV2Native.MAX_GRADIENT_LAYERS) { NsCssVisualData.GradientLayer() }
+    private var gradients: Array<NsCssVisualData.GradientLayer>? = null
 
     private var shadowCount: Int = 0
-    private val shadows = Array(NsMasonV2Native.MAX_BOX_SHADOWS) { NsCssVisualData.ShadowSpec() }
+    private var shadows: Array<NsCssVisualData.ShadowSpec>? = null
 
-    // Reusable drawing geometry & paint objects (zero allocation in draw())
+    // Reusable drawing geometry & paint objects (lazily allocated so unused CSS features cost 0 native Skia objects)
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val gradPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private var gradPaint: Paint? = null
+    private var shadowPaint: Paint? = null
+    private var borderPaint: Paint? = null
 
     private val boxRect = RectF()
     private val tmpRect = RectF()
-    private val boxPath = Path()
-    private val tmpPath = Path()
-    private val insetClipPath = Path()
-    private val sideClipPath = Path()
+    private var boxPath: Path? = null
+    private var tmpPath: Path? = null
+    private var insetClipPath: Path? = null
+    private var sideClipPath: Path? = null
     private val radiiPx = FloatArray(8)
-    private val innerRadiiPx = FloatArray(8)
-    private val gradMatrix = Matrix()
+    private var innerRadiiPx: FloatArray? = null
+    private var gradMatrix: Matrix? = null
 
-    private val cachedShaders = arrayOfNulls<Shader>(NsMasonV2Native.MAX_GRADIENT_LAYERS)
+    private var cachedShaders: Array<Shader?>? = null
     private var cachedWidth: Int = -1
     private var cachedHeight: Int = -1
     private var geometryDirty: Boolean = true
     private var shadersDirty: Boolean = true
+    private var hasRadius: Boolean = false
+    private var uniformRadius: Boolean = true
+    private var uniformRadiusPx: Float = 0f
+
+    private fun getGradPaint(): Paint =
+        gradPaint ?: Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }.also { gradPaint = it }
+
+    private fun getShadowPaint(): Paint =
+        shadowPaint ?: Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }.also { shadowPaint = it }
+
+    private fun getBorderPaint(): Paint =
+        borderPaint ?: Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }.also { borderPaint = it }
+
+    private fun getBoxPath(): Path = boxPath ?: Path().also { boxPath = it }
+    private fun getTmpPath(): Path = tmpPath ?: Path().also { tmpPath = it }
+    private fun getInsetClipPath(): Path = insetClipPath ?: Path().also { insetClipPath = it }
+    private fun getSideClipPath(): Path = sideClipPath ?: Path().also { sideClipPath = it }
+    private fun getInnerRadiiPx(): FloatArray = innerRadiiPx ?: FloatArray(8).also { innerRadiiPx = it }
+    private fun getGradMatrix(): Matrix = gradMatrix ?: Matrix().also { gradMatrix = it }
 
     fun hasVisibleContent(): Boolean {
         if (bgColorArgb != 0) return true
@@ -462,8 +481,12 @@ internal class NsCssDrawable(private val density: Float) : Drawable() {
         } else {
             0
         }
-        for (i in 0 until gradientCount) {
-            gradients[i].copyFrom(visual.gradients[i])
+        if (gradientCount > 0) {
+            val gArr = gradients ?: Array(NsMasonV2Native.MAX_GRADIENT_LAYERS) { NsCssVisualData.GradientLayer() }
+                .also { gradients = it }
+            for (i in 0 until gradientCount) {
+                gArr[i].copyFrom(visual.gradients[i])
+            }
         }
 
         shadowCount = if ((flags and NsMasonV2Native.VISUAL_HAS_BOX_SHADOW) != 0) {
@@ -471,8 +494,12 @@ internal class NsCssDrawable(private val density: Float) : Drawable() {
         } else {
             0
         }
-        for (i in 0 until shadowCount) {
-            shadows[i].copyFrom(visual.boxShadows[i])
+        if (shadowCount > 0) {
+            val sArr = shadows ?: Array(NsMasonV2Native.MAX_BOX_SHADOWS) { NsCssVisualData.ShadowSpec() }
+                .also { shadows = it }
+            for (i in 0 until shadowCount) {
+                sArr[i].copyFrom(visual.boxShadows[i])
+            }
         }
 
         if ((flags and NsMasonV2Native.VISUAL_HAS_BORDER) != 0) {
@@ -529,36 +556,69 @@ internal class NsCssDrawable(private val density: Float) : Drawable() {
         geometryDirty = false
 
         boxRect.set(0f, 0f, w, h)
+        var anyRadius = false
         for (i in 0 until 4) {
             val rx = if (radiusIsPct[i]) w * (radiusX[i] * 0.01f) else radiusX[i] * density
             val ry = if (radiusIsPct[i]) h * (radiusY[i] * 0.01f) else radiusY[i] * density
-            radiiPx[i * 2] = rx.coerceAtLeast(0f)
-            radiiPx[i * 2 + 1] = ry.coerceAtLeast(0f)
+            val crx = rx.coerceAtLeast(0f)
+            val cry = ry.coerceAtLeast(0f)
+            radiiPx[i * 2] = crx
+            radiiPx[i * 2 + 1] = cry
+            if (crx > 0.01f || cry > 0.01f) anyRadius = true
         }
 
         // CSS Backgrounds Level 3 corner overlap reduction factor
-        var scale = 1f
-        val topSum = radiiPx[0] + radiiPx[2]
-        val bottomSum = radiiPx[6] + radiiPx[4]
-        val leftSum = radiiPx[1] + radiiPx[7]
-        val rightSum = radiiPx[3] + radiiPx[5]
-        if (topSum > w && topSum > 0f) scale = min(scale, w / topSum)
-        if (bottomSum > w && bottomSum > 0f) scale = min(scale, w / bottomSum)
-        if (leftSum > h && leftSum > 0f) scale = min(scale, h / leftSum)
-        if (rightSum > h && rightSum > 0f) scale = min(scale, h / rightSum)
-        if (scale < 1f) {
-            for (i in 0 until 8) radiiPx[i] *= scale
+        if (anyRadius) {
+            var scale = 1f
+            val topSum = radiiPx[0] + radiiPx[2]
+            val bottomSum = radiiPx[6] + radiiPx[4]
+            val leftSum = radiiPx[1] + radiiPx[7]
+            val rightSum = radiiPx[3] + radiiPx[5]
+            if (topSum > w && topSum > 0f) scale = min(scale, w / topSum)
+            if (bottomSum > w && bottomSum > 0f) scale = min(scale, w / bottomSum)
+            if (leftSum > h && leftSum > 0f) scale = min(scale, h / leftSum)
+            if (rightSum > h && rightSum > 0f) scale = min(scale, h / rightSum)
+            if (scale < 1f) {
+                for (i in 0 until 8) radiiPx[i] *= scale
+            }
         }
 
-        boxPath.reset()
-        boxPath.addRoundRect(boxRect, radiiPx, Path.Direction.CW)
+        hasRadius = anyRadius
+        if (!anyRadius) {
+            uniformRadius = true
+            uniformRadiusPx = 0f
+        } else {
+            val r0 = radiiPx[0]
+            var uni = true
+            for (i in 1 until 8) {
+                if (abs(radiiPx[i] - r0) > 0.25f) {
+                    uni = false
+                    break
+                }
+            }
+            uniformRadius = uni
+            uniformRadiusPx = if (uni) r0 else 0f
+        }
+
+        // Only construct a Skia Path when needed (shadows, asymmetric/elliptical radii, or clipped gradients)
+        if (shadowCount > 0 || gradientCount > 0 || (hasRadius && !uniformRadius)) {
+            val bp = getBoxPath()
+            bp.reset()
+            bp.addRoundRect(boxRect, radiiPx, Path.Direction.CW)
+        }
     }
 
     private fun ensureShaders(w: Float, h: Float) {
         if (!shadersDirty) return
         shadersDirty = false
+        if (gradientCount <= 0) {
+            cachedShaders = null
+            return
+        }
+        val gArr = gradients ?: return
+        val shaders = cachedShaders ?: arrayOfNulls<Shader>(NsMasonV2Native.MAX_GRADIENT_LAYERS).also { cachedShaders = it }
         for (i in 0 until NsMasonV2Native.MAX_GRADIENT_LAYERS) {
-            cachedShaders[i] = if (i < gradientCount) buildGradientShader(gradients[i], w, h) else null
+            shaders[i] = if (i < gradientCount) buildGradientShader(gArr[i], w, h) else null
         }
     }
 
@@ -608,9 +668,10 @@ internal class NsCssDrawable(private val density: Float) : Drawable() {
                 resolveStops(layer, n, rx, colors, positions)
                 val shader = RadialGradient(cx, cy, rx, colors, positions, tileMode)
                 if (abs(rx - ry) > 0.5f) {
-                    gradMatrix.reset()
-                    gradMatrix.setScale(1f, ry / rx, cx, cy)
-                    shader.setLocalMatrix(gradMatrix)
+                    val gm = getGradMatrix()
+                    gm.reset()
+                    gm.setScale(1f, ry / rx, cx, cy)
+                    shader.setLocalMatrix(gm)
                 }
                 return shader
             }
@@ -620,9 +681,10 @@ internal class NsCssDrawable(private val density: Float) : Drawable() {
                 resolveStops(layer, n, 360f, colors, positions)
                 val shader = SweepGradient(cx, cy, colors, positions)
                 // Android SweepGradient starts at 3 o'clock (90deg CSS); CSS conic starts at 12 o'clock (0deg)
-                gradMatrix.reset()
-                gradMatrix.setRotate(layer.angleDeg - 90f, cx, cy)
-                shader.setLocalMatrix(gradMatrix)
+                val gm = getGradMatrix()
+                gm.reset()
+                gm.setRotate(layer.angleDeg - 90f, cx, cy)
+                shader.setLocalMatrix(gm)
                 return shader
             }
             else -> return null
@@ -658,51 +720,80 @@ internal class NsCssDrawable(private val density: Float) : Drawable() {
         if (w <= 0f || h <= 0f) return
 
         ensureGeometry(w, h)
-        ensureShaders(w, h)
+        if (gradientCount > 0) ensureShaders(w, h)
 
-        val saveBase = canvas.save()
-        if (bounds.left != 0 || bounds.top != 0) {
-            canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
+        val needTranslate = bounds.left != 0 || bounds.top != 0
+        val saveBase = if (needTranslate) {
+            canvas.save().also { canvas.translate(bounds.left.toFloat(), bounds.top.toFloat()) }
+        } else {
+            -1
         }
 
         // 1. Outer box-shadows (painted bottom-to-top in reverse CSS order)
-        for (i in shadowCount - 1 downTo 0) {
-            val sh = shadows[i]
-            if (!sh.inset) drawOuterShadow(canvas, sh, w, h)
+        val sArr = shadows
+        if (shadowCount > 0 && sArr != null) {
+            for (i in shadowCount - 1 downTo 0) {
+                val sh = sArr[i]
+                if (!sh.inset) drawOuterShadow(canvas, sh, w, h)
+            }
         }
 
-        // 2. Background color fill clipped to rounded box
+        // 2. Background color fill (hardware-accelerated drawRect / drawRoundRect fast path)
         if (bgColorArgb != 0) {
             fillPaint.color = applyAlpha(bgColorArgb)
             fillPaint.colorFilter = colorFilter
-            canvas.drawPath(boxPath, fillPaint)
+            when {
+                !hasRadius -> canvas.drawRect(0f, 0f, w, h, fillPaint)
+                uniformRadius -> canvas.drawRoundRect(0f, 0f, w, h, uniformRadiusPx, uniformRadiusPx, fillPaint)
+                else -> canvas.drawPath(getBoxPath(), fillPaint)
+            }
         }
 
         // 3. Gradient layers (back-to-front so CSS layer 0 paints on top)
-        if (gradientCount > 0) {
-            val gSave = canvas.save()
-            canvas.clipPath(boxPath)
-            gradPaint.alpha = drawableAlpha
-            gradPaint.colorFilter = colorFilter
-            for (i in gradientCount - 1 downTo 0) {
-                val shader = cachedShaders[i] ?: continue
-                gradPaint.shader = shader
-                canvas.drawRect(boxRect, gradPaint)
+        val shaders = cachedShaders
+        if (gradientCount > 0 && shaders != null) {
+            val gp = getGradPaint()
+            gp.alpha = drawableAlpha
+            gp.colorFilter = colorFilter
+            if (!hasRadius) {
+                for (i in gradientCount - 1 downTo 0) {
+                    val shader = shaders[i] ?: continue
+                    gp.shader = shader
+                    canvas.drawRect(0f, 0f, w, h, gp)
+                }
+            } else if (uniformRadius) {
+                for (i in gradientCount - 1 downTo 0) {
+                    val shader = shaders[i] ?: continue
+                    gp.shader = shader
+                    canvas.drawRoundRect(0f, 0f, w, h, uniformRadiusPx, uniformRadiusPx, gp)
+                }
+            } else {
+                val gSave = canvas.save()
+                canvas.clipPath(getBoxPath())
+                for (i in gradientCount - 1 downTo 0) {
+                    val shader = shaders[i] ?: continue
+                    gp.shader = shader
+                    canvas.drawRect(boxRect, gp)
+                }
+                canvas.restoreToCount(gSave)
             }
-            gradPaint.shader = null
-            canvas.restoreToCount(gSave)
+            gp.shader = null
         }
 
         // 4. Inset box-shadows (painted inside padding-box)
-        for (i in shadowCount - 1 downTo 0) {
-            val sh = shadows[i]
-            if (sh.inset) drawInsetShadow(canvas, sh, w, h)
+        if (shadowCount > 0 && sArr != null) {
+            for (i in shadowCount - 1 downTo 0) {
+                val sh = sArr[i]
+                if (sh.inset) drawInsetShadow(canvas, sh, w, h)
+            }
         }
 
         // 5. Borders (fast uniform path or per-side colored/styled path)
         drawBorders(canvas, w, h)
 
-        canvas.restoreToCount(saveBase)
+        if (saveBase >= 0) {
+            canvas.restoreToCount(saveBase)
+        }
     }
 
     private fun drawOuterShadow(canvas: Canvas, sh: NsCssVisualData.ShadowSpec, w: Float, h: Float) {
@@ -717,27 +808,31 @@ internal class NsCssDrawable(private val density: Float) : Drawable() {
         tmpRect.set(-spread + ox, -spread + oy, w + spread + ox, h + spread + oy)
         if (tmpRect.width() <= 0f || tmpRect.height() <= 0f) return
 
+        val ir = getInnerRadiiPx()
         for (i in 0 until 8) {
-            innerRadiiPx[i] = (radiiPx[i] + spread).coerceAtLeast(0f)
+            ir[i] = (radiiPx[i] + spread).coerceAtLeast(0f)
         }
-        tmpPath.reset()
-        tmpPath.addRoundRect(tmpRect, innerRadiiPx, Path.Direction.CW)
+        val tp = getTmpPath()
+        tp.reset()
+        tp.addRoundRect(tmpRect, ir, Path.Direction.CW)
 
+        val bp = getBoxPath()
+        val sp = getShadowPaint()
         val save = canvas.save()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            canvas.clipOutPath(boxPath)
+            canvas.clipOutPath(bp)
         } else {
             @Suppress("DEPRECATION")
-            canvas.clipPath(boxPath, Region.Op.DIFFERENCE)
+            canvas.clipPath(bp, Region.Op.DIFFERENCE)
         }
-        shadowPaint.color = argb
-        shadowPaint.maskFilter = if (blur >= 0.5f) {
+        sp.color = argb
+        sp.maskFilter = if (blur >= 0.5f) {
             BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
         } else {
             null
         }
-        canvas.drawPath(tmpPath, shadowPaint)
-        shadowPaint.maskFilter = null
+        canvas.drawPath(tp, sp)
+        sp.maskFilter = null
         canvas.restoreToCount(save)
     }
 
@@ -759,19 +854,22 @@ internal class NsCssDrawable(private val density: Float) : Drawable() {
         // Inner padding-box clip
         tmpRect.set(bL, bT, (w - bR).coerceAtLeast(bL), (h - bB).coerceAtLeast(bT))
         if (tmpRect.width() <= 0f || tmpRect.height() <= 0f) return
+        val ir = getInnerRadiiPx()
         for (i in 0 until 4) {
             val dx = if (i == 0 || i == 3) bL else bR
             val dy = if (i == 0 || i == 1) bT else bB
-            innerRadiiPx[i * 2] = (radiiPx[i * 2] - dx).coerceAtLeast(0f)
-            innerRadiiPx[i * 2 + 1] = (radiiPx[i * 2 + 1] - dy).coerceAtLeast(0f)
+            ir[i * 2] = (radiiPx[i * 2] - dx).coerceAtLeast(0f)
+            ir[i * 2 + 1] = (radiiPx[i * 2 + 1] - dy).coerceAtLeast(0f)
         }
-        insetClipPath.reset()
-        insetClipPath.addRoundRect(tmpRect, innerRadiiPx, Path.Direction.CW)
+        val icp = getInsetClipPath()
+        icp.reset()
+        icp.addRoundRect(tmpRect, ir, Path.Direction.CW)
 
         // Frame path: huge outer box minus offset+shrunk cutout (EVEN_ODD)
-        tmpPath.reset()
-        tmpPath.fillType = Path.FillType.EVEN_ODD
-        tmpPath.addRect(-pad, -pad, w + pad, h + pad, Path.Direction.CW)
+        val tp = getTmpPath()
+        tp.reset()
+        tp.fillType = Path.FillType.EVEN_ODD
+        tp.addRect(-pad, -pad, w + pad, h + pad, Path.Direction.CW)
 
         val cutL = bL + spread + ox
         val cutT = bT + spread + oy
@@ -780,21 +878,22 @@ internal class NsCssDrawable(private val density: Float) : Drawable() {
         if (cutR > cutL && cutB > cutT) {
             tmpRect.set(cutL, cutT, cutR, cutB)
             for (i in 0 until 8) {
-                innerRadiiPx[i] = (innerRadiiPx[i] - spread).coerceAtLeast(0f)
+                ir[i] = (ir[i] - spread).coerceAtLeast(0f)
             }
-            tmpPath.addRoundRect(tmpRect, innerRadiiPx, Path.Direction.CW)
+            tp.addRoundRect(tmpRect, ir, Path.Direction.CW)
         }
 
+        val sp = getShadowPaint()
         val save = canvas.save()
-        canvas.clipPath(insetClipPath)
-        shadowPaint.color = argb
-        shadowPaint.maskFilter = if (blur >= 0.5f) {
+        canvas.clipPath(icp)
+        sp.color = argb
+        sp.maskFilter = if (blur >= 0.5f) {
             BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
         } else {
             null
         }
-        canvas.drawPath(tmpPath, shadowPaint)
-        shadowPaint.maskFilter = null
+        canvas.drawPath(tp, sp)
+        sp.maskFilter = null
         canvas.restoreToCount(save)
     }
 
@@ -818,50 +917,95 @@ internal class NsCssDrawable(private val density: Float) : Drawable() {
             return
         }
 
+        // Fast path for non-rounded solid per-side borders (e.g. border-left / border-bottom / border-top):
+        // draws crisp rects directly with ZERO Path / clipPath overhead!
+        if (!hasRadius &&
+            (wT <= 0f || borderStyle[0] == NsMasonV2Native.BORDER_SOLID) &&
+            (wR <= 0f || borderStyle[1] == NsMasonV2Native.BORDER_SOLID) &&
+            (wB <= 0f || borderStyle[2] == NsMasonV2Native.BORDER_SOLID) &&
+            (wL <= 0f || borderStyle[3] == NsMasonV2Native.BORDER_SOLID)
+        ) {
+            fillPaint.colorFilter = colorFilter
+            if (wT > 0f) {
+                val c = applyAlpha(borderColorArgb[0])
+                if (Color.alpha(c) != 0) {
+                    fillPaint.color = c
+                    canvas.drawRect(0f, 0f, w, wT.coerceAtMost(h), fillPaint)
+                }
+            }
+            if (wB > 0f) {
+                val c = applyAlpha(borderColorArgb[2])
+                if (Color.alpha(c) != 0) {
+                    fillPaint.color = c
+                    canvas.drawRect(0f, (h - wB).coerceAtLeast(0f), w, h, fillPaint)
+                }
+            }
+            if (wL > 0f) {
+                val c = applyAlpha(borderColorArgb[3])
+                if (Color.alpha(c) != 0) {
+                    fillPaint.color = c
+                    canvas.drawRect(0f, wT.coerceAtMost(h), wL.coerceAtMost(w), (h - wB).coerceAtLeast(wT), fillPaint)
+                }
+            }
+            if (wR > 0f) {
+                val c = applyAlpha(borderColorArgb[1])
+                if (Color.alpha(c) != 0) {
+                    fillPaint.color = c
+                    canvas.drawRect((w - wR).coerceAtLeast(0f), wT.coerceAtMost(h), w, (h - wB).coerceAtLeast(wT), fillPaint)
+                }
+            }
+            return
+        }
+
         // Per-side mitered trapezoid clip so every side has its own width, color, and dash/dot/double style
         val cx = w * 0.5f
         val cy = h * 0.5f
-        val sides = floatArrayOf(wT, wR, wB, wL)
+        val scp = getSideClipPath()
         for (side in 0 until 4) {
-            val bw = sides[side]
+            val bw = when (side) {
+                0 -> wT
+                1 -> wR
+                2 -> wB
+                else -> wL
+            }
             if (bw <= 0f) continue
             val col = borderColorArgb[side]
             if (Color.alpha(col) == 0) continue
 
-            sideClipPath.reset()
+            scp.reset()
             when (side) {
                 0 -> { // Top
-                    sideClipPath.moveTo(0f, 0f)
-                    sideClipPath.lineTo(w, 0f)
-                    sideClipPath.lineTo(w - wR.coerceAtLeast(cx.coerceAtMost(w * 0.5f)), cy.coerceAtMost(wT.coerceAtLeast(h * 0.5f)))
-                    sideClipPath.lineTo(wL.coerceAtLeast(0f).coerceAtMost(cx), cy.coerceAtMost(wT.coerceAtLeast(h * 0.5f)))
-                    sideClipPath.close()
+                    scp.moveTo(0f, 0f)
+                    scp.lineTo(w, 0f)
+                    scp.lineTo(w - wR.coerceAtLeast(cx.coerceAtMost(w * 0.5f)), cy.coerceAtMost(wT.coerceAtLeast(h * 0.5f)))
+                    scp.lineTo(wL.coerceAtLeast(0f).coerceAtMost(cx), cy.coerceAtMost(wT.coerceAtLeast(h * 0.5f)))
+                    scp.close()
                 }
                 1 -> { // Right
-                    sideClipPath.moveTo(w, 0f)
-                    sideClipPath.lineTo(w, h)
-                    sideClipPath.lineTo(cx.coerceAtLeast(w - wR), h - wB.coerceAtLeast(0f).coerceAtMost(cy))
-                    sideClipPath.lineTo(cx.coerceAtLeast(w - wR), wT.coerceAtLeast(0f).coerceAtMost(cy))
-                    sideClipPath.close()
+                    scp.moveTo(w, 0f)
+                    scp.lineTo(w, h)
+                    scp.lineTo(cx.coerceAtLeast(w - wR), h - wB.coerceAtLeast(0f).coerceAtMost(cy))
+                    scp.lineTo(cx.coerceAtLeast(w - wR), wT.coerceAtLeast(0f).coerceAtMost(cy))
+                    scp.close()
                 }
                 2 -> { // Bottom
-                    sideClipPath.moveTo(w, h)
-                    sideClipPath.lineTo(0f, h)
-                    sideClipPath.lineTo(wL.coerceAtLeast(0f).coerceAtMost(cx), h - cy.coerceAtMost(wB.coerceAtLeast(h * 0.5f)))
-                    sideClipPath.lineTo(w - wR.coerceAtLeast(0f).coerceAtMost(cx), h - cy.coerceAtMost(wB.coerceAtLeast(h * 0.5f)))
-                    sideClipPath.close()
+                    scp.moveTo(w, h)
+                    scp.lineTo(0f, h)
+                    scp.lineTo(wL.coerceAtLeast(0f).coerceAtMost(cx), h - cy.coerceAtMost(wB.coerceAtLeast(h * 0.5f)))
+                    scp.lineTo(w - wR.coerceAtLeast(0f).coerceAtMost(cx), h - cy.coerceAtMost(wB.coerceAtLeast(h * 0.5f)))
+                    scp.close()
                 }
                 3 -> { // Left
-                    sideClipPath.moveTo(0f, h)
-                    sideClipPath.lineTo(0f, 0f)
-                    sideClipPath.lineTo(cx.coerceAtMost(wL.coerceAtLeast(w * 0.5f)), wT.coerceAtLeast(0f).coerceAtMost(cy))
-                    sideClipPath.lineTo(cx.coerceAtMost(wL.coerceAtLeast(w * 0.5f)), h - wB.coerceAtLeast(0f).coerceAtMost(cy))
-                    sideClipPath.close()
+                    scp.moveTo(0f, h)
+                    scp.lineTo(0f, 0f)
+                    scp.lineTo(cx.coerceAtMost(wL.coerceAtLeast(w * 0.5f)), wT.coerceAtLeast(0f).coerceAtMost(cy))
+                    scp.lineTo(cx.coerceAtMost(wL.coerceAtLeast(w * 0.5f)), h - wB.coerceAtLeast(0f).coerceAtMost(cy))
+                    scp.close()
                 }
             }
 
             val save = canvas.save()
-            canvas.clipPath(sideClipPath)
+            canvas.clipPath(scp)
             strokeRoundedBorder(canvas, w, h, bw, col, borderStyle[side])
             canvas.restoreToCount(save)
         }
@@ -878,54 +1022,66 @@ internal class NsCssDrawable(private val density: Float) : Drawable() {
         val argb = applyAlpha(colorArgb)
         if (Color.alpha(argb) == 0) return
 
-        borderPaint.color = argb
-        borderPaint.colorFilter = colorFilter
+        val bp = getBorderPaint()
+        bp.color = argb
+        bp.colorFilter = colorFilter
 
         if (style == NsMasonV2Native.BORDER_DOUBLE && bw >= 3f) {
             val lineW = bw / 3f
-            borderPaint.strokeWidth = lineW
-            borderPaint.pathEffect = null
-            borderPaint.strokeCap = Paint.Cap.BUTT
-            drawInsetRoundedStroke(canvas, w, h, lineW * 0.5f)
-            drawInsetRoundedStroke(canvas, w, h, bw - lineW * 0.5f)
+            bp.strokeWidth = lineW
+            bp.pathEffect = null
+            bp.strokeCap = Paint.Cap.BUTT
+            drawInsetRoundedStroke(canvas, bp, w, h, lineW * 0.5f)
+            drawInsetRoundedStroke(canvas, bp, w, h, bw - lineW * 0.5f)
             return
         }
 
-        borderPaint.strokeWidth = bw
+        bp.strokeWidth = bw
         when (style) {
             NsMasonV2Native.BORDER_DASHED -> {
                 val dash = (bw * 3f).coerceAtLeast(4f * density)
                 val gap = (bw * 2f).coerceAtLeast(2f * density)
-                borderPaint.pathEffect = DashPathEffect(floatArrayOf(dash, gap), 0f)
-                borderPaint.strokeCap = Paint.Cap.BUTT
+                bp.pathEffect = DashPathEffect(floatArrayOf(dash, gap), 0f)
+                bp.strokeCap = Paint.Cap.BUTT
             }
             NsMasonV2Native.BORDER_DOTTED -> {
                 val dot = bw.coerceAtLeast(1f)
-                borderPaint.pathEffect = DashPathEffect(floatArrayOf(dot, dot * 1.6f), 0f)
-                borderPaint.strokeCap = Paint.Cap.ROUND
+                bp.pathEffect = DashPathEffect(floatArrayOf(dot, dot * 1.6f), 0f)
+                bp.strokeCap = Paint.Cap.ROUND
             }
             else -> {
-                borderPaint.pathEffect = null
-                borderPaint.strokeCap = Paint.Cap.BUTT
+                bp.pathEffect = null
+                bp.strokeCap = Paint.Cap.BUTT
             }
         }
-        drawInsetRoundedStroke(canvas, w, h, bw * 0.5f)
-        borderPaint.pathEffect = null
+        drawInsetRoundedStroke(canvas, bp, w, h, bw * 0.5f)
+        bp.pathEffect = null
     }
 
-    private fun drawInsetRoundedStroke(canvas: Canvas, w: Float, h: Float, inset: Float) {
+    private fun drawInsetRoundedStroke(canvas: Canvas, bp: Paint, w: Float, h: Float, inset: Float) {
         if (inset * 2f >= w || inset * 2f >= h) {
             tmpRect.set(0f, 0f, w, h)
-            canvas.drawRect(tmpRect, borderPaint)
+            canvas.drawRect(tmpRect, bp)
             return
         }
         tmpRect.set(inset, inset, w - inset, h - inset)
-        for (i in 0 until 8) {
-            innerRadiiPx[i] = (radiiPx[i] - inset).coerceAtLeast(0f)
+        if (!hasRadius) {
+            canvas.drawRect(tmpRect, bp)
+            return
         }
-        tmpPath.reset()
-        tmpPath.addRoundRect(tmpRect, innerRadiiPx, Path.Direction.CW)
-        canvas.drawPath(tmpPath, borderPaint)
+        if (uniformRadius) {
+            val r = (uniformRadiusPx - inset).coerceAtLeast(0f)
+            canvas.drawRoundRect(tmpRect, r, r, bp)
+            return
+        }
+        val ir = getInnerRadiiPx()
+        for (i in 0 until 8) {
+            ir[i] = (radiiPx[i] - inset).coerceAtLeast(0f)
+        }
+        val tp = getTmpPath()
+        tp.reset()
+        tp.addRoundRect(tmpRect, ir, Path.Direction.CW)
+        canvas.drawPath(tp, bp)
     }
 
     override fun getOutline(outline: Outline) {
@@ -936,20 +1092,14 @@ internal class NsCssDrawable(private val density: Float) : Drawable() {
             return
         }
         ensureGeometry(w.toFloat(), h.toFloat())
-        val r0 = radiiPx[0]
-        var uniformR = true
-        for (i in 1 until 8) {
-            if (abs(radiiPx[i] - r0) > 0.5f) {
-                uniformR = false
-                break
-            }
-        }
-        if (uniformR) {
-            outline.setRoundRect(0, 0, w, h, r0.coerceIn(0f, min(w, h) * 0.5f))
+        if (!hasRadius) {
+            outline.setRect(0, 0, w, h)
+        } else if (uniformRadius) {
+            outline.setRoundRect(0, 0, w, h, uniformRadiusPx.coerceIn(0f, min(w, h) * 0.5f))
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            outline.setPath(boxPath)
+            outline.setPath(getBoxPath())
         } else {
-            outline.setRoundRect(0, 0, w, h, r0.coerceIn(0f, min(w, h) * 0.5f))
+            outline.setRoundRect(0, 0, w, h, radiiPx[0].coerceIn(0f, min(w, h) * 0.5f))
         }
         outline.alpha = if (Color.alpha(bgColorArgb) == 255 || gradientCount > 0) 1f else 0f
     }
