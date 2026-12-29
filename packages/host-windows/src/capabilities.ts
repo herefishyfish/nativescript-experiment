@@ -2,9 +2,9 @@ import { defineHostCapabilities, type HostCapabilities } from '@ns-experiment/ho
 
 /**
  * Declared visual CSS and platform capabilities for `@ns-experiment/host-windows`
- * (real Win32 ComCtl32 v6 child `HWND` platform views in `NsWin32Backend.cpp`).
+ * (real WinUI 3 `Microsoft.UI.Xaml` XAML Islands platform views in `NsWinUIBackend.cpp`).
  *
- * Verified automatically against `NsWin32Backend.cpp` by
+ * Verified automatically against `NsWinUIBackend.cpp` by
  * `packages/host/tests/capabilities-sync.spec.ts`.
  */
 export const WINDOWS_HOST_CAPABILITIES: HostCapabilities = defineHostCapabilities({
@@ -12,61 +12,65 @@ export const WINDOWS_HOST_CAPABILITIES: HostCapabilities = defineHostCapabilitie
   tier1: 'full',
   css: {
     'background-color': 'supported',
-    'background-image': 'unsupported',
+    'background-image': 'partial',
     'background-clip': 'unsupported',
     'background-size': 'unsupported',
-    'border': 'partial',
+    'border': 'supported',
     'border-style': 'unsupported',
-    'border-radius': 'partial',
-    'opacity': 'partial',
+    'border-radius': 'supported',
+    'opacity': 'supported',
     'visibility': 'supported',
 
-    'box-shadow': 'unsupported',
+    'box-shadow': 'partial',
     'text-shadow': 'unsupported',
     'clip-path': 'unsupported',
     'filter': 'unsupported',
     'backdrop-filter': 'unsupported',
-    'transform': 'partial',
-    'transform-origin': 'unsupported',
+    'transform': 'supported',
+    'transform-origin': 'supported',
     'mix-blend-mode': 'unsupported',
 
     'color': 'supported',
     'font-size': 'supported',
     'font-weight': 'supported',
     'font-style': 'supported',
-    'font-stretch': 'unsupported',
+    'font-stretch': 'supported',
     'font-variant-numeric': 'unsupported',
-    'line-height': 'unsupported',
-    'letter-spacing': 'unsupported',
+    'line-height': 'supported',
+    'letter-spacing': 'supported',
     'word-spacing': 'unsupported',
     'text-align': 'supported',
-    'text-decoration': 'unsupported',
-    'text-transform': 'unsupported',
-    'text-overflow': 'unsupported',
-    'white-space': 'unsupported',
+    'text-decoration': 'supported',
+    'text-transform': 'supported',
+    'text-overflow': 'supported',
+    'white-space': 'partial',
     'text-wrap': 'supported',
     'text-indent': 'unsupported',
-    'line-clamp': 'unsupported',
+    'line-clamp': 'supported',
     'caret-color': 'unsupported',
 
-    'object-fit': 'unsupported',
-    'object-position': 'unsupported',
-    'pointer-events': 'unsupported',
+    'object-fit': 'supported',
+    'object-position': 'partial',
+    'pointer-events': 'supported',
     'cursor': 'unsupported',
     'list-style': 'unsupported',
   },
   extensions: {
     dwmDarkMode: true,
-    comCtl32VisualStyles: true,
-    win32AccPropServices: true,
+    winui3XamlIslands: true,
+    windowsAppSdkSelfContained: true,
+    winui3AutomationProperties: true,
     fragmentHost: false,
   },
   notes: {
-    'border': 'Uniform solid border (side 0 width and color) on Win32 HWND containers',
-    'border-radius': 'Uniform corner radius via VP_CORNER_RADIUS',
-    'opacity': 'Applied via WS_EX_LAYERED / SetLayeredWindowAttributes on host opacity ops',
-    'transform': 'Translation via OP_HOST_SET_TRANSFORM and NSA1 animations; no CSS skew/rotate on HWNDs',
-    'box-shadow': 'Win32 child HWNDs do not render per-control CSS drop shadows',
+    'background-image': 'Linear gradients via WinUI 3 LinearGradientBrush; radial/conic gradients not yet mapped',
+    'border': 'Per-side BorderThickness and BorderBrush on WinUI 3 Border and Control views',
+    'border-radius': 'Per-corner CornerRadius (px and %) on WinUI 3 Border and Control views',
+    'box-shadow': 'Elevation drop shadows via WinUI 3 ThemeShadow + UIElement.Translation Z-depth',
+    'transform': '2D scale, rotate, skew, and translate via WinUI 3 CompositeTransform + RenderTransformOrigin',
+    'white-space': 'nowrap and normal wrapping via TextBlock.TextWrapping',
+    'object-fit': 'Native WinUI 3 Image.Stretch (Fill, Uniform, UniformToFill, None)',
+    'object-position': 'Horizontal/VerticalAlignment placement on WinUI 3 Image',
   },
 });
 

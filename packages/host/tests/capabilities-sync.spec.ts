@@ -199,44 +199,44 @@ const ANDROID_CODE_PROBES: Readonly<Record<CssCapabilityKey, NativeCodeProbe>> =
 };
 
 const WINDOWS_CODE_PROBES: Readonly<Record<CssCapabilityKey, NativeCodeProbe>> = {
-  'background-color': (s) => /NS_MASON_VISUAL_HAS_BG_COLOR/.test(s),
-  'background-image': (s) => /NS_MASON_VISUAL_HAS_GRADIENT/.test(s),
+  'background-color': (s) => /NS_MASON_VISUAL_HAS_BG_COLOR/.test(s) && /SolidColorBrush/.test(s),
+  'background-image': (s) => /NS_MASON_VISUAL_HAS_GRADIENT/.test(s) && /LinearGradientBrush/.test(s),
   'background-clip': (s) => /background_clip/.test(s),
   'background-size': (s) => /background_size/.test(s),
-  'border': (s) => /NS_MASON_VISUAL_HAS_BORDER/.test(s),
-  'border-style': (s) => /NS_MASON_BORDER_DASHED|PS_DASH/.test(s),
-  'border-radius': (s) => /VP_CORNER_RADIUS/.test(s) && /rec\.cornerRadius/.test(s),
-  'opacity': (s) => /OP_HOST_SET_OPACITY/.test(s) && /SetLayeredWindowAttributes/.test(s),
-  'visibility': (s) => /NS_MASON_VISIBILITY_VISIBLE/.test(s) && /ShowWindow/.test(s),
-  'box-shadow': (s) => /NS_MASON_VISUAL_HAS_BOX_SHADOW/.test(s),
+  'border': (s) => /NS_MASON_VISUAL_HAS_BORDER/.test(s) && /BorderThickness/.test(s),
+  'border-style': (s) => /NS_MASON_BORDER_DASHED/.test(s),
+  'border-radius': (s) => /NS_MASON_VISUAL_HAS_RADIUS/.test(s) && /CornerRadius/.test(s),
+  'opacity': (s) => /NS_MASON_VISUAL_HAS_OPACITY/.test(s) && /\.Opacity\(/.test(s),
+  'visibility': (s) => /Visibility::Collapsed/.test(s) && /Visibility::Visible/.test(s),
+  'box-shadow': (s) => /NS_MASON_VISUAL_HAS_BOX_SHADOW/.test(s) && /ThemeShadow/.test(s),
   'text-shadow': (s) => /text_shadow_count/.test(s),
   'clip-path': (s) => /NS_MASON_VISUAL_HAS_CLIP_PATH/.test(s),
   'filter': (s) => /NS_MASON_VISUAL_HAS_FILTER/.test(s),
   'backdrop-filter': (s) => /NS_MASON_VISUAL_HAS_BACKDROP_FILTER|backdrop_filter_count/.test(s),
-  'transform': (s) => /OP_HOST_SET_TRANSFORM/.test(s),
-  'transform-origin': (s) => /origin_x/.test(s) && /applyCssVisualStyle/.test(s),
+  'transform': (s) => /NS_MASON_VISUAL_HAS_TRANSFORM/.test(s) && /CompositeTransform/.test(s),
+  'transform-origin': (s) => /RenderTransformOrigin/.test(s) && /origin_x/.test(s),
   'mix-blend-mode': (s) => /mix_blend_mode/.test(s),
-  'color': (s) => /vis\.text\.color/.test(s) && /SetTextColor/.test(s),
-  'font-size': (s) => /vis\.text\.font_size/.test(s),
-  'font-weight': (s) => /vis\.text\.font_weight/.test(s),
-  'font-style': (s) => /NS_MASON_FONT_STYLE_ITALIC/.test(s),
-  'font-stretch': (s) => /font_stretch/.test(s),
+  'color': (s) => /tv\.color/.test(s) && /Foreground\(/.test(s),
+  'font-size': (s) => /tv\.font_size/.test(s) && /FontSize\(/.test(s),
+  'font-weight': (s) => /tv\.font_weight/.test(s) && /FontWeight\(/.test(s),
+  'font-style': (s) => /NS_MASON_FONT_STYLE_ITALIC/.test(s) && /FontStyle\(/.test(s),
+  'font-stretch': (s) => /tv\.font_stretch/.test(s) && /FontStretch\(/.test(s),
   'font-variant-numeric': (s) => /font_variant_numeric/.test(s),
-  'line-height': (s) => /line_height/.test(s),
-  'letter-spacing': (s) => /letter_spacing/.test(s),
+  'line-height': (s) => /tv\.line_height/.test(s) && /LineHeight\(/.test(s),
+  'letter-spacing': (s) => /tv\.letter_spacing/.test(s) && /CharacterSpacing\(/.test(s),
   'word-spacing': (s) => /word_spacing/.test(s),
-  'text-align': (s) => /TP_TEXT_ALIGN/.test(s) && /SS_CENTER/.test(s),
-  'text-decoration': (s) => /text_decoration/.test(s),
-  'text-transform': (s) => /text_transform/.test(s),
-  'text-overflow': (s) => /text_overflow|DT_END_ELLIPSIS/.test(s),
-  'white-space': (s) => /white_space/.test(s),
-  'text-wrap': (s) => /TP_TEXT_WRAP/.test(s) && /DT_WORDBREAK/.test(s),
+  'text-align': (s) => /NS_MASON_TEXT_ALIGN_CENTER/.test(s) && /TextAlignment\(/.test(s),
+  'text-decoration': (s) => /tv\.decoration_line/.test(s) && /TextDecorations\(/.test(s),
+  'text-transform': (s) => /tv\.text_transform/.test(s) && /applyTextTransformW/.test(s),
+  'text-overflow': (s) => /NS_MASON_TEXT_OVERFLOW_ELLIPSIS/.test(s) && /TextTrimming\(/.test(s),
+  'white-space': (s) => /NS_MASON_WHITE_SPACE_NOWRAP/.test(s) && /TextWrapping\(/.test(s),
+  'text-wrap': (s) => /NS_MASON_TEXT_WRAP_WRAP/.test(s) && /TextWrapping\(/.test(s),
   'text-indent': (s) => /text_indent/.test(s),
-  'line-clamp': (s) => /line_clamp/.test(s),
+  'line-clamp': (s) => /tv\.line_clamp/.test(s) && /MaxLines\(/.test(s),
   'caret-color': (s) => /caret_color/.test(s),
-  'object-fit': (s) => /object_fit/.test(s),
-  'object-position': (s) => /object_pos_x/.test(s),
-  'pointer-events': (s) => /pointer_events/.test(s),
+  'object-fit': (s) => /vis\.object_fit/.test(s) && /img\.Stretch\(/.test(s),
+  'object-position': (s) => /vis\.object_pos_x/.test(s) && /img\.HorizontalAlignment\(/.test(s),
+  'pointer-events': (s) => /NS_MASON_POINTER_EVENTS_NONE/.test(s) && /IsHitTestVisible\(/.test(s),
   'cursor': (s) => /vis\.cursor\b/.test(s),
   'list-style': (s) => /list_style_type/.test(s),
 };
@@ -368,9 +368,9 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
     expect(mismatches).toEqual([]);
   });
 
-  it('Windows HOST_CAPABILITIES matches NsWin32Backend.cpp bidirectionally', () => {
+  it('Windows HOST_CAPABILITIES matches NsWinUIBackend.cpp bidirectionally', () => {
     const winSource = readFileSync(
-      path.join(REPO_ROOT, 'packages/host-windows/platforms/windows/src/NsWin32Backend.cpp'),
+      path.join(REPO_ROOT, 'packages/host-windows/platforms/windows/src/NsWinUIBackend.cpp'),
       'utf8',
     );
     const mismatches = auditHostCapabilitiesAgainstCode(
@@ -396,7 +396,7 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
 
   it('catches both forged overclaims and forged stale unsupported entries (mutation self-test)', () => {
     const winSource = readFileSync(
-      path.join(REPO_ROOT, 'packages/host-windows/platforms/windows/src/NsWin32Backend.cpp'),
+      path.join(REPO_ROOT, 'packages/host-windows/platforms/windows/src/NsWinUIBackend.cpp'),
       'utf8',
     );
     const linuxSource = readFileSync(
@@ -406,7 +406,7 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
 
     const forgedOverclaim: HostCapabilities = {
       ...WINDOWS_HOST_CAPABILITIES,
-      css: { ...WINDOWS_HOST_CAPABILITIES.css, 'box-shadow': 'supported' },
+      css: { ...WINDOWS_HOST_CAPABILITIES.css, 'backdrop-filter': 'supported' },
     };
     const overclaimErrors = auditHostCapabilitiesAgainstCode(
       forgedOverclaim,
@@ -414,7 +414,7 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
       WINDOWS_CODE_PROBES,
     );
     expect(overclaimErrors).toHaveLength(1);
-    expect(overclaimErrors[0]).toContain('OVERCLAIM [windows] "box-shadow"');
+    expect(overclaimErrors[0]).toContain('OVERCLAIM [windows] "backdrop-filter"');
 
     const forgedStale: HostCapabilities = {
       ...LINUX_HOST_CAPABILITIES,
@@ -445,11 +445,7 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
     const winDiags = checkCssAgainstCapabilities(sampleCss, WINDOWS_HOST_CAPABILITIES, {
       filePath: 'src/app.css',
     });
-    expect(winDiags.map((d) => d.capability).sort()).toEqual([
-      'backdrop-filter',
-      'background-image',
-      'box-shadow',
-    ]);
+    expect(winDiags.map((d) => d.capability).sort()).toEqual(['backdrop-filter']);
 
     const androidDiags = checkCssAgainstCapabilities(sampleCss, ANDROID_HOST_CAPABILITIES, {
       filePath: 'src/app.css',

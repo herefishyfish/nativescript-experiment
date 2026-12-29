@@ -28,6 +28,6 @@ export async function resolveOsDesktopHost(): Promise<ResolvedOsHost> {
     descriptor,
     osName: isWin ? 'Windows' : 'Linux',
     themeVariant: isWin ? 'fluent' : 'adwaita',
-    nativeControlsLabel: isWin ? 'Win32 Native HWNDs' : 'GTK4 Native Widgets',
+    nativeControlsLabel: isWin ? 'WinUI 3 Native Controls' : 'GTK4 Native Widgets',
   };
 }

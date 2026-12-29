@@ -6,8 +6,20 @@
 #endif
 
 #include <windows.h>
-#include <commctrl.h>
-#include <uxtheme.h>
+
+#ifdef GetCurrentTime
+#undef GetCurrentTime
+#endif
+
+#include <winrt/base.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.UI.h>
+#include <winrt/Windows.UI.Text.h>
+#include <winrt/Microsoft.UI.Xaml.h>
+#include <winrt/Microsoft.UI.Xaml.Controls.h>
+#include <winrt/Microsoft.UI.Xaml.Controls.Primitives.h>
+#include <winrt/Microsoft.UI.Xaml.Media.h>
 
 #include "NsDesktopEngine.h"
 #include "NsPlatformBackend.h"
@@ -25,6 +37,10 @@
 namespace ns::collectionview {
 
 namespace {
+
+namespace mux = winrt::Microsoft::UI::Xaml;
+namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
+namespace muxm = winrt::Microsoft::UI::Xaml::Media;
 
 // Canonical 1-based prop IDs matching CollectionViewWidget in
 // packages/widget-collection-view/src/protocol.ts (1..18)
@@ -58,11 +74,16 @@ std::wstring utf8ToWide(const std::string& s) {
   return out;
 }
 
-COLORREF argbToColorRef(uint32_t argb) {
+winrt::hstring utf8ToHstring(const std::string& s) {
+  return winrt::hstring(utf8ToWide(s));
+}
+
+winrt::Windows::UI::Color argbToWinColor(uint32_t argb) {
+  uint8_t a = static_cast<uint8_t>((argb >> 24) & 0xffu);
   uint8_t r = static_cast<uint8_t>((argb >> 16) & 0xffu);
   uint8_t g = static_cast<uint8_t>((argb >> 8) & 0xffu);
   uint8_t b = static_cast<uint8_t>(argb & 0xffu);
-  return RGB(r, g, b);
+  return winrt::Windows::UI::Color{ a == 0 ? static_cast<uint8_t>(255) : a, r, g, b };
 }
 
 // ============================================================================
@@ -294,11 +315,22 @@ private:
   size_t pos_ = 0;
 };
 
-std::string formatItemLabel(const JsonValue& item, size_t index) {
-  if (item.type == JsonValue::Type::String) return item.strVal;
+struct RowDisplayData {
+  std::string title;
+  std::string subtitle;
+  std::string badge;
+};
+
+RowDisplayData formatRowData(const JsonValue& item, size_t index) {
+  RowDisplayData row{};
+  if (item.type == JsonValue::Type::String) {
+    row.title = item.strVal;
+    return row;
+  }
   if (item.type != JsonValue::Type::Object) {
     std::string s = item.asString();
-    return s.empty() ? ("Item " + std::to_string(index + 1)) : s;
+    row.title = s.empty() ? ("Item " + std::to_string(index + 1)) : s;
+    return row;
   }
 
   auto readFirst = [&](std::initializer_list<const char*> keys) -> std::string {
@@ -311,55 +343,47 @@ std::string formatItemLabel(const JsonValue& item, size_t index) {
     return {};
   };
 
-  std::string title = readFirst({"title", "name", "label", "text", "heading", "summary"});
-  std::string subtitle = readFirst({"subtitle", "description", "detail", "category", "author", "body"});
-  std::string badge = readFirst({"badge", "tag", "status", "meta", "count"});
+  row.title = readFirst({"title", "name", "label", "text", "heading", "summary"});
+  row.subtitle = readFirst({"subtitle", "description", "detail", "category", "author", "body"});
+  row.badge = readFirst({"badge", "tag", "status", "meta", "count"});
 
-  if (title.empty()) {
+  if (row.title.empty()) {
     for (const auto& kv : item.objVal) {
       if (kv.first == "id" || kv.first == "type" || kv.first == "template") continue;
       std::string s = kv.second.asString();
       if (!s.empty()) {
-        title = s;
+        row.title = s;
         break;
       }
     }
   }
-  if (title.empty()) title = "Item " + std::to_string(index + 1);
-
-  std::string line = title;
-  if (!subtitle.empty() && subtitle != title) {
-    line += "  —  " + subtitle;
-  }
-  if (!badge.empty() && badge != title && badge != subtitle) {
-    line += "  [" + badge + "]";
-  }
-  return line;
+  if (row.title.empty()) row.title = "Item " + std::to_string(index + 1);
+  return row;
 }
 
-struct Win32ListViewInstance {
+struct WinUIListViewInstance {
   uint32_t nodeId = 0;
-  HWND hwnd = nullptr;
-  HFONT font = nullptr;
-  std::vector<std::string> items;
+  muxc::ListView listView{ nullptr };
+  winrt::event_token itemClickToken{};
+  std::vector<RowDisplayData> items;
   bool darkMode = true;
   bool hasCustomBg = false;
-  uint32_t customBgRgba = 0u;
+  uint32_t customBgArgb = 0u;
   int orientation = 0;
   int spanCount = 1;
-  float lastWidthDip = 260.0f;
+  float lastWidthDip = 320.0f;
 };
 
 } // namespace
 
 /**
- * Real Win32 ComCtl32 v6 `SysListView32` (`WC_LISTVIEWW`) native platform-view plugin
+ * Real WinUI 3 (`Microsoft.UI.Xaml.Controls.ListView`) native platform-view plugin
  * implementing `"ns/CollectionView"` with ZERO custom manifests and ZERO canvas drawing.
  */
-class NsWin32CollectionViewPlugin final : public ns::desktop::NsDesktopWidgetPlugin {
+class NsWinUICollectionViewPlugin final : public ns::desktop::NsDesktopWidgetPlugin {
 public:
-  NsWin32CollectionViewPlugin() = default;
-  ~NsWin32CollectionViewPlugin() override = default;
+  NsWinUICollectionViewPlugin() = default;
+  ~NsWinUICollectionViewPlugin() override = default;
 
   std::string qualifiedName() const override {
     return "ns/CollectionView";
@@ -398,91 +422,62 @@ public:
 
   ns::desktop::NsNativeViewHandle createView(
     uint32_t nodeId,
-    ns::desktop::NsNativeViewHandle parentHandle,
+    ns::desktop::NsNativeViewHandle /*parentHandle*/,
     uint32_t /*createFlags*/
   ) override {
-    INITCOMMONCONTROLSEX icc{};
-    icc.dwSize = sizeof(icc);
-    icc.dwICC = ICC_LISTVIEW_CLASSES;
-    InitCommonControlsEx(&icc);
+    try {
+      muxc::ListView lv;
+      lv.SelectionMode(muxc::ListViewSelectionMode::Single);
+      lv.IsItemClickEnabled(true);
+      lv.CornerRadius({ 8.0, 8.0, 8.0, 8.0 });
+      lv.Padding({ 4.0, 4.0, 4.0, 4.0 });
 
-    HWND parentHwnd = reinterpret_cast<HWND>(parentHandle);
-    HINSTANCE hInst = GetModuleHandleW(nullptr);
+      auto inst = std::make_unique<WinUIListViewInstance>();
+      inst->nodeId = nodeId;
+      inst->listView = lv;
+      inst->darkMode = engine_ ? engine_->isDarkMode() : true;
 
-    DWORD style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL |
-                  LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER;
+      inst->itemClickToken = lv.ItemClick(
+        [this, nodeId](winrt::Windows::Foundation::IInspectable const&, muxc::ItemClickEventArgs const& args) {
+          auto it = instances_.find(nodeId);
+          if (it == instances_.end() || !it->second->listView) return;
+          uint32_t idx = 0;
+          if (it->second->listView.Items().IndexOf(args.ClickedItem(), idx)) {
+            if (eventCallback_) {
+              eventCallback_(nodeId, "itemTap", std::to_string(idx));
+            }
+          }
+        }
+      );
 
-    HWND lv = CreateWindowExW(
-      WS_EX_CLIENTEDGE,
-      WC_LISTVIEWW,
-      L"",
-      style,
-      0,
-      0,
-      240,
-      180,
-      parentHwnd,
-      nullptr,
-      hInst,
-      nullptr
-    );
-    if (!lv) return 0;
-
-    ListView_SetExtendedListViewStyle(
-      lv,
-      LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER
-    );
-
-    // Insert primary column 0 for native report rows
-    LVCOLUMNW col{};
-    col.mask = LVCF_FMT | LVCF_WIDTH | LVCF_TEXT | LVCF_SUBITEM;
-    col.fmt = LVCFMT_LEFT;
-    col.cx = 360;
-    wchar_t colTitle[] = L"Item";
-    col.pszText = colTitle;
-    col.iSubItem = 0;
-    ListView_InsertColumn(lv, 0, &col);
-
-    auto inst = std::make_unique<Win32ListViewInstance>();
-    inst->nodeId = nodeId;
-    inst->hwnd = lv;
-    inst->darkMode = engine_ ? engine_->isDarkMode() : true;
-
-    UINT dpi = GetDpiForWindow(lv);
-    if (dpi == 0) dpi = 96;
-    int fontPx = -MulDiv(10, static_cast<int>(dpi), 72);
-    inst->font = CreateFontW(
-      fontPx, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-      CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI"
-    );
-    if (inst->font) {
-      SendMessageW(lv, WM_SETFONT, reinterpret_cast<WPARAM>(inst->font), TRUE);
+      applyTheme(*inst);
+      void* abiPtr = winrt::get_abi(inst->listView);
+      instances_[nodeId] = std::move(inst);
+      return reinterpret_cast<ns::desktop::NsNativeViewHandle>(abiPtr);
+    } catch (...) {
+      return 0;
     }
-
-    applyTheme(*inst);
-    instances_[nodeId] = std::move(inst);
-    return reinterpret_cast<ns::desktop::NsNativeViewHandle>(lv);
   }
 
-  void destroyView(uint32_t nodeId, ns::desktop::NsNativeViewHandle handle) override {
+  void destroyView(uint32_t nodeId, ns::desktop::NsNativeViewHandle /*handle*/) override {
     auto it = instances_.find(nodeId);
     if (it != instances_.end()) {
-      if (it->second->font) {
-        DeleteObject(it->second->font);
-        it->second->font = nullptr;
-      }
+      try {
+        if (it->second->listView) {
+          if (it->second->itemClickToken.value) {
+            it->second->listView.ItemClick(it->second->itemClickToken);
+          }
+          it->second->listView.Items().Clear();
+          it->second->listView = nullptr;
+        }
+      } catch (...) {}
       instances_.erase(it);
-    }
-    HWND lv = reinterpret_cast<HWND>(handle);
-    if (lv && IsWindow(lv)) {
-      DestroyWindow(lv);
     }
   }
 
   void setProp(
     uint32_t nodeId,
-    ns::desktop::NsNativeViewHandle handle,
+    ns::desktop::NsNativeViewHandle /*handle*/,
     uint16_t propId,
     uint32_t arg0,
     uint32_t /*arg1*/,
@@ -490,10 +485,8 @@ public:
     uint32_t slabLen
   ) override {
     auto it = instances_.find(nodeId);
-    if (it == instances_.end()) return;
+    if (it == instances_.end() || !it->second->listView) return;
     auto& inst = *it->second;
-    HWND lv = inst.hwnd ? inst.hwnd : reinterpret_cast<HWND>(handle);
-    if (!lv || !IsWindow(lv)) return;
 
     switch (propId) {
       case PROP_ITEMS_JSON: {
@@ -504,7 +497,7 @@ public:
           if (parser.parse(root) && root.type == JsonValue::Type::Array) {
             inst.items.reserve(root.arrVal.size());
             for (size_t i = 0; i < root.arrVal.size(); ++i) {
-              inst.items.push_back(formatItemLabel(root.arrVal[i], i));
+              inst.items.push_back(formatRowData(root.arrVal[i], i));
             }
           }
         }
@@ -525,14 +518,14 @@ public:
           if (opName == "append") {
             if (const JsonValue* itemsVal = opObj.get("items"); itemsVal && itemsVal->type == JsonValue::Type::Array) {
               for (const auto& el : itemsVal->arrVal) {
-                inst.items.push_back(formatItemLabel(el, inst.items.size()));
+                inst.items.push_back(formatRowData(el, inst.items.size()));
               }
             }
           } else if (opName == "replace") {
             inst.items.clear();
             if (const JsonValue* itemsVal = opObj.get("items"); itemsVal && itemsVal->type == JsonValue::Type::Array) {
               for (size_t i = 0; i < itemsVal->arrVal.size(); ++i) {
-                inst.items.push_back(formatItemLabel(itemsVal->arrVal[i], i));
+                inst.items.push_back(formatRowData(itemsVal->arrVal[i], i));
               }
             }
           } else if (opName == "insert") {
@@ -540,9 +533,9 @@ public:
             const JsonValue* itemsVal = opObj.get("items");
             if (idxVal && itemsVal && itemsVal->type == JsonValue::Type::Array) {
               size_t idx = std::min(inst.items.size(), static_cast<size_t>(std::max(0.0, idxVal->numVal)));
-              std::vector<std::string> inserted;
+              std::vector<RowDisplayData> inserted;
               for (size_t i = 0; i < itemsVal->arrVal.size(); ++i) {
-                inserted.push_back(formatItemLabel(itemsVal->arrVal[i], idx + i));
+                inserted.push_back(formatRowData(itemsVal->arrVal[i], idx + i));
               }
               inst.items.insert(inst.items.begin() + static_cast<ptrdiff_t>(idx), inserted.begin(), inserted.end());
             }
@@ -563,10 +556,10 @@ public:
             if (idxVal) {
               size_t idx = static_cast<size_t>(std::max(0.0, idxVal->numVal));
               if (const JsonValue* one = opObj.get("item"); one && idx < inst.items.size()) {
-                inst.items[idx] = formatItemLabel(*one, idx);
+                inst.items[idx] = formatRowData(*one, idx);
               } else if (const JsonValue* many = opObj.get("items"); many && many->type == JsonValue::Type::Array) {
                 for (size_t k = 0; k < many->arrVal.size() && idx + k < inst.items.size(); ++k) {
-                  inst.items[idx + k] = formatItemLabel(many->arrVal[k], idx + k);
+                  inst.items[idx + k] = formatRowData(many->arrVal[k], idx + k);
                 }
               }
             }
@@ -577,7 +570,7 @@ public:
               size_t from = static_cast<size_t>(std::max(0.0, fromVal->numVal));
               size_t to = static_cast<size_t>(std::max(0.0, toVal->numVal));
               if (from < inst.items.size() && to < inst.items.size() && from != to) {
-                std::string moved = std::move(inst.items[from]);
+                RowDisplayData moved = std::move(inst.items[from]);
                 inst.items.erase(inst.items.begin() + static_cast<ptrdiff_t>(from));
                 inst.items.insert(inst.items.begin() + static_cast<ptrdiff_t>(to), std::move(moved));
               }
@@ -597,15 +590,17 @@ public:
         break;
 
       case PROP_SCROLL_TO_INDEX: {
-        int idx = static_cast<int>(arg0);
-        if (idx >= 0 && idx < static_cast<int>(inst.items.size())) {
-          ListView_EnsureVisible(lv, idx, FALSE);
-        }
+        uint32_t idx = arg0;
+        try {
+          if (idx < inst.listView.Items().Size()) {
+            inst.listView.ScrollIntoView(inst.listView.Items().GetAt(idx));
+          }
+        } catch (...) {}
         break;
       }
 
       case PROP_BACKGROUND_COLOR: {
-        inst.customBgRgba = arg0;
+        inst.customBgArgb = arg0;
         inst.hasCustomBg = (((arg0 >> 24) & 0xffu) != 0u);
         applyTheme(inst);
         break;
@@ -618,20 +613,13 @@ public:
 
   void onFrameApplied(
     uint32_t nodeId,
-    ns::desktop::NsNativeViewHandle handle,
+    ns::desktop::NsNativeViewHandle /*handle*/,
     float widthDip,
     float /*heightDip*/
   ) override {
     auto it = instances_.find(nodeId);
     if (it != instances_.end()) {
       it->second->lastWidthDip = widthDip;
-    }
-    HWND lv = reinterpret_cast<HWND>(handle);
-    if (!lv || !IsWindow(lv)) return;
-    RECT rc{};
-    if (GetClientRect(lv, &rc)) {
-      int w = std::max(60, static_cast<int>(rc.right - rc.left) - 4);
-      ListView_SetColumnWidth(lv, 0, w);
     }
   }
 
@@ -644,63 +632,28 @@ public:
     if (it == instances_.end()) return;
     it->second->darkMode = dark;
     applyTheme(*it->second);
-  }
-
-  bool onPlatformNotify(
-    uint32_t nodeId,
-    ns::desktop::NsNativeViewHandle /*handle*/,
-    uint32_t message,
-    uintptr_t /*wParam*/,
-    intptr_t lParam,
-    intptr_t* outResult
-  ) override {
-    if (message != WM_NOTIFY || lParam == 0) return false;
-    const auto* nmhdr = reinterpret_cast<const NMHDR*>(lParam);
-    if (nmhdr->code == NM_CLICK || nmhdr->code == LVN_ITEMACTIVATE) {
-      const auto* nmia = reinterpret_cast<const NMITEMACTIVATE*>(lParam);
-      if (nmia->iItem >= 0) {
-        if (eventCallback_) {
-          eventCallback_(nodeId, "itemTap", std::to_string(nmia->iItem));
-        }
-        if (outResult) *outResult = 0;
-        return true;
-      }
-    }
-    return false;
+    rebuildListViewItems(*it->second);
   }
 
   bool onSimulateClick(
     uint32_t nodeId,
-    ns::desktop::NsNativeViewHandle handle,
-    float localX,
+    ns::desktop::NsNativeViewHandle /*handle*/,
+    float /*localX*/,
     float localY
   ) override {
     auto it = instances_.find(nodeId);
-    if (it == instances_.end()) return false;
+    if (it == instances_.end() || !it->second->listView || it->second->items.empty()) return false;
     auto& inst = *it->second;
-    HWND lv = inst.hwnd ? inst.hwnd : reinterpret_cast<HWND>(handle);
-    if (!lv || !IsWindow(lv) || inst.items.empty()) return false;
 
-    UINT dpi = GetDpiForWindow(lv);
-    float scale = dpi > 0 ? static_cast<float>(dpi) / 96.0f : 1.0f;
-
-    LVHITTESTINFO hti{};
-    hti.pt.x = static_cast<LONG>(std::round(localX * scale));
-    hti.pt.y = static_cast<LONG>(std::round(localY * scale));
-    int hitIdx = ListView_HitTest(lv, &hti);
-    if (hitIdx < 0) {
-      // Fallback: map Y coordinate to nearest visible item so headless/DPI tests hit deterministically
-      RECT itemRc{};
-      int rowH = 22;
-      if (ListView_GetItemRect(lv, 0, &itemRc, LVIR_BOUNDS) && (itemRc.bottom - itemRc.top) > 4) {
-        rowH = itemRc.bottom - itemRc.top;
+    int approx = static_cast<int>(std::floor(std::max(0.0f, localY) / 56.0f));
+    int hitIdx = std::clamp(approx, 0, static_cast<int>(inst.items.size()) - 1);
+    try {
+      inst.listView.SelectedIndex(hitIdx);
+      if (static_cast<uint32_t>(hitIdx) < inst.listView.Items().Size()) {
+        inst.listView.ScrollIntoView(inst.listView.Items().GetAt(static_cast<uint32_t>(hitIdx)));
       }
-      int approx = static_cast<int>(std::floor(std::max(0.0f, localY * scale) / static_cast<float>(rowH)));
-      hitIdx = std::clamp(approx, 0, static_cast<int>(inst.items.size()) - 1);
-    }
+    } catch (...) {}
 
-    ListView_SetItemState(lv, hitIdx, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
-    ListView_EnsureVisible(lv, hitIdx, FALSE);
     if (eventCallback_) {
       eventCallback_(nodeId, "itemTap", std::to_string(hitIdx));
     }
@@ -721,7 +674,7 @@ public:
       count = it->second->items.size();
     }
     float defaultW = availW > 0.0f ? availW : 320.0f;
-    float defaultH = std::clamp(static_cast<float>(std::max<size_t>(4, count)) * 28.0f, 120.0f, 360.0f);
+    float defaultH = std::clamp(static_cast<float>(std::max<size_t>(4, count)) * 56.0f, 160.0f, 420.0f);
     return {
       knownW >= 0.0f ? knownW : defaultW,
       knownH >= 0.0f ? knownH : defaultH,
@@ -729,48 +682,92 @@ public:
   }
 
 private:
-  void applyTheme(Win32ListViewInstance& inst) {
-    if (!inst.hwnd || !IsWindow(inst.hwnd)) return;
-    SetWindowTheme(inst.hwnd, inst.darkMode ? L"DarkMode_Explorer" : L"Explorer", nullptr);
-    COLORREF bg = inst.hasCustomBg
-      ? argbToColorRef(inst.customBgRgba)
-      : (inst.darkMode ? RGB(30, 34, 42) : RGB(255, 255, 255));
-    COLORREF fg = inst.darkMode ? RGB(238, 242, 247) : RGB(24, 28, 36);
-    ListView_SetBkColor(inst.hwnd, bg);
-    ListView_SetTextBkColor(inst.hwnd, bg);
-    ListView_SetTextColor(inst.hwnd, fg);
-    InvalidateRect(inst.hwnd, nullptr, TRUE);
+  void applyTheme(WinUIListViewInstance& inst) {
+    if (!inst.listView) return;
+    try {
+      inst.listView.RequestedTheme(inst.darkMode ? mux::ElementTheme::Dark : mux::ElementTheme::Light);
+      winrt::Windows::UI::Color bg = inst.hasCustomBg
+        ? argbToWinColor(inst.customBgArgb)
+        : (inst.darkMode
+            ? winrt::Windows::UI::Color{ 255, 30, 34, 42 }
+            : winrt::Windows::UI::Color{ 255, 255, 255, 255 });
+      inst.listView.Background(muxm::SolidColorBrush(bg));
+    } catch (...) {}
   }
 
-  void rebuildListViewItems(Win32ListViewInstance& inst) {
-    if (!inst.hwnd || !IsWindow(inst.hwnd)) return;
-    SendMessageW(inst.hwnd, WM_SETREDRAW, FALSE, 0);
-    ListView_DeleteAllItems(inst.hwnd);
-    for (size_t i = 0; i < inst.items.size(); ++i) {
-      std::wstring wText = utf8ToWide(inst.items[i]);
-      LVITEMW item{};
-      item.mask = LVIF_TEXT;
-      item.iItem = static_cast<int>(i);
-      item.iSubItem = 0;
-      item.pszText = wText.empty() ? const_cast<wchar_t*>(L"") : &wText[0];
-      ListView_InsertItem(inst.hwnd, &item);
-    }
-    RECT rc{};
-    if (GetClientRect(inst.hwnd, &rc) && (rc.right - rc.left) > 16) {
-      ListView_SetColumnWidth(inst.hwnd, 0, static_cast<int>(rc.right - rc.left) - 4);
-    }
-    SendMessageW(inst.hwnd, WM_SETREDRAW, TRUE, 0);
-    InvalidateRect(inst.hwnd, nullptr, TRUE);
+  void rebuildListViewItems(WinUIListViewInstance& inst) {
+    if (!inst.listView) return;
+    try {
+      auto lvItems = inst.listView.Items();
+      lvItems.Clear();
+
+      auto titleColor = inst.darkMode
+        ? winrt::Windows::UI::Color{ 255, 243, 244, 246 }
+        : winrt::Windows::UI::Color{ 255, 17, 24, 39 };
+      auto subColor = inst.darkMode
+        ? winrt::Windows::UI::Color{ 255, 156, 163, 175 }
+        : winrt::Windows::UI::Color{ 255, 75, 85, 99 };
+      auto badgeBg = inst.darkMode
+        ? winrt::Windows::UI::Color{ 255, 37, 99, 235 }
+        : winrt::Windows::UI::Color{ 255, 219, 234, 254 };
+      auto badgeFg = inst.darkMode
+        ? winrt::Windows::UI::Color{ 255, 255, 255, 255 }
+        : winrt::Windows::UI::Color{ 255, 29, 78, 216 };
+
+      for (const auto& row : inst.items) {
+        muxc::StackPanel panel;
+        panel.Orientation(muxc::Orientation::Vertical);
+        panel.Padding({ 8.0, 6.0, 8.0, 6.0 });
+        panel.Spacing(2.0);
+
+        muxc::StackPanel header;
+        header.Orientation(muxc::Orientation::Horizontal);
+        header.Spacing(8.0);
+
+        muxc::TextBlock titleTb;
+        titleTb.Text(utf8ToHstring(row.title));
+        titleTb.FontSize(14.0);
+        titleTb.FontWeight(winrt::Windows::UI::Text::FontWeight{ 600 });
+        titleTb.Foreground(muxm::SolidColorBrush(titleColor));
+        header.Children().Append(titleTb);
+
+        if (!row.badge.empty()) {
+          muxc::Border badgeBorder;
+          badgeBorder.Background(muxm::SolidColorBrush(badgeBg));
+          badgeBorder.CornerRadius({ 4.0, 4.0, 4.0, 4.0 });
+          badgeBorder.Padding({ 6.0, 1.0, 6.0, 1.0 });
+          muxc::TextBlock badgeTb;
+          badgeTb.Text(utf8ToHstring(row.badge));
+          badgeTb.FontSize(11.0);
+          badgeTb.FontWeight(winrt::Windows::UI::Text::FontWeight{ 600 });
+          badgeTb.Foreground(muxm::SolidColorBrush(badgeFg));
+          badgeBorder.Child(badgeTb);
+          header.Children().Append(badgeBorder);
+        }
+
+        panel.Children().Append(header);
+
+        if (!row.subtitle.empty() && row.subtitle != row.title) {
+          muxc::TextBlock subTb;
+          subTb.Text(utf8ToHstring(row.subtitle));
+          subTb.FontSize(12.0);
+          subTb.Foreground(muxm::SolidColorBrush(subColor));
+          panel.Children().Append(subTb);
+        }
+
+        lvItems.Append(panel);
+      }
+    } catch (...) {}
   }
 
   ns::desktop::NsDesktopEngine* engine_ = nullptr;
   ns::desktop::NsPluginValueEventFn eventCallback_;
-  std::unordered_map<uint32_t, std::unique_ptr<Win32ListViewInstance>> instances_;
+  std::unordered_map<uint32_t, std::unique_ptr<WinUIListViewInstance>> instances_;
 };
 
 } // namespace ns::collectionview
 
-using ns::collectionview::NsWin32CollectionViewPlugin;
+using ns::collectionview::NsWinUICollectionViewPlugin;
 
 // Zero-manifest plugin registration macro discovered by @ns-experiment/vite-plugin
-NS_REGISTER_WIDGET_PLUGIN("ns/CollectionView", NsWin32CollectionViewPlugin)
+NS_REGISTER_WIDGET_PLUGIN("ns/CollectionView", NsWinUICollectionViewPlugin)

@@ -6,6 +6,6 @@ export async function resolveOsDesktopHost(): Promise<ResolvedOsHost> {
     descriptor: WINDOWS_DESKTOP_HOST_DESCRIPTOR,
     osName: 'Windows',
     themeVariant: 'fluent',
-    nativeControlsLabel: 'Win32 Native HWNDs',
+    nativeControlsLabel: 'WinUI 3 Native Controls',
   };
 }

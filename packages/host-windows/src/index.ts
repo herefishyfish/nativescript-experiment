@@ -32,7 +32,7 @@ export const WINDOWS_DESKTOP_HOST_DESCRIPTOR: DesktopHostDescriptor = {
   defaultTitle: 'NativeScript Windows',
   defaultDarkBg: '#1e1e1e',
   defaultLightBg: '#f3f3f3',
-  defaultDisplayBackend: 'win32-hwnd',
+  defaultDisplayBackend: 'winui3-xaml',
   buildHint: 'node scripts/build-windows-host.mjs',
   defaultDarkTextColor: 0xf3f4f6ff,
   defaultLightTextColor: 0x111827ff,

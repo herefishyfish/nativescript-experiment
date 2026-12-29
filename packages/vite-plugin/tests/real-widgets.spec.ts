@@ -126,7 +126,7 @@ describe('zero-manifest inspection of real workspace widget packages', () => {
 
     expect(winCompanion.platforms).toEqual(['windows']);
     expect(winCompanion.signals.nativePluginIds).toContain('ns/CollectionView');
-    expect(winCompanion.signals.nativePluginIds).toContain('NsWin32CollectionViewPlugin');
+    expect(winCompanion.signals.nativePluginIds).toContain('NsWinUICollectionViewPlugin');
 
     expect(linuxCompanion.platforms).toEqual(['linux']);
     expect(linuxCompanion.signals.nativePluginIds).toContain('ns/CollectionView');
@@ -181,7 +181,7 @@ describe('zero-manifest inspection of real workspace widget packages', () => {
       buildWireManifestFromPackages('windows', winNativePkgs),
       'windows',
     );
-    expect(winReg.code).toContain('ns_create_widget_plugin_NsWin32CollectionViewPlugin');
+    expect(winReg.code).toContain('ns_create_widget_plugin_NsWinUICollectionViewPlugin');
 
     const linuxNativePkgs = discoverNativePlatformPackages(demoDesktopRoot, 'linux').filter(
       (p) => p.packageName !== '@ns-experiment/host-linux' && p.widgetPlugins.length > 0,

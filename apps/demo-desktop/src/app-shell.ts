@@ -1,5 +1,5 @@
 /**
- * Unified cross-platform desktop shell (Windows Win32 HWNDs + Linux GTK4 native widgets):
+ * Unified cross-platform desktop shell (Windows WinUI 3 controls + Linux GTK4 native widgets):
  * - Left navigation rail (220px) with brand header, 7 showcase page tabs, and live Theme toggle
  * - Bottom telemetry status bar (SAB ring commands, layout pass ms, window dimensions)
  * - Main content canvas switching cleanly between all showcase pages
@@ -70,7 +70,7 @@ export function buildDemoDesktopApp(options?: DemoShellOptions): DemoShellHandle
   const variant = options?.themeVariant ?? defaultThemeVariantForPlatform();
   const osName = options?.osName ?? (variant === 'adwaita' ? 'Linux' : 'Windows');
   const nativeControlsLabel =
-    options?.nativeControlsLabel ?? (variant === 'adwaita' ? 'GTK4 Native Widgets' : 'Win32 Native HWNDs');
+    options?.nativeControlsLabel ?? (variant === 'adwaita' ? 'GTK4 Native Widgets' : 'WinUI 3 Native Controls');
   const themeLabel = variant === 'adwaita' ? 'Adwaita' : 'Fluent';
 
   const theme = new ThemeController(options?.initialTheme ?? 'dark', variant);
@@ -236,7 +236,7 @@ export function buildDemoDesktopApp(options?: DemoShellOptions): DemoShellHandle
   );
   const brandBadge = makeBadge(
     theme,
-    variant === 'adwaita' ? 'SAB + GTK4 Views' : 'SAB + Win32 HWNDs',
+    variant === 'adwaita' ? 'SAB + GTK4 Views' : 'SAB + WinUI 3',
     (p) => ({ bg: p.accentSoft, fg: p.accent }),
     136,
   );
@@ -273,7 +273,7 @@ export function buildDemoDesktopApp(options?: DemoShellOptions): DemoShellHandle
   });
   const railSubLbl = makeLabel(
     theme,
-    variant === 'adwaita' ? 'GTK4 • Mason v2 • Native' : 'Win32 • Mason v2 • Native',
+    variant === 'adwaita' ? 'GTK4 • Mason v2 • Native' : 'WinUI 3 • Mason v2 • Native',
     {
       fontSize: 10,
       height: 16,

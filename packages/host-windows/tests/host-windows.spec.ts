@@ -11,16 +11,17 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-describe('@ns-experiment/host-windows platform descriptor & real Win32 HWND addon contract', () => {
-  it('configures win32-hwnd platform descriptor and removes dead WinUI stubs', () => {
+describe('@ns-experiment/host-windows platform descriptor & real WinUI 3 addon contract', () => {
+  it('configures winui3-xaml platform descriptor and uses real NsWinUIBackend.cpp', () => {
     expect(WINDOWS_DESKTOP_HOST_DESCRIPTOR.platform).toBe('windows');
-    expect(WINDOWS_DESKTOP_HOST_DESCRIPTOR.defaultDisplayBackend).toBe('win32-hwnd');
+    expect(WINDOWS_DESKTOP_HOST_DESCRIPTOR.defaultDisplayBackend).toBe('winui3-xaml');
     expect(resolveWindowsNativeHostAddonPath()).toContain('ns_windows_host.node');
 
-    // Dead WinUI 3 stub files must not exist
+    // Legacy Win32 backend & dead stubs must not exist
     expect(existsSync(path.resolve(__dirname, '../platforms/windows/src/NsWinUIHost.h'))).toBe(false);
     expect(existsSync(path.resolve(__dirname, '../platforms/windows/src/NsWinUIHost.cpp'))).toBe(false);
-    expect(existsSync(path.resolve(__dirname, '../platforms/windows/src/NsWin32Backend.cpp'))).toBe(true);
+    expect(existsSync(path.resolve(__dirname, '../platforms/windows/src/NsWin32Backend.cpp'))).toBe(false);
+    expect(existsSync(path.resolve(__dirname, '../platforms/windows/src/NsWinUIBackend.cpp'))).toBe(true);
   });
 
   it('exports real platform-view introspection and dynamic wire-registry APIs on Windows', () => {

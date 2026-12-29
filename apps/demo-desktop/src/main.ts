@@ -669,7 +669,7 @@ async function runCollectionViewPluginShowcase(
     statusId,
     WidgetOpcode.TEXT,
     DesktopTextProp.TEXT,
-    `Native control: ${host.osName === 'Linux' ? 'GtkScrolledWindow + GtkListView' : 'Win32 SysListView32'}  •  Tap any row`,
+    `Native control: ${host.osName === 'Linux' ? 'GtkScrolledWindow + GtkListView' : 'WinUI 3 ListView (Microsoft.UI.Xaml.Controls.ListView)'}  •  Tap any row`,
   );
   k.setWidgetProp(statusId, WidgetOpcode.TEXT, DesktopTextProp.FONT_SIZE, f32ToU32(13));
   k.setWidgetProp(
@@ -695,7 +695,7 @@ async function runCollectionViewPluginShowcase(
 
   const initialItems: CollectionDemoItem[] = [
     { id: 1, title: 'Zero-Manifest Auto-Discovery', subtitle: 'Compiled via vite-plugin -> ns_generated_plugins.h', badge: 'SPI' },
-    { id: 2, title: 'Real Native Platform Controls', subtitle: host.osName === 'Linux' ? 'GTK4 GtkListView + GtkSignalListItemFactory' : 'Win32 ComCtl32 SysListView32 HWND', badge: 'OS' },
+    { id: 2, title: 'Real Native Platform Controls', subtitle: host.osName === 'Linux' ? 'GTK4 GtkListView + GtkSignalListItemFactory' : 'WinUI 3 Microsoft.UI.Xaml.Controls.ListView', badge: 'OS' },
     { id: 3, title: 'Rust Mason v2 Layout Engine', subtitle: 'Headless Taffy Flexbox & CSS Grid with View Flattening', badge: 'RUST' },
     { id: 4, title: 'Lock-Free SAB Command Ring', subtitle: 'Zero-copy SharedArrayBuffer opcodes (0x09 / 0xFF)', badge: 'SAB' },
     { id: 5, title: 'Incremental Patch Diffing', subtitle: 'patchItemsJson append/insert/remove/update/move', badge: 'DIFF' },
@@ -761,7 +761,8 @@ async function runCollectionViewPluginShowcase(
   }
 
   // Verify real OS native view class!
-  const expectedClass = host.osName === 'Linux' ? 'GtkScrolledWindow' : 'SysListView32';
+  const expectedClass =
+    host.osName === 'Linux' ? 'GtkScrolledWindow' : 'Microsoft.UI.Xaml.Controls.ListView';
   const nativeClass = runtime.getNativeViewClass?.(Number(cv.nodeId)) ?? null;
   if (nativeClass !== expectedClass) {
     cv.destroy();

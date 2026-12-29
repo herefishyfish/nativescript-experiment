@@ -76,12 +76,12 @@ interface ExtendedWin32Addon {
   getWireRegistryJson(handle: unknown): string;
 }
 
-describeWin('@ns-experiment/host-windows C++17 real Win32 HWND platform-view host', () => {
-  it('loads ns_windows_host.node, drains SAB ring, creates real HWNDs, measures text via GDI, and captures PrintWindow PNG', () => {
+describeWin('@ns-experiment/host-windows C++20 real WinUI 3 platform-view host', () => {
+  it('loads ns_windows_host.node, drains SAB ring, creates real WinUI 3 views, measures text via DirectWrite, and captures PNG', () => {
     expect(isWindowsNativeHostAvailable()).toBe(true);
 
     const runtime = createWindowsDesktopRuntime({
-      title: 'Win32 Real HWND SAB Test',
+      title: 'WinUI 3 Real XAML Islands SAB Test',
       width: 640,
       height: 400,
       darkMode: true,
@@ -124,7 +124,7 @@ describeWin('@ns-experiment/host-windows C++17 real Win32 HWND platform-view hos
       runtime.render();
 
       const stats = runtime.getStats();
-      expect(stats.displayBackend).toBe('win32-hwnd');
+      expect(stats.displayBackend).toBe('winui3-xaml');
       expect(stats.nodeCount).toBe(4);
       expect(stats.totalCommandsFlushed).toBe(drained);
       expect(stats.lastLayoutMs).toBeGreaterThanOrEqual(0);
@@ -164,10 +164,10 @@ describeWin('@ns-experiment/host-windows C++17 real Win32 HWND platform-view hos
     }
   });
 
-  it('proves real OS Win32 HWND classes via GetClassNameW, view flattening, and dynamic wire registry (0x09/0xFF)', () => {
+  it('proves real WinUI 3 runtime classes via winrt::get_class_name, view flattening, and dynamic wire registry (0x09/0xFF)', () => {
     const addon = loadWindowsNativeHostAddon() as unknown as ExtendedWin32Addon;
     const handle = addon.createWindow({
-      title: 'Win32 Real HWND Introspection',
+      title: 'WinUI 3 Real Control Introspection',
       width: 640,
       height: 480,
       darkMode: true,
@@ -235,30 +235,38 @@ describeWin('@ns-experiment/host-windows C++17 real Win32 HWND platform-view hos
       addon.flushRing(handle, ring.bytes);
       addon.render(handle);
 
-      // Prove real OS Win32 HWND class names via GetClassNameW!
-      expect(addon.getNativeViewClass(handle, root)).toBe('NativeScriptWin32Container');
-      expect(addon.getNativeViewClass(handle, paintedBox)).toBe('NativeScriptWin32Container');
-      expect(addon.getNativeViewClass(handle, label)).toBe('Static');
-      expect(addon.getNativeViewClass(handle, button)).toBe('Button');
-      expect(addon.getNativeViewClass(handle, edit)).toBe('Edit');
-      expect(addon.getNativeViewClass(handle, sw)).toBe('Button');
-      expect(addon.getNativeViewClass(handle, slider)).toBe('msctls_trackbar32');
-      expect(addon.getNativeViewClass(handle, progress)).toBe('msctls_progress32');
-      expect(addon.getNativeViewClass(handle, spinner)).toBe('msctls_progress32');
-      expect(addon.getNativeViewClass(handle, scroll)).toBe('NativeScriptWin32ScrollView');
-      expect(addon.getNativeViewClass(handle, image)).toBe('Static');
-      expect(addon.getNativeViewClass(handle, dynNodeId)).toBe('Button');
+      // Prove real WinUI 3 WinRT runtime class names via winrt::get_class_name!
+      expect(addon.getNativeViewClass(handle, root)).toBe('Microsoft.UI.Xaml.Controls.Border');
+      expect(addon.getNativeViewClass(handle, paintedBox)).toBe('Microsoft.UI.Xaml.Controls.Border');
+      expect(addon.getNativeViewClass(handle, label)).toBe('Microsoft.UI.Xaml.Controls.TextBlock');
+      expect(addon.getNativeViewClass(handle, button)).toBe('Microsoft.UI.Xaml.Controls.Button');
+      expect(addon.getNativeViewClass(handle, edit)).toBe('Microsoft.UI.Xaml.Controls.TextBox');
+      expect(addon.getNativeViewClass(handle, sw)).toBe('Microsoft.UI.Xaml.Controls.ToggleSwitch');
+      expect(addon.getNativeViewClass(handle, slider)).toBe('Microsoft.UI.Xaml.Controls.Slider');
+      expect(addon.getNativeViewClass(handle, progress)).toBe('Microsoft.UI.Xaml.Controls.ProgressBar');
+      expect(addon.getNativeViewClass(handle, spinner)).toBe('Microsoft.UI.Xaml.Controls.ProgressRing');
+      expect(addon.getNativeViewClass(handle, scroll)).toBe('Microsoft.UI.Xaml.Controls.ScrollViewer');
+      expect(addon.getNativeViewClass(handle, image)).toBe('Microsoft.UI.Xaml.Controls.Image');
+      expect(addon.getNativeViewClass(handle, dynNodeId)).toBe('Microsoft.UI.Xaml.Controls.Button');
 
-      // Prove real non-zero HWND handles exist
+      // Prove real non-zero WinRT IInspectable ABI handles exist
       expect(addon.getNativeViewHandle(handle, button)).toBeGreaterThan(0);
       expect(addon.getNativeViewHandle(handle, edit)).toBeGreaterThan(0);
       expect(addon.getNativeViewHandle(handle, slider)).toBeGreaterThan(0);
 
-      // Prove Rust ns-mason-core v2 view flattening allocated ZERO HWND for layout-only container!
+      // Prove Rust ns-mason-core v2 view flattening allocated ZERO native view for layout-only container!
       expect(addon.getNativeViewClass(handle, flattenedBox)).toBe('');
       expect(addon.getNativeViewHandle(handle, flattenedBox)).toBe(0);
       const stats = addon.getStats(handle);
       expect(Number(stats.flattenedNodes)).toBeGreaterThanOrEqual(1);
+
+      // Prove secure TextField swaps to real WinUI 3 PasswordBox!
+      const ring2 = CommandRingBuffer.create({ capacity: 128, slabCapacity: 1024 });
+      const p2 = new CommandProducer(ring2);
+      p2.setWidgetProp(edit, WindowsWidgetOpcode.INPUT, 23 /* IP_SECURE */, 1);
+      addon.flushRing(handle, ring2.bytes);
+      addon.render(handle);
+      expect(addon.getNativeViewClass(handle, edit)).toBe('Microsoft.UI.Xaml.Controls.PasswordBox');
     } finally {
       addon.destroyWindow(handle);
     }
@@ -630,10 +638,10 @@ describeWin('@ns-experiment/host-windows C++17 real Win32 HWND platform-view hos
       k.flush();
 
       expect(host.platform).toBe('windows');
-      expect(host.getNativeViewClass(root)).toBe('NativeScriptWin32Container');
-      expect(host.getNativeViewClass(btn)).toBe('Button');
-      expect(host.getNativeViewClass(input)).toBe('Edit');
-      expect(host.getNativeViewClass(label)).toBe('Static');
+      expect(host.getNativeViewClass(root)).toBe('Microsoft.UI.Xaml.Controls.Border');
+      expect(host.getNativeViewClass(btn)).toBe('Microsoft.UI.Xaml.Controls.Button');
+      expect(host.getNativeViewClass(input)).toBe('Microsoft.UI.Xaml.Controls.TextBox');
+      expect(host.getNativeViewClass(label)).toBe('Microsoft.UI.Xaml.Controls.TextBlock');
 
       const btnRect = host.getRect(btn);
       expect(btnRect.width).toBeCloseTo(160, 1);
@@ -847,10 +855,10 @@ describeWin('@ns-experiment/host-windows C++17 real Win32 HWND platform-view hos
 
       const dlgRes = desktop.showDialog?.({
         kind: 'confirm',
-        title: 'Win32 Dialog',
+        title: 'WinUI 3 Dialog',
         message: 'Headless verify',
       });
-      expect(dlgRes?.backend).toBe('win32-messagebox');
+      expect(dlgRes?.backend).toBe('winui3-contentdialog');
       expect(dlgRes?.confirmed).toBe(true);
       expect(dlgRes?.nativeShown).toBe(false);
 
