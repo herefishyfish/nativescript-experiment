@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, untrack } from 'solid-js';
 import {
+  Button,
   Slider,
   Text,
   TextField,
@@ -116,9 +117,9 @@ export function PositionCalculator(props: PositionCalculatorProps) {
 
   const handleAmountChange = (ev: NsSolidValueEvent<string>): void => {
     const raw = String(ev?.value ?? ev?.text ?? '');
-    // Guard against native Android EditText firing an initial empty "" textChange echo
-    // when setInputType(decimal) runs during mount before the initial text value settles.
-    const isNativeHost = Boolean(host && (host.isNativeNapiBackend || host.androidRuntime));
+    // Guard against native text inputs firing an initial empty "" textChange echo
+    // while numeric input mode settles during mount.
+    const isNativeHost = Boolean(host && host.platform !== 'headless');
     if (
       raw.length === 0 &&
       !userEditedInput &&
@@ -189,50 +190,36 @@ export function PositionCalculator(props: PositionCalculatorProps) {
           borderColor: props.palette.border,
         }}
       >
-        <View
+        <Button
           testID="calc-side-buy"
           onTap={() => switchSide('buy')}
           style={{
             flexGrow: 1,
             height: 36,
             borderRadius: 8,
-            alignItems: 'center',
-            justifyContent: 'center',
             backgroundColor: side() === 'buy' ? props.palette.bull : props.palette.surfaceInput,
+            color: side() === 'buy' ? '#07090E' : props.palette.textSecondary,
+            fontSize: 13,
+            bold: true,
           }}
         >
-          <Text
-            style={{
-              fontSize: 13,
-              bold: true,
-              color: side() === 'buy' ? '#07090E' : props.palette.textSecondary,
-            }}
-          >
-            {`Buy ${props.symbol}`}
-          </Text>
-        </View>
-        <View
+          {`Buy ${props.symbol}`}
+        </Button>
+        <Button
           testID="calc-side-sell"
           onTap={() => switchSide('sell')}
           style={{
             flexGrow: 1,
             height: 36,
             borderRadius: 8,
-            alignItems: 'center',
-            justifyContent: 'center',
             backgroundColor: side() === 'sell' ? props.palette.bear : props.palette.surfaceInput,
+            color: side() === 'sell' ? '#FFFFFF' : props.palette.textSecondary,
+            fontSize: 13,
+            bold: true,
           }}
         >
-          <Text
-            style={{
-              fontSize: 13,
-              bold: true,
-              color: side() === 'sell' ? '#FFFFFF' : props.palette.textSecondary,
-            }}
-          >
-            {`Sell ${props.symbol}`}
-          </Text>
-        </View>
+          {`Sell ${props.symbol}`}
+        </Button>
       </View>
 
       {/* Numeric Decimal TextField */}
@@ -268,32 +255,25 @@ export function PositionCalculator(props: PositionCalculatorProps) {
           {(chip) => {
             const active = () => Math.round(allocPct()) === chip.pct;
             return (
-              <View
+              <Button
                 testID={`calc-chip-${chip.pct}`}
                 onTap={() => applyAllocation(chip.pct)}
                 style={{
                   flexGrow: 1,
                   height: 30,
                   borderRadius: 8,
-                  alignItems: 'center',
-                  justifyContent: 'center',
                   backgroundColor: active()
                     ? props.palette.accentSoft
                     : props.palette.surfaceElevated,
                   borderWidth: 1,
                   borderColor: active() ? props.palette.accent : props.palette.borderSubtle,
+                  fontSize: 11,
+                  bold: true,
+                  color: active() ? props.palette.accent : props.palette.textSecondary,
                 }}
               >
-                <Text
-                  style={{
-                    fontSize: 11,
-                    bold: true,
-                    color: active() ? props.palette.accent : props.palette.textSecondary,
-                  }}
-                >
-                  {chip.label}
-                </Text>
-              </View>
+                {chip.label}
+              </Button>
             );
           }}
         </For>
@@ -370,30 +350,22 @@ export function PositionCalculator(props: PositionCalculatorProps) {
       </View>
 
       {/* Primary Execute CTA */}
-      <View
+      <Button
         testID="calc-submit-btn"
         onTap={handleExecute}
         style={{
           height: 46,
           borderRadius: 12,
           backgroundColor: side() === 'buy' ? props.palette.bull : props.palette.bear,
-          alignItems: 'center',
-          justifyContent: 'center',
+          fontSize: 15,
+          bold: true,
+          color: side() === 'buy' ? '#07090E' : '#FFFFFF',
         }}
       >
-        <Text
-          testID="calc-submit-btn-text"
-          style={{
-            fontSize: 15,
-            bold: true,
-            color: side() === 'buy' ? '#07090E' : '#FFFFFF',
-          }}
-        >
-          {side() === 'buy'
-            ? `Confirm Buy (${formatUsd(parsedNotionalUsd())})`
-            : `Confirm Sell (${formatUsd(parsedNotionalUsd())})`}
-        </Text>
-      </View>
+        {side() === 'buy'
+          ? `Confirm Buy (${formatUsd(parsedNotionalUsd())})`
+          : `Confirm Sell (${formatUsd(parsedNotionalUsd())})`}
+      </Button>
 
       <Show when={feedback().length > 0}>
         <Text

@@ -1,0 +1,93 @@
+/**
+ * Shared cross-platform visual CSS surface contract for `@ns-experiment/demo-markets-solid`.
+ *
+ * Tier 1 layout (`display: flex|grid`, `grid-template-columns`, `gap`, `padding`, `position`)
+ * and Tier 2 core visual properties (`background-color`, `border`, `border-radius`, `opacity`,
+ * `color`, `font-size`, `font-weight`, `text-align`) are universal across Android, Windows,
+ * and Linux.
+ *
+ * Progressive visual enhancements (`box-shadow`) are explicitly scoped inside `@supports`
+ * so cross-platform CSS parity checks stay 100% honest and zero-error across all 3 OS hosts.
+ */
+
+.markets-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #07090e;
+}
+
+.markets-header {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 14px 10px 14px;
+  background-color: #111622;
+  border-width: 1px;
+  border-color: #141b2b;
+}
+
+.markets-card {
+  display: flex;
+  flex-direction: column;
+  background-color: #111622;
+  border-radius: 16px;
+  border-width: 1px;
+  border-color: #1d2538;
+  padding: 14px;
+  gap: 10px;
+}
+
+.markets-stats-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.markets-pill {
+  border-radius: 10px;
+  border-width: 1px;
+  border-color: #38bdf8;
+  background-color: #0e2438;
+  opacity: 1;
+}
+
+.markets-heading {
+  font-size: 17px;
+  font-weight: 700;
+  color: #f8fafc;
+  text-align: left;
+}
+
+.markets-secondary {
+  font-size: 11px;
+  font-weight: 400;
+  color: #94a3b8;
+}
+
+.markets-cta-buy {
+  border-radius: 12px;
+  background-color: #00e5a0;
+  color: #07090e;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.markets-cta-sell {
+  border-radius: 12px;
+  background-color: #ff4d6d;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: center;
+}
+
+@supports (box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28)) {
+  .markets-card {
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  }
+}

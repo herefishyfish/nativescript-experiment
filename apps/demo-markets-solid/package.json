@@ -6,6 +6,10 @@
   "main": "src/app.ts",
   "scripts": {
     "build": "vite build",
+    "build:desktop": "vite build --config vite.desktop.config.ts",
+    "desktop": "node run-desktop.mjs",
+    "desktop:smoke": "node run-desktop.mjs --smoke",
+    "desktop:smoke:linux": "node run-desktop.mjs --target=linux --smoke",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "android:build": "node ../../scripts/build-android-app.mjs . --app-id=org.nativescript.experiment.marketssolid --app-name=\"Markets Solid\" --abis=arm64-v8a",
@@ -14,6 +18,7 @@
   },
   "dependencies": {
     "@ns-experiment/core": "workspace:*",
+    "@ns-experiment/host": "workspace:*",
     "@ns-experiment/image-cache": "workspace:*",
     "@ns-experiment/kernel": "workspace:*",
     "@ns-experiment/layout-mason": "workspace:*",
@@ -25,6 +30,9 @@
   },
   "devDependencies": {
     "@nativescript/android": "~9.2.0",
+    "@ns-experiment/host-android": "workspace:*",
+    "@ns-experiment/host-linux": "workspace:*",
+    "@ns-experiment/host-windows": "workspace:*",
     "@ns-experiment/vite-plugin": "workspace:*",
     "typescript": "^5.9.3",
     "vite": "^8.4.2",

@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createMemo, onCleanup } from 'solid-js';
 import { attachDoubleTap } from '@ns-experiment/widget-gestures';
 import {
+  Button,
   Image,
   Scroll,
   Text,
@@ -89,12 +90,12 @@ export function AssetDetailScreen(props: AssetDetailScreenProps) {
     const disposeDoubleTap = attachDoubleTap(host, hero.id, () => {
       handleToggleStar(true);
     });
-    if (host.isNativeNapiBackend || host.androidRuntime) {
+    if (host.platform !== 'headless') {
       host.flush(false);
     }
     onCleanup(() => {
       disposeDoubleTap();
-      if (host.isNativeNapiBackend || host.androidRuntime) {
+      if (host.platform !== 'headless') {
         host.flush(false);
       }
     });
@@ -627,7 +628,7 @@ export function AssetDetailScreen(props: AssetDetailScreenProps) {
           borderColor: palette().border,
         }}
       >
-        <View
+        <Button
           testID="detail-open-buy"
           onTap={() => props.store.openOrderSheet(props.symbol, 'buy')}
           style={{
@@ -635,15 +636,14 @@ export function AssetDetailScreen(props: AssetDetailScreenProps) {
             height: 46,
             borderRadius: 12,
             backgroundColor: palette().bull,
-            alignItems: 'center',
-            justifyContent: 'center',
+            color: '#07090E',
+            fontSize: 15,
+            bold: true,
           }}
         >
-          <Text style={{ fontSize: 15, bold: true, color: '#07090E' }}>
-            {`Buy ${props.symbol}`}
-          </Text>
-        </View>
-        <View
+          {`Buy ${props.symbol}`}
+        </Button>
+        <Button
           testID="detail-open-sell"
           onTap={() => props.store.openOrderSheet(props.symbol, 'sell')}
           style={{
@@ -651,14 +651,13 @@ export function AssetDetailScreen(props: AssetDetailScreenProps) {
             height: 46,
             borderRadius: 12,
             backgroundColor: palette().bear,
-            alignItems: 'center',
-            justifyContent: 'center',
+            color: '#FFFFFF',
+            fontSize: 15,
+            bold: true,
           }}
         >
-          <Text style={{ fontSize: 15, bold: true, color: '#FFFFFF' }}>
-            {`Sell ${props.symbol}`}
-          </Text>
-        </View>
+          {`Sell ${props.symbol}`}
+        </Button>
       </View>
     </View>
   );

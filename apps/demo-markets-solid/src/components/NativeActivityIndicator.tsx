@@ -46,7 +46,7 @@ export function NativeActivityIndicator(props: NativeActivityIndicatorProps) {
       height: size(),
     });
     appendChild(host.kernel, parent.id, instance.nodeId);
-    if (host.isNativeNapiBackend || host.androidRuntime) {
+    if (host.platform !== 'headless') {
       host.flush(false);
     }
 
@@ -55,7 +55,7 @@ export function NativeActivityIndicator(props: NativeActivityIndicatorProps) {
       instance.dispose();
       destroyNode(host.kernel, instance.nodeId);
       if (ctrl === instance) ctrl = null;
-      if (host.isNativeNapiBackend || host.androidRuntime) {
+      if (host.platform !== 'headless') {
         host.flush(false);
       }
     });

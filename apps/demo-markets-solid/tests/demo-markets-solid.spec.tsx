@@ -456,7 +456,7 @@ describe('apps/demo-markets-solid — Flagship Pulse Markets', () => {
     const amountInputId = harness.getNodeIdByTestId('calc-amount-input');
     expect(harness.inputOps).toContainEqual({ id: amountInputId, propId: 3, val: 5 });
     expect(harness.inputOps).toContainEqual({ id: amountInputId, propId: 1, val: '12500.00' });
-    expect(harness.getTextByTestId('calc-submit-btn-text')).toContain('$12,500.00');
+    expect(harness.getTextByTestId('calc-submit-btn')).toContain('$12,500.00');
 
     const initialCash = store.cashBalance();
     const initialSolQty = store.holdings['SOL']!.quantity;
@@ -466,7 +466,7 @@ describe('apps/demo-markets-solid — Flagship Pulse Markets', () => {
     harness.host.dispatchNodeEvent(harness.getNodeIdByTestId('calc-chip-50'), 'tap');
     harness.host.flush();
     expect(harness.getTextByTestId('calc-alloc-readout')).toBe('50%');
-    expect(harness.getTextByTestId('calc-submit-btn-text')).toContain('$25,000.00');
+    expect(harness.getTextByTestId('calc-submit-btn')).toContain('$25,000.00');
 
     // Override with exact decimal TextField input: $10,000
     harness.host.dispatchNodeEvent(amountInputId, 'textChange', {

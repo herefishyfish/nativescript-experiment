@@ -180,12 +180,12 @@ export function PriceChartView(props: PriceChartViewProps) {
       const normX = Math.max(0, Math.min(1, (ev.x - 6) / innerWidth));
       selectIndex(Math.round(normX * (count - 1)));
     });
-    if (host.isNativeNapiBackend || host.androidRuntime) {
+    if (host.platform !== 'headless') {
       host.flush(false);
     }
     onCleanup(() => {
       disposePan();
-      if (host.isNativeNapiBackend || host.androidRuntime) {
+      if (host.platform !== 'headless') {
         host.flush(false);
       }
     });
