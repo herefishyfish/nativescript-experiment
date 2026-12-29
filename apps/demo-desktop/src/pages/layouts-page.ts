@@ -33,7 +33,7 @@ export function createLayoutsPage(theme: ThemeController): ShowcasePage {
     makePageHeader(
       theme,
       'Core Layout Engines',
-      'Every @ns-experiment/compat layout container measured in C++17 and rendered live on Linux GTK4 + Cairo.',
+      'Every @ns-experiment/compat layout container measured by Rust ns-mason-core v2 on real native OS views.',
     ),
   );
 
@@ -60,16 +60,16 @@ export function createLayoutsPage(theme: ThemeController): ShowcasePage {
   stackH.orientation = 'horizontal';
   stackH.gap = 8;
   stackH.height = 40;
-  stackH.addChild(makeTile('H1 (110px)', '#3584E4', '#FFFFFF', { width: 110, height: 34 }));
-  stackH.addChild(makeTile('H2 (140px)', '#1C71D8', '#FFFFFF', { width: 140, height: 34 }));
-  stackH.addChild(makeTile('H3 (120px)', '#26A269', '#FFFFFF', { width: 120, height: 34 }));
-  stackH.addChild(makeTile('H4 (96px)', '#813D9C', '#FFFFFF', { width: 96, height: 34 }));
+  stackH.addChild(makeTile('H1 (110px)', '#2563EB', '#FFFFFF', { width: 110, height: 34 }));
+  stackH.addChild(makeTile('H2 (140px)', '#0284C7', '#FFFFFF', { width: 140, height: 34 }));
+  stackH.addChild(makeTile('H3 (120px)', '#0D9488', '#FFFFFF', { width: 120, height: 34 }));
+  stackH.addChild(makeTile('H4 (96px)', '#7C3AED', '#FFFFFF', { width: 96, height: 34 }));
 
   const stackV = new StackLayout();
   stackV.orientation = 'vertical';
   stackV.gap = 6;
-  stackV.addChild(makeTile('Vertical Row A — full width stretch', '#3D3846', '#F6F5F4', { height: 28 }));
-  stackV.addChild(makeTile('Vertical Row B — stacked beneath A', '#1A5FB4', '#DCEBFA', { height: 28 }));
+  stackV.addChild(makeTile('Vertical Row A — full width stretch', '#334155', '#F8FAFC', { height: 28 }));
+  stackV.addChild(makeTile('Vertical Row B — stacked beneath A', '#1E3A5F', '#BAE6FD', { height: 28 }));
 
   stackStage.addChild(stackH);
   stackStage.addChild(stackV);
@@ -101,33 +101,33 @@ export function createLayoutsPage(theme: ThemeController): ShowcasePage {
   grid.columnGap = 6;
   grid.height = 132;
 
-  const gFixed = makeTile('110x36', '#813D9C');
+  const gFixed = makeTile('110x36', '#7C3AED');
   GridLayout.setRow(gFixed, 0);
   GridLayout.setColumn(gFixed, 0);
 
-  const gColSpan = makeTile('colSpan=2 (* + 2*)', '#613583');
+  const gColSpan = makeTile('colSpan=2 (* + 2*)', '#6D28D9');
   GridLayout.setRow(gColSpan, 0);
   GridLayout.setColumn(gColSpan, 1);
   GridLayout.setColumnSpan(gColSpan, 2);
 
-  const gRowSpan = makeTile('rowSpan=2', '#9141AC');
+  const gRowSpan = makeTile('rowSpan=2', '#9333EA');
   GridLayout.setRow(gRowSpan, 1);
   GridLayout.setColumn(gRowSpan, 0);
   GridLayout.setRowSpan(gRowSpan, 2);
 
-  const gAuto1 = makeTile('auto (30px)', '#C01C28', '#FFFFFF', { height: 30 });
+  const gAuto1 = makeTile('auto (30px)', '#DB2777', '#FFFFFF', { height: 30 });
   GridLayout.setRow(gAuto1, 1);
   GridLayout.setColumn(gAuto1, 1);
 
-  const gAuto2 = makeTile('r1 c2 (2*)', '#A51D2D', '#FFFFFF', { height: 30 });
+  const gAuto2 = makeTile('r1 c2 (2*)', '#BE185D', '#FFFFFF', { height: 30 });
   GridLayout.setRow(gAuto2, 1);
   GridLayout.setColumn(gAuto2, 2);
 
-  const gStar1 = makeTile('1* track', '#1C71D8');
+  const gStar1 = makeTile('1* track', '#0284C7');
   GridLayout.setRow(gStar1, 2);
   GridLayout.setColumn(gStar1, 1);
 
-  const gStar2 = makeTile('2* track (2x width)', '#26A269');
+  const gStar2 = makeTile('2* track (2x width)', '#0D9488');
   GridLayout.setRow(gStar2, 2);
   GridLayout.setColumn(gStar2, 2);
 
@@ -167,9 +167,9 @@ export function createLayoutsPage(theme: ThemeController): ShowcasePage {
   flexBetween.justifyContent = 'space-between';
   flexBetween.alignItems = 'center';
   flexBetween.height = 40;
-  flexBetween.addChild(makeTile('Start', '#1A5FB4', '#FFFFFF', { width: 104, height: 30 }));
-  flexBetween.addChild(makeTile('Space-Between', '#3584E4', '#FFFFFF', { width: 130, height: 30 }));
-  flexBetween.addChild(makeTile('End', '#1C71D8', '#FFFFFF', { width: 104, height: 30 }));
+  flexBetween.addChild(makeTile('Start', '#0891B2', '#FFFFFF', { width: 104, height: 30 }));
+  flexBetween.addChild(makeTile('Space-Between', '#0284C7', '#FFFFFF', { width: 130, height: 30 }));
+  flexBetween.addChild(makeTile('End', '#2563EB', '#FFFFFF', { width: 104, height: 30 }));
 
   const flexGrow = new FlexboxLayout();
   flexGrow.flexDirection = 'row';
@@ -177,14 +177,14 @@ export function createLayoutsPage(theme: ThemeController): ShowcasePage {
   flexGrow.gap = 6;
   flexGrow.height = 38;
 
-  const fgFixed = makeTile('Fixed 90', '#613583', '#FFFFFF', { width: 90 });
+  const fgFixed = makeTile('Fixed 90', '#4F46E5', '#FFFFFF', { width: 90 });
   FlexboxLayout.setFlexGrow(fgFixed, 0);
 
-  const fg1 = makeTile('flexGrow: 1', '#1C71D8');
+  const fg1 = makeTile('flexGrow: 1', '#0891B2');
   FlexboxLayout.setFlexBasis(fg1, 0);
   FlexboxLayout.setFlexGrow(fg1, 1);
 
-  const fg2 = makeTile('flexGrow: 2', '#26A269');
+  const fg2 = makeTile('flexGrow: 2', '#059669');
   FlexboxLayout.setFlexBasis(fg2, 0);
   FlexboxLayout.setFlexGrow(fg2, 2);
 
@@ -219,19 +219,19 @@ export function createLayoutsPage(theme: ThemeController): ShowcasePage {
   dock.stretchLastChild = true;
   dock.height = 128;
 
-  const dockTop = makeTile('TOP HEADER BAR (26px)', '#C64600', '#FFFFFF', { height: 26, borderRadius: 6 });
+  const dockTop = makeTile('TOP BAR (26px)', '#B45309', '#FFFFFF', { height: 26, borderRadius: 4 });
   DockLayout.setDock(dockTop, 'top');
 
-  const dockBottom = makeTile('BOTTOM STATUS (24px)', '#A347BA', '#FFFFFF', { height: 24, borderRadius: 6 });
+  const dockBottom = makeTile('BOTTOM STATUS (24px)', '#92400E', '#FFFFFF', { height: 24, borderRadius: 4 });
   DockLayout.setDock(dockBottom, 'bottom');
 
-  const dockLeft = makeTile('LEFT (96)', '#26A269', '#FFFFFF', { width: 96, borderRadius: 6 });
+  const dockLeft = makeTile('LEFT (96)', '#047857', '#FFFFFF', { width: 96, borderRadius: 4 });
   DockLayout.setDock(dockLeft, 'left');
 
-  const dockRight = makeTile('RIGHT (104)', '#1F7A52', '#FFFFFF', { width: 104, borderRadius: 6 });
+  const dockRight = makeTile('RIGHT (104)', '#065F46', '#FFFFFF', { width: 104, borderRadius: 4 });
   DockLayout.setDock(dockRight, 'right');
 
-  const dockCenter = makeTile('CENTER (stretchLastChild)', '#2EC27E', '#FFFFFF', { borderRadius: 6 });
+  const dockCenter = makeTile('CENTER (stretchLastChild)', '#059669', '#FFFFFF', { borderRadius: 4 });
 
   dock.addChild(dockTop);
   dock.addChild(dockBottom);
@@ -266,16 +266,16 @@ export function createLayoutsPage(theme: ThemeController): ShowcasePage {
   wrap.gap = 8;
 
   const wrapChips: Array<[string, string, number]> = [
-    ['StackLayout', '#3584E4', 112],
-    ['GridLayout', '#813D9C', 104],
-    ['FlexboxLayout', '#1C71D8', 124],
-    ['DockLayout', '#26A269', 108],
-    ['WrapLayout', '#C64600', 110],
-    ['ScrollView', '#C01C28', 102],
-    ['ContentView', '#613583', 118],
-    ['GTK4 + Cairo', '#26A269', 114],
-    ['PangoCairo', '#E01B24', 108],
-    ['Wayland / X11', '#1A5FB4', 118],
+    ['StackLayout', '#2563EB', 112],
+    ['GridLayout', '#7C3AED', 104],
+    ['FlexboxLayout', '#0891B2', 124],
+    ['DockLayout', '#059669', 108],
+    ['WrapLayout', '#D97706', 110],
+    ['ScrollView', '#DB2777', 102],
+    ['ContentView', '#4F46E5', 118],
+    ['Native Views', '#0D9488', 112],
+    ['Mason v2', '#E11D48', 104],
+    ['SAB Ring', '#0284C7', 98],
   ];
   for (const [text, bg, width] of wrapChips) {
     wrap.addChild(makeTile(text, bg, '#FFFFFF', { width, height: 30, borderRadius: 15 }));

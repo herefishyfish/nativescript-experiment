@@ -133,9 +133,14 @@ export {
   runNativeScriptXmlApp,
   runXmlApp,
   type CreateNsXmlHostContextOptions,
+  type HostPlatform,
   type NsLayoutBenchmarkResult,
   type NsXmlAppEntry,
   type NsXmlHostContext,
+  type PlatformHostCapabilities,
+  type PlatformHostDriver,
+  type PlatformHostUiEvent,
+  type PlatformHostViewport,
   type RunNativeScriptXmlAppOptions,
 } from './runtime.js';
 

@@ -1,5 +1,5 @@
 import type { App, Component } from '@vue/runtime-core';
-import { getDefaultLayoutBackendId, setDefaultLayoutBackend } from '@ns-experiment/kernel';
+import { getActiveWireRegistry, getDefaultLayoutBackendId, setDefaultLayoutBackend } from '@ns-experiment/kernel';
 import {
   logVerify,
   readRegisteredBackendNames,
@@ -33,6 +33,20 @@ export function runNativeScriptVueApp(
   rootComponent: Component,
   options: RunNativeScriptVueAppOptions = {},
 ): NsVueHostContext | null {
+  const explicitDriver = options.hostContext?.driver ?? options.driver ?? null;
+
+  if (explicitDriver) {
+    if (!options.hostContext && getActiveWireRegistry() === null) {
+      explicitDriver.syncWireRegistry?.();
+    }
+    const hostContext =
+      options.hostContext ??
+      createNsVueHostContext({ ...options, driver: explicitDriver });
+    lastBootstrappedContext = hostContext;
+    hostContext.mount(rootComponent, options.props, options.configureApp);
+    return hostContext;
+  }
+
   const androidRuntime = resolveAndroidRuntime(
     options.hostContext?.androidRuntime ?? options.androidRuntime,
   );

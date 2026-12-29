@@ -1,6 +1,14 @@
 import { InjectionToken, type ApplicationRef } from '@angular/core';
 import type { Kernel, NativeKernelAddon, NodeId, Rect } from '@ns-experiment/kernel';
-import type { AndroidRuntimeBridge, NsLayoutBenchmarkResult } from '@ns-experiment/host';
+import type {
+  AndroidRuntimeBridge,
+  HostPlatform,
+  NsLayoutBenchmarkResult,
+  PlatformHostCapabilities,
+  PlatformHostDriver,
+  PlatformHostUiEvent,
+  PlatformHostViewport,
+} from '@ns-experiment/host';
 import type {
   NsAngularNode,
   NsAngularRenderer,
@@ -19,7 +27,12 @@ export {
   SWITCH_WIDGET_PROPS,
   createAndroidHostBindings,
   type AndroidRuntimeBridge,
+  type HostPlatform,
   type NsLayoutBenchmarkResult,
+  type PlatformHostCapabilities,
+  type PlatformHostDriver,
+  type PlatformHostUiEvent,
+  type PlatformHostViewport,
 } from '@ns-experiment/host';
 
 /**
@@ -32,6 +45,8 @@ export interface NsHostContext {
   readonly factory: NsAngularRendererFactory;
   readonly renderer: NsAngularRenderer;
   readonly root: NsAngularNode;
+  readonly driver: PlatformHostDriver | null;
+  readonly platform: HostPlatform;
   readonly androidRuntime: AndroidRuntimeBridge | null;
   readonly nativeAddon: NativeKernelAddon | null;
   /** True when UI frames flush in ONE single C11 N-API `ns_kernel_flush()` call. */
@@ -41,6 +56,7 @@ export interface NsHostContext {
   readonly lastFlushUs: number;
   appRef: ApplicationRef | null;
   getRect(nodeId: NodeId): Rect;
+  getNativeViewClass(nodeId: NodeId | number): string | null;
   setViewport(width: number, height: number): number;
   flush(): number;
   dispatchNodeEvent(nodeId: NodeId, eventName: string, event?: unknown): boolean;

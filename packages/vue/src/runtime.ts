@@ -4,7 +4,14 @@ import {
   type Kernel, type LayoutEngine, type NativeKernelAddon, type NodeId, type Rect,
 } from '@ns-experiment/kernel';
 import {
-  createKernelHostRuntime, type AndroidRuntimeBridge, type NsLayoutBenchmarkResult,
+  createKernelHostRuntime,
+  type AndroidRuntimeBridge,
+  type HostPlatform,
+  type NsLayoutBenchmarkResult,
+  type PlatformHostCapabilities,
+  type PlatformHostDriver,
+  type PlatformHostUiEvent,
+  type PlatformHostViewport,
 } from '@ns-experiment/host';
 import {
   createNsVueApp, createNsVueRendererOptions,
@@ -15,7 +22,14 @@ export * from './constants.js';
 export {
   VERIFY_TAG, getActiveNsVueHostContext, runNativeScriptVueApp, type RunNativeScriptVueAppOptions,
 } from './bootstrap.js';
-export type { NsLayoutBenchmarkResult };
+export type {
+  HostPlatform,
+  NsLayoutBenchmarkResult,
+  PlatformHostCapabilities,
+  PlatformHostDriver,
+  PlatformHostUiEvent,
+  PlatformHostViewport,
+};
 
 /** Injectable Vue 3 host runtime context hiding kernel, MasonKit, and Android runtime plumbing. */
 export interface NsVueHostContext {
@@ -23,6 +37,8 @@ export interface NsVueHostContext {
   readonly ops: NsVueRendererOptions;
   readonly root: NsVueElement;
   readonly vueApp: NsVueApp | null;
+  readonly driver: PlatformHostDriver | null;
+  readonly platform: HostPlatform;
   readonly androidRuntime: AndroidRuntimeBridge | null;
   readonly nativeAddon: NativeKernelAddon | null;
   readonly isNativeNapiBackend: boolean;
@@ -40,6 +56,7 @@ export interface NsVueHostContext {
   ): NsVueApp;
   flush(): number;
   getRect(nodeId: NodeId): Rect;
+  getNativeViewClass(nodeId: NodeId | number): string | null;
   setViewport(width: number, height: number): number;
   dispatchNodeEvent(nodeId: NodeId, eventName: string, event?: unknown): boolean;
   registerNodeValueListener(nodeId: NodeId | number, listener: (eventName: string, rawValue: string) => void): () => void;
@@ -62,6 +79,8 @@ export function useNsVueHost(): NsVueHostContext | null {
 
 export interface CreateNsVueHostContextOptions extends NsVueRendererConfig {
   viewport?: { width: number; height: number } | undefined;
+  /** Platform-agnostic native host driver (Android, Windows, Linux, etc.). */
+  driver?: PlatformHostDriver | null | undefined;
   androidRuntime?: AndroidRuntimeBridge | null | undefined;
   nativeAddon?: NativeKernelAddon | null | undefined;
   kernel?: Kernel | undefined;
@@ -89,6 +108,7 @@ export function createNsVueHostContext(options: CreateNsVueHostContextOptions = 
   let context!: NsVueHostContext;
 
   const hostRuntime = createKernelHostRuntime({
+    driver: options.driver,
     backend: options.backend,
     viewport: options.viewport,
     androidRuntime: options.androidRuntime,
@@ -105,7 +125,7 @@ export function createNsVueHostContext(options: CreateNsVueHostContextOptions = 
     customTags: options.customTags,
     onMutate: options.onMutate,
     onNodeClickableChange: (nodeId, clickable) => {
-      hostRuntime.androidRuntime?.setNodeClickable?.(nodeId, clickable);
+      hostRuntime.setNodeClickable(nodeId, clickable);
       options.onNodeClickableChange?.(nodeId, clickable);
     },
   });
@@ -118,6 +138,8 @@ export function createNsVueHostContext(options: CreateNsVueHostContextOptions = 
     ops,
     root,
     get vueApp() { return mountedApp; },
+    driver: hostRuntime.driver,
+    platform: hostRuntime.platform,
     androidRuntime: hostRuntime.androidRuntime,
     nativeAddon: hostRuntime.nativeAddon,
     isNativeNapiBackend: hostRuntime.isNativeNapiBackend,
@@ -158,6 +180,7 @@ export function createNsVueHostContext(options: CreateNsVueHostContextOptions = 
       return drained;
     },
     getRect: (nodeId) => hostRuntime.getRect(nodeId),
+    getNativeViewClass: (nodeId) => hostRuntime.getNativeViewClass(nodeId),
     setViewport: (w, h) => hostRuntime.setViewport(w, h),
     dispatchNodeEvent(nodeId, eventName, event = { nodeId, eventName }) {
       if (hostRuntime.destroyed) return false;

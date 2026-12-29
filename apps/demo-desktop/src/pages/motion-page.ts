@@ -52,7 +52,7 @@ export function createMotionPage(
     makePageHeader(
       theme,
       '60fps Transform & Motion Studio',
-      'Live Cairo per-node 2D transforms (scale, rotate, translate, opacity) updated over the SAB command ring.',
+      'Live per-node transforms (scale, rotate, translate, opacity) updated over the SAB command ring.',
     ),
   );
 
@@ -201,10 +201,10 @@ export function createMotionPage(
     return { box, readout };
   }
 
-  const scaleTile = makeMotionTile(0, 0, '1. Scale Pulse', '#3584E4', 'SCALE');
-  const rotateTile = makeMotionTile(0, 1, '2. Orbit Rotate', '#9141AC', 'ROTATE');
-  const translateTile = makeMotionTile(1, 0, '3. Float Translate', '#26A269', 'TRANSLATE');
-  const opacityTile = makeMotionTile(1, 1, '4. Fade Opacity', '#E01B24', 'OPACITY');
+  const scaleTile = makeMotionTile(0, 0, '1. Scale Pulse', '#2563EB', 'SCALE');
+  const rotateTile = makeMotionTile(0, 1, '2. Orbit Rotate', '#7C3AED', 'ROTATE');
+  const translateTile = makeMotionTile(1, 0, '3. Float Translate', '#059669', 'TRANSLATE');
+  const opacityTile = makeMotionTile(1, 1, '4. Fade Opacity', '#DB2777', 'OPACITY');
 
   body.addChild(stageGrid);
   scroll.content = body;
@@ -276,7 +276,6 @@ export function createMotionPage(
     speedLbl.text = `Playback Speed: ${speed.toFixed(2)}x`;
   };
 
-  // Initialize deterministic non-zero resting transforms so even frame 0 looks crisp
   applyPhase(0.65);
 
   return {

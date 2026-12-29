@@ -6,7 +6,7 @@ import {
   DefaultEventPriority,
   LegacyRoot,
   NoEventPriority,
-} from 'react-reconciler/constants';
+} from 'react-reconciler/constants.js';
 import {
   VISIBILITY_MAP,
   flushClickableChanges as flushHostClickableChanges,

@@ -93,10 +93,15 @@ export {
   type AnimationEventListener,
   type AnimationLifecycleEvent,
   type CreateNsSolidHostContextOptions,
+  type HostPlatform,
   type NodeValueEventListener,
   type NsLayoutBenchmarkResult,
   type NsSolidHostContext,
   type NsSolidHostProviderProps,
+  type PlatformHostCapabilities,
+  type PlatformHostDriver,
+  type PlatformHostUiEvent,
+  type PlatformHostViewport,
   type RunNativeScriptSolidAppOptions,
 } from './runtime.js';
 

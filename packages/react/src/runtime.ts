@@ -15,8 +15,13 @@ import {
   type AndroidGlobalBindings,
   type AndroidRuntimeBridge,
   type AnimationEventListener,
+  type HostPlatform,
   type NodeValueEventListener,
   type NsLayoutBenchmarkResult,
+  type PlatformHostCapabilities,
+  type PlatformHostDriver,
+  type PlatformHostUiEvent,
+  type PlatformHostViewport,
 } from '@ns-experiment/host';
 import {
   flush,
@@ -75,7 +80,12 @@ export {
   attachActivityRootContainer,
   createAndroidHostBindings,
   type AndroidRuntimeBridge,
+  type HostPlatform,
   type NsLayoutBenchmarkResult,
+  type PlatformHostCapabilities,
+  type PlatformHostDriver,
+  type PlatformHostUiEvent,
+  type PlatformHostViewport,
 };
 
 export const VERIFY_TAG = 'NS_EXPERIMENT_REACT_ANDROID';
@@ -94,6 +104,8 @@ export interface NsReactHostContext {
   readonly reactRoot: NsReactRoot;
   readonly hostConfig: NsReactHostConfig;
   readonly root: NsReactInstance;
+  readonly driver: PlatformHostDriver | null;
+  readonly platform: HostPlatform;
   readonly androidRuntime: AndroidRuntimeBridge | null;
   readonly nativeAddon: NativeKernelAddon | null;
   /** True when UI frames flush in ONE single C11 N-API `ns_kernel_flush()` call. */
@@ -108,6 +120,7 @@ export interface NsReactHostContext {
   flush(): number;
   flushSync<R>(fn: () => R): R;
   getRect(nodeId: NodeId): Rect;
+  getNativeViewClass(nodeId: NodeId | number): string | null;
   setViewport(width: number, height: number): number;
   dispatchNodeEvent(nodeId: NodeId, eventName: string, event?: unknown): boolean;
   dispatchNodeValueEvent(nodeId: NodeId | number, eventName: string, rawValue: string): boolean;
@@ -153,6 +166,8 @@ export function useNsReactHost(): NsReactHostContext | null {
 
 export interface CreateNsReactHostContextOptions extends NsReactHostConfigOptions {
   viewport?: { width: number; height: number } | undefined;
+  /** Platform-agnostic native host driver (Android, Windows, Linux, etc.). */
+  driver?: PlatformHostDriver | null | undefined;
   androidRuntime?: AndroidRuntimeBridge | null | undefined;
   nativeAddon?: NativeKernelAddon | null | undefined;
   kernel?: Kernel | undefined;
@@ -180,6 +195,7 @@ export function createNsReactHostContext(
   let reactRoot!: NsReactRoot;
 
   const hostRuntime = createKernelHostRuntime({
+    driver: options.driver,
     backend: options.backend,
     viewport: options.viewport,
     androidRuntime: options.androidRuntime,
@@ -201,14 +217,15 @@ export function createNsReactHostContext(
     },
   });
 
-  const { kernel, androidRuntime, nativeAddon, isNativeNapiBackend, viewport } = hostRuntime;
+  const { kernel, driver, platform, androidRuntime, nativeAddon, isNativeNapiBackend, viewport } =
+    hostRuntime;
 
   reactRoot = createNsReactRoot(kernel, {
     viewport,
     concurrent: options.concurrent,
     customTags: options.customTags,
     onNodeClickableChange: (nodeId, clickable) => {
-      androidRuntime?.setNodeClickable?.(nodeId, clickable);
+      hostRuntime.setNodeClickable(nodeId, clickable);
       options.onNodeClickableChange?.(nodeId, clickable);
     },
     onAfterFlush: (drained) => {
@@ -227,6 +244,8 @@ export function createNsReactHostContext(
     reactRoot,
     hostConfig,
     root,
+    driver,
+    platform,
     androidRuntime,
     nativeAddon,
     isNativeNapiBackend,
@@ -265,6 +284,10 @@ export function createNsReactHostContext(
 
     getRect(nodeId: NodeId): Rect {
       return hostRuntime.getRect(nodeId);
+    },
+
+    getNativeViewClass(nodeId: NodeId | number): string | null {
+      return hostRuntime.getNativeViewClass(nodeId);
     },
 
     setViewport(width: number, height: number): number {
@@ -369,6 +392,8 @@ export function createNsReactHostContext(
 }
 
 export interface RunNativeScriptReactAppOptions {
+  /** Optional platform-agnostic host driver (Windows, Linux, Android, etc.). */
+  driver?: PlatformHostDriver | null | undefined;
   /** Optional default layout backend (`'standard'`, `'mason'`, `'yoga'`, or numeric ID). */
   backend?: LayoutBackendSpec | undefined;
   /** Optional stock Android Activity (e.g. `com.tns.NativeScriptActivity`) to attach the root container onto. */
@@ -387,12 +412,29 @@ export interface RunNativeScriptReactAppOptions {
 
 /**
  * Idiomatic NativeScript React 19 entry point hiding all `@ns-experiment/kernel`,
- * MasonKit, N-API, and `NsAndroidRuntime` plumbing behind `@ns-experiment/react`.
+ * MasonKit, N-API, and platform host plumbing behind `@ns-experiment/react`.
  */
 export function runNativeScriptReactApp(
   RootComponent: ComponentType,
   options: RunNativeScriptReactAppOptions = {},
 ): NsReactHostContext | null {
+  const explicitDriver = options.driver ?? null;
+
+  if (explicitDriver) {
+    if (getActiveWireRegistry() === null) {
+      explicitDriver.syncWireRegistry?.();
+    }
+    const hostContext = createNsReactHostContext({
+      driver: explicitDriver,
+      backend: options.backend,
+      nativeAddon: options.nativeAddon,
+      viewport: options.viewport,
+      useNativeUiBackend: options.useNativeUiBackend,
+    });
+    hostContext.render(createElement(RootComponent));
+    return hostContext;
+  }
+
   const g = globalThis as unknown as AndroidGlobalBindings;
 
   let androidRuntime: AndroidRuntimeBridge | null = options.androidRuntime ?? null;

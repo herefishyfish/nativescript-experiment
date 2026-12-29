@@ -1,9 +1,8 @@
 /**
  * Page 1: Overview — Hero banner, interactive counter, live SAB kernel telemetry,
- * Adwaita theme toggle, feature badges, and live Linux / WSLg / Wayland runtime info.
+ * theme toggle, and quick feature badges (cross-platform Win32 HWND / Linux GTK4).
  */
 
-import * as os from 'node:os';
 import {
   Button,
   GridLayout,
@@ -12,7 +11,7 @@ import {
   StackLayout,
   WrapLayout,
 } from '@ns-experiment/compat';
-import { Device, isLinux } from '@ns-experiment/core';
+import { Device, isLinux, isWindows } from '@ns-experiment/core';
 import type { ThemeController, ThemePalette } from '../theme.js';
 import {
   makeBadge,
@@ -30,6 +29,10 @@ export interface TelemetrySnapshot {
   readonly width: number;
   readonly height: number;
   readonly backendLabel: string;
+  readonly layoutEngine?: string;
+  readonly measureCalls?: number;
+  readonly measureCacheHits?: number;
+  readonly flattenedNodes?: number;
 }
 
 export interface OverviewPageHandle extends ShowcasePage {
@@ -45,25 +48,17 @@ export interface OverviewPageHandle extends ShowcasePage {
   readonly syncThemeButton: () => void;
 }
 
-function detectLinuxSessionSummary(): string {
-  const wayland = process.env.WAYLAND_DISPLAY;
-  const x11 = process.env.DISPLAY;
-  const release = os.release();
-  const isWsl = /microsoft|wsl/i.test(release) || Boolean(process.env.WSL_DISTRO_NAME);
-  const envTag = isWsl
-    ? `WSLg (${process.env.WSL_DISTRO_NAME ?? 'Ubuntu'})`
-    : 'Native Linux';
-  const displayParts: string[] = [];
-  if (wayland) displayParts.push(`Wayland:${wayland}`);
-  if (x11) displayParts.push(`X11:${x11}`);
-  const displayStr = displayParts.length > 0 ? displayParts.join(' / ') : 'Headless';
-  return `${envTag}  •  ${displayStr}  •  Kernel ${release}`;
-}
-
 export function createOverviewPage(
   theme: ThemeController,
   onToggleTheme: () => void,
+  platformInfo?: { osName: string; nativeControlsLabel: string; themeLabel: string },
 ): OverviewPageHandle {
+  const isLin = isLinux || process.platform === 'linux';
+  const osName = platformInfo?.osName ?? (isLin ? 'Linux' : isWindows || process.platform === 'win32' ? 'Windows' : process.platform);
+  const nativeControlsLabel =
+    platformInfo?.nativeControlsLabel ?? (isLin ? 'GTK4 Native Widgets' : 'Win32 Native HWNDs');
+  const themeLabel = platformInfo?.themeLabel ?? (isLin ? 'Adwaita' : 'Fluent');
+
   let count = 0;
   let tapCount = 0;
 
@@ -72,11 +67,11 @@ export function createOverviewPage(
 
   const body = new StackLayout();
   body.orientation = 'vertical';
-  body.padding = 20;
-  body.gap = 12;
+  body.padding = 24;
+  body.gap = 16;
 
   // --- Hero Banner ---
-  const hero = makeCard(theme, { padding: 16, gap: 10, accentBorder: true });
+  const hero = makeCard(theme, { padding: 20, gap: 12, accentBorder: true });
 
   const heroTop = new GridLayout();
   heroTop.columns = '*, auto';
@@ -88,7 +83,7 @@ export function createOverviewPage(
   GridLayout.setColumn(heroTitles, 0);
 
   heroTitles.addChild(
-    makeLabel(theme, 'NATIVESCRIPT NEXT  •  LINUX GNOME / ADWAITA', {
+    makeLabel(theme, `NATIVESCRIPT NEXT  •  ${osName.toUpperCase()} DESKTOP`, {
       fontSize: 11,
       bold: true,
       height: 18,
@@ -96,8 +91,8 @@ export function createOverviewPage(
     }),
   );
   heroTitles.addChild(
-    makeLabel(theme, 'NativeScript Next — Linux GTK4 + Cairo Core', {
-      fontSize: 23,
+    makeLabel(theme, `NativeScript Next — ${osName} Native Views`, {
+      fontSize: 24,
       bold: true,
       height: 34,
       color: (p) => p.textPrimary,
@@ -106,10 +101,10 @@ export function createOverviewPage(
   heroTitles.addChild(
     makeLabel(
       theme,
-      'Real compiled C++17 GTK4 + Cairo + PangoCairo desktop host driven by @ns-experiment/kernel SharedArrayBuffer.',
+      `Real ${nativeControlsLabel} driven by @ns-experiment/kernel SharedArrayBuffer and Rust ns-mason-core v2 layout.`,
       {
         fontSize: 13,
-        height: 24,
+        height: 32,
         textWrap: true,
         color: (p) => p.textSecondary,
       },
@@ -136,10 +131,10 @@ export function createOverviewPage(
 
   const badges: Array<{ label: string; w: number; tone: 'accent' | 'success' | 'purple' }> = [
     { label: 'SAB Command Ring', w: 136, tone: 'accent' },
-    { label: 'GTK4 + Cairo', w: 112, tone: 'success' },
-    { label: 'PangoCairo UI', w: 118, tone: 'purple' },
-    { label: 'Compat Layouts', w: 122, tone: 'accent' },
-    { label: 'GNOME Adwaita', w: 122, tone: 'success' },
+    { label: nativeControlsLabel, w: 152, tone: 'success' },
+    { label: 'Mason v2 (Rust)', w: 122, tone: 'purple' },
+    { label: 'Compat + React', w: 122, tone: 'accent' },
+    { label: `${themeLabel} Theme`, w: 118, tone: 'success' },
   ];
   for (const b of badges) {
     badgeWrap.addChild(
@@ -199,12 +194,12 @@ export function createOverviewPage(
   }
 
   const statRing = makeStatCard(0, 'SAB RING COMMANDS', '0 cmds', 'Total flushed: 0', (p) => p.accent);
-  const statLayout = makeStatCard(1, 'LAYOUT PASS TIME', '0.00 ms', 'C++17 Native Engine', (p) => p.success);
+  const statLayout = makeStatCard(1, 'LAYOUT PASS TIME', '0.00 ms', 'Rust Mason v2 Engine', (p) => p.success);
   const statNodes = makeStatCard(2, 'ACTIVE VIEWS & WINDOW', '0 views', '1180 x 760 px', (p) => p.purple);
   body.addChild(telemetryGrid);
 
   // --- Interactive Counter Card ---
-  const counterCard = makeCard(theme, { padding: 14, gap: 10 });
+  const counterCard = makeCard(theme, { padding: 18, gap: 12 });
   const counterHeader = new GridLayout();
   counterHeader.columns = '*, auto';
   counterHeader.rows = 'auto';
@@ -214,14 +209,14 @@ export function createOverviewPage(
   counterTitleStack.gap = 2;
   GridLayout.setColumn(counterTitleStack, 0);
   counterTitleStack.addChild(
-    makeLabel(theme, 'Interactive Core Counter', {
+    makeLabel(theme, 'Interactive Native Counter', {
       fontSize: 16,
       bold: true,
       height: 24,
     }),
   );
   counterTitleStack.addChild(
-    makeLabel(theme, 'Click buttons to verify GTK4 hit-testing, JS state updates, and live SAB flushes.', {
+    makeLabel(theme, `Click real native ${osName} buttons to verify OS events, JS state updates, and live SAB flushes.`, {
       fontSize: 12,
       height: 18,
       color: (p) => p.textMuted,
@@ -241,11 +236,11 @@ export function createOverviewPage(
   counterCard.addChild(counterHeader);
 
   const counterValueLbl = makeLabel(theme, '0', {
-    fontSize: 34,
+    fontSize: 38,
     bold: true,
-    height: 46,
+    height: 54,
     textAlignment: 'center',
-    borderRadius: 10,
+    borderRadius: 8,
     color: (p) => p.textPrimary,
     backgroundColor: (p) => p.stageBg,
   });
@@ -311,16 +306,16 @@ export function createOverviewPage(
   counterCard.addChild(counterMetaLbl);
   body.addChild(counterCard);
 
-  // --- Runtime & Linux Session Summary Card ---
-  const runtimeCard = makeCard(theme, { padding: 14, gap: 5 });
+  // --- Runtime & Platform Summary Card ---
+  const runtimeCard = makeCard(theme, { padding: 16, gap: 6 });
   runtimeCard.addChild(
-    makeLabel(theme, 'Linux Runtime & Display Session', {
+    makeLabel(theme, 'Runtime Architecture', {
       fontSize: 15,
       bold: true,
       height: 22,
     }),
   );
-  const osLabel = Device.os || (isLinux ? 'Linux' : process.platform);
+  const osLabel = Device.os || osName;
   const platformSummary = makeLabel(
     theme,
     `Platform: ${osLabel} (${process.arch})  •  Node ${process.version}  •  @ns-experiment/compat + @ns-experiment/kernel`,
@@ -330,18 +325,9 @@ export function createOverviewPage(
       color: (p) => p.textSecondary,
     },
   );
-  const sessionSummary = makeLabel(
-    theme,
-    `Session: ${detectLinuxSessionSummary()}`,
-    {
-      fontSize: 12,
-      height: 20,
-      color: (p) => p.accent,
-    },
-  );
   const backendSummary = makeLabel(
     theme,
-    'Renderer: GTK4 GtkDrawingArea + Cairo + PangoCairo (C++17 native addon)',
+    `Native Host: ${nativeControlsLabel} (strictly real OS platform views)`,
     {
       fontSize: 12,
       height: 20,
@@ -349,7 +335,6 @@ export function createOverviewPage(
     },
   );
   runtimeCard.addChild(platformSummary);
-  runtimeCard.addChild(sessionSummary);
   runtimeCard.addChild(backendSummary);
   body.addChild(runtimeCard);
 
@@ -381,7 +366,7 @@ export function createOverviewPage(
       statLayout.subLbl.text = snapshot.backendLabel;
       statNodes.valueLbl.text = `${snapshot.activeNodes} views`;
       statNodes.subLbl.text = `Viewport ${Math.round(snapshot.width)} x ${Math.round(snapshot.height)} px`;
-      backendSummary.text = `Renderer: ${snapshot.backendLabel}  •  Live SAB ring drain`;
+      backendSummary.text = `Native Host: ${snapshot.backendLabel}  •  Live SAB ring drain`;
     },
   };
 }

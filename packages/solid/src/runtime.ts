@@ -22,8 +22,13 @@ import {
   type AndroidGlobalBindings,
   type AnimationEventListener,
   type AnimationLifecycleEvent,
+  type HostPlatform,
   type NodeValueEventListener,
   type NsLayoutBenchmarkResult,
+  type PlatformHostCapabilities,
+  type PlatformHostDriver,
+  type PlatformHostUiEvent,
+  type PlatformHostViewport,
 } from '@ns-experiment/host';
 import type { AndroidRuntimeBridge } from './constants.js';
 import {
@@ -56,8 +61,13 @@ export {
   attachActivityRootContainer,
   type AnimationEventListener,
   type AnimationLifecycleEvent,
+  type HostPlatform,
   type NodeValueEventListener,
   type NsLayoutBenchmarkResult,
+  type PlatformHostCapabilities,
+  type PlatformHostDriver,
+  type PlatformHostUiEvent,
+  type PlatformHostViewport,
 };
 
 export const VERIFY_TAG = 'NS_EXPERIMENT_SOLID_ANDROID';
@@ -66,6 +76,8 @@ export interface NsSolidHostContext {
   readonly kernel: Kernel;
   readonly renderer: NsSolidRenderer;
   readonly root: NsSolidNode;
+  readonly driver: PlatformHostDriver | null;
+  readonly platform: HostPlatform;
   readonly androidRuntime: AndroidRuntimeBridge | null;
   readonly nativeAddon: NativeKernelAddon | null;
   readonly isNativeNapiBackend: boolean;
@@ -81,6 +93,7 @@ export interface NsSolidHostContext {
   unmount(): number;
   flush(forceLayout?: boolean): number;
   getRect(nodeId: NodeId): Rect;
+  getNativeViewClass(nodeId: NodeId | number): string | null;
   setViewport(width: number, height: number): number;
   dispatchNodeEvent(nodeId: NodeId, eventName: string, event?: unknown): boolean;
   dispatchNodeValueEvent(nodeId: NodeId | number, eventName: string, rawValue: string): boolean;
@@ -117,6 +130,8 @@ export function useNsSolidHost(): NsSolidHostContext | null {
 
 export interface CreateNsSolidHostContextOptions extends NsSolidRendererOptions {
   viewport?: { width: number; height: number } | undefined;
+  /** Platform-agnostic native host driver (Android, Windows, Linux, etc.). */
+  driver?: PlatformHostDriver | null | undefined;
   androidRuntime?: AndroidRuntimeBridge | null | undefined;
   nativeAddon?: NativeKernelAddon | null | undefined;
   kernel?: Kernel | undefined;
@@ -147,6 +162,7 @@ export function createNsSolidHostContext(
 
   let context!: NsSolidHostContext;
   const hostRuntime = createKernelHostRuntime({
+    driver: options.driver,
     backend: options.backend,
     viewport: options.viewport,
     androidRuntime: options.androidRuntime,
@@ -180,7 +196,7 @@ export function createNsSolidHostContext(
       scheduleAutoFlush();
     },
     onNodeClickableChange: (nodeId, clickable) => {
-      androidRuntime?.setNodeClickable?.(nodeId, clickable);
+      hostRuntime.setNodeClickable(nodeId, clickable);
       options.onNodeClickableChange?.(nodeId, clickable);
     },
   });
@@ -192,6 +208,8 @@ export function createNsSolidHostContext(
     kernel,
     renderer,
     root,
+    driver: hostRuntime.driver,
+    platform: hostRuntime.platform,
     androidRuntime,
     nativeAddon: hostRuntime.nativeAddon,
     isNativeNapiBackend: hostRuntime.isNativeNapiBackend,
@@ -252,6 +270,7 @@ export function createNsSolidHostContext(
     },
 
     getRect: (nodeId) => hostRuntime.getRect(nodeId),
+    getNativeViewClass: (nodeId) => hostRuntime.getNativeViewClass(nodeId),
     setViewport: (w, h) => withNsSolidRenderer(renderer, () => hostRuntime.setViewport(w, h)),
 
     dispatchNodeEvent(nodeId, eventName, event = { nodeId, eventName }): boolean {
@@ -309,6 +328,24 @@ export function runNativeScriptSolidApp(
   RootComponent: () => JSX.Element,
   options: RunNativeScriptSolidAppOptions = {},
 ): NsSolidHostContext | null {
+  const explicitDriver = options.hostContext?.driver ?? options.driver ?? null;
+
+  if (explicitDriver) {
+    if (!options.hostContext && getActiveWireRegistry() === null) {
+      explicitDriver.syncWireRegistry?.();
+    }
+    const ownsHostContext = !options.hostContext;
+    const hostContext =
+      options.hostContext ?? createNsSolidHostContext({ ...options, driver: explicitDriver });
+    try {
+      hostContext.mount(() => createComponent(RootComponent, {}));
+      return hostContext;
+    } catch (err) {
+      if (ownsHostContext) hostContext.destroy();
+      throw err;
+    }
+  }
+
   const g = globalThis as unknown as AndroidGlobalBindings;
   let androidRuntime: AndroidRuntimeBridge | null =
     options.hostContext?.androidRuntime ?? options.androidRuntime ?? null;

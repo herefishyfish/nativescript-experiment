@@ -68,8 +68,13 @@ export {
   useNsVueHost,
   type AndroidRuntimeBridge,
   type CreateNsVueHostContextOptions,
+  type HostPlatform,
   type NsLayoutBenchmarkResult,
   type NsVueHostContext,
+  type PlatformHostCapabilities,
+  type PlatformHostDriver,
+  type PlatformHostUiEvent,
+  type PlatformHostViewport,
   type RunNativeScriptVueAppOptions,
 } from './runtime.js';
 export {

@@ -1,8 +1,8 @@
 /**
- * Main Windows 11 Fluent desktop shell:
- * - Left navigation rail (220px) with brand header, 5 page tabs, and live Theme toggle
+ * Unified cross-platform desktop shell (Windows Win32 HWNDs + Linux GTK4 native widgets):
+ * - Left navigation rail (220px) with brand header, 7 showcase page tabs, and live Theme toggle
  * - Bottom telemetry status bar (SAB ring commands, layout pass ms, window dimensions)
- * - Main content canvas switching cleanly between all 5 showcase pages
+ * - Main content canvas switching cleanly between all showcase pages
  */
 
 import {
@@ -22,7 +22,14 @@ import {
   type TelemetrySnapshot,
 } from './pages/overview-page.js';
 import { createWidgetsPage, type WidgetsPageHandle } from './pages/widgets-page.js';
-import { ThemeController, type ThemeMode } from './theme.js';
+import { createWebLayoutPage, type WebLayoutPageHandle } from './pages/web-layout-page.js';
+import { createWebCssPage, type WebCssPageHandle } from './pages/web-css-page.js';
+import {
+  ThemeController,
+  defaultThemeVariantForPlatform,
+  type DesktopThemeVariant,
+  type ThemeMode,
+} from './theme.js';
 import { makeBadge, makeButton, makeLabel, type ShowcasePage } from './ui-helpers.js';
 
 export type PageId = ShowcasePage['id'];
@@ -30,6 +37,9 @@ export type PageId = ShowcasePage['id'];
 export interface DemoShellOptions {
   readonly initialPage?: PageId;
   readonly initialTheme?: ThemeMode;
+  readonly themeVariant?: DesktopThemeVariant;
+  readonly osName?: string;
+  readonly nativeControlsLabel?: string;
   readonly onThemeChange?: (mode: ThemeMode) => void;
   readonly onStateMutated?: () => void;
 }
@@ -43,6 +53,8 @@ export interface DemoShellHandle {
     readonly widgets: WidgetsPageHandle;
     readonly feed: FeedPageHandle;
     readonly motion: MotionPageHandle;
+    readonly webGrid: WebLayoutPageHandle;
+    readonly webCss: WebCssPageHandle;
   };
   readonly navButtons: ReadonlyMap<PageId, Button>;
   readonly railThemeBtn: Button;
@@ -54,8 +66,14 @@ export interface DemoShellHandle {
   readonly dispose: () => void;
 }
 
-export function buildDemoWindowsApp(options?: DemoShellOptions): DemoShellHandle {
-  const theme = new ThemeController(options?.initialTheme ?? 'dark');
+export function buildDemoDesktopApp(options?: DemoShellOptions): DemoShellHandle {
+  const variant = options?.themeVariant ?? defaultThemeVariantForPlatform();
+  const osName = options?.osName ?? (variant === 'adwaita' ? 'Linux' : 'Windows');
+  const nativeControlsLabel =
+    options?.nativeControlsLabel ?? (variant === 'adwaita' ? 'GTK4 Native Widgets' : 'Win32 Native HWNDs');
+  const themeLabel = variant === 'adwaita' ? 'Adwaita' : 'Fluent';
+
+  const theme = new ThemeController(options?.initialTheme ?? 'dark', variant);
   let activePageId: PageId = options?.initialPage ?? 'overview';
 
   let lastTelemetry: TelemetrySnapshot = {
@@ -65,7 +83,7 @@ export function buildDemoWindowsApp(options?: DemoShellOptions): DemoShellHandle
     activeNodes: 0,
     width: 1180,
     height: 760,
-    backendLabel: 'Win32 Direct2D + DirectWrite',
+    backendLabel: nativeControlsLabel,
   };
 
   const notifyMutated = (): void => {
@@ -87,12 +105,18 @@ export function buildDemoWindowsApp(options?: DemoShellOptions): DemoShellHandle
     return next;
   };
 
-  // Build all 5 showcase pages
-  const overview = createOverviewPage(theme, toggleTheme);
+  // Build all 7 showcase pages
+  const overview = createOverviewPage(theme, toggleTheme, {
+    osName,
+    nativeControlsLabel,
+    themeLabel,
+  });
   const layouts = createLayoutsPage(theme);
   const widgets = createWidgetsPage(theme);
   const feed = createFeedPage(theme);
   const motion = createMotionPage(theme, notifyMutated);
+  const webGrid = createWebLayoutPage(theme, notifyMutated);
+  const webCss = createWebCssPage(theme, notifyMutated);
 
   const pageMap: Record<PageId, ShowcasePage> = {
     overview,
@@ -100,8 +124,18 @@ export function buildDemoWindowsApp(options?: DemoShellOptions): DemoShellHandle
     widgets,
     feed,
     motion,
+    'web-grid': webGrid,
+    'web-css': webCss,
   };
-  const pageOrder: readonly PageId[] = ['overview', 'layouts', 'widgets', 'feed', 'motion'];
+  const pageOrder: readonly PageId[] = [
+    'overview',
+    'layouts',
+    'widgets',
+    'feed',
+    'motion',
+    'web-grid',
+    'web-css',
+  ];
 
   // Outer Window DockLayout
   const root = new DockLayout();
@@ -194,7 +228,7 @@ export function buildDemoWindowsApp(options?: DemoShellOptions): DemoShellHandle
     }),
   );
   brandBlock.addChild(
-    makeLabel(theme, 'Windows Core Showcase', {
+    makeLabel(theme, `${osName} Desktop Showcase`, {
       fontSize: 11,
       height: 16,
       color: (p) => p.textMuted,
@@ -202,9 +236,9 @@ export function buildDemoWindowsApp(options?: DemoShellOptions): DemoShellHandle
   );
   const brandBadge = makeBadge(
     theme,
-    'SAB + Direct2D',
+    variant === 'adwaita' ? 'SAB + GTK4 Views' : 'SAB + Win32 HWNDs',
     (p) => ({ bg: p.accentSoft, fg: p.accent }),
-    118,
+    136,
   );
   brandBadge.horizontalAlignment = 'left';
   brandBadge.marginTop = 2;
@@ -237,12 +271,16 @@ export function buildDemoWindowsApp(options?: DemoShellOptions): DemoShellHandle
     height: 36,
     onTap: toggleTheme,
   });
-  const railSubLbl = makeLabel(theme, 'Win32 • DirectWrite • Core', {
-    fontSize: 10,
-    height: 16,
-    textAlignment: 'center',
-    color: (p) => p.textMuted,
-  });
+  const railSubLbl = makeLabel(
+    theme,
+    variant === 'adwaita' ? 'GTK4 • Mason v2 • Native' : 'Win32 • Mason v2 • Native',
+    {
+      fontSize: 10,
+      height: 16,
+      textAlignment: 'center',
+      color: (p) => p.textMuted,
+    },
+  );
   railFooter.addChild(footerDivider);
   railFooter.addChild(railThemeBtn);
   railFooter.addChild(railSubLbl);
@@ -261,6 +299,8 @@ export function buildDemoWindowsApp(options?: DemoShellOptions): DemoShellHandle
     widgets: { label: 'Widgets', glyph: '03' },
     feed: { label: 'Feed / Scroll', glyph: '04' },
     motion: { label: 'Motion', glyph: '05' },
+    'web-grid': { label: 'Web Grid', glyph: '06' },
+    'web-css': { label: 'Web CSS', glyph: '07' },
   };
 
   for (const id of pageOrder) {
@@ -308,7 +348,8 @@ export function buildDemoWindowsApp(options?: DemoShellOptions): DemoShellHandle
 
   function refreshStatusBar(): void {
     const pageTitle = pageMap[activePageId].title;
-    statusLeft.text = `SAB Ring: ${lastTelemetry.ringCommands} cmds (total ${lastTelemetry.totalFlushed})   |   Layout: ${lastTelemetry.layoutMs.toFixed(2)} ms   |   Window: ${Math.round(lastTelemetry.width)} x ${Math.round(lastTelemetry.height)}`;
+    const engine = lastTelemetry.layoutEngine ?? 'mason-v2';
+    statusLeft.text = `SAB Ring: ${lastTelemetry.ringCommands} cmds (total ${lastTelemetry.totalFlushed})   |   ${engine}: ${lastTelemetry.layoutMs.toFixed(2)} ms   |   Window: ${Math.round(lastTelemetry.width)} x ${Math.round(lastTelemetry.height)}`;
     statusRight.text = `${pageTitle}  •  ${theme.mode === 'dark' ? 'Dark' : 'Light'}`;
   }
 
@@ -330,6 +371,7 @@ export function buildDemoWindowsApp(options?: DemoShellOptions): DemoShellHandle
   function updateTelemetry(snapshot: TelemetrySnapshot): void {
     lastTelemetry = snapshot;
     overview.updateTelemetry(snapshot);
+    webGrid.updateTelemetry(snapshot);
     refreshStatusBar();
   }
 
@@ -340,7 +382,6 @@ export function buildDemoWindowsApp(options?: DemoShellOptions): DemoShellHandle
   refreshStatusBar();
   pageMap[activePageId].onActivate?.();
 
-  // Keep status bar styled nicely
   void Label;
 
   return {
@@ -352,6 +393,8 @@ export function buildDemoWindowsApp(options?: DemoShellOptions): DemoShellHandle
       widgets,
       feed,
       motion,
+      webGrid,
+      webCss,
     },
     navButtons,
     railThemeBtn,

@@ -79,9 +79,14 @@ export {
   useNsReactHost,
   type AndroidRuntimeBridge,
   type CreateNsReactHostContextOptions,
+  type HostPlatform,
   type NsLayoutBenchmarkResult,
   type NsReactHostContext,
   type NsReactHostProviderProps,
+  type PlatformHostCapabilities,
+  type PlatformHostDriver,
+  type PlatformHostUiEvent,
+  type PlatformHostViewport,
   type RunNativeScriptReactAppOptions,
 } from './runtime.js';
 

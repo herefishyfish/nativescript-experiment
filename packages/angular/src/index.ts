@@ -45,8 +45,13 @@ export {
   SWITCH_WIDGET_PROPS,
   createAndroidHostBindings,
   type AndroidRuntimeBridge,
+  type HostPlatform,
   type NsHostContext,
   type NsLayoutBenchmarkResult,
+  type PlatformHostCapabilities,
+  type PlatformHostDriver,
+  type PlatformHostUiEvent,
+  type PlatformHostViewport,
 } from './context.js';
 export {
   NsAngularRenderer,

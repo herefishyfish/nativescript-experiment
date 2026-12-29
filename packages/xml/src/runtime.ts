@@ -6,12 +6,18 @@ import {
   resolveAndroidRuntime,
   verifyNativeNapiFlush,
   type AnimationEventListener,
+  type HostPlatform,
   type NodeValueEventListener,
   type NsLayoutBenchmarkResult,
+  type PlatformHostCapabilities,
+  type PlatformHostDriver,
+  type PlatformHostUiEvent,
+  type PlatformHostViewport,
 } from '@ns-experiment/host';
 import {
   computeLayout,
   flush,
+  getActiveWireRegistry,
   getDefaultLayoutBackendId,
   setDefaultLayoutBackend,
   setRoot,
@@ -73,7 +79,12 @@ export {
   SWITCH_WIDGET_PROPS,
   createAndroidHostBindings,
   type AndroidRuntimeBridge,
+  type HostPlatform,
   type NsLayoutBenchmarkResult,
+  type PlatformHostCapabilities,
+  type PlatformHostDriver,
+  type PlatformHostUiEvent,
+  type PlatformHostViewport,
 };
 
 export const VERIFY_TAG = 'NS_EXPERIMENT_XML_ANDROID';
@@ -103,6 +114,8 @@ export interface NsXmlHostContext {
   readonly frame: NsXmlFrame | null;
   readonly currentPage: NsXmlPage | null;
   readonly mounted: MountedXmlTree | null;
+  readonly driver: PlatformHostDriver | null;
+  readonly platform: HostPlatform;
   readonly androidRuntime: AndroidRuntimeBridge | null;
   readonly nativeAddon: NativeKernelAddon | null;
   /** True when UI frames flush in ONE single C11 N-API `ns_kernel_flush()` call. */
@@ -117,6 +130,7 @@ export interface NsXmlHostContext {
   mount(entry: NsXmlAppEntry): NsXmlHostContext;
   flush(): number;
   getRect(nodeId: NodeId): Rect;
+  getNativeViewClass(nodeId: NodeId | number): string | null;
   setViewport(width: number, height: number): number;
   dispatchNodeEvent(nodeId: NodeId, eventName: string, event?: unknown): boolean;
   setBackHandler(handler: (() => void) | null): void;
@@ -131,6 +145,8 @@ export interface NsXmlHostContext {
 
 export interface CreateNsXmlHostContextOptions extends NsXmlRendererConfig {
   viewport?: { width: number; height: number } | undefined;
+  /** Platform-agnostic native host driver (Android, Windows, Linux, etc.). */
+  driver?: PlatformHostDriver | null | undefined;
   androidRuntime?: AndroidRuntimeBridge | null | undefined;
   nativeAddon?: NativeKernelAddon | null | undefined;
   kernel?: Kernel | undefined;
@@ -151,6 +167,7 @@ export function createNsXmlHostContext(
   let context!: NsXmlHostContext;
 
   const hostRuntime = createKernelHostRuntime({
+    driver: options.driver,
     backend: options.backend,
     viewport: options.viewport,
     androidRuntime: options.androidRuntime,
@@ -163,7 +180,8 @@ export function createNsXmlHostContext(
     onViewportResize: () => context.flush(),
   });
 
-  const { kernel, androidRuntime, nativeAddon, isNativeNapiBackend, viewport } = hostRuntime;
+  const { kernel, driver, platform, androidRuntime, nativeAddon, isNativeNapiBackend, viewport } =
+    hostRuntime;
 
   let mountedFrame: NsXmlFrame | null = null;
   let mountedTree: MountedXmlTree | null = null;
@@ -194,7 +212,7 @@ export function createNsXmlHostContext(
       scheduleAutoFlush();
     },
     onNodeClickableChange: (nodeId, clickable) => {
-      androidRuntime?.setNodeClickable?.(nodeId, clickable);
+      hostRuntime.setNodeClickable(nodeId, clickable);
       options.onNodeClickableChange?.(nodeId, clickable);
     },
     onFrameElement: (el, defaultPage) => {
@@ -237,6 +255,8 @@ export function createNsXmlHostContext(
     get mounted(): MountedXmlTree | null {
       return mountedTree;
     },
+    driver,
+    platform,
     androidRuntime,
     nativeAddon,
     isNativeNapiBackend,
@@ -350,6 +370,10 @@ export function createNsXmlHostContext(
       return hostRuntime.getRect(nodeId);
     },
 
+    getNativeViewClass(nodeId: NodeId | number): string | null {
+      return hostRuntime.getNativeViewClass(nodeId);
+    },
+
     setViewport(width: number, height: number): number {
       return hostRuntime.setViewport(width, height);
     },
@@ -427,6 +451,23 @@ export function runNativeScriptXmlApp(
   entry: NsXmlAppEntry,
   options: RunNativeScriptXmlAppOptions = {},
 ): NsXmlHostContext | null {
+  const explicitDriver = options.hostContext?.driver ?? options.driver ?? null;
+
+  if (explicitDriver) {
+    if (!options.hostContext && getActiveWireRegistry() === null) {
+      explicitDriver.syncWireRegistry?.();
+    }
+    const hostContext =
+      options.hostContext ??
+      createNsXmlHostContext({
+        ...options,
+        driver: explicitDriver,
+      });
+    lastBootstrappedContext = hostContext;
+    hostContext.mount(entry);
+    return hostContext;
+  }
+
   const androidRuntime =
     options.hostContext?.androidRuntime ?? resolveAndroidRuntime(options.androidRuntime);
 

@@ -180,21 +180,29 @@ export function findCollectionViewPayload(
 ): { nodeId: number; templates: unknown[]; items: Array<Record<string, unknown>> } | null {
   const templatesPropId = CollectionViewWidget.propIds.templatesJson;
   const itemsPropId = CollectionViewWidget.propIds.itemsJson;
-  let foundNodeId: number | null = null;
-  let itemsRaw: string | null = null;
-  let templatesRaw: string | null = null;
+  const byNode = new Map<number, { itemsRaw?: string; templatesRaw?: string }>();
 
   for (const [key, val] of mock.widgetStrings.entries()) {
     const [opStr, idStr, propStr] = key.split(':');
     if (Number(opStr) !== WidgetOpcode.DYNAMIC) continue;
     const nodeId = Number(idStr);
     const propId = Number(propStr);
-    if (propId === itemsPropId) {
-      foundNodeId = nodeId;
-      itemsRaw = val;
-    } else if (propId === templatesPropId) {
-      templatesRaw = val;
-    }
+    if (propId !== itemsPropId && propId !== templatesPropId) continue;
+    const entry = byNode.get(nodeId) ?? {};
+    if (propId === itemsPropId) entry.itemsRaw = val;
+    if (propId === templatesPropId) entry.templatesRaw = val;
+    byNode.set(nodeId, entry);
+  }
+
+  let foundNodeId: number | null = null;
+  let itemsRaw: string | null = null;
+  let templatesRaw: string | null = null;
+
+  for (const [nodeId, entry] of byNode.entries()) {
+    if (!entry.itemsRaw || !entry.templatesRaw) continue;
+    foundNodeId = nodeId;
+    itemsRaw = entry.itemsRaw;
+    templatesRaw = entry.templatesRaw;
   }
 
   if (foundNodeId === null || !itemsRaw) return null;

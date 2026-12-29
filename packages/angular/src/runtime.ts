@@ -6,10 +6,10 @@ import {
 } from '@angular/core';
 import {
   createKernelHostRuntime, logVerify, readRegisteredBackendNames,
-  resolveAndroidRuntime, type AndroidRuntimeBridge,
+  resolveAndroidRuntime, type AndroidRuntimeBridge, type PlatformHostDriver,
 } from '@ns-experiment/host';
 import {
-  flush, getDefaultLayoutBackendId, setDefaultLayoutBackend,
+  flush, getActiveWireRegistry, getDefaultLayoutBackendId, setDefaultLayoutBackend,
   type Kernel, type LayoutBackendSpec, type LayoutEngine, type NativeKernelAddon, type NodeId,
 } from '@ns-experiment/kernel';
 import { NS_HOST_CONTEXT, type NsHostContext } from './context.js';
@@ -24,6 +24,8 @@ export const VERIFY_TAG = 'NS_EXPERIMENT_ANGULAR_ANDROID';
 
 export interface CreateNsHostContextOptions extends NsAngularRendererOptions {
   viewport?: { width: number; height: number } | undefined;
+  /** Platform-agnostic native host driver (Android, Windows, Linux, etc.). */
+  driver?: PlatformHostDriver | null | undefined;
   androidRuntime?: AndroidRuntimeBridge | null | undefined;
   nativeAddon?: NativeKernelAddon | null | undefined;
   kernel?: Kernel | undefined;
@@ -38,6 +40,7 @@ export function createNsHostContext(options: CreateNsHostContextOptions = {}): N
   let destroyed = false;
 
   const hostRuntime = createKernelHostRuntime({
+    driver: options.driver,
     backend: options.backend, viewport: options.viewport,
     androidRuntime: options.androidRuntime, nativeAddon: options.nativeAddon,
     kernel: options.kernel, layout: options.layout,
@@ -56,7 +59,7 @@ export function createNsHostContext(options: CreateNsHostContextOptions = {}): N
   const factory = new NsAngularRendererFactory(hostRuntime.kernel, {
     customTags: options.customTags,
     onNodeClickableChange: (nodeId, clickable) => {
-      hostRuntime.androidRuntime?.setNodeClickable?.(nodeId, clickable);
+      hostRuntime.setNodeClickable(nodeId, clickable);
       options.onNodeClickableChange?.(nodeId, clickable);
     },
     onAfterFlush: (drained) => hostRuntime.notifyAfterFlush(drained),
@@ -70,6 +73,8 @@ export function createNsHostContext(options: CreateNsHostContextOptions = {}): N
 
   context = {
     kernel: hostRuntime.kernel, factory, renderer, root,
+    driver: hostRuntime.driver,
+    platform: hostRuntime.platform,
     androidRuntime: hostRuntime.androidRuntime,
     nativeAddon: hostRuntime.nativeAddon,
     isNativeNapiBackend: hostRuntime.isNativeNapiBackend,
@@ -78,6 +83,7 @@ export function createNsHostContext(options: CreateNsHostContextOptions = {}): N
     get lastFlushUs(): number { return factory.lastFlushUs; },
     appRef: null,
     getRect: (nodeId) => hostRuntime.getRect(nodeId),
+    getNativeViewClass: (nodeId) => hostRuntime.getNativeViewClass(nodeId),
     setViewport: (width, height) => hostRuntime.setViewport(width, height),
     flush: () => (destroyed ? 0 : factory.end()),
     dispatchNodeEvent(nodeId: NodeId, eventName: string, event: unknown = { nodeId, eventName }): boolean {
@@ -157,6 +163,7 @@ export async function bootstrapApplication<T>(
 
 export interface RunNativeScriptAngularAppOptions {
   appModuleBootstrap: () => Promise<ApplicationRef | NgModuleRef<unknown>>;
+  driver?: PlatformHostDriver | null | undefined;
   backend?: LayoutBackendSpec | undefined;
   androidRuntime?: AndroidRuntimeBridge | null | undefined;
   nativeAddon?: NativeKernelAddon | null | undefined;
@@ -164,11 +171,33 @@ export interface RunNativeScriptAngularAppOptions {
   headless?: boolean | undefined;
 }
 
-/** Idiomatic NativeScript Angular entry point hiding kernel/MasonKit/Android plumbing. */
+/** Idiomatic NativeScript Angular entry point hiding kernel/MasonKit/platform host plumbing. */
 export function runNativeScriptAngularApp(
   options: RunNativeScriptAngularAppOptions,
 ): Promise<ApplicationRef | NgModuleRef<unknown> | void> {
   ensureNativeAngularGlobals();
+  const explicitDriver = options.driver ?? null;
+
+  if (explicitDriver) {
+    if (getActiveWireRegistry() === null) {
+      explicitDriver.syncWireRegistry?.();
+    }
+    const hostContext = createNsHostContext({
+      driver: explicitDriver,
+      backend: options.backend,
+      nativeAddon: options.nativeAddon,
+      viewport: options.viewport,
+    });
+    pendingHostContext = hostContext;
+    return Promise.resolve()
+      .then(() => options.appModuleBootstrap())
+      .then((result) => {
+        const appRef = result instanceof ApplicationRef ? result : hostContext.appRef;
+        if (appRef) { hostContext.appRef = appRef; appRef.tick(); }
+        return result;
+      });
+  }
+
   const androidRuntime = resolveAndroidRuntime(options.androidRuntime);
   if (!androidRuntime && !options.headless) return Promise.resolve();
   if (options.backend !== undefined) setDefaultLayoutBackend(options.backend, androidRuntime);

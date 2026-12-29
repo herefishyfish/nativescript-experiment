@@ -1,5 +1,5 @@
 /**
- * Page 4: Feed / Scroll — Smooth mouse-wheel ScrollView with category filter pills
+ * Page 4: Feed / Scroll — Native ScrollView with category filter pills
  * (All / Core / Layouts / Native) and rich feed cards with interactive Like toggles.
  */
 
@@ -40,19 +40,19 @@ const INITIAL_FEED: readonly Omit<FeedItem, 'liked'>[] = [
     category: 'Core',
     author: 'Kernel Team',
     time: '2m ago',
-    title: 'Zero-Copy SharedArrayBuffer Command Ring on Linux',
+    title: 'Zero-Copy SharedArrayBuffer Command Ring Across Desktop & Mobile',
     summary:
-      'Every view creation, style write, and layout update encodes into binary slots drained directly by the C++17 ELF Node-API host.',
+      'Every view creation, style write, and layout update encodes into 16-byte binary slots drained directly by the C++17 Node-API host.',
     likes: 42,
   },
   {
     id: 2,
     category: 'Native',
-    author: 'GTK4 + Cairo Host',
+    author: 'Platform Views',
     time: '9m ago',
-    title: 'Crisp Cairo Vector Drawing & PangoCairo Typography',
+    title: 'Real Win32 HWNDs on Windows & Real GTK4 Widgets on Linux',
     summary:
-      'Sub-pixel Pango text layout, rounded rectangles, clipping layers, and live Adwaita Dark/Light GTK4 window theming.',
+      'Zero GPU canvas emulation: Button, Edit/GtkEntry, Trackbar/GtkScale, Switch, ProgressBar, and ScrolledWindow are 100% authentic OS views.',
     likes: 37,
   },
   {
@@ -60,9 +60,9 @@ const INITIAL_FEED: readonly Omit<FeedItem, 'liked'>[] = [
     category: 'Layouts',
     author: 'Compat Layouts',
     time: '18m ago',
-    title: 'Full GridLayout Star & Auto Track Parity in C++17',
+    title: 'Full GridLayout Star & Auto Track Parity in Rust Mason v2',
     summary:
-      'Supports fixed pixel tracks, Pango-measured auto rows, proportional star sizing (1*, 2*), and rowSpan/colSpan across desktop.',
+      'Supports fixed pixel tracks, content-measured auto rows, proportional star sizing (1*, 2*), and rowSpan/colSpan across desktop.',
     likes: 29,
   },
   {
@@ -70,19 +70,19 @@ const INITIAL_FEED: readonly Omit<FeedItem, 'liked'>[] = [
     category: 'Native',
     author: 'Input Pipeline',
     time: '31m ago',
-    title: 'Non-Blocking GLib Main Context Pumping on Node Thread',
+    title: 'Non-Blocking OS Event Pump on Node Main Thread',
     summary:
-      'g_main_context_iteration(NULL, FALSE) pairs cleanly with Node.js timers so V8 stays 100% responsive alongside 60fps GTK4 frames.',
+      'Native Win32 PeekMessageW and GTK4 GMainContext iterate cleanly alongside Node.js timers and microtasks so V8 stays responsive.',
     likes: 24,
   },
   {
     id: 5,
     category: 'Core',
-    author: 'Compat Widgets',
+    author: 'Frameworks',
     time: '44m ago',
-    title: 'Unified Property & Event System Across Mobile & Desktop',
+    title: 'PlatformHostDriver Unifies React, Vue, Angular, Solid & XML',
     summary:
-      'Button tap, TextField textChange, Switch checkedChange, Slider valueChange, and ScrollView scroll share the exact same TS API.',
+      'Every framework adapter mounts directly on Android, Windows, or Linux with zero framework-level OS branching.',
     likes: 31,
   },
   {
@@ -90,9 +90,9 @@ const INITIAL_FEED: readonly Omit<FeedItem, 'liked'>[] = [
     category: 'Layouts',
     author: 'Flex & Dock',
     time: '1h ago',
-    title: 'DockLayout + ScrollView Adwaita App Shell Architecture',
+    title: 'DockLayout + ScrollView Desktop App Shell Architecture',
     summary:
-      'Classic 220px GNOME sidebar rail, bottom telemetry bar, and resizable scrollable content canvas powered purely by core layouts.',
+      'Classic 220px navigation rail, bottom telemetry bar, and resizable scrollable content canvas powered purely by core layouts.',
     likes: 19,
   },
   {
@@ -100,19 +100,19 @@ const INITIAL_FEED: readonly Omit<FeedItem, 'liked'>[] = [
     category: 'Native',
     author: 'Verification',
     time: '2h ago',
-    title: 'Built-In Cairo PNG Screenshot Capture & WSLg Wayland',
+    title: 'Native OS View Class Introspection & Live Screenshot Capture',
     summary:
-      'Render the live GTK4 scene straight to PNG with cairo_surface_write_to_png for deterministic visual verification under WSLg.',
+      'Verify real OS widget classes (Button, Edit, GtkButton, GtkEntry) and capture live native window screenshots on Windows and Linux.',
     likes: 26,
   },
   {
     id: 8,
     category: 'Core',
-    author: 'Animation Engine',
+    author: 'Unified App',
     time: '3h ago',
-    title: '2D Vector Transforms: Scale, Rotate, Translate & Opacity',
+    title: 'One Cross-Platform Desktop Codebase for Windows & Linux',
     summary:
-      'Smooth 60fps per-node Cairo transform matrices composed natively without re-running layout passes.',
+      'Shared pages, shell, theme, and React showcase run unchanged on both Windows and Linux by swapping only the OS host driver.',
     likes: 34,
   },
 ];
@@ -144,8 +144,8 @@ export function createFeedPage(theme: ThemeController): FeedPageHandle {
   topBlock.addChild(
     makePageHeader(
       theme,
-      'Feed & Smooth ScrollView',
-      'Filter cards by category, scroll with the mouse wheel, and toggle live Like counts.',
+      'Feed & Native ScrollView',
+      'Filter cards by category, scroll with native OS scrollbars, and toggle live Like counts.',
     ),
   );
 
@@ -190,7 +190,7 @@ export function createFeedPage(theme: ThemeController): FeedPageHandle {
       if (!btn) continue;
       const isActive = cat === activeFilter;
       btn.backgroundColor = isActive ? p.accent : p.secondaryBtnBg;
-      btn.color = isActive ? p.textOnAccent : p.secondaryBtnText;
+      btn.color = isActive ? (p.mode === 'dark' && p.variant === 'fluent' ? '#0C1824' : p.textOnAccent) : p.secondaryBtnText;
       btn.borderColor = isActive ? p.accent : p.border;
     }
   };

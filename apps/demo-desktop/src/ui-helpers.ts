@@ -1,5 +1,5 @@
 /**
- * Reusable GNOME / Adwaita-styled UI builders on top of `@ns-experiment/compat`.
+ * Reusable cross-platform desktop UI builders on top of `@ns-experiment/compat`.
  */
 
 import {
@@ -94,7 +94,7 @@ export function makeButton(theme: ThemeController, text: string, opts?: ButtonOp
     btn.fontWeight = 'bold';
   }
   btn.height = opts?.height ?? 36;
-  btn.borderRadius = opts?.borderRadius ?? 8;
+  btn.borderRadius = opts?.borderRadius ?? 6;
   btn.borderWidth = 1;
   btn.textAlignment = 'center';
   if (opts?.width !== undefined) btn.width = opts.width;
@@ -111,7 +111,7 @@ export function makeButton(theme: ThemeController, text: string, opts?: ButtonOp
   theme.bind((p) => {
     if (variant === 'primary') {
       btn.backgroundColor = p.accent;
-      btn.color = p.textOnAccent;
+      btn.color = p.mode === 'dark' && p.variant === 'fluent' ? '#0C1824' : p.textOnAccent;
       btn.borderColor = p.accent;
     } else if (variant === 'danger') {
       btn.backgroundColor = p.danger;
@@ -149,7 +149,7 @@ export function makeCard(theme: ThemeController, opts?: CardOpts): StackLayout {
   card.orientation = 'vertical';
   card.padding = opts?.padding ?? 16;
   card.gap = opts?.gap ?? 10;
-  card.borderRadius = opts?.borderRadius ?? 12;
+  card.borderRadius = opts?.borderRadius ?? 10;
   card.borderWidth = 1;
   if (opts?.marginBottom !== undefined) card.marginBottom = opts.marginBottom;
   if (opts?.marginRight !== undefined) card.marginRight = opts.marginRight;
@@ -211,7 +211,7 @@ export function makeTile(
   tile.fontSize = opts?.fontSize ?? 11;
   tile.fontWeight = 'bold';
   tile.textAlignment = 'center';
-  tile.borderRadius = opts?.borderRadius ?? 8;
+  tile.borderRadius = opts?.borderRadius ?? 6;
   if (opts?.width !== undefined) tile.width = opts.width;
   if (opts?.height !== undefined) tile.height = opts.height;
   if (opts?.marginRight !== undefined) tile.marginRight = opts.marginRight;
@@ -248,7 +248,7 @@ export function makePageHeader(
 }
 
 export interface ShowcasePage {
-  readonly id: 'overview' | 'layouts' | 'widgets' | 'feed' | 'motion';
+  readonly id: 'overview' | 'layouts' | 'widgets' | 'feed' | 'motion' | 'web-grid' | 'web-css';
   readonly title: string;
   readonly navLabel: string;
   readonly view: View;

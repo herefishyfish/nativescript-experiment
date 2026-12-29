@@ -1,6 +1,6 @@
 /**
- * Page 3: Widgets — Interactive Buttons, live TextField with echo & character count,
- * GNOME Adwaita Switch toggles, Slider controlling a live Progress bar + readout, and ActivityIndicator.
+ * Page 3: Widgets — Interactive real native OS Buttons, TextField with live echo,
+ * Switch toggles, Slider controlling a live Progress bar, and ActivityIndicator.
  */
 
 import {
@@ -25,9 +25,6 @@ import {
 } from '../ui-helpers.js';
 
 export interface WidgetsPageHandle extends ShowcasePage {
-  readonly textField: TextField;
-  readonly switchWidgets: readonly Switch[];
-  readonly slider: Slider;
   readonly getState: () => {
     lastButton: string;
     buttonClicks: number;
@@ -59,8 +56,8 @@ export function createWidgetsPage(theme: ThemeController): WidgetsPageHandle {
   body.addChild(
     makePageHeader(
       theme,
-      'Interactive Core Widgets',
-      'Native GTK4 + Cairo controls wired through @ns-experiment/compat events and properties.',
+      'Interactive Native Widgets',
+      'Real OS platform controls (Win32 HWNDs / GTK4 widgets) wired through @ns-experiment/compat events.',
     ),
   );
 
@@ -70,7 +67,7 @@ export function createWidgetsPage(theme: ThemeController): WidgetsPageHandle {
   btnHeader.columns = '*, auto';
   btnHeader.rows = 'auto';
 
-  const btnTitle = makeLabel(theme, 'Buttons (Suggested / Default / Destructive)', {
+  const btnTitle = makeLabel(theme, 'Buttons (Primary / Secondary / Danger)', {
     fontSize: 15,
     bold: true,
     height: 22,
@@ -89,7 +86,7 @@ export function createWidgetsPage(theme: ThemeController): WidgetsPageHandle {
   btnHeader.addChild(btnStatusBadge);
   btnCard.addChild(btnHeader);
 
-  const btnFeedback = makeLabel(theme, 'Press any button to dispatch a native GTK4 tap event.', {
+  const btnFeedback = makeLabel(theme, 'Press any button to dispatch a native tap event.', {
     fontSize: 12,
     height: 18,
     color: (p) => p.textMuted,
@@ -108,11 +105,11 @@ export function createWidgetsPage(theme: ThemeController): WidgetsPageHandle {
   btnRow.height = 38;
 
   btnRow.addChild(
-    makeButton(theme, 'Suggested Action', {
+    makeButton(theme, 'Primary Action', {
       variant: 'primary',
-      width: 156,
+      width: 144,
       height: 36,
-      onTap: () => recordButton('Suggested Action'),
+      onTap: () => recordButton('Primary Action'),
     }),
   );
   btnRow.addChild(
@@ -124,11 +121,11 @@ export function createWidgetsPage(theme: ThemeController): WidgetsPageHandle {
     }),
   );
   btnRow.addChild(
-    makeButton(theme, 'Destructive', {
+    makeButton(theme, 'Danger', {
       variant: 'danger',
-      width: 124,
+      width: 112,
       height: 36,
-      onTap: () => recordButton('Destructive'),
+      onTap: () => recordButton('Danger'),
     }),
   );
 
@@ -142,7 +139,7 @@ export function createWidgetsPage(theme: ThemeController): WidgetsPageHandle {
   textHeader.columns = '*, auto';
   textHeader.rows = 'auto';
 
-  const textTitle = makeLabel(theme, 'TextField — Live Keyboard Input & Echo', {
+  const textTitle = makeLabel(theme, 'TextField — Native Input & Live Echo', {
     fontSize: 15,
     bold: true,
     height: 22,
@@ -152,7 +149,7 @@ export function createWidgetsPage(theme: ThemeController): WidgetsPageHandle {
   const charCountBadge = makeBadge(
     theme,
     '0 chars',
-    (p) => ({ bg: p.secondaryBtnBg, fg: p.textSecondary }),
+    (p) => ({ bg: p.surfaceElevated, fg: p.textSecondary }),
     96,
   );
   GridLayout.setColumn(charCountBadge, 1);
@@ -168,12 +165,12 @@ export function createWidgetsPage(theme: ThemeController): WidgetsPageHandle {
 
   const textField = new TextField();
   textField.hint = 'Click here and type with your keyboard...';
-  textField.text = 'Hello Linux GTK4 + Cairo!';
+  textField.text = 'Hello Native Desktop Views!';
   textField.height = 38;
   textField.fontSize = 14;
   textField.paddingLeft = 12;
   textField.paddingRight = 12;
-  textField.borderRadius = 8;
+  textField.borderRadius = 6;
   textField.borderWidth = 1;
   GridLayout.setColumn(textField, 0);
 
@@ -228,7 +225,7 @@ export function createWidgetsPage(theme: ThemeController): WidgetsPageHandle {
   switchHeader.columns = '*, auto';
   switchHeader.rows = 'auto';
 
-  const switchTitle = makeLabel(theme, 'Switch Toggles (GNOME Adwaita Pills)', {
+  const switchTitle = makeLabel(theme, 'Switch Toggles (Native OS Controls)', {
     fontSize: 15,
     bold: true,
     height: 22,
@@ -248,9 +245,9 @@ export function createWidgetsPage(theme: ThemeController): WidgetsPageHandle {
   switchCard.addChild(switchHeader);
 
   const switchDefs: Array<{ title: string; desc: string; idx: 0 | 1 | 2 }> = [
-    { title: 'Cairo Anti-Aliased Vector Surface', desc: 'Sub-pixel Cairo + PangoCairo drawing area', idx: 0 },
+    { title: 'Real Native Platform Views', desc: 'Win32 HWNDs on Windows, GtkWidget* on Linux', idx: 0 },
     { title: 'Verbose SAB Ring Tracing', desc: 'Log flushed command batches', idx: 1 },
-    { title: 'Smooth Wayland Wheel Physics', desc: 'Sub-pixel GTK4 scroll controller inertia', idx: 2 },
+    { title: 'Native OS Scrollbars', desc: 'Platform-native scrolling containers', idx: 2 },
   ];
 
   const switchWidgets: Switch[] = [];
@@ -267,7 +264,7 @@ export function createWidgetsPage(theme: ThemeController): WidgetsPageHandle {
     row.rows = 'auto';
     row.columnGap = 12;
     row.padding = 8;
-    row.borderRadius = 8;
+    row.borderRadius = 6;
     theme.bind((p) => {
       row.backgroundColor = p.surfaceSubtle;
     });
@@ -360,7 +357,7 @@ export function createWidgetsPage(theme: ThemeController): WidgetsPageHandle {
   const progress = new Progress();
   progress.maxValue = 100;
   progress.value = currentSliderVal;
-  progress.height = 10;
+  progress.height = 14;
   progress.borderRadius = 5;
   theme.bind((p) => {
     progress.color = p.accent;
@@ -425,13 +422,13 @@ export function createWidgetsPage(theme: ThemeController): WidgetsPageHandle {
   spinnerMeta.verticalAlignment = 'center';
   GridLayout.setColumn(spinnerMeta, 1);
   spinnerMeta.addChild(
-    makeLabel(theme, 'ActivityIndicator (Animated Spinner)', {
+    makeLabel(theme, 'ActivityIndicator (Native OS Spinner)', {
       fontSize: 15,
       bold: true,
       height: 22,
     }),
   );
-  const spinnerStatus = makeLabel(theme, 'Status: Running (60fps Cairo arc)', {
+  const spinnerStatus = makeLabel(theme, 'Status: Running (native OS indeterminate indicator)', {
     fontSize: 12,
     height: 18,
     color: (p) => p.textMuted,
@@ -448,7 +445,7 @@ export function createWidgetsPage(theme: ThemeController): WidgetsPageHandle {
       indicator.busy = spinnerBusy;
       spinnerToggleBtn.text = spinnerBusy ? 'Pause Spinner' : 'Resume Spinner';
       spinnerStatus.text = spinnerBusy
-        ? 'Status: Running (60fps Cairo arc)'
+        ? 'Status: Running (native OS indeterminate indicator)'
         : 'Status: Paused (busy = false)';
     },
   });
@@ -467,9 +464,6 @@ export function createWidgetsPage(theme: ThemeController): WidgetsPageHandle {
     title: 'Widgets',
     navLabel: 'Widgets',
     view: scroll,
-    textField,
-    switchWidgets,
-    slider,
     getState: () => ({
       lastButton,
       buttonClicks,
