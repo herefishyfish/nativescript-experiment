@@ -352,6 +352,33 @@ mod tests {
         assert_approx(buf[0].height, 42.0, "incremental dirty rect h");
     }
 
+    #[test]
+    fn test_compute_and_collect_overflow_retry_preserves_all_dirty_rects() {
+        let mut eng = MasonEngine::new(16);
+        eng.create_node(1, LayoutMode::CssFlex, NS_MASON_NODE_IS_ROOT | NS_MASON_NODE_HAS_PAINT);
+        eng.set_style_i32(1, PROP_FLEX_DIRECTION, 1); // Column
+        eng.set_style_f32(1, PROP_WIDTH, 200.0, NS_MASON_UNIT_POINTS);
+        for id in 2..=6 {
+            eng.create_node(id, LayoutMode::CssFlex, NS_MASON_NODE_HAS_PAINT);
+            eng.set_style_f32(id, PROP_HEIGHT, 20.0, NS_MASON_UNIT_POINTS);
+            eng.append_child(1, id);
+        }
+
+        // First call with an undersized buffer (cap=2 < 6 dirty nodes) must NOT commit snapshots
+        let mut small = [NsLayoutRect::default(); 2];
+        let needed = eng.compute_and_collect(1, 200.0, 400.0, Some(&mut small));
+        assert_eq!(needed, 6);
+
+        // Retry with full capacity must still return ALL 6 dirty nodes (including the first 2!)
+        let mut full = [NsLayoutRect::default(); 8];
+        let collected = eng.compute_and_collect(1, 200.0, 400.0, Some(&mut full));
+        assert_eq!(collected, 6);
+
+        // Subsequent unchanged pass must now report 0 dirty rects
+        let steady = eng.compute_and_collect(1, 200.0, 400.0, Some(&mut full));
+        assert_eq!(steady, 0);
+    }
+
     extern "C" fn mock_text_measure(
         _ctx: *mut c_void,
         node_id: NodeId,

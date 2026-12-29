@@ -844,10 +844,11 @@ impl MasonEngine {
 
     /// Compute layout + flattening and collect only rects changed since last emitted frame.
     ///
-    /// - If `out` is `Some(slice)` (non-empty): writes up to `slice.len()` changed rects, commits
-    ///   their emitted snapshots, and returns total dirty rect count.
-    /// - If `out` is `None` (or empty slice): returns total dirty rect count without committing
-    ///   emitted snapshots (so caller can allocate exact capacity and re-query).
+    /// - If `out` is `Some(slice)` and `dirty_total <= slice.len()`: writes all changed rects,
+    ///   commits their emitted snapshots, and returns `dirty_total`.
+    /// - If `out` is `None` (or empty slice) OR `dirty_total > slice.len()` (caller buffer too
+    ///   small): returns `dirty_total` WITHOUT committing emitted snapshots so the caller can grow
+    ///   the buffer and retry without dropping the first `slice.len()` dirty rects.
     pub fn compute_and_collect(
         &mut self,
         root_id: NodeId,
@@ -891,9 +892,18 @@ impl MasonEngine {
                     if written < slice.len() {
                         slice[written] = self.nodes[slot].to_layout_rect(true);
                         written += 1;
-                        if commit {
-                            self.nodes[slot].last_emitted = Some(snap);
-                        }
+                    }
+                }
+            }
+        }
+
+        // Only commit emitted snapshots when the entire dirty set fit in `out_slice`.
+        // Otherwise leave `last_emitted` untouched so a grow-and-retry pass collects all rects.
+        if commit && (dirty_total as usize) <= written {
+            if let Some(slice) = out_slice {
+                for rect in &slice[..written] {
+                    if let Some(slot) = self.slot_of(rect.node_id) {
+                        self.nodes[slot].last_emitted = Some(self.nodes[slot].snapshot());
                     }
                 }
             }
