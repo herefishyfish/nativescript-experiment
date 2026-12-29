@@ -4,7 +4,12 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <mutex>
 #include <sstream>
+
+#ifdef NS_HAS_GENERATED_PLUGINS
+#include "ns_generated_plugins.h"
+#endif
 
 namespace ns::desktop {
 
@@ -92,8 +97,20 @@ std::string NsDesktopEngine::escapeJson(const std::string& s) {
   return out;
 }
 
+void nsRegisterCompiledDesktopPlugins(NsDesktopPluginRegistry& registry) {
+#ifdef NS_HAS_GENERATED_PLUGINS
+  static std::once_flag once;
+  std::call_once(once, [&registry]() {
+    ::ns::generated::registerAllNativePlugins(registry);
+  });
+#else
+  (void)registry;
+#endif
+}
+
 NsDesktopEngine::NsDesktopEngine() {
   initMasonEngine();
+  nsRegisterCompiledDesktopPlugins(NsDesktopPluginRegistry::instance());
   importGlobalPlugins();
 }
 
@@ -121,10 +138,21 @@ NsDynamicWidgetRegistration NsDesktopEngine::registerDynamicWidget(
   uint8_t fallbackOpcode,
   std::shared_ptr<NsDesktopWidgetPlugin> plugin
 ) {
+  auto bindPluginCallbacks = [this](const std::shared_ptr<NsDesktopWidgetPlugin>& p) {
+    if (!p) return;
+    p->setEngine(this);
+    p->setEventCallback([this](uint32_t nid, const std::string& evName, const std::string& rawVal) {
+      this->onNativeValueEvent(nid, evName, rawVal);
+    });
+  };
+
   auto existing = dynamicNameToId_.find(qualifiedName);
   if (existing != dynamicNameToId_.end()) {
     auto& reg = dynamicById_[existing->second];
-    if (plugin) reg.plugin = plugin;
+    if (plugin) {
+      reg.plugin = plugin;
+      bindPluginCallbacks(reg.plugin);
+    }
     if (!propNames.empty()) reg.propNames = propNames;
     reg.fallbackOpcode = fallbackOpcode;
     return reg;
@@ -137,6 +165,7 @@ NsDynamicWidgetRegistration NsDesktopEngine::registerDynamicWidget(
   reg.propNames = propNames;
   reg.fallbackOpcode = fallbackOpcode;
   reg.plugin = std::move(plugin);
+  bindPluginCallbacks(reg.plugin);
 
   dynamicNameToId_[qualifiedName] = reg.widgetTypeId;
   dynamicById_[reg.widgetTypeId] = reg;
@@ -216,7 +245,9 @@ bool NsDesktopEngine::createWindow(const NsWindowCreateOptions& options, std::st
 
 void NsDesktopEngine::destroyWindow() {
   open_ = false;
+  animEngine_.clear();
   if (backend_) {
+    backend_->setAnimationTickActive(false);
     for (auto& kv : nodes_) {
       if (kv.second.hasNativeView) {
         backend_->destroyNativeView(kv.first);
@@ -293,6 +324,208 @@ NsNativeViewHandle NsDesktopEngine::getNativeViewHandle(uint32_t nodeId) const {
   auto it = nodes_.find(nodeId);
   if (it == nodes_.end() || !it->second.hasNativeView) return 0;
   return backend_->getNativeViewHandle(nodeId);
+}
+
+const NsNodeA11y* NsDesktopEngine::getNodeA11y(uint32_t nodeId, bool* outNativeApplied) const {
+  if (outNativeApplied) *outNativeApplied = false;
+  auto it = nodes_.find(nodeId);
+  if (it == nodes_.end() || !it->second.a11y) return nullptr;
+  if (outNativeApplied && backend_ && it->second.hasNativeView) {
+    *outNativeApplied = backend_->hasNativeA11yApplied(nodeId);
+  }
+  return it->second.a11y.get();
+}
+
+bool NsDesktopEngine::getNodeVisualState(
+  uint32_t nodeId,
+  float& opacity,
+  float& translateX,
+  float& translateY,
+  float& scaleX,
+  float& scaleY,
+  float& rotate,
+  uint32_t& bgColor
+) const {
+  auto it = nodes_.find(nodeId);
+  if (it == nodes_.end()) return false;
+  const auto& n = it->second;
+  opacity = n.opacity;
+  translateX = n.translateX;
+  translateY = n.translateY;
+  scaleX = n.scaleX;
+  scaleY = n.scaleY;
+  rotate = n.rotate;
+  bgColor = n.bgColor;
+  return true;
+}
+
+NsDialogResult NsDesktopEngine::showDialog(const NsDialogOptions& options) {
+  if (!backend_) {
+    return NsDialogResult{true, false, "closed"};
+  }
+  return backend_->showDialog(options);
+}
+
+bool NsDesktopEngine::tickAnimations() {
+  const bool updated = animEngine_.tickNow();
+  if (backend_) {
+    backend_->setAnimationTickActive(animEngine_.hasRunnable());
+  }
+  if (updated) {
+    dirty_ = true;
+  }
+  return updated;
+}
+
+bool NsDesktopEngine::hasAnimNode(uint32_t nodeId) const {
+  return nodes_.find(nodeId) != nodes_.end();
+}
+
+float NsDesktopEngine::readAnimScalar(uint32_t nodeId, uint32_t propId) const {
+  auto it = nodes_.find(nodeId);
+  if (it == nodes_.end()) return 0.0f;
+  const auto& n = it->second;
+  switch (propId) {
+    case anim::kPropTranslateX: return n.translateX;
+    case anim::kPropTranslateY: return n.translateY;
+    case anim::kPropScaleX: return n.scaleX;
+    case anim::kPropScaleY: return n.scaleY;
+    case anim::kPropRotate: return n.rotate;
+    case anim::kPropRotateX: return n.rotateX;
+    case anim::kPropRotateY: return n.rotateY;
+    case anim::kPropOpacity: return n.opacity;
+    case anim::kPropWidth: return n.width;
+    case anim::kPropHeight: return n.height;
+    case anim::kPropBorderRadius: return n.cornerRadius;
+    default: return 0.0f;
+  }
+}
+
+uint32_t NsDesktopEngine::readAnimColorRgba(uint32_t nodeId) const {
+  auto it = nodes_.find(nodeId);
+  if (it == nodes_.end()) return 0u;
+  return it->second.bgColor;
+}
+
+void NsDesktopEngine::applyLiveNodeFrame(const NsDesktopNode& n) {
+  if (!backend_ || !n.hasNativeView) return;
+  const bool collapsed = isNodeCollapsed(n);
+  if (collapsed) return;
+  const float baseX = (n.id == rootId_) ? (n.manualFrame ? n.x : 0.0f) : (n.manualFrame ? n.x : n.flatX);
+  const float baseY = (n.id == rootId_) ? (n.manualFrame ? n.y : 0.0f) : (n.manualFrame ? n.y : n.flatY);
+  const float fx = baseX + n.translateX;
+  const float fy = baseY + n.translateY;
+  const bool clipped = n.clipToBounds || n.kind == NodeKind::Scroll;
+  backend_->applyFrame(n.id, fx, fy, n.width, n.height, clipped);
+}
+
+void NsDesktopEngine::applyAnimScalar(uint32_t nodeId, uint32_t propId, float value) {
+  auto it = nodes_.find(nodeId);
+  if (it == nodes_.end()) return;
+  auto& n = it->second;
+  const bool hasView = ensureNativeView(n) && backend_ != nullptr;
+
+  switch (propId) {
+    case anim::kPropTranslateX:
+      n.translateX = value;
+      n.hasTransform = true;
+      if (hasView) {
+        backend_->setHostProp(nodeId, OP_HOST_SET_TRANSFORM, TF_TRANSLATE_X, floatToBits(value), 0, nullptr, 0);
+        applyLiveNodeFrame(n);
+      }
+      break;
+    case anim::kPropTranslateY:
+      n.translateY = value;
+      n.hasTransform = true;
+      if (hasView) {
+        backend_->setHostProp(nodeId, OP_HOST_SET_TRANSFORM, TF_TRANSLATE_Y, floatToBits(value), 0, nullptr, 0);
+        applyLiveNodeFrame(n);
+      }
+      break;
+    case anim::kPropScaleX:
+      n.scaleX = value;
+      n.hasTransform = true;
+      if (hasView) {
+        backend_->setHostProp(nodeId, OP_HOST_SET_TRANSFORM, TF_SCALE_X, floatToBits(value), 0, nullptr, 0);
+      }
+      break;
+    case anim::kPropScaleY:
+      n.scaleY = value;
+      n.hasTransform = true;
+      if (hasView) {
+        backend_->setHostProp(nodeId, OP_HOST_SET_TRANSFORM, TF_SCALE_Y, floatToBits(value), 0, nullptr, 0);
+      }
+      break;
+    case anim::kPropRotate:
+      n.rotate = value;
+      n.hasTransform = true;
+      if (hasView) {
+        backend_->setHostProp(nodeId, OP_HOST_SET_TRANSFORM, TF_ROTATE, floatToBits(value), 0, nullptr, 0);
+      }
+      break;
+    case anim::kPropRotateX:
+      n.rotateX = value;
+      n.hasTransform = true;
+      if (hasView) {
+        backend_->setHostProp(nodeId, OP_HOST_SET_TRANSFORM, TF_ROTATE_X, floatToBits(value), 0, nullptr, 0);
+      }
+      break;
+    case anim::kPropRotateY:
+      n.rotateY = value;
+      n.hasTransform = true;
+      if (hasView) {
+        backend_->setHostProp(nodeId, OP_HOST_SET_TRANSFORM, TF_ROTATE_Y, floatToBits(value), 0, nullptr, 0);
+      }
+      break;
+    case anim::kPropOpacity:
+      n.opacity = clamp01(value);
+      if (hasView) {
+        backend_->setHostProp(nodeId, OP_HOST_SET_OPACITY, 0, floatToBits(n.opacity), 0, nullptr, 0);
+      }
+      break;
+    case anim::kPropWidth: {
+      float w = std::max(0.0f, value);
+      n.styleWidth = {UNIT_POINTS, w};
+      if (mason_) ns_mason_set_style_f32(mason_, nodeId, SP_WIDTH, w, UNIT_POINTS);
+      layoutDirty_ = true;
+      break;
+    }
+    case anim::kPropHeight: {
+      float h = std::max(0.0f, value);
+      n.styleHeight = {UNIT_POINTS, h};
+      if (mason_) ns_mason_set_style_f32(mason_, nodeId, SP_HEIGHT, h, UNIT_POINTS);
+      layoutDirty_ = true;
+      break;
+    }
+    case anim::kPropBorderRadius:
+      n.cornerRadius = std::max(0.0f, value);
+      if (hasView) {
+        backend_->setWidgetProp(nodeId, WOP_VIEW, VP_CORNER_RADIUS, floatToBits(n.cornerRadius), 0);
+      }
+      break;
+    default:
+      break;
+  }
+  dirty_ = true;
+}
+
+void NsDesktopEngine::applyAnimColorRgba(uint32_t nodeId, uint32_t rgba) {
+  auto it = nodes_.find(nodeId);
+  if (it == nodes_.end()) return;
+  auto& n = it->second;
+  n.bgColor = rgba;
+  if (ensureNativeView(n) && backend_) {
+    backend_->setHostProp(nodeId, OP_HOST_SET_BG_COLOR, 0, rgba, 0, nullptr, 0);
+  }
+  dirty_ = true;
+}
+
+void NsDesktopEngine::emitAnimEvent(uint32_t nodeId, NsDesktopEventType evType, uint32_t animId) {
+  NsDesktopEvent ev{};
+  ev.type = evType;
+  ev.nodeId = nodeId;
+  ev.animId = animId;
+  pushEvent(ev);
 }
 
 NsTextMetrics NsDesktopEngine::measureText(
@@ -403,6 +636,12 @@ bool NsDesktopEngine::ensureNativeView(NsDesktopNode& n) {
   if (n.kind == NodeKind::Dynamic) {
     auto regIt = dynamicById_.find(n.dynamicWidgetTypeId);
     if (regIt != dynamicById_.end() && regIt->second.plugin) {
+      regIt->second.plugin->setEngine(this);
+      regIt->second.plugin->setEventCallback(
+        [this](uint32_t nid, const std::string& evName, const std::string& rawVal) {
+          this->onNativeValueEvent(nid, evName, rawVal);
+        }
+      );
       created = backend_->createDynamicNativeView(n.id, regIt->second.plugin, n.flags);
     } else {
       uint8_t fallbackOp = regIt != dynamicById_.end() ? regIt->second.fallbackOpcode : WOP_VIEW;
@@ -440,6 +679,20 @@ bool NsDesktopEngine::ensureNativeView(NsDesktopNode& n) {
   }
   if (n.tapEnabled) {
     backend_->setWidgetProp(n.id, WOP_VIEW, VP_TAP_ENABLED, 1u, 0);
+  }
+  if (n.hasTransform) {
+    if (std::fabs(n.scaleX - 1.0f) > 1e-4f) {
+      backend_->setHostProp(n.id, OP_HOST_SET_TRANSFORM, TF_SCALE_X, floatToBits(n.scaleX), 0, nullptr, 0);
+    }
+    if (std::fabs(n.scaleY - 1.0f) > 1e-4f) {
+      backend_->setHostProp(n.id, OP_HOST_SET_TRANSFORM, TF_SCALE_Y, floatToBits(n.scaleY), 0, nullptr, 0);
+    }
+    if (std::fabs(n.rotate) > 1e-4f) {
+      backend_->setHostProp(n.id, OP_HOST_SET_TRANSFORM, TF_ROTATE, floatToBits(n.rotate), 0, nullptr, 0);
+    }
+  }
+  if (n.a11y) {
+    backend_->applyNodeA11y(n.id, *n.a11y);
   }
   if (n.hasCssVisual && mason_) {
     ns_visual_style_t vis{};
@@ -582,6 +835,12 @@ void NsDesktopEngine::destroyNodeRecursive(uint32_t nodeId) {
       cit->second.parentId = 0;
       destroyNodeRecursive(cid);
     }
+  }
+
+  // Cancel any animations targeting this node before tearing down its native view
+  animEngine_.onNodeDestroyed(nodeId);
+  if (backend_ && !animEngine_.hasRunnable()) {
+    backend_->setAnimationTickActive(false);
   }
 
   // Re-lookup after recursive children removals
@@ -950,15 +1209,71 @@ void NsDesktopEngine::dispatchCommand(
       return;
     }
 
-    case OP_HOST_SET_A11Y_I32:
-    case OP_HOST_SET_A11Y_STR:
-    case OP_HOST_ANIM_SUBMIT:
-    case OP_HOST_ANIM_CONTROL: {
+    case OP_HOST_SET_A11Y_I32: {
       auto it = nodes_.find(nodeId);
       if (it == nodes_.end()) return;
-      if (it->second.hasNativeView && backend_) {
-        backend_->setHostProp(nodeId, opcode, propId, arg0, arg1, slabData, slabLen);
+      auto& n = it->second;
+      if (!n.a11y) n.a11y = std::make_unique<NsNodeA11y>();
+      int32_t iv = static_cast<int32_t>(arg0);
+      switch (propId) {
+        case A11Y_ENABLED: n.a11y->enabled = (iv != 0); break;
+        case A11Y_HIDDEN: n.a11y->hidden = (iv != 0); break;
+        case A11Y_ROLE: n.a11y->role = iv; break;
+        case A11Y_STATE: n.a11y->state = iv; break;
+        case A11Y_LIVE_REGION: n.a11y->liveRegion = iv; break;
+        case A11Y_HEADING: n.a11y->heading = (iv != 0); break;
+        default: break;
       }
+      syncMasonNodeFlags(n);
+      if (!shouldFlattenNode(n) && ensureNativeView(n) && backend_) {
+        backend_->applyNodeA11y(nodeId, *n.a11y);
+      }
+      return;
+    }
+
+    case OP_HOST_SET_A11Y_STR: {
+      auto it = nodes_.find(nodeId);
+      if (it == nodes_.end()) return;
+      auto& n = it->second;
+      if (!n.a11y) n.a11y = std::make_unique<NsNodeA11y>();
+      std::string str = (slabData && slabLen > 0u)
+        ? std::string(reinterpret_cast<const char*>(slabData), slabLen)
+        : std::string();
+      switch (propId) {
+        case A11Y_LABEL: n.a11y->label = std::move(str); break;
+        case A11Y_HINT: n.a11y->hint = std::move(str); break;
+        case A11Y_VALUE: n.a11y->value = std::move(str); break;
+        case A11Y_IDENTIFIER: n.a11y->identifier = std::move(str); break;
+        default: break;
+      }
+      syncMasonNodeFlags(n);
+      if (!shouldFlattenNode(n) && ensureNativeView(n) && backend_) {
+        backend_->applyNodeA11y(nodeId, *n.a11y);
+      }
+      return;
+    }
+
+    case OP_HOST_ANIM_SUBMIT: {
+      auto it = nodes_.find(nodeId);
+      if (it == nodes_.end() || !slabData || slabLen < anim::kHeaderBytes) return;
+      auto& n = it->second;
+      n.hasTransform = true;
+      syncMasonNodeFlags(n);
+      ensureNativeView(n);
+      animEngine_.submitBinary(nodeId, slabData, static_cast<size_t>(slabLen));
+      if (backend_) {
+        backend_->setAnimationTickActive(animEngine_.hasRunnable());
+      }
+      dirty_ = true;
+      return;
+    }
+
+    case OP_HOST_ANIM_CONTROL: {
+      animEngine_.control(nodeId, propId, arg0, arg1);
+      if (backend_) {
+        backend_->setAnimationTickActive(animEngine_.hasRunnable());
+      }
+      dirty_ = true;
       return;
     }
 
@@ -985,18 +1300,31 @@ void NsDesktopEngine::dispatchCommand(
       if (it == nodes_.end()) return;
       auto& n = it->second;
       float v = bitsToFloat(arg0);
-      if (propId == TF_TRANSLATE_X) {
-        n.translateX = v;
-        n.hasTransform = true;
-      } else if (propId == TF_TRANSLATE_Y) {
-        n.translateY = v;
-        n.hasTransform = true;
-      } else if (propId == TF_RESET) {
-        n.translateX = 0.0f;
-        n.translateY = 0.0f;
-        n.hasTransform = false;
-      } else {
-        n.hasTransform = true;
+      switch (propId) {
+        case TF_TRANSLATE_X: n.translateX = v; n.hasTransform = true; break;
+        case TF_TRANSLATE_Y: n.translateY = v; n.hasTransform = true; break;
+        case TF_SCALE_X: n.scaleX = v; n.hasTransform = true; break;
+        case TF_SCALE_Y: n.scaleY = v; n.hasTransform = true; break;
+        case TF_ROTATE: n.rotate = v; n.hasTransform = true; break;
+        case TF_ROTATE_X: n.rotateX = v; n.hasTransform = true; break;
+        case TF_ROTATE_Y: n.rotateY = v; n.hasTransform = true; break;
+        case TF_ORIGIN_X: n.originX = v; break;
+        case TF_ORIGIN_Y: n.originY = v; break;
+        case TF_RESET:
+          n.translateX = 0.0f;
+          n.translateY = 0.0f;
+          n.scaleX = 1.0f;
+          n.scaleY = 1.0f;
+          n.rotate = 0.0f;
+          n.rotateX = 0.0f;
+          n.rotateY = 0.0f;
+          n.originX = 0.5f;
+          n.originY = 0.5f;
+          n.hasTransform = false;
+          break;
+        default:
+          n.hasTransform = true;
+          break;
       }
       syncMasonNodeFlags(n);
       if (!shouldFlattenNode(n) && ensureNativeView(n) && backend_) {
@@ -1314,6 +1642,19 @@ void NsDesktopEngine::onNativeValueChange(uint32_t nodeId, float value) {
   pushEvent(ev);
 }
 
+void NsDesktopEngine::onNativeValueEvent(
+  uint32_t nodeId,
+  const std::string& eventName,
+  const std::string& rawValue
+) {
+  NsDesktopEvent ev{};
+  ev.type = NsDesktopEventType::NodeValue;
+  ev.nodeId = nodeId;
+  ev.eventName = eventName;
+  ev.text = rawValue;
+  pushEvent(ev);
+}
+
 void NsDesktopEngine::onNativeScroll(uint32_t nodeId, float scrollX, float scrollY) {
   auto it = nodes_.find(nodeId);
   if (it != nodes_.end()) {
@@ -1393,6 +1734,10 @@ bool NsDesktopEngine::pumpEvents(std::vector<NsDesktopEvent>& outEvents) {
     if (!backend_->pumpEvents() || !backend_->isOpen()) {
       open_ = false;
     }
+  }
+
+  if (open_) {
+    tickAnimations();
   }
 
   if (open_ && (dirty_ || layoutDirty_ || treeHierarchyDirty_)) {

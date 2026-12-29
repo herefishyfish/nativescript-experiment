@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  Application,
   Dialogs,
   action,
   alert,
@@ -13,6 +14,10 @@ describe('@ns-experiment/core Dialogs', () => {
   afterEach(() => {
     setDialogAdapter(null);
     delete (globalThis as Record<string, unknown>)['org'];
+    delete (globalThis as unknown as Record<symbol, unknown>)[
+      Symbol.for('@ns-experiment/desktop-host-bridge')
+    ];
+    Application.reset();
   });
 
   it('delegates alert, confirm, prompt, and action to a custom DialogAdapter', async () => {
@@ -125,6 +130,55 @@ describe('@ns-experiment/core Dialogs', () => {
       'confirm:C|Sure?|OK|Cancel',
       'prompt:P|Name?|A|OK|Cancel',
       'action:Choose|Mode|Dismiss|Alpha/Beta',
+    ]);
+  });
+
+  it('bridges alert, confirm, Application.run, and systemAppearance through desktop host bridge', async () => {
+    const dialogCalls: Array<{ kind?: string; title?: string; message?: string }> = [];
+    let appearance: 'light' | 'dark' = 'dark';
+    let mountedRoot: unknown = null;
+
+    const sym = Symbol.for('@ns-experiment/desktop-host-bridge');
+    (globalThis as unknown as Record<symbol, unknown>)[sym] = {
+      platform: 'windows',
+      runtime: { platform: 'windows' },
+      getSystemAppearance: () => appearance,
+      getOrientation: () => 'landscape',
+      showDialog(opts: { kind?: string; title?: string; message?: string }) {
+        dialogCalls.push(opts);
+        return {
+          confirmed: opts.kind === 'confirm',
+          nativeShown: false,
+          backend: 'win32-messagebox',
+        };
+      },
+      mountRootView(root: unknown) {
+        mountedRoot = root;
+      },
+    };
+
+    expect(Application.windows).toBeDefined();
+    expect(Application.systemAppearance()).toBe('dark');
+    appearance = 'light';
+    expect(Application.systemAppearance()).toBe('light');
+
+    const rootObj = { id: 'desktop-root' };
+    Application.run({ create: () => rootObj });
+    expect(Application.getRootView()).toBe(rootObj);
+    expect(mountedRoot).toBe(rootObj);
+
+    await alert({ title: 'Desktop Alert', message: 'Hello Win32' });
+    const ok = await confirm({ title: 'Desktop Confirm', message: 'Proceed?' });
+    expect(ok).toBe(true);
+    expect(dialogCalls).toEqual([
+      { kind: 'alert', title: 'Desktop Alert', message: 'Hello Win32', okButtonText: 'OK' },
+      {
+        kind: 'confirm',
+        title: 'Desktop Confirm',
+        message: 'Proceed?',
+        okButtonText: 'OK',
+        cancelButtonText: 'Cancel',
+      },
     ]);
   });
 });

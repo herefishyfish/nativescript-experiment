@@ -18,6 +18,15 @@ import {
   WrapLayout,
 } from '@ns-experiment/compat';
 import {
+  A11yLiveRegion,
+  A11yProp,
+  A11yRole,
+  A11yState,
+  AnimControlOp,
+  AnimCurveKind,
+  AnimFlag,
+  AnimKind,
+  AnimTrackProp,
   CommandFlag,
   CommandProducer,
   CommandRingBuffer,
@@ -33,6 +42,8 @@ import {
   createDesktopPlatformDriver,
   createKernelHostRuntime,
 } from '@ns-experiment/host';
+import { registerDesktopApplicationHost } from '@ns-experiment/host/desktop';
+import { Application, Dialogs } from '@ns-experiment/core';
 import {
   WindowsTextProp,
   WindowsViewProp,
@@ -631,6 +642,224 @@ describeWin('@ns-experiment/host-windows C++17 real Win32 HWND platform-view hos
       desktop.simulateClick(btnRect.x + btnRect.width * 0.5, btnRect.y + btnRect.height * 0.5);
       expect(tapNode).toBe(btn);
     } finally {
+      host.destroy();
+    }
+  });
+
+  it('executes NSA1 binary animations (0x68/0x69) on real Win32 HWNDs with start/finish/cancel events, lazy a11y (0x64/0x65), and desktop Application/dialogs', async () => {
+    const encodeNsa1 = (opts: {
+      animId: number;
+      kind: number;
+      flags?: number;
+      durationMs: number;
+      delayMs?: number;
+      iterations?: number;
+      curveKind: number;
+      p0?: number;
+      p1?: number;
+      p2?: number;
+      p3?: number;
+      tracks: Array<{
+        propId: number;
+        stops: Array<{ offset: number; value: number; isColor?: boolean }>;
+      }>;
+    }): Uint8Array => {
+      let totalBytes = 64;
+      for (const tr of opts.tracks) {
+        totalBytes += 8 + tr.stops.length * 16;
+      }
+      const buf = new ArrayBuffer(totalBytes);
+      const dv = new DataView(buf);
+      dv.setUint32(0, 0x4e534131, true); // "NSA1"
+      dv.setUint32(4, 1, true);
+      dv.setUint32(8, opts.animId >>> 0, true);
+      dv.setUint32(12, opts.kind >>> 0, true);
+      dv.setUint32(16, (opts.flags ?? AnimFlag.FILL_FORWARDS) >>> 0, true);
+      dv.setFloat32(20, opts.durationMs, true);
+      dv.setFloat32(24, opts.delayMs ?? 0, true);
+      dv.setFloat32(28, opts.iterations ?? 1, true);
+      dv.setUint32(32, opts.curveKind >>> 0, true);
+      dv.setFloat32(36, opts.p0 ?? 0, true);
+      dv.setFloat32(40, opts.p1 ?? 0, true);
+      dv.setFloat32(44, opts.p2 ?? 0, true);
+      dv.setFloat32(48, opts.p3 ?? 0, true);
+      dv.setUint32(52, 0, true);
+      dv.setUint32(56, opts.tracks.length >>> 0, true);
+      dv.setUint32(60, 0, true);
+
+      let pos = 64;
+      for (const tr of opts.tracks) {
+        dv.setUint32(pos, tr.propId >>> 0, true);
+        dv.setUint32(pos + 4, tr.stops.length >>> 0, true);
+        pos += 8;
+        for (const s of tr.stops) {
+          dv.setFloat32(pos, s.offset, true);
+          if (s.isColor) dv.setUint32(pos + 4, s.value >>> 0, true);
+          else dv.setFloat32(pos + 4, s.value, true);
+          dv.setUint32(pos + 8, 0xffffffff, true);
+          dv.setUint32(pos + 12, 0, true);
+          pos += 16;
+        }
+      }
+      return new Uint8Array(buf);
+    };
+
+    const desktop = createWindowsDesktopRuntime({
+      title: 'Win32 NSA1 + A11y + Application Test',
+      width: 640,
+      height: 400,
+      darkMode: true,
+      hidden: true,
+      frameIntervalMs: 8,
+    });
+    const driver = createDesktopPlatformDriver(desktop, { ownsRuntime: true });
+    const host = createKernelHostRuntime({ driver });
+    const unregisterApp = registerDesktopApplicationHost(desktop);
+
+    const animEvents: Array<{ animId: number; event: string; nodeId: number }> = [];
+    const unsubAnim = host.registerAnimationEventListener((animId, event, nodeId) => {
+      animEvents.push({ animId, event, nodeId });
+    });
+
+    try {
+      const k = host.kernel;
+      const root = k.createNode(WidgetOpcode.VIEW);
+      const card = k.createNode(WidgetOpcode.VIEW);
+      const plainBtn = k.createNode(WidgetOpcode.BUTTON);
+      const a11yBtn = k.createNode(WidgetOpcode.BUTTON);
+
+      host.attachRoot(root);
+      k.setHostBgColor(root, 0x18181bff);
+      k.setStyleI32(root, StyleProp.FLEX_DIRECTION, FlexDirection.COLUMN);
+      k.setStyleEdgesF32(root, StyleProp.PADDING, 16, EdgeMask.ALL);
+      k.setStyleF32(root, StyleProp.GAP, 12);
+
+      k.setStyleF32(card, StyleProp.WIDTH, 180);
+      k.setStyleF32(card, StyleProp.HEIGHT, 80);
+      k.setHostBgColor(card, 0x2563ebff);
+
+      k.setStyleF32(plainBtn, StyleProp.WIDTH, 140);
+      k.setStyleF32(plainBtn, StyleProp.HEIGHT, 36);
+      k.setWidgetStringProp(plainBtn, WidgetOpcode.BUTTON, 1, 'Plain');
+
+      k.setStyleF32(a11yBtn, StyleProp.WIDTH, 140);
+      k.setStyleF32(a11yBtn, StyleProp.HEIGHT, 36);
+      k.setWidgetStringProp(a11yBtn, WidgetOpcode.BUTTON, 1, 'Submit');
+
+      // Lazy native accessibility (0x64 / 0x65) ONLY on a11yBtn (plainBtn stays unannotated!)
+      k.setHostA11yI32(a11yBtn, A11yProp.ENABLED, 1);
+      k.setHostA11yI32(a11yBtn, A11yProp.HIDDEN, 0);
+      k.setHostA11yI32(a11yBtn, A11yProp.ROLE, A11yRole.BUTTON);
+      k.setHostA11yI32(a11yBtn, A11yProp.STATE, A11yState.SELECTED);
+      k.setHostA11yI32(a11yBtn, A11yProp.LIVE_REGION, A11yLiveRegion.POLITE);
+      k.setHostA11yI32(a11yBtn, A11yProp.HEADING, 1);
+      k.setHostA11yStr(a11yBtn, A11yProp.LABEL, 'Submit Order');
+      k.setHostA11yStr(a11yBtn, A11yProp.HINT, 'Confirms your order');
+      k.setHostA11yStr(a11yBtn, A11yProp.VALUE, 'ready');
+      k.setHostA11yStr(a11yBtn, A11yProp.IDENTIFIER, 'order-submit-btn');
+
+      k.appendChild(root, card);
+      k.appendChild(root, plainBtn);
+      k.appendChild(root, a11yBtn);
+      k.flush();
+
+      // 1. Verify lazy accessibility: zero allocation on unannotated node, native applied on annotated node
+      expect(desktop.getNodeA11y?.(Number(plainBtn))).toBeNull();
+      const a11y = desktop.getNodeA11y?.(Number(a11yBtn));
+      expect(a11y).not.toBeNull();
+      expect(a11y!.nativeApplied).toBe(true);
+      expect(a11y!.label).toBe('Submit Order');
+      expect(a11y!.hint).toBe('Confirms your order');
+      expect(a11y!.value).toBe('ready');
+      expect(a11y!.identifier).toBe('order-submit-btn');
+      expect(a11y!.role).toBe(A11yRole.BUTTON);
+      expect(a11y!.state).toBe(A11yState.SELECTED);
+      expect(a11y!.liveRegion).toBe(A11yLiveRegion.POLITE);
+      expect(a11y!.heading).toBe(true);
+      expect(a11y!.enabled).toBe(true);
+      expect(a11y!.hidden).toBe(false);
+
+      // 2. Submit a fast 60ms NSA1 timing animation (translateX 0->48, opacity 1->0.4, scaleX 1->1.2, bgColor)
+      const anim1Bytes = encodeNsa1({
+        animId: 101,
+        kind: AnimKind.TIMING,
+        flags: AnimFlag.FILL_FORWARDS,
+        durationMs: 60,
+        curveKind: AnimCurveKind.CUBIC_BEZIER,
+        p0: 0.25,
+        p1: 0.1,
+        p2: 0.25,
+        p3: 1.0,
+        tracks: [
+          { propId: AnimTrackProp.TRANSLATE_X, stops: [{ offset: 0, value: 0 }, { offset: 1, value: 48 }] },
+          { propId: AnimTrackProp.OPACITY, stops: [{ offset: 0, value: 1 }, { offset: 1, value: 0.4 }] },
+          { propId: AnimTrackProp.SCALE_X, stops: [{ offset: 0, value: 1 }, { offset: 1, value: 1.2 }] },
+          {
+            propId: AnimTrackProp.BACKGROUND_COLOR,
+            stops: [
+              { offset: 0, value: 0x2563ebff, isColor: true },
+              { offset: 1, value: 0x10b981ff, isColor: true },
+            ],
+          },
+        ],
+      });
+      k.submitHostAnimation(card, AnimKind.TIMING, anim1Bytes);
+      k.flush();
+
+      // Wait ~140ms pumping real Win32 OS frames until anim 101 finishes
+      await desktop.waitFrames(18);
+      const visAfter = desktop.getNodeVisualState?.(Number(card));
+      expect(visAfter).not.toBeNull();
+      expect(visAfter!.translateX).toBeCloseTo(48, 1);
+      expect(visAfter!.opacity).toBeCloseTo(0.4, 2);
+      expect(visAfter!.scaleX).toBeCloseTo(1.2, 2);
+      expect(visAfter!.backgroundColor).toBe(0x10b981ff);
+      expect(animEvents).toContainEqual({ animId: 101, event: 'start', nodeId: Number(card) });
+      expect(animEvents).toContainEqual({ animId: 101, event: 'finish', nodeId: Number(card) });
+
+      // 3. Submit a longer 5000ms animation and cancel it via OP_HOST_ANIM_CONTROL (0x69)
+      const anim2Bytes = encodeNsa1({
+        animId: 102,
+        kind: AnimKind.TIMING,
+        flags: AnimFlag.FILL_FORWARDS,
+        durationMs: 5000,
+        curveKind: AnimCurveKind.LINEAR,
+        tracks: [
+          { propId: AnimTrackProp.TRANSLATE_Y, stops: [{ offset: 0, value: 0 }, { offset: 1, value: 200 }] },
+        ],
+      });
+      k.submitHostAnimation(card, AnimKind.TIMING, anim2Bytes);
+      k.flush();
+      expect(desktop.getActiveAnimationCount?.()).toBe(1);
+
+      k.controlHostAnimation(card, AnimControlOp.CANCEL, 102, 0);
+      k.flush();
+      await desktop.waitFrames(2);
+      expect(desktop.getActiveAnimationCount?.()).toBe(0);
+      expect(animEvents).toContainEqual({ animId: 102, event: 'start', nodeId: Number(card) });
+      expect(animEvents).toContainEqual({ animId: 102, event: 'cancel', nodeId: Number(card) });
+
+      // 4. Desktop Application lifecycle + non-blocking native Win32 dialogs (hidden: true)
+      expect(Application.windows).toBeDefined();
+      expect(Application.systemAppearance()).toBe('dark');
+      desktop.setDarkMode(false);
+      expect(Application.systemAppearance()).toBe('light');
+
+      const dlgRes = desktop.showDialog?.({
+        kind: 'confirm',
+        title: 'Win32 Dialog',
+        message: 'Headless verify',
+      });
+      expect(dlgRes?.backend).toBe('win32-messagebox');
+      expect(dlgRes?.confirmed).toBe(true);
+      expect(dlgRes?.nativeShown).toBe(false);
+
+      await Dialogs.alert({ title: 'Core Alert', message: 'Non-blocking Win32' });
+      expect(await Dialogs.confirm({ title: 'Core Confirm', message: 'Proceed?' })).toBe(true);
+    } finally {
+      unsubAnim();
+      unregisterApp();
+      Application.reset();
       host.destroy();
     }
   });

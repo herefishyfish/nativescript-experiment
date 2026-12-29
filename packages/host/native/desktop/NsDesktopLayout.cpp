@@ -96,6 +96,7 @@ bool NsDesktopEngine::shouldFlattenNode(const NsDesktopNode& n) const {
   if (n.clipToBounds) return false;
   if (n.tapEnabled && !n.pointerEventsNone) return false;
   if (n.hasTransform) return false;
+  if (n.a11y != nullptr) return false;
   if (n.opacity < 0.999f) return false;
   if (n.visibility != 0) return false;
   if (n.hasCssVisual && mason_) {
@@ -136,6 +137,7 @@ void NsDesktopEngine::syncMasonNodeFlags(const NsDesktopNode& n) {
   const bool interactive =
     !n.pointerEventsNone &&
     (n.tapEnabled ||
+     n.a11y != nullptr ||
      n.kind == NodeKind::Button ||
      n.kind == NodeKind::Input ||
      n.kind == NodeKind::Switch ||

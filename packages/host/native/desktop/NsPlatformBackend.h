@@ -4,6 +4,7 @@
 #include "ns_mason_v2.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -23,6 +24,17 @@ class NsDesktopEngine;
 using NsNativeViewHandle = uintptr_t;
 
 /**
+ * Callback allowing native widget plugins (e.g. Win32 `SysListView32` or GTK4
+ * `GtkListView`) to emit named string-payload events (`"itemTap"`, `"scroll"`,
+ * `"loadMoreItems"`, etc.) back to JS `PlatformHostDriver.onNodeValueEvent`.
+ */
+using NsPluginValueEventFn = std::function<void(
+  uint32_t nodeId,
+  const std::string& eventName,
+  const std::string& rawValue
+)>;
+
+/**
  * Dynamic widget plugin SPI for `NS_OP_CREATE_DYNAMIC (0x09)` and
  * `NS_OP_WIDGET_DYNAMIC (0xFF)`.
  *
@@ -33,7 +45,7 @@ class NsDesktopWidgetPlugin {
 public:
   virtual ~NsDesktopWidgetPlugin() = default;
 
-  /** Canonical qualified widget name, e.g. `"ns/DatePicker"`. */
+  /** Canonical qualified widget name, e.g. `"ns/CollectionView"`. */
   virtual std::string qualifiedName() const = 0;
 
   /** Optional backend ID (`0` = auto/dynamic). */
@@ -41,6 +53,12 @@ public:
 
   /** Declared property names mapped deterministically to 1-based wire IDs. */
   virtual std::vector<std::string> propNames() const { return {}; }
+
+  /** Optional host engine binding called before view creation. */
+  virtual void setEngine(NsDesktopEngine* /*engine*/) {}
+
+  /** Optional named node-value event callback (`eventName`, `rawValue`). */
+  virtual void setEventCallback(NsPluginValueEventFn /*callback*/) {}
 
   /** Create a real OS native view (e.g. `HWND` or `GtkWidget*`). */
   virtual NsNativeViewHandle createView(
@@ -63,6 +81,43 @@ public:
     uint32_t slabLen
   ) = 0;
 
+  /** Optional callback invoked after Mason applies a frame to the plugin view. */
+  virtual void onFrameApplied(
+    uint32_t /*nodeId*/,
+    NsNativeViewHandle /*handle*/,
+    float /*widthDip*/,
+    float /*heightDip*/
+  ) {}
+
+  /** Optional callback invoked when host dark mode changes. */
+  virtual void onDarkModeChanged(
+    uint32_t /*nodeId*/,
+    NsNativeViewHandle /*handle*/,
+    bool /*dark*/
+  ) {}
+
+  /** Optional platform notification hook (e.g. Win32 `WM_NOTIFY` routed from parent HWND). */
+  virtual bool onPlatformNotify(
+    uint32_t /*nodeId*/,
+    NsNativeViewHandle /*handle*/,
+    uint32_t /*message*/,
+    uintptr_t /*wParam*/,
+    intptr_t /*lParam*/,
+    intptr_t* /*outResult*/
+  ) {
+    return false;
+  }
+
+  /** Optional synthetic click hook for automated E2E tests (`localX`, `localY` in DIPs). */
+  virtual bool onSimulateClick(
+    uint32_t /*nodeId*/,
+    NsNativeViewHandle /*handle*/,
+    float /*localX*/,
+    float /*localY*/
+  ) {
+    return false;
+  }
+
   /** Optional intrinsic measurement callback for Rust `ns-mason-core` v2. */
   virtual ns_measure_size_t measure(
     uint32_t /*nodeId*/,
@@ -80,12 +135,25 @@ public:
 };
 
 /**
+ * Zero-manifest C factory registration macro recognized by `@ns-experiment/vite-plugin`
+ * (`emitNativePluginRegistry` -> `ns_generated_plugins.h`).
+ * Place at global scope in the plugin `.cpp`:
+ *   `NS_REGISTER_WIDGET_PLUGIN("ns/CollectionView", NsWin32CollectionViewPlugin)`
+ */
+#define NS_REGISTER_WIDGET_PLUGIN(QualifiedName, ClassName) \
+  extern "C" void* ns_create_widget_plugin_##ClassName() { \
+    return static_cast<::ns::desktop::NsDesktopWidgetPlugin*>(new ClassName()); \
+  }
+
+/**
  * Process-wide registry for statically linked or dynamically loaded C++
  * `NsDesktopWidgetPlugin` implementations (populated by Vite-generated C++
  * plugin registries or direct `registerPlugin` calls).
  */
 class NsDesktopPluginRegistry {
 public:
+  using FactoryFn = void* (*)();
+
   static NsDesktopPluginRegistry& instance() {
     static NsDesktopPluginRegistry reg;
     return reg;
@@ -95,6 +163,19 @@ public:
     if (!plugin) return;
     std::lock_guard<std::mutex> lock(mu_);
     plugins_[plugin->qualifiedName()] = std::move(plugin);
+  }
+
+  /** Hook called by `ns::generated::registerAllNativePlugins(registry)`. */
+  void registerWidgetPlugin(const char* /*packageName*/, const char* /*symbolName*/, FactoryFn factory) {
+    if (!factory) return;
+    auto* raw = static_cast<NsDesktopWidgetPlugin*>(factory());
+    if (!raw) return;
+    registerPlugin(std::shared_ptr<NsDesktopWidgetPlugin>(raw));
+  }
+
+  /** Hook called by `ns::generated::registerAllNativePlugins(registry)`. */
+  void registerLayoutBackend(const char* /*packageName*/, const char* /*symbolName*/, FactoryFn /*factory*/) {
+    // Desktop layout is driven by Rust `ns-mason-core` v2 directly.
   }
 
   std::shared_ptr<NsDesktopWidgetPlugin> find(const std::string& qualifiedName) const {
@@ -118,6 +199,13 @@ private:
   mutable std::mutex mu_;
   std::unordered_map<std::string, std::shared_ptr<NsDesktopWidgetPlugin>> plugins_;
 };
+
+/**
+ * Registers all compile-time discovered desktop plugins when built with
+ * `-DNS_HAS_GENERATED_PLUGINS` (including `ns_generated_plugins.h`).
+ * Safe to call multiple times (guarded with `std::call_once`).
+ */
+void nsRegisterCompiledDesktopPlugins(NsDesktopPluginRegistry& registry);
 
 /**
  * Pure real-platform-view OS backend interface implemented once per desktop OS:
@@ -167,6 +255,31 @@ public:
   /** Capture the real native OS window / widget tree to a PNG file. */
   virtual bool captureScreenshot(const std::string& pngPath, std::string& errOut) = 0;
 
+  /**
+   * Toggle native OS animation cadence timer / frame tick (e.g. Win32 `SetTimer` ~16ms,
+   * GTK4 `gtk_widget_add_tick_callback`). When false, zero idle CPU is used.
+   */
+  virtual void setAnimationTickActive(bool /*active*/) {}
+
+  /**
+   * Show a native OS modal dialog (`MessageBoxW` on Win32, `GtkAlertDialog` on GTK4).
+   * When the window was created with `hidden: true`, resolves non-blockingly so CI/smoke
+   * tests never hang waiting on a modal click.
+   */
+  virtual NsDialogResult showDialog(const NsDialogOptions& /*opts*/) {
+    return NsDialogResult{true, false, "headless"};
+  }
+
+  /** Apply lazy native accessibility properties to `nodeId`'s real OS view. */
+  virtual bool applyNodeA11y(uint32_t /*nodeId*/, const NsNodeA11y& /*a11y*/) {
+    return false;
+  }
+
+  /** Returns true if native OS accessibility metadata was applied to `nodeId`. */
+  virtual bool hasNativeA11yApplied(uint32_t /*nodeId*/) const {
+    return false;
+  }
+
   // --------------------------------------------------------------------------
   // Real Native Platform View Lifecycle
   // --------------------------------------------------------------------------
@@ -194,6 +307,27 @@ public:
     (void)nodeId;
     (void)platformHandle;
     return false;
+  }
+
+  /**
+   * Convenience helper for plugins adopting a real OS native view (`HWND` on Win32,
+   * `GtkWidget*` on GTK4) with optional expected class name hint.
+   */
+  virtual bool adoptPluginNativeView(
+    uint32_t nodeId,
+    void* nativeHandle,
+    const char* /*className*/ = nullptr
+  ) {
+    return adoptNativeView(nodeId, reinterpret_cast<NsNativeViewHandle>(nativeHandle));
+  }
+
+  /**
+   * Return the real OS parent container handle (`HWND` on Win32, `GtkWidget*` on GTK4)
+   * for attaching child controls under `parentNodeId` (`0` = top-level host window container).
+   */
+  virtual NsNativeViewHandle getNativeParentHandle(uint32_t parentNodeId) const {
+    (void)parentNodeId;
+    return 0;
   }
 
   /** Destroy (or release if adopted) the native OS view for `nodeId`. */

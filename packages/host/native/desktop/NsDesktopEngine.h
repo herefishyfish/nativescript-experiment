@@ -1,6 +1,7 @@
 #pragma once
 
 #include "NsDesktopTypes.h"
+#include "NsDesktopAnimations.h"
 #include "NsPlatformBackend.h"
 #include "ns_mason_v2.h"
 
@@ -32,7 +33,7 @@ struct NsDynamicWidgetRegistration {
  * Delegates all OS-specific views, styling, measurement, events, and screenshots
  * strictly through `NsPlatformViewBackend`.
  */
-class NsDesktopEngine {
+class NsDesktopEngine : private anim::NsDesktopAnimHost {
 public:
   NsDesktopEngine();
   ~NsDesktopEngine();
@@ -57,6 +58,22 @@ public:
   bool getNodeRect(uint32_t nodeId, float& x, float& y, float& w, float& h);
   std::string getNativeViewClass(uint32_t nodeId) const;
   NsNativeViewHandle getNativeViewHandle(uint32_t nodeId) const;
+  const NsNodeA11y* getNodeA11y(uint32_t nodeId, bool* outNativeApplied = nullptr) const;
+  bool getNodeVisualState(
+    uint32_t nodeId,
+    float& opacity,
+    float& translateX,
+    float& translateY,
+    float& scaleX,
+    float& scaleY,
+    float& rotate,
+    uint32_t& bgColor
+  ) const;
+  uint32_t getActiveAnimationCount() const { return animEngine_.activeCount(); }
+  NsDialogResult showDialog(const NsDialogOptions& options);
+
+  /** Step active NSA1 native animations using monotonic clock (called by OS timer/tick & pumpEvents). */
+  bool tickAnimations();
 
   NsTextMetrics measureText(
     const std::string& utf8Text,
@@ -93,6 +110,7 @@ public:
   void onNativeTextChange(uint32_t nodeId, const std::string& utf8Text);
   void onNativeCheckedChange(uint32_t nodeId, bool checked);
   void onNativeValueChange(uint32_t nodeId, float value);
+  void onNativeValueEvent(uint32_t nodeId, const std::string& eventName, const std::string& rawValue);
   void onNativeScroll(uint32_t nodeId, float scrollX, float scrollY);
   void onNativeFocus(uint32_t nodeId);
   void onNativeBlur(uint32_t nodeId);
@@ -158,6 +176,15 @@ private:
   static uint8_t masonLayoutModeForOpcode(uint8_t opcode);
   static float normalizeMasonUnitValue(float value, uint32_t unit);
 
+  // anim::NsDesktopAnimHost implementation
+  bool hasAnimNode(uint32_t nodeId) const override;
+  float readAnimScalar(uint32_t nodeId, uint32_t propId) const override;
+  uint32_t readAnimColorRgba(uint32_t nodeId) const override;
+  void applyAnimScalar(uint32_t nodeId, uint32_t propId, float value) override;
+  void applyAnimColorRgba(uint32_t nodeId, uint32_t rgba) override;
+  void emitAnimEvent(uint32_t nodeId, NsDesktopEventType evType, uint32_t animId) override;
+  void applyLiveNodeFrame(const NsDesktopNode& n);
+
   // Helpers
   void pushEvent(const NsDesktopEvent& ev);
   static float bitsToFloat(uint32_t bits);
@@ -203,6 +230,7 @@ private:
   std::vector<ns_layout_rect_t> masonRectBuf_;
 
   std::vector<NsDesktopEvent> pendingEvents_;
+  anim::NsDesktopAnimationEngine animEngine_{this};
 };
 
 } // namespace ns::desktop

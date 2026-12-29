@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -172,6 +173,72 @@ enum A11yPropId : uint16_t {
   A11Y_HINT = 11,
   A11Y_VALUE = 12,
   A11Y_IDENTIFIER = 13,
+};
+
+enum A11yRoleId : int32_t {
+  A11Y_ROLE_NONE = 0,
+  A11Y_ROLE_BUTTON = 1,
+  A11Y_ROLE_LINK = 2,
+  A11Y_ROLE_HEADER = 3,
+  A11Y_ROLE_IMAGE = 4,
+  A11Y_ROLE_IMAGE_BUTTON = 5,
+  A11Y_ROLE_SEARCH = 6,
+  A11Y_ROLE_SUMMARY = 7,
+  A11Y_ROLE_STATIC_TEXT = 8,
+  A11Y_ROLE_ADJUSTABLE = 9,
+  A11Y_ROLE_CHECKBOX = 10,
+  A11Y_ROLE_SWITCH = 11,
+  A11Y_ROLE_RADIO_BUTTON = 12,
+  A11Y_ROLE_TAB = 13,
+  A11Y_ROLE_PROGRESS_BAR = 14,
+  A11Y_ROLE_SPIN_BUTTON = 15,
+  A11Y_ROLE_PLAYS_SOUND = 16,
+  A11Y_ROLE_KEYBOARD_KEY = 17,
+};
+
+enum A11yStateId : int32_t {
+  A11Y_STATE_NORMAL = 0,
+  A11Y_STATE_SELECTED = 1,
+  A11Y_STATE_CHECKED = 2,
+  A11Y_STATE_UNCHECKED = 3,
+  A11Y_STATE_DISABLED = 4,
+};
+
+enum A11yLiveRegionId : int32_t {
+  A11Y_LIVE_NONE = 0,
+  A11Y_LIVE_POLITE = 1,
+  A11Y_LIVE_ASSERTIVE = 2,
+};
+
+/**
+ * Lazy accessibility metadata allocated ONLY for nodes that receive `0x64`/`0x65`.
+ * Zero overhead on unannotated nodes.
+ */
+struct NsNodeA11y {
+  bool enabled = true;
+  bool hidden = false;
+  int32_t role = A11Y_ROLE_NONE;
+  int32_t state = A11Y_STATE_NORMAL;
+  int32_t liveRegion = A11Y_LIVE_NONE;
+  bool heading = false;
+  std::string label;
+  std::string hint;
+  std::string value;
+  std::string identifier;
+};
+
+struct NsDialogOptions {
+  std::string kind = "alert"; // "alert" | "confirm"
+  std::string title;
+  std::string message;
+  std::string okButtonText = "OK";
+  std::string cancelButtonText = "Cancel";
+};
+
+struct NsDialogResult {
+  bool confirmed = true;
+  bool nativeShown = false;
+  std::string backend;
 };
 
 enum TransformPropId : uint16_t {
@@ -348,6 +415,10 @@ enum class NsDesktopEventType : uint8_t {
   Focus,
   Blur,
   Close,
+  NodeValue,
+  AnimStart,
+  AnimFinish,
+  AnimCancel,
 };
 
 struct NsColorRgba {
@@ -421,6 +492,8 @@ struct NsDesktopEvent {
   float width = 0.0f;
   float height = 0.0f;
   std::string text;
+  std::string eventName;
+  uint32_t animId = 0;
   bool checked = false;
   float value = 0.0f;
   float scrollX = 0.0f;
@@ -502,6 +575,16 @@ struct NsDesktopNode {
   bool hasTransform = false;
   float translateX = 0.0f;
   float translateY = 0.0f;
+  float scaleX = 1.0f;
+  float scaleY = 1.0f;
+  float rotate = 0.0f;
+  float rotateX = 0.0f;
+  float rotateY = 0.0f;
+  float originX = 0.5f;
+  float originY = 0.5f;
+
+  // Lazy accessibility state (nullptr when unannotated — zero heap allocation!)
+  std::unique_ptr<NsNodeA11y> a11y;
 
   // Scroll state mirrored for world-rect calculation and content sizing
   int scrollOrientation = 0; // 0=vertical, 1=horizontal

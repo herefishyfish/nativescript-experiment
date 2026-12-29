@@ -156,6 +156,24 @@ interface AndroidDialogGlobals {
   };
 }
 
+const DESKTOP_HOST_BRIDGE_SYMBOL = Symbol.for('@ns-experiment/desktop-host-bridge');
+
+interface DesktopDialogHostBridge {
+  showDialog?(options: {
+    kind?: 'alert' | 'confirm';
+    title?: string;
+    message?: string;
+    okButtonText?: string;
+    cancelButtonText?: string;
+  }): { confirmed: boolean; nativeShown: boolean; backend: string };
+}
+
+function getDesktopDialogBridge(): DesktopDialogHostBridge | null {
+  const g = globalThis as unknown as Record<symbol, unknown>;
+  const bridge = g[DESKTOP_HOST_BRIDGE_SYMBOL] as DesktopDialogHostBridge | undefined;
+  return bridge && typeof bridge.showDialog === 'function' ? bridge : null;
+}
+
 let customDialogAdapter: DialogAdapter | null = null;
 
 /** Registers a custom dialog adapter (used by desktop/iOS hosts or unit tests). */
@@ -277,6 +295,16 @@ export function alert(options: string | AlertOptions): Promise<void> {
       );
     });
   }
+  const desktop = getDesktopDialogBridge();
+  if (desktop?.showDialog) {
+    desktop.showDialog({
+      kind: 'alert',
+      title: opts.title ?? DialogStrings.ALERT,
+      message: opts.message ?? '',
+      okButtonText: opts.okButtonText ?? DialogStrings.OK,
+    });
+    return Promise.resolve();
+  }
   return Promise.resolve();
 }
 
@@ -301,6 +329,17 @@ export function confirm(options: string | ConfirmOptions): Promise<boolean> {
         makeCallback(android.CallbackCtor, (payload) => resolve(payload === 'true')),
       );
     });
+  }
+  const desktop = getDesktopDialogBridge();
+  if (desktop?.showDialog) {
+    const res = desktop.showDialog({
+      kind: 'confirm',
+      title: opts.title ?? DialogStrings.CONFIRM,
+      message: opts.message ?? '',
+      okButtonText: opts.okButtonText ?? DialogStrings.OK,
+      cancelButtonText: opts.cancelButtonText ?? DialogStrings.CANCEL,
+    });
+    return Promise.resolve(Boolean(res.confirmed));
   }
   return Promise.resolve(false);
 }

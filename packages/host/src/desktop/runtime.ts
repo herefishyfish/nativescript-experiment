@@ -50,13 +50,19 @@ export interface DesktopHostEvent {
     | 'resize'
     | 'focus'
     | 'blur'
-    | 'close';
+    | 'close'
+    | 'nodeValue'
+    | 'anim:start'
+    | 'anim:finish'
+    | 'anim:cancel';
   nodeId: number;
   x?: number;
   y?: number;
   width?: number;
   height?: number;
   text?: string;
+  eventName?: string;
+  animId?: number;
   checked?: boolean;
   value?: number;
   scrollX?: number;
@@ -95,6 +101,44 @@ export interface DesktopRuntimeStats {
 export interface DesktopTextMetrics {
   width: number;
   height: number;
+}
+
+export interface DesktopNodeA11y {
+  enabled: boolean;
+  hidden: boolean;
+  role: number;
+  state: number;
+  liveRegion: number;
+  heading: boolean;
+  label: string;
+  hint: string;
+  value: string;
+  identifier: string;
+  nativeApplied: boolean;
+}
+
+export interface DesktopNodeVisualState {
+  opacity: number;
+  translateX: number;
+  translateY: number;
+  scaleX: number;
+  scaleY: number;
+  rotate: number;
+  backgroundColor: number;
+}
+
+export interface DesktopDialogOptions {
+  kind?: 'alert' | 'confirm' | undefined;
+  title?: string | undefined;
+  message?: string | undefined;
+  okButtonText?: string | undefined;
+  cancelButtonText?: string | undefined;
+}
+
+export interface DesktopDialogResult {
+  confirmed: boolean;
+  nativeShown: boolean;
+  backend: string;
 }
 
 export interface DesktopNativeHostStatsRaw {
@@ -160,6 +204,16 @@ export interface DesktopNativeHostAddon {
   registerDynamicWidget?(handle: unknown, name: string, spec?: unknown): number;
   syncWireRegistry?(handle: unknown, json?: string): string;
   getWireRegistryJson?(handle: unknown): string;
+  /** Optional lazy native accessibility introspection (returns undefined for unannotated nodes). */
+  getNodeA11y?(handle: unknown, nodeId: number): DesktopNodeA11y | undefined;
+  /** Optional visual/transform state introspection for verifying native NSA1 animations. */
+  getNodeVisualState?(handle: unknown, nodeId: number): DesktopNodeVisualState | undefined;
+  /** Optional active native animation count. */
+  getActiveAnimationCount?(handle: unknown): number;
+  /** Optional native OS modal dialog (`MessageBoxW` / `GtkAlertDialog`). */
+  showDialog?(handle: unknown, options: DesktopDialogOptions): DesktopDialogResult;
+  /** Optional dark-mode query. */
+  isDarkMode?(handle: unknown): boolean;
 }
 
 export interface DesktopRuntime {
@@ -186,10 +240,16 @@ export interface DesktopRuntime {
   getNodeRect(nodeId: number): Rect | null;
   getNativeViewClass?(nodeId: number): string | null;
   getNativeViewHandle?(nodeId: number): unknown | null;
+  getNodeA11y?(nodeId: number): DesktopNodeA11y | null;
+  getNodeVisualState?(nodeId: number): DesktopNodeVisualState | null;
+  getActiveAnimationCount?(): number;
+  showDialog?(options: DesktopDialogOptions): DesktopDialogResult;
+  readonly isDarkMode?: boolean;
   getWireRegistryJson?(): string | null;
   syncWireRegistry?(json?: string): string | null;
   registerDynamicWidget?(name: string, spec?: unknown): number;
   onEvent(listener: (event: DesktopHostEvent) => void): () => void;
+  onDarkModeChange?(listener: (dark: boolean) => void): () => void;
   getStats(): DesktopRuntimeStats;
   captureScreenshot(pngPath: string): void;
   simulateClick(x: number, y: number): void;
@@ -291,8 +351,10 @@ export function createDesktopRuntime(
   };
 
   const listeners = new Set<(event: DesktopHostEvent) => void>();
+  const darkModeListeners = new Set<(dark: boolean) => void>();
   const closeResolvers: Array<() => void> = [];
   const frameWaiters: Array<{ remaining: number; resolve: () => void }> = [];
+  let darkModeState = options.darkMode ?? true;
 
   const flushExternalRing = (ringBytes: Uint8Array | SharedArrayBuffer): number => {
     if (!handle || !open) return 0;
@@ -428,6 +490,12 @@ export function createDesktopRuntime(
     get isOpen() {
       return open;
     },
+    get isDarkMode() {
+      if (handle && open && addon.isDarkMode) {
+        darkModeState = Boolean(addon.isDarkMode(handle));
+      }
+      return darkModeState;
+    },
     flush: flushImpl,
     flushRing: flushExternalRing,
     pumpEvents,
@@ -441,7 +509,10 @@ export function createDesktopRuntime(
       if (handle && open) addon.setTitle(handle, title);
     },
     setDarkMode(dark: boolean) {
-      if (handle && open) addon.setDarkMode(handle, dark);
+      const next = Boolean(dark);
+      darkModeState = next;
+      if (handle && open) addon.setDarkMode(handle, next);
+      for (const fn of [...darkModeListeners]) fn(next);
     },
     resize(width: number, height: number) {
       if (!handle || !open) return;
@@ -475,6 +546,26 @@ export function createDesktopRuntime(
       flushImpl();
       return addon.getNativeViewHandle(handle, nodeId) ?? null;
     },
+    getNodeA11y(nodeId: number): DesktopNodeA11y | null {
+      if (!handle || !open || !addon.getNodeA11y) return null;
+      flushImpl();
+      return addon.getNodeA11y(handle, nodeId) ?? null;
+    },
+    getNodeVisualState(nodeId: number): DesktopNodeVisualState | null {
+      if (!handle || !open || !addon.getNodeVisualState) return null;
+      flushImpl();
+      return addon.getNodeVisualState(handle, nodeId) ?? null;
+    },
+    getActiveAnimationCount(): number {
+      if (!handle || !open || !addon.getActiveAnimationCount) return 0;
+      return addon.getActiveAnimationCount(handle);
+    },
+    showDialog(dialogOpts: DesktopDialogOptions): DesktopDialogResult {
+      if (!handle || !open || !addon.showDialog) {
+        return { confirmed: true, nativeShown: false, backend: `${descriptor.platform}-fallback` };
+      }
+      return addon.showDialog(handle, dialogOpts);
+    },
     getWireRegistryJson(): string | null {
       if (!handle || !open) return null;
       if (addon.getWireRegistryJson) return addon.getWireRegistryJson(handle) ?? null;
@@ -493,6 +584,12 @@ export function createDesktopRuntime(
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
+      };
+    },
+    onDarkModeChange(listener) {
+      darkModeListeners.add(listener);
+      return () => {
+        darkModeListeners.delete(listener);
       };
     },
     getStats(): DesktopRuntimeStats {
@@ -591,6 +688,7 @@ export function createDesktopPlatformDriver(
 
   const uiListeners = new Set<(event: PlatformHostUiEvent) => void>();
   const valueListeners = new Set<(nodeId: number, eventName: string, rawValue: string) => void>();
+  const animListeners = new Set<(eventName: string, nodeId: number, rawAnimId: unknown) => void>();
   const vpListeners = new Set<(width: number, height: number) => void>();
   const flushedNodes = new Set<number>();
   const pendingClickable = new Map<number, boolean>();
@@ -695,6 +793,24 @@ export function createDesktopPlatformDriver(
         for (const fn of [...valueListeners]) fn(ev.nodeId, 'scroll', val);
         return;
       }
+      case 'nodeValue': {
+        if (ev.eventName) {
+          for (const fn of [...valueListeners]) fn(ev.nodeId, ev.eventName, ev.text ?? '');
+        }
+        return;
+      }
+      case 'anim:start':
+      case 'anim:finish':
+      case 'anim:cancel': {
+        const animId = ev.animId ?? 0;
+        if (animListeners.size > 0) {
+          for (const fn of [...animListeners]) fn(ev.type, ev.nodeId, animId);
+          return;
+        }
+        const rawAnimId = String(animId);
+        for (const fn of [...valueListeners]) fn(ev.nodeId, ev.type, rawAnimId);
+        return;
+      }
       default:
         return;
     }
@@ -765,6 +881,15 @@ export function createDesktopPlatformDriver(
       };
     },
 
+    onAnimationEvent(
+      listener: (eventName: string, nodeId: number, rawAnimId: unknown) => void,
+    ): () => void {
+      animListeners.add(listener);
+      return () => {
+        animListeners.delete(listener);
+      };
+    },
+
     getWireRegistryJson(): string | null {
       return runtime.getWireRegistryJson?.() ?? null;
     },
@@ -800,6 +925,7 @@ export function createDesktopPlatformDriver(
       unsubDesktop();
       uiListeners.clear();
       valueListeners.clear();
+      animListeners.clear();
       vpListeners.clear();
       flushedNodes.clear();
       pendingClickable.clear();
@@ -807,5 +933,150 @@ export function createDesktopPlatformDriver(
         runtime.close();
       }
     },
+  };
+}
+
+const DESKTOP_HOST_BRIDGE_SYMBOL = Symbol.for('@ns-experiment/desktop-host-bridge');
+const CORE_APPLICATION_HOOK_SYMBOL = Symbol.for('@ns-experiment/core-application-hook');
+
+/** Cross-package desktop host bridge consumed by `@ns-experiment/core` (`Application` & `Dialogs`). */
+export interface DesktopHostBridge {
+  readonly platform: DesktopHostPlatform;
+  readonly runtime: DesktopRuntime;
+  getSystemAppearance(): 'light' | 'dark';
+  getOrientation(): 'portrait' | 'landscape';
+  showDialog(options: DesktopDialogOptions): DesktopDialogResult;
+  mountRootView?(rootView: unknown): void;
+}
+
+export interface DesktopApplicationTarget {
+  setPlatformHost(
+    platform: DesktopHostPlatform,
+    host:
+      | {
+          readonly platform: DesktopHostPlatform;
+          nativeApp?: unknown;
+          foregroundWindow?: unknown;
+          orientation?: () => 'portrait' | 'landscape' | 'unknown';
+          systemAppearance?: () => 'light' | 'dark';
+        }
+      | undefined,
+  ): void;
+  setSystemAppearance(appearance: 'light' | 'dark', notifyListeners?: boolean): void;
+  setOrientation(orientation: 'portrait' | 'landscape' | 'unknown', notifyListeners?: boolean): void;
+  notifyExit(data?: Record<string, unknown>): void;
+  on?(eventName: string, callback: (args: { rootView?: unknown }) => void): void;
+  off?(eventName: string, callback?: (args: { rootView?: unknown }) => void): void;
+}
+
+export interface RegisterDesktopApplicationHostOptions {
+  /** Optional explicit `@ns-experiment/core` `Application` instance (auto-discovered if omitted). */
+  readonly application?: DesktopApplicationTarget | undefined;
+  /** Optional hook invoked when `Application.run(...)` initializes a root view on desktop. */
+  readonly onRootView?: ((rootView: unknown) => void) | undefined;
+}
+
+/**
+ * Registers a live `DesktopRuntime` (Windows Win32 or Linux GTK4) as the active
+ * desktop `Application` + native `Dialogs` host for `@ns-experiment/core` without
+ * introducing circular package dependencies.
+ *
+ * Wires:
+ * - `Application.windows` / `Application.linux` / `Application.macos` platform host slot
+ * - `Application.systemAppearance()` & `systemAppearanceChanged` on `runtime.setDarkMode(...)`
+ * - `Application.orientation()` & `orientationChanged` on window resize
+ * - `Application.notifyExit(...)` on window close
+ * - `Dialogs.alert()` & `Dialogs.confirm()` -> real OS `MessageBoxW` / `GtkAlertDialog`
+ *   (non-blocking when created with `hidden: true`).
+ */
+export function registerDesktopApplicationHost(
+  runtime: DesktopRuntime,
+  options: RegisterDesktopApplicationHostOptions = {},
+): () => void {
+  const g = globalThis as unknown as Record<symbol, unknown>;
+
+  const getAppearance = (): 'light' | 'dark' => (runtime.isDarkMode ? 'dark' : 'light');
+  const getOrientation = (): 'portrait' | 'landscape' =>
+    runtime.width >= runtime.height ? 'landscape' : 'portrait';
+
+  const bridge: DesktopHostBridge = {
+    platform: runtime.platform,
+    runtime,
+    getSystemAppearance: getAppearance,
+    getOrientation,
+    showDialog(dialogOpts: DesktopDialogOptions): DesktopDialogResult {
+      return runtime.showDialog
+        ? runtime.showDialog(dialogOpts)
+        : { confirmed: true, nativeShown: false, backend: `${runtime.platform}-fallback` };
+    },
+    ...(options.onRootView ? { mountRootView: options.onRootView } : {}),
+  };
+
+  g[DESKTOP_HOST_BRIDGE_SYMBOL] = bridge;
+
+  const resolveApp = (): DesktopApplicationTarget | null =>
+    options.application ??
+    ((g[CORE_APPLICATION_HOOK_SYMBOL] as DesktopApplicationTarget | undefined) ?? null);
+
+  let attachedApp: DesktopApplicationTarget | null = null;
+  const initRootViewHandler = (args: { rootView?: unknown }): void => {
+    if (args.rootView !== undefined) {
+      options.onRootView?.(args.rootView);
+    }
+  };
+
+  const syncIntoApp = (app: DesktopApplicationTarget): void => {
+    attachedApp = app;
+    app.setPlatformHost(runtime.platform, {
+      platform: runtime.platform,
+      nativeApp: runtime,
+      foregroundWindow: runtime,
+      orientation: getOrientation,
+      systemAppearance: getAppearance,
+    });
+    app.setSystemAppearance(getAppearance(), false);
+    app.setOrientation(getOrientation(), false);
+    if (options.onRootView) {
+      app.on?.('initRootView', initRootViewHandler);
+    }
+  };
+
+  const initialApp = resolveApp();
+  if (initialApp) {
+    syncIntoApp(initialApp);
+  }
+
+  const unsubEvents = runtime.onEvent((ev) => {
+    const app = attachedApp ?? resolveApp();
+    if (!app) return;
+    if (ev.type === 'resize') {
+      const w = ev.width ?? runtime.width;
+      const h = ev.height ?? runtime.height;
+      app.setOrientation(w >= h ? 'landscape' : 'portrait', true);
+    } else if (ev.type === 'close') {
+      app.notifyExit({ [runtime.platform]: runtime });
+    }
+  });
+
+  const unsubDark =
+    runtime.onDarkModeChange?.((dark) => {
+      const app = attachedApp ?? resolveApp();
+      if (!app) return;
+      app.setSystemAppearance(dark ? 'dark' : 'light', true);
+    }) ?? (() => {});
+
+  return () => {
+    unsubEvents();
+    unsubDark();
+    if (attachedApp) {
+      if (options.onRootView) {
+        attachedApp.off?.('initRootView', initRootViewHandler);
+      }
+      attachedApp.setPlatformHost(runtime.platform, undefined);
+      attachedApp = null;
+    }
+    if (g[DESKTOP_HOST_BRIDGE_SYMBOL] === bridge) {
+      delete g[DESKTOP_HOST_BRIDGE_SYMBOL];
+    }
   };
 }

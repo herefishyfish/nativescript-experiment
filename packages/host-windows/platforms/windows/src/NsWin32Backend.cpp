@@ -10,6 +10,7 @@
 #include <commctrl.h>
 #include <uxtheme.h>
 #include <dwmapi.h>
+#include <oleacc.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 
@@ -55,6 +56,51 @@ constexpr const wchar_t* kContainerClass = L"NativeScriptWin32Container";
 constexpr const wchar_t* kScrollViewClass = L"NativeScriptWin32ScrollView";
 constexpr int kSliderTrackSteps = 1000;
 constexpr int kProgressSteps = 1000;
+constexpr UINT_PTR kAnimTimerId = 0x4E53u;
+
+// Inline COM GUIDs for MSAA IAccPropServices (implemented in oleacc.dll via ole32.lib CoCreateInstance)
+static const GUID kClsidAccPropServices = {
+  0xb5f8350b, 0x0548, 0x48b1, {0xa6, 0xee, 0x88, 0xbd, 0x00, 0xb4, 0xa5, 0xe7}
+};
+static const GUID kIidAccPropServices = {
+  0x6e26e776, 0x04f0, 0x495d, {0x80, 0xe4, 0x33, 0x30, 0x35, 0x2e, 0x31, 0x69}
+};
+static const GUID kPropIdAccName = {
+  0x608d3df8, 0x8128, 0x4aa7, {0xa4, 0x28, 0xf5, 0x5e, 0x49, 0x26, 0x72, 0x91}
+};
+static const GUID kPropIdAccDescription = {
+  0x4d48dfe4, 0xbd3f, 0x491f, {0xa6, 0x48, 0x49, 0x2d, 0x6f, 0x20, 0xc5, 0x88}
+};
+static const GUID kPropIdAccValue = {
+  0x123fe4bd, 0x3bf7, 0x44aa, {0x83, 0xcf, 0x32, 0x78, 0x9f, 0x33, 0x81, 0x64}
+};
+static const GUID kPropIdAccRole = {
+  0xcb905ff2, 0x7bd1, 0x4c05, {0xb3, 0xc8, 0xe6, 0xc2, 0x41, 0x36, 0x4d, 0x70}
+};
+static const GUID kPropIdAccState = {
+  0xa8d4d5b0, 0x0a21, 0x42d0, {0xa5, 0xc0, 0x51, 0x4e, 0x98, 0x4f, 0x45, 0x7b}
+};
+
+LONG mapA11yRoleToMsaa(int32_t role) {
+  switch (role) {
+    case A11Y_ROLE_BUTTON:
+    case A11Y_ROLE_IMAGE_BUTTON: return ROLE_SYSTEM_PUSHBUTTON;
+    case A11Y_ROLE_LINK: return ROLE_SYSTEM_LINK;
+    case A11Y_ROLE_HEADER: return ROLE_SYSTEM_STATICTEXT;
+    case A11Y_ROLE_IMAGE: return ROLE_SYSTEM_GRAPHIC;
+    case A11Y_ROLE_SEARCH: return ROLE_SYSTEM_TEXT;
+    case A11Y_ROLE_STATIC_TEXT:
+    case A11Y_ROLE_SUMMARY: return ROLE_SYSTEM_STATICTEXT;
+    case A11Y_ROLE_ADJUSTABLE: return ROLE_SYSTEM_SLIDER;
+    case A11Y_ROLE_CHECKBOX: return ROLE_SYSTEM_CHECKBUTTON;
+    case A11Y_ROLE_SWITCH: return ROLE_SYSTEM_CHECKBUTTON;
+    case A11Y_ROLE_RADIO_BUTTON: return ROLE_SYSTEM_RADIOBUTTON;
+    case A11Y_ROLE_TAB: return ROLE_SYSTEM_PAGETAB;
+    case A11Y_ROLE_PROGRESS_BAR: return ROLE_SYSTEM_PROGRESSBAR;
+    case A11Y_ROLE_SPIN_BUTTON: return ROLE_SYSTEM_SPINBUTTON;
+    default: return ROLE_SYSTEM_CLIENT;
+  }
+}
 
 bool gClassesRegistered = false;
 bool gComCtlInitialized = false;
@@ -290,6 +336,12 @@ struct Win32ViewRecord {
   float borderWidth = 0.0f;
   float cornerRadius = 0.0f;
   uint8_t visibility = 0;
+  float opacity = 1.0f;
+  float scaleX = 1.0f;
+  float scaleY = 1.0f;
+  float rotate = 0.0f;
+  bool layeredByOpacity = false;
+  bool a11yApplied = false;
   bool tapEnabled = false;
   bool suppressEvents = false;
 
@@ -375,6 +427,7 @@ public:
     minWidth_ = std::max(240, opts.minWidth);
     minHeight_ = std::max(180, opts.minHeight);
     darkMode_ = opts.darkMode;
+    hidden_ = opts.hidden;
     windowBgColor_ = opts.backgroundColor;
     clientWidthDip_ = static_cast<float>(std::max(160, opts.width));
     clientHeightDip_ = static_cast<float>(std::max(120, opts.height));
@@ -460,6 +513,10 @@ public:
     bitmapCache_.clear();
 
     if (hwnd_) {
+      if (animTimerActive_) {
+        KillTimer(hwnd_, kAnimTimerId);
+        animTimerActive_ = false;
+      }
       HWND h = hwnd_;
       hwnd_ = nullptr;
       SetWindowLongPtrW(h, GWLP_USERDATA, 0);
@@ -474,6 +531,7 @@ public:
     if (editBgBrush_) { DeleteObject(editBgBrush_); editBgBrush_ = nullptr; }
 
     bitmapCache_.setFactory(nullptr);
+    accPropServices_.Reset();
     wicFactory_.Reset();
     if (comInitialized_) {
       CoUninitialize();
@@ -496,6 +554,11 @@ public:
     for (auto& kv : views_) {
       if (!kv.second) continue;
       applyThemeToControl(*kv.second);
+      if (kv.second->plugin && kv.second->hwnd) {
+        kv.second->plugin->onDarkModeChanged(
+          kv.first, reinterpret_cast<NsNativeViewHandle>(kv.second->hwnd), dark
+        );
+      }
       if (kv.second->hwnd) {
         InvalidateRect(kv.second->hwnd, nullptr, TRUE);
       }
@@ -542,6 +605,102 @@ public:
   std::string getDisplayBackend() const override { return "win32-hwnd"; }
   float getWidth() const override { return clientWidthDip_; }
   float getHeight() const override { return clientHeightDip_; }
+
+  void setAnimationTickActive(bool active) override {
+    if (!hwnd_) {
+      animTimerActive_ = false;
+      return;
+    }
+    if (active && !animTimerActive_) {
+      SetTimer(hwnd_, kAnimTimerId, 16u, nullptr);
+      animTimerActive_ = true;
+    } else if (!active && animTimerActive_) {
+      KillTimer(hwnd_, kAnimTimerId);
+      animTimerActive_ = false;
+    }
+  }
+
+  NsDialogResult showDialog(const NsDialogOptions& opts) override {
+    NsDialogResult res{};
+    res.backend = "win32-messagebox";
+    if (hidden_ || !hwnd_ || !IsWindowVisible(hwnd_)) {
+      res.confirmed = true;
+      res.nativeShown = false;
+      return res;
+    }
+    std::wstring wTitle = utf8ToWide(opts.title.empty() ? "NativeScript" : opts.title);
+    std::wstring wMsg = utf8ToWide(opts.message);
+    UINT flags = (opts.kind == "confirm" ? MB_OKCANCEL : MB_OK) | MB_ICONINFORMATION;
+    int clicked = MessageBoxW(hwnd_, wMsg.c_str(), wTitle.c_str(), flags);
+    res.nativeShown = true;
+    res.confirmed = (clicked == IDOK || clicked == IDYES);
+    return res;
+  }
+
+  bool applyNodeA11y(uint32_t nodeId, const NsNodeA11y& a11y) override {
+    auto it = views_.find(nodeId);
+    if (it == views_.end() || !it->second->hwnd) return false;
+    auto& rec = *it->second;
+
+    const bool isEnabled = a11y.enabled && (a11y.state != A11Y_STATE_DISABLED);
+    EnableWindow(rec.hwnd, isEnabled ? TRUE : FALSE);
+
+    if (rec.kind == NodeKind::Container && !a11y.label.empty()) {
+      std::wstring wLabel = utf8ToWide(a11y.label);
+      SetWindowTextW(rec.hwnd, wLabel.c_str());
+    }
+
+    ensureAccPropServices();
+    if (accPropServices_) {
+      if (!a11y.label.empty()) {
+        std::wstring wLabel = utf8ToWide(a11y.label);
+        accPropServices_->SetHwndPropStr(
+          rec.hwnd, OBJID_CLIENT, CHILDID_SELF, kPropIdAccName, wLabel.c_str()
+        );
+      }
+      if (!a11y.hint.empty()) {
+        std::wstring wHint = utf8ToWide(a11y.hint);
+        accPropServices_->SetHwndPropStr(
+          rec.hwnd, OBJID_CLIENT, CHILDID_SELF, kPropIdAccDescription, wHint.c_str()
+        );
+      }
+      if (!a11y.value.empty()) {
+        std::wstring wVal = utf8ToWide(a11y.value);
+        accPropServices_->SetHwndPropStr(
+          rec.hwnd, OBJID_CLIENT, CHILDID_SELF, kPropIdAccValue, wVal.c_str()
+        );
+      }
+      if (a11y.role != A11Y_ROLE_NONE) {
+        VARIANT varRole{};
+        varRole.vt = VT_I4;
+        varRole.lVal = mapA11yRoleToMsaa(a11y.role);
+        accPropServices_->SetHwndProp(
+          rec.hwnd, OBJID_CLIENT, CHILDID_SELF, kPropIdAccRole, varRole
+        );
+      }
+      LONG stateFlags = 0;
+      if (!isEnabled) stateFlags |= STATE_SYSTEM_UNAVAILABLE;
+      if (a11y.hidden) stateFlags |= STATE_SYSTEM_INVISIBLE;
+      if (a11y.state == A11Y_STATE_SELECTED) stateFlags |= STATE_SYSTEM_SELECTED;
+      if (a11y.state == A11Y_STATE_CHECKED) stateFlags |= STATE_SYSTEM_CHECKED;
+      if (stateFlags != 0) {
+        VARIANT varState{};
+        varState.vt = VT_I4;
+        varState.lVal = stateFlags;
+        accPropServices_->SetHwndProp(
+          rec.hwnd, OBJID_CLIENT, CHILDID_SELF, kPropIdAccState, varState
+        );
+      }
+    }
+
+    rec.a11yApplied = true;
+    return true;
+  }
+
+  bool hasNativeA11yApplied(uint32_t nodeId) const override {
+    auto it = views_.find(nodeId);
+    return it != views_.end() && it->second->a11yApplied;
+  }
 
   /* --------------------------------------------------------------------------
    * Real Native Win32 Child HWND Lifecycle
@@ -703,8 +862,21 @@ public:
     rec->hwnd = h;
     rec->plugin = plugin;
     hwndToNode_[h] = nodeId;
+    if (plugin) {
+      plugin->onDarkModeChanged(nodeId, reinterpret_cast<NsNativeViewHandle>(h), darkMode_);
+    }
     views_.emplace(nodeId, std::move(rec));
     return true;
+  }
+
+  NsNativeViewHandle getNativeParentHandle(uint32_t parentNodeId) const override {
+    if (parentNodeId == 0) {
+      return reinterpret_cast<NsNativeViewHandle>(hwnd_);
+    }
+    auto it = views_.find(parentNodeId);
+    if (it == views_.end()) return reinterpret_cast<NsNativeViewHandle>(hwnd_);
+    HWND h = it->second->contentHwnd ? it->second->contentHwnd : it->second->hwnd;
+    return reinterpret_cast<NsNativeViewHandle>(h ? h : hwnd_);
   }
 
   bool adoptNativeView(uint32_t nodeId, NsNativeViewHandle platformHandle) override {
@@ -743,6 +915,15 @@ public:
       rec.contentHwnd = nullptr;
     }
     if (rec.hwnd) {
+      if (rec.a11yApplied && accPropServices_) {
+        static const MSAAPROPID kClearProps[] = {
+          kPropIdAccName, kPropIdAccDescription, kPropIdAccValue, kPropIdAccRole, kPropIdAccState
+        };
+        accPropServices_->ClearHwndProps(
+          rec.hwnd, OBJID_CLIENT, CHILDID_SELF, kClearProps,
+          static_cast<int>(sizeof(kClearProps) / sizeof(kClearProps[0]))
+        );
+      }
       hwndToNode_.erase(rec.hwnd);
       if (rec.plugin) {
         rec.plugin->destroyView(nodeId, reinterpret_cast<NsNativeViewHandle>(rec.hwnd));
@@ -794,10 +975,16 @@ public:
     if (it == views_.end() || !it->second->hwnd) return;
     auto& rec = *it->second;
 
-    int px = static_cast<int>(std::round(x * dpiScale_));
-    int py = static_cast<int>(std::round(y * dpiScale_));
-    int pw = std::max(0, static_cast<int>(std::round(w * dpiScale_)));
-    int ph = std::max(0, static_cast<int>(std::round(h * dpiScale_)));
+    // Apply scale transform around the layout box center onto the real Win32 HWND bounds
+    float effW = w * std::max(0.0f, rec.scaleX);
+    float effH = h * std::max(0.0f, rec.scaleY);
+    float effX = x + (w - effW) * 0.5f;
+    float effY = y + (h - effH) * 0.5f;
+
+    int px = static_cast<int>(std::round(effX * dpiScale_));
+    int py = static_cast<int>(std::round(effY * dpiScale_));
+    int pw = std::max(0, static_cast<int>(std::round(effW * dpiScale_)));
+    int ph = std::max(0, static_cast<int>(std::round(effH * dpiScale_)));
 
     if (rec.visibility != 0 || pw <= 0 || ph <= 0) {
       ShowWindow(rec.hwnd, SW_HIDE);
@@ -820,6 +1007,9 @@ public:
       rec.viewportWidth = w;
       rec.viewportHeight = h;
       syncScrollViewLayout(rec);
+    }
+    if (rec.plugin && rec.hwnd) {
+      rec.plugin->onFrameApplied(nodeId, reinterpret_cast<NsNativeViewHandle>(rec.hwnd), w, h);
     }
   }
 
@@ -855,10 +1045,53 @@ public:
         if (rec.contentHwnd) InvalidateRect(rec.contentHwnd, nullptr, TRUE);
         break;
       }
+      case OP_HOST_SET_OPACITY: {
+        rec.opacity = clamp01(bitsToFloat(arg0));
+        if (rec.hwnd) {
+          BYTE alpha = static_cast<BYTE>(std::lround(rec.opacity * 255.0f));
+          LONG_PTR ex = GetWindowLongPtrW(rec.hwnd, GWL_EXSTYLE);
+          if (alpha < 255) {
+            if ((ex & WS_EX_LAYERED) == 0) {
+              SetWindowLongPtrW(rec.hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+              rec.layeredByOpacity = true;
+            }
+            SetLayeredWindowAttributes(rec.hwnd, 0, alpha, LWA_ALPHA);
+          } else if (rec.layeredByOpacity || (ex & WS_EX_LAYERED) != 0) {
+            SetLayeredWindowAttributes(rec.hwnd, 0, 255, LWA_ALPHA);
+            if (rec.layeredByOpacity) {
+              SetWindowLongPtrW(rec.hwnd, GWL_EXSTYLE, ex & ~WS_EX_LAYERED);
+              rec.layeredByOpacity = false;
+            }
+          }
+          InvalidateRect(rec.hwnd, nullptr, TRUE);
+        }
+        break;
+      }
       case OP_HOST_SET_VISIBILITY: {
         rec.visibility = static_cast<uint8_t>(arg0 & 0xffu);
         if (rec.hwnd) {
           ShowWindow(rec.hwnd, rec.visibility == 0 ? SW_SHOWNA : SW_HIDE);
+        }
+        break;
+      }
+      case OP_HOST_SET_TRANSFORM: {
+        float v = bitsToFloat(arg0);
+        bool frameChanged = false;
+        if (propId == TF_SCALE_X) { rec.scaleX = v; frameChanged = true; }
+        else if (propId == TF_SCALE_Y) { rec.scaleY = v; frameChanged = true; }
+        else if (propId == TF_ROTATE) { rec.rotate = v; }
+        else if (propId == TF_RESET) {
+          rec.scaleX = 1.0f;
+          rec.scaleY = 1.0f;
+          rec.rotate = 0.0f;
+          frameChanged = true;
+        }
+        if (frameChanged && engine_) {
+          if (const auto* n = engine_->findNode(nodeId)) {
+            float baseX = (n->id == engine_->rootId()) ? (n->manualFrame ? n->x : 0.0f) : (n->manualFrame ? n->x : n->flatX);
+            float baseY = (n->id == engine_->rootId()) ? (n->manualFrame ? n->y : 0.0f) : (n->manualFrame ? n->y : n->flatY);
+            applyFrame(nodeId, baseX + n->translateX, baseY + n->translateY, n->width, n->height, n->clipToBounds);
+          }
         }
         break;
       }
@@ -1518,6 +1751,20 @@ public:
       return;
     }
 
+    if (rec.kind == NodeKind::Dynamic && rec.plugin && rec.hwnd) {
+      NsRect rc{};
+      float localX = x;
+      float localY = y;
+      if (engine_ && engine_->computeNodeWorldRect(targetId, rc)) {
+        localX = x - rc.x;
+        localY = y - rc.y;
+      }
+      if (rec.plugin->onSimulateClick(
+            targetId, reinterpret_cast<NsNativeViewHandle>(rec.hwnd), localX, localY)) {
+        return;
+      }
+    }
+
     if (engine_) {
       engine_->onNativeTap(targetId, x, y);
     }
@@ -1634,7 +1881,7 @@ private:
     if (!gComCtlInitialized) {
       INITCOMMONCONTROLSEX icc{};
       icc.dwSize = sizeof(icc);
-      icc.dwICC = ICC_STANDARD_CLASSES | ICC_BAR_CLASSES | ICC_PROGRESS_CLASS;
+      icc.dwICC = ICC_STANDARD_CLASSES | ICC_BAR_CLASSES | ICC_PROGRESS_CLASS | ICC_LISTVIEW_CLASSES;
       InitCommonControlsEx(&icc);
       gComCtlInitialized = true;
     }
@@ -1670,6 +1917,19 @@ private:
       RegisterClassExW(&scrollWc);
 
       gClassesRegistered = true;
+    }
+  }
+
+  void ensureAccPropServices() {
+    if (accPropServices_ || accPropAttempted_) return;
+    accPropAttempted_ = true;
+    IAccPropServices* raw = nullptr;
+    HRESULT hr = CoCreateInstance(
+      kClsidAccPropServices, nullptr, CLSCTX_INPROC_SERVER, kIidAccPropServices,
+      reinterpret_cast<void**>(&raw)
+    );
+    if (SUCCEEDED(hr) && raw) {
+      accPropServices_.Attach(raw);
     }
   }
 
@@ -1858,7 +2118,8 @@ private:
 
       float area = rc.width * rc.height;
       if (rec.kind == NodeKind::Button || rec.kind == NodeKind::Switch ||
-          rec.kind == NodeKind::Slider || rec.kind == NodeKind::Input) {
+          rec.kind == NodeKind::Slider || rec.kind == NodeKind::Input ||
+          rec.kind == NodeKind::Dynamic) {
         if (area <= bestLeafArea) {
           bestLeafArea = area;
           bestLeaf = rec.nodeId;
@@ -2043,6 +2304,27 @@ private:
         break;
       }
 
+      case WM_NOTIFY: {
+        auto* nm = reinterpret_cast<NMHDR*>(lParam);
+        if (nm && nm->hwndFrom) {
+          auto* rec = findRecordByHwnd(nm->hwndFrom);
+          if (rec && rec->plugin) {
+            intptr_t res = 0;
+            if (rec->plugin->onPlatformNotify(
+                  rec->nodeId,
+                  reinterpret_cast<NsNativeViewHandle>(rec->hwnd),
+                  msg,
+                  static_cast<uintptr_t>(wParam),
+                  static_cast<intptr_t>(lParam),
+                  &res)) {
+              outResult = static_cast<LRESULT>(res);
+              return true;
+            }
+          }
+        }
+        break;
+      }
+
       case WM_MOUSEWHEEL: {
         POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
         ScreenToClient(hwnd_, &pt);
@@ -2086,6 +2368,14 @@ private:
     }
 
     switch (msg) {
+      case WM_TIMER: {
+        if (wParam == kAnimTimerId && engine_) {
+          engine_->tickAnimations();
+          return 0;
+        }
+        break;
+      }
+
       case WM_ERASEBKGND: {
         HDC hdc = reinterpret_cast<HDC>(wParam);
         RECT rc{};
@@ -2283,7 +2573,10 @@ private:
   HBRUSH editBgBrush_ = nullptr;
   bool comInitialized_ = false;
   bool open_ = false;
+  bool hidden_ = false;
   bool darkMode_ = true;
+  bool animTimerActive_ = false;
+  bool accPropAttempted_ = false;
   uint32_t windowBgColor_ = 0x1e1e1effu;
 
   int minWidth_ = 480;
@@ -2294,6 +2587,7 @@ private:
   uint32_t focusedNodeId_ = 0;
 
   ComPtr<IWICImagingFactory> wicFactory_;
+  ComPtr<IAccPropServices> accPropServices_;
   WicGdiBitmapCache bitmapCache_;
   std::unordered_map<uint32_t, std::unique_ptr<Win32ViewRecord>> views_;
   std::unordered_map<HWND, uint32_t> hwndToNode_;

@@ -120,6 +120,16 @@ interface RootViewLifecycleLike {
 
 const APPLICATION_RESOURCES_SYMBOL = Symbol.for('@ns-experiment/application-resources');
 const TRACE_WRITE_SYMBOL = Symbol.for('@ns-experiment/trace-write');
+const DESKTOP_HOST_BRIDGE_SYMBOL = Symbol.for('@ns-experiment/desktop-host-bridge');
+const CORE_APPLICATION_HOOK_SYMBOL = Symbol.for('@ns-experiment/core-application-hook');
+
+interface DesktopBridgeSlotLike {
+  readonly platform: 'windows' | 'linux' | 'macos';
+  readonly runtime?: unknown;
+  getSystemAppearance?: () => SystemAppearance;
+  getOrientation?: () => DeviceOrientation;
+  mountRootView?: (rootView: unknown) => void;
+}
 
 type GlobalSymbolHost = Record<symbol, unknown> & Record<string, unknown>;
 
@@ -281,15 +291,33 @@ export class ApplicationManager {
     return this._hosts.ios;
   }
 
+  private _syncDesktopBridge(target?: 'windows' | 'linux' | 'macos'): DesktopBridgeSlotLike | null {
+    const bridge = getGlobalHost()[DESKTOP_HOST_BRIDGE_SYMBOL] as DesktopBridgeSlotLike | undefined;
+    if (!bridge || (target && bridge.platform !== target)) return null;
+    if (!this._hosts[bridge.platform]) {
+      this._hosts[bridge.platform] = this._decorateHostSlot({
+        platform: bridge.platform,
+        nativeApp: bridge.runtime,
+        foregroundWindow: bridge.runtime,
+        orientation: () => bridge.getOrientation?.() ?? this._orientation,
+        systemAppearance: () => bridge.getSystemAppearance?.() ?? this._systemAppearance,
+      });
+    }
+    return bridge;
+  }
+
   get macos(): PlatformHostSlot | undefined {
+    this._syncDesktopBridge('macos');
     return this._hosts.macos;
   }
 
   get windows(): PlatformHostSlot | undefined {
+    this._syncDesktopBridge('windows');
     return this._hosts.windows;
   }
 
   get linux(): PlatformHostSlot | undefined {
+    this._syncDesktopBridge('linux');
     return this._hosts.linux;
   }
 
@@ -326,7 +354,15 @@ export class ApplicationManager {
   }
 
   getNativeApplication(): unknown {
-    return this._nativeApp ?? this.android?.nativeApp ?? this.ios?.nativeApp;
+    this._syncDesktopBridge();
+    return (
+      this._nativeApp ??
+      this.android?.nativeApp ??
+      this.ios?.nativeApp ??
+      this.windows?.nativeApp ??
+      this.linux?.nativeApp ??
+      this.macos?.nativeApp
+    );
   }
 
   setNativeApplication(app: unknown): void {
@@ -451,6 +487,8 @@ export class ApplicationManager {
     this._rootView = nextRoot;
     if (nextRoot !== undefined) {
       mountRootViewTree(nextRoot);
+      const desktopBridge = this._syncDesktopBridge();
+      desktopBridge?.mountRootView?.(nextRoot);
       this.initRootView(nextRoot);
     }
 
@@ -518,6 +556,8 @@ export class ApplicationManager {
     this._rootView = nextRoot;
     if (nextRoot !== undefined) {
       mountRootViewTree(nextRoot);
+      const desktopBridge = this._syncDesktopBridge();
+      desktopBridge?.mountRootView?.(nextRoot);
       this.initRootView(nextRoot);
     }
 
@@ -582,6 +622,10 @@ export class ApplicationManager {
   }
 
   systemAppearance(): SystemAppearance {
+    const bridge = this._syncDesktopBridge();
+    if (bridge?.getSystemAppearance && this._autoSystemAppearanceChanged) {
+      this._systemAppearance = bridge.getSystemAppearance();
+    }
     return this._systemAppearance;
   }
 
@@ -667,6 +711,9 @@ export class ApplicationManager {
     this.notify({
       ios: this.ios,
       android: this.android,
+      windows: this.windows,
+      linux: this.linux,
+      macos: this.macos,
       ...(data ?? {}),
       eventName: this.exitEvent,
       object: this,
@@ -740,6 +787,7 @@ export class ApplicationManager {
 }
 
 export const Application = new ApplicationManager();
+getGlobalHost()[CORE_APPLICATION_HOOK_SYMBOL] = Application;
 
 // ---------------------------------------------------------------------------
 // Top-level `@nativescript/core/application` & `application/helpers-common`

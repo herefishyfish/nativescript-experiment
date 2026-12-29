@@ -166,6 +166,10 @@ const char* EventTypeName(NsDesktopEventType t) {
     case NsDesktopEventType::Focus: return "focus";
     case NsDesktopEventType::Blur: return "blur";
     case NsDesktopEventType::Close: return "close";
+    case NsDesktopEventType::NodeValue: return "nodeValue";
+    case NsDesktopEventType::AnimStart: return "anim:start";
+    case NsDesktopEventType::AnimFinish: return "anim:finish";
+    case NsDesktopEventType::AnimCancel: return "anim:cancel";
   }
   return "tap";
 }
@@ -205,6 +209,18 @@ napi_value EventToJs(napi_env env, const NsDesktopEvent& ev) {
     case NsDesktopEventType::Resize:
       napi_create_double(env, ev.width, &v); napi_set_named_property(env, obj, "width", v);
       napi_create_double(env, ev.height, &v); napi_set_named_property(env, obj, "height", v);
+      break;
+    case NsDesktopEventType::NodeValue:
+      napi_create_string_utf8(env, ev.eventName.data(), ev.eventName.size(), &v);
+      napi_set_named_property(env, obj, "eventName", v);
+      napi_create_string_utf8(env, ev.text.data(), ev.text.size(), &v);
+      napi_set_named_property(env, obj, "text", v);
+      break;
+    case NsDesktopEventType::AnimStart:
+    case NsDesktopEventType::AnimFinish:
+    case NsDesktopEventType::AnimCancel:
+      napi_create_uint32(env, ev.animId, &v);
+      napi_set_named_property(env, obj, "animId", v);
       break;
     default:
       break;
@@ -455,6 +471,116 @@ napi_value NapiGetNativeViewHandle(napi_env env, napi_callback_info info) {
   return res;
 }
 
+napi_value NapiGetNodeA11y(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value argv[2];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  NsDesktopEngine* engine = nullptr;
+  if (argc < 2 || !UnwrapEngine(env, argv[0], &engine)) return nullptr;
+  uint32_t nodeId = 0;
+  napi_get_value_uint32(env, argv[1], &nodeId);
+  bool nativeApplied = false;
+  const NsNodeA11y* a11y = engine->getNodeA11y(nodeId, &nativeApplied);
+  if (!a11y) {
+    napi_value undef = nullptr;
+    napi_get_undefined(env, &undef);
+    return undef;
+  }
+  napi_value obj = nullptr;
+  napi_create_object(env, &obj);
+  napi_value v = nullptr;
+  napi_get_boolean(env, a11y->enabled, &v); napi_set_named_property(env, obj, "enabled", v);
+  napi_get_boolean(env, a11y->hidden, &v); napi_set_named_property(env, obj, "hidden", v);
+  napi_create_int32(env, a11y->role, &v); napi_set_named_property(env, obj, "role", v);
+  napi_create_int32(env, a11y->state, &v); napi_set_named_property(env, obj, "state", v);
+  napi_create_int32(env, a11y->liveRegion, &v); napi_set_named_property(env, obj, "liveRegion", v);
+  napi_get_boolean(env, a11y->heading, &v); napi_set_named_property(env, obj, "heading", v);
+  napi_create_string_utf8(env, a11y->label.data(), a11y->label.size(), &v); napi_set_named_property(env, obj, "label", v);
+  napi_create_string_utf8(env, a11y->hint.data(), a11y->hint.size(), &v); napi_set_named_property(env, obj, "hint", v);
+  napi_create_string_utf8(env, a11y->value.data(), a11y->value.size(), &v); napi_set_named_property(env, obj, "value", v);
+  napi_create_string_utf8(env, a11y->identifier.data(), a11y->identifier.size(), &v); napi_set_named_property(env, obj, "identifier", v);
+  napi_get_boolean(env, nativeApplied, &v); napi_set_named_property(env, obj, "nativeApplied", v);
+  return obj;
+}
+
+napi_value NapiGetNodeVisualState(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value argv[2];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  NsDesktopEngine* engine = nullptr;
+  if (argc < 2 || !UnwrapEngine(env, argv[0], &engine)) return nullptr;
+  uint32_t nodeId = 0;
+  napi_get_value_uint32(env, argv[1], &nodeId);
+  float opacity = 1.0f, tx = 0.0f, ty = 0.0f, sx = 1.0f, sy = 1.0f, rot = 0.0f;
+  uint32_t bg = 0u;
+  if (!engine->getNodeVisualState(nodeId, opacity, tx, ty, sx, sy, rot, bg)) {
+    napi_value undef = nullptr;
+    napi_get_undefined(env, &undef);
+    return undef;
+  }
+  napi_value obj = nullptr;
+  napi_create_object(env, &obj);
+  napi_value v = nullptr;
+  napi_create_double(env, opacity, &v); napi_set_named_property(env, obj, "opacity", v);
+  napi_create_double(env, tx, &v); napi_set_named_property(env, obj, "translateX", v);
+  napi_create_double(env, ty, &v); napi_set_named_property(env, obj, "translateY", v);
+  napi_create_double(env, sx, &v); napi_set_named_property(env, obj, "scaleX", v);
+  napi_create_double(env, sy, &v); napi_set_named_property(env, obj, "scaleY", v);
+  napi_create_double(env, rot, &v); napi_set_named_property(env, obj, "rotate", v);
+  napi_create_uint32(env, bg, &v); napi_set_named_property(env, obj, "backgroundColor", v);
+  return obj;
+}
+
+napi_value NapiGetActiveAnimationCount(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value argv[1];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  NsDesktopEngine* engine = nullptr;
+  if (argc < 1 || !UnwrapEngine(env, argv[0], &engine)) return nullptr;
+  napi_value v = nullptr;
+  napi_create_uint32(env, engine->getActiveAnimationCount(), &v);
+  return v;
+}
+
+napi_value NapiShowDialog(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value argv[2];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  NsDesktopEngine* engine = nullptr;
+  if (argc < 1 || !UnwrapEngine(env, argv[0], &engine)) return nullptr;
+  NsDialogOptions opts{};
+  if (argc >= 2) {
+    napi_valuetype t = napi_undefined;
+    if (napi_typeof(env, argv[1], &t) == napi_ok && t == napi_object) {
+      GetOptString(env, argv[1], "kind", opts.kind);
+      GetOptString(env, argv[1], "title", opts.title);
+      GetOptString(env, argv[1], "message", opts.message);
+      GetOptString(env, argv[1], "okButtonText", opts.okButtonText);
+      GetOptString(env, argv[1], "cancelButtonText", opts.cancelButtonText);
+    }
+  }
+  NsDialogResult res = engine->showDialog(opts);
+  napi_value obj = nullptr;
+  napi_create_object(env, &obj);
+  napi_value v = nullptr;
+  napi_get_boolean(env, res.confirmed, &v); napi_set_named_property(env, obj, "confirmed", v);
+  napi_get_boolean(env, res.nativeShown, &v); napi_set_named_property(env, obj, "nativeShown", v);
+  napi_create_string_utf8(env, res.backend.data(), res.backend.size(), &v);
+  napi_set_named_property(env, obj, "backend", v);
+  return obj;
+}
+
+napi_value NapiIsDarkMode(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value argv[1];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  NsDesktopEngine* engine = nullptr;
+  if (argc < 1 || !UnwrapEngine(env, argv[0], &engine)) return nullptr;
+  napi_value v = nullptr;
+  napi_get_boolean(env, engine->isDarkMode(), &v);
+  return v;
+}
+
 napi_value NapiRegisterDynamicWidget(napi_env env, napi_callback_info info) {
   size_t argc = 4;
   napi_value argv[4];
@@ -655,8 +781,13 @@ napi_value InitModule(napi_env env, napi_value exports) {
     { "resize",                nullptr, NapiResize,                nullptr, nullptr, nullptr, napi_default, nullptr },
     { "getStats",              nullptr, NapiGetStats,              nullptr, nullptr, nullptr, napi_default, nullptr },
     { "getNodeRect",           nullptr, NapiGetNodeRect,           nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "getNativeViewClass",    nullptr, NapiGetNativeViewClass,    nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "getNativeViewHandle",   nullptr, NapiGetNativeViewHandle,   nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "getNativeViewClass",      nullptr, NapiGetNativeViewClass,      nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "getNativeViewHandle",     nullptr, NapiGetNativeViewHandle,     nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "getNodeA11y",             nullptr, NapiGetNodeA11y,             nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "getNodeVisualState",      nullptr, NapiGetNodeVisualState,      nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "getActiveAnimationCount", nullptr, NapiGetActiveAnimationCount, nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "showDialog",              nullptr, NapiShowDialog,              nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "isDarkMode",              nullptr, NapiIsDarkMode,              nullptr, nullptr, nullptr, napi_default, nullptr },
     { "registerDynamicWidget", nullptr, NapiRegisterDynamicWidget, nullptr, nullptr, nullptr, napi_default, nullptr },
     { "syncWireRegistry",      nullptr, NapiSyncWireRegistry,      nullptr, nullptr, nullptr, napi_default, nullptr },
     { "getWireRegistryJson",   nullptr, NapiSyncWireRegistry,      nullptr, nullptr, nullptr, napi_default, nullptr },

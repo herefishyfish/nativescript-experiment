@@ -141,6 +141,7 @@ struct GtkNodeEntry {
   bool cssDirty = false;
   bool isAdopted = false;
   bool isDynamic = false;
+  bool a11yApplied = false;
   std::shared_ptr<NsDesktopWidgetPlugin> plugin;
 
   // Widget-specific cached state
@@ -347,6 +348,13 @@ public:
     darkMode_ = dark;
     applyGtkDarkMode();
     updateWindowCss();
+    for (auto& kv : nodes_) {
+      if (kv.second && kv.second->isDynamic && kv.second->plugin && kv.second->widget) {
+        kv.second->plugin->onDarkModeChanged(
+          kv.first, reinterpret_cast<NsNativeViewHandle>(kv.second->widget), dark
+        );
+      }
+    }
   }
 
   void resize(int width, int height) override {
@@ -374,6 +382,126 @@ public:
   std::string getDisplayBackend() const override { return displayBackend_; }
   float getWidth() const override { return clientWidthDip_; }
   float getHeight() const override { return clientHeightDip_; }
+
+  NsDialogResult showDialog(const NsDialogOptions& opts) override {
+    NsDialogResult res{};
+    res.backend = "gtk4-alert-dialog";
+    if (hidden_ || !window_ || !gtk_widget_get_visible(window_)) {
+      res.confirmed = true;
+      res.nativeShown = false;
+      return res;
+    }
+
+#if GTK_CHECK_VERSION(4, 10, 0)
+    struct DialogState {
+      bool done = false;
+      int chosen = 0;
+    } state{};
+
+    std::string heading = opts.title.empty() ? "NativeScript" : opts.title;
+    GtkAlertDialog* dlg = gtk_alert_dialog_new("%s", heading.c_str());
+    if (!opts.message.empty()) {
+      gtk_alert_dialog_set_detail(dlg, opts.message.c_str());
+    }
+    std::string okLabel = opts.okButtonText.empty() ? "OK" : opts.okButtonText;
+    std::string cancelLabel = opts.cancelButtonText.empty() ? "Cancel" : opts.cancelButtonText;
+    const bool isConfirm = (opts.kind == "confirm");
+    if (isConfirm) {
+      const char* buttons[] = {okLabel.c_str(), cancelLabel.c_str(), nullptr};
+      gtk_alert_dialog_set_buttons(dlg, buttons);
+      gtk_alert_dialog_set_default_button(dlg, 0);
+      gtk_alert_dialog_set_cancel_button(dlg, 1);
+    } else {
+      const char* buttons[] = {okLabel.c_str(), nullptr};
+      gtk_alert_dialog_set_buttons(dlg, buttons);
+      gtk_alert_dialog_set_default_button(dlg, 0);
+      gtk_alert_dialog_set_cancel_button(dlg, 0);
+    }
+
+    auto onChosen = +[](GObject* source, GAsyncResult* result, gpointer userData) {
+      auto* st = static_cast<DialogState*>(userData);
+      GError* err = nullptr;
+      int idx = gtk_alert_dialog_choose_finish(GTK_ALERT_DIALOG(source), result, &err);
+      if (err) {
+        g_error_free(err);
+        st->chosen = -1;
+      } else {
+        st->chosen = idx;
+      }
+      st->done = true;
+    };
+
+    gtk_alert_dialog_choose(dlg, GTK_WINDOW(window_), nullptr, onChosen, &state);
+    while (!state.done && open_) {
+      g_main_context_iteration(nullptr, TRUE);
+    }
+    g_object_unref(dlg);
+    res.nativeShown = true;
+    res.confirmed = (state.chosen == 0);
+    return res;
+#else
+    res.confirmed = true;
+    res.nativeShown = false;
+    return res;
+#endif
+  }
+
+  bool applyNodeA11y(uint32_t nodeId, const NsNodeA11y& a11y) override {
+    auto it = nodes_.find(nodeId);
+    if (it == nodes_.end() || !it->second->widget) return false;
+    auto& e = *it->second;
+
+    const bool isEnabled = a11y.enabled && (a11y.state != A11Y_STATE_DISABLED);
+    gtk_widget_set_sensitive(e.widget, isEnabled ? TRUE : FALSE);
+
+    GtkAccessible* acc = GTK_ACCESSIBLE(e.widget);
+    if (!a11y.label.empty()) {
+      gtk_accessible_update_property(
+        acc, GTK_ACCESSIBLE_PROPERTY_LABEL, a11y.label.c_str(), -1
+      );
+    }
+    if (!a11y.hint.empty()) {
+      gtk_accessible_update_property(
+        acc, GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, a11y.hint.c_str(), -1
+      );
+    }
+    if (!a11y.value.empty()) {
+      gtk_accessible_update_property(
+        acc, GTK_ACCESSIBLE_PROPERTY_VALUE_TEXT, a11y.value.c_str(), -1
+      );
+    }
+    if (a11y.heading) {
+      gtk_accessible_update_property(acc, GTK_ACCESSIBLE_PROPERTY_LEVEL, 2, -1);
+    }
+    if (!a11y.identifier.empty()) {
+      gtk_widget_set_name(e.widget, a11y.identifier.c_str());
+    }
+
+    gtk_accessible_update_state(
+      acc,
+      GTK_ACCESSIBLE_STATE_DISABLED, isEnabled ? FALSE : TRUE,
+      GTK_ACCESSIBLE_STATE_HIDDEN, a11y.hidden ? TRUE : FALSE,
+      GTK_ACCESSIBLE_STATE_SELECTED, a11y.state == A11Y_STATE_SELECTED ? TRUE : FALSE,
+      -1
+    );
+    if (a11y.state == A11Y_STATE_CHECKED) {
+      gtk_accessible_update_state(
+        acc, GTK_ACCESSIBLE_STATE_CHECKED, GTK_ACCESSIBLE_TRISTATE_TRUE, -1
+      );
+    } else if (a11y.state == A11Y_STATE_UNCHECKED) {
+      gtk_accessible_update_state(
+        acc, GTK_ACCESSIBLE_STATE_CHECKED, GTK_ACCESSIBLE_TRISTATE_FALSE, -1
+      );
+    }
+
+    e.a11yApplied = true;
+    return true;
+  }
+
+  bool hasNativeA11yApplied(uint32_t nodeId) const override {
+    auto it = nodes_.find(nodeId);
+    return it != nodes_.end() && it->second->a11yApplied;
+  }
 
   bool captureScreenshot(const std::string& pngPath, std::string& errOut) override {
     if (!window_ || !windowContainer_) {
@@ -633,8 +761,19 @@ public:
     gtk_widget_add_css_class(widget, entry->cssClass.c_str());
     g_object_set_data(G_OBJECT(widget), "ns-node-id", GUINT_TO_POINTER(nodeId));
     widgetToNodeId_[widget] = nodeId;
+    plugin->onDarkModeChanged(nodeId, reinterpret_cast<NsNativeViewHandle>(widget), darkMode_);
     nodes_.emplace(nodeId, std::move(entry));
     return true;
+  }
+
+  NsNativeViewHandle getNativeParentHandle(uint32_t parentNodeId) const override {
+    if (parentNodeId == 0) {
+      return reinterpret_cast<NsNativeViewHandle>(windowContainer_);
+    }
+    auto it = nodes_.find(parentNodeId);
+    if (it == nodes_.end()) return reinterpret_cast<NsNativeViewHandle>(windowContainer_);
+    GtkWidget* target = it->second->container ? it->second->container : it->second->widget;
+    return reinterpret_cast<NsNativeViewHandle>(target ? target : windowContainer_);
   }
 
   bool adoptNativeView(uint32_t nodeId, NsNativeViewHandle platformHandle) override {
@@ -801,6 +940,10 @@ public:
 
     if (GTK_IS_SCROLLED_WINDOW(e.widget)) {
       syncScrollAdjustments(e);
+    }
+
+    if (e.isDynamic && e.plugin && e.widget) {
+      e.plugin->onFrameApplied(nodeId, reinterpret_cast<NsNativeViewHandle>(e.widget), w, h);
     }
 
     if (e.cssDirty) {
@@ -1600,6 +1743,21 @@ public:
       return;
     }
 
+    if (e.isDynamic && e.plugin && e.widget) {
+      NsRect rc{};
+      float localX = x;
+      float localY = y;
+      if (engine_->computeNodeWorldRect(nodeId, rc)) {
+        localX = x - rc.x;
+        localY = y - rc.y;
+      }
+      if (e.plugin->onSimulateClick(
+            nodeId, reinterpret_cast<NsNativeViewHandle>(e.widget), localX, localY)) {
+        drainGtkMainContext(8);
+        return;
+      }
+    }
+
     engine_->onNativeTap(nodeId, x, y);
   }
 
@@ -2069,7 +2227,7 @@ private:
       if (rc.width <= 0.0f || rc.height <= 0.0f) continue;
       if (x < rc.left() || x > rc.right() || y < rc.top() || y > rc.bottom()) continue;
 
-      bool inter = isInteractiveWidget(e.widget) || e.tapControllerAttached;
+      bool inter = isInteractiveWidget(e.widget) || e.tapControllerAttached || e.isDynamic;
       float area = rc.width * rc.height;
       if (preferInteractive) {
         if (inter && !bestInteractive) {
@@ -2156,6 +2314,9 @@ private:
     auto* self = static_cast<Gtk4PlatformViewBackend*>(userData);
     if (!self || self->destroying_) return G_SOURCE_REMOVE;
     self->checkWindowAllocationResize();
+    if (self->engine_) {
+      self->engine_->tickAnimations();
+    }
     return G_SOURCE_CONTINUE;
   }
 

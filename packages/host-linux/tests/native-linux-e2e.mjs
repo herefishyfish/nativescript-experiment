@@ -19,6 +19,18 @@ import {
   isLinuxNativeHostAvailable,
   mountLinuxCompatRoot,
 } from '../dist/index.js';
+import {
+  A11yLiveRegion,
+  A11yProp,
+  A11yRole,
+  A11yState,
+  AnimControlOp,
+  AnimCurveKind,
+  AnimFlag,
+  AnimKind,
+  AnimTrackProp,
+} from '@ns-experiment/kernel';
+import { registerDesktopApplicationHost } from '@ns-experiment/host/desktop';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -519,6 +531,103 @@ async function main() {
       driverRt.simulateClick(tvRect.x + tvRect.width * 0.5, tvRect.y + tvRect.height * 0.5);
       driverRt.simulateText('Hello GtkTextView');
       assert.equal(driverText, 'Hello GtkTextView', 'PlatformHostDriver must receive GtkTextView textChange');
+
+      // Phase 2b: Verify lazy GTK4 native a11y (0x64/0x65), NSA1 animations (0x68/0x69), and showDialog
+      assert.equal(driverRt.getNodeA11y(textViewId), null, 'Unannotated node must have null lazy a11y');
+      p.setHostA11yI32(btnId, A11yProp.ENABLED, 1);
+      p.setHostA11yI32(btnId, A11yProp.HIDDEN, 0);
+      p.setHostA11yI32(btnId, A11yProp.ROLE, A11yRole.BUTTON);
+      p.setHostA11yI32(btnId, A11yProp.STATE, A11yState.SELECTED);
+      p.setHostA11yI32(btnId, A11yProp.LIVE_REGION, A11yLiveRegion.POLITE);
+      p.setHostA11yI32(btnId, A11yProp.HEADING, 1);
+      p.setHostA11yStr(btnId, A11yProp.LABEL, 'Confirm Action');
+      p.setHostA11yStr(btnId, A11yProp.HINT, 'Executes GTK4 action');
+      p.setHostA11yStr(btnId, A11yProp.VALUE, 'active');
+      p.setHostA11yStr(btnId, A11yProp.IDENTIFIER, 'gtk-confirm-btn');
+      driverRt.flush();
+
+      const gtkA11y = driverRt.getNodeA11y(btnId);
+      assert.ok(gtkA11y && gtkA11y.nativeApplied === true, 'GTK4 GtkAccessible a11y must be applied');
+      assert.equal(gtkA11y.label, 'Confirm Action');
+      assert.equal(gtkA11y.hint, 'Executes GTK4 action');
+      assert.equal(gtkA11y.value, 'active');
+      assert.equal(gtkA11y.identifier, 'gtk-confirm-btn');
+      assert.equal(gtkA11y.role, A11yRole.BUTTON);
+      assert.equal(gtkA11y.state, A11yState.SELECTED);
+
+      // Encode NSA1 binary animation program (opacity 1->0.5, translateX 0->36, scaleX 1->1.25)
+      const encodeNsa1 = (animId, durationMs, tracks) => {
+        let totalBytes = 64;
+        for (const tr of tracks) totalBytes += 8 + tr.stops.length * 16;
+        const buf = new ArrayBuffer(totalBytes);
+        const dv = new DataView(buf);
+        dv.setUint32(0, 0x4e534131, true);
+        dv.setUint32(4, 1, true);
+        dv.setUint32(8, animId, true);
+        dv.setUint32(12, AnimKind.TIMING, true);
+        dv.setUint32(16, AnimFlag.FILL_FORWARDS, true);
+        dv.setFloat32(20, durationMs, true);
+        dv.setFloat32(24, 0, true);
+        dv.setFloat32(28, 1, true);
+        dv.setUint32(32, AnimCurveKind.EASE_OUT, true);
+        dv.setUint32(56, tracks.length, true);
+        let pos = 64;
+        for (const tr of tracks) {
+          dv.setUint32(pos, tr.propId, true);
+          dv.setUint32(pos + 4, tr.stops.length, true);
+          pos += 8;
+          for (const s of tr.stops) {
+            dv.setFloat32(pos, s.offset, true);
+            dv.setFloat32(pos + 4, s.value, true);
+            dv.setUint32(pos + 8, 0xffffffff, true);
+            dv.setUint32(pos + 12, 0, true);
+            pos += 16;
+          }
+        }
+        return new Uint8Array(buf);
+      };
+
+      const animEvents = [];
+      driver.onAnimationEvent?.((evName, nid, aid) => {
+        animEvents.push(`${evName}:${nid}:${aid}`);
+      });
+
+      const anim1 = encodeNsa1(201, 50, [
+        { propId: AnimTrackProp.OPACITY, stops: [{ offset: 0, value: 1 }, { offset: 1, value: 0.5 }] },
+        { propId: AnimTrackProp.TRANSLATE_X, stops: [{ offset: 0, value: 0 }, { offset: 1, value: 36 }] },
+        { propId: AnimTrackProp.SCALE_X, stops: [{ offset: 0, value: 1 }, { offset: 1, value: 1.25 }] },
+      ]);
+      p.submitHostAnimation(btnId, AnimKind.TIMING, anim1);
+      driverRt.flush();
+      await driverRt.waitFrames(12);
+
+      const vis = driverRt.getNodeVisualState(btnId);
+      assert.ok(vis && Math.abs(vis.opacity - 0.5) < 0.05, `Expected opacity ~0.5, got ${vis?.opacity}`);
+      assert.ok(Math.abs(vis.translateX - 36) < 1.0, `Expected translateX ~36, got ${vis?.translateX}`);
+      assert.ok(Math.abs(vis.scaleX - 1.25) < 0.05, `Expected scaleX ~1.25, got ${vis?.scaleX}`);
+      assert.ok(animEvents.includes(`anim:start:${btnId}:201`), `Missing anim:start in ${animEvents}`);
+      assert.ok(animEvents.includes(`anim:finish:${btnId}:201`), `Missing anim:finish in ${animEvents}`);
+
+      // Cancel test via OP_HOST_ANIM_CONTROL (0x69)
+      const anim2 = encodeNsa1(202, 5000, [
+        { propId: AnimTrackProp.TRANSLATE_Y, stops: [{ offset: 0, value: 0 }, { offset: 1, value: 100 }] },
+      ]);
+      p.submitHostAnimation(btnId, AnimKind.TIMING, anim2);
+      driverRt.flush();
+      assert.equal(driverRt.getActiveAnimationCount(), 1);
+      p.controlHostAnimation(btnId, AnimControlOp.CANCEL, 202, 0);
+      driverRt.flush();
+      await driverRt.waitFrames(2);
+      assert.equal(driverRt.getActiveAnimationCount(), 0);
+      assert.ok(animEvents.includes(`anim:cancel:${btnId}:202`), `Missing anim:cancel in ${animEvents}`);
+
+      // Desktop Application host + non-blocking GTK4 dialog test
+      const unregDesktopApp = registerDesktopApplicationHost(driverRt);
+      const dlg = driverRt.showDialog({ kind: 'confirm', title: 'GTK4 Dialog', message: 'Headless OK?' });
+      assert.equal(dlg.backend, 'gtk4-alert-dialog');
+      assert.equal(dlg.confirmed, true);
+      assert.equal(dlg.nativeShown, false);
+      unregDesktopApp();
 
       detectedClasses.add('GtkTextView');
       driver.destroy?.();

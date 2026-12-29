@@ -19,7 +19,10 @@ import {
   parseDesktopColorRgba,
   parseDesktopDim,
   parseDesktopEdgePx,
+  registerDesktopApplicationHost,
   resolveDesktopNativeAddonPath,
+  type DesktopDialogOptions,
+  type DesktopDialogResult,
   type DesktopHostDescriptor,
   type DesktopHostEvent,
   type DesktopRuntime,
@@ -30,26 +33,33 @@ function createMockDesktopRuntime(platform: 'windows' | 'linux' = 'linux') {
   const reader = CommandRingReader.attach(ring);
   const producer = new CommandProducer(ring);
   const listeners = new Set<(ev: DesktopHostEvent) => void>();
+  const darkListeners = new Set<(dark: boolean) => void>();
   const capturedCommands: DecodedCommand[] = [];
   const viewClasses = new Map<number, string>();
   let open = true;
+  let darkMode = true;
   let flushedCount = 0;
 
   const runtime: DesktopRuntime & {
     emit(ev: DesktopHostEvent): void;
     capturedCommands: DecodedCommand[];
     viewClasses: Map<number, string>;
+    dialogCalls: DesktopDialogOptions[];
   } = {
     platform,
     ring,
     producer,
     capturedCommands,
     viewClasses,
+    dialogCalls: [],
     width: 800,
     height: 600,
     addonPath: '/mock/desktop.node',
     get isOpen() {
       return open;
+    },
+    get isDarkMode() {
+      return darkMode;
     },
     flush() {
       const drained = reader.drain((cmd) => capturedCommands.push(cmd));
@@ -68,11 +78,18 @@ function createMockDesktopRuntime(platform: 'windows' | 'linux' = 'linux') {
     },
     render: vi.fn(),
     setTitle: vi.fn(),
-    setDarkMode: vi.fn(),
+    setDarkMode: vi.fn((d: boolean) => {
+      darkMode = d;
+      for (const fn of darkListeners) fn(d);
+    }),
     resize: vi.fn(),
     measureText: vi.fn(() => ({ width: 50, height: 18 })),
     getNodeRect: vi.fn(() => ({ x: 10, y: 20, width: 100, height: 40 })),
     getNativeViewClass: vi.fn((nodeId: number) => viewClasses.get(nodeId) ?? null),
+    showDialog(opts: DesktopDialogOptions): DesktopDialogResult {
+      runtime.dialogCalls.push(opts);
+      return { confirmed: true, nativeShown: false, backend: `${platform}-mock-dialog` };
+    },
     getWireRegistryJson: vi.fn(() =>
       JSON.stringify({
         version: 1,
@@ -83,6 +100,10 @@ function createMockDesktopRuntime(platform: 'windows' | 'linux' = 'linux') {
     onEvent(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
+    },
+    onDarkModeChange(fn) {
+      darkListeners.add(fn);
+      return () => darkListeners.delete(fn);
     },
     getStats() {
       return {
@@ -288,6 +309,91 @@ describe('@ns-experiment/host/desktop shared core', () => {
       driver.destroy?.();
       mockRuntime.close();
       resetWireRegistry();
+    }
+  });
+
+  it('routes anim:start/anim:finish/anim:cancel and plugin nodeValue events through createDesktopPlatformDriver into KernelHostRuntime', () => {
+    const mockRuntime = createMockDesktopRuntime('linux');
+    const driver = createDesktopPlatformDriver(mockRuntime);
+    const host = createKernelHostRuntime({ driver });
+
+    const animEvents: Array<{ animId: number; event: string; nodeId: number }> = [];
+    const pluginEvents: Array<{ eventName: string; rawValue: string }> = [];
+
+    const unsubAnim = host.registerAnimationEventListener((animId, event, nodeId) => {
+      animEvents.push({ animId, event, nodeId });
+    });
+    const nodeId = host.kernel.createNode(WidgetOpcode.VIEW);
+    const unsubVal = host.registerNodeValueListener(nodeId, (eventName, rawValue) => {
+      pluginEvents.push({ eventName, rawValue });
+    });
+
+    try {
+      mockRuntime.emit({ type: 'anim:start', nodeId: Number(nodeId), animId: 7 });
+      mockRuntime.emit({ type: 'anim:finish', nodeId: Number(nodeId), animId: 7 });
+      mockRuntime.emit({ type: 'anim:cancel', nodeId: Number(nodeId), animId: 8 });
+      mockRuntime.emit({
+        type: 'nodeValue',
+        nodeId: Number(nodeId),
+        eventName: 'itemTap',
+        text: '4',
+      });
+
+      expect(animEvents).toEqual([
+        { animId: 7, event: 'start', nodeId: Number(nodeId) },
+        { animId: 7, event: 'finish', nodeId: Number(nodeId) },
+        { animId: 8, event: 'cancel', nodeId: Number(nodeId) },
+      ]);
+      expect(pluginEvents).toEqual([{ eventName: 'itemTap', rawValue: '4' }]);
+    } finally {
+      unsubAnim();
+      unsubVal();
+      host.destroy();
+      driver.destroy?.();
+      mockRuntime.close();
+    }
+  });
+
+  it('registers desktop runtime as Application host via registerDesktopApplicationHost', () => {
+    const mockRuntime = createMockDesktopRuntime('windows');
+    const appearances: string[] = [];
+    const orientations: string[] = [];
+    let exited = false;
+    let hostSlot: unknown = undefined;
+
+    const fakeApp = {
+      setPlatformHost(_platform: 'windows' | 'linux' | 'macos', slot: unknown) {
+        hostSlot = slot;
+      },
+      setSystemAppearance(a: 'light' | 'dark') {
+        appearances.push(a);
+      },
+      setOrientation(o: 'portrait' | 'landscape' | 'unknown') {
+        orientations.push(o);
+      },
+      notifyExit() {
+        exited = true;
+      },
+    };
+
+    const unregister = registerDesktopApplicationHost(mockRuntime, { application: fakeApp });
+    try {
+      expect(hostSlot).toBeDefined();
+      expect(appearances).toEqual(['dark']);
+      expect(orientations).toEqual(['landscape']);
+
+      mockRuntime.setDarkMode(false);
+      expect(appearances).toEqual(['dark', 'light']);
+
+      mockRuntime.emit({ type: 'resize', nodeId: 0, width: 480, height: 800 });
+      expect(orientations).toEqual(['landscape', 'portrait']);
+
+      mockRuntime.emit({ type: 'close', nodeId: 0 });
+      expect(exited).toBe(true);
+    } finally {
+      unregister();
+      expect(hostSlot).toBeUndefined();
+      mockRuntime.close();
     }
   });
 });
