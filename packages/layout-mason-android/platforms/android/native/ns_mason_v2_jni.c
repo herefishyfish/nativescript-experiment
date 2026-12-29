@@ -6,6 +6,19 @@
 
 #include "ns_mason_v2.h"
 
+/* Extended v2.1.0 Android batch drain & text-leaf flag exported from libns_mason_core.a */
+extern int32_t ns_mason_drain_android_batch(
+  ns_mason_engine_t *engine,
+  const int32_t *ops_ptr,
+  uint32_t op_count,
+  const uint8_t *slab_ptr,
+  uint32_t slab_len,
+  uint32_t default_backend_id,
+  uint32_t *out_visual_dirty_ids,
+  uint32_t max_visual_dirty_ids,
+  uint32_t *out_visual_dirty_count
+);
+
 /* Compile-time ABI layout verification matching NsMasonV2Native.kt direct ByteBuffer offsets */
 _Static_assert(sizeof(ns_layout_rect_t) == 36, "ns_layout_rect_t size mismatch");
 _Static_assert(sizeof(ns_border_spec_t) == 72, "ns_border_spec_t size mismatch");
@@ -402,6 +415,88 @@ Java_org_nativescript_experiment_mason_NsMasonV2Native_nativeDrainRing(
   }
   size_t len = (jlong)byte_len <= cap ? (size_t)byte_len : (size_t)cap;
   return (jint)ns_mason_drain_ring(engine, ring_ptr, len);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_nativescript_experiment_mason_NsMasonV2Native_nativeDrainAndroidBatch(
+  JNIEnv *env,
+  jobject thiz,
+  jlong ptr,
+  jobject ops_direct_buf,
+  jint op_count,
+  jobject slab_direct_buf,
+  jint slab_len,
+  jint default_backend_id,
+  jintArray out_visual_dirty_ids,
+  jintArray out_visual_dirty_count
+) {
+  (void)thiz;
+  ns_mason_engine_t *engine = to_engine(ptr);
+  if (engine == NULL || ops_direct_buf == NULL || op_count <= 0) {
+    return 0;
+  }
+  const int32_t *ops_ptr = (const int32_t *)(*env)->GetDirectBufferAddress(env, ops_direct_buf);
+  jlong ops_cap = (*env)->GetDirectBufferCapacity(env, ops_direct_buf);
+  if (ops_ptr == NULL || ops_cap < (jlong)op_count * 24) {
+    return NS_MASON_ERR_INVALID_RING;
+  }
+  const uint8_t *slab_ptr = NULL;
+  uint32_t safe_slab_len = 0u;
+  if (slab_direct_buf != NULL && slab_len > 0) {
+    slab_ptr = (const uint8_t *)(*env)->GetDirectBufferAddress(env, slab_direct_buf);
+    jlong slab_cap = (*env)->GetDirectBufferCapacity(env, slab_direct_buf);
+    if (slab_ptr != NULL && slab_cap > 0) {
+      safe_slab_len = (jlong)slab_len <= slab_cap ? (uint32_t)slab_len : (uint32_t)slab_cap;
+    } else {
+      slab_ptr = NULL;
+    }
+  }
+
+  uint32_t stack_vis[512];
+  uint32_t *vis_buf = stack_vis;
+  uint32_t vis_cap = 0u;
+  int vis_heap = 0;
+  if (out_visual_dirty_ids != NULL) {
+    jsize len = (*env)->GetArrayLength(env, out_visual_dirty_ids);
+    if (len > 0) {
+      vis_cap = (uint32_t)len;
+      if (vis_cap > 512u) {
+        vis_buf = (uint32_t *)malloc((size_t)vis_cap * sizeof(uint32_t));
+        if (vis_buf == NULL) {
+          vis_buf = stack_vis;
+          vis_cap = 512u;
+        } else {
+          vis_heap = 1;
+        }
+      }
+    }
+  }
+
+  uint32_t vis_count = 0u;
+  int32_t processed = ns_mason_drain_android_batch(
+    engine,
+    ops_ptr,
+    (uint32_t)op_count,
+    slab_ptr,
+    safe_slab_len,
+    (uint32_t)default_backend_id,
+    vis_cap > 0u ? vis_buf : NULL,
+    vis_cap,
+    &vis_count
+  );
+
+  if (out_visual_dirty_count != NULL && (*env)->GetArrayLength(env, out_visual_dirty_count) >= 1) {
+    jint cnt = (jint)vis_count;
+    (*env)->SetIntArrayRegion(env, out_visual_dirty_count, 0, 1, &cnt);
+  }
+  if (out_visual_dirty_ids != NULL && vis_count > 0u && vis_cap > 0u) {
+    jsize written = (jsize)(vis_count < vis_cap ? vis_count : vis_cap);
+    (*env)->SetIntArrayRegion(env, out_visual_dirty_ids, 0, written, (const jint *)vis_buf);
+  }
+  if (vis_heap) {
+    free(vis_buf);
+  }
+  return (jint)processed;
 }
 
 JNIEXPORT jint JNICALL

@@ -128,15 +128,21 @@ fn avail_subsumes(req_q: i32, cached_q: i32, measured_val: f32) -> bool {
 
 impl MeasureCache {
     #[inline]
-    pub fn lookup(&self, key: &MeasureCacheKey) -> Option<Size<f32>> {
+    pub fn lookup(
+        &self,
+        key: &MeasureCacheKey,
+        known_dimensions: Size<Option<f32>>,
+        is_text_leaf: bool,
+    ) -> Option<Size<f32>> {
         // Fast path: exact match
         for slot in &self.slots {
             if slot.valid && slot.key == *key {
                 return Some(slot.result);
             }
         }
-        // Constraint-subsumption match: same style_gen & known_dimensions, and both
-        // cached and requested available_space leave the measured size unclamped.
+        // Constraint-subsumption match: same style_gen & known_dimensions.
+        // Note: when `known_w` (or `known_h`) is definite, the measure callback ignores
+        // `available_width` (or `available_height`), so any cached `avail` value matches.
         for slot in &self.slots {
             if !slot.valid {
                 continue;
@@ -150,15 +156,90 @@ impl MeasureCache {
             let w_ok = if key.known_w_q == QUANT_NONE {
                 avail_subsumes(key.avail_w_q, slot.key.avail_w_q, slot.result.width)
             } else {
-                key.avail_w_q == slot.key.avail_w_q
+                true
             };
             let h_ok = if key.known_h_q == QUANT_NONE {
                 avail_subsumes(key.avail_h_q, slot.key.avail_h_q, slot.result.height)
+                    || (is_text_leaf
+                        && key.avail_h_q == QUANT_MIN_CONTENT
+                        && slot.key.avail_h_q != QUANT_MIN_CONTENT
+                        && (slot.key.avail_h_q == QUANT_MAX_CONTENT
+                            || slot.key.avail_h_q
+                                >= ((slot.result.height.clamp(0.0, QUANT_CLAMP) + 0.5)
+                                    * QUANT_SCALE)
+                                    .ceil() as i32))
             } else {
-                key.avail_h_q == slot.key.avail_h_q
+                true
             };
             if w_ok && h_ok {
                 return Some(slot.result);
+            }
+        }
+        // Text-leaf cross-mode subsumption:
+        // 1. `None -> Some(kw)`: Android TextView produces identical height for `AT_MOST(W)` and
+        //    `EXACTLY(W)`, and when text fits unwrapped at `cached_avail_w`, any `known_w >= mw`
+        //    keeps the exact same height without re-measuring across JNI.
+        // 2. `(None, None) -> (None, Some(kh))`: fixing `known_h` on a TextView never changes
+        //    its horizontal width at the same/unclamped `avail_w`.
+        if is_text_leaf && key.known_w_q != QUANT_NONE && key.known_h_q == QUANT_NONE {
+            if let Some(kw) = known_dimensions.width {
+                if kw.is_finite() && kw >= 0.0 {
+                    for slot in &self.slots {
+                        if !slot.valid
+                            || slot.key.style_gen != key.style_gen
+                            || slot.key.known_w_q != QUANT_NONE
+                            || slot.key.known_h_q != QUANT_NONE
+                        {
+                            continue;
+                        }
+                        let h_ok = avail_subsumes(key.avail_h_q, slot.key.avail_h_q, slot.result.height)
+                            || (key.avail_h_q == QUANT_MIN_CONTENT
+                                && slot.key.avail_h_q != QUANT_MIN_CONTENT);
+                        if !h_ok {
+                            continue;
+                        }
+                        if slot.key.avail_w_q == key.known_w_q {
+                            return Some(Size {
+                                width: kw,
+                                height: slot.result.height,
+                            });
+                        }
+                        if slot.key.avail_w_q != QUANT_MIN_CONTENT {
+                            let threshold_q =
+                                ((slot.result.width.clamp(0.0, QUANT_CLAMP) + 0.5) * QUANT_SCALE)
+                                    .ceil() as i32;
+                            let cached_unclamped = slot.key.avail_w_q == QUANT_MAX_CONTENT
+                                || slot.key.avail_w_q >= threshold_q;
+                            let mw_q = quantize_known(Some(slot.result.width));
+                            if cached_unclamped && key.known_w_q >= mw_q {
+                                return Some(Size {
+                                    width: kw,
+                                    height: slot.result.height,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        } else if is_text_leaf && key.known_w_q == QUANT_NONE && key.known_h_q != QUANT_NONE {
+            if let Some(kh) = known_dimensions.height {
+                if kh.is_finite() && kh >= 0.0 {
+                    for slot in &self.slots {
+                        if !slot.valid
+                            || slot.key.style_gen != key.style_gen
+                            || slot.key.known_w_q != QUANT_NONE
+                            || slot.key.known_h_q != QUANT_NONE
+                        {
+                            continue;
+                        }
+                        if avail_subsumes(key.avail_w_q, slot.key.avail_w_q, slot.result.width) {
+                            return Some(Size {
+                                width: slot.result.width,
+                                height: kh,
+                            });
+                        }
+                    }
+                }
             }
         }
         None

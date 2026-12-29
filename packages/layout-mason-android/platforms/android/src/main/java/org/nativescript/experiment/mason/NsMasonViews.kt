@@ -65,6 +65,43 @@ import kotlin.math.sin
  */
 internal object NsMasonViews {
 
+    // Cached Typeface.create(Typeface.DEFAULT, weight, italic) for weights 100..900 x {normal, italic}
+    private val defaultTypefaceCache = arrayOfNulls<Typeface>(20)
+
+    private fun getCachedDefaultTypeface(weight: Int, italic: Boolean): Typeface {
+        val clamped = weight.coerceIn(100, 900)
+        if (clamped % 100 == 0) {
+            val idx = ((clamped / 100) - 1) * 2 + (if (italic) 1 else 0)
+            defaultTypefaceCache[idx]?.let { return it }
+            val created = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                Typeface.create(Typeface.DEFAULT, clamped, italic)
+            } else {
+                val bold = clamped >= 600
+                val style = when {
+                    bold && italic -> Typeface.BOLD_ITALIC
+                    bold -> Typeface.BOLD
+                    italic -> Typeface.ITALIC
+                    else -> Typeface.NORMAL
+                }
+                Typeface.create(Typeface.DEFAULT, style)
+            }
+            defaultTypefaceCache[idx] = created
+            return created
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Typeface.create(Typeface.DEFAULT, clamped, italic)
+        } else {
+            val bold = clamped >= 600
+            val style = when {
+                bold && italic -> Typeface.BOLD_ITALIC
+                bold -> Typeface.BOLD
+                italic -> Typeface.ITALIC
+                else -> Typeface.NORMAL
+            }
+            Typeface.create(Typeface.DEFAULT, style)
+        }
+    }
+
     // Input widget prop IDs (0xA4) matching packages/widget-input/src/index.ts
     const val INPUT_PROP_TEXT = 1
     const val INPUT_PROP_HINT = 2
@@ -104,6 +141,12 @@ internal object NsMasonViews {
                 setTextColor(0xFFF8FAFC.toInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 includeFontPadding = false
+                // Explicit non-INHERIT defaults prevent dispatchAttachedToWindow() ->
+                // onRtlPropertiesChanged() -> nullLayouts() from discarding TextView.mLayout
+                // built during Rust measureNode(). Overridden cleanly for CSS `direction: rtl`.
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+                textDirection = View.TEXT_DIRECTION_LTR
+                textAlignment = View.TEXT_ALIGNMENT_GRAVITY
             }
             NsAndroidRuntime.OP_WIDGET_BUTTON -> Button(ctx).apply {
                 isAllCaps = false
@@ -603,49 +646,80 @@ internal object NsMasonViews {
         visual: NsCssVisualData,
         density: Float,
     ) {
-        if (visual.textColorArgb != 0) {
+        if (visual.textColorArgb != 0 && tv.currentTextColor != visual.textColorArgb) {
             tv.setTextColor(visual.textColorArgb)
         }
         val fontSp = visual.fontSize.coerceAtLeast(1f)
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp)
+        if (abs(rec.lastFontSizeSp - fontSp) > 0.01f) {
+            rec.lastFontSizeSp = fontSp
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp)
+            rec.contentDirty = true
+        }
 
-        // Font weight + style (italic/oblique)
+        // Font weight + style (italic/oblique) with cached Typeface lookup
         val italic = visual.fontStyle == NsMasonV2Native.FONT_STYLE_ITALIC ||
             visual.fontStyle == NsMasonV2Native.FONT_STYLE_OBLIQUE
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val weight = visual.fontWeight.coerceIn(100, 900)
-            tv.typeface = Typeface.create(tv.typeface ?: Typeface.DEFAULT, weight, italic)
+        val weight = visual.fontWeight.coerceIn(100, 900)
+        val curTf = tv.typeface
+        val targetTf = if (curTf == null || curTf === Typeface.DEFAULT || curTf === Typeface.DEFAULT_BOLD) {
+            getCachedDefaultTypeface(weight, italic)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (curTf.weight == weight && curTf.isItalic == italic) {
+                curTf
+            } else {
+                getCachedDefaultTypeface(weight, italic)
+            }
         } else {
-            val bold = visual.fontWeight >= 600
+            val bold = weight >= 600
             val style = when {
                 bold && italic -> Typeface.BOLD_ITALIC
                 bold -> Typeface.BOLD
                 italic -> Typeface.ITALIC
                 else -> Typeface.NORMAL
             }
-            tv.setTypeface(tv.typeface, style)
+            if (curTf.style == style) curTf else Typeface.create(curTf, style)
+        }
+        if (tv.typeface !== targetTf) {
+            tv.typeface = targetTf
+            rec.contentDirty = true
         }
 
         // line-height (px or unitless multiplier)
         if (visual.lineHeight > 0f) {
+            rec.hasExplicitLineHeight = true
             if (visual.lineHeightIsPx) {
                 val lhPx = (visual.lineHeight * density).roundToInt().coerceAtLeast(1)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    tv.lineHeight = lhPx
+                    if (tv.lineHeight != lhPx) {
+                        tv.lineHeight = lhPx
+                        rec.contentDirty = true
+                    }
                 } else {
                     val fontH = tv.paint.getFontMetricsInt(null)
-                    tv.setLineSpacing((lhPx - fontH).toFloat().coerceAtLeast(0f), 1f)
+                    val extra = (lhPx - fontH).toFloat().coerceAtLeast(0f)
+                    if (abs(tv.lineSpacingExtra - extra) > 0.01f || abs(tv.lineSpacingMultiplier - 1f) > 0.001f) {
+                        tv.setLineSpacing(extra, 1f)
+                        rec.contentDirty = true
+                    }
                 }
             } else {
-                tv.setLineSpacing(0f, visual.lineHeight)
+                if (abs(tv.lineSpacingExtra) > 0.01f || abs(tv.lineSpacingMultiplier - visual.lineHeight) > 0.001f) {
+                    tv.setLineSpacing(0f, visual.lineHeight)
+                    rec.contentDirty = true
+                }
             }
         }
 
         // letter-spacing (Android TextView expects em units)
-        tv.letterSpacing = visual.letterSpacing / fontSp
+        val targetLs = visual.letterSpacing / fontSp
+        if (abs(tv.letterSpacing - targetLs) > 1e-4f) {
+            tv.letterSpacing = targetLs
+            rec.contentDirty = true
+        }
 
         // text-decoration-line (underline & line-through via Paint flags)
-        var pf = tv.paintFlags
+        val prevPf = tv.paintFlags
+        var pf = prevPf
         pf = if ((visual.decorationLine and NsMasonV2Native.TEXT_DECO_UNDERLINE) != 0) {
             pf or Paint.UNDERLINE_TEXT_FLAG
         } else {
@@ -656,7 +730,9 @@ internal object NsMasonViews {
         } else {
             pf and Paint.STRIKE_THRU_TEXT_FLAG.inv()
         }
-        tv.paintFlags = pf
+        if (pf != prevPf) {
+            tv.paintFlags = pf
+        }
 
         // text-transform (uppercase / lowercase / capitalize)
         rec.textTransform = visual.textTransform
@@ -664,6 +740,7 @@ internal object NsMasonViews {
             val transformed = transformText(rec.lastText!!, rec.textTransform)
             if (tv.text?.toString() != transformed) {
                 tv.text = transformed
+                rec.contentDirty = true
             }
         }
 
@@ -672,8 +749,10 @@ internal object NsMasonViews {
             val sh = visual.textShadows[0]
             val blurPx = (sh.blur * density).coerceAtLeast(0.01f)
             tv.setShadowLayer(blurPx, sh.offsetX * density, sh.offsetY * density, sh.colorArgb)
-        } else {
+            rec.hasTextShadow = true
+        } else if (rec.hasTextShadow) {
             tv.setShadowLayer(0f, 0f, 0f, 0)
+            rec.hasTextShadow = false
         }
 
         // text-align (+ API 29+ inter-word justification)
@@ -682,18 +761,24 @@ internal object NsMasonViews {
         } else {
             Gravity.TOP
         }
-        tv.gravity = when (visual.textAlign) {
+        val targetGravity = when (visual.textAlign) {
             NsMasonV2Native.TEXT_ALIGN_CENTER -> Gravity.CENTER_HORIZONTAL or vert
             NsMasonV2Native.TEXT_ALIGN_RIGHT -> Gravity.RIGHT or vert
             NsMasonV2Native.TEXT_ALIGN_END -> Gravity.END or vert
             NsMasonV2Native.TEXT_ALIGN_LEFT -> Gravity.LEFT or vert
             else -> Gravity.START or vert
         }
+        if (tv.gravity != targetGravity) {
+            tv.gravity = targetGravity
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tv.justificationMode = if (visual.textAlign == NsMasonV2Native.TEXT_ALIGN_JUSTIFY) {
+            val targetJust = if (visual.textAlign == NsMasonV2Native.TEXT_ALIGN_JUSTIFY) {
                 LineBreaker.JUSTIFICATION_MODE_INTER_WORD
             } else {
                 LineBreaker.JUSTIFICATION_MODE_NONE
+            }
+            if (tv.justificationMode != targetJust) {
+                tv.justificationMode = targetJust
             }
         }
 
@@ -703,24 +788,34 @@ internal object NsMasonViews {
             visual.whiteSpace == NsMasonV2Native.WHITE_SPACE_NOWRAP -> 1
             else -> Int.MAX_VALUE
         }
-        tv.maxLines = maxL
-        tv.ellipsize = if (visual.textOverflow == NsMasonV2Native.TEXT_OVERFLOW_ELLIPSIS || visual.lineClamp > 0) {
+        if (tv.maxLines != maxL) {
+            tv.maxLines = maxL
+            rec.contentDirty = true
+        }
+        val targetEllipsize = if (visual.textOverflow == NsMasonV2Native.TEXT_OVERFLOW_ELLIPSIS || visual.lineClamp > 0) {
             TextUtils.TruncateAt.END
         } else {
             null
         }
+        if (tv.ellipsize != targetEllipsize) {
+            tv.ellipsize = targetEllipsize
+            rec.contentDirty = true
+        }
 
         // text-direction (RTL / LTR)
-        tv.textDirection = if (visual.direction == NsMasonV2Native.DIR_RTL) {
+        val targetTextDir = if (visual.direction == NsMasonV2Native.DIR_RTL) {
             View.TEXT_DIRECTION_RTL
         } else {
             View.TEXT_DIRECTION_LTR
         }
+        if (tv.textDirection != targetTextDir) {
+            tv.textDirection = targetTextDir
+        }
 
         // font-variant-numeric OpenType features (tabular-nums, slashed-zero, etc.)
         val fvn = visual.fontVariantNumeric
-        if (fvn == 0) {
-            tv.fontFeatureSettings = null
+        val targetFvn = if (fvn == 0) {
+            null
         } else {
             val sb = StringBuilder(24)
             if ((fvn and NsMasonV2Native.FVN_TABULAR_NUMS) != 0) sb.append("tnum,")
@@ -729,7 +824,11 @@ internal object NsMasonViews {
             if ((fvn and NsMasonV2Native.FVN_SLASHED_ZERO) != 0) sb.append("zero,")
             if ((fvn and NsMasonV2Native.FVN_ORDINAL) != 0) sb.append("ordn,")
             if (sb.isNotEmpty() && sb[sb.length - 1] == ',') sb.setLength(sb.length - 1)
-            tv.fontFeatureSettings = if (sb.isNotEmpty()) sb.toString() else null
+            if (sb.isNotEmpty()) sb.toString() else null
+        }
+        if (tv.fontFeatureSettings != targetFvn) {
+            tv.fontFeatureSettings = targetFvn
+            rec.contentDirty = true
         }
     }
 
@@ -828,18 +927,16 @@ internal object NsMasonViews {
     }
 
     fun applyTextWeight(tv: TextView, arg0: Int) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val weight = when {
-                arg0 == 0 -> 400
-                arg0 == 1 -> 700
-                arg0 in 100..900 -> arg0
-                else -> 400
-            }
-            val italic = tv.typeface?.isItalic == true
-            tv.typeface = Typeface.create(tv.typeface ?: Typeface.DEFAULT, weight, italic)
-        } else {
-            val bold = arg0 == 1 || arg0 >= 600
-            tv.setTypeface(tv.typeface, if (bold) Typeface.BOLD else Typeface.NORMAL)
+        val weight = when {
+            arg0 == 0 -> 400
+            arg0 == 1 -> 700
+            arg0 in 100..900 -> arg0
+            else -> 400
+        }
+        val italic = tv.typeface?.isItalic == true
+        val target = getCachedDefaultTypeface(weight, italic)
+        if (tv.typeface !== target) {
+            tv.typeface = target
         }
     }
 

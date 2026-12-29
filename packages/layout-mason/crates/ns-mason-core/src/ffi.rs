@@ -5,7 +5,7 @@ use core::ffi::c_void;
 use crate::css::visual::NsVisualStyle;
 use crate::engine::MasonEngine;
 use crate::measure::MeasureBinding;
-use crate::ring::drain_ring;
+use crate::ring::{drain_android_batch, drain_ring};
 use crate::types::{
     LayoutMode, NodeId, NsLayoutRect, NsMasonStats, NsMeasureCallback, NS_MASON_ERR_INVALID_ARG,
     NS_MASON_ERR_INVALID_NODE, NS_MASON_ERR_INVALID_UTF8, NS_MASON_ERR_NULL_PTR, NS_MASON_OK,
@@ -209,6 +209,34 @@ pub unsafe extern "C" fn ns_mason_drain_ring(
         return NS_MASON_ERR_NULL_PTR;
     };
     drain_ring(eng, ring_ptr, ring_byte_len)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ns_mason_drain_android_batch(
+    engine: *mut MasonEngine,
+    ops_ptr: *const i32,
+    op_count: u32,
+    slab_ptr: *const u8,
+    slab_len: u32,
+    default_backend_id: u32,
+    out_visual_dirty_ids: *mut u32,
+    max_visual_dirty_ids: u32,
+    out_visual_dirty_count: *mut u32,
+) -> i32 {
+    let Some(eng) = engine.as_mut() else {
+        return NS_MASON_ERR_NULL_PTR;
+    };
+    drain_android_batch(
+        eng,
+        ops_ptr,
+        op_count,
+        slab_ptr,
+        slab_len,
+        default_backend_id,
+        out_visual_dirty_ids,
+        max_visual_dirty_ids,
+        out_visual_dirty_count,
+    )
 }
 
 #[no_mangle]

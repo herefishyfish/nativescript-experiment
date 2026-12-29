@@ -37,6 +37,8 @@ pub const NS_MASON_NODE_HAS_OPACITY: u32 = 1 << 5;
 pub const NS_MASON_NODE_COLLAPSED: u32 = 1 << 6;
 pub const NS_MASON_NODE_IS_ROOT: u32 = 1 << 7;
 pub const NS_MASON_NODE_CUSTOM_MEASURE: u32 = 1 << 8;
+/// Leaf text node whose height at `EXACTLY(W)` matches `AT_MOST(W)` and is invariant for `W >= natural_width`.
+pub const NS_MASON_NODE_TEXT_MEASURE: u32 = 1 << 9;
 
 /// Flags that prevent a node from being flattened away even if `NS_MASON_NODE_LAYOUT_ONLY` is set.
 pub const NS_MASON_NODE_NON_FLATTENABLE_MASK: u32 = NS_MASON_NODE_HAS_PAINT

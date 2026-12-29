@@ -1196,4 +1196,123 @@ mod tests {
             ns_mason_destroy(eng);
         }
     }
+
+    #[test]
+    fn test_measure_cache_text_subsumption_and_known_width() {
+        static CALLS: AtomicU32 = AtomicU32::new(0);
+        extern "C" fn fake_text_measure(
+            _ctx: *mut c_void,
+            _node_id: NodeId,
+            known_w: f32,
+            _known_h: f32,
+            avail_w: f32,
+            _avail_h: f32,
+        ) -> NsMeasureSize {
+            CALLS.fetch_add(1, Ordering::Relaxed);
+            // Unwrapped single-line text is 50x18; wraps to 2 lines (36) if width < 50
+            let w = if known_w >= 0.0 {
+                known_w
+            } else if avail_w >= 0.0 {
+                avail_w.min(50.0)
+            } else {
+                50.0
+            };
+            let h = if w < 50.0 { 36.0 } else { 18.0 };
+            NsMeasureSize { width: w, height: h }
+        }
+
+        CALLS.store(0, Ordering::Relaxed);
+        let mut eng = MasonEngine::new(16);
+        eng.create_node(1, LayoutMode::CssFlex, NS_MASON_NODE_IS_ROOT);
+        eng.set_style_i32(1, PROP_FLEX_DIRECTION, 1); // Column
+        eng.set_style_i32(1, PROP_ALIGN_ITEMS, 0); // Stretch
+        eng.set_style_f32(1, PROP_WIDTH, 100.0, NS_MASON_UNIT_POINTS);
+
+        // Text leaf: `avail_h = MinContent` is subsumed by `MaxContent`, cutting calls from 3 -> <=2
+        eng.create_node(
+            2,
+            LayoutMode::CssBlock,
+            NS_MASON_NODE_HAS_PAINT | NS_MASON_NODE_CUSTOM_MEASURE | NS_MASON_NODE_TEXT_MEASURE,
+        );
+        eng.append_child(1, 2);
+        eng.set_measure_callback(
+            0,
+            Some(MeasureBinding {
+                callback: fake_text_measure,
+                user_ctx: core::ptr::null_mut(),
+            }),
+        );
+
+        let mut rects = [NsLayoutRect::default(); 4];
+        let dirty = eng.compute_and_collect(1, 100.0, 200.0, Some(&mut rects));
+        assert_eq!(dirty, 2);
+        let r2 = eng.get_rect(2).unwrap();
+        assert_approx(r2.width, 100.0, "stretched text width");
+        assert_approx(r2.height, 18.0, "single-line text height");
+        assert!(
+            CALLS.load(Ordering::Relaxed) <= 2,
+            "expected <= 2 measure calls (MinContent subsumed), got {}",
+            CALLS.load(Ordering::Relaxed)
+        );
+    }
+
+    #[test]
+    fn test_drain_android_batch_single_call() {
+        let mut ops: Vec<i32> = Vec::new();
+        let mut slab: Vec<u8> = Vec::new();
+        let mut push_op = |tag: i32, a0: i32, a1: i32, a2: i32, a3: i32, a4: i32| {
+            ops.extend_from_slice(&[tag, a0, a1, a2, a3, a4]);
+        };
+
+        // Node 1: root flex container (BACKEND_MASON = 2)
+        push_op(1, 1, WOP_VIEW as i32, 2, 0, 0);
+        push_op(9, 1, PROP_WIDTH as i32, 300.0f32.to_bits() as i32, NS_MASON_UNIT_POINTS as i32, 0);
+        push_op(11, 1, PROP_PADDING as i32, 10.0f32.to_bits() as i32, 0x0f, 0);
+        push_op(14, 1, 0, 0, 0, 0); // SET_ROOT
+
+        // Node 2: non-mason standard node (backend=1) -> must be ignored cleanly!
+        push_op(1, 2, WOP_VIEW as i32, 1, 0, 0);
+
+        // Node 3: painted child with CSS block
+        push_op(1, 3, WOP_VIEW as i32, 2, 0, 0);
+        let css = b"height: 40px; background-color: #112233; border-radius: 8px";
+        let css_off = slab.len() as i32;
+        slab.extend_from_slice(css);
+        push_op(17, 3, css_off, css.len() as i32, 0, 0); // APPLY_CSS_BLOCK
+        push_op(3, 1, 3, -1, 0, 0); // ATTACH_CHILD
+
+        unsafe {
+            let eng = ns_mason_create(16);
+            let mut dirty_vis = [0u32; 16];
+            let mut dirty_vis_count = 0u32;
+            let processed = ns_mason_drain_android_batch(
+                eng,
+                ops.as_ptr(),
+                (ops.len() / 6) as u32,
+                slab.as_ptr(),
+                slab.len() as u32,
+                2,
+                dirty_vis.as_mut_ptr(),
+                dirty_vis.len() as u32,
+                &mut dirty_vis_count,
+            );
+            assert!(processed >= 6);
+            assert_eq!(dirty_vis_count, 1);
+            assert_eq!(dirty_vis[0], 3);
+
+            let mut out_rects = [NsLayoutRect::default(); 8];
+            let dirty = ns_mason_compute_and_collect(eng, 1, 300.0, 400.0, out_rects.as_mut_ptr(), 8);
+            assert_eq!(dirty, 2); // root (1) + child (3); standard node (2) ignored
+
+            let mut r3 = NsLayoutRect::default();
+            assert_eq!(ns_mason_get_rect(eng, 3, &mut r3), NS_MASON_OK);
+            assert_approx(r3.x, 10.0, "batch child x");
+            assert_approx(r3.y, 10.0, "batch child y");
+            assert_approx(r3.width, 280.0, "batch child w");
+            assert_approx(r3.height, 40.0, "batch child h");
+            assert_eq!(r3.flags & NS_MASON_RECT_FLATTENED, 0, "painted child must not be flattened");
+
+            ns_mason_destroy(eng);
+        }
+    }
 }

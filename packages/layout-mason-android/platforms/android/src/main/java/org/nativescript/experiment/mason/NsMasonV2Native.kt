@@ -45,6 +45,7 @@ object NsMasonV2Native {
     const val NODE_COLLAPSED = 1 shl 6
     const val NODE_IS_ROOT = 1 shl 7
     const val NODE_CUSTOM_MEASURE = 1 shl 8
+    const val NODE_TEXT_MEASURE = 1 shl 9
 
     // Output rect flags packed in ns_layout_rect_t.flags
     const val RECT_FLATTENED = 1 shl 0
@@ -289,6 +290,16 @@ object NsMasonV2Native {
     external fun nativeSetNodeFlags(ptr: Long, nodeId: Int, setMask: Int, clearMask: Int): Int
     external fun nativeMarkDirty(ptr: Long, nodeId: Int): Int
     external fun nativeDrainRing(ptr: Long, directByteBuffer: ByteBuffer, byteLen: Int): Int
+    external fun nativeDrainAndroidBatch(
+        ptr: Long,
+        opsDirectBuf: ByteBuffer,
+        opCount: Int,
+        slabDirectBuf: ByteBuffer,
+        slabLen: Int,
+        defaultBackendId: Int,
+        outVisualDirtyIds: IntArray?,
+        outVisualDirtyCount: IntArray?,
+    ): Int
     external fun nativeComputeAndCollect(
         ptr: Long,
         rootId: Int,

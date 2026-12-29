@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Path
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.widget.ScrollView
 import kotlin.math.max
@@ -47,6 +48,18 @@ class NsMasonRootLayout(
         ctorInitialized = true
         clipChildren = false
         clipToPadding = false
+    }
+
+    /**
+     * Attaches [child] during layout without triggering per-child `requestLayout()` +
+     * `invalidate()` cascades up to `ViewRootImpl`.
+     */
+    internal fun fastAddChild(child: View) {
+        val lp = child.layoutParams ?: LayoutParams(
+            LayoutParams.WRAP_CONTENT,
+            LayoutParams.WRAP_CONTENT,
+        )
+        addViewInLayout(child, -1, lp, true)
     }
 
     internal fun setClipPath(spec: NsCssVisualData.ClipPathSpec?, density: Float) {

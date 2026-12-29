@@ -3,6 +3,7 @@ package org.nativescript.experiment
 import android.app.Activity
 import android.content.Context
 import android.view.View
+import java.nio.ByteBuffer
 
 /**
  * Canonical backend IDs carried in `CREATE_NODE`'s `flags & 0xFF`.
@@ -209,6 +210,22 @@ interface NsRootLayoutBackend {
     fun isLayoutDirty(): Boolean
     fun markLayoutDirty()
     fun onRootNodeAttached(rootNodeId: Int) {}
+}
+
+/**
+ * Optional capability allowing a native-backed layout engine (e.g. Rust `ns-mason-core`)
+ * to drain all its layout/tree/CSS opcodes directly from the `executeBatch` DirectByteBuffer
+ * in a single JNI crossing while leaving other backends completely untouched.
+ */
+interface NsBatchDrainBackend {
+    val backendId: Int
+    fun drainAndroidBatch(
+        opsBuf: ByteBuffer,
+        opCount: Int,
+        slabBuf: ByteBuffer,
+        slabLen: Int,
+        defaultBackendId: Int,
+    ): Boolean
 }
 
 /**

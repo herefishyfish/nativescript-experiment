@@ -36,8 +36,9 @@ use crate::style::{
 use crate::types::{
     LayoutMode, NodeId, NsLayoutRect, NsMasonStats, NODE_ID_NULL, NS_MASON_ERR_CYCLE,
     NS_MASON_ERR_DUPLICATE_NODE, NS_MASON_ERR_INVALID_ARG, NS_MASON_ERR_INVALID_NODE,
-    NS_MASON_NODE_COLLAPSED, NS_MASON_NODE_CUSTOM_MEASURE, NS_MASON_OK, NS_MASON_RECT_COLLAPSED,
-    NS_MASON_RECT_DIRTY, NS_MASON_RECT_FLATTENED, NS_MASON_RECT_NONE,
+    NS_MASON_NODE_COLLAPSED, NS_MASON_NODE_CUSTOM_MEASURE, NS_MASON_NODE_TEXT_MEASURE,
+    NS_MASON_OK, NS_MASON_RECT_COLLAPSED, NS_MASON_RECT_DIRTY, NS_MASON_RECT_FLATTENED,
+    NS_MASON_RECT_NONE,
 };
 
 const SLOT_EMPTY: u32 = u32::MAX;
@@ -77,6 +78,7 @@ struct NodeEntry {
     style: NodeStyle,
     visual: Option<Box<NsVisualStyle>>,
     flags: u32,
+    widget_opcode: u8,
     style_gen: u32,
     measure: Option<MeasureBinding>,
     measure_cache: MeasureCache,
@@ -100,6 +102,7 @@ impl NodeEntry {
             style: NodeStyle::new(layout_mode),
             visual: None,
             flags,
+            widget_opcode: 0,
             style_gen: 1,
             measure: None,
             measure_cache: MeasureCache::default(),
@@ -257,6 +260,45 @@ impl MasonEngine {
     #[inline]
     pub fn set_root(&mut self, root_id: NodeId) {
         self.root_id = root_id;
+    }
+
+    #[inline]
+    pub fn has_node(&self, node_id: NodeId) -> bool {
+        self.slot_of(node_id).is_some()
+    }
+
+    #[inline]
+    pub fn set_widget_opcode(&mut self, node_id: NodeId, wop: u8) {
+        if let Some(slot) = self.slot_of(node_id) {
+            self.nodes[slot].widget_opcode = wop;
+        }
+    }
+
+    #[inline]
+    pub fn widget_opcode(&self, node_id: NodeId) -> u8 {
+        self.slot_of(node_id)
+            .map(|slot| self.nodes[slot].widget_opcode)
+            .unwrap_or(0)
+    }
+
+    #[inline]
+    pub fn node_flags_of(&self, node_id: NodeId) -> u32 {
+        self.slot_of(node_id)
+            .map(|slot| self.nodes[slot].flags)
+            .unwrap_or(0)
+    }
+
+    /// Lightweight visual summary `(visual_flags, pointer_events, object_fit, direction, visibility)`
+    /// avoiding a 952-byte struct copy when checking visual presence during batch drain.
+    #[inline]
+    pub fn visual_summary(&self, node_id: NodeId) -> Option<(u32, u8, u8, u8, u8)> {
+        let slot = self.slot_of(node_id)?;
+        let node = &self.nodes[slot];
+        if let Some(ref v) = node.visual {
+            Some((v.visual_flags, v.pointer_events, v.object_fit, v.direction, v.visibility))
+        } else {
+            Some((0, 0, 0, node.style.direction, 0))
+        }
     }
 
     #[inline]
@@ -432,6 +474,26 @@ impl MasonEngine {
             }
         } else {
             self.nodes[p_slot].children.push(c_slot);
+        }
+        self.nodes[c_slot].parent = Some(p_slot);
+        self.nodes[c_slot].last_emitted = None;
+        self.resolve_child_grid_area(p_slot, c_slot);
+        self.invalidate_ancestors(p_slot);
+        NS_MASON_OK
+    }
+
+    pub fn insert_child_at(&mut self, parent_id: NodeId, child_id: NodeId, index: i32) -> i32 {
+        let (Some(p_slot), Some(c_slot)) = (self.slot_of(parent_id), self.slot_of(child_id)) else {
+            return NS_MASON_ERR_INVALID_NODE;
+        };
+        if self.would_create_cycle(p_slot, c_slot) {
+            return NS_MASON_ERR_CYCLE;
+        }
+        self.detach_child_slot(c_slot);
+        if index < 0 || (index as usize) >= self.nodes[p_slot].children.len() {
+            self.nodes[p_slot].children.push(c_slot);
+        } else {
+            self.nodes[p_slot].children.insert(index as usize, c_slot);
         }
         self.nodes[c_slot].parent = Some(p_slot);
         self.nodes[c_slot].last_emitted = None;
@@ -1198,9 +1260,14 @@ impl MasonEngine {
         };
         let node_id = self.nodes[slot].id;
         let style_gen = self.nodes[slot].style_gen;
+        let is_text_leaf = (self.nodes[slot].flags & NS_MASON_NODE_TEXT_MEASURE) != 0;
         let key = MeasureCacheKey::new(known_dimensions, available_space, style_gen);
 
-        if let Some(hit) = self.nodes[slot].measure_cache.lookup(&key) {
+        if let Some(hit) =
+            self.nodes[slot]
+                .measure_cache
+                .lookup(&key, known_dimensions, is_text_leaf)
+        {
             self.stats.measure_cache_hits += 1;
             return hit;
         }

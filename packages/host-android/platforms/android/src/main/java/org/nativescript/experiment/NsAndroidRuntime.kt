@@ -661,6 +661,8 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     private val directRectBackends = arrayOfNulls<NsDirectRectBackend>(NsBackendIds.MAX_BACKENDS)
     private val rootBackends = arrayOfNulls<NsRootLayoutBackend>(NsBackendIds.MAX_BACKENDS)
     @Volatile
+    private var batchDrainBackend: NsBatchDrainBackend? = null
+    @Volatile
     private var activeBackends: Array<NsNodeBackend> = emptyArray()
     @Volatile
     private var defaultBackendId: Int = 0
@@ -882,6 +884,9 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         layoutBackends[bid] = backend as? NsLayoutOpBackend
         directRectBackends[bid] = backend as? NsDirectRectBackend
         rootBackends[bid] = backend as? NsRootLayoutBackend
+        if (backend is NsBatchDrainBackend) {
+            batchDrainBackend = backend
+        }
 
         val list = ArrayList<NsNodeBackend>(4)
         var bestId = 0
@@ -1423,6 +1428,19 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
             animationEngine.beginBatch()
 
             val delegate = customLayoutDelegate
+            val drainBackend = if (delegate == null) batchDrainBackend else null
+            val drainedBid = if (drainBackend != null && drainBackend.drainAndroidBatch(
+                    opsBuf,
+                    opCount,
+                    slabBuf,
+                    slabLen,
+                    resolveBackendIdForCreate(0),
+                )
+            ) {
+                drainBackend.backendId
+            } else {
+                0
+            }
             var cachedId = 0
             var cachedBid = 0
 
@@ -1609,13 +1627,12 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                     }
 
                     BATCH_LAYOUT_F32 -> {
-                        val fVal = Float.fromBits(a2)
                         if (delegate != null) {
-                            delegate.setStyleF32(a0, a1, fVal, a3)
+                            delegate.setStyleF32(a0, a1, Float.fromBits(a2), a3)
                         } else {
                             val bid = lookupBid(a0)
-                            if (bid != 0) {
-                                layoutBackends[bid]?.setStyleF32(a0, a1, fVal, a3, inBatch = true)
+                            if (bid != 0 && bid != drainedBid) {
+                                layoutBackends[bid]?.setStyleF32(a0, a1, Float.fromBits(a2), a3, inBatch = true)
                             }
                         }
                     }
@@ -1625,20 +1642,19 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                             delegate.setStyleI32(a0, a1, a2)
                         } else {
                             val bid = lookupBid(a0)
-                            if (bid != 0) {
+                            if (bid != 0 && (bid != drainedBid || a1 == 1)) {
                                 layoutBackends[bid]?.setStyleI32(a0, a1, a2, inBatch = true)
                             }
                         }
                     }
 
                     BATCH_LAYOUT_EDGES_F32 -> {
-                        val fVal = Float.fromBits(a2)
                         if (delegate != null) {
-                            delegate.setStyleEdgesF32(a0, a1, fVal, a3)
+                            delegate.setStyleEdgesF32(a0, a1, Float.fromBits(a2), a3)
                         } else {
                             val bid = lookupBid(a0)
-                            if (bid != 0) {
-                                layoutBackends[bid]?.setStyleEdgesF32(a0, a1, fVal, a3, inBatch = true)
+                            if (bid != 0 && (bid != drainedBid || a1 == 31)) {
+                                layoutBackends[bid]?.setStyleEdgesF32(a0, a1, Float.fromBits(a2), a3, inBatch = true)
                             }
                         }
                     }
@@ -1668,24 +1684,26 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                     }
 
                     BATCH_LAYOUT_STR -> {
-                        val str = decodeSlabSlice(slabView, a2, a3)
                         if (delegate != null) {
+                            val str = decodeSlabSlice(slabView, a2, a3)
                             delegate.setStyleStr(a0, a1, str)
                         } else {
                             val bid = lookupBid(a0)
-                            if (bid != 0) {
+                            if (bid != 0 && (bid != drainedBid || a1 >= 100 || a1 == 74 || a1 == 75)) {
+                                val str = decodeSlabSlice(slabView, a2, a3)
                                 layoutBackends[bid]?.setStyleStr(a0, a1, str, inBatch = true)
                             }
                         }
                     }
 
                     BATCH_APPLY_CSS_BLOCK -> {
-                        val css = decodeSlabSlice(slabView, a1, a2)
                         if (delegate != null) {
+                            val css = decodeSlabSlice(slabView, a1, a2)
                             delegate.applyCssBlock(a0, css)
                         } else {
                             val bid = lookupBid(a0)
-                            if (bid != 0) {
+                            if (bid != 0 && bid != drainedBid) {
+                                val css = decodeSlabSlice(slabView, a1, a2)
                                 layoutBackends[bid]?.applyCssBlockOp(a0, css, inBatch = true)
                             }
                         }
