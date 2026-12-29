@@ -96,6 +96,8 @@ interface NsLayoutDelegate {
     fun setStyleI32(nodeId: Int, propId: Int, value: Int)
     fun setStyleEdgesF32(nodeId: Int, propId: Int, value: Float, edgeMask: Int)
     fun resetStyle(nodeId: Int)
+    fun setStyleStr(nodeId: Int, propId: Int, value: String) {}
+    fun applyCssBlock(nodeId: Int, cssBlock: String) {}
     fun computeLayout(rootId: Int, availableWidth: Float, availableHeight: Float)
     fun getRect(nodeId: Int): NsRect?
 }
@@ -431,6 +433,14 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         private const val A11Y_LIVE_POLITE = 1
         private const val A11Y_LIVE_ASSERTIVE = 2
 
+        // Canonical Layout opcodes (0x20..0x5F) matching native/kernel/include/ns_kernel.h
+        const val OP_LAYOUT_SET_F32 = 0x20
+        const val OP_LAYOUT_SET_I32 = 0x21
+        const val OP_LAYOUT_SET_EDGES_F32 = 0x22
+        const val OP_LAYOUT_RESET_STYLE = 0x23
+        const val OP_LAYOUT_SET_STR = 0x24
+        const val OP_APPLY_CSS_BLOCK = 0x25
+
         // Packed 24-byte (6 x int32) batch opcodes matching ns_android_napi_bridge.c
         private const val BATCH_CREATE_VIEW = 1
         private const val BATCH_DESTROY_VIEW = 2
@@ -447,6 +457,8 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         private const val BATCH_LAYOUT_COMPUTE = 13
         private const val BATCH_SET_ROOT = 14
         private const val BATCH_CREATE_DYNAMIC = 15
+        private const val BATCH_LAYOUT_STR = 16
+        private const val BATCH_APPLY_CSS_BLOCK = 17
 
         // Widget opcodes (0xA0..0xFF)
         const val OP_WIDGET_VIEW = 0xA0
@@ -458,6 +470,8 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         const val OP_WIDGET_BUTTON = 0xAA
         const val OP_WIDGET_SWITCH = 0xAB
         const val OP_WIDGET_SLIDER = 0xAC
+        const val OP_WIDGET_PROGRESS = 0xAD
+        const val OP_WIDGET_ACTIVITY_INDICATOR = 0xAE
         const val OP_WIDGET_DYNAMIC = NsDynamicWidgetBackend.OP_WIDGET_DYNAMIC
 
         // Rich FormattedString JSON spans prop ID on OP_WIDGET_TEXT (0xA1)
@@ -1653,6 +1667,30 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                         }
                     }
 
+                    BATCH_LAYOUT_STR -> {
+                        val str = decodeSlabSlice(slabView, a2, a3)
+                        if (delegate != null) {
+                            delegate.setStyleStr(a0, a1, str)
+                        } else {
+                            val bid = lookupBid(a0)
+                            if (bid != 0) {
+                                layoutBackends[bid]?.setStyleStr(a0, a1, str, inBatch = true)
+                            }
+                        }
+                    }
+
+                    BATCH_APPLY_CSS_BLOCK -> {
+                        val css = decodeSlabSlice(slabView, a1, a2)
+                        if (delegate != null) {
+                            delegate.applyCssBlock(a0, css)
+                        } else {
+                            val bid = lookupBid(a0)
+                            if (bid != 0) {
+                                layoutBackends[bid]?.applyCssBlockOp(a0, css, inBatch = true)
+                            }
+                        }
+                    }
+
                     BATCH_SET_ROOT -> {
                         legacyRootView = null
                         rootNodeId = a0
@@ -2639,6 +2677,34 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
         if (backend == null) return
         runOnUiThreadSync {
             backend.resetStyle(nodeId, inBatch = inFlushBatch)
+        }
+    }
+
+    fun layoutSetStyleStr(nodeId: Int, propId: Int, value: String) {
+        val delegate = customLayoutDelegate
+        if (delegate != null) {
+            delegate.setStyleStr(nodeId, propId, value)
+            return
+        }
+        val bid = nodeBackend[nodeId]
+        val backend = if (bid != 0) layoutBackends[bid] else null
+        if (backend == null) return
+        runOnUiThreadSync {
+            backend.setStyleStr(nodeId, propId, value, inBatch = inFlushBatch)
+        }
+    }
+
+    fun layoutApplyCssBlock(nodeId: Int, cssBlock: String) {
+        val delegate = customLayoutDelegate
+        if (delegate != null) {
+            delegate.applyCssBlock(nodeId, cssBlock)
+            return
+        }
+        val bid = nodeBackend[nodeId]
+        val backend = if (bid != 0) layoutBackends[bid] else null
+        if (backend == null) return
+        runOnUiThreadSync {
+            backend.applyCssBlockOp(nodeId, cssBlock, inBatch = inFlushBatch)
         }
     }
 

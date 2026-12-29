@@ -447,10 +447,12 @@ describe('@ns-experiment/core universal widgets & helpers', () => {
     }
   });
 
-  it('ships all 5 Android NsWidgetPlugin SPI providers under ns/* without standard/* collisions', () => {
+  it('ships all 5 Android NsWidgetPlugin SPI providers in host-android under ns/* without standard/* collisions', () => {
     const spiPath = resolve(
       import.meta.dirname,
       '..',
+      '..',
+      'host-android',
       'platforms',
       'android',
       'src',
@@ -477,6 +479,8 @@ describe('@ns-experiment/core universal widgets & helpers', () => {
     const kotlinDir = resolve(
       import.meta.dirname,
       '..',
+      '..',
+      'host-android',
       'platforms',
       'android',
       'src',

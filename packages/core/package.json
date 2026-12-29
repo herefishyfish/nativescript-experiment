@@ -7,218 +7,98 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "android": "./dist/index.js",
-      "ios": "./dist/index.js",
-      "macos": "./dist/index.js",
-      "windows": "./dist/index.js",
-      "linux": "./dist/index.js",
       "default": "./dist/index.js"
     },
     "./application": {
       "types": "./dist/application/index.d.ts",
-      "android": "./dist/application/index.js",
-      "ios": "./dist/application/index.js",
-      "macos": "./dist/application/index.js",
-      "windows": "./dist/application/index.js",
-      "linux": "./dist/application/index.js",
       "default": "./dist/application/index.js"
     },
     "./application/helpers-common": {
       "types": "./dist/application/index.d.ts",
-      "android": "./dist/application/index.js",
-      "ios": "./dist/application/index.js",
-      "macos": "./dist/application/index.js",
-      "windows": "./dist/application/index.js",
-      "linux": "./dist/application/index.js",
       "default": "./dist/application/index.js"
     },
     "./application-settings": {
       "types": "./dist/application-settings.d.ts",
-      "android": "./dist/application-settings.js",
-      "ios": "./dist/application-settings.js",
-      "macos": "./dist/application-settings.js",
-      "windows": "./dist/application-settings.js",
-      "linux": "./dist/application-settings.js",
       "default": "./dist/application-settings.js"
     },
     "./dialogs": {
       "types": "./dist/dialogs.d.ts",
-      "android": "./dist/dialogs.js",
-      "ios": "./dist/dialogs.js",
-      "macos": "./dist/dialogs.js",
-      "windows": "./dist/dialogs.js",
-      "linux": "./dist/dialogs.js",
       "default": "./dist/dialogs.js"
     },
     "./dev-api": {
       "types": "./dist/dev-api.d.ts",
-      "android": "./dist/dev-api.js",
-      "ios": "./dist/dev-api.js",
-      "macos": "./dist/dev-api.js",
-      "windows": "./dist/dev-api.js",
-      "linux": "./dist/dev-api.js",
       "default": "./dist/dev-api.js"
     },
     "./utils": {
       "types": "./dist/utils/index.d.ts",
-      "android": "./dist/utils/index.js",
-      "ios": "./dist/utils/index.js",
-      "macos": "./dist/utils/index.js",
-      "windows": "./dist/utils/index.js",
-      "linux": "./dist/utils/index.js",
       "default": "./dist/utils/index.js"
     },
     "./platform": {
       "types": "./dist/platform/index.d.ts",
-      "android": "./dist/platform/index.js",
-      "ios": "./dist/platform/index.js",
-      "macos": "./dist/platform/index.js",
-      "windows": "./dist/platform/index.js",
-      "linux": "./dist/platform/index.js",
       "default": "./dist/platform/index.js"
     },
     "./trace": {
       "types": "./dist/trace/index.d.ts",
-      "android": "./dist/trace/index.js",
-      "ios": "./dist/trace/index.js",
-      "macos": "./dist/trace/index.js",
-      "windows": "./dist/trace/index.js",
-      "linux": "./dist/trace/index.js",
       "default": "./dist/trace/index.js"
     },
     "./color": {
       "types": "./dist/color/index.d.ts",
-      "android": "./dist/color/index.js",
-      "ios": "./dist/color/index.js",
-      "macos": "./dist/color/index.js",
-      "windows": "./dist/color/index.js",
-      "linux": "./dist/color/index.js",
       "default": "./dist/color/index.js"
     },
     "./file-system": {
       "types": "./dist/file-system/index.d.ts",
-      "android": "./dist/file-system/index.js",
-      "ios": "./dist/file-system/index.js",
-      "macos": "./dist/file-system/index.js",
-      "windows": "./dist/file-system/index.js",
-      "linux": "./dist/file-system/index.js",
       "default": "./dist/file-system/index.js"
     },
     "./connectivity": {
       "types": "./dist/connectivity/index.d.ts",
-      "android": "./dist/connectivity/index.js",
-      "ios": "./dist/connectivity/index.js",
-      "macos": "./dist/connectivity/index.js",
-      "windows": "./dist/connectivity/index.js",
-      "linux": "./dist/connectivity/index.js",
       "default": "./dist/connectivity/index.js"
     },
     "./image-source": {
       "types": "./dist/image-source.d.ts",
-      "android": "./dist/image-source.js",
-      "ios": "./dist/image-source.js",
-      "macos": "./dist/image-source.js",
-      "windows": "./dist/image-source.js",
-      "linux": "./dist/image-source.js",
       "default": "./dist/image-source.js"
     },
     "./image-asset": {
       "types": "./dist/image-asset.d.ts",
-      "android": "./dist/image-asset.js",
-      "ios": "./dist/image-asset.js",
-      "macos": "./dist/image-asset.js",
-      "windows": "./dist/image-asset.js",
-      "linux": "./dist/image-asset.js",
       "default": "./dist/image-asset.js"
     },
     "./image-cache": {
       "types": "./dist/image-cache.d.ts",
-      "android": "./dist/image-cache.js",
-      "ios": "./dist/image-cache.js",
-      "macos": "./dist/image-cache.js",
-      "windows": "./dist/image-cache.js",
-      "linux": "./dist/image-cache.js",
       "default": "./dist/image-cache.js"
     },
     "./http": {
       "types": "./dist/http.d.ts",
-      "android": "./dist/http.js",
-      "ios": "./dist/http.js",
-      "macos": "./dist/http.js",
-      "windows": "./dist/http.js",
-      "linux": "./dist/http.js",
       "default": "./dist/http.js"
     },
     "./fps-meter": {
       "types": "./dist/fps-meter.d.ts",
-      "android": "./dist/fps-meter.js",
-      "ios": "./dist/fps-meter.js",
-      "macos": "./dist/fps-meter.js",
-      "windows": "./dist/fps-meter.js",
-      "linux": "./dist/fps-meter.js",
       "default": "./dist/fps-meter.js"
     },
     "./profiling": {
       "types": "./dist/profiling.d.ts",
-      "android": "./dist/profiling.js",
-      "ios": "./dist/profiling.js",
-      "macos": "./dist/profiling.js",
-      "windows": "./dist/profiling.js",
-      "linux": "./dist/profiling.js",
       "default": "./dist/profiling.js"
     },
     "./lazy": {
       "types": "./dist/lazy.d.ts",
-      "android": "./dist/lazy.js",
-      "ios": "./dist/lazy.js",
-      "macos": "./dist/lazy.js",
-      "windows": "./dist/lazy.js",
-      "linux": "./dist/lazy.js",
       "default": "./dist/lazy.js"
     },
     "./globals": {
       "types": "./dist/globals.d.ts",
-      "android": "./dist/globals.js",
-      "ios": "./dist/globals.js",
-      "macos": "./dist/globals.js",
-      "windows": "./dist/globals.js",
-      "linux": "./dist/globals.js",
       "default": "./dist/globals.js"
     },
     "./xhr": {
       "types": "./dist/xhr.d.ts",
-      "android": "./dist/xhr.js",
-      "ios": "./dist/xhr.js",
-      "macos": "./dist/xhr.js",
-      "windows": "./dist/xhr.js",
-      "linux": "./dist/xhr.js",
       "default": "./dist/xhr.js"
     },
     "./worker": {
       "types": "./dist/worker.d.ts",
-      "android": "./dist/worker.js",
-      "ios": "./dist/worker.js",
-      "macos": "./dist/worker.js",
-      "windows": "./dist/worker.js",
-      "linux": "./dist/worker.js",
       "default": "./dist/worker.js"
     },
     "./timer": {
       "types": "./dist/timer.d.ts",
-      "android": "./dist/timer.js",
-      "ios": "./dist/timer.js",
-      "macos": "./dist/timer.js",
-      "windows": "./dist/timer.js",
-      "linux": "./dist/timer.js",
       "default": "./dist/timer.js"
     },
     "./widgets": {
       "types": "./dist/widgets/index.d.ts",
-      "android": "./dist/widgets/index.js",
-      "ios": "./dist/widgets/index.js",
-      "macos": "./dist/widgets/index.js",
-      "windows": "./dist/widgets/index.js",
-      "linux": "./dist/widgets/index.js",
       "default": "./dist/widgets/index.js"
     }
   },

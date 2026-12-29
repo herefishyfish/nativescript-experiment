@@ -8,7 +8,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 if(NOT DEFINED NS_EXPERIMENT_REPO_ROOT)
   get_filename_component(
     NS_EXPERIMENT_REPO_ROOT
-    "${CMAKE_CURRENT_LIST_DIR}/../../../../../../.."
+    "${CMAKE_CURRENT_LIST_DIR}/../../../../../.."
     REALPATH
   )
 endif()

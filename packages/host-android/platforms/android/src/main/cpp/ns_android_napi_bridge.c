@@ -43,7 +43,9 @@ typedef enum ns_android_batch_op {
   NS_BATCH_LAYOUT_RESET     = 12,
   NS_BATCH_LAYOUT_COMPUTE   = 13,
   NS_BATCH_SET_ROOT         = 14,
-  NS_BATCH_CREATE_DYNAMIC   = 15
+  NS_BATCH_CREATE_DYNAMIC   = 15,
+  NS_BATCH_LAYOUT_STR       = 16,
+  NS_BATCH_APPLY_CSS_BLOCK  = 17
 } ns_android_batch_op_t;
 
 #define NS_BATCH_WORDS_PER_OP 6u
@@ -376,6 +378,25 @@ static void android_layout_compute(void *ctx, ns_node_id_t root_id,
                 (int32_t)ns_f32_to_bits(available_height), 0, 0);
 }
 
+static void android_layout_set_style_str(void *ctx, ns_node_id_t node_id,
+                                         uint16_t prop_id,
+                                         const uint8_t *slab_data,
+                                         uint32_t slab_len) {
+  (void)ctx;
+  uint32_t off = ns_batch_append_slab(slab_data, slab_len);
+  ns_batch_push(NS_BATCH_LAYOUT_STR, (int32_t)node_id, (int32_t)prop_id,
+                (int32_t)off, (int32_t)slab_len, 0);
+}
+
+static void android_layout_apply_css_block(void *ctx, ns_node_id_t node_id,
+                                           const uint8_t *slab_data,
+                                           uint32_t slab_len) {
+  (void)ctx;
+  uint32_t off = ns_batch_append_slab(slab_data, slab_len);
+  ns_batch_push(NS_BATCH_APPLY_CSS_BLOCK, (int32_t)node_id, (int32_t)off,
+                (int32_t)slab_len, 0, 0);
+}
+
 static ns_result_t android_layout_get_rect(void *ctx, ns_node_id_t node_id,
                                            ns_rect_t *out_rect) {
   (void)ctx;
@@ -420,6 +441,8 @@ static const ns_layout_vtable_t g_android_layout_vtable = {
   .reset_style         = android_layout_reset_style,
   .compute_layout      = android_layout_compute,
   .get_rect            = NULL,
+  .set_style_str       = android_layout_set_style_str,
+  .apply_css_block     = android_layout_apply_css_block,
 };
 
 /* ============================================================================

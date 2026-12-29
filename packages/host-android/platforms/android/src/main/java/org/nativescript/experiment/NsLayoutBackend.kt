@@ -198,6 +198,10 @@ interface NsLayoutOpBackend {
     fun computeLayout(rootId: Int, availableWidth: Float, availableHeight: Float)
     fun getRect(nodeId: Int): NsRect?
     fun applyFrame(nodeId: Int, x: Float, y: Float, width: Float, height: Float, inBatch: Boolean) {}
+    /** Canonical `NS_OP_LAYOUT_SET_STR` (`0x24`) UTF-8 style property setter (`propId` = `ns_style_prop_t`). */
+    fun setStyleStr(nodeId: Int, propId: Int, value: String, inBatch: Boolean) {}
+    /** Canonical `NS_OP_APPLY_CSS_BLOCK` (`0x25`) UTF-8 CSS declaration block applier. */
+    fun applyCssBlockOp(nodeId: Int, cssBlock: String, inBatch: Boolean) {}
 }
 
 /** Optional capability for root layout invalidation & dirty tracking. */

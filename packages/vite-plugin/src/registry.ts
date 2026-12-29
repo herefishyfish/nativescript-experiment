@@ -191,7 +191,11 @@ export function buildRegistrySnapshot(
       resolved?.kind ?? classifyPackageKind(pkgName, extraWidgets, extraLayouts);
 
     if (resolved && strictPlatformCheck) {
-      validatePlatformSupport([resolved], targetPlatform);
+      validatePlatformSupport(
+        [resolved],
+        targetPlatform,
+        resolvedDependencies.values(),
+      );
     }
 
     if (resolved) {

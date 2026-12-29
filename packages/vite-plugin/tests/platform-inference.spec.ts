@@ -89,30 +89,76 @@ describe('zero-manifest platform inference', () => {
     expect(info.platforms).toEqual(['android', 'ios']);
   });
 
-  it('combines exports conditions, suffixed files, and platforms/<os> dirs without reading any custom ns manifest', () => {
-    const pkgDir = createTempDir('ns-combined-');
+  it('infers native package platforms strictly from platforms/<os> dirs (ignoring lying generic exports and bogus ns manifest)', () => {
+    const pkgDir = createTempDir('ns-honest-native-');
     writeJson(join(pkgDir, 'package.json'), {
-      name: '@ns-experiment/widget-view',
+      name: '@ns-experiment/widget-collection-view',
       version: '0.1.0',
-      // Even if a bogus `ns` field were present, resolver MUST ignore it completely
+      // Even if a bogus `ns` field or generic `exports` keys claim all 5 OSes,
+      // having `platforms/` means supported platforms come strictly from `platforms/<os>/`.
       ns: { platforms: ['windows', 'linux'] },
       exports: {
         '.': {
           android: './dist/index.js',
           ios: './dist/index.js',
+          macos: './dist/index.js',
+          windows: './dist/index.js',
+          linux: './dist/index.js',
           default: './dist/index.js',
         },
       },
     });
-    writeText(join(pkgDir, 'platforms/macos/src/NsViewHost.swift'), '');
-    writeText(join(pkgDir, 'src/index.ts'), 'export const VIEW = 0xA0;');
+    writeText(
+      join(pkgDir, 'platforms/android/src/main/java/CollectionViewPlugin.kt'),
+      'class CollectionViewPlugin\n',
+    );
+    writeText(join(pkgDir, 'src/index.ts'), 'export const COLLECTION = 1;');
 
     const info = inspectPackage(pkgDir);
-    expect(info.platforms).toEqual(['android', 'ios', 'macos']);
-    expect(info.signals.exportsConditions).toEqual(['android', 'ios']);
-    expect(info.signals.platformDirs).toEqual(['macos']);
+    expect(info.isUniversal).toBe(false);
+    expect(info.platforms).toEqual(['android']);
+    expect(info.signals.platformDirs).toEqual(['android']);
+    expect(info.signals.exportsConditions).toEqual([
+      'android',
+      'ios',
+      'linux',
+      'macos',
+      'windows',
+    ]);
     expect(info.platforms).not.toContain('windows');
     expect(info.platforms).not.toContain('linux');
+    expect(info.platforms).not.toContain('ios');
+    expect(info.platforms).not.toContain('macos');
+
+    expect(() => validatePlatformSupport([info], 'android')).not.toThrow();
+    expect(() => validatePlatformSupport([info], 'windows')).toThrow(
+      PlatformMismatchError,
+    );
+    expect(() => validatePlatformSupport([info], 'linux')).toThrow(
+      PlatformMismatchError,
+    );
+  });
+
+  it('combines exports conditions and suffixed files for pure JS packages without a platforms/ dir', () => {
+    const pkgDir = createTempDir('ns-js-combined-');
+    writeJson(join(pkgDir, 'package.json'), {
+      name: '@acme/js-platform-utils',
+      version: '0.1.0',
+      ns: { platforms: ['ios'] },
+      exports: {
+        '.': {
+          android: './dist/android.js',
+          default: './dist/index.js',
+        },
+      },
+    });
+    writeText(join(pkgDir, 'src/util.macos.ts'), 'export const mac = 1;');
+
+    const info = inspectPackage(pkgDir);
+    expect(info.platforms).toEqual(['android', 'macos']);
+    expect(info.signals.exportsConditions).toEqual(['android']);
+    expect(info.signals.suffixedFiles).toEqual(['macos']);
+    expect(info.signals.platformDirs).toEqual([]);
   });
 
   it('treats pure JS packages with no platform signals as universal across all 5 platforms', () => {

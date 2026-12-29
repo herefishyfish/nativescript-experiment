@@ -23,6 +23,10 @@ export interface PlatformInferenceSignals {
   readonly suffixedFiles: readonly TargetPlatform[];
   readonly platformDirs: readonly TargetPlatform[];
   readonly hasDefaultExport: boolean;
+  /** Companion packages (e.g. `<pkg>-windows`) that contribute additional platform support. */
+  readonly companionPackages?: readonly string[];
+  /** Native widget plugin / layout backend identifiers discovered inside `platforms/<os>/`. */
+  readonly nativePluginIds?: readonly string[];
 }
 
 export interface ResolvedPackageInfo {
@@ -127,17 +131,34 @@ export interface NativePlatformPackageInfo {
   readonly hasAndroid: boolean;
   /** Whether `platforms/ios/` exists in this package. */
   readonly hasIos: boolean;
+  /** Whether `platforms/macos/` exists in this package. */
+  readonly hasMacos: boolean;
+  /** Whether `platforms/windows/` exists in this package. */
+  readonly hasWindows: boolean;
+  /** Whether `platforms/linux/` exists in this package. */
+  readonly hasLinux: boolean;
   /** All native `platforms/<os>/` directories present in this package (sorted). */
   readonly nativePlatforms: readonly TargetPlatform[];
+  /** Android native assets. */
   readonly hasJavaSources: boolean;
   readonly hasResources: boolean;
   readonly hasIncludeGradle: boolean;
   readonly aarFiles: readonly string[];
+  /** Windows / Linux native C/C++ assets under `platforms/<os>/`. */
+  readonly hasCMakeLists: boolean;
+  readonly nativeSources: readonly string[];
+  readonly nativeLibraries: readonly string[];
+  /** iOS / macOS native Swift / XCFramework assets under `platforms/<os>/`. */
+  readonly hasPackageSwift: boolean;
+  readonly swiftSources: readonly string[];
+  readonly xcframeworks: readonly string[];
+  /** Base package name if this package is a `<base>-<os>` companion package. */
+  readonly companionOf?: string;
   /** Service providers discovered under `platforms/android/src/main/resources/META-INF/services/<service>`. */
   readonly serviceProviders: Readonly<Record<string, readonly string[]>>;
-  /** Layout backend SPI classes (`org.nativescript.experiment.NsLayoutBackend`), sorted & deduplicated. */
+  /** Layout backend classes/symbols discovered for the target platform, sorted & deduplicated. */
   readonly layoutBackends: readonly string[];
-  /** Widget plugin SPI classes (`org.nativescript.experiment.NsWidgetPlugin`), sorted & deduplicated. */
+  /** Widget plugin classes/symbols discovered for the target platform, sorted & deduplicated. */
   readonly widgetPlugins: readonly string[];
 }
 
@@ -160,11 +181,21 @@ export interface WireManifestPackageEntry {
   readonly kind: PackageKind;
   readonly hasAndroid: boolean;
   readonly hasIos: boolean;
+  readonly hasMacos: boolean;
+  readonly hasWindows: boolean;
+  readonly hasLinux: boolean;
   readonly nativePlatforms: readonly TargetPlatform[];
   readonly hasJavaSources: boolean;
   readonly hasResources: boolean;
   readonly hasIncludeGradle: boolean;
   readonly aarFiles: readonly string[];
+  readonly hasCMakeLists: boolean;
+  readonly nativeSources: readonly string[];
+  readonly nativeLibraries: readonly string[];
+  readonly hasPackageSwift: boolean;
+  readonly swiftSources: readonly string[];
+  readonly xcframeworks: readonly string[];
+  readonly companionOf?: string;
   readonly layoutBackends: readonly string[];
   readonly widgetPlugins: readonly string[];
   readonly serviceProviders: Readonly<Record<string, readonly string[]>>;
@@ -175,4 +206,15 @@ export interface WireManifest {
   readonly backends: readonly WireManifestBackendEntry[];
   readonly widgetPlugins: readonly WireManifestWidgetPluginEntry[];
   readonly packages: readonly WireManifestPackageEntry[];
+}
+
+export type NativePluginRegistryFormat = 'meta-inf-services' | 'cpp' | 'swift';
+
+export interface NativePluginRegistryOutput {
+  readonly targetPlatform: TargetPlatform;
+  readonly format: NativePluginRegistryFormat;
+  /** Deterministic generated files keyed by POSIX relative path (sorted). */
+  readonly files: Readonly<Record<string, string>>;
+  /** Primary generated registration source (SPI, C++ header, or Swift source). */
+  readonly code: string;
 }

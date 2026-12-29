@@ -5,7 +5,8 @@
 
 def nsAppResourcesDir = file(getAppResourcesPath()).canonicalFile
 def nsRepoRoot = new File(nsAppResourcesDir, "../../..").canonicalFile
-def nsCppDir = new File(nsAppResourcesDir, "Android/src/main/cpp").canonicalFile
+def nsHostAndroidDir = new File(nsRepoRoot, "packages/host-android/platforms/android").canonicalFile
+def nsCppDir = new File(nsHostAndroidDir, "src/main/cpp").canonicalFile
 def nsRepoRootUnix = nsRepoRoot.absolutePath.replace('\\', '/')
 
 def nsIsReleaseBuild = project.hasProperty("release") ||
@@ -64,6 +65,10 @@ android {
 
     sourceSets {
         main {
+            def nsHostAndroidJava = new File(nsHostAndroidDir, "src/main/java")
+            if (nsHostAndroidJava.exists()) {
+                java.srcDirs += nsHostAndroidJava
+            }
             if (!nsWidgetKotlinDirs.isEmpty()) {
                 java.srcDirs += nsWidgetKotlinDirs
             }

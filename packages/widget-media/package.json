@@ -8,10 +8,6 @@
     ".": {
       "types": "./dist/index.d.ts",
       "android": "./dist/index.js",
-      "ios": "./dist/index.js",
-      "macos": "./dist/index.js",
-      "windows": "./dist/index.js",
-      "linux": "./dist/index.js",
       "default": "./dist/index.js"
     }
   },

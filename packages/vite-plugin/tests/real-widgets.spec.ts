@@ -50,4 +50,58 @@ describe('zero-manifest inspection of real workspace widget packages', () => {
       validatePlatformSupport([viewPkg, textPkg, imagePkg], 'windows'),
     ).toThrow(PlatformMismatchError);
   });
+
+  it('honestly reports Android-only support for widget-collection-view, widget-media, and widget-navigation', () => {
+    const collectionPkg = inspectPackage(resolve(packagesRoot, 'widget-collection-view'));
+    const mediaPkg = inspectPackage(resolve(packagesRoot, 'widget-media'));
+    const navPkg = inspectPackage(resolve(packagesRoot, 'widget-navigation'));
+
+    for (const pkg of [collectionPkg, mediaPkg, navPkg]) {
+      expect(pkg.isUniversal).toBe(false);
+      expect(pkg.signals.platformDirs).toEqual(['android']);
+      expect(pkg.platforms).toEqual(['android']);
+      expect(() => validatePlatformSupport([pkg], 'android')).not.toThrow();
+      expect(() => validatePlatformSupport([pkg], 'windows')).toThrow(
+        PlatformMismatchError,
+      );
+      expect(() => validatePlatformSupport([pkg], 'linux')).toThrow(
+        PlatformMismatchError,
+      );
+    }
+  });
+
+  it('validates real workspace @ns-experiment/core and @ns-experiment/compat cleanly on android, windows, and linux', () => {
+    const corePkg = inspectPackage(resolve(packagesRoot, 'core'));
+    const compatPkg = inspectPackage(resolve(packagesRoot, 'compat'));
+    const hostWinPkg = inspectPackage(resolve(packagesRoot, 'host-windows'));
+    const hostLinuxPkg = inspectPackage(resolve(packagesRoot, 'host-linux'));
+    const hostAndroidPkg = inspectPackage(resolve(packagesRoot, 'host-android'));
+
+    // @ns-experiment/core is pure cross-platform TS (Android widget plugins live in host-android)
+    expect(corePkg.isUniversal).toBe(true);
+    expect(corePkg.signals.platformDirs).toEqual([]);
+    expect(corePkg.platforms).toEqual(['android', 'ios', 'linux', 'macos', 'windows']);
+
+    // @ns-experiment/compat supports Android, Windows, and Linux cleanly
+    expect(compatPkg.kind).toBe('compat');
+    expect(compatPkg.platforms).toContain('android');
+    expect(compatPkg.platforms).toContain('windows');
+    expect(compatPkg.platforms).toContain('linux');
+
+    // Standalone [core, compat] passes on android, windows, and linux
+    for (const plat of ['android', 'windows', 'linux'] as const) {
+      expect(() => validatePlatformSupport([corePkg, compatPkg], plat)).not.toThrow();
+    }
+
+    // With platform host packages
+    expect(() =>
+      validatePlatformSupport([corePkg, compatPkg, hostAndroidPkg], 'android'),
+    ).not.toThrow();
+    expect(() =>
+      validatePlatformSupport([corePkg, compatPkg, hostWinPkg], 'windows'),
+    ).not.toThrow();
+    expect(() =>
+      validatePlatformSupport([corePkg, compatPkg, hostLinuxPkg], 'linux'),
+    ).not.toThrow();
+  });
 });

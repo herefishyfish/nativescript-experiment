@@ -34,6 +34,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 const defaultAndroidRuntimeDir = path.join(repoRoot, 'node_modules', '@nativescript', 'android');
+const hostAndroidPlatformDir = path.join(repoRoot, 'packages', 'host-android', 'platforms', 'android');
 const templateAppResDir = path.join(repoRoot, 'apps', 'demo', 'App_Resources', 'Android');
 
 export const LAYOUT_BACKEND_SPI = 'org.nativescript.experiment.NsLayoutBackend';
@@ -633,12 +634,16 @@ function generateAppGradle(
     /def\s+nsCppDir\s*=\s*.+/,
     `def nsCppDir = file("${cppDirUnix}").canonicalFile`,
   );
-  // All discovered workspace Kotlin sources are staged into `app/src/main/java` by this script,
-  // so clear the static widget list in the template to prevent duplicate-class compilation or
-  // leaking unused widget hosts into apps that do not depend on them.
+  // All core host-android and discovered workspace Kotlin sources are staged into
+  // `app/src/main/java` by this script, so clear template srcDirs additions to prevent
+  // duplicate-class compilation or leaking unused widget hosts into apps.
   text = text.replace(
     /def\s+nsWidgetKotlinDirs\s*=\s*\[[\s\S]*?\]\.findAll\s*\{[^}]*\}/,
     'def nsWidgetKotlinDirs = []',
+  );
+  text = text.replace(
+    /def\s+nsHostAndroidJava\s*=\s*new\s+File\(nsHostAndroidDir,\s*"src\/main\/java"\)\s*\r?\n\s*if\s*\(nsHostAndroidJava\.exists\(\)\)\s*\{\s*\r?\n\s*java\.srcDirs\s*\+=\s*nsHostAndroidJava\s*\r?\n\s*\}/,
+    '// host-android Kotlin sources are staged into app/src/main/java by build-android-app.mjs',
   );
   text = text.replace(
     /namespace\s*=\s*"[^"]+"/,
@@ -759,6 +764,9 @@ const runtimeVersion = existsSync(runtimePkgPath)
 if (!existsSync(frameworkDir)) {
   throw new Error(`@nativescript/android framework not found at ${frameworkDir}. Run yarn install first.`);
 }
+if (!existsSync(hostAndroidPlatformDir)) {
+  throw new Error(`@ns-experiment/host-android native runtime not found at ${hostAndroidPlatformDir}.`);
+}
 if (!existsSync(templateAppResDir)) {
   throw new Error(`Shared Android App_Resources template not found at ${templateAppResDir}.`);
 }
@@ -818,7 +826,8 @@ if (!existsSync(path.join(platformAndroidDir, 'build.gradle'))) {
 // are discovered generically from `package.json` + `platforms/android/` with zero manifests).
 writeFileSync(path.join(platformAndroidDir, 'dependencies.json'), '[]\n', 'utf8');
 
-console.log('[build-android-app] 3. Syncing shared native runtime, discovered Android packages, and Vite bundle...');
+console.log('[build-android-app] 3. Syncing @ns-experiment/host-android native runtime, discovered Android packages, and Vite bundle...');
+const hostAndroidMainDir = path.join(hostAndroidPlatformDir, 'src', 'main');
 const templateMainDir = path.join(templateAppResDir, 'src', 'main');
 const localAppResDir = path.join(appDir, 'App_Resources', 'Android');
 const localMainDir = path.join(localAppResDir, 'src', 'main');
@@ -832,7 +841,15 @@ rmSync(path.join(appMainDir, 'res', 'animator'), { recursive: true, force: true 
 rmSync(path.join(appMainDir, 'resources', 'META-INF', 'services'), { recursive: true, force: true });
 rmSync(path.join(stagedResourcesAndroidDir, 'libs'), { recursive: true, force: true });
 
-cpSync(path.join(templateMainDir, 'java'), path.join(appMainDir, 'java'), { recursive: true });
+// Core Android host runtime from packages/host-android/platforms/android/src/main/java
+cpSync(path.join(hostAndroidMainDir, 'java'), path.join(appMainDir, 'java'), { recursive: true });
+if (existsSync(path.join(hostAndroidMainDir, 'resources'))) {
+  mergeResourcesDir(path.join(hostAndroidMainDir, 'resources'), path.join(appMainDir, 'resources'));
+}
+// Shared app-template resources & manifest (icons, themes, AndroidManifest.xml)
+if (existsSync(path.join(templateMainDir, 'java'))) {
+  cpSync(path.join(templateMainDir, 'java'), path.join(appMainDir, 'java'), { recursive: true });
+}
 cpSync(path.join(templateMainDir, 'res'), path.join(appMainDir, 'res'), { recursive: true });
 if (existsSync(path.join(templateMainDir, 'resources'))) {
   mergeResourcesDir(path.join(templateMainDir, 'resources'), path.join(appMainDir, 'resources'));
@@ -941,7 +958,7 @@ const sourceAppGradle = existsSync(path.join(localAppResDir, 'app.gradle'))
   : path.join(templateAppResDir, 'app.gradle');
 const cppDir = existsSync(path.join(localMainDir, 'cpp', 'CMakeLists.txt'))
   ? path.join(localMainDir, 'cpp')
-  : path.join(templateMainDir, 'cpp');
+  : path.join(hostAndroidMainDir, 'cpp');
 
 writeFileSync(
   path.join(stagedResourcesAndroidDir, 'app.gradle'),

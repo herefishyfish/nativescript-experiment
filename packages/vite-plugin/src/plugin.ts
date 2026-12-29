@@ -208,7 +208,11 @@ export function nsExperimentPlugin(
             const info = resolvedDependencies.get(pkg);
             if (info) activeDeps.push(info);
           }
-          validatePlatformSupport(activeDeps, targetPlatform);
+          validatePlatformSupport(
+            activeDeps,
+            targetPlatform,
+            resolvedDependencies.values(),
+          );
         }
       }
     },
@@ -235,7 +239,11 @@ export function nsExperimentPlugin(
         if (strictPlatformCheck) {
           const info = resolvedDependencies.get(pkgName);
           if (info) {
-            validatePlatformSupport([info], targetPlatform);
+            validatePlatformSupport(
+              [info],
+              targetPlatform,
+              resolvedDependencies.values(),
+            );
           }
         }
       }
