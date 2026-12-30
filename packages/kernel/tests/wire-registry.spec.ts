@@ -526,4 +526,18 @@ describe('@ns-experiment/kernel Dynamic Wire Registry SDK', () => {
     expect(() => parseWireColorToArgb('#123456zz')).toThrowError(RangeError);
     expect(() => parseWireColorToArgb('')).toThrowError(RangeError);
   });
+
+  it('clamps CSS Color 4 alpha values > 1 and < 0 in parseWireColorToArgb()', () => {
+    expect(parseWireColorToArgb('transparent')).toBe(0x00000000);
+    expect(parseWireColorToArgb('rgb(255, 128, 0)')).toBe(0xffff8000);
+    expect(parseWireColorToArgb('rgba(255, 0, 128, 0.5)')).toBe(0x80ff0080);
+    expect(parseWireColorToArgb('rgba(255, 0, 0, 1)')).toBe(0xffff0000);
+    expect(parseWireColorToArgb('rgba(255, 0, 0, 1.5)')).toBe(0xffff0000);
+    expect(parseWireColorToArgb('rgba(255, 0, 0, 2)')).toBe(0xffff0000);
+    expect(parseWireColorToArgb('rgba(255, 0, 0, 255)')).toBe(0xffff0000);
+    expect(parseWireColorToArgb('rgba(255, 0, 0, -0.5)')).toBe(0x00ff0000);
+    expect(parseWireColorToArgb('rgb(255 0 128 / 50%)')).toBe(0x80ff0080);
+    expect(parseWireColorToArgb('rgb(255 0 0 / 150%)')).toBe(0xffff0000);
+    expect(parseWireColorToArgb('rgb(255 0 0 / -10%)')).toBe(0x00ff0000);
+  });
 });

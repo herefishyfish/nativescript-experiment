@@ -348,11 +348,18 @@ if (hostProtocolTs) {
   checkValue('host/protocol.ts OP_WIDGET_DYNAMIC', hostTop.get('OP_WIDGET_DYNAMIC'), cOpcodes.get('NS_OP_WIDGET_DYNAMIC'), true);
 }
 
+const hostTextProps = hostProtocolTs ? parseTsConstObject(hostProtocolTs, 'TEXT_WIDGET_PROPS', abiSymbols) : null;
+const sabMasonTextProps = sabAndroidTs ? parseTsConstObject(sabAndroidTs, 'MasonTextProp') : null;
+
 const desktopProtocolTs = readRepoFile('packages/host/src/desktop/protocol.ts');
+let dtTextProps = null;
+let dtViewProps = null;
 if (desktopProtocolTs) {
   const dtLayoutOps = parseTsConstObject(desktopProtocolTs, 'DesktopLayoutOpcode', abiSymbols);
   const dtStyleProps = parseTsConstObject(desktopProtocolTs, 'DesktopStyleProp', abiSymbols);
   const dtWidgetOps = parseTsConstObject(desktopProtocolTs, 'DesktopWidgetOpcode', abiSymbols);
+  dtTextProps = parseTsConstObject(desktopProtocolTs, 'DesktopTextProp', abiSymbols);
+  dtViewProps = parseTsConstObject(desktopProtocolTs, 'DesktopViewProp', abiSymbols);
 
   checkValue('desktop/protocol.ts DesktopLayoutOpcode.LAYOUT_SET_STR', dtLayoutOps?.get('LAYOUT_SET_STR'), cOpcodes.get('NS_OP_LAYOUT_SET_STR'), true);
   checkValue('desktop/protocol.ts DesktopLayoutOpcode.APPLY_CSS_BLOCK', dtLayoutOps?.get('APPLY_CSS_BLOCK'), cOpcodes.get('NS_OP_APPLY_CSS_BLOCK'), true);
@@ -367,6 +374,12 @@ if (desktopProtocolTs) {
     },
     false,
   );
+  if (hostTextProps) {
+    checkAllMatching('desktop/protocol.ts DesktopTextProp', hostTextProps, dtTextProps, (k) => k, false);
+  }
+  if (hostTextProps && sabMasonTextProps) {
+    checkAllMatching('sab-android.ts MasonTextProp', hostTextProps, sabMasonTextProps, (k) => k, false);
+  }
 }
 
 const propTablesTs = readRepoFile('packages/host/src/prop-tables.ts');
@@ -391,11 +404,19 @@ if (desktopTypesH) {
   const dtStyle = parseCEnum(desktopTypesH, 'StylePropId');
   const dtTransform = parseCEnum(desktopTypesH, 'TransformPropId');
   const dtWidgets = parseCEnum(desktopTypesH, 'WidgetOp');
+  const dtTextCpp = parseCEnum(desktopTypesH, 'DesktopTextPropId');
+  const dtViewCpp = parseCEnum(desktopTypesH, 'DesktopViewPropId');
 
   checkAllMatching('NsDesktopTypes.h KernelOpcode', cCoreOpcodes, dtOps, (k) => k.replace(/^NS_/, ''), true);
   checkAllMatching('NsDesktopTypes.h StylePropId', cStyleProps, dtStyle, (k) => k.replace(/^NS_STYLE_PROP_/, 'SP_'), false);
   checkAllMatching('NsDesktopTypes.h TransformPropId', cTransformProps, dtTransform, (k) => k.replace(/^NS_TRANSFORM_/, 'TF_'), false, false);
   checkAllMatching('NsDesktopTypes.h WidgetOp', cWidgetOpcodes, dtWidgets, (k) => k.replace(/^NS_OP_WIDGET_/, 'WOP_'), true);
+  if (hostTextProps) {
+    checkAllMatching('NsDesktopTypes.h DesktopTextPropId', hostTextProps, dtTextCpp, (k) => `TP_${k}`, false);
+  }
+  if (dtViewProps && dtViewCpp) {
+    checkValue('NsDesktopTypes.h DesktopViewPropId.VP_TAP_ENABLED', dtViewCpp.get('VP_TAP_ENABLED'), dtViewProps.get('TAP_ENABLED'));
+  }
 
   if (standardWidgetOpcodes && dtWidgets) {
     const stdMap = [
@@ -469,6 +490,15 @@ if (masonBackendKt) {
   }
   if (ktConsts.has('OP_APPLY_CSS_BLOCK')) {
     checkValue('NsMasonBackend.kt OP_APPLY_CSS_BLOCK', ktConsts.get('OP_APPLY_CSS_BLOCK'), cOpcodes.get('NS_OP_APPLY_CSS_BLOCK'), true);
+  }
+  if (dtViewProps && ktConsts.has('VP_TAP_ENABLED')) {
+    checkValue('NsMasonBackend.kt VP_TAP_ENABLED', ktConsts.get('VP_TAP_ENABLED'), dtViewProps.get('TAP_ENABLED'));
+  }
+  if (hostTextProps && ktConsts.has('TEXT_PROP_FONT_ITALIC')) {
+    checkValue('NsMasonBackend.kt TEXT_PROP_FONT_ITALIC', ktConsts.get('TEXT_PROP_FONT_ITALIC'), hostTextProps.get('FONT_ITALIC'));
+  }
+  if (hostTextProps && ktConsts.has('TEXT_PROP_FONT_FAMILY')) {
+    checkValue('NsMasonBackend.kt TEXT_PROP_FONT_FAMILY', ktConsts.get('TEXT_PROP_FONT_FAMILY'), hostTextProps.get('FONT_FAMILY'));
   }
 }
 

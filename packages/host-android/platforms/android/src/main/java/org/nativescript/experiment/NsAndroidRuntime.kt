@@ -1525,6 +1525,9 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                                 if (childView != null) {
                                     backends[parentBid]?.attachExternalChild(a0, childView, a2)
                                     backends[childBid]?.onNodeAttachedToExternalParent(a1)
+                                    if (rootBackends[childBid] != null) {
+                                        subtreeRootNodes.add(a1)
+                                    }
                                 }
                             }
                         }
@@ -1537,6 +1540,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                             if (parentBid == childBid) {
                                 backends[parentBid]?.detachChild(a0, a1)
                             } else {
+                                subtreeRootNodes.remove(a1)
                                 val childView = backends[childBid]?.getNativeView(a1)
                                 if (childView != null) {
                                     backends[parentBid]?.detachExternalChild(a0, childView)
@@ -1790,6 +1794,9 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
             if (isUiRoot && subtreeRootNodes.isNotEmpty()) {
                 for (subId in subtreeRootNodes) {
                     if (subId == rootNodeId) continue
+                    val subBid = nodeBackend[subId]
+                    val subLayout = if (subBid != 0) rootBackends[subBid] else null
+                    if (subLayout != null && !subLayout.isLayoutDirty()) continue
                     val subView = getNativeView(subId)
                     if (subView != null && subView.parent != null) {
                         subView.requestLayout()
@@ -1831,6 +1838,9 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
             if (isUiRoot && subtreeRootNodes.isNotEmpty()) {
                 for (subId in subtreeRootNodes) {
                     if (subId == rootNodeId) continue
+                    val subBid = nodeBackend[subId]
+                    val subLayout = if (subBid != 0) rootBackends[subBid] else null
+                    if (subLayout != null && !subLayout.isLayoutDirty()) continue
                     val subView = getNativeView(subId)
                     if (subView != null && subView.parent != null) {
                         subView.requestLayout()
@@ -2506,6 +2516,9 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
                 if (childView != null) {
                     backends[parentBid]?.attachExternalChild(parentId, childView, index)
                     backends[childBid]?.onNodeAttachedToExternalParent(childId)
+                    if (rootBackends[childBid] != null) {
+                        subtreeRootNodes.add(childId)
+                    }
                 }
             }
         }

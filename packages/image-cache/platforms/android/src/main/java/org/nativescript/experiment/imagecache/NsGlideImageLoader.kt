@@ -237,7 +237,12 @@ object NsImageCacheBridge {
         val ctx = view.context ?: return
         if (isActivityDestroyed(ctx)) return
         val appCtx = resolveAppContext(ctx) ?: return
-        val trimmed = src?.trim().orEmpty()
+        val rawTrimmed = src?.trim().orEmpty()
+        val trimmed = if (rawTrimmed.startsWith("~/")) {
+            File(appCtx.filesDir, "app/" + rawTrimmed.substring(2)).absolutePath
+        } else {
+            rawTrimmed
+        }
 
         if (trimmed.isEmpty()) {
             cancelView(view)

@@ -129,16 +129,41 @@ function assertValidWireId(id: number, label: string): number {
 }
 
 const STRICT_HEX_RE = /^[0-9a-fA-F]+$/;
+const RGB_FUNC_RE =
+  /^rgba?\(\s*([+-]?\d+(?:\.\d+)?)\s*(?:,\s*|\s+)([+-]?\d+(?:\.\d+)?)\s*(?:,\s*|\s+)([+-]?\d+(?:\.\d+)?)(?:\s*(?:,|\/)\s*([+-]?\d*\.?\d+%?))?\s*\)$/i;
 
 /**
- * Parses a numeric 32-bit ARGB color or CSS/Android hex string (`#RGB`, `#ARGB`, `#RRGGBB`, `#AARRGGBB`)
- * into an unsigned 32-bit ARGB integer (`0xAARRGGBB`).
+ * Parses a numeric 32-bit ARGB color or CSS/Android color string (`transparent`, `rgb(...)`,
+ * `rgba(...)`, `#RGB`, `#ARGB`, `#RRGGBB`, `#AARRGGBB`) into an unsigned 32-bit ARGB integer (`0xAARRGGBB`).
  */
 export function parseWireColorToArgb(color: number | string): number {
   if (typeof color === 'number') {
     return color >>> 0;
   }
   const trimmed = color.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === 'transparent') {
+    return 0x00000000;
+  }
+  if (lower.startsWith('rgb')) {
+    const m = RGB_FUNC_RE.exec(trimmed);
+    if (m) {
+      const r = Math.max(0, Math.min(255, Math.round(Number(m[1]))));
+      const g = Math.max(0, Math.min(255, Math.round(Number(m[2]))));
+      const b = Math.max(0, Math.min(255, Math.round(Number(m[3]))));
+      let a = 255;
+      if (m[4] !== undefined) {
+        const rawA = m[4].trim();
+        const parsedA = rawA.endsWith('%')
+          ? Number(rawA.slice(0, -1)) / 100
+          : Number(rawA);
+        if (Number.isFinite(parsedA)) {
+          a = Math.round(Math.max(0, Math.min(1, parsedA)) * 255);
+        }
+      }
+      return (((a & 0xff) << 24) | ((r & 0xff) << 16) | ((g & 0xff) << 8) | (b & 0xff)) >>> 0;
+    }
+  }
   const hex = trimmed.startsWith('#') ? trimmed.slice(1) : trimmed;
   if (!STRICT_HEX_RE.test(hex)) {
     throw new RangeError(`Invalid wire color value: "${color}"`);

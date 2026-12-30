@@ -47,7 +47,9 @@ import org.nativescript.experiment.NsBackendHost
 import org.nativescript.experiment.NsFormattedTextHelper
 import org.nativescript.experiment.NsHttpHelper
 import org.nativescript.experiment.NsImageHelper
+import java.io.File
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -69,6 +71,102 @@ internal object NsMasonViews {
 
     // Cached Typeface.create(Typeface.DEFAULT, weight, italic) for weights 100..900 x {normal, italic}
     private val defaultTypefaceCache = arrayOfNulls<Typeface>(20)
+    // Cached custom .ttf/.otf/system font families (e.g. 'Line Awesome Free')
+    private val customTypefaceCache = ConcurrentHashMap<String, Typeface>()
+    private val missingFontCache = ConcurrentHashMap<String, Boolean>()
+
+    fun resolveCustomTypeface(ctx: Context, familySpec: String): Typeface? {
+        val raw = familySpec.trim()
+        if (raw.isEmpty()) return null
+        customTypefaceCache[raw]?.let { return it }
+        if (missingFontCache[raw] == true) return null
+
+        val parts = raw.split(',')
+        for (part in parts) {
+            val name = part.trim().trim('"', '\'').trim()
+            if (name.isEmpty()) continue
+            val lower = name.lowercase(Locale.US)
+            if (lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system") {
+                return Typeface.SANS_SERIF
+            }
+            if (lower == "serif") return Typeface.SERIF
+            if (lower == "monospace") return Typeface.MONOSPACE
+
+            customTypefaceCache[name]?.let {
+                customTypefaceCache[raw] = it
+                return it
+            }
+
+            val loaded = loadBundledFontFile(ctx, name)
+            if (loaded != null) {
+                customTypefaceCache[name] = loaded
+                customTypefaceCache[raw] = loaded
+                return loaded
+            }
+        }
+        missingFontCache[raw] = true
+        return null
+    }
+
+    private fun loadBundledFontFile(ctx: Context, familyName: String): Typeface? {
+        val appCtx = ctx.applicationContext ?: ctx
+        val normalized = familyName.replace(" ", "").replace("-", "").replace("_", "").lowercase(Locale.US)
+        val dirs = arrayOf(
+            File(appCtx.filesDir, "app/fonts"),
+            File(appCtx.filesDir, "fonts"),
+            File(appCtx.filesDir, "app"),
+        )
+        val exts = arrayOf("", ".ttf", ".otf")
+        for (dir in dirs) {
+            if (!dir.exists() || !dir.isDirectory) continue
+            for (ext in exts) {
+                val exact = File(dir, familyName + ext)
+                if (exact.isFile) {
+                    try {
+                        return Typeface.createFromFile(exact)
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            val files = dir.listFiles() ?: continue
+            for (f in files) {
+                if (!f.isFile) continue
+                val fname = f.name
+                val lower = fname.lowercase(Locale.US)
+                if (!lower.endsWith(".ttf") && !lower.endsWith(".otf")) continue
+                val stem = fname.substring(0, fname.lastIndexOf('.'))
+                val stemNorm = stem.replace(" ", "").replace("-", "").replace("_", "").lowercase(Locale.US)
+                if (stemNorm == normalized || stem.equals(familyName, ignoreCase = true) || stemNorm.startsWith(normalized)) {
+                    try {
+                        return Typeface.createFromFile(f)
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+        }
+        val assets = appCtx.assets ?: return null
+        val assetDirs = arrayOf("fonts", "app/fonts")
+        for (aDir in assetDirs) {
+            val list = try {
+                assets.list(aDir)
+            } catch (_: Throwable) {
+                null
+            } ?: continue
+            for (fname in list) {
+                val lower = fname.lowercase(Locale.US)
+                if (!lower.endsWith(".ttf") && !lower.endsWith(".otf")) continue
+                val stem = fname.substring(0, fname.lastIndexOf('.'))
+                val stemNorm = stem.replace(" ", "").replace("-", "").replace("_", "").lowercase(Locale.US)
+                if (stemNorm == normalized || stem.equals(familyName, ignoreCase = true) || stemNorm.startsWith(normalized)) {
+                    try {
+                        return Typeface.createFromAsset(assets, "$aDir/$fname")
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+        }
+        return null
+    }
 
     private fun getCachedDefaultTypeface(weight: Int, italic: Boolean): Typeface {
         val clamped = weight.coerceIn(100, 900)
@@ -384,6 +482,13 @@ internal object NsMasonViews {
                     } else {
                         gd.setStroke(0, 0)
                     }
+                    if (rec.clipFlag && !rec.hasClipOutline) {
+                        view.clipToOutline = true
+                        if (view is ViewGroup) {
+                            view.clipChildren = true
+                            view.clipToPadding = true
+                        }
+                    }
                     if (view.clipToOutline) {
                         view.invalidateOutline()
                     }
@@ -401,6 +506,17 @@ internal object NsMasonViews {
                 )
                 if (!drawable.hasVisibleContent() && view.background === drawable) {
                     view.background = null
+                } else {
+                    if (rec.clipFlag && !rec.hasClipOutline) {
+                        view.clipToOutline = true
+                        if (view is ViewGroup) {
+                            view.clipChildren = true
+                            view.clipToPadding = true
+                        }
+                    }
+                    if (view.clipToOutline) {
+                        view.invalidateOutline()
+                    }
                 }
             }
         } else {
@@ -791,28 +907,33 @@ internal object NsMasonViews {
             rec.contentDirty = true
         }
 
-        // Font weight + style (italic/oblique) with cached Typeface lookup
+        // Font weight + style (italic/oblique) with cached Typeface lookup (preserve custom .ttf/.otf fontFamily!)
         val italic = visual.fontStyle == NsMasonV2Native.FONT_STYLE_ITALIC ||
             visual.fontStyle == NsMasonV2Native.FONT_STYLE_OBLIQUE
         val weight = visual.fontWeight.coerceIn(100, 900)
-        val curTf = tv.typeface
-        val targetTf = if (curTf == null || curTf === Typeface.DEFAULT || curTf === Typeface.DEFAULT_BOLD) {
-            getCachedDefaultTypeface(weight, italic)
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            if (curTf.weight == weight && curTf.isItalic == italic) {
-                curTf
-            } else {
-                getCachedDefaultTypeface(weight, italic)
-            }
+        val customTf = rec.customTypeface
+        val targetTf = if (customTf != null) {
+            customTf
         } else {
-            val bold = weight >= 600
-            val style = when {
-                bold && italic -> Typeface.BOLD_ITALIC
-                bold -> Typeface.BOLD
-                italic -> Typeface.ITALIC
-                else -> Typeface.NORMAL
+            val curTf = tv.typeface
+            if (curTf == null || curTf === Typeface.DEFAULT || curTf === Typeface.DEFAULT_BOLD) {
+                getCachedDefaultTypeface(weight, italic)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                if (curTf.weight == weight && curTf.isItalic == italic) {
+                    curTf
+                } else {
+                    getCachedDefaultTypeface(weight, italic)
+                }
+            } else {
+                val bold = weight >= 600
+                val style = when {
+                    bold && italic -> Typeface.BOLD_ITALIC
+                    bold -> Typeface.BOLD
+                    italic -> Typeface.ITALIC
+                    else -> Typeface.NORMAL
+                }
+                if (curTf.style == style) curTf else Typeface.create(curTf, style)
             }
-            if (curTf.style == style) curTf else Typeface.create(curTf, style)
         }
         if (tv.typeface !== targetTf) {
             tv.typeface = targetTf
@@ -1061,7 +1182,13 @@ internal object NsMasonViews {
         img.imageMatrix = m
     }
 
-    fun applyTextWeight(tv: TextView, arg0: Int) {
+    fun applyTextWeight(tv: TextView, rec: NsMasonBackend.NodeRecord, arg0: Int) {
+        if (rec.customTypeface != null) {
+            if (tv.typeface !== rec.customTypeface) {
+                tv.typeface = rec.customTypeface
+            }
+            return
+        }
         val weight = when {
             arg0 == 0 -> 400
             arg0 == 1 -> 700
@@ -1086,21 +1213,33 @@ internal object NsMasonViews {
     }
 
     fun applyImageSrc(img: ImageView, src: String) {
-        if (src.isEmpty()) {
+        val raw = src.trim()
+        if (raw.isEmpty()) {
             NsHttpHelper.cancelImageLoad(img)
             img.setImageDrawable(null)
             return
         }
+        val resolved = if (raw.startsWith("~/")) {
+            val appCtx = img.context?.applicationContext ?: img.context
+            if (appCtx != null) File(appCtx.filesDir, "app/" + raw.substring(2)).absolutePath else raw
+        } else {
+            raw
+        }
         when {
-            src.startsWith("res://") -> NsImageHelper.loadResourceInto(img, src)
-            src.startsWith("http://") || src.startsWith("https://") -> NsHttpHelper.loadImageInto(img, src)
-            src.startsWith("data:") -> {
+            resolved.startsWith("res://") -> NsImageHelper.loadResourceInto(img, resolved)
+            resolved.startsWith("http://") || resolved.startsWith("https://") -> NsHttpHelper.loadImageInto(img, resolved)
+            resolved.startsWith("data:") -> {
                 NsHttpHelper.cancelImageLoad(img)
-                NsImageHelper.decodeBase64(src)?.let { img.setImageBitmap(it) }
+                NsImageHelper.decodeBase64(resolved)?.let { img.setImageBitmap(it) }
             }
             else -> {
-                NsHttpHelper.cancelImageLoad(img)
-                NsImageHelper.decodeFileWithExif(src)?.let { img.setImageBitmap(it) }
+                if (NsHttpHelper.getActiveImageLoaderName() != "builtin") {
+                    NsHttpHelper.loadImageInto(img, resolved)
+                } else {
+                    NsHttpHelper.cancelImageLoad(img)
+                    val path = if (resolved.startsWith("file://")) resolved.removePrefix("file://") else resolved
+                    NsImageHelper.decodeFileWithExif(path)?.let { img.setImageBitmap(it) }
+                }
             }
         }
     }

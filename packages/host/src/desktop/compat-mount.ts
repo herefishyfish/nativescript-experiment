@@ -471,9 +471,35 @@ const WEB_CSS_PROP_MAP: ReadonlyArray<readonly [string, string, boolean?]> = [
   ['mixBlendMode', 'mix-blend-mode'],
 ];
 
-function readOwnOrStyleProp(view: CompatViewNode, key: string): unknown {
+const COMPAT_PROP_KEY_SUFFIX = ':propertyKey';
+
+function readCompatSymbolProps(view: CompatViewNode): Map<string, unknown> | null {
+  const syms = Object.getOwnPropertySymbols(view);
+  if (syms.length === 0) return null;
+  let map: Map<string, unknown> | null = null;
+  const rec = view as unknown as Record<symbol, unknown>;
+  for (let i = 0; i < syms.length; i++) {
+    const sym = syms[i]!;
+    const desc = sym.description;
+    if (desc && desc.endsWith(COMPAT_PROP_KEY_SUFFIX)) {
+      const propName = desc.slice(0, -COMPAT_PROP_KEY_SUFFIX.length);
+      if (map === null) map = new Map();
+      map.set(propName, rec[sym]);
+    }
+  }
+  return map;
+}
+
+function readOwnOrStyleProp(
+  view: CompatViewNode,
+  key: string,
+  symProps?: Map<string, unknown> | null,
+): unknown {
   if (Object.prototype.hasOwnProperty.call(view, key)) {
     return (view as Record<string, unknown>)[key];
+  }
+  if (symProps && symProps.has(key)) {
+    return symProps.get(key);
   }
   const st = view.style as Record<string, unknown> | undefined;
   if (st && Object.prototype.hasOwnProperty.call(st, key)) {
@@ -482,14 +508,18 @@ function readOwnOrStyleProp(view: CompatViewNode, key: string): unknown {
   return undefined;
 }
 
-function collectWebCssBlock(view: CompatViewNode, hadCssBlock: boolean): string {
+function collectWebCssBlock(
+  view: CompatViewNode,
+  hadCssBlock: boolean,
+  symProps?: Map<string, unknown> | null,
+): string {
   const parts: string[] = [];
 
-  const dir = readOwnOrStyleProp(view, 'direction');
+  const dir = readOwnOrStyleProp(view, 'direction', symProps);
   if (typeof dir === 'string' && dir.trim() && (hadCssBlock || dir.trim().toLowerCase() !== 'ltr')) {
     parts.push(`direction: ${dir.trim()}`);
   }
-  const wm = readOwnOrStyleProp(view, 'writingMode');
+  const wm = readOwnOrStyleProp(view, 'writingMode', symProps);
   if (typeof wm === 'string' && wm.trim() && (hadCssBlock || wm.trim().toLowerCase() !== 'horizontal-tb')) {
     parts.push(`writing-mode: ${wm.trim()}`);
   }
@@ -511,7 +541,7 @@ function collectWebCssBlock(view: CompatViewNode, hadCssBlock: boolean): string 
   }
 
   // Forward CSS multi-corner / elliptical / percent border-radius strings
-  const rawBorderRadius = readOwnOrStyleProp(view, 'borderRadius');
+  const rawBorderRadius = readOwnOrStyleProp(view, 'borderRadius', symProps);
   if (
     typeof rawBorderRadius === 'string' &&
     (/[%/\s]/.test(rawBorderRadius.trim()) || isCssExprValue(rawBorderRadius))
@@ -520,7 +550,7 @@ function collectWebCssBlock(view: CompatViewNode, hadCssBlock: boolean): string 
   }
 
   for (const [jsKey, cssName, appendPxIfNumber] of WEB_CSS_PROP_MAP) {
-    const val = readOwnOrStyleProp(view, jsKey);
+    const val = readOwnOrStyleProp(view, jsKey, symProps);
     if (val === undefined || val === null || val === '') continue;
     if (typeof val === 'number') {
       if (!Number.isFinite(val)) continue;
@@ -885,6 +915,7 @@ export function mountDesktopCompatRoot(
     setIfChanged(st, 'aT', aT, () => producer.setStyleF32(id, DesktopStyleProp.ABS_TOP, aT), 0);
 
     // 3b. Web / CSS Grid & Mason v2 layout props
+    const symProps = readCompatSymbolProps(view);
     const rawDisplay = readWebProp<string>(view, 'display');
     const dispVal = mapDisplay(rawDisplay);
     if (dispVal !== null) {
@@ -898,7 +929,11 @@ export function mountDesktopCompatRoot(
     const hasExplicitProp = (key: string, val: unknown): boolean => {
       if (val === undefined || val === null || val === 'auto') return false;
       if (val !== 0 && val !== '') return true;
-      return Object.prototype.hasOwnProperty.call(view, key) || view.style?.[key] !== undefined;
+      return (
+        Object.prototype.hasOwnProperty.call(view, key) ||
+        Boolean(symProps?.has(key)) ||
+        (view.style !== undefined && Object.prototype.hasOwnProperty.call(view.style, key))
+      );
     };
     const rawTop = readWebProp(view, 'top');
     const rawRight = readWebProp(view, 'right');
@@ -989,7 +1024,7 @@ export function mountDesktopCompatRoot(
     }
 
     // 3c. Mason v2.1 full Web CSS declaration block (`NS_MASON_RING_OP_APPLY_CSS_BLOCK = 0x25`)
-    const cssBlock = collectWebCssBlock(view, st.props.has('cssBlk'));
+    const cssBlock = collectWebCssBlock(view, st.props.has('cssBlk'), symProps);
     if (cssBlock.length > 0 || st.props.has('cssBlk')) {
       setIfChanged(
         st,

@@ -70,6 +70,12 @@ class NsMasonBackend :
         private const val STR_PROP_CSS_BLOCK = 113
         private const val STR_PROP_GRID_TEMPLATE_AREAS = 114
         private const val STR_PROP_GRID_AREA = 115
+        // Canonical DesktopViewProp.TAP_ENABLED (8) + StandardWidgetProp.TAP_ENABLED (12, compat SAB alias)
+        const val VP_TAP_ENABLED = 8
+        private const val WPROP_TAP_ENABLED = 12
+        // Canonical TEXT_WIDGET_PROPS / DesktopTextProp / MasonTextProp IDs
+        const val TEXT_PROP_FONT_ITALIC = 7
+        const val TEXT_PROP_FONT_FAMILY = 9
     }
 
     internal class NodeRecord(
@@ -93,6 +99,7 @@ class NsMasonBackend :
         var rustFlags: Int = 0
         var pendingMaterializeFlags: Int = 0
         var clipFlag: Boolean = false
+        var tapEnabled: Boolean = false
         var lastMeasuredW: Int = -1
         var lastMeasuredH: Int = -1
         var contentDirty: Boolean = true
@@ -103,6 +110,8 @@ class NsMasonBackend :
 
         var lastText: String? = null
         var lastImageSrc: String? = null
+        var customFontFamily: String? = null
+        var customTypeface: Typeface? = null
         var bgColorArgb: Int = 0
         var borderWidthPx: Int = 0
         var borderColorArgb: Int = 0
@@ -364,6 +373,9 @@ class NsMasonBackend :
 
         visualScratch.readFromBuffer(visualBuf)
         rec.hasRustVisual = hasAny
+        if ((flags and NsMasonV2Native.VISUAL_HAS_BG_COLOR) == 0) {
+            rec.bgColorArgb = 0
+        }
 
         var requiredNodeFlags = 0
         if ((flags and (
@@ -547,7 +559,11 @@ class NsMasonBackend :
 
     override fun getNativeView(nodeId: Int): View? {
         val rec = nodes[nodeId] ?: return null
-        return rec.view ?: materializeView(rec, NsMasonV2Native.NODE_HAS_PAINT)
+        return rec.view ?: materializeView(
+            rec,
+            NsMasonV2Native.NODE_HAS_PAINT,
+            forceContainer = rec.widgetOpcode == NsAndroidRuntime.OP_WIDGET_VIEW,
+        )
     }
 
     /* ============================================================================
@@ -740,7 +756,7 @@ class NsMasonBackend :
             NsMasonViews.applySimpleBackgroundDrawable(realView, rec, host.getDensity())
         }
         host.attachA11yDelegateIfNeeded(rec.nodeId, realView)
-        if (host.isNodeClickable(rec.nodeId)) {
+        if (rec.tapEnabled || host.isNodeClickable(rec.nodeId)) {
             applyClickable(rec, realView, true)
         }
         layoutDirty = true
@@ -779,7 +795,7 @@ class NsMasonBackend :
         rec.lastMeasuredW = -1
         rec.lastMeasuredH = -1
         host.attachA11yDelegateIfNeeded(rec.nodeId, container)
-        if (host.isNodeClickable(rec.nodeId)) {
+        if (rec.tapEnabled || host.isNodeClickable(rec.nodeId)) {
             applyClickable(rec, container, true)
         }
         host.onNodeViewReplaced(rec.nodeId, container)
@@ -970,8 +986,17 @@ class NsMasonBackend :
 
     override fun onNodeClickableChanged(nodeId: Int, clickable: Boolean) {
         val rec = nodes[nodeId] ?: return
+        rec.tapEnabled = clickable
         if (!clickable && rec.view == null) return
-        val v = if (clickable) materializeView(rec, NsMasonV2Native.NODE_INTERACTIVE) else rec.view ?: return
+        val v = if (clickable) {
+            materializeView(
+                rec,
+                NsMasonV2Native.NODE_INTERACTIVE,
+                forceContainer = rec.widgetOpcode == NsAndroidRuntime.OP_WIDGET_VIEW,
+            )
+        } else {
+            rec.view ?: return
+        }
         applyClickable(rec, v, clickable)
     }
 
@@ -981,13 +1006,6 @@ class NsMasonBackend :
             view.isClickable = true
             view.isFocusable = true
             view.setOnClickListener { host.emitNodeEvent(rec.nodeId, "tap") }
-            view.setOnTouchListener { v, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> v.alpha = (rec.baseOpacity * 0.72f).coerceIn(0f, 1f)
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.alpha = rec.baseOpacity
-                }
-                false
-            }
         } else {
             view.setOnClickListener(null)
             if (!rec.hasSpanLinks) view.setOnTouchListener(null)
@@ -1129,7 +1147,25 @@ class NsMasonBackend :
         val preDrained = batchPreDrained
         val ptr = if (preDrained) 0L else ensureEngine()
         val d = host.getDensity()
-        when (opcode and 0xFF) {
+        val op = opcode and 0xFF
+        if ((propId == VP_TAP_ENABLED &&
+                (op == NsAndroidRuntime.OP_WIDGET_VIEW ||
+                    op == NsAndroidRuntime.OP_WIDGET_SCROLL ||
+                    op == NsAndroidRuntime.OP_WIDGET_IMAGE)) ||
+            propId == WPROP_TAP_ENABLED
+        ) {
+            when (op) {
+                NsAndroidRuntime.OP_WIDGET_VIEW,
+                NsAndroidRuntime.OP_WIDGET_TEXT,
+                NsAndroidRuntime.OP_WIDGET_IMAGE,
+                NsAndroidRuntime.OP_WIDGET_SCROLL,
+                NsAndroidRuntime.OP_WIDGET_BUTTON -> {
+                    onNodeClickableChanged(nodeId, arg0 != 0)
+                    return
+                }
+            }
+        }
+        when (op) {
             NsAndroidRuntime.OP_WIDGET_VIEW, NsAndroidRuntime.OP_WIDGET_SCROLL -> {
                 when (propId) {
                     1 -> { // CORNER_RADIUS (dp)
@@ -1213,12 +1249,33 @@ class NsMasonBackend :
                         layoutDirty = true
                     }
                     6 -> { // BOLD / font-weight
-                        NsMasonViews.applyTextWeight(tv, arg0)
+                        NsMasonViews.applyTextWeight(tv, rec, arg0)
                         rec.contentDirty = true
                         if (!preDrained && ptr != 0L) {
                             NsMasonV2Native.nativeMarkDirty(ptr, nodeId)
                         }
                         layoutDirty = true
+                    }
+                    TEXT_PROP_FONT_ITALIC -> { // FONT_ITALIC (0 = normal, non-zero = italic)
+                        val italic = arg0 != 0
+                        val curTf = tv.typeface ?: Typeface.DEFAULT
+                        val isBold = curTf.isBold
+                        val style = when {
+                            isBold && italic -> Typeface.BOLD_ITALIC
+                            isBold -> Typeface.BOLD
+                            italic -> Typeface.ITALIC
+                            else -> Typeface.NORMAL
+                        }
+                        val base = rec.customTypeface ?: Typeface.DEFAULT
+                        val target = Typeface.create(base, style)
+                        if (tv.typeface !== target) {
+                            tv.typeface = target
+                            rec.contentDirty = true
+                            if (!preDrained && ptr != 0L) {
+                                NsMasonV2Native.nativeMarkDirty(ptr, nodeId)
+                            }
+                            layoutDirty = true
+                        }
                     }
                 }
             }
@@ -1286,6 +1343,35 @@ class NsMasonBackend :
                             NsMasonV2Native.nativeMarkDirty(ensureEngine(), nodeId)
                         }
                         layoutDirty = true
+                    }
+                } else if (propId == TEXT_PROP_FONT_FAMILY) { // FONT_FAMILY (custom .ttf/.otf or system family)
+                    val normalized = value.ifEmpty { null }
+                    if (rec.customFontFamily != normalized) {
+                        rec.customFontFamily = normalized
+                        val tf = if (normalized != null) {
+                            NsMasonViews.resolveCustomTypeface(rec.view?.context ?: host.getContext(), normalized)
+                        } else {
+                            null
+                        }
+                        rec.customTypeface = tf
+                        val tv = rec.view as? TextView
+                        if (tv != null) {
+                            val target = tf ?: Typeface.DEFAULT
+                            if (tv.typeface !== target) {
+                                tv.typeface = target
+                                rec.contentDirty = true
+                                if (!preDrained) {
+                                    NsMasonV2Native.nativeMarkDirty(ensureEngine(), nodeId)
+                                }
+                                layoutDirty = true
+                            }
+                        } else {
+                            rec.contentDirty = true
+                            if (!preDrained) {
+                                NsMasonV2Native.nativeMarkDirty(ensureEngine(), nodeId)
+                            }
+                            layoutDirty = true
+                        }
                     }
                 }
             }
@@ -1368,7 +1454,15 @@ class NsMasonBackend :
                     it.overflowX = value.trim().lowercase(Locale.US)
                     it.enableScrollX = (ov == 3)
                 }
-                if (ov != 0) materializeView(rec, NsMasonV2Native.NODE_CLIPS)
+                if (ov != 0) {
+                    rec.clipFlag = true
+                    val v = materializeView(rec, NsMasonV2Native.NODE_CLIPS)
+                    v.clipToOutline = true
+                    if (v is ViewGroup) {
+                        v.clipChildren = true
+                        v.clipToPadding = true
+                    }
+                }
                 layoutDirty = true
             }
             NsAndroidRuntime.STR_PROP_OVERFLOW_Y -> {
@@ -1378,7 +1472,15 @@ class NsMasonBackend :
                     it.overflowY = value.trim().lowercase(Locale.US)
                     it.enableScrollY = (ov == 3)
                 }
-                if (ov != 0) materializeView(rec, NsMasonV2Native.NODE_CLIPS)
+                if (ov != 0) {
+                    rec.clipFlag = true
+                    val v = materializeView(rec, NsMasonV2Native.NODE_CLIPS)
+                    v.clipToOutline = true
+                    if (v is ViewGroup) {
+                        v.clipChildren = true
+                        v.clipToPadding = true
+                    }
+                }
                 layoutDirty = true
             }
         }
@@ -1483,7 +1585,15 @@ class NsMasonBackend :
                     it.overflowX = value.trim().lowercase(Locale.US)
                     it.enableScrollX = (ov == 3)
                 }
-                if (ov != 0) materializeView(rec, NsMasonV2Native.NODE_CLIPS, skipNativeFlags = preDrained, deferSimpleBg = inBatch)
+                if (ov != 0) {
+                    rec.clipFlag = true
+                    val v = materializeView(rec, NsMasonV2Native.NODE_CLIPS, skipNativeFlags = preDrained, deferSimpleBg = inBatch)
+                    v.clipToOutline = true
+                    if (v is ViewGroup) {
+                        v.clipChildren = true
+                        v.clipToPadding = true
+                    }
+                }
                 layoutDirty = true
             }
             NsMasonV2Native.PROP_OVERFLOW_Y -> {
@@ -1495,7 +1605,15 @@ class NsMasonBackend :
                     it.overflowY = value.trim().lowercase(Locale.US)
                     it.enableScrollY = (ov == 3)
                 }
-                if (ov != 0) materializeView(rec, NsMasonV2Native.NODE_CLIPS, skipNativeFlags = preDrained, deferSimpleBg = inBatch)
+                if (ov != 0) {
+                    rec.clipFlag = true
+                    val v = materializeView(rec, NsMasonV2Native.NODE_CLIPS, skipNativeFlags = preDrained, deferSimpleBg = inBatch)
+                    v.clipToOutline = true
+                    if (v is ViewGroup) {
+                        v.clipChildren = true
+                        v.clipToPadding = true
+                    }
+                }
                 layoutDirty = true
             }
             in NsAndroidRuntime.STR_PROP_GRID_TEMPLATE_COLUMNS..STR_PROP_GRID_AREA -> {
@@ -1770,6 +1888,11 @@ class NsMasonBackend :
                     rec.flatY = flatY
                     rec.rectFlags = flags
                     rec.hasNativeLayout = true
+                    val collapsed = (flags and NsMasonV2Native.RECT_COLLAPSED) != 0
+                    if (rec.displayNone != collapsed) {
+                        rec.displayNone = collapsed
+                        syncCollapsedVisibility(rec, collapsed)
+                    }
                 }
 
                 // Layout-only flattened node: zero Android View created or attached!
@@ -1777,7 +1900,22 @@ class NsMasonBackend :
                     continue
                 }
 
-                val view = ext?.view ?: rec?.view ?: continue
+                val view = ext?.view ?: rec?.let { r ->
+                    r.view ?: materializeView(
+                        r,
+                        NsMasonV2Native.NODE_CLIPS,
+                        skipNativeFlags = true,
+                        deferSimpleBg = false,
+                        forceContainer = r.widgetOpcode == NsAndroidRuntime.OP_WIDGET_VIEW && r.children.isNotEmpty(),
+                    ).also { v ->
+                        r.clipFlag = true
+                        v.clipToOutline = true
+                        if (v is ViewGroup) {
+                            v.clipChildren = true
+                            v.clipToPadding = true
+                        }
+                    }
+                } ?: continue
                 if (nodeId == rootId) {
                     // Root itself is measured & positioned by its Android host parent (FrameLayout / NsStandardBackend)
                     if (scrollViewCount > 0 && view is NsMasonScrollView) {
@@ -1870,11 +2008,14 @@ class NsMasonBackend :
                 val hPx = (bPx - tPx).coerceAtLeast(0)
 
                 // Disable parent clipChildren ONLY when a child actually paints outside its own
-                // bounds (outer box-shadow or negative inset), keeping HWUI RenderNode culling fast!
+                // bounds (outer box-shadow or negative inset) and the parent is NOT clipping (`overflow: hidden`).
                 if (targetParent is NsMasonRootLayout &&
                     ((rec != null && rec.hasOuterBoxShadow) || lPx < 0 || tPx < 0)
                 ) {
-                    targetParent.disableClipChildrenForOverflow()
+                    val pRec = parentRec ?: nodes[flatParentId]
+                    if (pRec == null || !pRec.clipFlag) {
+                        targetParent.disableClipChildrenForOverflow()
+                    }
                 }
 
                 // Non-root NsMasonRootLayout and plain View leaves have their exact size resolved
@@ -1888,6 +2029,7 @@ class NsMasonBackend :
                         val hGravity = view.gravity and Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK
                         val singleLineFit = lay != null &&
                             lay.lineCount == 1 &&
+                            lay.getEllipsisCount(0) == 0 &&
                             wPx >= rec.lastMeasuredW &&
                             (hGravity == Gravity.START || hGravity == Gravity.LEFT)
                         rec.contentDirty ||
@@ -1991,8 +2133,49 @@ class NsMasonBackend :
         }
     }
 
+    private fun syncCollapsedVisibility(rec: NodeRecord, collapsed: Boolean) {
+        val v = rec.view
+        if (v != null) {
+            val targetVis = if (collapsed || rec.displayNone) View.GONE else rec.visibility
+            if (v.visibility != targetVis) {
+                v.visibility = targetVis
+            }
+            return
+        }
+        // Flattened layout-only container (`rec.view == null`): propagate GONE/restore to direct
+        // materialized descendants & external views (which were hoisted to an ancestor ViewGroup).
+        for (i in 0 until rec.children.size) {
+            val childId = rec.children[i]
+            val ext = if (childId >= EXTERNAL_ID_BASE) externalViewsByRustId[childId] else null
+            if (ext != null) {
+                val targetVis = if (collapsed) View.GONE else View.VISIBLE
+                if (ext.view.visibility != targetVis) {
+                    ext.view.visibility = targetVis
+                }
+            } else {
+                nodes[childId]?.let { childRec ->
+                    syncCollapsedVisibility(childRec, collapsed || childRec.displayNone)
+                }
+            }
+        }
+    }
+
     private fun resolveRealParentContainer(parentRec: NodeRecord?): ViewGroup? {
-        val parentView = parentRec?.view ?: return null
+        if (parentRec == null) return null
+        val parentView = parentRec.view ?: materializeView(
+            parentRec,
+            NsMasonV2Native.NODE_CLIPS,
+            skipNativeFlags = true,
+            deferSimpleBg = false,
+            forceContainer = true,
+        ).also { v ->
+            parentRec.clipFlag = true
+            v.clipToOutline = true
+            if (v is ViewGroup) {
+                v.clipChildren = true
+                v.clipToPadding = true
+            }
+        }
         return when (parentView) {
             is NsMasonScrollView -> parentView.contentHost
             is ViewGroup -> parentView
@@ -2141,8 +2324,11 @@ class NsMasonBackend :
         d: Float,
     ): Long {
         // Fast Path A: reuse intact TextView.layout from an earlier pass at exact same width
+        // (skip if previous pass ellipsized, e.g. from Taffy AVAIL_MIN_CONTENT 1px probe!)
         val lay = tv.layout
-        if (lay != null && !rec.contentDirty && rec.lastMeasuredW >= 0 && rec.lastMeasuredH >= 0) {
+        if (lay != null && !rec.contentDirty && rec.lastMeasuredW >= 0 && rec.lastMeasuredH >= 0 &&
+            (lay.lineCount <= 0 || lay.getEllipsisCount(0) == 0)
+        ) {
             if (knownWidth < 0f && availableWidth >= 0f && availableWidth.isFinite()) {
                 val availWPx = (availableWidth * d).roundToInt()
                 if (availWPx == rec.lastMeasuredW) {
@@ -2168,6 +2354,7 @@ class NsMasonBackend :
             rec.hasExplicitLineHeight ||
             tv.lineSpacingExtra != 0f ||
             tv.lineSpacingMultiplier != 1f ||
+            abs(tv.letterSpacing) > 1e-4f ||
             tv.maxLines != Int.MAX_VALUE
         ) {
             return Long.MIN_VALUE
@@ -2204,7 +2391,8 @@ class NsMasonBackend :
             return NsMasonV2Native.packMeasureSize(minWPx.toFloat() / d, hDp)
         }
 
-        val rawW = if (len == 0) 0 else ceil(paint.measureText(text, 0, len)).toInt()
+        val boldSlack = if (tv.typeface?.isBold == true) 2 else 0
+        val rawW = if (len == 0) 0 else ceil(paint.measureText(text, 0, len)).toInt() + boldSlack
         if (knownWidth >= 0f && knownWidth.isFinite()) {
             val knownWPx = (knownWidth * d).roundToInt()
             if (rawW <= (knownWPx - padH).coerceAtLeast(0)) {
@@ -2287,15 +2475,18 @@ class NsMasonBackend :
                 NsMasonV2Native.nativeSetStyleF32(ptr, id, NsMasonV2Native.PROP_FLEX_GROW, 0f, NsMasonV2Native.UNIT_POINTS)
             }
         }
+        val isFillW = w == ViewGroup.LayoutParams.MATCH_PARENT
+        val isFillH = h == ViewGroup.LayoutParams.MATCH_PARENT ||
+            (dynMeta != null && dynMeta.hasFlexItem && dynMeta.flexGrow > 0f)
         NsMasonV2Native.nativeSetStyleF32(
             ptr, id, NsMasonV2Native.PROP_MIN_WIDTH,
-            if (minW > 0) minW / d else Float.NaN,
-            if (minW > 0) NsMasonV2Native.UNIT_POINTS else NsMasonV2Native.UNIT_AUTO,
+            if (minW > 0) minW / d else if (isFillW) 0f else Float.NaN,
+            if (minW > 0 || isFillW) NsMasonV2Native.UNIT_POINTS else NsMasonV2Native.UNIT_AUTO,
         )
         NsMasonV2Native.nativeSetStyleF32(
             ptr, id, NsMasonV2Native.PROP_MIN_HEIGHT,
-            if (minH > 0) minH / d else Float.NaN,
-            if (minH > 0) NsMasonV2Native.UNIT_POINTS else NsMasonV2Native.UNIT_AUTO,
+            if (minH > 0) minH / d else if (isFillH) 0f else Float.NaN,
+            if (minH > 0 || isFillH) NsMasonV2Native.UNIT_POINTS else NsMasonV2Native.UNIT_AUTO,
         )
         NsMasonV2Native.nativeSetEdgeF32(ptr, id, NsMasonV2Native.PROP_MARGIN, NsMasonV2Native.EDGE_LEFT, ml / d, NsMasonV2Native.UNIT_POINTS)
         NsMasonV2Native.nativeSetEdgeF32(ptr, id, NsMasonV2Native.PROP_MARGIN, NsMasonV2Native.EDGE_TOP, mt / d, NsMasonV2Native.UNIT_POINTS)

@@ -769,7 +769,7 @@ pub unsafe fn drain_android_batch(
                             _ => {}
                         },
                         WOP_TEXT | WOP_BUTTON => {
-                            if prop_id == 2 || prop_id == 5 || prop_id == 6 {
+                            if prop_id == 2 || prop_id == 5 || prop_id == 6 || prop_id == 7 {
                                 let _ = engine.mark_dirty(node_id);
                                 processed += 1;
                             }
@@ -784,7 +784,8 @@ pub unsafe fn drain_android_batch(
                 let node_id = a1 as u32;
                 let prop_id = a2;
                 if engine.has_node(node_id) {
-                    if ((wop == WOP_TEXT || wop == WOP_BUTTON) && (prop_id == 1 || prop_id == 120))
+                    if ((wop == WOP_TEXT || wop == WOP_BUTTON)
+                        && (prop_id == 1 || prop_id == 9 || prop_id == 120))
                         || (wop == WOP_IMAGE && prop_id == 1)
                     {
                         let _ = engine.mark_dirty(node_id);

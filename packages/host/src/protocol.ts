@@ -43,6 +43,9 @@ export const TEXT_WIDGET_PROPS = Object.freeze({
   TEXT_ALIGN: 4,
   MAX_LINES: 5,
   FONT_WEIGHT: 6,
+  FONT_ITALIC: 7,
+  TEXT_WRAP: 8,
+  FONT_FAMILY: 9,
 });
 
 export const IMAGE_WIDGET_PROPS = Object.freeze({
