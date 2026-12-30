@@ -1504,4 +1504,343 @@ mod tests {
         );
         let _ = (st1, st2, st3, m_dbg);
     }
+
+    // ========================================================================
+    // CSS Color 5 `color-mix()`, Shorthands, Gradients, Outline & Math Tests
+    // ========================================================================
+
+    #[test]
+    fn test_css_color_mix_spaces_normalization_premul_nested_and_currentcolor() {
+        use crate::css::color::{parse_and_resolve_color, parse_css_color, ParsedColor};
+
+        // Verify modern CSS Color 4 formats (hex3/4/6/8, rgb/hsl/hwb/oklab/oklch with `/ a`)
+        assert_eq!(parse_css_color("#f0a"), Some(ParsedColor::Rgba(0xFF00_AAFF)));
+        assert_eq!(parse_css_color("#f0a8"), Some(ParsedColor::Rgba(0xFF00_AA88)));
+        assert_eq!(parse_css_color("#ff00aa"), Some(ParsedColor::Rgba(0xFF00_AAFF)));
+        assert_eq!(parse_css_color("#ff00aa80"), Some(ParsedColor::Rgba(0xFF00_AA80)));
+        assert_eq!(
+            parse_css_color("hsl(120 100% 50% / 50%)"),
+            Some(ParsedColor::Rgba(0x00FF_0080))
+        );
+        assert!(matches!(
+            parse_css_color("oklch(0.6 0.15 50 / 0.5)"),
+            Some(ParsedColor::Rgba(c)) if (c & 0xFF) == 0x80
+        ));
+        assert!(matches!(
+            parse_css_color("oklab(0.59 0.1 0.1 / 50%)"),
+            Some(ParsedColor::Rgba(c)) if (c & 0xFF) == 0x80
+        ));
+        assert!(matches!(
+            parse_css_color("hwb(120deg 0% 0% / 0.5)"),
+            Some(ParsedColor::Rgba(c)) if (c & 0xFF) == 0x80
+        ));
+
+        // srgb equal mix (both percentages omitted -> 50% / 50%)
+        assert_eq!(
+            parse_css_color("color-mix(in srgb, #ff0000, #0000ff)"),
+            Some(ParsedColor::Rgba(0x8000_80FF))
+        );
+        // srgb one percentage omitted (25% / 75%) & reversed `<p>% <color>` order
+        assert_eq!(
+            parse_css_color("color-mix(in srgb, red 25%, blue)"),
+            Some(ParsedColor::Rgba(0x4000_BFFF))
+        );
+        assert_eq!(
+            parse_css_color("color-mix(in srgb, 25% red, blue)"),
+            Some(ParsedColor::Rgba(0x4000_BFFF))
+        );
+        assert_eq!(
+            parse_css_color("color-mix(in srgb, red, 75% blue)"),
+            Some(ParsedColor::Rgba(0x4000_BFFF))
+        );
+
+        // Percentage sum < 100%: alpha multiplier = sum (0.2 + 0.2 = 0.4 -> 0x66)
+        assert_eq!(
+            parse_css_color("color-mix(in srgb, red 20%, blue 20%)"),
+            Some(ParsedColor::Rgba(0x8000_8066))
+        );
+        // Percentage sum > 100%: normalized weights (60/120 = 50%), alpha = 1.0
+        assert_eq!(
+            parse_css_color("color-mix(in srgb, red 60%, blue 60%)"),
+            Some(ParsedColor::Rgba(0x8000_80FF))
+        );
+        // Both 0% -> invalid per CSS Color 5
+        assert_eq!(parse_css_color("color-mix(in srgb, red 0%, blue 0%)"), None);
+
+        // Premultiplied alpha: mixing pure red 40% with transparent stays pure red at 40% alpha!
+        assert_eq!(
+            parse_css_color("color-mix(in srgb, #ff0000 40%, transparent)"),
+            Some(ParsedColor::Rgba(0xFF00_0066))
+        );
+
+        // srgb-linear: linear 0.5 -> sRGB ~0.7354 -> 0xBC (brighter than sRGB 0x80)
+        assert_eq!(
+            parse_css_color("color-mix(in srgb-linear, #ffffff, #000000)"),
+            Some(ParsedColor::Rgba(0xBCBC_BCFF))
+        );
+
+        // hsl shorter vs longer hue interpolation (red=0deg, lime=120deg)
+        assert_eq!(
+            parse_css_color("color-mix(in hsl, #ff0000, #00ff00)"),
+            Some(ParsedColor::Rgba(0xFFFF_00FF)) // 60deg yellow
+        );
+        assert_eq!(
+            parse_css_color("color-mix(in hsl longer hue, #ff0000, #00ff00)"),
+            Some(ParsedColor::Rgba(0x0000_FFFF)) // 240deg blue
+        );
+
+        // oklch & oklab interpolation + achromatic powerless hue carry-forward
+        let oklch_rb = parse_and_resolve_color("color-mix(in oklch, red, blue)", 0x0000_00FF).unwrap();
+        let oklch_rb_long =
+            parse_and_resolve_color("color-mix(in oklch longer hue, red, blue)", 0x0000_00FF).unwrap();
+        // Shorter hue between red (~29deg) & blue (~264deg) goes through magenta (high R & B, low G)
+        let r_short = (oklch_rb >> 24) & 0xFF;
+        let g_short = (oklch_rb >> 16) & 0xFF;
+        let b_short = (oklch_rb >> 8) & 0xFF;
+        assert!(r_short > g_short && b_short > g_short, "oklch shorter red+blue should be magenta/purple, got #{oklch_rb:08x}");
+        // Longer hue goes through green (higher G)
+        let g_long = (oklch_rb_long >> 16) & 0xFF;
+        assert!(g_long > g_short, "oklch longer hue red+blue should pass through green, got #{oklch_rb_long:08x}");
+
+        let oklab_mix = parse_and_resolve_color("color-mix(in oklab, #ff0000, #0000ff)", 0x0000_00FF).unwrap();
+        assert_eq!(oklab_mix & 0xFF, 0xFF);
+
+        // Achromatic carry-forward: mixing blue with white in oklch stays bluish (B > R and B > G)
+        let oklch_bw = parse_and_resolve_color("color-mix(in oklch, #0000ff 50%, #ffffff)", 0x0000_00FF).unwrap();
+        let r_bw = (oklch_bw >> 24) & 0xFF;
+        let b_bw = (oklch_bw >> 8) & 0xFF;
+        assert!(b_bw > r_bw, "oklch blue+white must carry forward blue hue, got #{oklch_bw:08x}");
+
+        // Nested color-mix()
+        let nested = parse_and_resolve_color(
+            "color-mix(in srgb, color-mix(in srgb, #ff0000, #00ff00), #0000ff)",
+            0x0000_00FF,
+        )
+        .unwrap();
+        // (128, 128, 0) mixed 50% with (0, 0, 255) -> (64, 64, 128) = 0x4040_80FF
+        assert_eq!(nested, 0x4040_80FF);
+
+        // currentColor resolution inside color-mix() & inside CSS declaration block (order-independent!)
+        assert_eq!(
+            parse_and_resolve_color("color-mix(in srgb, currentColor 50%, #0000ff)", 0xFF00_00FF),
+            Some(0x8000_80FF)
+        );
+        let mut eng = MasonEngine::new(8);
+        eng.create_node(1, LayoutMode::CssFlex, NS_MASON_NODE_IS_ROOT);
+        eng.apply_css_block(
+            1,
+            "background-color: color-mix(in srgb, currentColor 50%, #0000ff); \
+             background-image: radial-gradient(color-mix(in srgb, currentColor 50%, white), color-mix(in oklch, red 30%, blue)), \
+                               linear-gradient(90deg, color-mix(in srgb, #ff0000 50%, #0000ff) 0%, transparent 100%); \
+             color: #ff0000;",
+        );
+        let v = eng.get_visual_style(1).unwrap();
+        assert_eq!(v.background_color, 0x8000_80FF);
+        assert_eq!(v.gradient_count, 2);
+        assert_eq!(v.gradients[0].kind, crate::css::visual::GRADIENT_RADIAL);
+        assert_eq!(v.gradients[0].stop_count, 2);
+        assert_eq!(v.gradients[0].stops[0].color_rgba, 0xFF80_80FF);
+        assert_eq!(v.gradients[1].kind, crate::css::visual::GRADIENT_LINEAR);
+        assert_eq!(v.gradients[1].stops[0].color_rgba, 0x8000_80FF);
+        assert_eq!(v.gradients[1].stops[1].color_rgba, 0x0000_0000);
+    }
+
+    #[test]
+    fn test_css_shorthands_flex_inset_place_gap_overflow_box_sizing_and_border_logical() {
+        let mut eng = MasonEngine::new(32);
+        eng.set_viewport_basis(1000.0, 600.0, 16.0, 1.0);
+
+        // 1. box-sizing: content-box vs border-box
+        eng.create_node(1, LayoutMode::CssFlex, NS_MASON_NODE_IS_ROOT);
+        eng.apply_css_block(1, "display: flex; flex-flow: row wrap; width: 400px; height: 300px; gap: 10px 20px;");
+
+        eng.create_node(2, LayoutMode::CssBlock, NS_MASON_NODE_HAS_PAINT);
+        eng.apply_css_block(2, "box-sizing: content-box; width: 100px; height: 50px; padding: 10px; border: 5px solid #333;");
+        eng.append_child(1, 2);
+
+        eng.create_node(3, LayoutMode::CssBlock, NS_MASON_NODE_HAS_PAINT);
+        eng.apply_css_block(3, "box-sizing: border-box; width: 100px; height: 50px; padding: 10px; border: 5px solid #333;");
+        eng.append_child(1, 3);
+
+        eng.compute_layout(1, 400.0, 300.0);
+        let r2 = eng.get_rect(2).unwrap();
+        let r3 = eng.get_rect(3).unwrap();
+        assert_approx(r2.width, 130.0, "content-box width = 100 + 20 pad + 10 border");
+        assert_approx(r2.height, 80.0, "content-box height = 50 + 20 pad + 10 border");
+        assert_approx(r3.width, 100.0, "border-box width = 100");
+        assert_approx(r3.height, 50.0, "border-box height = 50");
+        // column-gap = 20px -> child 3 starts at x = 130 + 20 = 150
+        assert_approx(r3.x, 150.0, "gap 2-value column-gap = 20px");
+
+        // 2. flex shorthand (none, auto, initial, 1/2/3-value, calc flex-basis) + flex-flow
+        eng.create_node(10, LayoutMode::CssFlex, NS_MASON_NODE_IS_ROOT);
+        eng.apply_css_block(10, "display: flex; flex-flow: row nowrap; width: 400px; height: 100px;");
+        eng.create_node(11, LayoutMode::CssFlex, NS_MASON_NODE_HAS_PAINT);
+        eng.apply_css_block(11, "flex: none; width: 80px;");
+        eng.append_child(10, 11);
+        eng.create_node(12, LayoutMode::CssFlex, NS_MASON_NODE_HAS_PAINT);
+        eng.apply_css_block(12, "flex: 1 0 calc(25% - 20px);"); // basis = 80px, grows 1 part
+        eng.append_child(10, 12);
+        eng.create_node(13, LayoutMode::CssFlex, NS_MASON_NODE_HAS_PAINT);
+        eng.apply_css_block(13, "flex: 2;"); // grow=2, shrink=1, basis=0
+        eng.append_child(10, 13);
+        eng.compute_layout(10, 400.0, 100.0);
+        // Remaining free space = 400 - 80 - 80 - 0 = 240 -> 12 gets +80 (=160), 13 gets +160 (=160)
+        assert_approx(eng.get_rect(11).unwrap().width, 80.0, "flex: none keeps 80px");
+        assert_approx(eng.get_rect(12).unwrap().width, 160.0, "flex: 1 0 calc(25% - 20px)");
+        assert_approx(eng.get_rect(13).unwrap().width, 160.0, "flex: 2");
+
+        // 3. inset 1..4 values + inset-inline / inset-block
+        eng.create_node(20, LayoutMode::CssFlex, NS_MASON_NODE_IS_ROOT);
+        eng.apply_css_block(20, "width: 300px; height: 200px;");
+        // inset 1-value: 10px all around -> (10, 10, 280, 180)
+        eng.create_node(21, LayoutMode::CssFlex, NS_MASON_NODE_HAS_PAINT);
+        eng.apply_css_block(21, "position: absolute; inset: 10px;");
+        eng.append_child(20, 21);
+        // inset 2-value: 20px 30px -> top/bottom=20, left/right=30 -> (30, 20, 240, 160)
+        eng.create_node(22, LayoutMode::CssFlex, NS_MASON_NODE_HAS_PAINT);
+        eng.apply_css_block(22, "position: absolute; inset: 20px 30px;");
+        eng.append_child(20, 22);
+        // inset 3-value: 10px 20px 30px -> top=10, right/left=20, bottom=30 -> (20, 10, 260, 160)
+        eng.create_node(23, LayoutMode::CssFlex, NS_MASON_NODE_HAS_PAINT);
+        eng.apply_css_block(23, "position: absolute; inset: 10px 20px 30px;");
+        eng.append_child(20, 23);
+        // inset 4-value: 5px 15px 25px 35px -> (35, 5, 250, 170)
+        eng.create_node(24, LayoutMode::CssFlex, NS_MASON_NODE_HAS_PAINT);
+        eng.apply_css_block(24, "position: absolute; inset: 5px 15px 25px 35px;");
+        eng.append_child(20, 24);
+        // inset-inline + inset-block in RTL: inline-start=40px -> right=40, inline-end=10px -> left=10
+        eng.create_node(25, LayoutMode::CssFlex, NS_MASON_NODE_HAS_PAINT);
+        eng.apply_css_block(25, "position: absolute; direction: rtl; inset-inline: 40px 10px; inset-block: 15px 25px;");
+        eng.append_child(20, 25);
+
+        eng.compute_layout(20, 300.0, 200.0);
+        let r21 = eng.get_rect(21).unwrap();
+        let r22 = eng.get_rect(22).unwrap();
+        let r23 = eng.get_rect(23).unwrap();
+        let r24 = eng.get_rect(24).unwrap();
+        let r25 = eng.get_rect(25).unwrap();
+        assert_approx(r21.x, 10.0, "inset 1 x");
+        assert_approx(r21.width, 280.0, "inset 1 w");
+        assert_approx(r22.x, 30.0, "inset 2 x");
+        assert_approx(r22.y, 20.0, "inset 2 y");
+        assert_approx(r22.width, 240.0, "inset 2 w");
+        assert_approx(r23.y, 10.0, "inset 3 y");
+        assert_approx(r23.height, 160.0, "inset 3 h");
+        assert_approx(r24.x, 35.0, "inset 4 x");
+        assert_approx(r24.width, 250.0, "inset 4 w");
+        assert_approx(r24.height, 170.0, "inset 4 h");
+        assert_approx(r25.x, 10.0, "RTL inset-inline end -> left=10");
+        assert_approx(r25.width, 250.0, "RTL inset-inline w = 300 - 40 - 10");
+        assert_approx(r25.y, 15.0, "inset-block start -> top=15");
+        assert_approx(r25.height, 160.0, "inset-block h = 200 - 15 - 25");
+
+        // 4. place-items, place-content, place-self in CSS Grid
+        eng.create_node(30, LayoutMode::CssGrid, NS_MASON_NODE_IS_ROOT);
+        eng.apply_css_block(
+            30,
+            "display: grid; width: 200px; height: 200px; grid-template-columns: 100px; grid-template-rows: 100px; \
+             place-content: center center; place-items: center end;",
+        );
+        eng.create_node(31, LayoutMode::CssFlex, NS_MASON_NODE_HAS_PAINT);
+        eng.apply_css_block(31, "width: 40px; height: 20px;");
+        eng.append_child(30, 31);
+        eng.compute_layout(30, 200.0, 200.0);
+        // Track starts at (50, 50) (100x100 centered in 200x200).
+        // Child 31 aligned center vertically (50 + 40 = 90) and end horizontally (50 + 60 = 110).
+        let r31 = eng.get_rect(31).unwrap();
+        assert_approx(r31.x, 110.0, "place-content + place-items justify-items: end");
+        assert_approx(r31.y, 90.0, "place-content + place-items align-items: center");
+
+        // Override child with place-self: start start -> (50, 50)
+        eng.apply_css_block(31, "place-self: start start;");
+        eng.compute_layout(30, 200.0, 200.0);
+        let r31b = eng.get_rect(31).unwrap();
+        assert_approx(r31b.x, 50.0, "place-self justify-self: start");
+        assert_approx(r31b.y, 50.0, "place-self align-self: start");
+
+        // 5. overflow 2-value + NS_MASON_NODE_CLIPS toggle
+        eng.create_node(40, LayoutMode::CssFlex, NS_MASON_NODE_HAS_PAINT);
+        eng.apply_css_block(40, "overflow: hidden scroll;");
+        assert_ne!(eng.node_flags_of(40) & NS_MASON_NODE_CLIPS, 0, "overflow hidden scroll sets CLIPS");
+        eng.apply_css_block(40, "overflow: visible visible;");
+        assert_eq!(eng.node_flags_of(40) & NS_MASON_NODE_CLIPS, 0, "overflow visible visible clears CLIPS");
+
+        // 6. border-inline / border-block + LTR->RTL visual border cleanup
+        eng.create_node(50, LayoutMode::CssBlock, NS_MASON_NODE_HAS_PAINT);
+        eng.apply_css_block(50, "border-inline-start: 4px solid #ff0000; border-block: 2px dashed #00ff00;");
+        let v50_ltr = eng.get_visual_style(50).unwrap();
+        assert_eq!(v50_ltr.border.width, [2.0, 0.0, 2.0, 4.0]); // T=2, R=0, B=2, L=4
+        eng.set_style_i32(50, PROP_DIRECTION, 1); // RTL
+        let v50_rtl = eng.get_visual_style(50).unwrap();
+        assert_eq!(v50_rtl.border.width, [2.0, 4.0, 2.0, 0.0]); // T=2, R=4, B=2, L=0 (cleared!)
+        assert_eq!(v50_rtl.border.style[3], crate::css::visual::BORDER_STYLE_NONE);
+    }
+
+    #[test]
+    fn test_css_calc_everywhere_outline_bg_repeat_position_user_select_and_abi_offsets() {
+        use crate::css::visual::*;
+
+        // Pin ABI size & every struct field offset to match ns_mason_v2.h / NsMasonV2WinUI.cs / ns_mason_v2_jni.c
+        assert_eq!(core::mem::size_of::<NsVisualStyle>(), 952);
+        assert_eq!(core::mem::offset_of!(NsVisualStyle, border), 44);
+        assert_eq!(core::mem::offset_of!(NsVisualStyle, gradients), 116);
+        assert_eq!(core::mem::offset_of!(NsVisualStyle, box_shadows), 348);
+        assert_eq!(core::mem::offset_of!(NsVisualStyle, filters), 444);
+        assert_eq!(core::mem::offset_of!(NsVisualStyle, backdrop_filters), 588);
+        assert_eq!(core::mem::offset_of!(NsVisualStyle, clip_path), 636);
+        assert_eq!(core::mem::offset_of!(NsVisualStyle, transform), 804);
+        assert_eq!(core::mem::offset_of!(NsVisualStyle, text), 848);
+
+        let mut eng = MasonEngine::new(16);
+        eng.set_viewport_basis(1000.0, 500.0, 16.0, 1.0);
+        eng.create_node(1, LayoutMode::CssFlex, NS_MASON_NODE_IS_ROOT);
+        eng.apply_css_block(
+            1,
+            "display: flex; width: 400px; height: 200px; \
+             gap: calc(1rem - 6px) clamp(12px, 2vw, 30px); \
+             padding: min(20px, 1rem) max(8px, 1rem);",
+        );
+
+        // Child with calc/min/max/clamp in width, height, margin, inset, font-size (including 1.5em no-double-scale!)
+        // plus outline (must NOT change layout width!), background-position, background-repeat, user-select
+        eng.create_node(2, LayoutMode::CssBlock, NS_MASON_NODE_HAS_PAINT);
+        eng.apply_css_block(
+            2,
+            "width: calc(50% - 20px); height: clamp(30px, 10vh, 60px); \
+             margin: calc(4px + 6px); font-size: 1.5em; \
+             outline: 3px dashed #3b82f6; outline-offset: 2px; \
+             background-image: radial-gradient(circle, #ff0000, #0000ff); \
+             background-position: 25% 75%; background-repeat: no-repeat; \
+             user-select: none;",
+        );
+        eng.append_child(1, 2);
+
+        eng.compute_layout(1, 1000.0, 500.0);
+        let r2 = eng.get_rect(2).unwrap();
+        // Parent width=400 -> calc(50% - 20px) = 180px (outline does NOT add to box width!)
+        assert_approx(r2.width, 180.0, "calc(50% - 20px) without outline affecting layout");
+        // 10vh of 500 = 50 -> clamp(30, 50, 60) = 50px
+        assert_approx(r2.height, 50.0, "clamp(30px, 10vh, 60px)");
+        // Padding left = max(8, 16) = 16, margin left = 10 -> x = 26
+        assert_approx(r2.x, 26.0, "padding max() + margin calc()");
+
+        let v2 = eng.get_visual_style(2).unwrap();
+        // 1.5em from default 16px = 24px (must NOT double-multiply to 36px!)
+        assert_approx(v2.text.font_size, 24.0, "font-size: 1.5em single-scaled");
+        assert_eq!(v2.outline_style, BORDER_STYLE_DASHED);
+        assert_ne!(v2.visual_flags & NS_MASON_VISUAL_HAS_OUTLINE, 0);
+        assert_eq!(v2.background_repeat, BG_REPEAT_NO_REPEAT);
+        assert_eq!(v2.user_select, USER_SELECT_NONE);
+        assert_approx(v2.gradients[0].center_x, 0.25, "background-position x");
+        assert_approx(v2.gradients[0].center_y, 0.75, "background-position y");
+
+        // Clearing outline: none clears HAS_OUTLINE flag
+        eng.apply_css_block(2, "outline: none; background-repeat: repeat no-repeat; -webkit-user-select: text;");
+        let v2b = eng.get_visual_style(2).unwrap();
+        assert_eq!(v2b.outline_style, BORDER_STYLE_NONE);
+        assert_eq!(v2b.visual_flags & NS_MASON_VISUAL_HAS_OUTLINE, 0);
+        assert_eq!(v2b.background_repeat, BG_REPEAT_REPEAT_X);
+        assert_eq!(v2b.user_select, USER_SELECT_TEXT);
+    }
 }

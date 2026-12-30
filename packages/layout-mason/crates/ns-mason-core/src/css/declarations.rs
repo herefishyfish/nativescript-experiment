@@ -11,7 +11,7 @@ use taffy::style::{
     JustifyContent, LengthPercentage, Overflow, Position,
 };
 
-use crate::css::calc::{parse_css_length, CssBasis, CssLengthValue};
+use crate::css::calc::{parse_css_length, parse_css_length_with_ref, CssBasis, CssLengthValue};
 use crate::css::color::parse_and_resolve_color;
 use crate::css::logical::{
     is_inline_horizontal, map_logical_corner, map_logical_edge, set_rect_edge, LogicalCorner,
@@ -19,22 +19,24 @@ use crate::css::logical::{
     WRITING_VERTICAL_LR, WRITING_VERTICAL_RL,
 };
 use crate::css::visual::{
-    expand_four_values, parse_background_clip, parse_background_size_mode, parse_border_radius_shorthand,
-    parse_border_shorthand, parse_border_style, parse_border_width_px, parse_box_shadows,
-    parse_clip_path, parse_cursor, parse_filter_list, parse_font_stretch, parse_font_style,
-    parse_font_variant_numeric, parse_font_weight, parse_gradients, parse_list_style_position,
-    parse_list_style_type, parse_mix_blend_mode, parse_number_or_percent_ratio, parse_object_fit,
-    parse_pointer_events, parse_position_pair, parse_single_corner_radius, parse_single_gradient,
-    parse_text_align, parse_text_decoration_line, parse_text_decoration_style, parse_text_overflow,
+    expand_four_values, parse_background_clip, parse_background_repeat, parse_background_size_mode,
+    parse_border_radius_shorthand, parse_border_shorthand, parse_border_style,
+    parse_border_width_px, parse_box_shadows, parse_clip_path, parse_cursor, parse_filter_list,
+    parse_font_stretch, parse_font_style, parse_font_variant_numeric, parse_font_weight,
+    parse_gradients, parse_list_style_position, parse_list_style_type, parse_mix_blend_mode,
+    parse_number_or_percent_ratio, parse_object_fit, parse_outline_style, parse_pointer_events,
+    parse_position_pair, parse_single_corner_radius, parse_single_gradient, parse_text_align,
+    parse_text_decoration_line, parse_text_decoration_style, parse_text_overflow,
     parse_text_shadows, parse_text_transform, parse_text_wrap, parse_transform,
-    parse_transform_origin, parse_vertical_align, parse_visibility, parse_white_space,
-    split_top_level_char, split_top_level_ws, NsVisualStyle, BORDER_STYLE_NONE, CLIP_PATH_NONE,
-    NS_MASON_MAX_BACKDROP_FILTERS, NS_MASON_MAX_FILTERS, NS_MASON_VISUAL_HAS_BACKDROP,
-    NS_MASON_VISUAL_HAS_BG_COLOR, NS_MASON_VISUAL_HAS_BLEND_MODE, NS_MASON_VISUAL_HAS_BORDER,
-    NS_MASON_VISUAL_HAS_BOX_SHADOW, NS_MASON_VISUAL_HAS_CLIP_PATH, NS_MASON_VISUAL_HAS_FILTER,
-    NS_MASON_VISUAL_HAS_GRADIENT, NS_MASON_VISUAL_HAS_OPACITY, NS_MASON_VISUAL_HAS_RADIUS,
-    NS_MASON_VISUAL_HAS_TEXT_STYLE, NS_MASON_VISUAL_HAS_TRANSFORM, NS_MASON_VISUAL_HAS_Z_INDEX,
-    NS_MASON_VISUAL_IS_FIXED, NS_MASON_VISUAL_IS_STICKY,
+    parse_transform_origin, parse_user_select, parse_vertical_align, parse_visibility,
+    parse_white_space, split_top_level_char, split_top_level_ws, NsVisualStyle, BORDER_STYLE_NONE,
+    CLIP_PATH_NONE, NS_MASON_MAX_BACKDROP_FILTERS, NS_MASON_MAX_FILTERS,
+    NS_MASON_VISUAL_HAS_BACKDROP, NS_MASON_VISUAL_HAS_BG_COLOR, NS_MASON_VISUAL_HAS_BLEND_MODE,
+    NS_MASON_VISUAL_HAS_BORDER, NS_MASON_VISUAL_HAS_BOX_SHADOW, NS_MASON_VISUAL_HAS_CLIP_PATH,
+    NS_MASON_VISUAL_HAS_FILTER, NS_MASON_VISUAL_HAS_GRADIENT, NS_MASON_VISUAL_HAS_OPACITY,
+    NS_MASON_VISUAL_HAS_OUTLINE, NS_MASON_VISUAL_HAS_RADIUS, NS_MASON_VISUAL_HAS_TEXT_STYLE,
+    NS_MASON_VISUAL_HAS_TRANSFORM, NS_MASON_VISUAL_HAS_Z_INDEX, NS_MASON_VISUAL_IS_FIXED,
+    NS_MASON_VISUAL_IS_STICKY,
 };
 use crate::grid_parser::{
     parse_auto_tracks_with_basis, parse_grid_area, parse_grid_auto_flow, parse_grid_line,
@@ -79,7 +81,9 @@ pub fn apply_css_declarations(
     // Lightweight pre-scan so `currentColor`, `em`, `direction`, and `writing-mode`
     // are known before evaluating dependent declarations regardless of source order.
     let mut current_color = visual.text.color;
-    let mut node_font_px = visual.text.font_size;
+    let parent_font_px = visual.text.font_size;
+    let font_size_basis = base_basis.with_node_font(parent_font_px);
+    let mut node_font_px = parent_font_px;
     let mut active_dir = style.direction;
     let mut active_wm = style.writing_mode;
 
@@ -89,9 +93,8 @@ pub fn apply_css_declarations(
                 current_color = rgba;
             }
         } else if prop.eq_ignore_ascii_case("font-size") {
-            let tmp_basis = base_basis.with_node_font(node_font_px);
-            if let Some(lv) = parse_css_length(val, &tmp_basis) {
-                if let Some(px) = lv.resolve_px(Some(node_font_px)) {
+            if let Some(lv) = parse_css_length_with_ref(val, &font_size_basis, Some(parent_font_px)) {
+                if let Some(px) = lv.resolve_px(Some(parent_font_px)) {
                     if px > 0.0 {
                         node_font_px = px;
                     }
@@ -213,8 +216,15 @@ pub fn apply_css_declarations(
             }
             "overflow" => {
                 let toks = split_top_level_ws(val);
-                if let Some(ox) = toks.first().and_then(|t| parse_overflow(t)) {
-                    let oy = toks.get(1).and_then(|t| parse_overflow(t)).unwrap_or(ox);
+                let parsed = match toks.len() {
+                    1 => parse_overflow(toks[0]).map(|o| (o, o)),
+                    2 => match (parse_overflow(toks[0]), parse_overflow(toks[1])) {
+                        (Some(ox), Some(oy)) => Some((ox, oy)),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some((ox, oy)) = parsed {
                     style.taffy.overflow.x = ox;
                     style.taffy.overflow.y = oy;
                     sync_clip_flag(style.taffy.overflow, visual, node_flags);
@@ -421,18 +431,30 @@ pub fn apply_css_declarations(
                 }
             }
             "flex-flow" => {
-                let mut ok = false;
-                for t in split_top_level_ws(val) {
-                    if let Some(fd) = parse_flex_direction(t) {
-                        style.css_flex_direction = fd;
-                        style.sync_flex_direction_for_rtl();
-                        ok = true;
-                    } else if let Some(fw) = parse_flex_wrap(t) {
-                        style.taffy.flex_wrap = fw;
-                        ok = true;
+                let toks = split_top_level_ws(val);
+                let mut fd: Option<FlexDirection> = None;
+                let mut fw: Option<FlexWrap> = None;
+                let mut ok = !toks.is_empty() && toks.len() <= 2;
+                for &t in &toks {
+                    if fd.is_none() {
+                        if let Some(d) = parse_flex_direction(t) {
+                            fd = Some(d);
+                            continue;
+                        }
                     }
+                    if fw.is_none() {
+                        if let Some(w) = parse_flex_wrap(t) {
+                            fw = Some(w);
+                            continue;
+                        }
+                    }
+                    ok = false;
+                    break;
                 }
                 if ok {
+                    style.css_flex_direction = fd.unwrap_or(FlexDirection::Row);
+                    style.sync_flex_direction_for_rtl();
+                    style.taffy.flex_wrap = fw.unwrap_or(FlexWrap::NoWrap);
                     outcome.layout_changed = true;
                 } else {
                     matched = false;
@@ -459,7 +481,13 @@ pub fn apply_css_declarations(
                 }
             }
             "flex-basis" => {
-                if let Some(lv) = parse_css_length(val, &basis) {
+                if val.eq_ignore_ascii_case("content") {
+                    style.taffy.flex_basis = Dimension::Auto;
+                    if let Some(cb) = style.calc_bindings.as_mut() {
+                        cb.flex_basis = None;
+                    }
+                    outcome.layout_changed = true;
+                } else if let Some(lv) = parse_css_length(val, &basis) {
                     style.taffy.flex_basis = lv.to_dimension(opt_pos(basis.vw));
                     if let Some(mc) = lv.as_mixed_calc() {
                         style.calc_mut().flex_basis = Some(mc);
@@ -521,8 +549,15 @@ pub fn apply_css_declarations(
             }
             "place-items" => {
                 let toks = split_top_level_ws(val);
-                if let Some(a) = toks.first().and_then(|t| parse_align_items(t)) {
-                    let j = toks.get(1).and_then(|t| parse_align_items(t)).unwrap_or(a);
+                let parsed = match toks.len() {
+                    1 => parse_align_items(toks[0]).map(|a| (a, a)),
+                    2 => match (parse_align_items(toks[0]), parse_align_items(toks[1])) {
+                        (Some(a), Some(j)) => Some((a, j)),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some((a, j)) = parsed {
                     style.taffy.align_items = a;
                     style.taffy.justify_items = j;
                     outcome.layout_changed = true;
@@ -532,8 +567,15 @@ pub fn apply_css_declarations(
             }
             "place-self" => {
                 let toks = split_top_level_ws(val);
-                if let Some(a) = toks.first().and_then(|t| parse_align_self(t)) {
-                    let j = toks.get(1).and_then(|t| parse_align_self(t)).unwrap_or(a);
+                let parsed = match toks.len() {
+                    1 => parse_align_self(toks[0]).map(|a| (a, a)),
+                    2 => match (parse_align_self(toks[0]), parse_align_self(toks[1])) {
+                        (Some(a), Some(j)) => Some((a, j)),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some((a, j)) = parsed {
                     style.taffy.align_self = a;
                     style.taffy.justify_self = j;
                     outcome.layout_changed = true;
@@ -543,12 +585,18 @@ pub fn apply_css_declarations(
             }
             "place-content" => {
                 let toks = split_top_level_ws(val);
-                if let Some(ac) = toks.first().and_then(|t| parse_align_content(t)) {
-                    let jc = toks
-                        .get(1)
-                        .and_then(|t| parse_justify_content(t))
-                        .or_else(|| toks.first().and_then(|t| parse_justify_content(t)))
-                        .unwrap_or(None);
+                let parsed = match toks.len() {
+                    1 => parse_align_content(toks[0]).map(|ac| {
+                        let jc = parse_justify_content(toks[0]).unwrap_or(None);
+                        (ac, jc)
+                    }),
+                    2 => match (parse_align_content(toks[0]), parse_justify_content(toks[1])) {
+                        (Some(ac), Some(jc)) => Some((ac, jc)),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some((ac, jc)) = parsed {
                     style.taffy.align_content = ac;
                     style.taffy.justify_content = jc;
                     outcome.layout_changed = true;
@@ -558,11 +606,18 @@ pub fn apply_css_declarations(
             }
             "gap" | "grid-gap" => {
                 let toks = split_top_level_ws(val);
-                if let Some(rg) = toks.first().and_then(|t| parse_css_length(t, &basis)) {
-                    let cg = toks
-                        .get(1)
-                        .and_then(|t| parse_css_length(t, &basis))
-                        .unwrap_or(rg);
+                let parsed = match toks.len() {
+                    1 => parse_gap_length(toks[0], &basis).map(|g| (g, g)),
+                    2 => match (
+                        parse_gap_length(toks[0], &basis),
+                        parse_gap_length(toks[1], &basis),
+                    ) {
+                        (Some(rg), Some(cg)) => Some((rg, cg)),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some((rg, cg)) = parsed {
                     style.taffy.gap = Size {
                         height: rg.to_length_percentage(opt_pos(basis.vh)),
                         width: cg.to_length_percentage(opt_pos(basis.vw)),
@@ -573,7 +628,7 @@ pub fn apply_css_declarations(
                 }
             }
             "row-gap" | "grid-row-gap" => {
-                if let Some(lv) = parse_css_length(val, &basis) {
+                if let Some(lv) = parse_gap_length(val, &basis) {
                     style.taffy.gap.height = lv.to_length_percentage(opt_pos(basis.vh));
                     outcome.layout_changed = true;
                 } else {
@@ -581,7 +636,7 @@ pub fn apply_css_declarations(
                 }
             }
             "column-gap" | "grid-column-gap" => {
-                if let Some(lv) = parse_css_length(val, &basis) {
+                if let Some(lv) = parse_gap_length(val, &basis) {
                     style.taffy.gap.width = lv.to_length_percentage(opt_pos(basis.vw));
                     outcome.layout_changed = true;
                 } else {
@@ -1307,9 +1362,139 @@ pub fn apply_css_declarations(
                     matched = false;
                 }
             }
+            "background-position" => {
+                let toks = split_top_level_ws(val);
+                if let Some((px, py, is_pct)) = parse_position_pair(&toks, &basis) {
+                    let cnt = visual.gradient_count as usize;
+                    for i in 0..cnt.min(visual.gradients.len()) {
+                        visual.gradients[i].center_x = px;
+                        visual.gradients[i].center_y = py;
+                        visual.gradients[i].center_is_pct = is_pct;
+                    }
+                    outcome.visual_changed = true;
+                } else {
+                    matched = false;
+                }
+            }
+            "background-repeat" => {
+                if let Some(br) = parse_background_repeat(val) {
+                    visual.background_repeat = br;
+                    outcome.visual_changed = true;
+                } else {
+                    matched = false;
+                }
+            }
             "background" => {
                 if apply_background_shorthand(visual, node_flags, val, &basis, current_color) {
                     outcome.visual_changed = true;
+                } else {
+                    matched = false;
+                }
+            }
+
+            // ----------------------------------------------------------------
+            // Outline (Non-layout visual ring stored in reserved ABI padding)
+            // ----------------------------------------------------------------
+            "outline" => {
+                let s = val.trim();
+                if s.eq_ignore_ascii_case("none") || s == "0" {
+                    visual.outline_style = BORDER_STYLE_NONE;
+                    visual.visual_flags &= !NS_MASON_VISUAL_HAS_OUTLINE;
+                    outcome.visual_changed = true;
+                } else {
+                    let mut width: Option<f32> = None;
+                    let mut ostyle: Option<u8> = None;
+                    let mut color: Option<u32> = None;
+                    let mut ok = false;
+                    for tok in split_top_level_ws(s) {
+                        if ostyle.is_none() {
+                            if let Some(st) = parse_outline_style(tok) {
+                                ostyle = Some(st);
+                                ok = true;
+                                continue;
+                            }
+                        }
+                        if width.is_none() {
+                            if let Some(w) = parse_border_width_px(tok, &basis) {
+                                width = Some(w);
+                                ok = true;
+                                continue;
+                            }
+                        }
+                        if color.is_none() {
+                            if tok.eq_ignore_ascii_case("invert") {
+                                color = Some(current_color);
+                                ok = true;
+                                continue;
+                            }
+                            if let Some(c) = parse_and_resolve_color(tok, current_color) {
+                                color = Some(c);
+                                ok = true;
+                                continue;
+                            }
+                        }
+                        ok = false;
+                        break;
+                    }
+                    if ok {
+                        let st = ostyle.unwrap_or(BORDER_STYLE_NONE);
+                        let w = width.unwrap_or(if st != BORDER_STYLE_NONE { 3.0 } else { 0.0 });
+                        visual.outline_style = st;
+                        if st != BORDER_STYLE_NONE && w > 0.0 {
+                            visual.visual_flags |= NS_MASON_VISUAL_HAS_OUTLINE;
+                            *node_flags |= NS_MASON_NODE_HAS_PAINT;
+                        } else {
+                            visual.visual_flags &= !NS_MASON_VISUAL_HAS_OUTLINE;
+                        }
+                        outcome.visual_changed = true;
+                    } else {
+                        matched = false;
+                    }
+                }
+            }
+            "outline-width" => {
+                if let Some(w) = parse_border_width_px(val, &basis) {
+                    if w > 0.0 && visual.outline_style != BORDER_STYLE_NONE {
+                        visual.visual_flags |= NS_MASON_VISUAL_HAS_OUTLINE;
+                        *node_flags |= NS_MASON_NODE_HAS_PAINT;
+                    } else if w <= 0.0 {
+                        visual.visual_flags &= !NS_MASON_VISUAL_HAS_OUTLINE;
+                    }
+                    outcome.visual_changed = true;
+                } else {
+                    matched = false;
+                }
+            }
+            "outline-style" => {
+                if let Some(st) = parse_outline_style(val) {
+                    visual.outline_style = st;
+                    if st != BORDER_STYLE_NONE {
+                        visual.visual_flags |= NS_MASON_VISUAL_HAS_OUTLINE;
+                        *node_flags |= NS_MASON_NODE_HAS_PAINT;
+                    } else {
+                        visual.visual_flags &= !NS_MASON_VISUAL_HAS_OUTLINE;
+                    }
+                    outcome.visual_changed = true;
+                } else {
+                    matched = false;
+                }
+            }
+            "outline-color" => {
+                if val.eq_ignore_ascii_case("invert")
+                    || parse_and_resolve_color(val, current_color).is_some()
+                {
+                    outcome.visual_changed = true;
+                } else {
+                    matched = false;
+                }
+            }
+            "outline-offset" => {
+                if let Some(lv) = parse_css_length(val, &basis) {
+                    if lv.resolve_px(None).is_some() {
+                        outcome.visual_changed = true;
+                    } else {
+                        matched = false;
+                    }
                 } else {
                     matched = false;
                 }
@@ -1462,8 +1647,10 @@ pub fn apply_css_declarations(
                 }
             }
             "font-size" => {
-                if let Some(lv) = parse_css_length(val, &basis) {
-                    if let Some(px) = lv.resolve_px(Some(node_font_px)) {
+                if let Some(lv) =
+                    parse_css_length_with_ref(val, &font_size_basis, Some(parent_font_px))
+                {
+                    if let Some(px) = lv.resolve_px(Some(parent_font_px)) {
                         if px > 0.0 {
                             visual.text.font_size = px;
                             visual.visual_flags |= NS_MASON_VISUAL_HAS_TEXT_STYLE;
@@ -1765,6 +1952,14 @@ pub fn apply_css_declarations(
             "pointer-events" => {
                 if let Some(pe) = parse_pointer_events(val) {
                     visual.pointer_events = pe;
+                    outcome.visual_changed = true;
+                } else {
+                    matched = false;
+                }
+            }
+            "user-select" | "-webkit-user-select" => {
+                if let Some(us) = parse_user_select(val) {
+                    visual.user_select = us;
                     outcome.visual_changed = true;
                 } else {
                     matched = false;
@@ -2179,6 +2374,12 @@ fn apply_log_border(
     }
     if let Some(st) = bstyle {
         visual.border.style[idx] = st;
+        if st == BORDER_STYLE_NONE && width.is_none() {
+            let zero = LengthPercentage::Length(0.0);
+            set_rect_edge(&mut style.taffy.border, phys, zero);
+            visual.border.width[idx] = 0.0;
+            style.logical_mut().set_log_border_width(edge, zero);
+        }
         style.logical_mut().set_log_border_style(edge, st);
     }
     if let Some(c) = color {
@@ -2245,6 +2446,8 @@ fn sync_clip_flag(
         || visual.clip_path.kind != CLIP_PATH_NONE
     {
         *node_flags |= NS_MASON_NODE_CLIPS;
+    } else {
+        *node_flags &= !NS_MASON_NODE_CLIPS;
     }
 }
 
@@ -2265,6 +2468,7 @@ fn apply_background_shorthand(
 
     let mut matched = false;
     let mut grad_idx = 0usize;
+    let mut saw_color = false;
     // Support comma-separated background layers (each may contain a gradient and/or final bg color)
     for layer in split_top_level_char(s, b',') {
         for tok in split_top_level_ws(layer) {
@@ -2278,6 +2482,7 @@ fn apply_background_shorthand(
             }
             if let Some(rgba) = parse_and_resolve_color(tok, current_color) {
                 visual.background_color = rgba;
+                saw_color = true;
                 if (rgba & 0xFF) != 0 {
                     visual.visual_flags |= NS_MASON_VISUAL_HAS_BG_COLOR;
                     *node_flags |= NS_MASON_NODE_HAS_PAINT;
@@ -2293,16 +2498,35 @@ fn apply_background_shorthand(
             } else if let Some(bs) = parse_background_size_mode(tok) {
                 visual.background_size_mode = bs;
                 matched = true;
+            } else if let Some(br) = parse_background_repeat(tok) {
+                visual.background_repeat = br;
+                matched = true;
             }
         }
     }
 
-    if grad_idx > 0 {
-        visual.gradient_count = grad_idx as u8;
-        visual.visual_flags |= NS_MASON_VISUAL_HAS_GRADIENT;
-        *node_flags |= NS_MASON_NODE_HAS_PAINT;
+    if matched {
+        if grad_idx > 0 {
+            visual.gradient_count = grad_idx as u8;
+            visual.visual_flags |= NS_MASON_VISUAL_HAS_GRADIENT;
+            *node_flags |= NS_MASON_NODE_HAS_PAINT;
+        } else {
+            visual.gradient_count = 0;
+            visual.visual_flags &= !NS_MASON_VISUAL_HAS_GRADIENT;
+        }
+        if !saw_color {
+            visual.background_color = 0;
+            visual.visual_flags &= !NS_MASON_VISUAL_HAS_BG_COLOR;
+        }
     }
     matched
+}
+
+fn parse_gap_length(val: &str, basis: &CssBasis) -> Option<CssLengthValue> {
+    if val.trim().eq_ignore_ascii_case("normal") {
+        return Some(CssLengthValue::Px(0.0));
+    }
+    parse_css_length(val, basis)
 }
 
 fn parse_1_to_4_lengths(val: &str, basis: &CssBasis) -> Option<[CssLengthValue; 4]> {
@@ -2315,12 +2539,18 @@ fn parse_1_to_4_lengths(val: &str, basis: &CssBasis) -> Option<[CssLengthValue; 
 
 fn parse_1_or_2_lengths(val: &str, basis: &CssBasis) -> Option<(CssLengthValue, CssLengthValue)> {
     let toks = split_top_level_ws(val);
-    let a = parse_css_length(toks.first()?, basis)?;
-    let b = match toks.get(1) {
-        Some(t) => parse_css_length(t, basis)?,
-        None => a,
-    };
-    Some((a, b))
+    match toks.len() {
+        1 => {
+            let a = parse_css_length(toks[0], basis)?;
+            Some((a, a))
+        }
+        2 => {
+            let a = parse_css_length(toks[0], basis)?;
+            let b = parse_css_length(toks[1], basis)?;
+            Some((a, b))
+        }
+        _ => None,
+    }
 }
 
 fn apply_display_str(style: &mut NodeStyle, val: &str) -> bool {
@@ -2479,79 +2709,116 @@ fn parse_aspect_ratio(val: &str) -> Option<f32> {
     (v.is_finite() && v > 0.0).then_some(v)
 }
 
+fn parse_flex_basis_val(tok: &str, basis: &CssBasis) -> Option<CssLengthValue> {
+    if tok.eq_ignore_ascii_case("content") {
+        return Some(CssLengthValue::Auto);
+    }
+    parse_css_length(tok, basis)
+}
+
+fn parse_non_neg_number(tok: &str) -> Option<f32> {
+    let v = tok.parse::<f32>().ok()?;
+    (v.is_finite() && v >= 0.0).then_some(v)
+}
+
+fn set_flex_values(
+    style: &mut NodeStyle,
+    grow: f32,
+    shrink: f32,
+    basis_lv: Option<CssLengthValue>,
+    basis: &CssBasis,
+) {
+    style.taffy.flex_grow = grow;
+    style.taffy.flex_shrink = shrink;
+    match basis_lv {
+        Some(lv) => {
+            style.taffy.flex_basis = lv.to_dimension(opt_pos(basis.vw));
+            if let Some(mc) = lv.as_mixed_calc() {
+                style.calc_mut().flex_basis = Some(mc);
+            } else if let Some(cb) = style.calc_bindings.as_mut() {
+                cb.flex_basis = None;
+            }
+        }
+        None => {
+            style.taffy.flex_basis = Dimension::Auto;
+            if let Some(cb) = style.calc_bindings.as_mut() {
+                cb.flex_basis = None;
+            }
+        }
+    }
+}
+
 fn apply_flex_shorthand(style: &mut NodeStyle, val: &str, basis: &CssBasis) -> bool {
     let s = val.trim();
     if s.eq_ignore_ascii_case("none") {
-        style.taffy.flex_grow = 0.0;
-        style.taffy.flex_shrink = 0.0;
-        style.taffy.flex_basis = Dimension::Auto;
+        set_flex_values(style, 0.0, 0.0, None, basis);
         return true;
     }
     if s.eq_ignore_ascii_case("auto") {
-        style.taffy.flex_grow = 1.0;
-        style.taffy.flex_shrink = 1.0;
-        style.taffy.flex_basis = Dimension::Auto;
+        set_flex_values(style, 1.0, 1.0, None, basis);
         return true;
     }
     if s.eq_ignore_ascii_case("initial") {
-        style.taffy.flex_grow = 0.0;
-        style.taffy.flex_shrink = 1.0;
-        style.taffy.flex_basis = Dimension::Auto;
+        set_flex_values(style, 0.0, 1.0, None, basis);
         return true;
     }
 
     let toks = split_top_level_ws(s);
     match toks.len() {
         1 => {
-            if let Ok(g) = toks[0].parse::<f32>() {
-                if g.is_finite() {
-                    style.taffy.flex_grow = g.max(0.0);
-                    style.taffy.flex_shrink = 1.0;
-                    style.taffy.flex_basis = Dimension::Length(0.0);
-                    return true;
-                }
+            if let Some(g) = parse_non_neg_number(toks[0]) {
+                set_flex_values(style, g, 1.0, Some(CssLengthValue::Px(0.0)), basis);
+                return true;
             }
-            if let Some(lv) = parse_css_length(toks[0], basis) {
-                style.taffy.flex_grow = 1.0;
-                style.taffy.flex_shrink = 1.0;
-                style.taffy.flex_basis = lv.to_dimension(opt_pos(basis.vw));
+            if let Some(lv) = parse_flex_basis_val(toks[0], basis) {
+                set_flex_values(style, 1.0, 1.0, Some(lv), basis);
                 return true;
             }
             false
         }
         2 => {
-            let Ok(g) = toks[0].parse::<f32>() else {
+            if let Some(g) = parse_non_neg_number(toks[0]) {
+                if let Some(sh) = parse_non_neg_number(toks[1]) {
+                    set_flex_values(style, g, sh, Some(CssLengthValue::Px(0.0)), basis);
+                    return true;
+                }
+                if let Some(lv) = parse_flex_basis_val(toks[1], basis) {
+                    set_flex_values(style, g, 1.0, Some(lv), basis);
+                    return true;
+                }
                 return false;
-            };
-            style.taffy.flex_grow = g.max(0.0);
-            if let Ok(sh) = toks[1].parse::<f32>() {
-                style.taffy.flex_shrink = sh.max(0.0);
-                style.taffy.flex_basis = Dimension::Length(0.0);
-                return true;
             }
-            if let Some(lv) = parse_css_length(toks[1], basis) {
-                style.taffy.flex_shrink = 1.0;
-                style.taffy.flex_basis = lv.to_dimension(opt_pos(basis.vw));
+            // CSS Flexbox allows `<flex-basis> <flex-grow>` order too
+            if let (Some(lv), Some(g)) = (
+                parse_flex_basis_val(toks[0], basis),
+                parse_non_neg_number(toks[1]),
+            ) {
+                set_flex_values(style, g, 1.0, Some(lv), basis);
                 return true;
             }
             false
         }
-        3.. => {
-            let Ok(g) = toks[0].parse::<f32>() else {
-                return false;
-            };
-            let Ok(sh) = toks[1].parse::<f32>() else {
-                return false;
-            };
-            let Some(lv) = parse_css_length(toks[2], basis) else {
-                return false;
-            };
-            style.taffy.flex_grow = g.max(0.0);
-            style.taffy.flex_shrink = sh.max(0.0);
-            style.taffy.flex_basis = lv.to_dimension(opt_pos(basis.vw));
-            true
+        3 => {
+            if let (Some(g), Some(sh), Some(lv)) = (
+                parse_non_neg_number(toks[0]),
+                parse_non_neg_number(toks[1]),
+                parse_flex_basis_val(toks[2], basis),
+            ) {
+                set_flex_values(style, g, sh, Some(lv), basis);
+                return true;
+            }
+            // CSS Flexbox allows `<flex-basis> <flex-grow> <flex-shrink>` order too
+            if let (Some(lv), Some(g), Some(sh)) = (
+                parse_flex_basis_val(toks[0], basis),
+                parse_non_neg_number(toks[1]),
+                parse_non_neg_number(toks[2]),
+            ) {
+                set_flex_values(style, g, sh, Some(lv), basis);
+                return true;
+            }
+            false
         }
-        0 => false,
+        _ => false,
     }
 }
 

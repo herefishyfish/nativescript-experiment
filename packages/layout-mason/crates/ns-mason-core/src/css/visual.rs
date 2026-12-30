@@ -4,7 +4,7 @@
 //! 4-byte natural alignment and zero implicit padding.
 
 use crate::css::calc::{parse_css_angle_deg, parse_css_length, CssBasis, CssLengthValue};
-use crate::css::color::{parse_and_resolve_color, parse_css_color, resolve_color, ParsedColor};
+use crate::css::color::{parse_and_resolve_color, parse_css_color};
 
 pub const NS_MASON_MAX_GRADIENT_LAYERS: usize = 2;
 pub const NS_MASON_MAX_GRADIENT_STOPS: usize = 8;
@@ -40,6 +40,21 @@ pub const BG_CLIP_TEXT: u8 = 3;
 pub const BG_SIZE_AUTO: u8 = 0;
 pub const BG_SIZE_COVER: u8 = 1;
 pub const BG_SIZE_CONTAIN: u8 = 2;
+
+// Background repeat
+pub const BG_REPEAT_REPEAT: u8 = 0;
+pub const BG_REPEAT_NO_REPEAT: u8 = 1;
+pub const BG_REPEAT_REPEAT_X: u8 = 2;
+pub const BG_REPEAT_REPEAT_Y: u8 = 3;
+pub const BG_REPEAT_SPACE: u8 = 4;
+pub const BG_REPEAT_ROUND: u8 = 5;
+
+// User select
+pub const USER_SELECT_AUTO: u8 = 0;
+pub const USER_SELECT_NONE: u8 = 1;
+pub const USER_SELECT_TEXT: u8 = 2;
+pub const USER_SELECT_ALL: u8 = 3;
+pub const USER_SELECT_CONTAIN: u8 = 4;
 
 // Filter kinds
 pub const FILTER_NONE: u8 = 0;
@@ -84,6 +99,7 @@ pub const NS_MASON_VISUAL_HAS_Z_INDEX: u32 = 1 << 11;
 pub const NS_MASON_VISUAL_IS_FIXED: u32 = 1 << 12;
 pub const NS_MASON_VISUAL_IS_STICKY: u32 = 1 << 13;
 pub const NS_MASON_VISUAL_HAS_BLEND_MODE: u32 = 1 << 14;
+pub const NS_MASON_VISUAL_HAS_OUTLINE: u32 = 1 << 15;
 
 /// Per-side borders (TRBL) and elliptical per-corner border-radius (TL, TR, BR, BL).
 #[repr(C)]
@@ -329,7 +345,11 @@ pub struct NsVisualStyle {
     pub box_shadow_count: u8,
     pub filter_count: u8,
     pub backdrop_filter_count: u8,
-    pub _pad: [u8; 3],
+    /// Repurposed from ABI `_pad[0..3]` (offsets 41..43) — preserves `sizeof(NsVisualStyle) == 952`
+    /// and every downstream field offset identically.
+    pub background_repeat: u8,
+    pub user_select: u8,
+    pub outline_style: u8,
     pub border: NsBorderSpec,
     pub gradients: [NsGradient; NS_MASON_MAX_GRADIENT_LAYERS],
     pub box_shadows: [NsShadow; NS_MASON_MAX_BOX_SHADOWS],
@@ -365,7 +385,9 @@ impl Default for NsVisualStyle {
             box_shadow_count: 0,
             filter_count: 0,
             backdrop_filter_count: 0,
-            _pad: [0; 3],
+            background_repeat: BG_REPEAT_REPEAT,
+            user_select: USER_SELECT_AUTO,
+            outline_style: BORDER_STYLE_NONE,
             border: NsBorderSpec::default(),
             gradients: [NsGradient::default(); NS_MASON_MAX_GRADIENT_LAYERS],
             box_shadows: [NsShadow::default(); NS_MASON_MAX_BOX_SHADOWS],
@@ -570,8 +592,8 @@ pub fn expand_four_values<T: Copy>(vals: &[T]) -> Option<[T; 4]> {
         1 => Some([vals[0], vals[0], vals[0], vals[0]]),
         2 => Some([vals[0], vals[1], vals[0], vals[1]]),
         3 => Some([vals[0], vals[1], vals[2], vals[1]]),
-        4.. => Some([vals[0], vals[1], vals[2], vals[3]]),
-        0 => None,
+        4 => Some([vals[0], vals[1], vals[2], vals[3]]),
+        _ => None,
     }
 }
 
@@ -1066,7 +1088,7 @@ fn parse_single_shadow(
     current_color: u32,
 ) -> Option<NsShadow> {
     let mut inset = 0u8;
-    let mut color: Option<ParsedColor> = None;
+    let mut color: Option<u32> = None;
     let mut lengths = [0.0f32; 4];
     let mut len_count = 0usize;
 
@@ -1085,7 +1107,7 @@ fn parse_single_shadow(
             }
         }
         if color.is_none() {
-            if let Some(c) = parse_css_color(tok) {
+            if let Some(c) = parse_and_resolve_color(tok, current_color) {
                 color = Some(c);
             }
         }
@@ -1104,9 +1126,7 @@ fn parse_single_shadow(
         } else {
             0.0
         },
-        color_rgba: color
-            .map(|c| resolve_color(c, current_color))
-            .unwrap_or(current_color),
+        color_rgba: color.unwrap_or(current_color),
         inset,
         _pad: [0; 3],
     })
@@ -1837,5 +1857,60 @@ pub fn parse_background_size_mode(s: &str) -> Option<u8> {
         "cover" => Some(BG_SIZE_COVER),
         "contain" => Some(BG_SIZE_CONTAIN),
         _ => None,
+    }
+}
+
+pub fn parse_background_repeat(s: &str) -> Option<u8> {
+    let toks = split_top_level_ws(s);
+    match toks.len() {
+        1 => match toks[0].to_ascii_lowercase().as_str() {
+            "repeat" => Some(BG_REPEAT_REPEAT),
+            "no-repeat" => Some(BG_REPEAT_NO_REPEAT),
+            "repeat-x" => Some(BG_REPEAT_REPEAT_X),
+            "repeat-y" => Some(BG_REPEAT_REPEAT_Y),
+            "space" => Some(BG_REPEAT_SPACE),
+            "round" => Some(BG_REPEAT_ROUND),
+            _ => None,
+        },
+        2 => {
+            let a = toks[0].to_ascii_lowercase();
+            let b = toks[1].to_ascii_lowercase();
+            match (a.as_str(), b.as_str()) {
+                ("repeat", "repeat") => Some(BG_REPEAT_REPEAT),
+                ("no-repeat", "no-repeat") => Some(BG_REPEAT_NO_REPEAT),
+                ("repeat", "no-repeat") => Some(BG_REPEAT_REPEAT_X),
+                ("no-repeat", "repeat") => Some(BG_REPEAT_REPEAT_Y),
+                ("space", "space") | ("space", "no-repeat") | ("no-repeat", "space") => {
+                    Some(BG_REPEAT_SPACE)
+                }
+                ("round", "round") | ("round", "no-repeat") | ("no-repeat", "round") => {
+                    Some(BG_REPEAT_ROUND)
+                }
+                ("space", "repeat") | ("repeat", "space") => Some(BG_REPEAT_SPACE),
+                ("round", "repeat") | ("repeat", "round") => Some(BG_REPEAT_ROUND),
+                ("space", "round") | ("round", "space") => Some(BG_REPEAT_ROUND),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+pub fn parse_user_select(s: &str) -> Option<u8> {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "auto" => Some(USER_SELECT_AUTO),
+        "none" => Some(USER_SELECT_NONE),
+        "text" => Some(USER_SELECT_TEXT),
+        "all" => Some(USER_SELECT_ALL),
+        "contain" => Some(USER_SELECT_CONTAIN),
+        _ => None,
+    }
+}
+
+pub fn parse_outline_style(tok: &str) -> Option<u8> {
+    if tok.trim().eq_ignore_ascii_case("auto") {
+        Some(BORDER_STYLE_SOLID)
+    } else {
+        parse_border_style(tok)
     }
 }

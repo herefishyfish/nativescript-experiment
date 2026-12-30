@@ -342,6 +342,7 @@ impl LogicalStore {
         resolve_axis_pair(&self.phys_max_size, &self.log_max_size, writing_mode, max_size);
 
         if let Some(bw) = border_w_visual {
+            let has_log = self.log_border_w.iter().any(|x| x.is_some());
             let resolved = resolve_edges_array(
                 &self.phys_border_w,
                 &self.log_border_w,
@@ -354,6 +355,8 @@ impl LogicalStore {
                         LengthPercentage::Length(v) => v,
                         LengthPercentage::Percent(p) => p,
                     };
+                } else if has_log {
+                    bw[i] = 0.0;
                 }
             }
         }
@@ -371,6 +374,7 @@ impl LogicalStore {
             }
         }
         if let Some(bs) = border_s_visual {
+            let has_log = self.log_border_s.iter().any(|x| x.is_some());
             let resolved = resolve_edges_array(
                 &self.phys_border_s,
                 &self.log_border_s,
@@ -380,10 +384,13 @@ impl LogicalStore {
             for i in 0..4 {
                 if let Some(s) = resolved[i] {
                     bs[i] = s;
+                } else if has_log {
+                    bs[i] = 0;
                 }
             }
         }
         if let Some((rx, ry, is_pct)) = radius_visual {
+            let has_log = self.log_radius.iter().any(|x| x.is_some());
             let mut best: [Option<Stamped<(f32, f32, u8)>>; 4] = self.phys_radius;
             for l_idx in 0..4 {
                 if let Some(st) = self.log_radius[l_idx] {
@@ -404,6 +411,10 @@ impl LogicalStore {
                     rx[i] = st.val.0;
                     ry[i] = st.val.1;
                     is_pct[i] = st.val.2;
+                } else if has_log {
+                    rx[i] = 0.0;
+                    ry[i] = 0.0;
+                    is_pct[i] = 0;
                 }
             }
         }
