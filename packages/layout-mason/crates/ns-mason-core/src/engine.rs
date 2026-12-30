@@ -7,8 +7,11 @@ use taffy::compute::{
     compute_block_layout, compute_flexbox_layout, compute_grid_layout, compute_hidden_layout,
     compute_leaf_layout, compute_root_layout, round_layout,
 };
-use taffy::geometry::{Point, Size};
-use taffy::style::{AvailableSpace, Dimension, Display, LengthPercentage, LengthPercentageAuto, Style};
+use taffy::geometry::{Point, Rect, Size};
+use taffy::style::{
+    AvailableSpace, Dimension, Display, FlexDirection, LengthPercentage, LengthPercentageAuto,
+    Style,
+};
 use taffy::style_helpers::TaffyGridLine;
 use taffy::tree::{
     Layout, LayoutBlockContainer, LayoutFlexboxContainer, LayoutGridContainer, LayoutInput,
@@ -20,25 +23,27 @@ use taffy::CacheTree;
 use crate::css::calc::CssBasis;
 use crate::css::declarations::apply_css_declarations;
 use crate::css::visual::{
-    NsVisualStyle, NS_MASON_VISUAL_HAS_Z_INDEX, NS_MASON_VISUAL_IS_FIXED, NS_MASON_VISUAL_IS_STICKY,
+    NsTextVisual, NsVisualStyle, NS_MASON_VISUAL_HAS_Z_INDEX, NS_MASON_VISUAL_IS_FIXED,
+    NS_MASON_VISUAL_IS_STICKY,
 };
 use crate::flatten::{flatten_subtree, is_node_flattened, FlattenTree};
+use crate::grid_parser::GridAreaRect;
 use crate::measure::{MeasureBinding, MeasureCache, MeasureCacheKey};
 use crate::mobile_layout::{
     compute_absolute_layout, compute_dock_layout, compute_mobile_grid_layout,
     compute_stack_layout, compute_wrap_layout, MobileLayoutTree,
 };
 use crate::style::{
-    apply_edge_f32, apply_style_f32, apply_style_i32, apply_style_str, NodeStyle, POSITION_FIXED,
-    POSITION_STICKY, PROP_DIRECTION, PROP_GRID_AREA, PROP_GRID_TEMPLATE_AREAS, PROP_POSITION_TYPE,
-    PROP_WRITING_MODE, PROP_Z_INDEX,
+    apply_edge_f32, apply_style_f32, apply_style_i32, apply_style_str, MobileStyle,
+    NodeCalcBindings, NodeStyle, POSITION_FIXED, POSITION_STICKY, PROP_DIRECTION, PROP_GRID_AREA,
+    PROP_GRID_TEMPLATE_AREAS, PROP_POSITION_TYPE, PROP_WRITING_MODE, PROP_Z_INDEX,
 };
 use crate::types::{
     LayoutMode, NodeId, NsLayoutRect, NsMasonStats, NODE_ID_NULL, NS_MASON_ERR_CYCLE,
     NS_MASON_ERR_DUPLICATE_NODE, NS_MASON_ERR_INVALID_ARG, NS_MASON_ERR_INVALID_NODE,
-    NS_MASON_NODE_COLLAPSED, NS_MASON_NODE_CUSTOM_MEASURE, NS_MASON_NODE_TEXT_MEASURE,
-    NS_MASON_OK, NS_MASON_RECT_COLLAPSED, NS_MASON_RECT_DIRTY, NS_MASON_RECT_FLATTENED,
-    NS_MASON_RECT_NONE,
+    NS_MASON_NODE_CLIPS, NS_MASON_NODE_COLLAPSED, NS_MASON_NODE_CUSTOM_MEASURE,
+    NS_MASON_NODE_TEXT_MEASURE, NS_MASON_OK, NS_MASON_RECT_COLLAPSED, NS_MASON_RECT_DIRTY,
+    NS_MASON_RECT_FLATTENED, NS_MASON_RECT_NONE,
 };
 
 const SLOT_EMPTY: u32 = u32::MAX;
@@ -313,6 +318,177 @@ impl LayoutCache {
     }
 }
 
+#[inline]
+fn opt_f32_pair_eq(a: Option<(f32, f32)>, b: Option<(f32, f32)>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some((ax, ay)), Some((bx, by))) => ax.to_bits() == bx.to_bits() && ay.to_bits() == by.to_bits(),
+        _ => false,
+    }
+}
+
+#[inline]
+fn opt_f32_pair4_eq(a: &[Option<(f32, f32)>; 4], b: &[Option<(f32, f32)>; 4]) -> bool {
+    opt_f32_pair_eq(a[0], b[0])
+        && opt_f32_pair_eq(a[1], b[1])
+        && opt_f32_pair_eq(a[2], b[2])
+        && opt_f32_pair_eq(a[3], b[3])
+}
+
+#[inline]
+fn calc_bindings_eq(a: Option<&NodeCalcBindings>, b: Option<&NodeCalcBindings>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(x), Some(y)) => {
+            opt_f32_pair_eq(x.width, y.width)
+                && opt_f32_pair_eq(x.height, y.height)
+                && opt_f32_pair_eq(x.min_width, y.min_width)
+                && opt_f32_pair_eq(x.min_height, y.min_height)
+                && opt_f32_pair_eq(x.max_width, y.max_width)
+                && opt_f32_pair_eq(x.max_height, y.max_height)
+                && opt_f32_pair_eq(x.flex_basis, y.flex_basis)
+                && opt_f32_pair4_eq(&x.margin, &y.margin)
+                && opt_f32_pair4_eq(&x.padding, &y.padding)
+                && opt_f32_pair4_eq(&x.inset, &y.inset)
+        }
+        (Some(x), None) => x.is_empty(),
+        (None, Some(y)) => y.is_empty(),
+    }
+}
+
+#[inline]
+fn mobile_style_eq(a: &MobileStyle, b: &MobileStyle) -> bool {
+    a.orientation == b.orientation
+        && a.h_align == b.h_align
+        && a.v_align == b.v_align
+        && a.dock == b.dock
+        && a.stretch_last_child == b.stretch_last_child
+        && a.wrap_item_width.to_bits() == b.wrap_item_width.to_bits()
+        && a.wrap_item_height.to_bits() == b.wrap_item_height.to_bits()
+        && a.abs_left.to_bits() == b.abs_left.to_bits()
+        && a.abs_top.to_bits() == b.abs_top.to_bits()
+        && a.grid_row == b.grid_row
+        && a.grid_col == b.grid_col
+        && a.grid_row_span == b.grid_row_span
+        && a.grid_col_span == b.grid_col_span
+        && a.flex_order == b.flex_order
+        && a.grid_rows == b.grid_rows
+        && a.grid_cols == b.grid_cols
+}
+
+/// Snapshot of layout-affecting `NodeStyle` & node flags used to detect visual-only CSS updates.
+struct LayoutStyleSnapshot {
+    layout_mode: LayoutMode,
+    taffy: Style,
+    mobile: MobileStyle,
+    css_display: u8,
+    css_position: u8,
+    css_flex_direction: FlexDirection,
+    direction: u8,
+    writing_mode: u8,
+    css_float: u8,
+    css_clear: u8,
+    stored_inset: Rect<LengthPercentageAuto>,
+    grid_template_areas: Option<Box<Vec<(String, GridAreaRect)>>>,
+    grid_area_name: Option<String>,
+    calc_bindings: Option<Box<NodeCalcBindings>>,
+    has_clip_flag: bool,
+    is_collapsed: bool,
+}
+
+impl LayoutStyleSnapshot {
+    #[inline]
+    fn capture(style: &NodeStyle, flags: u32) -> Self {
+        Self {
+            layout_mode: style.layout_mode,
+            taffy: style.taffy.clone(),
+            mobile: style.mobile.clone(),
+            css_display: style.css_display,
+            css_position: style.css_position,
+            css_flex_direction: style.css_flex_direction,
+            direction: style.direction,
+            writing_mode: style.writing_mode,
+            css_float: style.css_float,
+            css_clear: style.css_clear,
+            stored_inset: style.stored_inset,
+            grid_template_areas: style.grid_template_areas.clone(),
+            grid_area_name: style.grid_area_name.clone(),
+            calc_bindings: style.calc_bindings.clone(),
+            has_clip_flag: (flags & NS_MASON_NODE_CLIPS) != 0,
+            is_collapsed: (flags & NS_MASON_NODE_COLLAPSED) != 0,
+        }
+    }
+
+    #[inline]
+    fn matches(&self, style: &NodeStyle, flags: u32) -> bool {
+        self.layout_mode == style.layout_mode
+            && self.css_display == style.css_display
+            && self.css_position == style.css_position
+            && self.css_flex_direction == style.css_flex_direction
+            && self.direction == style.direction
+            && self.writing_mode == style.writing_mode
+            && self.css_float == style.css_float
+            && self.css_clear == style.css_clear
+            && self.stored_inset == style.stored_inset
+            && self.has_clip_flag == ((flags & NS_MASON_NODE_CLIPS) != 0)
+            && self.is_collapsed == ((flags & NS_MASON_NODE_COLLAPSED) != 0)
+            && self.taffy == style.taffy
+            && mobile_style_eq(&self.mobile, &style.mobile)
+            && self.grid_area_name == style.grid_area_name
+            && self.grid_template_areas == style.grid_template_areas
+            && calc_bindings_eq(self.calc_bindings.as_deref(), style.calc_bindings.as_deref())
+    }
+}
+
+/// Snapshot of typography fields that can affect intrinsic text measurement.
+#[derive(Copy, Clone, PartialEq, Eq)]
+struct TextMeasureSnapshot {
+    font_size_bits: u32,
+    font_weight: u16,
+    font_style: u8,
+    font_stretch: u8,
+    line_height_bits: u32,
+    line_height_is_px: u8,
+    letter_spacing_bits: u32,
+    word_spacing_bits: u32,
+    white_space: u8,
+    text_wrap: u8,
+    line_clamp: u16,
+    text_transform: u8,
+    text_indent_bits: u32,
+    text_overflow: u8,
+}
+
+impl TextMeasureSnapshot {
+    #[inline]
+    fn from_text(t: &NsTextVisual) -> Self {
+        Self {
+            font_size_bits: t.font_size.to_bits(),
+            font_weight: t.font_weight,
+            font_style: t.font_style,
+            font_stretch: t.font_stretch,
+            line_height_bits: t.line_height.to_bits(),
+            line_height_is_px: t.line_height_is_px,
+            letter_spacing_bits: t.letter_spacing.to_bits(),
+            word_spacing_bits: t.word_spacing.to_bits(),
+            white_space: t.white_space,
+            text_wrap: t.text_wrap,
+            line_clamp: t.line_clamp,
+            text_transform: t.text_transform,
+            text_indent_bits: t.text_indent.to_bits(),
+            text_overflow: t.text_overflow,
+        }
+    }
+
+    #[inline]
+    fn capture(visual: Option<&NsVisualStyle>) -> Self {
+        match visual {
+            Some(v) => Self::from_text(&v.text),
+            None => Self::from_text(&NsTextVisual::default()),
+        }
+    }
+}
+
 struct NodeEntry {
     alive: bool,
     id: NodeId,
@@ -323,6 +499,7 @@ struct NodeEntry {
     flags: u32,
     widget_opcode: u8,
     style_gen: u32,
+    last_font_family_hash: u64,
     measure: Option<MeasureBinding>,
     measure_cache: MeasureCache,
     taffy_cache: LayoutCache,
@@ -347,6 +524,7 @@ impl NodeEntry {
             flags,
             widget_opcode: 0,
             style_gen: 1,
+            last_font_family_hash: 0,
             measure: None,
             measure_cache: MeasureCache::default(),
             taffy_cache: LayoutCache::new(),
@@ -918,11 +1096,20 @@ impl MasonEngine {
 
     /// Apply a CSS declaration block (`"display: flex; color: rebeccapurple; padding-inline: 1rem;"`)
     /// directly onto `node_id` in a single pass.
-    pub fn apply_css_block(&mut self, node_id: NodeId, css_str: &str) -> i32 {
+    ///
+    /// Returns:
+    /// - `0`: applied successfully, NO layout-affecting or text-measure-affecting fields changed
+    ///   (keeps `MeasureCache` hot and skips ancestor Taffy cache invalidation).
+    /// - `1`: applied successfully and at least one layout-affecting or text-measure-affecting field changed.
+    /// - `< 0`: error (`NS_MASON_ERR_*`).
+    pub fn apply_css_block_ex(&mut self, node_id: NodeId, css_str: &str) -> i32 {
         let Some(slot) = self.slot_of(node_id) else {
             return NS_MASON_ERR_INVALID_NODE;
         };
         let basis = self.viewport_basis;
+        let prev_layout = LayoutStyleSnapshot::capture(&self.nodes[slot].style, self.nodes[slot].flags);
+        let prev_text = TextMeasureSnapshot::capture(self.nodes[slot].visual.as_deref());
+
         let outcome = {
             let node = &mut self.nodes[slot];
             let dir = node.style.direction;
@@ -951,20 +1138,47 @@ impl MasonEngine {
             self.has_fixed_nodes = true;
         }
 
-        if outcome.grid_areas_changed {
+        let grid_areas_actually_changed = outcome.grid_areas_changed
+            && (self.nodes[slot].style.grid_template_areas != prev_layout.grid_template_areas
+                || self.nodes[slot].style.grid_area_name != prev_layout.grid_area_name);
+        if grid_areas_actually_changed {
             self.resolve_children_grid_areas(slot);
             if let Some(p_slot) = self.nodes[slot].parent {
                 self.resolve_child_grid_area(p_slot, slot);
             }
         }
 
-        if outcome.layout_changed || outcome.visual_changed {
-            self.nodes[slot].style_gen = self.nodes[slot].style_gen.wrapping_add(1);
-            if outcome.layout_changed {
-                self.invalidate_ancestors(slot);
+        let mut font_family_changed = false;
+        if let Some(h) = outcome.font_family_hash {
+            if h != self.nodes[slot].last_font_family_hash {
+                self.nodes[slot].last_font_family_hash = h;
+                font_family_changed = true;
             }
         }
-        NS_MASON_OK
+
+        let after_text = TextMeasureSnapshot::capture(self.nodes[slot].visual.as_deref());
+        let layout_changed = font_family_changed
+            || after_text != prev_text
+            || !prev_layout.matches(&self.nodes[slot].style, self.nodes[slot].flags);
+
+        if layout_changed {
+            self.nodes[slot].style_gen = self.nodes[slot].style_gen.wrapping_add(1);
+            self.invalidate_ancestors(slot);
+            1
+        } else {
+            0
+        }
+    }
+
+    /// Apply a CSS declaration block directly onto `node_id` in a single pass.
+    /// Returns `NS_MASON_OK` (`0`) on success for full backward compatibility.
+    pub fn apply_css_block(&mut self, node_id: NodeId, css_str: &str) -> i32 {
+        let rc = self.apply_css_block_ex(node_id, css_str);
+        if rc < 0 {
+            rc
+        } else {
+            NS_MASON_OK
+        }
     }
 
     /// O(1) lookup of a node's resolved visual & typography style.
@@ -1049,6 +1263,7 @@ impl MasonEngine {
         };
         self.nodes[slot].style.reset();
         self.nodes[slot].visual = None;
+        self.nodes[slot].last_font_family_hash = 0;
         self.nodes[slot].style_gen = self.nodes[slot].style_gen.wrapping_add(1);
         self.invalidate_ancestors(slot);
         NS_MASON_OK
@@ -1958,5 +2173,154 @@ impl FlattenTree for MasonEngine {
         node.flat_x = flat_x;
         node.flat_y = flat_y;
         node.flattened = flattened;
+    }
+}
+
+#[cfg(test)]
+mod visual_only_tests {
+    use core::ffi::c_void;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use super::MasonEngine;
+    use crate::ffi::{ns_mason_apply_css_block, ns_mason_apply_css_block_ex};
+    use crate::measure::MeasureBinding;
+    use crate::types::{
+        LayoutMode, NodeId, NsLayoutRect, NsMeasureSize, NS_MASON_NODE_CUSTOM_MEASURE,
+        NS_MASON_NODE_HAS_PAINT, NS_MASON_NODE_IS_ROOT, NS_MASON_NODE_TEXT_MEASURE, NS_MASON_OK,
+    };
+
+    extern "C" fn counting_measure(
+        user_ctx: *mut c_void,
+        _node_id: NodeId,
+        known_w: f32,
+        known_h: f32,
+        avail_w: f32,
+        _avail_h: f32,
+    ) -> NsMeasureSize {
+        let counter = unsafe { &*(user_ctx as *const AtomicU32) };
+        counter.fetch_add(1, Ordering::Relaxed);
+        let w = if known_w >= 0.0 {
+            known_w
+        } else if avail_w >= 0.0 {
+            avail_w.min(120.0)
+        } else {
+            120.0
+        };
+        let h = if known_h >= 0.0 { known_h } else { 20.0 };
+        NsMeasureSize {
+            width: w,
+            height: h,
+        }
+    }
+
+    #[test]
+    fn test_visual_only_css_block_zero_layout_churn_and_zero_measures() {
+        let mut eng = MasonEngine::new(16);
+        let measure_count = AtomicU32::new(0);
+        let binding = MeasureBinding {
+            callback: counting_measure,
+            user_ctx: (&measure_count as *const AtomicU32) as *mut c_void,
+        };
+        eng.set_measure_callback(0, Some(binding));
+
+        eng.create_node(1, LayoutMode::CssFlex, NS_MASON_NODE_IS_ROOT);
+        eng.apply_css_block_ex(1, "display: flex; flex-direction: column; width: 400px; height: 200px; padding: 8px; gap: 6px;");
+
+        eng.create_node(2, LayoutMode::CssFlex, NS_MASON_NODE_HAS_PAINT);
+        eng.apply_css_block_ex(2, "display: flex; flex-direction: row; height: 40px; padding: 4px 12px; background-color: #1e1e2e; border: 1px solid #333; border-radius: 6px;");
+        eng.append_child(1, 2);
+
+        eng.create_node(
+            3,
+            LayoutMode::CssBlock,
+            NS_MASON_NODE_HAS_PAINT | NS_MASON_NODE_CUSTOM_MEASURE | NS_MASON_NODE_TEXT_MEASURE,
+        );
+        eng.apply_css_block_ex(
+            3,
+            "display: block; flex-grow: 1; font-size: 14px; font-weight: 500; font-family: 'Inter', sans-serif; color: #cccccc; white-space: nowrap; text-overflow: ellipsis;",
+        );
+        eng.append_child(2, 3);
+
+        // Initial layout pass warms Taffy caches and MeasureCache
+        let mut rects = [NsLayoutRect::default(); 8];
+        let dirty0 = eng.compute_and_collect(1, 400.0, 200.0, Some(&mut rects));
+        assert_eq!(dirty0, 3);
+        let initial_measures = measure_count.load(Ordering::Relaxed);
+        assert!(initial_measures > 0, "expected initial layout to measure text leaf");
+
+        // Reset counters and apply FULL CSS blocks where ONLY visual props changed (background-color, color, border-color, opacity, box-shadow, cursor, z-index, visibility: hidden/visible)
+        measure_count.store(0, Ordering::Relaxed);
+        eng.dbg_compute_size_misses = 0;
+        eng.dbg_perform_layout_misses = 0;
+
+        let hover_row_css = "display: flex; flex-direction: row; height: 40px; padding: 4px 12px; background-color: #2e2e44; border: 1px solid #666; border-radius: 8px; opacity: 0.95; box-shadow: 0 2px 6px rgba(0,0,0,0.4); cursor: pointer; z-index: 2; visibility: visible;";
+        let hover_text_css = "display: block; flex-grow: 1; font-size: 14px; font-weight: 500; font-family: 'Inter', sans-serif; color: #ffffff; white-space: nowrap; text-overflow: ellipsis; visibility: hidden;";
+
+        let rc_row = unsafe {
+            ns_mason_apply_css_block_ex(
+                &mut eng as *mut MasonEngine,
+                2,
+                hover_row_css.as_ptr(),
+                hover_row_css.len(),
+            )
+        };
+        let rc_text = unsafe {
+            ns_mason_apply_css_block_ex(
+                &mut eng as *mut MasonEngine,
+                3,
+                hover_text_css.as_ptr(),
+                hover_text_css.len(),
+            )
+        };
+        assert_eq!(rc_row, 0, "visual-only hover CSS on container must return layout_changed=0");
+        assert_eq!(rc_text, 0, "visual-only hover CSS on text leaf must return layout_changed=0");
+
+        // Legacy ns_mason_apply_css_block still returns NS_MASON_OK (0)
+        let rc_legacy = unsafe {
+            ns_mason_apply_css_block(
+                &mut eng as *mut MasonEngine,
+                3,
+                hover_text_css.as_ptr(),
+                hover_text_css.len(),
+            )
+        };
+        assert_eq!(rc_legacy, NS_MASON_OK);
+
+        // Verify visual updates actually took effect
+        let v2 = eng.get_visual_style(2).unwrap();
+        assert_eq!(v2.background_color, 0x2e2e44ff);
+        let v3 = eng.get_visual_style(3).unwrap();
+        assert_eq!(v3.text.color, 0xffffffff);
+        assert_eq!(v3.visibility, 1); // hidden
+
+        // Subsequent compute_and_collect must run ZERO measure callbacks and ZERO Taffy cache misses!
+        let dirty1 = eng.compute_and_collect(1, 400.0, 200.0, Some(&mut rects));
+        assert_eq!(dirty1, 0, "visual-only update must produce 0 dirty layout rects");
+        assert_eq!(
+            measure_count.load(Ordering::Relaxed),
+            0,
+            "visual-only update must run 0 measure callbacks"
+        );
+        assert_eq!(eng.dbg_perform_layout_misses, 0, "ancestors must stay Taffy-cache hot");
+
+        // Now change a layout-affecting property (height: 48px) and a typography-affecting property (font-size: 18px)
+        let resized_row_css = "display: flex; flex-direction: row; height: 48px; padding: 4px 12px; background-color: #2e2e44;";
+        let rc_resize = eng.apply_css_block_ex(2, resized_row_css);
+        assert_eq!(rc_resize, 1, "height change must return layout_changed=1");
+
+        let bigger_font_css = "display: block; flex-grow: 1; font-size: 18px; font-weight: 500; font-family: 'Inter', sans-serif; color: #ffffff;";
+        let rc_font = eng.apply_css_block_ex(3, bigger_font_css);
+        assert_eq!(rc_font, 1, "font-size change must return layout_changed=1");
+
+        let dirty2 = eng.compute_and_collect(1, 400.0, 200.0, Some(&mut rects));
+        assert!(dirty2 > 0, "layout change must emit dirty rects");
+        assert!(
+            measure_count.load(Ordering::Relaxed) > 0,
+            "font-size change must re-measure text leaf"
+        );
+
+        // Changing font-family must also return 1, while repeating the same font-family returns 0
+        assert_eq!(eng.apply_css_block_ex(3, "font-family: 'Roboto', sans-serif;"), 1);
+        assert_eq!(eng.apply_css_block_ex(3, "font-family: 'Roboto', sans-serif; color: #aabbcc;"), 0);
     }
 }

@@ -11,6 +11,13 @@
 #include "ns_mason_v2_linux.h"
 #include "ns_mason_v2.h"
 
+extern int32_t ns_mason_apply_css_block_ex(
+  ns_mason_engine_t *engine,
+  uint32_t node_id,
+  const char *css_utf8,
+  size_t css_len
+);
+
 #include <fontconfig/fontconfig.h>
 #include <gdk/gdk.h>
 #include <gtk/gtk.h>
@@ -108,6 +115,7 @@ typedef struct NsMasonNode {
   gboolean pointer_pressed;
   GtkGesture *click_gesture;
   GtkEventController *motion_ctrl;
+  gboolean motion_move_connected;
   GtkEventController *scroll_ctrl;
   GtkEventController *focus_ctrl;
   gboolean button_clicked_connected;
@@ -1983,7 +1991,7 @@ static void on_motion_move(GtkEventControllerMotion *ctrl, double x, double y, g
       if (cap_node) target = cap_node;
     }
   }
-  if (target->event_mask & NS_MASON_LINUX_EVENT_POINTER) {
+  if (target->event_mask & NS_MASON_LINUX_EVENT_POINTER_MOVE) {
     GdkModifierType state = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(ctrl));
     emit_pointer_payload(target, "pointermove", 1, x, y, 0, map_gdk_state_to_buttons(state), 0.0, 0.0, state);
   }
@@ -2726,9 +2734,12 @@ NS_MASON_LINUX_API void ns_mason_linux_apply_css_block(
   NsMasonNode *node = find_node(engine, node_id);
   if (!node || !css_block) return;
 
+  char *prev_css_font = node->css_font_family ? g_strdup(node->css_font_family) : NULL;
   size_t len = strlen(css_block);
-  ns_mason_apply_css_block(engine->core, node_id, css_block, len);
+  int32_t layout_changed = ns_mason_apply_css_block_ex(engine->core, node_id, css_block, len);
   scan_css_block_extras(node, css_block);
+  gboolean font_family_changed = (g_strcmp0(prev_css_font, node->css_font_family) != 0);
+  g_free(prev_css_font);
 
   ns_visual_style_t vis;
   memset(&vis, 0, sizeof(vis));
@@ -2781,10 +2792,12 @@ NS_MASON_LINUX_API void ns_mason_linux_apply_css_block(
       gtk_picture_set_content_fit(GTK_PICTURE(node->widget), fit);
     }
 
-    /* Text Pango attributes & re-measure dirtying */
+    /* Text Pango attributes & re-measure dirtying only when layout/typography actually changed */
     if (GTK_IS_LABEL(node->widget)) {
       apply_label_pango_and_text(node);
-      ns_mason_mark_dirty(engine->core, node_id);
+      if (layout_changed > 0 || font_family_changed) {
+        ns_mason_mark_dirty(engine->core, node_id);
+      }
     }
   }
 
@@ -2852,6 +2865,9 @@ NS_MASON_LINUX_API void ns_mason_linux_set_text(
   if (!node || !node->widget) return;
 
   const char *safe = text ? text : "";
+  if (node->text && strcmp(node->text, safe) == 0) {
+    return;
+  }
   g_free(node->text);
   node->text = g_strdup(safe);
 
@@ -3346,13 +3362,16 @@ NS_MASON_LINUX_API void ns_mason_linux_enable_events(
   }
 
   /* Motion / Hover controller */
-  if ((event_mask & (NS_MASON_LINUX_EVENT_POINTER | NS_MASON_LINUX_EVENT_HOVER)) != 0u && !node->motion_ctrl) {
+  if ((event_mask & (NS_MASON_LINUX_EVENT_POINTER_MOVE | NS_MASON_LINUX_EVENT_HOVER)) != 0u && !node->motion_ctrl) {
     GtkEventController *m = gtk_event_controller_motion_new();
     g_signal_connect(m, "enter", G_CALLBACK(on_motion_enter), node);
     g_signal_connect(m, "leave", G_CALLBACK(on_motion_leave), node);
-    g_signal_connect(m, "motion", G_CALLBACK(on_motion_move), node);
     gtk_widget_add_controller(node->widget, m);
     node->motion_ctrl = m;
+  }
+  if ((event_mask & NS_MASON_LINUX_EVENT_POINTER_MOVE) != 0u && node->motion_ctrl && !node->motion_move_connected) {
+    g_signal_connect(node->motion_ctrl, "motion", G_CALLBACK(on_motion_move), node);
+    node->motion_move_connected = TRUE;
   }
 
   /* Wheel scroll controller */

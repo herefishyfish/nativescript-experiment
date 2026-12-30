@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ActionBar,
   BACKEND_MASON,
@@ -66,6 +66,7 @@ import {
   type MasonV2LinuxBridge,
   type MasonV2WinUIBridge,
 } from '../src/index.js';
+import { getCssVariablesVersion } from '../src/css/css-tree.js';
 
 function cleanupGlobals(): void {
   const g = globalThis as Record<string, unknown>;
@@ -281,7 +282,11 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     expect(calls.some((c) => c.fn === 'CreateNode' && c.args[0] === MASON_OPCODE_TEXTAREA)).toBe(true);
     expect(calls.some((c) => c.fn === 'AdoptForeignElement')).toBe(true);
     expect(calls.some((c) => c.fn === 'SetText' && c.args[1] === 'Now Playing')).toBe(true);
-    expect(calls.some((c) => c.fn === 'SetFontFamily' && c.args[1] === 'Inter')).toBe(true);
+    // WinUI parses `font-family` directly inside `ApplyCssBlock` (skipping redundant `SetFontFamily` crossings)
+    expect(
+      calls.some((c) => c.fn === 'ApplyCssBlock' && String(c.args[1]).includes('font-family:Inter')),
+    ).toBe(true);
+    expect(calls.some((c) => c.fn === 'SetFontFamily')).toBe(false);
     expect(calls.some((c) => c.fn === 'SetImageSrc' && c.args[1] === '~/assets/cover.png')).toBe(true);
     expect(calls.some((c) => c.fn === 'SetScrollOptions' && c.args[1] === 'horizontal' && c.args[2] === false)).toBe(true);
     expect(calls.some((c) => c.fn === 'SetInputProps' && c.args[4] === true && c.args[5] === false)).toBe(true);
@@ -1277,7 +1282,12 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
       Experiment: { MasonV2: { NsMasonWinUIBackend: mockWinUI } },
     };
 
+    const hoverScope = new CssScope(`
+      .menu-backdrop:hover { opacity: 0.95; }
+      button:hover { opacity: 0.9; }
+    `);
     const backdrop = new MasonView();
+    backdrop.styleScope = hoverScope;
     backdrop.className = 'menu-backdrop';
     const menuItem = new MasonButton();
     const searchInput = new MasonInput();
@@ -1379,5 +1389,351 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
 
     ro.disconnect();
     backdrop._tearDownUI(true);
+  });
+
+  it('sets MasonEventMask.HOVER only on nodes matching a :hover rule or explicit pointerenter/pointerleave listener, and re-syncs when className flips mightMatchHover', () => {
+    let nextId = 1;
+    const enableCalls: Array<{ id: number; mask: number }> = [];
+    const latestMask = new Map<number, number>();
+
+    const mockWinUI: MasonV2WinUIBridge = {
+      CreateNode: () => nextId++,
+      DestroyNode: () => {},
+      GetNativeView: (id) => ({ id }),
+      AppendChild: () => {},
+      InsertChild: () => {},
+      RemoveChild: () => {},
+      SetRoot: () => {},
+      ApplyCssBlock: () => {},
+      SetEventCallback: () => {},
+      EnableEvents: (id, mask) => {
+        enableCalls.push({ id, mask });
+        latestMask.set(id, mask);
+      },
+    };
+    (globalThis as Record<string, unknown>)['NativeScript'] = {
+      Experiment: { MasonV2: { NsMasonWinUIBackend: mockWinUI } },
+    };
+
+    const scope = new CssScope(`
+      .plain-row { padding: 8; }
+      .hover-row:hover { background-color: #222222; }
+      #special-btn:hover { opacity: 0.8; }
+      button:hover { opacity: 0.9; }
+    `);
+
+    const root = new MasonView();
+    root.styleScope = scope;
+    root.className = 'app-shell';
+
+    const plainRow = new MasonView();
+    plainRow.className = 'plain-row';
+
+    const hoverRow = new MasonView();
+    hoverRow.className = 'hover-row';
+
+    const explicitListenerNode = new MasonView();
+    explicitListenerNode.className = 'plain-row';
+    explicitListenerNode.addEventListener('pointerenter', () => {});
+
+    const idHoverNode = new MasonView();
+    idHoverNode.id = 'special-btn';
+
+    const typeHoverBtn = new MasonButton();
+
+    root.addChild(plainRow);
+    root.addChild(hoverRow);
+    root.addChild(explicitListenerNode);
+    root.addChild(idHoverNode);
+    root.addChild(typeHoverBtn);
+
+    expect(scope.mightMatchHover(root)).toBe(false);
+    expect(scope.mightMatchHover(plainRow)).toBe(false);
+    expect(scope.mightMatchHover(hoverRow)).toBe(true);
+    expect(scope.mightMatchHover(idHoverNode)).toBe(true);
+    expect(scope.mightMatchHover(typeHoverBtn)).toBe(true);
+
+    root._setupUI(null);
+
+    const rootId = (root.nativeViewProtected as { id: number }).id;
+    const plainId = (plainRow.nativeViewProtected as { id: number }).id;
+    const hoverId = (hoverRow.nativeViewProtected as { id: number }).id;
+    const listenerId = (explicitListenerNode.nativeViewProtected as { id: number }).id;
+    const specialId = (idHoverNode.nativeViewProtected as { id: number }).id;
+    const btnId = (typeHoverBtn.nativeViewProtected as { id: number }).id;
+
+    // Non-hover nodes must NOT get HOVER (and mask === 0 skips EnableEvents completely!)
+    expect(latestMask.get(rootId) ?? 0).toBe(0);
+    expect(latestMask.get(plainId) ?? 0).toBe(0);
+    expect(enableCalls.filter((c) => c.id === rootId)).toHaveLength(0);
+    expect(enableCalls.filter((c) => c.id === plainId)).toHaveLength(0);
+
+    // Matching :hover class / id / type and explicit pointerenter listener DO get HOVER
+    expect((latestMask.get(hoverId) ?? 0) & MasonEventMask.HOVER).toBe(MasonEventMask.HOVER);
+    expect((latestMask.get(listenerId) ?? 0) & MasonEventMask.HOVER).toBe(MasonEventMask.HOVER);
+    expect((latestMask.get(specialId) ?? 0) & MasonEventMask.HOVER).toBe(MasonEventMask.HOVER);
+    expect((latestMask.get(btnId) ?? 0) & MasonEventMask.HOVER).toBe(MasonEventMask.HOVER);
+
+    // Dynamically flipping className on plainRow to 'hover-row' enables HOVER, and flipping back clears it
+    plainRow.className = 'plain-row hover-row';
+    expect((latestMask.get(plainId) ?? 0) & MasonEventMask.HOVER).toBe(MasonEventMask.HOVER);
+    plainRow.className = 'plain-row';
+    expect((latestMask.get(plainId) ?? 0) & MasonEventMask.HOVER).toBe(0);
+
+    root._tearDownUI(true);
+  });
+
+  it('prevents :hover subtree storms, descendant cache busts, and bogus cssVariablesVersion bumps when no :hover ancestor combinator exists', () => {
+    // Include 95+ :root variables + a non-hover combinator rule (mirroring real Dyad stylesheets)
+    const varsCss = Array.from({ length: 95 }, (_, i) => `--tok-${i}: #${(0x100000 + i).toString(16)};`).join('\n');
+    const scope = new CssScope(`
+      :root { ${varsCss} }
+      .dp-row { background-color: var(--tok-0); }
+      .dp-row:hover { background-color: var(--tok-1); }
+      .dp-list-item-selected .dp-list-item-label { color: #ff0000; }
+    `);
+
+    const root = new MasonView();
+    root.styleScope = scope;
+    root.className = 'dp-app-root';
+
+    const rows: MasonView[] = [];
+    for (let i = 0; i < 60; i++) {
+      const row = new MasonView();
+      row.className = 'dp-row';
+      const lbl = new MasonText();
+      lbl.className = 'dp-list-item-label';
+      lbl.text = `Track ${i}`;
+      row.addChild(lbl);
+      root.addChild(row);
+      rows.push(row);
+    }
+
+    scope.apply(root);
+
+    const varsVerAfterMount = getCssVariablesVersion();
+    const applySpy = vi.spyOn(scope, 'applyToView');
+    const statsBefore = scope.getSelectorCacheStats();
+
+    // Toggling :hover on root MUST NOT apply to any of the 120 descendants or bump cssVariablesVersion
+    root.addPseudoClass('hover');
+    root.deletePseudoClass('hover');
+
+    expect(applySpy).toHaveBeenCalledTimes(2); // ONLY root enter + root leave (0 descendants!)
+    expect(getCssVariablesVersion()).toBe(varsVerAfterMount);
+
+    // Re-matching a descendant while root is hovered MUST hit the selector cache (0 misses!)
+    root.addPseudoClass('hover');
+    const statsMid = scope.getSelectorCacheStats();
+    scope.matchSelectors(rows[0]!);
+    scope.matchSelectors(rows[0]!._children[0]!);
+    const statsAfter = scope.getSelectorCacheStats();
+    expect(statsAfter.misses).toBe(statsMid.misses);
+    expect(statsAfter.hits).toBe(statsMid.hits + 2);
+    expect(statsMid.misses).toBeGreaterThanOrEqual(statsBefore.misses);
+    root.deletePseudoClass('hover');
+
+    // Verify a REAL :hover ancestor combinator STILL updates descendants properly
+    const hoverCombScope = new CssScope(`
+      .card .title { color: #111111; }
+      .card:hover .title { color: #00ff00; }
+    `);
+    const card = new MasonView();
+    card.styleScope = hoverCombScope;
+    card.className = 'card';
+    const title = new MasonText();
+    title.className = 'title';
+    card.addChild(title);
+    hoverCombScope.apply(card);
+    expect(title.style.color?.hex).toBe('#111111');
+    card.addPseudoClass('hover');
+    expect(title.style.color?.hex).toBe('#00FF00');
+    card.deletePseudoClass('hover');
+    expect(title.style.color?.hex).toBe('#111111');
+  });
+
+  it('avoids subtree re-apply on non-combinator tab class toggles while still updating real combinator and CSS-variable descendants', () => {
+    const scope = new CssScope(`
+      .dp-collection-tab-panel { display: none; }
+      .dp-collection-tab-panel-active { display: flex; }
+      .dp-list-item-label { color: #888888; }
+      .dp-list-item-selected .dp-list-item-label { color: #ffffff; }
+      .dp-theme-dark { --accent: #ff00aa; }
+      .dp-accent-text { color: var(--accent); }
+    `);
+
+    const root = new MasonView();
+    root.styleScope = scope;
+    root.className = 'dp-shell';
+
+    const tabPanel = new MasonView();
+    tabPanel.className = 'dp-collection-tab-panel';
+    for (let i = 0; i < 100; i++) {
+      const child = new MasonView();
+      child.className = 'dp-track-row';
+      tabPanel.addChild(child);
+    }
+
+    const listItem = new MasonView();
+    listItem.className = 'dp-list-item';
+    const label = new MasonText();
+    label.className = 'dp-list-item-label';
+    listItem.addChild(label);
+
+    const themedBox = new MasonView();
+    themedBox.className = 'dp-box';
+    const accentText = new MasonText();
+    accentText.className = 'dp-accent-text';
+    themedBox.addChild(accentText);
+
+    root.addChild(tabPanel);
+    root.addChild(listItem);
+    root.addChild(themedBox);
+    scope.apply(root);
+
+    // 1. Toggling non-combinator tab class MUST only call applyToView on tabPanel (1 call, NOT 101!)
+    const spy = vi.spyOn(scope, 'applyToView');
+    tabPanel.className = 'dp-collection-tab-panel dp-collection-tab-panel-active';
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith(tabPanel, undefined);
+    expect(buildMasonCssBlock(tabPanel, 'view')).toContain('display:flex');
+
+    tabPanel.className = 'dp-collection-tab-panel';
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(buildMasonCssBlock(tabPanel, 'view')).toContain('display:none');
+
+    // 2. Toggling a REAL combinator class (.dp-list-item-selected) MUST update matching descendant
+    expect(label.style.color?.hex).toBe('#888888');
+    listItem.className = 'dp-list-item dp-list-item-selected';
+    expect(label.style.color?.hex).toBe('#FFFFFF');
+    listItem.className = 'dp-list-item';
+    expect(label.style.color?.hex).toBe('#888888');
+
+    // 3. Toggling a class that changes a scoped CSS variable MUST update descendants reading var(--accent)
+    themedBox.className = 'dp-box dp-theme-dark';
+    expect(accentText.style.color?.hex).toBe('#FF00AA');
+  });
+
+  it('splits MasonEventMask.POINTER_MOVE (512) from POINTER (2)', () => {
+    let nextId = 1;
+    const latestMask = new Map<number, number>();
+    const mockWinUI: MasonV2WinUIBridge = {
+      CreateNode: () => nextId++,
+      DestroyNode: () => {},
+      GetNativeView: (id) => ({ id }),
+      AppendChild: () => {},
+      InsertChild: () => {},
+      RemoveChild: () => {},
+      SetRoot: () => {},
+      ApplyCssBlock: () => {},
+      SetEventCallback: () => {},
+      EnableEvents: (id, mask) => {
+        latestMask.set(id, mask);
+      },
+    };
+    (globalThis as Record<string, unknown>)['NativeScript'] = {
+      Experiment: { MasonV2: { NsMasonWinUIBackend: mockWinUI } },
+    };
+
+    expect(MasonEventMask.POINTER).toBe(2);
+    expect(MasonEventMask.POINTER_MOVE).toBe(512);
+
+    const view = new MasonView();
+    const onDown = () => {};
+    const onMove = () => {};
+    view.addEventListener('pointerdown', onDown);
+    view._setupUI(null);
+
+    const id = (view.nativeViewProtected as { id: number }).id;
+    expect(latestMask.get(id)).toBe(MasonEventMask.POINTER);
+    expect((latestMask.get(id) ?? 0) & MasonEventMask.POINTER_MOVE).toBe(0);
+
+    view.addEventListener('pointermove', onMove);
+    expect(latestMask.get(id)).toBe(MasonEventMask.POINTER | MasonEventMask.POINTER_MOVE);
+
+    view.removeEventListener('pointermove', onMove);
+    expect(latestMask.get(id)).toBe(MasonEventMask.POINTER);
+
+    view._tearDownUI(true);
+  });
+
+  it('cuts WinUI mount bridge crossings: <=1 EnableEvents per node (0 when mask===0), lazy GetNativeView, and skips redundant SetClip/SetFontFamily', () => {
+    let nextId = 1;
+    const enableCallsByNode = new Map<number, number[]>();
+    let getNativeViewCount = 0;
+    let setClipCount = 0;
+    let setFontFamilyCount = 0;
+    const cssBlocks: string[] = [];
+
+    const mockWinUI: MasonV2WinUIBridge = {
+      CreateNode: () => nextId++,
+      DestroyNode: () => {},
+      GetNativeView: (id) => {
+        getNativeViewCount++;
+        return { winuiId: id };
+      },
+      AppendChild: () => {},
+      InsertChild: () => {},
+      RemoveChild: () => {},
+      SetRoot: () => {},
+      ApplyCssBlock: (_id, css) => {
+        cssBlocks.push(css);
+      },
+      SetClip: () => {
+        setClipCount++;
+      },
+      SetFontFamily: () => {
+        setFontFamilyCount++;
+      },
+      SetEventCallback: () => {},
+      EnableEvents: (id, mask) => {
+        const list = enableCallsByNode.get(id) ?? [];
+        list.push(mask);
+        enableCallsByNode.set(id, list);
+      },
+    };
+    (globalThis as Record<string, unknown>)['NativeScript'] = {
+      Experiment: { MasonV2: { NsMasonWinUIBackend: mockWinUI } },
+    };
+
+    const root = new MasonView();
+    root.style.overflow = 'hidden';
+
+    const clickable = new MasonView();
+    clickable.style.overflow = 'hidden';
+    clickable.addEventListener('tap', () => {});
+
+    const text = new MasonText();
+    text.text = 'Hello';
+    text.style.fontFamily = 'Segoe UI';
+
+    root.addChild(clickable);
+    root.addChild(text);
+
+    root._setupUI(null);
+
+    // 1. ZERO GetNativeView calls during mount!
+    expect(getNativeViewCount).toBe(0);
+    // 2. ZERO redundant SetClip / SetFontFamily calls (already emitted in ApplyCssBlock)!
+    expect(setClipCount).toBe(0);
+    expect(setFontFamilyCount).toBe(0);
+    expect(cssBlocks.some((c) => c.includes('overflow:hidden'))).toBe(true);
+    expect(cssBlocks.some((c) => c.includes('font-family:Segoe UI'))).toBe(true);
+
+    // 3. EnableEvents called 0 times for mask===0 nodes (root=1, text=3) and AT MOST ONCE for clickable (id=2)!
+    expect(enableCallsByNode.get(1)).toBeUndefined();
+    expect(enableCallsByNode.get(3)).toBeUndefined();
+    expect(enableCallsByNode.get(2)).toEqual([MasonEventMask.TAP]);
+
+    // 4. Reading nativeViewProtected lazily materializes & caches ONLY that node
+    const rootNative = root.nativeViewProtected as { winuiId: number };
+    expect(rootNative).toEqual({ winuiId: 1 });
+    expect(getNativeViewCount).toBe(1);
+    expect(root.nativeViewProtected).toBe(rootNative);
+    expect(getNativeViewCount).toBe(1);
+
+    // 5. Teardown MUST NOT materialize untouched children's native views
+    root._tearDownUI(true);
+    expect(getNativeViewCount).toBe(1);
   });
 });

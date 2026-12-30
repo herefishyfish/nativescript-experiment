@@ -179,6 +179,7 @@ export const CSS_PROPERTY_TO_CAPABILITY: Readonly<Record<string, CssCapabilityKe
   'transform-origin': 'transform-origin',
   'mix-blend-mode': 'mix-blend-mode',
   'color': 'color',
+  'font-family': 'font-size',
   'font-size': 'font-size',
   'font-weight': 'font-weight',
   'font-style': 'font-style',

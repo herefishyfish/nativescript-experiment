@@ -73,6 +73,18 @@ import {
   type ShowModalOptions,
 } from './view-types.js';
 
+const ctorTypeInfoCache = new WeakMap<Function, { typeName: string; cssType: string }>();
+
+function getCtorTypeInfo(ctor: Function): { typeName: string; cssType: string } {
+  let info = ctorTypeInfoCache.get(ctor);
+  if (info === undefined) {
+    const typeName = (ctor.name || 'ViewBase').replace(/\$\d+$/, '');
+    info = { typeName, cssType: typeName.toLowerCase() };
+    ctorTypeInfoCache.set(ctor, info);
+  }
+  return info;
+}
+
 export class ViewBase extends Observable implements PropertyHost {
   static readonly loadedEvent = 'loaded';
   static readonly unloadedEvent = 'unloaded';
@@ -106,6 +118,8 @@ export class ViewBase extends Observable implements PropertyHost {
   _sabBackendId = 0;
   /** Optional hook invoked when any CSS/style property changes on a Mason v2 node or foreign child. */
   _onMasonStylePropChanged?: ((propName: string) => void) | undefined;
+  /** Optional hook invoked on Mason v2 views after CSS class/id/scope state changes to re-sync event masks. */
+  declare _onMasonCssStateChanged: (() => void) | undefined;
   /** Standard SAB widget opcode (`0xB0..0xBB`) defaulted on each built-in class prototype. */
   declare _standardSabOpcode: number;
 
@@ -213,7 +227,7 @@ export class ViewBase extends Observable implements PropertyHost {
       this._isAddedToNativeVisualTree ||
       this.isLoaded
     ) {
-      this._onCssStateChange();
+      this._onCssStateChange('id', old, next);
     }
   }
 
@@ -258,7 +272,7 @@ export class ViewBase extends Observable implements PropertyHost {
       this._isAddedToNativeVisualTree ||
       this.isLoaded
     ) {
-      this._onCssStateChange();
+      this._onCssStateChange('class', old, next);
     }
   }
 
@@ -321,7 +335,11 @@ export class ViewBase extends Observable implements PropertyHost {
   }
 
   get cssType(): string {
-    return this._cssType ?? this.typeName.toLowerCase();
+    if (this._cssType !== undefined) {
+      return this._cssType;
+    }
+    const ctor = this.constructor;
+    return typeof ctor === 'function' ? getCtorTypeInfo(ctor).cssType : 'viewbase';
   }
 
   set cssType(value: string | undefined) {
@@ -329,8 +347,8 @@ export class ViewBase extends Observable implements PropertyHost {
   }
 
   get typeName(): string {
-    const raw = this.constructor?.name || 'ViewBase';
-    return raw.replace(/\$\d+$/, '');
+    const ctor = this.constructor;
+    return typeof ctor === 'function' ? getCtorTypeInfo(ctor).typeName : 'ViewBase';
   }
 
   /** @internal Apply standard `@nativescript/core` root/modal system CSS classes (preserved across `className` writes). */
@@ -488,16 +506,22 @@ export class ViewBase extends Observable implements PropertyHost {
     return scope ? scope.getKeyframeAnimationWithName(animationName) : null;
   }
 
-  _onCssStateChange(): void {
+  _onCssStateChange(changeKind?: 'class' | 'id', prev?: string, next?: string): void {
     flushPendingCssVarRefreshes();
     const scope = this._getActiveCssScope();
-    if (!scope) {
-      return;
+    if (scope) {
+      const opts = this.isLoaded
+        ? { playAnimations: true, animationHooks: { immediate: true } }
+        : undefined;
+      if (changeKind === 'class') {
+        scope.applyForClassChange(this, prev ?? '', next ?? '', opts);
+      } else if (changeKind === 'id') {
+        scope.applyForIdChange(this, prev ?? '', next ?? '', opts);
+      } else {
+        scope.apply(this, opts);
+      }
     }
-    scope.apply(
-      this,
-      this.isLoaded ? { playAnimations: true, animationHooks: { immediate: true } } : undefined,
-    );
+    this._onMasonCssStateChanged?.();
   }
 
   get cssPseudoClasses(): Set<string> {
@@ -594,10 +618,16 @@ export class ViewBase extends Observable implements PropertyHost {
     return found as T | undefined;
   }
 
+  /** Optional lazy native view materializer overridden by adapter-backed Mason v2 views. */
+  protected _resolveLazyNativeView(): unknown {
+    return undefined;
+  }
+
   /**
    * Lazy native view handle: on Standard Android SAB nodes (`_sabNodeId !== 0`), reading
    * `nativeViewProtected` / `nativeView` / `android` automatically flushes any pending SAB
    * batch and materializes + caches the real Android `View` via `NsAndroidRuntime.getNativeView`.
+   * On WinUI 3 Mason v2 adapter-backed views, materializes `GetNativeView` lazily on first read.
    */
   get nativeViewProtected(): unknown {
     if (this._sabNodeId !== 0 && this._sabSession !== null) {
@@ -605,6 +635,11 @@ export class ViewBase extends Observable implements PropertyHost {
         this._nativeView = this._sabSession.materializeNativeView(this._sabNodeId);
       } else {
         this._sabSession.flushIfPending();
+      }
+    } else if (this._nativeView === undefined && this._hasNativeView) {
+      const resolved = this._resolveLazyNativeView();
+      if (resolved !== undefined) {
+        this._nativeView = resolved;
       }
     }
     return this._nativeView;
@@ -1159,6 +1194,7 @@ ViewBase.prototype.recycleNativeView = 'auto';
 (ViewBase.prototype as unknown as Record<string, unknown>)['_closeModalCallback'] = undefined;
 (ViewBase.prototype as unknown as Record<string, unknown>)['_hostedNativeView'] = undefined;
 (ViewBase.prototype as unknown as Record<string, unknown>)['_nativeWindow'] = undefined;
+(ViewBase.prototype as unknown as Record<string, unknown>)['_onMasonCssStateChanged'] = undefined;
 (ViewBase.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] = 0;
 (ViewBase.prototype.eachChild as { _usesChildrenArray?: boolean })._usesChildrenArray = true;
 markSabBuiltin(ViewBase.prototype.createNativeView);

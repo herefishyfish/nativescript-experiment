@@ -33,14 +33,15 @@ extern "C" {
 
 /* Event enable bitmask (aligned with @ns-experiment/compat MasonV2HostAdapter) */
 #define NS_MASON_LINUX_EVENT_TAP         (1u << 0) /* 1   - tap/click */
-#define NS_MASON_LINUX_EVENT_POINTER     (1u << 1) /* 2   - pointerdown/move/up/cancel */
-#define NS_MASON_LINUX_EVENT_HOVER       (1u << 2) /* 4   - pointerenter/pointerleave */
-#define NS_MASON_LINUX_EVENT_WHEEL       (1u << 3) /* 8   - wheel */
-#define NS_MASON_LINUX_EVENT_CONTEXTMENU (1u << 4) /* 16  - contextmenu */
-#define NS_MASON_LINUX_EVENT_SCROLL      (1u << 5) /* 32  - scroll */
-#define NS_MASON_LINUX_EVENT_INPUT       (1u << 6) /* 64  - textChange/returnPress */
-#define NS_MASON_LINUX_EVENT_FOCUS       (1u << 7) /* 128 - focus/blur */
-#define NS_MASON_LINUX_EVENT_LAYOUT      (1u << 8) /* 256 - layoutChanged */
+#define NS_MASON_LINUX_EVENT_POINTER      (1u << 1) /* 2   - pointerdown/up/cancel */
+#define NS_MASON_LINUX_EVENT_HOVER        (1u << 2) /* 4   - pointerenter/pointerleave */
+#define NS_MASON_LINUX_EVENT_WHEEL        (1u << 3) /* 8   - wheel */
+#define NS_MASON_LINUX_EVENT_CONTEXTMENU  (1u << 4) /* 16  - contextmenu */
+#define NS_MASON_LINUX_EVENT_SCROLL       (1u << 5) /* 32  - scroll */
+#define NS_MASON_LINUX_EVENT_INPUT        (1u << 6) /* 64  - textChange/returnPress */
+#define NS_MASON_LINUX_EVENT_FOCUS        (1u << 7) /* 128 - focus/blur */
+#define NS_MASON_LINUX_EVENT_LAYOUT       (1u << 8) /* 256 - layoutChanged */
+#define NS_MASON_LINUX_EVENT_POINTER_MOVE (1u << 9) /* 512 - pointermove */
 
 typedef struct NsMasonLinuxEngine NsMasonLinuxEngine;
 

@@ -60,6 +60,18 @@ pub struct ApplyCssOutcome {
     pub layout_changed: bool,
     pub visual_changed: bool,
     pub grid_areas_changed: bool,
+    pub font_family_hash: Option<u64>,
+}
+
+#[inline]
+fn fnv1a_hash_trimmed(s: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in s.trim().as_bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    // Avoid colliding with the uninitialized sentinel `0`
+    if h == 0 { 1 } else { h }
 }
 
 /// Apply a CSS declaration block (`"display: flex; color: rebeccapurple; padding-inline: 1rem;"`)
@@ -1604,12 +1616,15 @@ pub fn apply_css_declarations(
             }
             "visibility" => {
                 if let Some(vis) = parse_visibility(val) {
+                    let prev_collapsed = (*node_flags & NS_MASON_NODE_COLLAPSED) != 0;
                     visual.visibility = vis;
                     if vis == 2 {
                         *node_flags |= NS_MASON_NODE_COLLAPSED;
-                        outcome.layout_changed = true;
                     } else {
                         *node_flags &= !NS_MASON_NODE_COLLAPSED;
+                    }
+                    let next_collapsed = (*node_flags & NS_MASON_NODE_COLLAPSED) != 0;
+                    if prev_collapsed != next_collapsed {
                         outcome.layout_changed = true;
                     }
                     outcome.visual_changed = true;
@@ -1661,6 +1676,10 @@ pub fn apply_css_declarations(
                 } else {
                     matched = false;
                 }
+            }
+            "font-family" => {
+                outcome.font_family_hash = Some(fnv1a_hash_trimmed(val));
+                outcome.visual_changed = true;
             }
             "font-weight" => {
                 if let Some(w) = parse_font_weight(val) {

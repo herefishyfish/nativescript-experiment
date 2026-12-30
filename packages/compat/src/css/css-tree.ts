@@ -65,6 +65,7 @@ import {
   matchesPseudoElementSelector,
   normalizeCssType,
   parseSelectorList,
+  type CompoundSelector,
   type CssNode,
   type ParsedSelector,
   type RuleSet,
@@ -285,7 +286,7 @@ export function addPseudoClass(view: ViewBase, name: string, scope?: CssScope): 
   }
   set.add(normalized);
   const activeScope = scope ?? viewActiveScope.get(view);
-  activeScope?.apply(view);
+  activeScope?.applyForPseudoChange(view, normalized);
   return true;
 }
 
@@ -301,7 +302,7 @@ export function deletePseudoClass(view: ViewBase, name: string, scope?: CssScope
   }
   set.delete(normalized);
   const activeScope = scope ?? viewActiveScope.get(view);
-  activeScope?.apply(view);
+  activeScope?.applyForPseudoChange(view, normalized);
   return true;
 }
 
@@ -312,19 +313,30 @@ export function deletePseudoClass(view: ViewBase, name: string, scope?: CssScope
 export function goToVisualState(view: ViewBase, state: string | null | undefined, scope?: CssScope): void {
   const pseudoSet = getPseudoClasses(view);
   const states = getVisualStateSet(view);
+  const normalized = typeof state === 'string' ? state.trim().toLowerCase() : '';
+  const nextState = normalized || 'normal';
 
+  let changedPseudos: string[] | null = null;
   for (const prev of states) {
+    if (prev !== nextState) {
+      if (changedPseudos === null) changedPseudos = [];
+      changedPseudos.push(prev);
+    }
     pseudoSet.delete(prev);
   }
   states.clear();
 
-  const normalized = typeof state === 'string' ? state.trim().toLowerCase() : '';
-  const nextState = normalized || 'normal';
+  if (changedPseudos === null || !changedPseudos.includes(nextState)) {
+    if (changedPseudos === null) changedPseudos = [nextState];
+    else changedPseudos.push(nextState);
+  }
   states.add(nextState);
   pseudoSet.add(nextState);
 
   const activeScope = scope ?? viewActiveScope.get(view);
-  activeScope?.apply(view);
+  if (activeScope) {
+    activeScope.applyForPseudoChanges(view, changedPseudos);
+  }
 }
 
 /** Additively activate a visual state pseudo-class (preserving other active states). */
@@ -335,15 +347,17 @@ export function addVisualState(view: ViewBase, state: string, scope?: CssScope):
   }
   const pseudoSet = getPseudoClasses(view);
   const states = getVisualStateSet(view);
+  const changed: string[] = [normalized];
   if (normalized !== 'normal' && states.has('normal')) {
     states.delete('normal');
     pseudoSet.delete('normal');
+    changed.push('normal');
   }
   states.add(normalized);
   pseudoSet.add(normalized);
 
   const activeScope = scope ?? viewActiveScope.get(view);
-  activeScope?.apply(view);
+  activeScope?.applyForPseudoChanges(view, changed);
 }
 
 /** Deactivate a visual state pseudo-class and re-apply active CSS scope. */
@@ -354,16 +368,18 @@ export function removeVisualState(view: ViewBase, state: string, scope?: CssScop
   }
   const pseudoSet = getPseudoClasses(view);
   const states = getVisualStateSet(view);
+  const changed: string[] = [normalized];
   states.delete(normalized);
   pseudoSet.delete(normalized);
 
   if (states.size === 0) {
     states.add('normal');
     pseudoSet.add('normal');
+    changed.push('normal');
   }
 
   const activeScope = scope ?? viewActiveScope.get(view);
-  activeScope?.apply(view);
+  activeScope?.applyForPseudoChanges(view, changed);
 }
 
 /* ============================================================================
@@ -1736,38 +1752,118 @@ export function applyInlineStyle(view: ViewBase, styleStr: string): void {
  * CssScope (and StyleScope alias)
  * ============================================================================ */
 
-function settleScopedCssVariables(view: ViewBase, varEntries: ReadonlyMap<string, string>): void {
-  const exprNames: string[] = [];
+/**
+ * Diff & reconcile `varEntries` against existing `viewScopedCssVars` on `view`.
+ * Only bumps `cssVariablesVersion` once when a variable value actually changed,
+ * was added, or was removed. Returns `true` if any scoped variable changed.
+ */
+function reconcileScopedCssVariables(
+  view: ViewBase,
+  varEntries: ReadonlyMap<string, string>,
+): boolean {
+  const existing = viewScopedCssVars.get(view);
+  if (varEntries.size === 0) {
+    if (existing && existing.size > 0) {
+      existing.clear();
+      cssVariablesVersion++;
+      return true;
+    }
+    return false;
+  }
 
+  let exprNames: string[] | null = null;
   for (const [name, rawVal] of varEntries) {
     if (isCssVariableExpression(rawVal) || isCssCalcExpression(rawVal)) {
+      if (exprNames === null) exprNames = [];
       exprNames.push(name);
-    } else {
-      setCssVariable(view, name, rawVal, false);
     }
   }
 
-  if (exprNames.length === 0) {
-    return;
-  }
-
-  // Evaluate in up to `exprNames.length` passes to settle forward references
-  for (let pass = 0; pass < exprNames.length; pass++) {
+  // Fast path: all scoped vars are static strings (zero Map snapshot allocations!)
+  if (exprNames === null) {
+    let vars = existing;
+    if (!vars) {
+      vars = new Map<string, string>();
+      viewScopedCssVars.set(view, vars);
+    }
     let changed = false;
-    for (const name of exprNames) {
-      const rawVal = varEntries.get(name)!;
-      const evaluated = _evaluateCssExpressions(view, name, rawVal);
-      const nextVal = evaluated === unsetValue ? null : evaluated;
-      const prevVal = viewScopedCssVars.get(view)?.get(name) ?? null;
-      if (nextVal !== prevVal) {
-        setCssVariable(view, name, nextVal, false);
+    if (vars.size > 0) {
+      for (const oldName of vars.keys()) {
+        if (!varEntries.has(oldName)) {
+          vars.delete(oldName);
+          changed = true;
+        }
+      }
+    }
+    for (const [name, rawVal] of varEntries) {
+      if (vars.get(name) !== rawVal) {
+        vars.set(name, rawVal);
         changed = true;
       }
     }
-    if (!changed) {
+    if (changed) {
+      cssVariablesVersion++;
+    }
+    return changed;
+  }
+
+  // Expression vars path: preserve exact cycle/forward-ref semantics via clean settle,
+  // then diff against previous snapshot and bump `cssVariablesVersion` at most once.
+  const prevSnapshot = existing && existing.size > 0 ? new Map(existing) : null;
+  let vars = existing;
+  if (!vars) {
+    vars = new Map<string, string>();
+    viewScopedCssVars.set(view, vars);
+  } else {
+    vars.clear();
+  }
+
+  for (const [name, rawVal] of varEntries) {
+    if (!isCssVariableExpression(rawVal) && !isCssCalcExpression(rawVal)) {
+      vars.set(name, rawVal);
+    }
+  }
+
+  for (let pass = 0; pass < exprNames.length; pass++) {
+    let passChanged = false;
+    for (let i = 0; i < exprNames.length; i++) {
+      const name = exprNames[i]!;
+      const rawVal = varEntries.get(name)!;
+      const evaluated = _evaluateCssExpressions(view, name, rawVal);
+      const nextVal = evaluated === unsetValue ? null : evaluated;
+      const prevVal = vars.get(name) ?? null;
+      if (nextVal !== prevVal) {
+        if (nextVal === null) {
+          vars.delete(name);
+        } else {
+          vars.set(name, nextVal);
+        }
+        passChanged = true;
+      }
+    }
+    if (!passChanged) {
       break;
     }
   }
+
+  let changed = false;
+  if (prevSnapshot === null) {
+    changed = vars.size > 0;
+  } else if (prevSnapshot.size !== vars.size) {
+    changed = true;
+  } else {
+    for (const [k, v] of vars) {
+      if (prevSnapshot.get(k) !== v) {
+        changed = true;
+        break;
+      }
+    }
+  }
+
+  if (changed) {
+    cssVariablesVersion++;
+  }
+  return changed;
 }
 
 function isPureRootParsedSelector(sel: ParsedSelector): boolean {
@@ -1780,24 +1876,197 @@ function isPureRootParsedSelector(sel: ParsedSelector): boolean {
   return p.kind === 'simple' && p.name === 'root';
 }
 
+interface SelectorMetadataAccumulator {
+  attrNames: Set<string>;
+  hasCombinators: boolean;
+  hasSiblingOrStructural: boolean;
+  hoverClasses: Set<string>;
+  hoverTypes: Set<string>;
+  hoverIds: Set<string>;
+  hasUniversalHover: boolean;
+  ancestorCombinatorClasses: Set<string>;
+  ancestorCombinatorPseudos: Set<string>;
+  ancestorCombinatorTypes: Set<string>;
+  ancestorCombinatorIds: Set<string>;
+  ancestorCombinatorAttrs: Set<string>;
+  hasUnboundedAncestorCombinator: boolean;
+}
+
+function createSelectorMetadataAccumulator(): SelectorMetadataAccumulator {
+  return {
+    attrNames: new Set<string>(),
+    hasCombinators: false,
+    hasSiblingOrStructural: false,
+    hoverClasses: new Set<string>(),
+    hoverTypes: new Set<string>(),
+    hoverIds: new Set<string>(),
+    hasUniversalHover: false,
+    ancestorCombinatorClasses: new Set<string>(),
+    ancestorCombinatorPseudos: new Set<string>(),
+    ancestorCombinatorTypes: new Set<string>(),
+    ancestorCombinatorIds: new Set<string>(),
+    ancestorCombinatorAttrs: new Set<string>(),
+    hasUnboundedAncestorCombinator: false,
+  };
+}
+
+function parsedSelectorHasHover(sel: ParsedSelector): boolean {
+  for (let i = 0; i < sel.compounds.length; i++) {
+    if (compoundHasHover(sel.compounds[i]!)) return true;
+  }
+  return false;
+}
+
+function compoundHasHover(c: CompoundSelector): boolean {
+  for (let i = 0; i < c.pseudoClasses.length; i++) {
+    const p = c.pseudoClasses[i]!;
+    if (p.kind === 'simple') {
+      if (p.name === 'hover') return true;
+    } else if (p.kind === 'not' || p.kind === 'is' || p.kind === 'where') {
+      for (let j = 0; j < p.selectors.length; j++) {
+        if (parsedSelectorHasHover(p.selectors[j]!)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function recordCompoundHoverTrigger(c: CompoundSelector, acc: SelectorMetadataAccumulator): void {
+  if (c.id) {
+    acc.hoverIds.add(c.id);
+    return;
+  }
+  if (c.classes.length > 0) {
+    acc.hoverClasses.add(c.classes[0]!);
+    return;
+  }
+  if (c.type && c.type !== '*') {
+    acc.hoverTypes.add(normalizeCssType(c.type));
+    return;
+  }
+  acc.hasUniversalHover = true;
+}
+
+function collectCompoundHoverMetadata(c: CompoundSelector, acc: SelectorMetadataAccumulator): void {
+  let hasDirectOrNotHover = false;
+  let hasFunctionalHover = false;
+  for (let i = 0; i < c.pseudoClasses.length; i++) {
+    const p = c.pseudoClasses[i]!;
+    if (p.kind === 'simple') {
+      if (p.name === 'hover') {
+        hasDirectOrNotHover = true;
+      }
+    } else if (p.kind === 'not') {
+      for (let j = 0; j < p.selectors.length; j++) {
+        if (parsedSelectorHasHover(p.selectors[j]!)) {
+          hasDirectOrNotHover = true;
+          break;
+        }
+      }
+    } else if (p.kind === 'is' || p.kind === 'where') {
+      for (let j = 0; j < p.selectors.length; j++) {
+        if (parsedSelectorHasHover(p.selectors[j]!)) {
+          hasFunctionalHover = true;
+          break;
+        }
+      }
+    }
+  }
+
+  if (hasDirectOrNotHover) {
+    recordCompoundHoverTrigger(c, acc);
+    return;
+  }
+
+  if (hasFunctionalHover) {
+    if (c.id || c.classes.length > 0 || (c.type && c.type !== '*')) {
+      recordCompoundHoverTrigger(c, acc);
+    } else {
+      for (let i = 0; i < c.pseudoClasses.length; i++) {
+        const p = c.pseudoClasses[i]!;
+        if (p.kind === 'is' || p.kind === 'where') {
+          for (let j = 0; j < p.selectors.length; j++) {
+            const inner = p.selectors[j]!;
+            for (let k = 0; k < inner.compounds.length; k++) {
+              collectCompoundHoverMetadata(inner.compounds[k]!, acc);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+function collectAncestorCompoundMetadata(
+  c: CompoundSelector,
+  acc: SelectorMetadataAccumulator,
+): void {
+  if (c.id) {
+    acc.ancestorCombinatorIds.add(c.id);
+  }
+  if (c.type && c.type !== '*') {
+    acc.ancestorCombinatorTypes.add(normalizeCssType(c.type));
+  }
+  for (let i = 0; i < c.classes.length; i++) {
+    acc.ancestorCombinatorClasses.add(c.classes[i]!);
+  }
+  for (let i = 0; i < c.attributes.length; i++) {
+    const attrName = c.attributes[i]!.name;
+    acc.ancestorCombinatorAttrs.add(attrName);
+    if (attrName === 'class' || attrName === 'className' || attrName === 'id') {
+      acc.hasUnboundedAncestorCombinator = true;
+    }
+  }
+  for (let i = 0; i < c.pseudoClasses.length; i++) {
+    const p = c.pseudoClasses[i]!;
+    if (p.kind === 'simple') {
+      acc.ancestorCombinatorPseudos.add(p.name);
+      if (
+        p.name === 'first-child' ||
+        p.name === 'last-child' ||
+        p.name === 'only-child' ||
+        p.name === 'empty'
+      ) {
+        acc.hasUnboundedAncestorCombinator = true;
+      }
+    } else if (p.kind === 'nth-child' || p.kind === 'nth-last-child') {
+      acc.hasUnboundedAncestorCombinator = true;
+    } else {
+      for (let j = 0; j < p.selectors.length; j++) {
+        const inner = p.selectors[j]!;
+        for (let k = 0; k < inner.compounds.length; k++) {
+          collectAncestorCompoundMetadata(inner.compounds[k]!, acc);
+        }
+      }
+    }
+  }
+}
+
 function collectSelectorMetadata(
   sel: ParsedSelector,
-  attrNames: Set<string>,
-  flags: { hasCombinators: boolean; hasSiblingOrStructural: boolean },
+  acc: SelectorMetadataAccumulator,
 ): void {
-  if (sel.compounds.length > 1) {
-    flags.hasCombinators = true;
+  const compoundCount = sel.compounds.length;
+  if (compoundCount > 1) {
+    acc.hasCombinators = true;
   }
-  for (const comb of sel.combinators) {
+  for (let i = 0; i < sel.combinators.length; i++) {
+    const comb = sel.combinators[i]!;
     if (comb === '+' || comb === '~') {
-      flags.hasSiblingOrStructural = true;
+      acc.hasSiblingOrStructural = true;
     }
   }
-  for (const c of sel.compounds) {
-    for (const a of c.attributes) {
-      attrNames.add(a.name);
+  for (let idx = 0; idx < compoundCount; idx++) {
+    const c = sel.compounds[idx]!;
+    collectCompoundHoverMetadata(c, acc);
+    if (idx < compoundCount - 1) {
+      collectAncestorCompoundMetadata(c, acc);
     }
-    for (const p of c.pseudoClasses) {
+    for (let i = 0; i < c.attributes.length; i++) {
+      acc.attrNames.add(c.attributes[i]!.name);
+    }
+    for (let i = 0; i < c.pseudoClasses.length; i++) {
+      const p = c.pseudoClasses[i]!;
       if (p.kind === 'simple') {
         if (
           p.name === 'first-child' ||
@@ -1805,13 +2074,13 @@ function collectSelectorMetadata(
           p.name === 'only-child' ||
           p.name === 'empty'
         ) {
-          flags.hasSiblingOrStructural = true;
+          acc.hasSiblingOrStructural = true;
         }
       } else if (p.kind === 'nth-child' || p.kind === 'nth-last-child') {
-        flags.hasSiblingOrStructural = true;
+        acc.hasSiblingOrStructural = true;
       } else {
-        for (const inner of p.selectors) {
-          collectSelectorMetadata(inner, attrNames, flags);
+        for (let j = 0; j < p.selectors.length; j++) {
+          collectSelectorMetadata(p.selectors[j]!, acc);
         }
       }
     }
@@ -1820,23 +2089,44 @@ function collectSelectorMetadata(
 
 function computeOwnNodeSignature(node: CssNode, attrNames: readonly string[]): string {
   const nodeType =
-    (typeof node.cssType === 'string' && node.cssType
+    typeof node.cssType === 'string' && node.cssType
       ? node.cssType
-      : typeof node.nodeName === 'string' && node.nodeName
-        ? node.nodeName
-        : node.constructor?.name && node.constructor.name !== 'Object'
-          ? node.constructor.name
-          : ''
-    ).toLowerCase();
+      : (
+          typeof node.nodeName === 'string' && node.nodeName
+            ? node.nodeName
+            : node.constructor?.name && node.constructor.name !== 'Object'
+              ? node.constructor.name
+              : ''
+        ).toLowerCase();
   const id = node.id ?? '';
   let classes = '';
-  if (node.cssClasses && node.cssClasses.size > 0) {
-    classes = Array.from(node.cssClasses).sort().join(' ');
+  if (node.cssClasses !== undefined) {
+    const sz = node.cssClasses.size;
+    if (sz === 1) {
+      classes = node.cssClasses.values().next().value ?? '';
+    } else if (sz > 1) {
+      classes = Array.from(node.cssClasses).sort().join(' ');
+    }
   } else if (typeof node.className === 'string' && node.className.length > 0) {
-    classes = node.className.trim().split(/\s+/).filter(Boolean).sort().join(' ');
+    const trimmed = node.className.trim();
+    if (trimmed.length > 0) {
+      if (trimmed.indexOf(' ') === -1 && trimmed.indexOf('\t') === -1 && trimmed.indexOf('\n') === -1) {
+        classes = trimmed;
+      } else {
+        classes = trimmed.split(/\s+/).sort().join(' ');
+      }
+    }
   }
   const pseudoSet = getNodePseudoClassSet(node);
-  const pseudos = pseudoSet && pseudoSet.size > 0 ? Array.from(pseudoSet).sort().join(',') : '';
+  let pseudos = '';
+  if (pseudoSet !== undefined) {
+    const sz = pseudoSet.size;
+    if (sz === 1) {
+      pseudos = pseudoSet.values().next().value ?? '';
+    } else if (sz > 1) {
+      pseudos = Array.from(pseudoSet).sort().join(',');
+    }
+  }
   const isRootFlag =
     node.parent == null || (node as { isRoot?: boolean }).isRoot === true ? '1' : '0';
   const enabledFlag = node.isEnabled === false ? '0' : '1';
@@ -1855,6 +2145,210 @@ function computeOwnNodeSignature(node: CssNode, attrNames: readonly string[]): s
   return sig;
 }
 
+interface AncestorCombinatorFilter {
+  classes: ReadonlySet<string>;
+  pseudos: ReadonlySet<string>;
+  types: ReadonlySet<string>;
+  ids: ReadonlySet<string>;
+  attrs: readonly string[];
+  unbounded: boolean;
+}
+
+function computeAncestorNodeSignature(
+  ancestor: CssNode,
+  filter: AncestorCombinatorFilter,
+  allAttrNames: readonly string[],
+): string {
+  if (filter.unbounded) {
+    return computeOwnNodeSignature(ancestor, allAttrNames);
+  }
+  let sig = '';
+  if (filter.types.size > 0) {
+    const t = getNodeType(ancestor);
+    if (t && filter.types.has(t)) {
+      sig = t;
+    }
+  }
+  if (filter.ids.size > 0 && ancestor.id && filter.ids.has(ancestor.id)) {
+    sig += `#${ancestor.id}`;
+  }
+  if (filter.classes.size > 0) {
+    const targetClasses = filter.classes;
+    let firstHit: string | null = null;
+    let multiHits: string[] | null = null;
+    if (ancestor.cssClasses !== undefined) {
+      if (ancestor.cssClasses.size > 0) {
+        for (const cls of ancestor.cssClasses) {
+          if (targetClasses.has(cls)) {
+            if (firstHit === null) {
+              firstHit = cls;
+            } else {
+              if (multiHits === null) multiHits = [firstHit];
+              multiHits.push(cls);
+            }
+          }
+        }
+      }
+    } else if (typeof ancestor.className === 'string' && ancestor.className.length > 0) {
+      const raw = ancestor.className;
+      let start = 0;
+      const len = raw.length;
+      while (start < len) {
+        while (start < len && raw.charCodeAt(start) <= 32) start++;
+        if (start >= len) break;
+        let end = start;
+        while (end < len && raw.charCodeAt(end) > 32) end++;
+        const tok = raw.slice(start, end);
+        if (targetClasses.has(tok)) {
+          if (firstHit === null) {
+            firstHit = tok;
+          } else if (multiHits === null) {
+            if (tok !== firstHit) multiHits = [firstHit, tok];
+          } else if (!multiHits.includes(tok)) {
+            multiHits.push(tok);
+          }
+        }
+        start = end;
+      }
+    }
+    if (multiHits !== null) {
+      multiHits.sort();
+      sig += `.${multiHits.join('.')}`;
+    } else if (firstHit !== null) {
+      sig += `.${firstHit}`;
+    }
+  }
+  if (filter.pseudos.size > 0) {
+    const targetPseudos = filter.pseudos;
+    const pseudoSet = getNodePseudoClassSet(ancestor);
+    let firstPseudo: string | null = null;
+    let multiPseudos: string[] | null = null;
+    if (pseudoSet !== undefined && pseudoSet.size > 0) {
+      for (const p of pseudoSet) {
+        if (targetPseudos.has(p)) {
+          if (firstPseudo === null) {
+            firstPseudo = p;
+          } else {
+            if (multiPseudos === null) multiPseudos = [firstPseudo];
+            multiPseudos.push(p);
+          }
+        }
+      }
+    }
+    if (multiPseudos !== null) {
+      multiPseudos.sort();
+      sig += `:${multiPseudos.join(':')}`;
+    } else if (firstPseudo !== null) {
+      sig += `:${firstPseudo}`;
+    }
+    if (
+      targetPseudos.has('root') &&
+      (ancestor.parent == null || (ancestor as { isRoot?: boolean }).isRoot === true)
+    ) {
+      sig += ':root';
+    }
+    if (
+      (targetPseudos.has('disabled') || targetPseudos.has('enabled')) &&
+      ancestor.isEnabled === false
+    ) {
+      sig += ':!en';
+    }
+    if (targetPseudos.has('checked') && ancestor.checked === true) {
+      sig += ':chk';
+    }
+    if (
+      targetPseudos.has('focus-visible') &&
+      (ancestor.focusVisible === true || ancestor.isFocusVisible === true)
+    ) {
+      sig += ':fv';
+    }
+  }
+  if (filter.attrs.length > 0) {
+    const rec = ancestor as Record<string, unknown>;
+    for (let i = 0; i < filter.attrs.length; i++) {
+      const val = rec[filter.attrs[i]!];
+      sig += `\u001f${val === undefined ? '\u0002' : String(val)}`;
+    }
+  }
+  return sig;
+}
+
+function hasChangedClassInSet(
+  prevClassName: string,
+  nextClassName: string,
+  targetSet: ReadonlySet<string>,
+): boolean {
+  if (prevClassName === nextClassName || targetSet.size === 0) {
+    return false;
+  }
+
+  let prevSingle: string | null = null;
+  let prevMulti: Set<string> | null = null;
+  if (prevClassName.length > 0) {
+    let start = 0;
+    const len = prevClassName.length;
+    while (start < len) {
+      while (start < len && prevClassName.charCodeAt(start) <= 32) start++;
+      if (start >= len) break;
+      let end = start;
+      while (end < len && prevClassName.charCodeAt(end) > 32) end++;
+      const tok = prevClassName.slice(start, end);
+      if (targetSet.has(tok)) {
+        if (prevSingle === null) {
+          prevSingle = tok;
+        } else if (tok !== prevSingle) {
+          if (prevMulti === null) {
+            prevMulti = new Set<string>([prevSingle]);
+          }
+          prevMulti.add(tok);
+        }
+      }
+      start = end;
+    }
+  }
+
+  let nextSingle: string | null = null;
+  let nextMulti: Set<string> | null = null;
+  if (nextClassName.length > 0) {
+    let start = 0;
+    const len = nextClassName.length;
+    while (start < len) {
+      while (start < len && nextClassName.charCodeAt(start) <= 32) start++;
+      if (start >= len) break;
+      let end = start;
+      while (end < len && nextClassName.charCodeAt(end) > 32) end++;
+      const tok = nextClassName.slice(start, end);
+      if (targetSet.has(tok)) {
+        if (nextSingle === null) {
+          nextSingle = tok;
+        } else if (tok !== nextSingle) {
+          if (nextMulti === null) {
+            nextMulti = new Set<string>([nextSingle]);
+          }
+          nextMulti.add(tok);
+        }
+      }
+      start = end;
+    }
+  }
+
+  if (prevMulti === null && nextMulti === null) {
+    return prevSingle !== nextSingle;
+  }
+  const prevCount = prevMulti !== null ? prevMulti.size : prevSingle !== null ? 1 : 0;
+  const nextCount = nextMulti !== null ? nextMulti.size : nextSingle !== null ? 1 : 0;
+  if (prevCount !== nextCount) {
+    return true;
+  }
+  if (prevMulti !== null && nextMulti !== null) {
+    for (const cls of prevMulti) {
+      if (!nextMulti.has(cls)) return true;
+    }
+    return false;
+  }
+  return true;
+}
+
 function computeNodeMatchCacheKey(
   node: CssNode,
   version: number,
@@ -1862,12 +2356,13 @@ function computeNodeMatchCacheKey(
   hasCombinators: boolean,
   hasSiblingOrStructural: boolean,
   attrNames: readonly string[],
+  ancestorFilter: AncestorCombinatorFilter,
 ): string {
   let key = `${version}\u0000${mediaKey}\u0000${computeOwnNodeSignature(node, attrNames)}`;
   if (hasCombinators) {
     let ancestor = node.parent;
     while (ancestor != null) {
-      key += `\u001e${computeOwnNodeSignature(ancestor, attrNames)}`;
+      key += `\u001e${computeAncestorNodeSignature(ancestor, ancestorFilter, attrNames)}`;
       ancestor = ancestor.parent;
     }
   }
@@ -1914,6 +2409,16 @@ interface CompiledSelectorBundle {
   hasCombinators: boolean;
   hasSiblingOrStructural: boolean;
   referencedAttrNames: string[];
+  hoverClasses: Set<string>;
+  hoverTypes: Set<string>;
+  hoverIds: Set<string>;
+  hasUniversalHover: boolean;
+  ancestorCombinatorClasses: Set<string>;
+  ancestorCombinatorPseudos: Set<string>;
+  ancestorCombinatorTypes: Set<string>;
+  ancestorCombinatorIds: Set<string>;
+  ancestorCombinatorAttrs: string[];
+  hasUnboundedAncestorCombinator: boolean;
 }
 
 let cachedAppCompileVersion = -1;
@@ -1984,8 +2489,7 @@ function getOrCompileApplicationSelectors(): CompiledSelectorBundle {
   const pureRootSelectors: SelectorCore[] = [];
   let hasMediaQueries = false;
   let hasContainerQueries = false;
-  const attrNames = new Set<string>();
-  const metaFlags = { hasCombinators: false, hasSiblingOrStructural: false };
+  const meta = createSelectorMetadataAccumulator();
 
   let appPos = 0;
   for (const ruleset of applicationAdditionalRules) {
@@ -1995,7 +2499,7 @@ function getOrCompileApplicationSelectors(): CompiledSelectorBundle {
     for (const rawSel of ruleset.selectors) {
       const parsedList = parseSelectorList(rawSel);
       for (const parsed of parsedList) {
-        collectSelectorMetadata(parsed, attrNames, metaFlags);
+        collectSelectorMetadata(parsed, meta);
         const core = new SelectorCore(parsed, ruleset, appPos++, SelectorTier.Application, layerRank);
         if (parsed.pseudoElement === 'before' || parsed.pseudoElement === 'after') {
           pseudoElementSelectors.push(core);
@@ -2016,9 +2520,19 @@ function getOrCompileApplicationSelectors(): CompiledSelectorBundle {
     index: buildSelectorIndex(selectors),
     hasMediaQueries,
     hasContainerQueries,
-    hasCombinators: metaFlags.hasCombinators,
-    hasSiblingOrStructural: metaFlags.hasSiblingOrStructural,
-    referencedAttrNames: Array.from(attrNames),
+    hasCombinators: meta.hasCombinators,
+    hasSiblingOrStructural: meta.hasSiblingOrStructural,
+    referencedAttrNames: Array.from(meta.attrNames),
+    hoverClasses: meta.hoverClasses,
+    hoverTypes: meta.hoverTypes,
+    hoverIds: meta.hoverIds,
+    hasUniversalHover: meta.hasUniversalHover,
+    ancestorCombinatorClasses: meta.ancestorCombinatorClasses,
+    ancestorCombinatorPseudos: meta.ancestorCombinatorPseudos,
+    ancestorCombinatorTypes: meta.ancestorCombinatorTypes,
+    ancestorCombinatorIds: meta.ancestorCombinatorIds,
+    ancestorCombinatorAttrs: Array.from(meta.ancestorCombinatorAttrs),
+    hasUnboundedAncestorCombinator: meta.hasUnboundedAncestorCombinator,
   };
   cachedAppCompileVersion = applicationCssVersion;
   cachedAppCompileBundle = bundle;
@@ -2052,6 +2566,24 @@ export class CssScope {
   private _hasCombinators = false;
   private _hasSiblingOrStructural = false;
   private _referencedAttrNames: string[] = [];
+  private _hoverClasses: Set<string> = new Set();
+  private _hoverTypes: Set<string> = new Set();
+  private _hoverIds: Set<string> = new Set();
+  private _hasUniversalHover = false;
+  private _ancestorCombinatorClasses: Set<string> = new Set();
+  private _ancestorCombinatorPseudos: Set<string> = new Set();
+  private _ancestorCombinatorTypes: Set<string> = new Set();
+  private _ancestorCombinatorIds: Set<string> = new Set();
+  private _ancestorCombinatorAttrs: string[] = [];
+  private _hasUnboundedAncestorCombinator = false;
+  private _ancestorCombinatorFilter: AncestorCombinatorFilter = {
+    classes: this._ancestorCombinatorClasses,
+    pseudos: this._ancestorCombinatorPseudos,
+    types: this._ancestorCombinatorTypes,
+    ids: this._ancestorCombinatorIds,
+    attrs: this._ancestorCombinatorAttrs,
+    unbounded: false,
+  };
 
   private _selectorMatchCache = new WeakMap<CssNode, { key: string; selectors: SelectorCore[] }>();
   private _selectorCacheHits = 0;
@@ -2157,6 +2689,24 @@ export class CssScope {
       this._hasCombinators = appBundle.hasCombinators;
       this._hasSiblingOrStructural = appBundle.hasSiblingOrStructural;
       this._referencedAttrNames = appBundle.referencedAttrNames;
+      this._hoverClasses = appBundle.hoverClasses;
+      this._hoverTypes = appBundle.hoverTypes;
+      this._hoverIds = appBundle.hoverIds;
+      this._hasUniversalHover = appBundle.hasUniversalHover;
+      this._ancestorCombinatorClasses = appBundle.ancestorCombinatorClasses;
+      this._ancestorCombinatorPseudos = appBundle.ancestorCombinatorPseudos;
+      this._ancestorCombinatorTypes = appBundle.ancestorCombinatorTypes;
+      this._ancestorCombinatorIds = appBundle.ancestorCombinatorIds;
+      this._ancestorCombinatorAttrs = appBundle.ancestorCombinatorAttrs;
+      this._hasUnboundedAncestorCombinator = appBundle.hasUnboundedAncestorCombinator;
+      this._ancestorCombinatorFilter = {
+        classes: appBundle.ancestorCombinatorClasses,
+        pseudos: appBundle.ancestorCombinatorPseudos,
+        types: appBundle.ancestorCombinatorTypes,
+        ids: appBundle.ancestorCombinatorIds,
+        attrs: appBundle.ancestorCombinatorAttrs,
+        unbounded: appBundle.hasUnboundedAncestorCombinator,
+      };
       this._appliedLocalVersion = this._localVersion;
       this._appliedAppVersion = applicationCssVersion;
       this._selectorMatchCache = new WeakMap<CssNode, { key: string; selectors: SelectorCore[] }>();
@@ -2199,8 +2749,7 @@ export class CssScope {
     const pureRootSelectors: SelectorCore[] = [];
     let hasMediaQueries = false;
     let hasContainerQueries = false;
-    const attrNames = new Set<string>();
-    const metaFlags = { hasCombinators: false, hasSiblingOrStructural: false };
+    const meta = createSelectorMetadataAccumulator();
 
     if (!hasLocalLayers) {
       // Reuse pre-compiled application selectors when local rules introduce no `@layer` declarations
@@ -2216,11 +2765,23 @@ export class CssScope {
       }
       if (appBundle.hasMediaQueries) hasMediaQueries = true;
       if (appBundle.hasContainerQueries) hasContainerQueries = true;
-      if (appBundle.hasCombinators) metaFlags.hasCombinators = true;
-      if (appBundle.hasSiblingOrStructural) metaFlags.hasSiblingOrStructural = true;
+      if (appBundle.hasCombinators) meta.hasCombinators = true;
+      if (appBundle.hasSiblingOrStructural) meta.hasSiblingOrStructural = true;
       for (let i = 0; i < appBundle.referencedAttrNames.length; i++) {
-        attrNames.add(appBundle.referencedAttrNames[i]!);
+        meta.attrNames.add(appBundle.referencedAttrNames[i]!);
       }
+      for (const c of appBundle.hoverClasses) meta.hoverClasses.add(c);
+      for (const t of appBundle.hoverTypes) meta.hoverTypes.add(t);
+      for (const id of appBundle.hoverIds) meta.hoverIds.add(id);
+      if (appBundle.hasUniversalHover) meta.hasUniversalHover = true;
+      for (const c of appBundle.ancestorCombinatorClasses) meta.ancestorCombinatorClasses.add(c);
+      for (const p of appBundle.ancestorCombinatorPseudos) meta.ancestorCombinatorPseudos.add(p);
+      for (const t of appBundle.ancestorCombinatorTypes) meta.ancestorCombinatorTypes.add(t);
+      for (const id of appBundle.ancestorCombinatorIds) meta.ancestorCombinatorIds.add(id);
+      for (let i = 0; i < appBundle.ancestorCombinatorAttrs.length; i++) {
+        meta.ancestorCombinatorAttrs.add(appBundle.ancestorCombinatorAttrs[i]!);
+      }
+      if (appBundle.hasUnboundedAncestorCombinator) meta.hasUnboundedAncestorCombinator = true;
     } else {
       let appPos = 0;
       for (const ruleset of applicationAdditionalRules) {
@@ -2230,7 +2791,7 @@ export class CssScope {
         for (const rawSel of ruleset.selectors) {
           const parsedList = parseSelectorList(rawSel);
           for (const parsed of parsedList) {
-            collectSelectorMetadata(parsed, attrNames, metaFlags);
+            collectSelectorMetadata(parsed, meta);
             const core = new SelectorCore(parsed, ruleset, appPos++, SelectorTier.Application, layerRank);
             if (parsed.pseudoElement === 'before' || parsed.pseudoElement === 'after') {
               pseudoElementSelectors.push(core);
@@ -2253,7 +2814,7 @@ export class CssScope {
       for (const rawSel of ruleset.selectors) {
         const parsedList = parseSelectorList(rawSel);
         for (const parsed of parsedList) {
-          collectSelectorMetadata(parsed, attrNames, metaFlags);
+          collectSelectorMetadata(parsed, meta);
           const core = new SelectorCore(parsed, ruleset, localPos++, SelectorTier.Local, layerRank);
           if (parsed.pseudoElement === 'before' || parsed.pseudoElement === 'after') {
             pseudoElementSelectors.push(core);
@@ -2274,9 +2835,27 @@ export class CssScope {
     this._mergedKeyframes = [...applicationAdditionalKeyframes, ...this._localKeyframes];
     this._hasMediaQueries = hasMediaQueries || this._mergedKeyframes.some((k) => Boolean(k.mediaQueryString));
     this._hasContainerQueries = hasContainerQueries;
-    this._hasCombinators = metaFlags.hasCombinators;
-    this._hasSiblingOrStructural = metaFlags.hasSiblingOrStructural;
-    this._referencedAttrNames = Array.from(attrNames);
+    this._hasCombinators = meta.hasCombinators;
+    this._hasSiblingOrStructural = meta.hasSiblingOrStructural;
+    this._referencedAttrNames = Array.from(meta.attrNames);
+    this._hoverClasses = meta.hoverClasses;
+    this._hoverTypes = meta.hoverTypes;
+    this._hoverIds = meta.hoverIds;
+    this._hasUniversalHover = meta.hasUniversalHover;
+    this._ancestorCombinatorClasses = meta.ancestorCombinatorClasses;
+    this._ancestorCombinatorPseudos = meta.ancestorCombinatorPseudos;
+    this._ancestorCombinatorTypes = meta.ancestorCombinatorTypes;
+    this._ancestorCombinatorIds = meta.ancestorCombinatorIds;
+    this._ancestorCombinatorAttrs = Array.from(meta.ancestorCombinatorAttrs);
+    this._hasUnboundedAncestorCombinator = meta.hasUnboundedAncestorCombinator;
+    this._ancestorCombinatorFilter = {
+      classes: this._ancestorCombinatorClasses,
+      pseudos: this._ancestorCombinatorPseudos,
+      types: this._ancestorCombinatorTypes,
+      ids: this._ancestorCombinatorIds,
+      attrs: this._ancestorCombinatorAttrs,
+      unbounded: this._hasUnboundedAncestorCombinator,
+    };
     this._appliedLocalVersion = this._localVersion;
     this._appliedAppVersion = applicationCssVersion;
     this._selectorMatchCache = new WeakMap<CssNode, { key: string; selectors: SelectorCore[] }>();
@@ -2344,6 +2923,53 @@ export class CssScope {
     return vars.get(name) ?? null;
   }
 
+  /**
+   * Returns `true` iff `node` might match any compiled `:hover` rule in this scope
+   * (either as the subject or as an ancestor/compound trigger). Used by Mason v2
+   * host adapters to enable `MasonEventMask.HOVER` only on nodes that actually need it.
+   */
+  mightMatchHover(node: CssNode): boolean {
+    this.ensureSelectors();
+    if (this._hasUniversalHover) {
+      return true;
+    }
+    if (this._hoverIds.size > 0 && node.id && this._hoverIds.has(node.id)) {
+      return true;
+    }
+    if (this._hoverClasses.size > 0) {
+      if (node.cssClasses !== undefined) {
+        if (node.cssClasses.size > 0) {
+          for (const cls of node.cssClasses) {
+            if (this._hoverClasses.has(cls)) {
+              return true;
+            }
+          }
+        }
+      } else if (typeof node.className === 'string' && node.className.length > 0) {
+        const raw = node.className;
+        let start = 0;
+        const len = raw.length;
+        while (start < len) {
+          while (start < len && raw.charCodeAt(start) <= 32) start++;
+          if (start >= len) break;
+          let end = start;
+          while (end < len && raw.charCodeAt(end) > 32) end++;
+          if (this._hoverClasses.has(raw.slice(start, end))) {
+            return true;
+          }
+          start = end;
+        }
+      }
+    }
+    if (this._hoverTypes.size > 0) {
+      const nodeType = getNodeType(node);
+      if (nodeType && this._hoverTypes.has(nodeType)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** Match all applicable selectors (respecting `@media`, `@container`, `@layer`, and indexed memoized caching) for `node`. */
   private _matchSelectorsInternal(node: CssNode): { cacheKey: string; selectors: SelectorCore[] } {
     this.ensureSelectors();
@@ -2357,6 +2983,7 @@ export class CssScope {
       this._hasCombinators,
       this._hasSiblingOrStructural,
       this._referencedAttrNames,
+      this._ancestorCombinatorFilter,
     );
 
     const cached = this._selectorMatchCache.get(node);
@@ -2502,9 +3129,17 @@ export class CssScope {
 
   /** Apply matching CSS rules to a single `ViewBase` (without recursing into children). */
   applyToView(view: ViewBase, options?: ApplyCssOptions): void {
+    const viewInternal = view as unknown as {
+      _activeCssScope?: CssScope | undefined;
+      _onMasonCssStateChanged?: (() => void) | undefined;
+    };
+    const scopeChanged = viewInternal._activeCssScope !== this;
     viewActiveScope.set(view, this);
-    (view as unknown as { _activeCssScope?: CssScope | undefined })._activeCssScope = this;
+    viewInternal._activeCssScope = this;
     const { cacheKey, selectors } = this._matchSelectorsInternal(view);
+    if (scopeChanged && typeof viewInternal._onMasonCssStateChanged === 'function') {
+      viewInternal._onMasonCssStateChanged();
+    }
 
     const prevState = viewLastApplied.get(view);
     if (
@@ -2594,10 +3229,9 @@ export class CssScope {
         )
       : null;
 
-    // Update scoped CSS variables first so expressions can read them
-    resetScopedCssVariables(view);
-  clearGeneratedContent(view);
-    settleScopedCssVariables(view, varDecls);
+    // Diff scoped CSS variables in place so unchanged vars never bump `cssVariablesVersion`
+    reconcileScopedCssVariables(view, varDecls);
+    clearGeneratedContent(view);
 
     let appliedMap = viewAppliedCss.get(view);
     if (!appliedMap) {
@@ -2793,24 +3427,154 @@ export class CssScope {
     }
   }
 
-  /** Apply CSS top-down across `root` and all its descendants. */
-  apply(root: ViewBase, options?: ApplyCssOptions): void {
-    // If this scope was auto-created empty (never had `css`/`addCss` set), delegate to an
-    // explicit ancestor scope when available so detached-then-attached views inherit page CSS.
+  private _resolveEffectiveScope(root: ViewBase): CssScope {
     if (!this._hasExplicitCss) {
       let ancestor: ViewBase | null | undefined = root.parent;
       while (ancestor) {
         if (ancestor.styleScope && ancestor.styleScope !== this && ancestor.styleScope._hasExplicitCss) {
-          ancestor.styleScope.apply(root, options);
-          return;
+          return ancestor.styleScope._resolveEffectiveScope(root);
         }
         ancestor = ancestor.parent;
       }
       const mapped = viewActiveScope.get(root);
       if (mapped && mapped !== this && mapped._hasExplicitCss) {
-        mapped.apply(root, options);
-        return;
+        return mapped._resolveEffectiveScope(root);
       }
+    }
+    return this;
+  }
+
+  /**
+   * Targeted single-node CSS re-evaluation for a pseudo-class toggle.
+   * Only walks descendants if `pseudoName` appears in an ancestor combinator compound
+   * or if scoped CSS variables / container metrics on `view` actually changed.
+   */
+  applyForPseudoChange(view: ViewBase, pseudoName: string, options?: ApplyCssOptions): void {
+    const scope = this._resolveEffectiveScope(view);
+    scope.ensureSelectors();
+    const affectsDescendants =
+      scope._hasUnboundedAncestorCombinator ||
+      scope._ancestorCombinatorPseudos.has(pseudoName) ||
+      (pseudoName === 'disabled' && scope._ancestorCombinatorPseudos.has('enabled'));
+    if (affectsDescendants) {
+      scope._applySubtree(view, options);
+      return;
+    }
+    const varsBefore = cssVariablesVersion;
+    const cqBefore = scope._hasContainerQueries ? getContainerMetricsVersion() : 0;
+    scope.applyToView(view, options);
+    if (
+      cssVariablesVersion !== varsBefore ||
+      (scope._hasContainerQueries && getContainerMetricsVersion() !== cqBefore)
+    ) {
+      scope._applyChildren(view, options);
+    }
+  }
+
+  /** Targeted CSS re-evaluation when a set of visual-state pseudo-classes changed. */
+  applyForPseudoChanges(
+    view: ViewBase,
+    pseudoNames: readonly string[],
+    options?: ApplyCssOptions,
+  ): void {
+    const scope = this._resolveEffectiveScope(view);
+    scope.ensureSelectors();
+    let affectsDescendants = scope._hasUnboundedAncestorCombinator;
+    if (!affectsDescendants && scope._ancestorCombinatorPseudos.size > 0) {
+      for (let i = 0; i < pseudoNames.length; i++) {
+        const p = pseudoNames[i]!;
+        if (
+          scope._ancestorCombinatorPseudos.has(p) ||
+          (p === 'disabled' && scope._ancestorCombinatorPseudos.has('enabled'))
+        ) {
+          affectsDescendants = true;
+          break;
+        }
+      }
+    }
+    if (affectsDescendants) {
+      scope._applySubtree(view, options);
+      return;
+    }
+    const varsBefore = cssVariablesVersion;
+    const cqBefore = scope._hasContainerQueries ? getContainerMetricsVersion() : 0;
+    scope.applyToView(view, options);
+    if (
+      cssVariablesVersion !== varsBefore ||
+      (scope._hasContainerQueries && getContainerMetricsVersion() !== cqBefore)
+    ) {
+      scope._applyChildren(view, options);
+    }
+  }
+
+  /**
+   * Targeted CSS re-evaluation for a `className` mutation.
+   * Diffs added/removed class tokens against `_ancestorCombinatorClasses` and only
+   * walks descendants when a real ancestor combinator class changed or scoped CSS
+   * variables / container metrics on `view` changed.
+   */
+  applyForClassChange(
+    view: ViewBase,
+    prevClassName: string,
+    nextClassName: string,
+    options?: ApplyCssOptions,
+  ): void {
+    const scope = this._resolveEffectiveScope(view);
+    scope.ensureSelectors();
+    const affectsDescendants =
+      scope._hasUnboundedAncestorCombinator ||
+      hasChangedClassInSet(prevClassName, nextClassName, scope._ancestorCombinatorClasses);
+    if (affectsDescendants) {
+      scope._applySubtree(view, options);
+      return;
+    }
+    const varsBefore = cssVariablesVersion;
+    const cqBefore = scope._hasContainerQueries ? getContainerMetricsVersion() : 0;
+    scope.applyToView(view, options);
+    if (
+      cssVariablesVersion !== varsBefore ||
+      (scope._hasContainerQueries && getContainerMetricsVersion() !== cqBefore)
+    ) {
+      scope._applyChildren(view, options);
+    }
+  }
+
+  /** Targeted CSS re-evaluation for an `id` mutation. */
+  applyForIdChange(
+    view: ViewBase,
+    prevId: string,
+    nextId: string,
+    options?: ApplyCssOptions,
+  ): void {
+    const scope = this._resolveEffectiveScope(view);
+    scope.ensureSelectors();
+    const affectsDescendants =
+      scope._hasUnboundedAncestorCombinator ||
+      (prevId.length > 0 && scope._ancestorCombinatorIds.has(prevId)) ||
+      (nextId.length > 0 && scope._ancestorCombinatorIds.has(nextId));
+    if (affectsDescendants) {
+      scope._applySubtree(view, options);
+      return;
+    }
+    const varsBefore = cssVariablesVersion;
+    const cqBefore = scope._hasContainerQueries ? getContainerMetricsVersion() : 0;
+    scope.applyToView(view, options);
+    if (
+      cssVariablesVersion !== varsBefore ||
+      (scope._hasContainerQueries && getContainerMetricsVersion() !== cqBefore)
+    ) {
+      scope._applyChildren(view, options);
+    }
+  }
+
+  /** Apply CSS top-down across `root` and all its descendants. */
+  apply(root: ViewBase, options?: ApplyCssOptions): void {
+    // If this scope was auto-created empty (never had `css`/`addCss` set), delegate to an
+    // explicit ancestor scope when available so detached-then-attached views inherit page CSS.
+    const scope = this._resolveEffectiveScope(root);
+    if (scope !== this) {
+      scope.apply(root, options);
+      return;
     }
 
     this.ensureSelectors();
@@ -2825,8 +3589,7 @@ export class CssScope {
     this._applySubtree(root, options);
   }
 
-  private _applySubtree(node: ViewBase, options?: ApplyCssOptions): void {
-    this.applyToView(node, options);
+  private _applyChildren(node: ViewBase, options?: ApplyCssOptions): void {
     const visitChild = (child: ViewBase): boolean => {
       if (child.styleScope && child.styleScope !== this && child.styleScope._hasExplicitCss) {
         child.styleScope.apply(child, options);
@@ -2842,6 +3605,11 @@ export class CssScope {
         visitChild(child);
       }
     }
+  }
+
+  private _applySubtree(node: ViewBase, options?: ApplyCssOptions): void {
+    this.applyToView(node, options);
+    this._applyChildren(node, options);
   }
 
   /** Re-evaluate rules (including any added/removed tagged CSS) and re-apply across `root`. */

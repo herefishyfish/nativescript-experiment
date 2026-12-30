@@ -159,6 +159,8 @@ export interface MasonV2CssSyncSink {
     rotateDeg: number,
   ): void;
   setFontFamily(view: View, fontFamily: string): void;
+  /** Returns true when `applyCssBlock` already handles `overflow` clip & `font-family` natively (WinUI / GTK4). */
+  handlesInlineClipAndFont?(view: View): boolean;
   syncEvents?(view: View): void;
 }
 
@@ -839,6 +841,7 @@ export function syncMasonViewCssNow(view: View): void {
 
   const mode = getMasonModeForView(view);
   const css = buildMasonCssBlock(view, mode);
+  const inlineClipAndFont = useSink && externalCssSyncSink!.handlesInlineClipAndFont?.(view) === true;
   if (css.length > 0 && lastEmittedMasonCss.get(view) !== css) {
     lastEmittedMasonCss.set(view, css);
     if (isSab) {
@@ -862,20 +865,21 @@ export function syncMasonViewCssNow(view: View): void {
       if (isSab) {
         session.setClip(nodeId, wantsClip);
       } else {
-        externalCssSyncSink!.setClip(view, wantsClip);
+        const overflowInCss = ov.length > 0 || ovX.length > 0 || ovY.length > 0;
+        if (!inlineClipAndFont || !overflowInCss) {
+          externalCssSyncSink!.setClip(view, wantsClip);
+        }
       }
     }
   }
   if ((mode === 'text' || mode === 'button' || mode === 'input' || mode === 'textarea') && fontFamilyProperty.isSet(view)) {
-    const family =
-      typeof view.fontFamily === 'string'
-        ? view.fontFamily.trim().replace(/^['"]|['"]$/g, '').trim()
-        : '';
+    const rawFamily = typeof view.fontFamily === 'string' ? view.fontFamily.trim() : '';
+    const family = rawFamily.replace(/^['"]|['"]$/g, '').trim();
     if (lastEmittedMasonFont.get(view) !== family) {
       lastEmittedMasonFont.set(view, family);
       if (isSab) {
         session.setWidgetStr(nodeId, view._standardSabOpcode, MasonTextProp.FONT_FAMILY, family);
-      } else {
+      } else if (!inlineClipAndFont || rawFamily.length === 0) {
         externalCssSyncSink!.setFontFamily(view, family);
       }
     }

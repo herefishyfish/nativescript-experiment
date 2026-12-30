@@ -332,6 +332,35 @@ pub unsafe extern "C" fn ns_mason_apply_css_block(
     eng.apply_css_block(node_id, s)
 }
 
+/// Extended CSS declaration block applier returning:
+/// - `0`: applied, NO layout-affecting or text-measure-affecting fields changed
+/// - `1`: applied, layout-affecting or text-measure-affecting fields changed
+/// - `< 0`: negative `ns_mason_status_t` error code
+#[no_mangle]
+pub unsafe extern "C" fn ns_mason_apply_css_block_ex(
+    engine: *mut MasonEngine,
+    node_id: NodeId,
+    css_utf8: *const u8,
+    css_len: usize,
+) -> i32 {
+    let Some(eng) = engine.as_mut() else {
+        return NS_MASON_ERR_NULL_PTR;
+    };
+    let s = if css_len == 0 {
+        ""
+    } else {
+        if css_utf8.is_null() {
+            return NS_MASON_ERR_NULL_PTR;
+        }
+        let bytes = core::slice::from_raw_parts(css_utf8, css_len);
+        match core::str::from_utf8(bytes) {
+            Ok(v) => v,
+            Err(_) => return NS_MASON_ERR_INVALID_UTF8,
+        }
+    };
+    eng.apply_css_block_ex(node_id, s)
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn ns_mason_get_visual_style(
     engine: *const MasonEngine,

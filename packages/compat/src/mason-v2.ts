@@ -78,6 +78,7 @@ export const MasonEventMask = {
   INPUT: 1 << 6,
   FOCUS: 1 << 7,
   LAYOUT: 1 << 8,
+  POINTER_MOVE: 1 << 9,
 } as const;
 
 /* ============================================================================
@@ -1030,6 +1031,10 @@ registerMasonV2CssSyncSink({
     const b = masonNodeBindings.get(view);
     if (b && b.nodeId !== 0) b.adapter.setFontFamily(view, b.nodeId, family);
   },
+  handlesInlineClipAndFont(view) {
+    const b = masonNodeBindings.get(view);
+    return b !== undefined && (b.adapter.kind === 'windows-winui' || b.adapter.kind === 'linux-gtk4');
+  },
   syncEvents(view) {
     syncMasonAdapterEventMask(view);
   },
@@ -1046,22 +1051,19 @@ function computeMasonEventMask(view: View): number {
   if (view.hasListeners('tap') || view.hasListeners('click')) mask |= MasonEventMask.TAP;
   if (
     view.hasListeners('pointerdown') ||
-    view.hasListeners('pointermove') ||
     view.hasListeners('pointerup') ||
     view.hasListeners('pointercancel')
   ) {
     mask |= MasonEventMask.POINTER;
   }
-  const hasClassOrId =
-    (typeof view.className === 'string' && view.className.trim().length > 0) ||
-    (typeof view.id === 'string' && view.id.trim().length > 0);
+  if (view.hasListeners('pointermove')) {
+    mask |= MasonEventMask.POINTER_MOVE;
+  }
+  const scope = getActiveCssScopeForMason(view);
   if (
     view.hasListeners('pointerenter') ||
     view.hasListeners('pointerleave') ||
-    view instanceof MasonButton ||
-    hasClassOrId ||
-    (mask & (MasonEventMask.TAP | MasonEventMask.POINTER)) !== 0 ||
-    view.hasListeners('contextmenu')
+    scope?.mightMatchHover?.(view) === true
   ) {
     mask |= MasonEventMask.HOVER;
   }
@@ -1095,6 +1097,29 @@ function syncMasonAdapterEventMask(view: View): void {
   if (prev === mask) return;
   lastSyncedEventMask.set(view, mask);
   b.adapter.enableEvents(view, b.nodeId, mask);
+}
+
+function resolveLazyMasonNativeView(view: View): unknown {
+  const b = masonNodeBindings.get(view);
+  if (!b || b.nodeId === 0) return undefined;
+  return b.adapter.getNativeView(view, b.nodeId);
+}
+
+function getMasonActualSize(
+  view: View,
+  superGetActualSize: () => { width: number; height: number },
+): { width: number; height: number } {
+  const b = getMasonBinding(view);
+  if (b && b.nodeId !== 0) {
+    const rect = b.adapter.getBoundingRect(view, b.nodeId);
+    if (rect && (rect.width > 0 || rect.height > 0)) {
+      return { width: rect.width, height: rect.height };
+    }
+    if (view._nativeView === undefined && b.adapter.kind === 'windows-winui') {
+      void view.nativeViewProtected;
+    }
+  }
+  return superGetActualSize();
 }
 
 export function measureMasonBoundingRect(view: View): MasonDOMRect {
@@ -1418,8 +1443,13 @@ function setupMasonViewUI(
   superSetup(context, atIndex);
 }
 
-function getActiveCssScopeForMason(view: View): { applyToView(v: ViewBase): void } | undefined {
-  const fn = (view as unknown as { _getActiveCssScope?: () => { applyToView(v: ViewBase): void } | undefined })
+interface MasonCssScopeLike {
+  applyToView(v: ViewBase): void;
+  mightMatchHover?(v: ViewBase): boolean;
+}
+
+function getActiveCssScopeForMason(view: View): MasonCssScopeLike | undefined {
+  const fn = (view as unknown as { _getActiveCssScope?: () => MasonCssScopeLike | undefined })
     ._getActiveCssScope;
   return typeof fn === 'function' ? fn.call(view) : undefined;
 }
@@ -1447,10 +1477,17 @@ function mountViaAdapter(
     const nodeId = adapter.createNode(view, opcode);
     binding = { adapter, nodeId };
     masonNodeBindings.set(view, binding);
-    const native = nodeId !== 0 ? adapter.getNativeView(view, nodeId) : undefined;
-    if (native !== undefined) {
-      view.nativeViewProtected = native;
-      view._hasNativeView = true;
+    if (nodeId !== 0) {
+      if (adapter.kind === 'windows-winui') {
+        // Defer GetNativeView lazily until nativeViewProtected / nativeView / windows is actually read
+        view._hasNativeView = true;
+      } else {
+        const native = adapter.getNativeView(view, nodeId);
+        if (native !== undefined) {
+          view.nativeViewProtected = native;
+          view._hasNativeView = true;
+        }
+      }
     }
   }
 
@@ -1460,11 +1497,6 @@ function mountViaAdapter(
   if (binding.nodeId !== 0) {
     syncMasonViewCssNow(view);
     view._syncMasonAdapterProps?.(adapter, binding.nodeId);
-    const mask = computeMasonEventMask(view);
-    if (mask !== 0) {
-      lastSyncedEventMask.set(view, mask);
-      adapter.enableEvents(view, binding.nodeId, mask);
-    }
   }
 
   // Attach to parent (either another Mason adapter node OR a host WinUI/native container)
@@ -1605,10 +1637,10 @@ function tearDownMasonAdapter(view: View): void {
   const b = masonNodeBindings.get(view);
   if (!b) return;
   masonNodeBindings.delete(view);
-  if (view.parent != null) {
-    const parentNative = view.parent.nativeViewProtected;
-    if (isWinUIPanel(parentNative) && view.nativeViewProtected !== undefined) {
-      detachWinUIChild(parentNative, view.nativeViewProtected);
+  if (view.parent != null && view._nativeView !== undefined && view.parent._nativeView !== undefined) {
+    const parentNative = view.parent._nativeView;
+    if (isWinUIPanel(parentNative)) {
+      detachWinUIChild(parentNative, view._nativeView);
     }
   }
   if (b.nodeId !== 0) {
@@ -1907,10 +1939,23 @@ export class MasonView extends LayoutBase {
     tearDownMasonAdapter(this);
     super._tearDownUI(force);
   }
+
+  protected override _resolveLazyNativeView(): unknown {
+    return resolveLazyMasonNativeView(this);
+  }
+
+  override getActualSize(): { width: number; height: number } {
+    return getMasonActualSize(this, () => super.getActualSize());
+  }
 }
 
 (MasonView.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
   MasonSabOpcode.VIEW;
+(MasonView.prototype as unknown as Record<string, unknown>)['_onMasonCssStateChanged'] = function (
+  this: View,
+): void {
+  syncMasonAdapterEventMask(this);
+};
 markSabBuiltin(MasonView.prototype.createNativeView);
 markSabBuiltin(MasonView.prototype.initNativeView);
 defineAriaProperties(MasonView.prototype);
@@ -2055,10 +2100,23 @@ export class MasonText extends View {
     tearDownMasonAdapter(this);
     super._tearDownUI(force);
   }
+
+  protected override _resolveLazyNativeView(): unknown {
+    return resolveLazyMasonNativeView(this);
+  }
+
+  override getActualSize(): { width: number; height: number } {
+    return getMasonActualSize(this, () => super.getActualSize());
+  }
 }
 
 (MasonText.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
   MasonSabOpcode.TEXT;
+(MasonText.prototype as unknown as Record<string, unknown>)['_onMasonCssStateChanged'] = function (
+  this: View,
+): void {
+  syncMasonAdapterEventMask(this);
+};
 markSabBuiltin(MasonText.prototype.createNativeView);
 markSabBuiltin(MasonText.prototype.initNativeView);
 masonTextProperty.register(MasonText);
@@ -2190,10 +2248,23 @@ export class MasonImage extends View {
     tearDownMasonAdapter(this);
     super._tearDownUI(force);
   }
+
+  protected override _resolveLazyNativeView(): unknown {
+    return resolveLazyMasonNativeView(this);
+  }
+
+  override getActualSize(): { width: number; height: number } {
+    return getMasonActualSize(this, () => super.getActualSize());
+  }
 }
 
 (MasonImage.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
   MasonSabOpcode.IMAGE;
+(MasonImage.prototype as unknown as Record<string, unknown>)['_onMasonCssStateChanged'] = function (
+  this: View,
+): void {
+  syncMasonAdapterEventMask(this);
+};
 markSabBuiltin(MasonImage.prototype.createNativeView);
 markSabBuiltin(MasonImage.prototype.initNativeView);
 masonImageSrcProperty.register(MasonImage);
@@ -2475,10 +2546,23 @@ export class MasonScroll extends LayoutBase {
     tearDownMasonAdapter(this);
     super._tearDownUI(force);
   }
+
+  protected override _resolveLazyNativeView(): unknown {
+    return resolveLazyMasonNativeView(this);
+  }
+
+  override getActualSize(): { width: number; height: number } {
+    return getMasonActualSize(this, () => super.getActualSize());
+  }
 }
 
 (MasonScroll.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
   MasonSabOpcode.SCROLL;
+(MasonScroll.prototype as unknown as Record<string, unknown>)['_onMasonCssStateChanged'] = function (
+  this: View,
+): void {
+  syncMasonAdapterEventMask(this);
+};
 markSabBuiltin(MasonScroll.prototype.createNativeView);
 markSabBuiltin(MasonScroll.prototype.initNativeView);
 masonScrollOrientationProperty.register(MasonScroll);
@@ -2722,10 +2806,23 @@ export class MasonInput extends View {
     tearDownMasonAdapter(this);
     super._tearDownUI(force);
   }
+
+  protected override _resolveLazyNativeView(): unknown {
+    return resolveLazyMasonNativeView(this);
+  }
+
+  override getActualSize(): { width: number; height: number } {
+    return getMasonActualSize(this, () => super.getActualSize());
+  }
 }
 
 (MasonInput.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
   MasonSabOpcode.INPUT;
+(MasonInput.prototype as unknown as Record<string, unknown>)['_onMasonCssStateChanged'] = function (
+  this: View,
+): void {
+  syncMasonAdapterEventMask(this);
+};
 markSabBuiltin(MasonInput.prototype.createNativeView);
 markSabBuiltin(MasonInput.prototype.initNativeView);
 masonInputTextProperty.register(MasonInput);
@@ -2933,10 +3030,22 @@ export class MasonTextArea extends View {
     tearDownMasonAdapter(this);
     super._tearDownUI(force);
   }
+
+  protected override _resolveLazyNativeView(): unknown {
+    return resolveLazyMasonNativeView(this);
+  }
+
+  override getActualSize(): { width: number; height: number } {
+    return getMasonActualSize(this, () => super.getActualSize());
+  }
 }
 
 (MasonTextArea.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
   MasonSabOpcode.INPUT;
+(MasonTextArea.prototype as unknown as Record<string, unknown>)['_onMasonCssStateChanged'] =
+  function (this: View): void {
+    syncMasonAdapterEventMask(this);
+  };
 (MasonTextArea.prototype as unknown as Record<string, unknown>)['cssType'] = 'textarea';
 markSabBuiltin(MasonTextArea.prototype.createNativeView);
 markSabBuiltin(MasonTextArea.prototype.initNativeView);
@@ -3037,9 +3146,22 @@ export class MasonBr extends View {
     tearDownMasonAdapter(this);
     super._tearDownUI(force);
   }
+
+  protected override _resolveLazyNativeView(): unknown {
+    return resolveLazyMasonNativeView(this);
+  }
+
+  override getActualSize(): { width: number; height: number } {
+    return getMasonActualSize(this, () => super.getActualSize());
+  }
 }
 (MasonBr.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
   MasonSabOpcode.TEXT;
+(MasonBr.prototype as unknown as Record<string, unknown>)['_onMasonCssStateChanged'] = function (
+  this: View,
+): void {
+  syncMasonAdapterEventMask(this);
+};
 (MasonBr.prototype as unknown as Record<string, unknown>)['cssType'] = 'br';
 markSabBuiltin(MasonBr.prototype.createNativeView);
 markSabBuiltin(MasonBr.prototype.initNativeView);

@@ -377,6 +377,13 @@ namespace NativeScript.Experiment.MasonV2
             nuint cssLen);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int ns_mason_apply_css_block_ex(
+            IntPtr engine,
+            uint nodeId,
+            byte[] cssUtf8,
+            nuint cssLen);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         internal static extern int ns_mason_get_visual_style(IntPtr engine, uint nodeId, out NsVisualStyle outVisual);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
@@ -402,6 +409,12 @@ namespace NativeScript.Experiment.MasonV2
         private bool _clipToBounds;
         private float _lastRootAvailW = float.NaN;
         private float _lastRootAvailH = float.NaN;
+        private double _lastChromeMeasureW = -1;
+        private double _lastChromeMeasureH = -1;
+        private double _lastChromeArrangeW = -1;
+        private double _lastChromeArrangeH = -1;
+        private double _lastClipW = -1;
+        private double _lastClipH = -1;
 
         internal bool ClipToBounds
         {
@@ -410,6 +423,8 @@ namespace NativeScript.Experiment.MasonV2
             {
                 if (_clipToBounds == value) return;
                 _clipToBounds = value;
+                _lastClipW = -1;
+                _lastClipH = -1;
                 if (!value)
                 {
                     Clip = null;
@@ -432,6 +447,10 @@ namespace NativeScript.Experiment.MasonV2
                 };
                 Canvas.SetZIndex(_chromeBorder, -1000000);
                 Children.Insert(0, _chromeBorder);
+                _lastChromeMeasureW = -1;
+                _lastChromeMeasureH = -1;
+                _lastChromeArrangeW = -1;
+                _lastChromeArrangeH = -1;
             }
             return _chromeBorder;
         }
@@ -440,10 +459,12 @@ namespace NativeScript.Experiment.MasonV2
         {
             if (_chromeBorder != null)
             {
-                _chromeBorder.Background = null;
-                _chromeBorder.BorderBrush = null;
-                _chromeBorder.BorderThickness = new Thickness(0);
-                _chromeBorder.CornerRadius = new CornerRadius(0);
+                if (_chromeBorder.Background != null) _chromeBorder.Background = null;
+                if (_chromeBorder.BorderBrush != null) _chromeBorder.BorderBrush = null;
+                var zeroThick = new Thickness(0);
+                if (_chromeBorder.BorderThickness != zeroThick) _chromeBorder.BorderThickness = zeroThick;
+                var zeroCorner = new CornerRadius(0);
+                if (_chromeBorder.CornerRadius != zeroCorner) _chromeBorder.CornerRadius = zeroCorner;
             }
         }
 
@@ -459,15 +480,24 @@ namespace NativeScript.Experiment.MasonV2
                 double.IsNaN(height) || double.IsInfinity(height) || height <= 0)
             {
                 if (Clip != null) Clip = null;
+                _lastClipW = -1;
+                _lastClipH = -1;
                 return;
             }
             if (Clip is RectangleGeometry rg)
             {
-                rg.Rect = new Rect(0, 0, width, height);
+                if (Math.Abs(_lastClipW - width) > 0.01 || Math.Abs(_lastClipH - height) > 0.01)
+                {
+                    rg.Rect = new Rect(0, 0, width, height);
+                    _lastClipW = width;
+                    _lastClipH = height;
+                }
             }
             else
             {
                 Clip = new RectangleGeometry { Rect = new Rect(0, 0, width, height) };
+                _lastClipW = width;
+                _lastClipH = height;
             }
         }
 
@@ -507,9 +537,12 @@ namespace NativeScript.Experiment.MasonV2
             double desiredW = SanitizeDim(selfRect.Width);
             double desiredH = SanitizeDim(selfRect.Height);
 
-            if (_chromeBorder != null)
+            if (_chromeBorder != null &&
+                (Math.Abs(_lastChromeMeasureW - desiredW) > 0.01 || Math.Abs(_lastChromeMeasureH - desiredH) > 0.01))
             {
                 _chromeBorder.Measure(new Size(desiredW, desiredH));
+                _lastChromeMeasureW = desiredW;
+                _lastChromeMeasureH = desiredH;
             }
 
             double maxChildRight = 0;
@@ -521,12 +554,28 @@ namespace NativeScript.Experiment.MasonV2
                 for (int i = 0; i < childIds.Count; i++)
                 {
                     int childId = childIds[i];
-                    FrameworkElement childEl = Owner.GetOuterElement(childId);
+                    var childRec = Owner.GetRecord(childId);
+                    FrameworkElement childEl = childRec?.OuterElement;
                     if (childEl == null) continue;
                     NsLayoutRect cr = Owner.GetNodeRect(childId);
                     double cw = SanitizeDim(cr.Width);
                     double ch = SanitizeDim(cr.Height);
-                    childEl.Measure(new Size(cw, ch));
+
+                    bool canSkipMeasure =
+                        !childRec.LayoutDirty &&
+                        childRec.TextBoxControl == null &&
+                        childRec.PasswordBoxControl == null &&
+                        childRec.ForeignElement == null &&
+                        childRec.LastMeasuredW >= 0 &&
+                        Math.Abs(childRec.LastMeasuredW - cw) <= 0.01 &&
+                        Math.Abs(childRec.LastMeasuredH - ch) <= 0.01;
+                    if (!canSkipMeasure)
+                    {
+                        childEl.Measure(new Size(cw, ch));
+                        childRec.LastMeasuredW = cw;
+                        childRec.LastMeasuredH = ch;
+                    }
+
                     double right = SanitizeCoord(cr.X) + cw;
                     double bottom = SanitizeCoord(cr.Y) + ch;
                     if (right > maxChildRight) maxChildRight = right;
@@ -587,9 +636,12 @@ namespace NativeScript.Experiment.MasonV2
             Owner.UpdateSizeDependentVisuals(NodeId, finalW, finalH);
             Owner.NotifyArrangedBounds(NodeId, finalW, finalH);
 
-            if (_chromeBorder != null)
+            if (_chromeBorder != null &&
+                (Math.Abs(_lastChromeArrangeW - finalW) > 0.01 || Math.Abs(_lastChromeArrangeH - finalH) > 0.01))
             {
                 _chromeBorder.Arrange(new Rect(0, 0, finalW, finalH));
+                _lastChromeArrangeW = finalW;
+                _lastChromeArrangeH = finalH;
             }
 
             UpdateClipGeometry(finalW, finalH);
@@ -600,17 +652,47 @@ namespace NativeScript.Experiment.MasonV2
                 for (int i = 0; i < childIds.Count; i++)
                 {
                     int childId = childIds[i];
-                    FrameworkElement childEl = Owner.GetOuterElement(childId);
+                    var childRec = Owner.GetRecord(childId);
+                    FrameworkElement childEl = childRec?.OuterElement;
                     if (childEl == null) continue;
                     NsLayoutRect cr = Owner.GetNodeRect(childId);
                     double cx = SanitizeCoord(cr.X);
                     double cy = SanitizeCoord(cr.Y);
                     double cw = SanitizeDim(cr.Width);
                     double ch = SanitizeDim(cr.Height);
+
+                    bool canSkipArrange =
+                        !childRec.LayoutDirty &&
+                        childRec.TextBoxControl == null &&
+                        childRec.PasswordBoxControl == null &&
+                        childRec.ForeignElement == null &&
+                        childRec.LastArrangedW >= 0 &&
+                        Math.Abs(childRec.LastArrangedX - cx) <= 0.01 &&
+                        Math.Abs(childRec.LastArrangedY - cy) <= 0.01 &&
+                        Math.Abs(childRec.LastArrangedW - cw) <= 0.01 &&
+                        Math.Abs(childRec.LastArrangedH - ch) <= 0.01;
+                    if (canSkipArrange)
+                    {
+                        if (childRec.LastVisualAppliedGen != childRec.VisualGen)
+                        {
+                            Owner.UpdateSizeDependentVisuals(childId, cw, ch);
+                        }
+                        continue;
+                    }
+
                     childEl.Arrange(new Rect(cx, cy, cw, ch));
+                    childRec.LastArrangedX = cx;
+                    childRec.LastArrangedY = cy;
                     Owner.UpdateSizeDependentVisuals(childId, cw, ch);
                     Owner.NotifyArrangedBounds(childId, cw, ch);
+                    childRec.LayoutDirty = false;
                 }
+            }
+
+            var selfRec = Owner.GetRecord(NodeId);
+            if (selfRec != null)
+            {
+                selfRec.LayoutDirty = false;
             }
 
             return finalSize;
@@ -653,6 +735,7 @@ namespace NativeScript.Experiment.MasonV2
         public const int EventInput = 64;
         public const int EventFocus = 128;
         public const int EventLayout = 256;
+        public const int EventPointerMove = 512;
 
         public static NsMasonWinUIBackend Instance { get; } = new NsMasonWinUIBackend();
 
@@ -660,6 +743,17 @@ namespace NativeScript.Experiment.MasonV2
         public event EventHandler<string> NodeEvent;
 
         private static readonly SolidColorBrush TransparentHitBrush = new SolidColorBrush(Colors.Transparent);
+
+        internal struct TextMeasureCacheEntry
+        {
+            public int KnownWBits;
+            public int KnownHBits;
+            public int AvailWBits;
+            public int AvailHBits;
+            public int Gen;
+            public float MeasuredW;
+            public float MeasuredH;
+        }
 
         internal sealed class NodeRecord
         {
@@ -694,6 +788,13 @@ namespace NativeScript.Experiment.MasonV2
             public int InputRows = 1;
             public bool SuppressInputEvent;
 
+            // CSS block sidecar deduplication & fixed-size hints
+            public string LastCssBlock;
+            public bool HasAppliedCssBlock;
+            public bool HasExplicitFixedWidth;
+            public bool HasExplicitFixedHeight;
+            public bool HasFlexGrow;
+
             // Leaf padding extracted from CSS block (since NsVisualStyle omits padding)
             public double PadTop, PadRight, PadBottom, PadLeft;
 
@@ -702,19 +803,46 @@ namespace NativeScript.Experiment.MasonV2
             public float RadiusValTL, RadiusValTR, RadiusValBR, RadiusValBL;
             public bool RadiusIsPctTL, RadiusIsPctTR, RadiusIsPctBR, RadiusIsPctBL;
             public bool HasPercentTransform;
+            public bool HasActiveTransform;
             public NsTransformVisual LastTransform;
             public bool ExplicitClipSet;
             public bool ExplicitClipValue;
             public bool CssWantsClip;
             public bool EffectiveClip => ExplicitClipSet ? ExplicitClipValue : CssWantsClip;
 
-            // Last arranged size for `layoutChanged` change detection
+            // Gradient cache (avoids recreating LinearGradientBrush on unchanged hover styles)
+            public bool HasLastGradient;
+            public NsGradient LastGradient;
+            public Brush LastGradientBrush;
+
+            // TextBox chrome resource dedup state
+            public bool TextBoxChromeInitialized;
+            public uint LastTextBoxFgRgba;
+            public bool LastTextBoxHasFg;
+            public bool LastTextBoxTransparent;
+
+            // Incremental layout & visual tracking
+            public bool LayoutDirty = true;
+            public double LastMeasuredW = -1;
+            public double LastMeasuredH = -1;
+            public double LastArrangedX = double.NaN;
+            public double LastArrangedY = double.NaN;
             public double LastArrangedW = -1;
             public double LastArrangedH = -1;
+            public double LastVisualW = -1;
+            public double LastVisualH = -1;
+            public int VisualGen = 1;
+            public int LastVisualAppliedGen = -1;
+
+            // 4-slot text-measure cache in C# (cleared on text/typography change)
+            public int TextMeasureGen = 1;
+            public TextMeasureCacheEntry[] TextMeasureCache;
+            public int TextMeasureCacheNext;
 
             // Event wiring state
             public int EventMask;
             public bool PointerHandlersHooked;
+            public bool PointerMoveHandlerHooked;
             public bool HoverHandlersHooked;
             public bool WheelHandlerHooked;
             public bool ScrollHandlerHooked;
@@ -733,11 +861,14 @@ namespace NativeScript.Experiment.MasonV2
             public bool IsItalic;
         }
 
+        private const int MaxBrushCacheEntries = 512;
+
         private IntPtr _engine;
         private int _nextNodeId = 1;
         private int _rootNodeId;
         private readonly Dictionary<int, NodeRecord> _nodes = new Dictionary<int, NodeRecord>();
         private readonly Dictionary<int, Pointer> _activePointers = new Dictionary<int, Pointer>();
+        private readonly Dictionary<uint, SolidColorBrush> _brushCache = new Dictionary<uint, SolidColorBrush>(64);
         private readonly NsMasonMeasureFn _measureDelegate; // Pinned for lifetime of backend
         private NsLayoutRect[] _rectScratch = new NsLayoutRect[256];
         private Action<int, string, string> _eventCallback;
@@ -781,11 +912,27 @@ namespace NativeScript.Experiment.MasonV2
             _disposed = true;
             _nodes.Clear();
             _activePointers.Clear();
+            _brushCache.Clear();
             if (_engine != IntPtr.Zero)
             {
                 NsMasonNative.ns_mason_destroy(_engine);
                 _engine = IntPtr.Zero;
             }
+        }
+
+        private SolidColorBrush GetCachedBrush(uint rgba)
+        {
+            if (_brushCache.TryGetValue(rgba, out var brush))
+            {
+                return brush;
+            }
+            if (_brushCache.Count >= MaxBrushCacheEntries)
+            {
+                _brushCache.Clear();
+            }
+            brush = new SolidColorBrush(ColorFromRgba(rgba));
+            _brushCache[rgba] = brush;
+            return brush;
         }
 
         // =====================================================================
@@ -889,6 +1036,7 @@ namespace NativeScript.Experiment.MasonV2
             }
             _nodes.Clear();
             _activePointers.Clear();
+            _brushCache.Clear();
             _rootNodeId = 0;
             _nextNodeId = 1;
             _pressedNodeId = 0;
@@ -994,6 +1142,10 @@ namespace NativeScript.Experiment.MasonV2
                         };
                         rec.InputMultiline = multiline;
                         rec.TextBoxControl = tb;
+                        rec.TextBoxChromeInitialized = true;
+                        rec.LastTextBoxTransparent = true;
+                        rec.LastTextBoxHasFg = false;
+                        rec.LastTextBoxFgRgba = 0;
                         rec.LeafBorder = border;
                         rec.OuterElement = border;
                         break;
@@ -1194,7 +1346,9 @@ namespace NativeScript.Experiment.MasonV2
 
         private void MarkDirtyInternal(int nodeId)
         {
-            if (_engine == IntPtr.Zero || !_nodes.ContainsKey(nodeId)) return;
+            if (_engine == IntPtr.Zero || !_nodes.TryGetValue(nodeId, out var rec)) return;
+            rec.TextMeasureGen++;
+            rec.LayoutDirty = true;
             NsMasonNative.ns_mason_mark_dirty(_engine, (uint)nodeId);
             InvalidateAncestors(nodeId);
         }
@@ -1255,13 +1409,29 @@ namespace NativeScript.Experiment.MasonV2
             if (dirtyCount > _rectScratch.Length)
             {
                 _rectScratch = new NsLayoutRect[dirtyCount + 32];
-                NsMasonNative.ns_mason_compute_and_collect(
+                dirtyCount = NsMasonNative.ns_mason_compute_and_collect(
                     _engine,
                     (uint)rootId,
                     availWidth,
                     availHeight,
                     _rectScratch,
                     (uint)_rectScratch.Length);
+            }
+
+            if (dirtyCount > 0)
+            {
+                int count = Math.Min(dirtyCount, _rectScratch.Length);
+                for (int i = 0; i < count; i++)
+                {
+                    int cur = (int)_rectScratch[i].NodeId;
+                    int guard = 0;
+                    while (cur != 0 && guard++ < 512 && _nodes.TryGetValue(cur, out var dirtyRec))
+                    {
+                        if (dirtyRec.LayoutDirty) break;
+                        dirtyRec.LayoutDirty = true;
+                        cur = dirtyRec.ParentId;
+                    }
+                }
             }
         }
 
@@ -1285,36 +1455,85 @@ namespace NativeScript.Experiment.MasonV2
             {
                 if (rec.TextControl != null)
                 {
+                    if (knownWidth >= 0 && knownHeight >= 0 &&
+                        !float.IsNaN(knownWidth) && !float.IsInfinity(knownWidth) &&
+                        !float.IsNaN(knownHeight) && !float.IsInfinity(knownHeight))
+                    {
+                        return new NsMeasureSize { Width = knownWidth, Height = knownHeight };
+                    }
+
+                    int kwBits = BitConverter.SingleToInt32Bits(knownWidth);
+                    int khBits = BitConverter.SingleToInt32Bits(knownHeight);
+                    int awBits = BitConverter.SingleToInt32Bits(availableWidth);
+                    int ahBits = BitConverter.SingleToInt32Bits(availableHeight);
+                    int gen = rec.TextMeasureGen;
+                    var cache = rec.TextMeasureCache;
+                    if (cache != null)
+                    {
+                        for (int i = 0; i < 4; i++)
+                        {
+                            ref var entry = ref cache[i];
+                            if (entry.Gen == gen &&
+                                entry.KnownWBits == kwBits &&
+                                entry.KnownHBits == khBits &&
+                                entry.AvailWBits == awBits &&
+                                entry.AvailHBits == ahBits)
+                            {
+                                return new NsMeasureSize { Width = entry.MeasuredW, Height = entry.MeasuredH };
+                            }
+                        }
+                    }
+
                     bool isNoWrap = rec.TextControl.TextWrapping == TextWrapping.NoWrap;
                     bool isEllipsisOrClipped = rec.TextControl.TextTrimming == TextTrimming.CharacterEllipsis || rec.EffectiveClip;
 
-                    if (availableWidth == -2.0f && knownWidth < 0)
+                    NsMeasureSize result;
+                    if (availableWidth == -2.0f && knownWidth < 0 && isNoWrap && isEllipsisOrClipped)
                     {
-                        if (isNoWrap && isEllipsisOrClipped)
-                        {
-                            // Single-line clipped/ellipsis text has 0 automatic min-width so flex siblings never collapse.
-                            rec.TextControl.Measure(new Size(double.PositiveInfinity, maxH));
-                            Size dsMin = rec.TextControl.DesiredSize;
-                            float hMin = knownHeight >= 0 ? knownHeight : (float)Math.Ceiling(SanitizePositive(dsMin.Height));
-                            return new NsMeasureSize { Width = 0f, Height = hMin };
-                        }
-                        if (!isNoWrap)
+                        // Single-line clipped/ellipsis text has 0 automatic min-width so flex siblings never collapse.
+                        rec.TextControl.Measure(new Size(double.PositiveInfinity, maxH));
+                        Size dsMin = rec.TextControl.DesiredSize;
+                        float hMin = knownHeight >= 0 ? knownHeight : (float)Math.Ceiling(SanitizePositive(dsMin.Height));
+                        result = new NsMeasureSize { Width = 0f, Height = hMin };
+                    }
+                    else
+                    {
+                        if (availableWidth == -2.0f && knownWidth < 0 && !isNoWrap)
                         {
                             // MinContent probe for wrapping text
                             maxW = 1.0;
                         }
+
+                        rec.TextControl.Measure(new Size(maxW, maxH));
+                        Size ds = rec.TextControl.DesiredSize;
+                        double measuredW = Math.Ceiling(SanitizePositive(ds.Width));
+                        if (isNoWrap && isEllipsisOrClipped && !double.IsInfinity(maxW) && knownWidth < 0)
+                        {
+                            measuredW = Math.Min(measuredW, maxW);
+                        }
+                        float w = knownWidth >= 0 ? knownWidth : (float)measuredW;
+                        float h = knownHeight >= 0 ? knownHeight : (float)Math.Ceiling(SanitizePositive(ds.Height));
+                        result = new NsMeasureSize { Width = w, Height = h };
                     }
 
-                    rec.TextControl.Measure(new Size(maxW, maxH));
-                    Size ds = rec.TextControl.DesiredSize;
-                    double measuredW = Math.Ceiling(SanitizePositive(ds.Width));
-                    if (isNoWrap && isEllipsisOrClipped && !double.IsInfinity(maxW) && knownWidth < 0)
+                    if (cache == null)
                     {
-                        measuredW = Math.Min(measuredW, maxW);
+                        cache = new TextMeasureCacheEntry[4];
+                        rec.TextMeasureCache = cache;
                     }
-                    float w = knownWidth >= 0 ? knownWidth : (float)measuredW;
-                    float h = knownHeight >= 0 ? knownHeight : (float)Math.Ceiling(SanitizePositive(ds.Height));
-                    return new NsMeasureSize { Width = w, Height = h };
+                    int slot = rec.TextMeasureCacheNext;
+                    cache[slot] = new TextMeasureCacheEntry
+                    {
+                        KnownWBits = kwBits,
+                        KnownHBits = khBits,
+                        AvailWBits = awBits,
+                        AvailHBits = ahBits,
+                        Gen = gen,
+                        MeasuredW = result.Width,
+                        MeasuredH = result.Height,
+                    };
+                    rec.TextMeasureCacheNext = (slot + 1) & 3;
+                    return result;
                 }
 
                 if (rec.ImageControl != null)
@@ -1402,6 +1621,7 @@ namespace NativeScript.Experiment.MasonV2
             int guard = 0;
             while (cur != 0 && guard++ < 512 && _nodes.TryGetValue(cur, out var rec))
             {
+                rec.LayoutDirty = true;
                 if (rec.PanelControl != null)
                 {
                     rec.PanelControl.InvalidateMeasure();
@@ -1420,6 +1640,7 @@ namespace NativeScript.Experiment.MasonV2
         {
             if (_rootNodeId != 0 && _nodes.TryGetValue(_rootNodeId, out var root) && root.OuterElement != null)
             {
+                root.LayoutDirty = true;
                 root.OuterElement.InvalidateMeasure();
                 root.OuterElement.InvalidateArrange();
             }
@@ -1435,15 +1656,43 @@ namespace NativeScript.Experiment.MasonV2
 
             string css = cssBlock ?? string.Empty;
             byte[] utf8 = Encoding.UTF8.GetBytes(css);
-            NsMasonNative.ns_mason_apply_css_block(_engine, (uint)nodeId, utf8, (nuint)utf8.Length);
+            int layoutChanged = NsMasonNative.ns_mason_apply_css_block_ex(_engine, (uint)nodeId, utf8, (nuint)utf8.Length);
+
+            bool prevCssClip = rec.CssWantsClip;
+            string prevFontSource = rec.LastAppliedFontSource;
+            double prevPadT = rec.PadTop, prevPadR = rec.PadRight, prevPadB = rec.PadBottom, prevPadL = rec.PadLeft;
+            Visibility prevVisibility = rec.OuterElement != null ? rec.OuterElement.Visibility : Visibility.Visible;
 
             if (NsMasonNative.ns_mason_get_visual_style(_engine, (uint)nodeId, out var vis) == 0)
             {
                 ApplyVisualStyle(rec, ref vis);
             }
 
-            ApplyCssSidecarProps(rec, css);
-            InvalidateAncestors(nodeId);
+            if (!rec.HasAppliedCssBlock || !string.Equals(rec.LastCssBlock, css, StringComparison.Ordinal))
+            {
+                rec.LastCssBlock = css;
+                rec.HasAppliedCssBlock = true;
+                ApplyCssSidecarProps(rec, css);
+            }
+
+            bool clipChanged = prevCssClip != rec.CssWantsClip;
+            bool fontChanged = !string.Equals(prevFontSource, rec.LastAppliedFontSource, StringComparison.Ordinal);
+            bool padChanged = prevPadT != rec.PadTop || prevPadR != rec.PadRight || prevPadB != rec.PadBottom || prevPadL != rec.PadLeft;
+            bool newlyVisibleUnarranged =
+                prevVisibility == Visibility.Collapsed &&
+                rec.OuterElement != null &&
+                rec.OuterElement.Visibility == Visibility.Visible &&
+                rec.LastArrangedW < 0;
+
+            if (layoutChanged > 0 || clipChanged || fontChanged)
+            {
+                rec.TextMeasureGen++;
+            }
+
+            if (layoutChanged > 0 || clipChanged || fontChanged || padChanged || newlyVisibleUnarranged)
+            {
+                InvalidateAncestors(nodeId);
+            }
         }
 
         private void ApplyVisualStyle(NodeRecord rec, ref NsVisualStyle vis)
@@ -1453,39 +1702,57 @@ namespace NativeScript.Experiment.MasonV2
 
             // 1. Visibility & Opacity
             bool collapsed = vis.Visibility == NsMasonNative.VisibilityCollapse || vis.Visibility == NsMasonNative.VisibilityHidden;
-            outer.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
-            if ((vis.VisualFlags & NsMasonNative.VisualHasOpacity) != 0)
+            Visibility targetVis = collapsed ? Visibility.Collapsed : Visibility.Visible;
+            if (outer.Visibility != targetVis)
             {
-                outer.Opacity = Math.Clamp(vis.Opacity, 0.0f, 1.0f);
+                outer.Visibility = targetVis;
             }
-            else
+            double targetOpacity = (vis.VisualFlags & NsMasonNative.VisualHasOpacity) != 0
+                ? Math.Clamp(vis.Opacity, 0.0f, 1.0f)
+                : 1.0;
+            if (Math.Abs(outer.Opacity - targetOpacity) > 1e-4)
             {
-                outer.Opacity = 1.0;
+                outer.Opacity = targetOpacity;
             }
 
             // 2. Z-Index & Pointer-Events
-            if ((vis.VisualFlags & NsMasonNative.VisualHasZIndex) != 0)
+            int targetZ = (vis.VisualFlags & NsMasonNative.VisualHasZIndex) != 0 ? vis.ZIndex : 0;
+            if (Canvas.GetZIndex(outer) != targetZ)
             {
-                Canvas.SetZIndex(outer, vis.ZIndex);
+                Canvas.SetZIndex(outer, targetZ);
             }
-            else if (Canvas.GetZIndex(outer) != 0)
+            bool targetHitTest = vis.PointerEvents != NsMasonNative.PointerEventsNone;
+            if (outer.IsHitTestVisible != targetHitTest)
             {
-                Canvas.SetZIndex(outer, 0);
+                outer.IsHitTestVisible = targetHitTest;
             }
-            outer.IsHitTestVisible = vis.PointerEvents != NsMasonNative.PointerEventsNone;
 
             // 3. Background (Gradient or Solid) + Border + CornerRadius
             Brush bgBrush = null;
             if ((vis.VisualFlags & NsMasonNative.VisualHasGradient) != 0 && vis.GradientCount > 0)
             {
-                bgBrush = BuildGradientBrush(vis.Gradient0);
+                if (rec.HasLastGradient && GradientsEqual(ref rec.LastGradient, ref vis.Gradient0))
+                {
+                    bgBrush = rec.LastGradientBrush;
+                }
+                else
+                {
+                    bgBrush = BuildGradientBrush(vis.Gradient0);
+                    rec.LastGradient = vis.Gradient0;
+                    rec.LastGradientBrush = bgBrush;
+                    rec.HasLastGradient = true;
+                }
+            }
+            else if (rec.HasLastGradient)
+            {
+                rec.HasLastGradient = false;
+                rec.LastGradientBrush = null;
             }
             if (bgBrush == null && (vis.VisualFlags & NsMasonNative.VisualHasBgColor) != 0)
             {
-                Color c = ColorFromRgba(vis.BackgroundColor);
-                if (c.A > 0)
+                if ((vis.BackgroundColor & 0xFFu) > 0u)
                 {
-                    bgBrush = new SolidColorBrush(c);
+                    bgBrush = GetCachedBrush(vis.BackgroundColor);
                 }
             }
             rec.HasExplicitVisualBg = bgBrush != null;
@@ -1495,22 +1762,40 @@ namespace NativeScript.Experiment.MasonV2
             bool hasRadius = (vis.VisualFlags & NsMasonNative.VisualHasRadius) != 0 &&
                              (vis.Border.RadiusX0 > 0 || vis.Border.RadiusX1 > 0 || vis.Border.RadiusX2 > 0 || vis.Border.RadiusX3 > 0);
 
+            bool radiusMetaChanged = rec.HasCornerRadius != hasRadius;
             rec.HasCornerRadius = hasRadius;
             if (hasRadius)
             {
-                rec.RadiusValTL = Math.Max(0f, vis.Border.RadiusX0);
-                rec.RadiusValTR = Math.Max(0f, vis.Border.RadiusX1);
-                rec.RadiusValBR = Math.Max(0f, vis.Border.RadiusX2);
-                rec.RadiusValBL = Math.Max(0f, vis.Border.RadiusX3);
-                rec.RadiusIsPctTL = vis.Border.RadiusIsPercent0 != 0;
-                rec.RadiusIsPctTR = vis.Border.RadiusIsPercent1 != 0;
-                rec.RadiusIsPctBR = vis.Border.RadiusIsPercent2 != 0;
-                rec.RadiusIsPctBL = vis.Border.RadiusIsPercent3 != 0;
+                float rTL = Math.Max(0f, vis.Border.RadiusX0);
+                float rTR = Math.Max(0f, vis.Border.RadiusX1);
+                float rBR = Math.Max(0f, vis.Border.RadiusX2);
+                float rBL = Math.Max(0f, vis.Border.RadiusX3);
+                bool pTL = vis.Border.RadiusIsPercent0 != 0;
+                bool pTR = vis.Border.RadiusIsPercent1 != 0;
+                bool pBR = vis.Border.RadiusIsPercent2 != 0;
+                bool pBL = vis.Border.RadiusIsPercent3 != 0;
+                if (rec.RadiusValTL != rTL || rec.RadiusValTR != rTR || rec.RadiusValBR != rBR || rec.RadiusValBL != rBL ||
+                    rec.RadiusIsPctTL != pTL || rec.RadiusIsPctTR != pTR || rec.RadiusIsPctBR != pBR || rec.RadiusIsPctBL != pBL)
+                {
+                    rec.RadiusValTL = rTL;
+                    rec.RadiusValTR = rTR;
+                    rec.RadiusValBR = rBR;
+                    rec.RadiusValBL = rBL;
+                    rec.RadiusIsPctTL = pTL;
+                    rec.RadiusIsPctTR = pTR;
+                    rec.RadiusIsPctBR = pBR;
+                    rec.RadiusIsPctBL = pBL;
+                    radiusMetaChanged = true;
+                }
             }
-            else
+            else if (radiusMetaChanged)
             {
                 rec.RadiusValTL = rec.RadiusValTR = rec.RadiusValBR = rec.RadiusValBL = 0f;
                 rec.RadiusIsPctTL = rec.RadiusIsPctTR = rec.RadiusIsPctBR = rec.RadiusIsPctBL = false;
+            }
+            if (radiusMetaChanged)
+            {
+                rec.VisualGen++;
             }
 
             Thickness borderThickness = hasBorder
@@ -1521,7 +1806,7 @@ namespace NativeScript.Experiment.MasonV2
                     Math.Max(0, vis.Border.Width2)) // Bottom
                 : new Thickness(0);
 
-            Brush borderBrush = hasBorder ? new SolidColorBrush(PickBorderColor(vis.Border)) : null;
+            Brush borderBrush = hasBorder ? GetCachedBrush(PickBorderColorRgba(vis.Border)) : null;
 
             double knownW = rec.LastArrangedW > 0 ? rec.LastArrangedW : outer.ActualWidth;
             double knownH = rec.LastArrangedH > 0 ? rec.LastArrangedH : outer.ActualHeight;
@@ -1529,27 +1814,29 @@ namespace NativeScript.Experiment.MasonV2
 
             if (rec.LeafBorder != null)
             {
-                rec.LeafBorder.Background = bgBrush ?? (rec.EventMask != 0 ? TransparentHitBrush : null);
-                rec.LeafBorder.BorderThickness = borderThickness;
-                rec.LeafBorder.BorderBrush = borderBrush;
-                rec.LeafBorder.CornerRadius = cornerRadius;
+                Brush desiredBg = bgBrush ?? (rec.EventMask != 0 ? TransparentHitBrush : null);
+                if (!ReferenceEquals(rec.LeafBorder.Background, desiredBg)) rec.LeafBorder.Background = desiredBg;
+                if (rec.LeafBorder.BorderThickness != borderThickness) rec.LeafBorder.BorderThickness = borderThickness;
+                if (!ReferenceEquals(rec.LeafBorder.BorderBrush, borderBrush)) rec.LeafBorder.BorderBrush = borderBrush;
+                if (rec.LeafBorder.CornerRadius != cornerRadius) rec.LeafBorder.CornerRadius = cornerRadius;
             }
             else if (rec.ScrollControl != null)
             {
-                rec.ScrollControl.Background = bgBrush ?? (rec.EventMask != 0 ? TransparentHitBrush : null);
-                rec.ScrollControl.BorderThickness = borderThickness;
-                rec.ScrollControl.BorderBrush = borderBrush;
-                rec.ScrollControl.CornerRadius = cornerRadius;
+                Brush desiredBg = bgBrush ?? (rec.EventMask != 0 ? TransparentHitBrush : null);
+                if (!ReferenceEquals(rec.ScrollControl.Background, desiredBg)) rec.ScrollControl.Background = desiredBg;
+                if (rec.ScrollControl.BorderThickness != borderThickness) rec.ScrollControl.BorderThickness = borderThickness;
+                if (!ReferenceEquals(rec.ScrollControl.BorderBrush, borderBrush)) rec.ScrollControl.BorderBrush = borderBrush;
+                if (rec.ScrollControl.CornerRadius != cornerRadius) rec.ScrollControl.CornerRadius = cornerRadius;
             }
             else if (rec.PanelControl != null)
             {
                 if (bgBrush != null || hasBorder || hasRadius)
                 {
                     var chrome = rec.PanelControl.EnsureChromeBorder();
-                    chrome.Background = bgBrush;
-                    chrome.BorderThickness = borderThickness;
-                    chrome.BorderBrush = borderBrush;
-                    chrome.CornerRadius = cornerRadius;
+                    if (!ReferenceEquals(chrome.Background, bgBrush)) chrome.Background = bgBrush;
+                    if (chrome.BorderThickness != borderThickness) chrome.BorderThickness = borderThickness;
+                    if (!ReferenceEquals(chrome.BorderBrush, borderBrush)) chrome.BorderBrush = borderBrush;
+                    if (chrome.CornerRadius != cornerRadius) chrome.CornerRadius = cornerRadius;
                 }
                 else
                 {
@@ -1561,17 +1848,28 @@ namespace NativeScript.Experiment.MasonV2
             // 4. Transform
             if ((vis.VisualFlags & NsMasonNative.VisualHasTransform) != 0 && vis.Transform.HasTransform != 0)
             {
+                bool transformChanged = !rec.HasActiveTransform || !TransformsEqual(ref rec.LastTransform, ref vis.Transform);
                 rec.LastTransform = vis.Transform;
+                rec.HasActiveTransform = true;
                 rec.HasPercentTransform =
                     Math.Abs(vis.Transform.TranslatePctX) > 1e-5f ||
                     Math.Abs(vis.Transform.TranslatePctY) > 1e-5f ||
                     vis.Transform.OriginIsPct0 == 0 ||
                     vis.Transform.OriginIsPct1 == 0;
-                ApplyTransformVisual(outer, ref vis.Transform, outer.ActualWidth, outer.ActualHeight);
+                if (transformChanged)
+                {
+                    rec.VisualGen++;
+                    ApplyTransformVisual(outer, ref vis.Transform, knownW, knownH);
+                }
             }
             else
             {
-                rec.HasPercentTransform = false;
+                if (rec.HasActiveTransform || rec.HasPercentTransform)
+                {
+                    rec.HasActiveTransform = false;
+                    rec.HasPercentTransform = false;
+                    rec.VisualGen++;
+                }
                 if (outer.RenderTransform is MatrixTransform)
                 {
                     outer.RenderTransform = null;
@@ -1591,13 +1889,16 @@ namespace NativeScript.Experiment.MasonV2
             // 6. Image object-fit
             if (rec.ImageControl != null && vis.ObjectFit <= 4)
             {
-                switch (vis.ObjectFit)
+                Stretch targetStretch = vis.ObjectFit switch
                 {
-                    case 0: rec.ImageControl.Stretch = Stretch.Fill; break;
-                    case 1:
-                    case 4: rec.ImageControl.Stretch = Stretch.Uniform; break;
-                    case 2: rec.ImageControl.Stretch = Stretch.UniformToFill; break;
-                    case 3: rec.ImageControl.Stretch = Stretch.None; break;
+                    0 => Stretch.Fill,
+                    2 => Stretch.UniformToFill,
+                    3 => Stretch.None,
+                    _ => Stretch.Uniform,
+                };
+                if (rec.ImageControl.Stretch != targetStretch)
+                {
+                    rec.ImageControl.Stretch = targetStretch;
                 }
             }
         }
@@ -1607,9 +1908,20 @@ namespace NativeScript.Experiment.MasonV2
             TextBlock tb = rec.TextControl;
             if (tb == null) return;
 
-            tb.Foreground = new SolidColorBrush(ColorFromRgba(tv.Color));
+            bool measureRelevantChanged = false;
+
+            Brush fgBrush = GetCachedBrush(tv.Color);
+            if (!ReferenceEquals(tb.Foreground, fgBrush))
+            {
+                tb.Foreground = fgBrush;
+            }
+
             double fontSize = tv.FontSize > 0 ? tv.FontSize : 14.0;
-            tb.FontSize = fontSize;
+            if (Math.Abs(tb.FontSize - fontSize) > 1e-4)
+            {
+                tb.FontSize = fontSize;
+                measureRelevantChanged = true;
+            }
 
             ushort weight = tv.FontWeight >= 100 && tv.FontWeight <= 950 ? tv.FontWeight : (ushort)400;
             bool isItalic = tv.FontStyle == 1 || tv.FontStyle == 2;
@@ -1617,63 +1929,111 @@ namespace NativeScript.Experiment.MasonV2
             rec.CurrentFontWeight = weight;
             rec.CurrentFontItalic = isItalic;
 
-            tb.FontWeight = new FontWeight { Weight = weight };
-            tb.FontStyle = tv.FontStyle == 1
+            if (tb.FontWeight.Weight != weight)
+            {
+                tb.FontWeight = new FontWeight { Weight = weight };
+                measureRelevantChanged = true;
+            }
+            FontStyle targetFontStyle = tv.FontStyle == 1
                 ? FontStyle.Italic
                 : (tv.FontStyle == 2 ? FontStyle.Oblique : FontStyle.Normal);
+            if (tb.FontStyle != targetFontStyle)
+            {
+                tb.FontStyle = targetFontStyle;
+                measureRelevantChanged = true;
+            }
 
             if (fontStyleOrWeightChanged && !string.IsNullOrEmpty(rec.CustomFontFamily))
             {
                 ApplyResolvedFontFamily(rec);
             }
 
-            switch (tv.TextAlign)
+            TextAlignment targetAlign = tv.TextAlign switch
             {
-                case 2: tb.TextAlignment = TextAlignment.Center; break;
-                case 3:
-                case 4: tb.TextAlignment = TextAlignment.Right; break;
-                case 5: tb.TextAlignment = TextAlignment.Justify; break;
-                default: tb.TextAlignment = TextAlignment.Left; break;
+                2 => TextAlignment.Center,
+                3 => TextAlignment.Right,
+                4 => TextAlignment.Right,
+                5 => TextAlignment.Justify,
+                _ => TextAlignment.Left,
+            };
+            if (tb.TextAlignment != targetAlign)
+            {
+                tb.TextAlignment = targetAlign;
             }
 
-            if (tv.LineHeight > 0)
+            double targetLineHeight = tv.LineHeight > 0
+                ? (tv.LineHeightIsPx != 0 ? tv.LineHeight : tv.LineHeight * fontSize)
+                : 0.0;
+            LineStackingStrategy targetStrategy = tv.LineHeight > 0
+                ? LineStackingStrategy.BlockLineHeight
+                : LineStackingStrategy.MaxHeight;
+            if (Math.Abs(tb.LineHeight - targetLineHeight) > 1e-4)
             {
-                tb.LineHeight = tv.LineHeightIsPx != 0 ? tv.LineHeight : tv.LineHeight * fontSize;
-                tb.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+                tb.LineHeight = targetLineHeight;
+                measureRelevantChanged = true;
             }
-            else
+            if (tb.LineStackingStrategy != targetStrategy)
             {
-                tb.LineHeight = 0;
-                tb.LineStackingStrategy = LineStackingStrategy.MaxHeight;
+                tb.LineStackingStrategy = targetStrategy;
+                measureRelevantChanged = true;
             }
 
-            tb.CharacterSpacing = Math.Abs(tv.LetterSpacing) > 1e-4f
+            int targetCharSpacing = Math.Abs(tv.LetterSpacing) > 1e-4f
                 ? (int)Math.Round((tv.LetterSpacing / Math.Max(fontSize, 1.0)) * 1000.0)
                 : 0;
+            if (tb.CharacterSpacing != targetCharSpacing)
+            {
+                tb.CharacterSpacing = targetCharSpacing;
+                measureRelevantChanged = true;
+            }
 
             TextDecorations deco = TextDecorations.None;
             if ((tv.DecorationLine & NsMasonNative.TextDecoUnderline) != 0) deco |= TextDecorations.Underline;
             if ((tv.DecorationLine & NsMasonNative.TextDecoLineThrough) != 0) deco |= TextDecorations.Strikethrough;
-            tb.TextDecorations = deco;
+            if (tb.TextDecorations != deco)
+            {
+                tb.TextDecorations = deco;
+            }
 
-            tb.MaxLines = tv.LineClamp;
-            tb.TextTrimming = tv.TextOverflow == 1 ? TextTrimming.CharacterEllipsis : TextTrimming.None;
+            if (tb.MaxLines != tv.LineClamp)
+            {
+                tb.MaxLines = tv.LineClamp;
+                measureRelevantChanged = true;
+            }
+
+            TextTrimming targetTrimming = tv.TextOverflow == 1 ? TextTrimming.CharacterEllipsis : TextTrimming.None;
+            if (tb.TextTrimming != targetTrimming)
+            {
+                tb.TextTrimming = targetTrimming;
+                measureRelevantChanged = true;
+            }
 
             bool noWrap = tv.WhiteSpace == 1 || tv.WhiteSpace == 2 || tv.TextWrap == 1;
-            tb.TextWrapping = noWrap ? TextWrapping.NoWrap : TextWrapping.WrapWholeWords;
+            TextWrapping targetWrapping = noWrap ? TextWrapping.NoWrap : TextWrapping.WrapWholeWords;
+            if (tb.TextWrapping != targetWrapping)
+            {
+                tb.TextWrapping = targetWrapping;
+                measureRelevantChanged = true;
+            }
 
             if (rec.TextTransform != tv.TextTransform)
             {
                 rec.TextTransform = tv.TextTransform;
                 tb.Text = ApplyTextTransform(rec.RawText, rec.TextTransform);
+                measureRelevantChanged = true;
+            }
+
+            if (measureRelevantChanged)
+            {
+                rec.TextMeasureGen++;
             }
         }
 
         private void ApplyInputTypography(NodeRecord rec, ref NsTextVisual tv)
         {
-            Color fgColor = ColorFromRgba(tv.Color);
-            bool hasFg = fgColor.A > 0;
-            var fg = hasFg ? new SolidColorBrush(fgColor) : null;
+            uint fgRgba = tv.Color;
+            bool hasFg = (fgRgba & 0xFFu) > 0u;
+            Brush fg = hasFg ? GetCachedBrush(fgRgba) : null;
             double fontSize = tv.FontSize > 0 ? tv.FontSize : 14.0;
             ushort weightVal = tv.FontWeight >= 100 && tv.FontWeight <= 950 ? tv.FontWeight : (ushort)400;
             var weight = new FontWeight { Weight = weightVal };
@@ -1685,19 +2045,19 @@ namespace NativeScript.Experiment.MasonV2
 
             if (rec.TextBoxControl != null)
             {
-                if (hasFg) rec.TextBoxControl.Foreground = fg;
-                rec.TextBoxControl.FontSize = fontSize;
-                rec.TextBoxControl.FontWeight = weight;
-                rec.TextBoxControl.FontStyle = style;
-                ApplyTextBoxChromeResources(rec.TextBoxControl, hasFg ? fgColor : (Color?)null);
+                if (hasFg && !ReferenceEquals(rec.TextBoxControl.Foreground, fg)) rec.TextBoxControl.Foreground = fg;
+                if (Math.Abs(rec.TextBoxControl.FontSize - fontSize) > 1e-4) rec.TextBoxControl.FontSize = fontSize;
+                if (rec.TextBoxControl.FontWeight.Weight != weightVal) rec.TextBoxControl.FontWeight = weight;
+                if (rec.TextBoxControl.FontStyle != style) rec.TextBoxControl.FontStyle = style;
+                ApplyTextBoxChromeResources(rec, rec.TextBoxControl, fgRgba, hasFg);
             }
             if (rec.PasswordBoxControl != null)
             {
-                if (hasFg) rec.PasswordBoxControl.Foreground = fg;
-                rec.PasswordBoxControl.FontSize = fontSize;
-                rec.PasswordBoxControl.FontWeight = weight;
-                rec.PasswordBoxControl.FontStyle = style;
-                ApplyTextBoxChromeResources(rec.PasswordBoxControl, hasFg ? fgColor : (Color?)null);
+                if (hasFg && !ReferenceEquals(rec.PasswordBoxControl.Foreground, fg)) rec.PasswordBoxControl.Foreground = fg;
+                if (Math.Abs(rec.PasswordBoxControl.FontSize - fontSize) > 1e-4) rec.PasswordBoxControl.FontSize = fontSize;
+                if (rec.PasswordBoxControl.FontWeight.Weight != weightVal) rec.PasswordBoxControl.FontWeight = weight;
+                if (rec.PasswordBoxControl.FontStyle != style) rec.PasswordBoxControl.FontStyle = style;
+                ApplyTextBoxChromeResources(rec, rec.PasswordBoxControl, fgRgba, hasFg);
             }
 
             if (fontStyleOrWeightChanged && !string.IsNullOrEmpty(rec.CustomFontFamily))
@@ -1708,7 +2068,7 @@ namespace NativeScript.Experiment.MasonV2
 
         /// <summary>
         /// Lightly extracts CSS properties that are not stored in fixed-size `NsVisualStyle`
-        /// (`display: none`, `overflow`, `font-family`, leaf `padding`).
+        /// (`display: none`, `overflow`, `font-family`, leaf `padding`, fixed-size hints).
         /// </summary>
         private void ApplyCssSidecarProps(NodeRecord rec, string css)
         {
@@ -1735,7 +2095,9 @@ namespace NativeScript.Experiment.MasonV2
 
                     if (prop == "display")
                     {
-                        if (string.Equals(val, "none", StringComparison.OrdinalIgnoreCase) && rec.OuterElement != null)
+                        if (string.Equals(val, "none", StringComparison.OrdinalIgnoreCase) &&
+                            rec.OuterElement != null &&
+                            rec.OuterElement.Visibility != Visibility.Collapsed)
                         {
                             rec.OuterElement.Visibility = Visibility.Collapsed;
                         }
@@ -1752,6 +2114,25 @@ namespace NativeScript.Experiment.MasonV2
                     else if (prop == "font-family" && val.Length > 0)
                     {
                         SetFontFamilyInternal(rec.Id, val);
+                    }
+                    else if (prop == "width")
+                    {
+                        rec.HasExplicitFixedWidth = TryParsePx(val, out var wp) && wp > 0;
+                    }
+                    else if (prop == "height")
+                    {
+                        rec.HasExplicitFixedHeight = TryParsePx(val, out var hp) && hp > 0;
+                    }
+                    else if (prop == "flex")
+                    {
+                        rec.HasFlexGrow =
+                            !string.Equals(val, "none", StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(val, "initial", StringComparison.OrdinalIgnoreCase) &&
+                            !val.StartsWith("0", StringComparison.Ordinal);
+                    }
+                    else if (prop == "flex-grow")
+                    {
+                        rec.HasFlexGrow = double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out var fgVal) && fgVal > 0;
                     }
                     else if (rec.LeafBorder != null || rec.ScrollControl != null)
                     {
@@ -1771,9 +2152,10 @@ namespace NativeScript.Experiment.MasonV2
                 i = semi < 0 ? len : semi + 1;
             }
 
-            if (sawOverflow)
+            if (sawOverflow && rec.CssWantsClip != shouldClip)
             {
                 rec.CssWantsClip = shouldClip;
+                rec.VisualGen++;
                 double aw = rec.OuterElement != null ? rec.OuterElement.ActualWidth : 0;
                 double ah = rec.OuterElement != null ? rec.OuterElement.ActualHeight : 0;
                 UpdateNodeClip(rec, aw, ah);
@@ -1787,7 +2169,11 @@ namespace NativeScript.Experiment.MasonV2
                 rec.PadLeft = pl;
                 if (rec.LeafBorder != null)
                 {
-                    rec.LeafBorder.Padding = new Thickness(pl, pt, pr, pb);
+                    var nextPad = new Thickness(pl, pt, pr, pb);
+                    if (rec.LeafBorder.Padding != nextPad)
+                    {
+                        rec.LeafBorder.Padding = nextPad;
+                    }
                 }
             }
         }
@@ -1904,6 +2290,16 @@ namespace NativeScript.Experiment.MasonV2
         {
             if (!_nodes.TryGetValue(nodeId, out var rec)) return;
 
+            if (rec.LastVisualAppliedGen == rec.VisualGen &&
+                Math.Abs(rec.LastVisualW - width) <= 0.01 &&
+                Math.Abs(rec.LastVisualH - height) <= 0.01)
+            {
+                return;
+            }
+            rec.LastVisualW = width;
+            rec.LastVisualH = height;
+            rec.LastVisualAppliedGen = rec.VisualGen;
+
             UpdateNodeClip(rec, width, height);
 
             if (rec.HasCornerRadius && width > 0 && height > 0)
@@ -1912,15 +2308,16 @@ namespace NativeScript.Experiment.MasonV2
 
                 if (rec.LeafBorder != null)
                 {
-                    rec.LeafBorder.CornerRadius = cr;
+                    if (rec.LeafBorder.CornerRadius != cr) rec.LeafBorder.CornerRadius = cr;
                 }
                 else if (rec.ScrollControl != null)
                 {
-                    rec.ScrollControl.CornerRadius = cr;
+                    if (rec.ScrollControl.CornerRadius != cr) rec.ScrollControl.CornerRadius = cr;
                 }
                 else if (rec.PanelControl != null)
                 {
-                    rec.PanelControl.EnsureChromeBorder().CornerRadius = cr;
+                    var chrome = rec.PanelControl.EnsureChromeBorder();
+                    if (chrome.CornerRadius != cr) chrome.CornerRadius = cr;
                 }
             }
 
@@ -1928,6 +2325,38 @@ namespace NativeScript.Experiment.MasonV2
             {
                 ApplyTransformVisual(rec.OuterElement, ref rec.LastTransform, width, height);
             }
+        }
+
+        private static bool TransformsEqual(ref NsTransformVisual a, ref NsTransformVisual b)
+        {
+            return a.HasTransform == b.HasTransform &&
+                   a.M0 == b.M0 && a.M1 == b.M1 && a.M2 == b.M2 && a.M3 == b.M3 && a.M4 == b.M4 && a.M5 == b.M5 &&
+                   a.OriginX == b.OriginX && a.OriginY == b.OriginY &&
+                   a.TranslatePctX == b.TranslatePctX && a.TranslatePctY == b.TranslatePctY &&
+                   a.OriginIsPct0 == b.OriginIsPct0 && a.OriginIsPct1 == b.OriginIsPct1;
+        }
+
+        private static bool GradientsEqual(ref NsGradient a, ref NsGradient b)
+        {
+            if (a.Kind != b.Kind || a.Repeating != b.Repeating || a.Shape != b.Shape ||
+                a.StopCount != b.StopCount || a.AngleDeg != b.AngleDeg ||
+                a.CenterX != b.CenterX || a.CenterY != b.CenterY ||
+                a.CenterIsPct0 != b.CenterIsPct0 || a.CenterIsPct1 != b.CenterIsPct1)
+            {
+                return false;
+            }
+            int count = Math.Min((int)a.StopCount, 8);
+            for (int i = 0; i < count; i++)
+            {
+                var sa = a.GetStop(i);
+                var sb = b.GetStop(i);
+                if (sa.ColorRgba != sb.ColorRgba || sa.Position != sb.Position ||
+                    sa.HasPosition != sb.HasPosition || sa.PositionIsPx != sb.PositionIsPx)
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         private static void ApplyTransformVisual(FrameworkElement el, ref NsTransformVisual tr, double width, double height)
@@ -1971,13 +2400,13 @@ namespace NativeScript.Experiment.MasonV2
             return brush;
         }
 
-        private static Color PickBorderColor(NsBorderSpec b)
+        private static uint PickBorderColorRgba(NsBorderSpec b)
         {
-            if (b.Width0 > 0 && b.Style0 != 0) return ColorFromRgba(b.Color0);
-            if (b.Width1 > 0 && b.Style1 != 0) return ColorFromRgba(b.Color1);
-            if (b.Width2 > 0 && b.Style2 != 0) return ColorFromRgba(b.Color2);
-            if (b.Width3 > 0 && b.Style3 != 0) return ColorFromRgba(b.Color3);
-            return ColorFromRgba(b.Color0);
+            if (b.Width0 > 0 && b.Style0 != 0) return b.Color0;
+            if (b.Width1 > 0 && b.Style1 != 0) return b.Color1;
+            if (b.Width2 > 0 && b.Style2 != 0) return b.Color2;
+            if (b.Width3 > 0 && b.Style3 != 0) return b.Color3;
+            return b.Color0;
         }
 
         private static Color ColorFromRgba(uint rgba)
@@ -1996,14 +2425,20 @@ namespace NativeScript.Experiment.MasonV2
         private void SetOpacityInternal(int nodeId, double opacity)
         {
             if (!_nodes.TryGetValue(nodeId, out var rec) || rec.OuterElement == null) return;
-            rec.OuterElement.Opacity = Math.Clamp(opacity, 0.0, 1.0);
+            double clamped = Math.Clamp(opacity, 0.0, 1.0);
+            if (Math.Abs(rec.OuterElement.Opacity - clamped) > 1e-4)
+            {
+                rec.OuterElement.Opacity = clamped;
+            }
         }
 
         private void SetClipInternal(int nodeId, bool clip)
         {
             if (!_nodes.TryGetValue(nodeId, out var rec)) return;
+            if (rec.ExplicitClipSet && rec.ExplicitClipValue == clip) return;
             rec.ExplicitClipSet = true;
             rec.ExplicitClipValue = clip;
+            rec.VisualGen++;
             double aw = rec.OuterElement != null ? rec.OuterElement.ActualWidth : 0;
             double ah = rec.OuterElement != null ? rec.OuterElement.ActualHeight : 0;
             UpdateNodeClip(rec, aw, ah);
@@ -2013,6 +2448,7 @@ namespace NativeScript.Experiment.MasonV2
         {
             if (!_nodes.TryGetValue(nodeId, out var rec) || rec.OuterElement == null) return;
             rec.HasPercentTransform = false;
+            rec.HasActiveTransform = false;
             rec.OuterElement.RenderTransformOrigin = new Point(0.5, 0.5);
             if (rec.OuterElement.RenderTransform is CompositeTransform ct)
             {
@@ -2039,10 +2475,44 @@ namespace NativeScript.Experiment.MasonV2
         {
             if (!_nodes.TryGetValue(nodeId, out var rec)) return;
             string next = text ?? string.Empty;
+            if (string.Equals(rec.RawText, next, StringComparison.Ordinal)) return;
+            string prev = rec.RawText;
             rec.RawText = next;
             if (rec.TextControl != null)
             {
+                rec.TextMeasureGen++;
                 rec.TextControl.Text = ApplyTextTransform(next, rec.TextTransform);
+
+                // Avoid full-ancestor XAML re-layout when the TextBlock's arranged box cannot change.
+                if (rec.LastArrangedW > 0 && rec.LastArrangedH > 0)
+                {
+                    if (rec.HasExplicitFixedWidth && rec.HasExplicitFixedHeight)
+                    {
+                        return;
+                    }
+                    if (rec.TextControl.TextWrapping == TextWrapping.NoWrap &&
+                        rec.TextControl.TextTrimming == TextTrimming.CharacterEllipsis)
+                    {
+                        if ((rec.HasExplicitFixedWidth || rec.HasFlexGrow) &&
+                            !string.IsNullOrEmpty(prev) && !string.IsNullOrEmpty(next))
+                        {
+                            return;
+                        }
+                        try
+                        {
+                            rec.TextControl.Measure(new Size(rec.LastArrangedW, double.PositiveInfinity));
+                            Size ds = rec.TextControl.DesiredSize;
+                            double newW = Math.Min(Math.Ceiling(SanitizePositive(ds.Width)), rec.LastArrangedW);
+                            double newH = Math.Ceiling(SanitizePositive(ds.Height));
+                            if (Math.Abs(newW - rec.LastArrangedW) <= 0.5 && Math.Abs(newH - rec.LastArrangedH) <= 0.5)
+                            {
+                                return;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+
                 MarkDirtyInternal(nodeId);
             }
             else if (rec.TextBoxControl != null || rec.PasswordBoxControl != null)
@@ -2212,7 +2682,8 @@ namespace NativeScript.Experiment.MasonV2
                         Background = TransparentHitBrush,
                         BorderThickness = new Thickness(0),
                     };
-                    ApplyTextBoxChromeResources(pb, null);
+                    rec.TextBoxChromeInitialized = false;
+                    ApplyTextBoxChromeResources(rec, pb, 0u, false);
                     if (!string.IsNullOrEmpty(rec.CustomFontFamily))
                     {
                         var ff = ResolveFontFamily(rec.CustomFontFamily, rec.CurrentFontWeight, rec.CurrentFontItalic);
@@ -2225,6 +2696,10 @@ namespace NativeScript.Experiment.MasonV2
                 else
                 {
                     var tb = CreateConfiguredTextBox(multiline, rec.InputRows);
+                    rec.TextBoxChromeInitialized = true;
+                    rec.LastTextBoxTransparent = true;
+                    rec.LastTextBoxHasFg = false;
+                    rec.LastTextBoxFgRgba = 0;
                     if (!string.IsNullOrEmpty(rec.CustomFontFamily))
                     {
                         var ff = ResolveFontFamily(rec.CustomFontFamily, rec.CurrentFontWeight, rec.CurrentFontItalic);
@@ -2335,7 +2810,7 @@ namespace NativeScript.Experiment.MasonV2
             }
         }
 
-        private static TextBox CreateConfiguredTextBox(bool multiline, int rows)
+        private TextBox CreateConfiguredTextBox(bool multiline, int rows)
         {
             var tb = new TextBox
             {
@@ -2346,47 +2821,71 @@ namespace NativeScript.Experiment.MasonV2
                 BorderBrush = TransparentHitBrush,
                 BorderThickness = new Thickness(0),
             };
-            ApplyTextBoxChromeResources(tb, null);
+            ApplyTextBoxChromeResources(null, tb, 0u, false);
             return tb;
         }
 
-        private static void ApplyTextBoxChromeResources(Control ctrl, Color? fgColor)
+        private void ApplyTextBoxChromeResources(NodeRecord rec, Control ctrl, uint fgRgba, bool hasFg)
         {
             if (ctrl == null) return;
-            ctrl.Background = TransparentHitBrush;
-            ctrl.BorderBrush = TransparentHitBrush;
-            ctrl.BorderThickness = new Thickness(0);
+            if (rec != null &&
+                rec.TextBoxChromeInitialized &&
+                rec.LastTextBoxTransparent &&
+                rec.LastTextBoxHasFg == hasFg &&
+                (!hasFg || rec.LastTextBoxFgRgba == fgRgba))
+            {
+                return;
+            }
+
+            if (!ReferenceEquals(ctrl.Background, TransparentHitBrush)) ctrl.Background = TransparentHitBrush;
+            if (!ReferenceEquals(ctrl.BorderBrush, TransparentHitBrush)) ctrl.BorderBrush = TransparentHitBrush;
+            var zeroThick = new Thickness(0);
+            if (ctrl.BorderThickness != zeroThick) ctrl.BorderThickness = zeroThick;
 
             var res = ctrl.Resources;
-            if (res == null) return;
-            res["TextControlBackground"] = TransparentHitBrush;
-            res["TextControlBackgroundPointerOver"] = TransparentHitBrush;
-            res["TextControlBackgroundFocused"] = TransparentHitBrush;
-            res["TextControlBackgroundDisabled"] = TransparentHitBrush;
-            res["TextControlBorderBrush"] = TransparentHitBrush;
-            res["TextControlBorderBrushPointerOver"] = TransparentHitBrush;
-            res["TextControlBorderBrushFocused"] = TransparentHitBrush;
-            res["TextControlBorderBrushDisabled"] = TransparentHitBrush;
-            res["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
-
-            if (fgColor.HasValue)
+            if (res != null)
             {
-                Color c = fgColor.Value;
-                var fgBrush = new SolidColorBrush(c);
-                var phColor = Color.FromArgb((byte)Math.Clamp((int)(c.A * 0.6), 96, 220), c.R, c.G, c.B);
-                var phBrush = new SolidColorBrush(phColor);
-
-                res["TextControlForeground"] = fgBrush;
-                res["TextControlForegroundPointerOver"] = fgBrush;
-                res["TextControlForegroundFocused"] = fgBrush;
-                res["TextControlPlaceholderForeground"] = phBrush;
-                res["TextControlPlaceholderForegroundPointerOver"] = phBrush;
-                res["TextControlPlaceholderForegroundFocused"] = phBrush;
-
-                if (ctrl is TextBox tb)
+                if (rec == null || !rec.TextBoxChromeInitialized || !rec.LastTextBoxTransparent)
                 {
-                    tb.PlaceholderForeground = phBrush;
+                    res["TextControlBackground"] = TransparentHitBrush;
+                    res["TextControlBackgroundPointerOver"] = TransparentHitBrush;
+                    res["TextControlBackgroundFocused"] = TransparentHitBrush;
+                    res["TextControlBackgroundDisabled"] = TransparentHitBrush;
+                    res["TextControlBorderBrush"] = TransparentHitBrush;
+                    res["TextControlBorderBrushPointerOver"] = TransparentHitBrush;
+                    res["TextControlBorderBrushFocused"] = TransparentHitBrush;
+                    res["TextControlBorderBrushDisabled"] = TransparentHitBrush;
+                    res["TextControlBorderThemeThicknessFocused"] = zeroThick;
                 }
+
+                if (hasFg)
+                {
+                    Color c = ColorFromRgba(fgRgba);
+                    var fgBrush = GetCachedBrush(fgRgba);
+                    byte phA = (byte)Math.Clamp((int)(c.A * 0.6), 96, 220);
+                    uint phRgba = ((uint)c.R << 24) | ((uint)c.G << 16) | ((uint)c.B << 8) | phA;
+                    var phBrush = GetCachedBrush(phRgba);
+
+                    res["TextControlForeground"] = fgBrush;
+                    res["TextControlForegroundPointerOver"] = fgBrush;
+                    res["TextControlForegroundFocused"] = fgBrush;
+                    res["TextControlPlaceholderForeground"] = phBrush;
+                    res["TextControlPlaceholderForegroundPointerOver"] = phBrush;
+                    res["TextControlPlaceholderForegroundFocused"] = phBrush;
+
+                    if (ctrl is TextBox tb && !ReferenceEquals(tb.PlaceholderForeground, phBrush))
+                    {
+                        tb.PlaceholderForeground = phBrush;
+                    }
+                }
+            }
+
+            if (rec != null)
+            {
+                rec.TextBoxChromeInitialized = true;
+                rec.LastTextBoxTransparent = true;
+                rec.LastTextBoxHasFg = hasFg;
+                rec.LastTextBoxFgRgba = hasFg ? fgRgba : 0u;
             }
         }
 
@@ -2490,14 +2989,23 @@ namespace NativeScript.Experiment.MasonV2
             EnsurePanelHitTestBackground(rec);
             if (rec.LeafBorder != null && !rec.HasExplicitVisualBg)
             {
-                rec.LeafBorder.Background = eventMask != 0 ? TransparentHitBrush : null;
+                Brush desired = eventMask != 0 ? TransparentHitBrush : null;
+                if (!ReferenceEquals(rec.LeafBorder.Background, desired))
+                {
+                    rec.LeafBorder.Background = desired;
+                }
             }
             if (rec.ScrollControl != null && !rec.HasExplicitVisualBg)
             {
-                rec.ScrollControl.Background = eventMask != 0 ? TransparentHitBrush : null;
+                Brush desired = eventMask != 0 ? TransparentHitBrush : null;
+                if (!ReferenceEquals(rec.ScrollControl.Background, desired))
+                {
+                    rec.ScrollControl.Background = desired;
+                }
             }
 
             bool needPointer = (eventMask & (EventTap | EventPointer | EventContextMenu)) != 0;
+            bool needPointerMove = (eventMask & EventPointerMove) != 0;
             bool needHover = (eventMask & EventHover) != 0;
             bool needWheel = (eventMask & EventWheel) != 0;
             bool needScroll = (eventMask & EventScroll) != 0;
@@ -2505,6 +3013,14 @@ namespace NativeScript.Experiment.MasonV2
             bool needFocus = (eventMask & EventFocus) != 0;
 
             if (needPointer && !rec.PointerHandlersHooked) HookPointerEvents(rec);
+            if (needPointerMove && !rec.PointerMoveHandlerHooked)
+            {
+                HookPointerMoveEvent(rec);
+            }
+            else if (!needPointerMove && rec.PointerMoveHandlerHooked)
+            {
+                UnhookPointerMoveEvent(rec);
+            }
             if (needHover && !rec.HoverHandlersHooked) HookHoverEvents(rec);
             if (needWheel && !rec.WheelHandlerHooked) HookWheelEvent(rec);
             if (needScroll && !rec.ScrollHandlerHooked) HookScrollEvent(rec);
@@ -2517,7 +3033,11 @@ namespace NativeScript.Experiment.MasonV2
             if (rec.PanelControl == null) return;
             // In WinUI 3, a Panel with null Background is invisible to pointer hit-testing.
             bool needsHitTest = rec.EventMask != 0 || rec.Opcode == OpcodeButton;
-            rec.PanelControl.Background = needsHitTest ? TransparentHitBrush : null;
+            Brush desired = needsHitTest ? TransparentHitBrush : null;
+            if (!ReferenceEquals(rec.PanelControl.Background, desired))
+            {
+                rec.PanelControl.Background = desired;
+            }
         }
 
         private void HookPointerEvents(NodeRecord rec)
@@ -2526,10 +3046,28 @@ namespace NativeScript.Experiment.MasonV2
             if (el == null) return;
             rec.PointerHandlersHooked = true;
             el.PointerPressed += OnElementPointerPressed;
-            el.PointerMoved += OnElementPointerMoved;
             el.PointerReleased += OnElementPointerReleased;
             el.PointerCanceled += OnElementPointerCanceled;
             el.Tag = rec.Id;
+        }
+
+        private void HookPointerMoveEvent(NodeRecord rec)
+        {
+            FrameworkElement el = rec.OuterElement;
+            if (el == null) return;
+            rec.PointerMoveHandlerHooked = true;
+            el.PointerMoved += OnElementPointerMoved;
+            el.Tag = rec.Id;
+        }
+
+        private void UnhookPointerMoveEvent(NodeRecord rec)
+        {
+            if (!rec.PointerMoveHandlerHooked) return;
+            rec.PointerMoveHandlerHooked = false;
+            if (rec.OuterElement != null)
+            {
+                rec.OuterElement.PointerMoved -= OnElementPointerMoved;
+            }
         }
 
         private void HookHoverEvents(NodeRecord rec)
@@ -2639,10 +3177,14 @@ namespace NativeScript.Experiment.MasonV2
                 if (rec.PointerHandlersHooked)
                 {
                     rec.OuterElement.PointerPressed -= OnElementPointerPressed;
-                    rec.OuterElement.PointerMoved -= OnElementPointerMoved;
                     rec.OuterElement.PointerReleased -= OnElementPointerReleased;
                     rec.OuterElement.PointerCanceled -= OnElementPointerCanceled;
                     rec.PointerHandlersHooked = false;
+                }
+                if (rec.PointerMoveHandlerHooked)
+                {
+                    rec.OuterElement.PointerMoved -= OnElementPointerMoved;
+                    rec.PointerMoveHandlerHooked = false;
                 }
                 if (rec.HoverHandlersHooked)
                 {
@@ -2709,7 +3251,7 @@ namespace NativeScript.Experiment.MasonV2
             if (e.Handled) return;
             if (!(sender is FrameworkElement el) || !(el.Tag is int nodeId) || !_nodes.TryGetValue(nodeId, out var rec)) return;
             _activePointers[(int)e.Pointer.PointerId] = e.Pointer;
-            if (HasSelfOrAncestorEventMask(nodeId, EventPointer))
+            if (HasSelfOrAncestorEventMask(nodeId, EventPointerMove))
             {
                 EmitEvent(nodeId, "pointermove", BuildPointerPayloadJson(el, e, false));
                 e.Handled = true;
