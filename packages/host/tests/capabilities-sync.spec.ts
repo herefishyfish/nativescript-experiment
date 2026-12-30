@@ -10,6 +10,7 @@ import {
   type CssCapabilityKey,
   type HostCapabilities,
 } from '../src/capabilities.js';
+import { WEB_HOST_CAPABILITIES } from '../src/web-capabilities.js';
 import { ANDROID_HOST_CAPABILITIES } from '../../host-android/src/capabilities.js';
 import { LINUX_HOST_CAPABILITIES } from '../../host-linux/src/capabilities.js';
 import { WINDOWS_HOST_CAPABILITIES } from '../../host-windows/src/capabilities.js';
@@ -332,11 +333,12 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
     ).toEqual([]);
   });
 
-  it('every host-<os> declares an explicit support level for all CSS_CAPABILITY_KEYS', () => {
+  it('every host-<os> and web target declares an explicit support level for all CSS_CAPABILITY_KEYS', () => {
     const allHosts: HostCapabilities[] = [
       ANDROID_HOST_CAPABILITIES,
       WINDOWS_HOST_CAPABILITIES,
       LINUX_HOST_CAPABILITIES,
+      WEB_HOST_CAPABILITIES,
     ];
     const valid = new Set<CapabilitySupport>(['supported', 'partial', 'unsupported']);
 
@@ -347,6 +349,23 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
         expect(valid.has(host.css[k])).toBe(true);
       }
     }
+  });
+
+  it('WEB_HOST_CAPABILITIES marks all CSS_CAPABILITY_KEYS supported with modern web extensions', () => {
+    expect(WEB_HOST_CAPABILITIES.platform).toBe('web');
+    expect(WEB_HOST_CAPABILITIES.tier1).toBe('full');
+    expect(Object.keys(WEB_HOST_CAPABILITIES.css)).toHaveLength(CSS_CAPABILITY_KEYS.length);
+    for (const key of CSS_CAPABILITY_KEYS) {
+      expect(WEB_HOST_CAPABILITIES.css[key]).toBe('supported');
+    }
+    expect(WEB_HOST_CAPABILITIES.extensions).toEqual({
+      cssGrid: true,
+      containerQueries: true,
+      keyframes: true,
+      colorMix: true,
+      backdropFilter: true,
+      pseudoElements: true,
+    });
   });
 
   it('Android HOST_CAPABILITIES matches NsMasonViews.kt + NsCssDrawable.kt + NsMasonBackend.kt bidirectionally', () => {
@@ -457,10 +476,20 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
     });
     expect(linuxDiags.map((d) => d.capability)).toEqual(['backdrop-filter']);
 
+    const webDiags = checkCssAgainstCapabilities(sampleCss, WEB_HOST_CAPABILITIES, {
+      filePath: 'src/app.css',
+    });
+    expect(webDiags).toEqual([]);
+
     // Platform-suffixed stylesheet is explicitly scoped and produces zero diagnostics
     const scopedDiags = checkCssAgainstCapabilities(sampleCss, WINDOWS_HOST_CAPABILITIES, {
       filePath: 'src/app.android.css',
     });
     expect(scopedDiags).toEqual([]);
+
+    const webScopedDiags = checkCssAgainstCapabilities(sampleCss, WINDOWS_HOST_CAPABILITIES, {
+      filePath: 'src/app.web.css',
+    });
+    expect(webScopedDiags).toEqual([]);
   });
 });

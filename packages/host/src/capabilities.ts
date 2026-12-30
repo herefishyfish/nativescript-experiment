@@ -69,8 +69,10 @@ export type CapabilitySupport = 'supported' | 'partial' | 'unsupported';
 
 export type CssParityMode = 'warn' | 'strict' | 'off';
 
+export type CapabilityPlatform = HostPlatform | 'web';
+
 export interface HostCapabilities {
-  readonly platform: HostPlatform;
+  readonly platform: CapabilityPlatform;
   /** Tier 1 core contract: Rust layout, built-in OS views, 0x09/0xFF plugins, 0x64/0x65 a11y, 0x68/0x69 NSA1. */
   readonly tier1: 'full' | 'partial';
   /** Per-property visual CSS support backed by real native views on this OS. */
@@ -104,6 +106,8 @@ export const CSS_PROPERTY_TO_CAPABILITY: Readonly<Record<string, CssCapabilityKe
   'background-image': 'background-image',
   'background-clip': 'background-clip',
   'background-size': 'background-size',
+  'background-position': 'background-image',
+  'background-repeat': 'background-image',
   'border': 'border',
   'border-top': 'border',
   'border-right': 'border',
@@ -148,6 +152,11 @@ export const CSS_PROPERTY_TO_CAPABILITY: Readonly<Record<string, CssCapabilityKe
   'border-block-style': 'border-style',
   'border-block-start-style': 'border-style',
   'border-block-end-style': 'border-style',
+  'outline': 'border',
+  'outline-width': 'border',
+  'outline-color': 'border',
+  'outline-offset': 'border',
+  'outline-style': 'border-style',
   'border-radius': 'border-radius',
   'border-top-left-radius': 'border-radius',
   'border-top-right-radius': 'border-radius',
@@ -195,6 +204,8 @@ export const CSS_PROPERTY_TO_CAPABILITY: Readonly<Record<string, CssCapabilityKe
   'object-fit': 'object-fit',
   'object-position': 'object-position',
   'pointer-events': 'pointer-events',
+  'user-select': 'pointer-events',
+  '-webkit-user-select': 'pointer-events',
   'cursor': 'cursor',
   'list-style': 'list-style',
   'list-style-type': 'list-style',
@@ -202,7 +213,7 @@ export const CSS_PROPERTY_TO_CAPABILITY: Readonly<Record<string, CssCapabilityKe
 });
 
 export interface CssParityDiagnostic {
-  readonly platform: HostPlatform;
+  readonly platform: CapabilityPlatform;
   readonly property: string;
   readonly capability: CssCapabilityKey;
   readonly support: 'unsupported' | 'partial';
@@ -210,7 +221,7 @@ export interface CssParityDiagnostic {
   readonly message: string;
 }
 
-const PLATFORM_SUFFIX_CSS_RE = /\.(android|ios|linux|macos|windows)\.css$/i;
+const PLATFORM_SUFFIX_CSS_RE = /\.(android|ios|linux|macos|windows|web)\.css$/i;
 
 function stripCommentsAndSupportsBlocks(css: string): string {
   const noComments = css.replace(/\/\*[\s\S]*?\*\//g, '');

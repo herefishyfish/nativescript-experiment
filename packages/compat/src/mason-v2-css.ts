@@ -278,6 +278,18 @@ export function buildMasonCssBlock(view: View, mode: MasonCssSyncMode = 'view'):
   const v = view as unknown as Record<string, unknown>;
   const rawMath = getMasonRawCssMathMap(view);
   const emittedRawMath = new Set<string>();
+  const styleBag = (view as unknown as { _style?: Record<string, unknown> })._style;
+
+  const readExtraStyleString = (camel: string, kebab: string): string | null => {
+    const raw =
+      v[camel] ??
+      (kebab !== camel ? v[kebab] : undefined) ??
+      styleBag?.[camel] ??
+      (kebab !== camel ? styleBag?.[kebab] : undefined);
+    if (raw === undefined || raw === null) return null;
+    const s = String(raw).trim();
+    return s.length > 0 ? s : null;
+  };
 
   const pushLengthProp = (cssName: string, isSet: boolean, rawVal: unknown): void => {
     const mathExpr = rawMath?.get(cssName);
@@ -410,6 +422,17 @@ export function buildMasonCssBlock(view: View, mode: MasonCssSyncMode = 'view'):
   }
   if (boxSizingProperty.isSet(view) && v['boxSizing']) {
     parts.push(`box-sizing:${String(v['boxSizing'])}`);
+  } else {
+    const bs = readExtraStyleString('boxSizing', 'box-sizing');
+    if (bs) parts.push(`box-sizing:${bs}`);
+  }
+  const containerType = readExtraStyleString('containerType', 'container-type');
+  if (containerType) {
+    parts.push(`container-type:${containerType}`);
+  }
+  const containerName = readExtraStyleString('containerName', 'container-name');
+  if (containerName) {
+    parts.push(`container-name:${containerName}`);
   }
 
   // ---- Margins ----
@@ -430,6 +453,9 @@ export function buildMasonCssBlock(view: View, mode: MasonCssSyncMode = 'view'):
   }
   if (userSelectProperty.isSet(view) && v['userSelect']) {
     parts.push(`user-select:${String(v['userSelect'])}`);
+  } else {
+    const us = readExtraStyleString('userSelect', 'user-select');
+    if (us) parts.push(`user-select:${us}`);
   }
   const hasTransform =
     translateXProperty.isSet(view) ||
@@ -593,10 +619,19 @@ export function buildMasonCssBlock(view: View, mode: MasonCssSyncMode = 'view'):
   }
   if (outlineProperty.isSet(view) && typeof v['outline'] === 'string' && v['outline'].trim()) {
     parts.push(`outline:${v['outline'].trim()}`);
+  } else {
+    const out = readExtraStyleString('outline', 'outline');
+    if (out) parts.push(`outline:${out}`);
   }
   if (outlineOffsetProperty.isSet(view)) {
     const oo = formatMasonLength(v['outlineOffset']);
     if (oo) parts.push(`outline-offset:${oo}`);
+  } else {
+    const ooRaw = readExtraStyleString('outlineOffset', 'outline-offset');
+    if (ooRaw) {
+      const oo = formatMasonLength(ooRaw);
+      if (oo) parts.push(`outline-offset:${oo}`);
+    }
   }
   if (directionProperty.isSet(view) && typeof view.direction === 'string' && view.direction.trim()) {
     parts.push(`direction:${view.direction.trim()}`);
@@ -622,8 +657,29 @@ export function buildMasonCssBlock(view: View, mode: MasonCssSyncMode = 'view'):
       parts.push(`transition-delay:${v['transitionDelay'].trim()}`);
     }
   }
-  if (animationProperty.isSet(view) && typeof v['animation'] === 'string' && v['animation'].trim()) {
-    parts.push(`animation:${v['animation'].trim()}`);
+  const animShorthand =
+    animationProperty.isSet(view) && typeof v['animation'] === 'string' && v['animation'].trim()
+      ? v['animation'].trim()
+      : readExtraStyleString('animation', 'animation');
+  if (animShorthand) {
+    parts.push(`animation:${animShorthand}`);
+  }
+  const animLonghands: ReadonlyArray<readonly [string, string]> = [
+    ['animationName', 'animation-name'],
+    ['animationDuration', 'animation-duration'],
+    ['animationTimingFunction', 'animation-timing-function'],
+    ['animationDelay', 'animation-delay'],
+    ['animationIterationCount', 'animation-iteration-count'],
+    ['animationDirection', 'animation-direction'],
+    ['animationFillMode', 'animation-fill-mode'],
+    ['animationPlayState', 'animation-play-state'],
+  ];
+  for (let i = 0; i < animLonghands.length; i++) {
+    const [camel, kebab] = animLonghands[i]!;
+    const val = readExtraStyleString(camel, kebab);
+    if (val) {
+      parts.push(`${kebab}:${val}`);
+    }
   }
 
   // ---- Typography (Text / Input / TextArea / Button nodes, plus explicit white-space/word-break/overflow-wrap) ----

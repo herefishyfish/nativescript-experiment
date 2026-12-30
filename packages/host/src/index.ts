@@ -196,9 +196,12 @@ export {
   checkCssAgainstCapabilities,
   defineHostCapabilities,
   resolveCssCapabilityKey,
+  type CapabilityPlatform,
   type CapabilitySupport,
   type CssCapabilityKey,
   type CssParityDiagnostic,
   type CssParityMode,
   type HostCapabilities,
 } from './capabilities.js';
+
+export { WEB_HOST_CAPABILITIES } from './web-capabilities.js';

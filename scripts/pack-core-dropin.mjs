@@ -309,6 +309,15 @@ function buildDtsDeclarations(pkgDir) {
     "export * from './types/compat/css/css-shorthands.js';",
     "export * from './types/compat/css/ua-styles.js';",
     "export * from './types/compat/css/css-transitions.js';",
+    "export * from './types/compat/css/css-colors.js';",
+    "export * from './types/compat/css/css-math.js';",
+    "export * from './types/compat/css/css-keyframes.js';",
+    "export * from './types/compat/css/media-container-queries.js';",
+    "export * from './types/compat/css/generated-content.js';",
+    "export * from './types/compat/web/observers.js';",
+    "export * from './types/compat/web/computed-style.js';",
+    "export * from './types/compat/web/aria.js';",
+    "export * from './types/compat/web/html-elements.js';",
     '',
   ].join('\n');
   writeFileSync(path.join(pkgDir, 'mason-v2.d.ts'), masonV2RootDts, 'utf8');

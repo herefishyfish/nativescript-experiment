@@ -21,6 +21,13 @@ img, Img,
 input, Input,
 textarea, TextArea,
 button, Button,
+details, summary,
+table, thead, tbody, tfoot, tr, th, td,
+select, option,
+list, List,
+listview, ListView,
+collectionview, CollectionView,
+nscollectionview, NsCollectionView,
 gridlayout, GridLayout,
 stacklayout, StackLayout,
 flexboxlayout, FlexboxLayout,
@@ -48,7 +55,59 @@ img, Img {
   object-fit: contain;
 }
 
-scroll, Scroll {
+details {
+  display: block;
+}
+
+summary {
+  display: list-item;
+  cursor: pointer;
+}
+
+table {
+  display: table;
+  border-collapse: collapse;
+}
+
+thead {
+  display: table-header-group;
+}
+
+tbody {
+  display: table-row-group;
+}
+
+tfoot {
+  display: table-footer-group;
+}
+
+tr {
+  display: table-row;
+}
+
+th, td {
+  display: table-cell;
+  vertical-align: inherit;
+}
+
+th {
+  font-weight: bold;
+  text-align: start;
+}
+
+select {
+  display: inline-block;
+}
+
+option {
+  display: block;
+}
+
+scroll, Scroll,
+list, List,
+listview, ListView,
+collectionview, CollectionView,
+nscollectionview, NsCollectionView {
   display: flex;
   flex-direction: column;
   overflow-x: hidden;
@@ -58,7 +117,11 @@ scroll, Scroll {
   -webkit-overflow-scrolling: touch;
 }
 
-scroll[orientation="horizontal"], Scroll[orientation="horizontal"] {
+scroll[orientation="horizontal"], Scroll[orientation="horizontal"],
+list[orientation="horizontal"], List[orientation="horizontal"],
+listview[orientation="horizontal"], ListView[orientation="horizontal"],
+collectionview[orientation="horizontal"], CollectionView[orientation="horizontal"],
+nscollectionview[orientation="horizontal"], NsCollectionView[orientation="horizontal"] {
   flex-direction: row;
   overflow-x: auto;
   overflow-y: hidden;
@@ -93,6 +156,10 @@ absolutelayout, AbsoluteLayout {
 
 docklayout, DockLayout {
   display: flex;
+}
+
+[hidden] {
+  display: none !important;
 }
 `.trim();
 
@@ -331,7 +398,50 @@ function splitDeclarationsPreservingComments(blockBody: string): string[] {
   return out;
 }
 
-function transformDeclarationList(body: string): string {
+export interface MasonWebCssTransformOptions {
+  /** Convert `visibility: collapse` -> `display: none` (default: `true`). */
+  normalizeCollapse?: boolean | undefined;
+  /** Convert NativeScript `horizontal-align` / `vertical-align` shims (default: `true`). */
+  normalizeAlignment?: boolean | undefined;
+  /** Insert implicit `border-*-style: solid` when `border-*-width > 0` (default: `true`). */
+  implicitBorderStyle?: boolean | undefined;
+}
+
+const HORIZONTAL_ALIGN_MAP: Readonly<Record<string, string>> = Object.freeze({
+  left: 'start',
+  start: 'start',
+  center: 'center',
+  right: 'end',
+  end: 'end',
+  stretch: 'stretch',
+});
+
+const VERTICAL_ALIGN_TO_ALIGN_SELF: Readonly<Record<string, string>> = Object.freeze({
+  top: 'flex-start',
+  middle: 'center',
+  center: 'center',
+  bottom: 'flex-end',
+  stretch: 'stretch',
+});
+
+function hasPositiveBorderWidthValue(val: string): boolean {
+  if (val.includes('var(')) return true;
+  const nums = val.match(/-?(?:\d+\.?\d*|\.\d+)/g);
+  if (!nums) return false;
+  for (let i = 0; i < nums.length; i++) {
+    if (Number.parseFloat(nums[i]!) > 0) return true;
+  }
+  return false;
+}
+
+function transformDeclarationList(
+  body: string,
+  options: MasonWebCssTransformOptions = {},
+): string {
+  const normalizeCollapse = options.normalizeCollapse ?? true;
+  const normalizeAlignment = options.normalizeAlignment ?? true;
+  const implicitBorderStyle = options.implicitBorderStyle ?? true;
+
   const segments = splitDeclarationsPreservingComments(body);
   const parsed: ParsedDeclSegment[] = [];
   const presentProps = new Set<string>();
@@ -365,16 +475,52 @@ function transformDeclarationList(body: string): string {
       continue;
     }
     const lowerProp = d.prop.toLowerCase();
-    const normalized = normalizeMasonCssValue(d.prop, d.value);
+    const lowerVal = d.value.trim().toLowerCase();
     const impSuffix = d.important ? ' !important' : '';
+
+    if (normalizeCollapse && lowerProp === 'visibility' && lowerVal === 'collapse') {
+      out.push(`display: none${impSuffix}`);
+      presentProps.add('display');
+      continue;
+    }
+
+    if (normalizeAlignment && lowerProp === 'horizontal-align') {
+      const mapped = HORIZONTAL_ALIGN_MAP[lowerVal];
+      if (mapped) {
+        out.push(`justify-self: ${mapped}${impSuffix}`);
+        presentProps.add('justify-self');
+        continue;
+      }
+    }
+
+    if (normalizeAlignment && lowerProp === 'vertical-align') {
+      const alignSelf = VERTICAL_ALIGN_TO_ALIGN_SELF[lowerVal];
+      if (alignSelf) {
+        if (lowerVal === 'stretch') {
+          out.push(`align-self: stretch${impSuffix}`);
+          presentProps.add('align-self');
+          continue;
+        }
+        const cssVerticalAlign = lowerVal === 'center' ? 'middle' : d.value;
+        out.push(`${d.prop}: ${cssVerticalAlign}${impSuffix}`);
+        if (!presentProps.has('align-self')) {
+          out.push(`align-self: ${alignSelf}${impSuffix}`);
+          presentProps.add('align-self');
+        }
+        continue;
+      }
+    }
+
+    const normalized = normalizeMasonCssValue(d.prop, d.value);
     out.push(`${d.prop}: ${normalized}${impSuffix}`);
 
     const implicitStyleProp = MASON_WEB_BORDER_WIDTH_SIDE[lowerProp];
     if (
+      implicitBorderStyle &&
       implicitStyleProp &&
       !presentProps.has(implicitStyleProp) &&
       !presentProps.has('border-style') &&
-      (Number.parseFloat(normalized) > 0 || normalized.includes('var('))
+      hasPositiveBorderWidthValue(normalized)
     ) {
       out.push(`${implicitStyleProp}: solid`);
       presentProps.add(implicitStyleProp);
@@ -388,9 +534,12 @@ function transformDeclarationList(body: string): string {
  * Transform an inline `style="..."` declaration string from NativeScript/Mason CSS into
  * browser-valid CSS.
  */
-export function transformMasonInlineStyleForWeb(styleText: string): string {
+export function transformMasonInlineStyleForWeb(
+  styleText: string,
+  options?: MasonWebCssTransformOptions,
+): string {
   if (!styleText || typeof styleText !== 'string') return styleText;
-  return transformDeclarationList(styleText);
+  return transformDeclarationList(styleText, options);
 }
 
 /**
@@ -399,9 +548,13 @@ export function transformMasonInlineStyleForWeb(styleText: string): string {
  * - Converts unitless DIPs -> `px` on length properties and `border` shorthands
  * - Normalizes `--fontsize` DIP values
  * - Adds implicit `border-*-style: solid` when `border-*-width` is positive
+ * - Normalizes `visibility: collapse` -> `display: none` and `horizontal-align`/`vertical-align` shims
  * - Preserves unitless properties (`line-height`, `opacity`, `flex-grow`, `z-index`, etc.)
  */
-export function transformMasonCssForWeb(cssText: string): string {
+export function transformMasonCssForWeb(
+  cssText: string,
+  options?: MasonWebCssTransformOptions,
+): string {
   if (!cssText || typeof cssText !== 'string') return cssText;
 
   let out = '';
@@ -510,9 +663,9 @@ export function transformMasonCssForWeb(cssText: string): string {
     const trimmedPrelude = prelude.trim();
 
     if (/^@(?:media|supports|layer|container|keyframes|-webkit-keyframes|scope)\b/i.test(trimmedPrelude)) {
-      out += `${prelude}{${transformMasonCssForWeb(body)}}`;
+      out += `${prelude}{${transformMasonCssForWeb(body, options)}}`;
     } else {
-      const transformedBody = transformDeclarationList(body);
+      const transformedBody = transformDeclarationList(body, options);
       out += `${prelude}{ ${transformedBody} }`;
     }
 
@@ -520,6 +673,423 @@ export function transformMasonCssForWeb(cssText: string): string {
   }
 
   return out;
+}
+
+/* ============================================================================
+ * Zero-Dependency PostCSS 8 Plugin (`createMasonWebPostcssPlugin`)
+ * ============================================================================ */
+
+export interface MasonWebPostcssNodeLike {
+  type?: string | undefined;
+  prop?: string | undefined;
+  value?: string | undefined;
+  important?: boolean | undefined;
+}
+
+export interface MasonWebPostcssParentLike {
+  some?: ((cb: (node: MasonWebPostcssNodeLike) => boolean) => boolean) | undefined;
+  nodes?: readonly MasonWebPostcssNodeLike[] | undefined;
+}
+
+export interface MasonWebPostcssDeclLike {
+  type?: string | undefined;
+  prop: string;
+  value: string;
+  important?: boolean | undefined;
+  parent?: MasonWebPostcssParentLike | null | undefined;
+  cloneAfter?: (overrides: { prop: string; value: string; important?: boolean }) => unknown;
+  remove?: () => unknown;
+}
+
+export type MasonWebPostcssPluginOptions = MasonWebCssTransformOptions;
+
+export interface MasonWebPostcssPlugin {
+  postcssPlugin: 'ns-mason-v2-web';
+  Declaration(decl: MasonWebPostcssDeclLike): void;
+}
+
+function postcssParentHasDecl(
+  parent: MasonWebPostcssParentLike | null | undefined,
+  propNames: readonly string[],
+): boolean {
+  if (!parent) return false;
+  const targets = new Set(propNames.map((p) => p.toLowerCase()));
+  const matches = (node: MasonWebPostcssNodeLike): boolean =>
+    (node.type === undefined || node.type === 'decl') &&
+    typeof node.prop === 'string' &&
+    targets.has(node.prop.toLowerCase());
+
+  if (typeof parent.some === 'function') {
+    return parent.some(matches);
+  }
+  if (Array.isArray(parent.nodes)) {
+    return parent.nodes.some(matches);
+  }
+  return false;
+}
+
+/**
+ * Create a zero-dependency PostCSS 8 plugin object compatible with Vite (`css.postcss.plugins`),
+ * Webpack (`postcss-loader`), Next.js, and Angular CSS pipelines:
+ * - Converts unitless DIP numbers -> `px` on all `MASON_WEB_LENGTH_PROPERTIES` & border shorthands
+ *   (preserving `MASON_WEB_UNITLESS_PROPERTIES`, `var()`, `calc()`, `min()`, `max()`, `clamp()`, `0`)
+ * - Normalizes `--fontsize` DIP values
+ * - Inserts implicit `border-*-style: solid` when `border-*-width > 0`
+ * - Normalizes NativeScript `horizontal-align` / `vertical-align` shims
+ * - Converts `visibility: collapse` -> `display: none` when `normalizeCollapse` is true (default)
+ */
+export function createMasonWebPostcssPlugin(
+  options: MasonWebPostcssPluginOptions = {},
+): MasonWebPostcssPlugin {
+  const normalizeCollapse = options.normalizeCollapse ?? true;
+  const normalizeAlignment = options.normalizeAlignment ?? true;
+  const implicitBorderStyle = options.implicitBorderStyle ?? true;
+
+  return {
+    postcssPlugin: 'ns-mason-v2-web',
+    Declaration(decl: MasonWebPostcssDeclLike): void {
+      if (!decl || typeof decl.prop !== 'string' || typeof decl.value !== 'string') {
+        return;
+      }
+      const prop = decl.prop.trim().toLowerCase();
+      const trimmedVal = decl.value.trim();
+      const lowerVal = trimmedVal.toLowerCase();
+
+      if (normalizeCollapse && prop === 'visibility' && lowerVal === 'collapse') {
+        decl.prop = 'display';
+        decl.value = 'none';
+        return;
+      }
+
+      if (normalizeAlignment && prop === 'horizontal-align') {
+        const mapped = HORIZONTAL_ALIGN_MAP[lowerVal];
+        if (mapped) {
+          decl.prop = 'justify-self';
+          decl.value = mapped;
+        }
+        return;
+      }
+
+      if (normalizeAlignment && prop === 'vertical-align') {
+        const alignSelf = VERTICAL_ALIGN_TO_ALIGN_SELF[lowerVal];
+        if (alignSelf) {
+          if (lowerVal === 'stretch') {
+            decl.prop = 'align-self';
+            decl.value = 'stretch';
+            return;
+          }
+          if (lowerVal === 'center') {
+            decl.value = 'middle';
+          }
+          if (
+            typeof decl.cloneAfter === 'function' &&
+            !postcssParentHasDecl(decl.parent, ['align-self'])
+          ) {
+            decl.cloneAfter({
+              prop: 'align-self',
+              value: alignSelf,
+              ...(decl.important ? { important: true } : {}),
+            });
+          }
+          return;
+        }
+      }
+
+      const nextValue = normalizeMasonCssValue(prop, decl.value);
+      if (nextValue !== decl.value) {
+        decl.value = nextValue;
+      }
+
+      const styleProp = MASON_WEB_BORDER_WIDTH_SIDE[prop];
+      if (
+        implicitBorderStyle &&
+        styleProp &&
+        typeof decl.cloneAfter === 'function' &&
+        hasPositiveBorderWidthValue(decl.value) &&
+        !postcssParentHasDecl(decl.parent, [styleProp, 'border-style'])
+      ) {
+        decl.cloneAfter({ prop: styleProp, value: 'solid' });
+      }
+    },
+  };
+}
+
+(createMasonWebPostcssPlugin as { postcss?: boolean }).postcss = true;
+
+/* ============================================================================
+ * Zero-Dependency Vite Plugin (`masonWebVitePlugin`)
+ * ============================================================================ */
+
+const DEFAULT_VITE_TEMPLATE_EXTENSIONS: readonly string[] = Object.freeze([
+  '.tsx',
+  '.jsx',
+  '.vue',
+  '.html',
+]);
+
+const DEFAULT_VITE_EXCLUDE = /[/\\]node_modules[/\\]/;
+
+export interface MasonWebVitePluginOptions extends MasonWebCssTransformOptions {
+  /** Transform `.css` files and `<style>` blocks in `.vue`/`.html` templates (default: `true`). */
+  transformCss?: boolean | undefined;
+  /** Transform inline `style="..."` / `style='...'` attributes in template files (default: `true`). */
+  transformInlineStyles?: boolean | undefined;
+  /** File extensions scanned for inline `style="..."` templates (default: `['.tsx', '.jsx', '.vue', '.html']`). */
+  templateExtensions?: readonly string[] | undefined;
+  /** Optional exclude matcher (defaults to skipping `node_modules`). */
+  exclude?: RegExp | ((id: string) => boolean) | undefined;
+  /** Vite plugin enforce phase (default: `'pre'`). */
+  enforce?: 'pre' | 'post' | undefined;
+}
+
+export interface MasonWebViteTransformResult {
+  code: string;
+  map: null;
+}
+
+export interface MasonWebVitePlugin {
+  name: 'ns-mason-v2-web';
+  enforce?: 'pre' | 'post' | undefined;
+  transform(code: string, id: string): MasonWebViteTransformResult | null;
+}
+
+const INLINE_STYLE_ATTR_RE = /(^|[\s<])(style\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi;
+const HTML_STYLE_BLOCK_RE = /(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi;
+
+function isViteIdExcluded(
+  id: string,
+  exclude: RegExp | ((id: string) => boolean) | undefined,
+): boolean {
+  const rule = exclude ?? DEFAULT_VITE_EXCLUDE;
+  if (typeof rule === 'function') {
+    return rule(id);
+  }
+  return rule.test(id);
+}
+
+/**
+ * Zero-dependency Vite plugin that transforms `.css` files AND inline `style="..."` templates
+ * in `.tsx` / `.jsx` / `.vue` / `.html` files so Solid/React/Vue/Angular NativeScript apps
+ * can target standard web browsers with one line in `vite.config.ts`.
+ */
+export function masonWebVitePlugin(
+  options: MasonWebVitePluginOptions = {},
+): MasonWebVitePlugin {
+  const transformCss = options.transformCss ?? true;
+  const transformInlineStyles = options.transformInlineStyles ?? true;
+  const templateExtensions = (options.templateExtensions ?? DEFAULT_VITE_TEMPLATE_EXTENSIONS).map(
+    (ext) => (ext.startsWith('.') ? ext.toLowerCase() : `.${ext.toLowerCase()}`),
+  );
+  const cssOptions: MasonWebCssTransformOptions = {
+    normalizeCollapse: options.normalizeCollapse,
+    normalizeAlignment: options.normalizeAlignment,
+    implicitBorderStyle: options.implicitBorderStyle,
+  };
+
+  return {
+    name: 'ns-mason-v2-web',
+    enforce: options.enforce ?? 'pre',
+    transform(code: string, id: string): MasonWebViteTransformResult | null {
+      if (!code || typeof code !== 'string' || !id || typeof id !== 'string') {
+        return null;
+      }
+      if (isViteIdExcluded(id, options.exclude)) {
+        return null;
+      }
+
+      const queryIdx = id.indexOf('?');
+      const cleanId = (queryIdx === -1 ? id : id.slice(0, queryIdx)).toLowerCase();
+      const query = queryIdx === -1 ? '' : id.slice(queryIdx + 1).toLowerCase();
+
+      const isCssFile =
+        cleanId.endsWith('.css') ||
+        (/(?:^|&)type=style(?:&|$)/.test(query) && /(?:^|[&.])css(?:&|$)/.test(query));
+
+      if (isCssFile) {
+        if (!transformCss) return null;
+        const transformed = transformMasonCssForWeb(code, cssOptions);
+        return transformed !== code ? { code: transformed, map: null } : null;
+      }
+
+      const isTemplateFile = templateExtensions.some((ext) => cleanId.endsWith(ext));
+      if (!isTemplateFile) {
+        return null;
+      }
+
+      let next = code;
+
+      if (transformCss && (cleanId.endsWith('.vue') || cleanId.endsWith('.html'))) {
+        next = next.replace(
+          HTML_STYLE_BLOCK_RE,
+          (_full, openTag: string, cssBody: string, closeTag: string) =>
+            `${openTag}${transformMasonCssForWeb(cssBody, cssOptions)}${closeTag}`,
+        );
+      }
+
+      if (transformInlineStyles) {
+        next = next.replace(
+          INLINE_STYLE_ATTR_RE,
+          (
+            full: string,
+            prefix: string,
+            attrEq: string,
+            doubleQuoted: string | undefined,
+            singleQuoted: string | undefined,
+          ) => {
+            const isDouble = doubleQuoted !== undefined;
+            const rawStyle = isDouble ? doubleQuoted : (singleQuoted ?? '');
+            if (!rawStyle.trim()) return full;
+            const transformed = transformMasonInlineStyleForWeb(rawStyle, cssOptions);
+            if (transformed === rawStyle) return full;
+            const quote = isDouble ? '"' : "'";
+            return `${prefix}${attrEq}${quote}${transformed}${quote}`;
+          },
+        );
+      }
+
+      return next !== code ? { code: next, map: null } : null;
+    },
+  };
+}
+
+/* ============================================================================
+ * Browser Runtime Install & Safe DOM Passthrough Helpers
+ * ============================================================================ */
+
+export type WebSystemAppearance = 'light' | 'dark';
+
+export interface MasonWebMediaQueryListLike {
+  readonly matches: boolean;
+  addEventListener?: ((type: string, listener: (ev: { matches: boolean }) => void) => void) | undefined;
+  removeEventListener?: ((type: string, listener: (ev: { matches: boolean }) => void) => void) | undefined;
+  addListener?: ((listener: (ev: { matches: boolean }) => void) => void) | undefined;
+  removeListener?: ((listener: (ev: { matches: boolean }) => void) => void) | undefined;
+}
+
+export interface MasonWebComputedStyleLike {
+  getPropertyValue(property: string): string;
+  readonly [key: string]: unknown;
+}
+
+export interface MasonWebResizeObserverEntryLike {
+  readonly target: unknown;
+  readonly contentRect?: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+    readonly left: number;
+  } | undefined;
+}
+
+export interface MasonWebResizeObserverLike {
+  observe(target: unknown, options?: unknown): void;
+  unobserve(target: unknown): void;
+  disconnect(): void;
+}
+
+export interface MasonWebWindowLike {
+  matchMedia?: ((query: string) => MasonWebMediaQueryListLike) | undefined;
+  getComputedStyle?: ((element: unknown, pseudoElt?: string | null) => MasonWebComputedStyleLike) | undefined;
+  ResizeObserver?: (new (
+    callback: (entries: readonly MasonWebResizeObserverEntryLike[], observer: MasonWebResizeObserverLike) => void,
+  ) => MasonWebResizeObserverLike) | undefined;
+}
+
+/**
+ * Detect the browser's active system color scheme via `matchMedia('(prefers-color-scheme: dark)')`.
+ * Safe in SSR / headless environments (defaults to `'light'`).
+ */
+export function getWebSystemAppearance(
+  win?: MasonWebWindowLike | null,
+): WebSystemAppearance {
+  const targetWin = win ?? (globalThis as unknown as MasonWebWindowLike);
+  if (typeof targetWin?.matchMedia !== 'function') {
+    return 'light';
+  }
+  try {
+    return targetWin.matchMedia('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
+
+/**
+ * Subscribe to browser `prefers-color-scheme: dark` changes.
+ * Returns a safe unsubscribe callback (no-op in SSR/headless environments).
+ */
+export function onWebSystemAppearanceChange(
+  listener: (appearance: WebSystemAppearance) => void,
+  win?: MasonWebWindowLike | null,
+): () => void {
+  const targetWin = win ?? (globalThis as unknown as MasonWebWindowLike);
+  if (typeof targetWin?.matchMedia !== 'function') {
+    return () => {};
+  }
+  const mql = targetWin.matchMedia('(prefers-color-scheme: dark)');
+  if (!mql) {
+    return () => {};
+  }
+  const handler = (ev: { matches: boolean }): void => {
+    listener(ev.matches ? 'dark' : 'light');
+  };
+  if (typeof mql.addEventListener === 'function') {
+    mql.addEventListener('change', handler);
+    return () => {
+      mql.removeEventListener?.('change', handler);
+    };
+  }
+  if (typeof mql.addListener === 'function') {
+    mql.addListener(handler);
+    return () => {
+      mql.removeListener?.(handler);
+    };
+  }
+  return () => {};
+}
+
+/**
+ * Safe passthrough for `window.getComputedStyle(element, pseudoElt)`.
+ * Returns `null` when running outside a browser or when `element` is nullish.
+ */
+export function getWebComputedStyle(
+  element: unknown,
+  pseudoElt?: string | null,
+  win?: MasonWebWindowLike | null,
+): MasonWebComputedStyleLike | null {
+  if (!element) return null;
+  const targetWin = win ?? (globalThis as unknown as MasonWebWindowLike);
+  if (typeof targetWin?.getComputedStyle !== 'function') {
+    return null;
+  }
+  try {
+    return targetWin.getComputedStyle(element, pseudoElt ?? null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Safe passthrough for `new ResizeObserver(callback)`.
+ * Returns a no-op observer when `ResizeObserver` is unavailable (e.g. SSR/Node).
+ */
+export function createWebResizeObserver(
+  callback: (entries: readonly MasonWebResizeObserverEntryLike[], observer: MasonWebResizeObserverLike) => void,
+  win?: MasonWebWindowLike | null,
+): MasonWebResizeObserverLike {
+  const targetWin = win ?? (globalThis as unknown as MasonWebWindowLike);
+  const Ctor = targetWin?.ResizeObserver;
+  if (typeof Ctor === 'function') {
+    return new Ctor(callback);
+  }
+  return {
+    observe() {},
+    unobserve() {},
+    disconnect() {},
+  };
 }
 
 export interface MasonWebStyleElementLike {
@@ -539,17 +1109,45 @@ export interface MasonWebDocumentLike {
 
 export interface InstallMasonV2WebOptions {
   /** Inject a delegated browser `click` -> `tap` CustomEvent bridge (default: `true`). */
-  normalizeTapEvents?: boolean;
+  normalizeTapEvents?: boolean | undefined;
+  /** Also bridge keyboard `Enter`/`Space` activations on non-native interactive elements to `tap` (default: same as `normalizeTapEvents`, `true`). */
+  normalizeKeyboardTap?: boolean | undefined;
   /** Extra CSS appended after `MASON_V2_WEB_BASE_CSS` (normalized via `transformMasonCssForWeb`). */
-  extraCss?: string;
+  extraCss?: string | undefined;
 }
 
 const installedTapDocs = new WeakSet<object>();
+const NATIVE_KEY_ACTIVATION_TAGS = new Set([
+  'INPUT',
+  'TEXTAREA',
+  'SELECT',
+  'OPTION',
+  'BUTTON',
+  'A',
+  'SUMMARY',
+]);
+
+function dispatchWebTapCustomEvent(target: any, detail: Record<string, unknown>): void {
+  if (!target || typeof target.dispatchEvent !== 'function') return;
+  const CustomEvCtor = (
+    globalThis as unknown as { CustomEvent?: new (type: string, init?: any) => unknown }
+  ).CustomEvent;
+  if (typeof CustomEvCtor === 'function') {
+    target.dispatchEvent(
+      new CustomEvCtor('tap', {
+        bubbles: true,
+        cancelable: true,
+        detail,
+      }),
+    );
+  }
+}
 
 /**
  * Install Mason v2 Web Compat into a browser `Document`:
  * - Injects `MASON_V2_WEB_BASE_CSS` as `<style id="ns-mason-v2-web-base">` once (idempotent)
- * - Optionally bridges browser `click` events to bubbling `tap` CustomEvents for shared templates
+ * - Optionally bridges browser `click` events AND keyboard `Enter`/`Space` accessibility
+ *   activations to bubbling `tap` CustomEvents for shared templates
  */
 export function installMasonV2Web(
   doc?: MasonWebDocumentLike | null,
@@ -578,27 +1176,43 @@ export function installMasonV2Web(
   }
 
   const shouldBridgeTap = options.normalizeTapEvents ?? true;
+  const shouldBridgeKeyboard = options.normalizeKeyboardTap ?? shouldBridgeTap;
   if (
-    shouldBridgeTap &&
+    (shouldBridgeTap || shouldBridgeKeyboard) &&
     typeof targetDoc.addEventListener === 'function' &&
     !installedTapDocs.has(targetDoc)
   ) {
     installedTapDocs.add(targetDoc);
-    targetDoc.addEventListener('click', (ev: any) => {
-      const target = ev?.target;
-      if (!target || typeof target.dispatchEvent !== 'function') return;
-      const CustomEvCtor = (globalThis as unknown as { CustomEvent?: new (type: string, init?: any) => unknown })
-        .CustomEvent;
-      if (typeof CustomEvCtor === 'function') {
-        target.dispatchEvent(
-          new CustomEvCtor('tap', {
-            bubbles: true,
-            cancelable: true,
-            detail: { originalEvent: ev, clientX: ev.clientX ?? 0, clientY: ev.clientY ?? 0 },
-          }),
-        );
-      }
-    });
+    if (shouldBridgeTap) {
+      targetDoc.addEventListener('click', (ev: any) => {
+        dispatchWebTapCustomEvent(ev?.target, {
+          originalEvent: ev,
+          clientX: ev?.clientX ?? 0,
+          clientY: ev?.clientY ?? 0,
+        });
+      });
+    }
+    if (shouldBridgeKeyboard) {
+      targetDoc.addEventListener('keydown', (ev: any) => {
+        if (!ev || ev.defaultPrevented || ev.repeat) return;
+        const key = ev.key;
+        if (key !== 'Enter' && key !== ' ' && key !== 'Spacebar') return;
+        const target = ev.target;
+        if (!target || typeof target.dispatchEvent !== 'function') return;
+        const tagName = typeof target.tagName === 'string' ? target.tagName.toUpperCase() : '';
+        if (NATIVE_KEY_ACTIVATION_TAGS.has(tagName) || target.isContentEditable) return;
+        if ((key === ' ' || key === 'Spacebar') && typeof ev.preventDefault === 'function') {
+          ev.preventDefault();
+        }
+        dispatchWebTapCustomEvent(target, {
+          originalEvent: ev,
+          keyboard: true,
+          key,
+          clientX: 0,
+          clientY: 0,
+        });
+      });
+    }
   }
 
   return styleEl;

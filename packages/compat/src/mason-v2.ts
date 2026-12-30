@@ -36,7 +36,22 @@ import {
   type StandardSabSession,
 } from './sab-android.js';
 import { View, type ViewBase } from './view.js';
+import { defineAriaProperties } from './web/aria.js';
 import { attachWinUIChild, detachWinUIChild, isWinUIPanel } from './windows-winui.js';
+
+export interface MasonHtmlHooks {
+  setInnerHtml(view: ViewBase, html: string): void;
+  getInnerHtml(view: ViewBase): string;
+  getTextContent(view: ViewBase): string;
+  setTextContent(view: ViewBase, value: string): void;
+}
+
+let masonHtmlHooks: MasonHtmlHooks | null = null;
+
+/** @internal Wire `web/html-elements.ts` `innerHTML` and `textContent` handlers into Mason views. */
+export function registerMasonHtmlHooks(hooks: MasonHtmlHooks): void {
+  masonHtmlHooks = hooks;
+}
 
 export {
   buildMasonCssBlock,
@@ -1557,6 +1572,25 @@ export class MasonView extends LayoutBase {
   private _inlineTextChild: MasonText | null = null;
   private _directText = '';
 
+  // W3C ARIA & tabIndex properties installed via `defineAriaProperties(MasonView.prototype)`
+  declare role: string | null;
+  declare ariaLabel: string | null;
+  declare ariaLabelledBy: string | null;
+  declare ariaHidden: string | null;
+  declare ariaDisabled: string | null;
+  declare ariaChecked: string | null;
+  declare ariaSelected: string | null;
+  declare ariaExpanded: string | null;
+  declare ariaLive: string | null;
+  declare ariaValueNow: string | null;
+  declare ariaValueMin: string | null;
+  declare ariaValueMax: string | null;
+  declare ariaValueText: string | null;
+  declare ariaPressed: string | null;
+  declare ariaDescription: string | null;
+  declare ariaDescribedBy: string | null;
+  declare tabIndex: number | null;
+
   override _onMasonStylePropChanged = (propName: string): void => {
     queueMasonCssSync(this, propName);
   };
@@ -1586,11 +1620,35 @@ export class MasonView extends LayoutBase {
   }
 
   get textContent(): string {
+    if (masonHtmlHooks) {
+      return masonHtmlHooks.getTextContent(this);
+    }
     return this.text;
   }
 
   set textContent(value: string) {
-    this.text = value;
+    const next = value == null ? '' : String(value);
+    if (masonHtmlHooks) {
+      masonHtmlHooks.setTextContent(this, next);
+      return;
+    }
+    this.text = next;
+  }
+
+  get innerHTML(): string {
+    if (masonHtmlHooks) {
+      return masonHtmlHooks.getInnerHtml(this);
+    }
+    return this.textContent;
+  }
+
+  set innerHTML(value: string) {
+    const next = value == null ? '' : String(value);
+    if (masonHtmlHooks) {
+      masonHtmlHooks.setInnerHtml(this, next);
+      return;
+    }
+    this.textContent = next;
   }
 
   get clientWidth(): number {
@@ -1699,6 +1757,7 @@ export class MasonView extends LayoutBase {
   MasonSabOpcode.VIEW;
 markSabBuiltin(MasonView.prototype.createNativeView);
 markSabBuiltin(MasonView.prototype.initNativeView);
+defineAriaProperties(MasonView.prototype);
 
 /**
  * Cross-platform headless Rust Mason v2 text element (`<span>`, `<p>`, `<label>`, `<a>`,
@@ -1709,16 +1768,51 @@ export class MasonText extends View {
   override _sabBackendId = BACKEND_MASON;
   declare text: string;
 
+  // W3C ARIA & tabIndex properties installed via `defineAriaProperties(MasonText.prototype)`
+  declare role: string | null;
+  declare ariaLabel: string | null;
+  declare ariaLabelledBy: string | null;
+  declare ariaHidden: string | null;
+  declare ariaDisabled: string | null;
+  declare ariaChecked: string | null;
+  declare ariaSelected: string | null;
+  declare ariaExpanded: string | null;
+  declare ariaLive: string | null;
+  declare ariaValueNow: string | null;
+  declare ariaValueMin: string | null;
+  declare ariaValueMax: string | null;
+  declare ariaValueText: string | null;
+  declare ariaPressed: string | null;
+  declare ariaDescription: string | null;
+  declare ariaDescribedBy: string | null;
+  declare tabIndex: number | null;
+
   override _onMasonStylePropChanged = (propName: string): void => {
     queueMasonCssSync(this, propName);
   };
 
   get textContent(): string {
-    return this.text;
+    return this.text ?? '';
   }
 
   set textContent(value: string) {
-    this.text = value;
+    this.text = value == null ? '' : String(value);
+  }
+
+  get innerHTML(): string {
+    if (masonHtmlHooks) {
+      return masonHtmlHooks.getInnerHtml(this);
+    }
+    return this.text ?? '';
+  }
+
+  set innerHTML(value: string) {
+    const next = value == null ? '' : String(value);
+    if (masonHtmlHooks) {
+      masonHtmlHooks.setInnerHtml(this, next);
+      return;
+    }
+    this.text = next;
   }
 
   get clientWidth(): number {
@@ -1812,6 +1906,7 @@ export class MasonText extends View {
 markSabBuiltin(MasonText.prototype.createNativeView);
 markSabBuiltin(MasonText.prototype.initNativeView);
 masonTextProperty.register(MasonText);
+defineAriaProperties(MasonText.prototype);
 
 /**
  * Cross-platform headless Rust Mason v2 image element (`<img>`, `<Img>`).
@@ -1947,6 +2042,7 @@ markSabBuiltin(MasonImage.prototype.createNativeView);
 markSabBuiltin(MasonImage.prototype.initNativeView);
 masonImageSrcProperty.register(MasonImage);
 masonImageStretchProperty.register(MasonImage);
+defineAriaProperties(MasonImage.prototype);
 
 /**
  * Cross-platform headless Rust Mason v2 scroll container (`<scroll>`, `<Scroll>`).
@@ -2213,6 +2309,7 @@ markSabBuiltin(MasonScroll.prototype.createNativeView);
 markSabBuiltin(MasonScroll.prototype.initNativeView);
 masonScrollOrientationProperty.register(MasonScroll);
 masonScrollBarIndicatorVisibleProperty.register(MasonScroll);
+defineAriaProperties(MasonScroll.prototype);
 
 /**
  * Cross-platform headless Rust Mason v2 single-line text input (`<input>`, `<Input>`).
@@ -2461,6 +2558,7 @@ masonInputTextProperty.register(MasonInput);
 masonInputHintProperty.register(MasonInput);
 masonInputEditableProperty.register(MasonInput);
 masonInputSecureProperty.register(MasonInput);
+defineAriaProperties(MasonInput.prototype);
 
 /**
  * Cross-platform headless Rust Mason v2 multiline text area (`<textarea>`, `<TextArea>`).
@@ -2672,6 +2770,7 @@ masonTextAreaTextProperty.register(MasonTextArea);
 masonTextAreaHintProperty.register(MasonTextArea);
 masonTextAreaEditableProperty.register(MasonTextArea);
 masonTextAreaRowsProperty.register(MasonTextArea);
+defineAriaProperties(MasonTextArea.prototype);
 
 /**
  * Cross-platform Mason v2 button container (`<button>`, `<Button>`).
@@ -2939,7 +3038,7 @@ export interface MasonV2ElementDescriptor {
   readonly group: 'web' | 'mason';
 }
 
-export const MASON_V2_ELEMENTS: readonly MasonV2ElementDescriptor[] = [
+const masonV2ElementsList: MasonV2ElementDescriptor[] = [
   // HTML containers
   { tag: 'div', ctor: MasonView, kind: 'container', group: 'web' },
   { tag: 'main', ctor: MasonView, kind: 'container', group: 'web' },
@@ -3008,6 +3107,20 @@ export const MASON_V2_ELEMENTS: readonly MasonV2ElementDescriptor[] = [
   { tag: 'UnorderedList', ctor: MasonUl, kind: 'container', group: 'mason' },
   { tag: 'OrderedList', ctor: MasonOl, kind: 'container', group: 'mason' },
 ];
+
+export const MASON_V2_ELEMENTS: readonly MasonV2ElementDescriptor[] = masonV2ElementsList;
+
+/** @internal Append additional Mason v2 HTML element descriptors (e.g. from `web/html-elements.ts`) idempotently. */
+export function registerMasonExtraElements(descriptors: readonly MasonV2ElementDescriptor[]): void {
+  const existing = new Set(masonV2ElementsList.map((d) => d.tag));
+  for (let i = 0; i < descriptors.length; i++) {
+    const desc = descriptors[i]!;
+    if (!existing.has(desc.tag)) {
+      masonV2ElementsList.push(desc);
+      existing.add(desc.tag);
+    }
+  }
+}
 
 export type AngularRegisterElementFn = (
   elementName: string,

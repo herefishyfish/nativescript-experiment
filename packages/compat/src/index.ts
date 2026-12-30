@@ -2,11 +2,13 @@ import { ensureViewBaseBindingSupport } from './builder/binding-builder.js';
 import { ensureViewGestureSupport } from './gestures.js';
 import { ensureViewAnimationSupport } from './animation.js';
 import { ensureViewTouchManagerSupport } from './touch-manager.js';
+import { ensureMasonHtmlElementsRegistered } from './web/html-elements.js';
 
 ensureViewBaseBindingSupport();
 ensureViewGestureSupport();
 ensureViewAnimationSupport();
 ensureViewTouchManagerSupport();
+ensureMasonHtmlElementsRegistered();
 
 export {
   CompatAlignItems,
@@ -1118,13 +1120,34 @@ export {
   MASON_WEB_BORDER_WIDTH_SIDE,
   MASON_WEB_LENGTH_PROPERTIES,
   MASON_WEB_UNITLESS_PROPERTIES,
+  createMasonWebPostcssPlugin,
+  createWebResizeObserver,
+  getWebComputedStyle,
+  getWebSystemAppearance,
   installMasonV2Web,
+  masonWebVitePlugin,
   normalizeMasonCssValue,
+  onWebSystemAppearanceChange,
   transformMasonCssForWeb,
   transformMasonInlineStyleForWeb,
   type InstallMasonV2WebOptions,
+  type MasonWebComputedStyleLike,
+  type MasonWebCssTransformOptions,
   type MasonWebDocumentLike,
+  type MasonWebMediaQueryListLike,
+  type MasonWebPostcssDeclLike,
+  type MasonWebPostcssNodeLike,
+  type MasonWebPostcssParentLike,
+  type MasonWebPostcssPlugin,
+  type MasonWebPostcssPluginOptions,
+  type MasonWebResizeObserverEntryLike,
+  type MasonWebResizeObserverLike,
   type MasonWebStyleElementLike,
+  type MasonWebVitePlugin,
+  type MasonWebVitePluginOptions,
+  type MasonWebViteTransformResult,
+  type MasonWebWindowLike,
+  type WebSystemAppearance,
 } from './mason-v2-web.js';
 
 export {
@@ -1215,3 +1238,182 @@ export {
   userSelectProperty,
   wordBreakProperty,
 } from './view/view-style-properties.js';
+
+export {
+  MasonIntersectionObserver,
+  MasonResizeObserver,
+  flushMasonObservers,
+  getDefaultIntersectionViewport,
+  notifyMasonLayoutChange,
+  setDefaultIntersectionViewport,
+  type MasonIntersectionObserverCallback,
+  type MasonIntersectionObserverEntry,
+  type MasonIntersectionObserverInit,
+  type MasonObserverTarget,
+  type MasonResizeObserverBox,
+  type MasonResizeObserverCallback,
+  type MasonResizeObserverEntry,
+  type MasonResizeObserverOptions,
+  type MasonResizeObserverSize,
+  type ObservableViewTarget,
+} from './web/observers.js';
+
+export {
+  getComputedStyle,
+  registerComputedStylePseudoResolver,
+  type MasonComputedStyle,
+  type PseudoElementResolver,
+  type PseudoElementSlot,
+  type PseudoElementStyleData,
+} from './web/computed-style.js';
+
+export {
+  ARIA_ATTRIBUTES,
+  ARIA_ROLE_MAP,
+  applyAriaToView,
+  defineAriaProperties,
+  getAllAriaAttributes,
+  getAriaAttribute,
+  getTabIndex,
+  setAriaAttribute,
+  setTabIndex,
+  type AriaAttributeName,
+  type AriaAttributesMixin,
+  type AriaPropertyName,
+} from './web/aria.js';
+
+export {
+  MASON_HTML_ELEMENT_DESCRIPTORS,
+  MasonCaption,
+  MasonDetails,
+  MasonOptGroup,
+  MasonOption,
+  MasonSelect,
+  MasonSummary,
+  MasonTable,
+  MasonTableCell,
+  MasonTbody,
+  MasonTd,
+  MasonTfoot,
+  MasonTh,
+  MasonThead,
+  MasonTr,
+  decodeHtmlEntities,
+  ensureMasonHtmlElementsRegistered,
+  getInnerHtml,
+  getTextContent,
+  parseSimpleHtmlFragment,
+  setInnerHtml,
+  setTextContent,
+  type SimpleHtmlElement,
+  type SimpleHtmlNode,
+} from './web/html-elements.js';
+
+export {
+  CSS_NAMED_COLORS,
+  evaluateColorMix,
+  formatCssHex,
+  formatCssRgba,
+  interpolateCssColor,
+  labToSrgb,
+  linearToSrgb,
+  mixCssColors,
+  oklabToSrgb,
+  parseCssColor,
+  parseCssColorRaw,
+  parseCssColorToArgb,
+  resolveCssColors,
+  srgbToLab,
+  srgbToLinear,
+  srgbToOklab,
+  type ColorMixSpace,
+  type CssRgbaColor,
+  type HueInterpolationMethod,
+  type ParsedCssColor,
+} from './css/css-colors.js';
+
+export {
+  createCssUnitResolver,
+  cssMathText,
+  evaluateCssMath,
+  evaluateCssMathMixed,
+  evaluateCssValue,
+  hasCssMathFunction,
+  isCssMathFunction,
+  resolveCssVarExpression,
+  substituteCssMath,
+  type CssMathDeferred,
+  type CssMathMixed,
+  type CssMathResult,
+  type CssMathUnitContext,
+  type CssUnitResolver,
+  type CssVarLookup,
+  type ResolveCssVarOptions,
+} from './css/css-math.js';
+
+export {
+  cancelMasonKeyframeAnimations,
+  clearRegisteredKeyframes,
+  getActiveMasonKeyframeAnimationCount,
+  getRegisteredKeyframes,
+  parseAnimationDeclarations,
+  parseAnimationShorthand,
+  parseKeyframesRule,
+  registerKeyframes,
+  sampleKeyframesAt,
+  setMasonKeyframeClock,
+  startMasonKeyframeAnimation,
+  stepMasonKeyframeAnimations,
+  type ActiveMasonKeyframeAnimation,
+  type CssAnimationPlayState,
+  type CssKeyframeDirection,
+  type CssKeyframeFillMode,
+  type MasonAnimationSpec,
+  type ParsedKeyframeStop,
+  type ParsedKeyframesRule,
+} from './css/css-keyframes.js';
+
+export {
+  CONTAINER_QUERY_MARKER,
+  evaluateMediaQuery,
+  findQueryContainer,
+  flattenContainerRules,
+  getContainerConfig,
+  getContainerMetrics,
+  getContainerMetricsVersion,
+  getCssMediaContext,
+  getCssMediaContextVersion,
+  getEffectiveMediaContextKey,
+  matchesContainerQueries,
+  matchesContainerQuery,
+  onContainerMetricsChange,
+  onCssMediaContextChange,
+  parseContainerQuery,
+  parseContainerShorthand,
+  setContainerConfig,
+  setCssMediaContext,
+  updateContainerMetrics,
+  type ContainerConfig,
+  type ContainerFeature,
+  type ContainerMetrics,
+  type ContainerType,
+  type CssMediaContext,
+  type CssMediaContextListener,
+  type ParsedContainerQuery,
+  type ResolvedContainerMetrics,
+  type ResolvedCssMediaContext,
+} from './css/media-container-queries.js';
+
+export {
+  applyGeneratedContent,
+  clearGeneratedContent,
+  getGeneratedContent,
+  getGeneratedContentEntry,
+  normalizeGeneratedSlot,
+  parseCssContentValue,
+  type GeneratedContentSlot,
+  type GeneratedContentSlotInput,
+  type GeneratedContentState,
+} from './css/generated-content.js';
+
+export { matchesPseudoElementSelector } from './css/selector.js';

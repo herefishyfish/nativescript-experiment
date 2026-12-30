@@ -48,11 +48,8 @@ import {
   isCssCalcExpression,
   isCssVariable,
   isCssVariableExpression,
-  matchMediaQuery,
   parseCss,
   parseInlineDeclarations,
-  resolveCssVariables,
-  resolveMediaContextKey,
   type CssDeclaration,
   type CssRule,
   type MediaQueryContext,
@@ -65,6 +62,7 @@ import {
   computeCascadeLayerRanks,
   getNodeType,
   layerPathToKey,
+  matchesPseudoElementSelector,
   normalizeCssType,
   parseSelectorList,
   type CssNode,
@@ -73,6 +71,29 @@ import {
 } from './selector.js';
 import { Style, hasExternalColorConstructor, parseCssColorValue } from './style.js';
 import { expandMasonShorthand } from './css-shorthands.js';
+import {
+  hasCssMathFunction,
+  resolveCssVarExpression,
+  substituteCssMath,
+} from './css-math.js';
+import {
+  CONTAINER_QUERY_MARKER,
+  evaluateMediaQuery,
+  flattenContainerRules,
+  getContainerMetricsVersion,
+  getCssMediaContext,
+  getEffectiveMediaContextKey,
+  matchesContainerQueries,
+  parseContainerShorthand,
+  setContainerConfig,
+  type ContainerType,
+  type CssMediaContext,
+} from './media-container-queries.js';
+import {
+  applyGeneratedContent,
+  clearGeneratedContent,
+  type GeneratedContentSlot,
+} from './generated-content.js';
 
 export enum ValueSource {
   Default = 0,
@@ -87,7 +108,7 @@ export interface SelectorMatchResult {
 }
 
 export interface ApplyCssOptions {
-  mediaContext?: MediaQueryContext | undefined;
+  mediaContext?: CssMediaContext | MediaQueryContext | undefined;
   /** Optional hook invoked for matched keyframe animations during `apply`. */
   playAnimations?: boolean | undefined;
   animationHooks?: KeyframePlaybackHooks | undefined;
@@ -417,7 +438,8 @@ export function getCssVariable(view: ViewBase, name: string): string | null {
 }
 
 /**
- * Resolve `var(--foo, fallback)` expressions against `view`'s CSS variable cascade.
+ * Resolve `var(--foo, fallback)` expressions against `view`'s CSS variable cascade
+ * with cycle detection and nested fallback support.
  * Returns `'unset'` when a required variable cannot be resolved.
  */
 export function _evaluateCssVariableExpression(
@@ -429,13 +451,17 @@ export function _evaluateCssVariableExpression(
   if (typeof value !== 'string' || !isCssVariableExpression(value)) {
     return value;
   }
-  const resolved = resolveCssVariables(value, (varName) => getCssVariable(view, varName), reads);
+  const resolved = resolveCssVarExpression(
+    value,
+    (varName) => getCssVariable(view, varName),
+    reads ? { reads } : undefined,
+  );
   return resolved === null ? 'unset' : resolved;
 }
 
 /**
- * Resolve both `var()` and `calc()` expressions against `view`, returning `unsetValue`
- * if resolution fails.
+ * Resolve `var()`, `calc()`, `min()`, `max()`, and `clamp()` expressions against `view`,
+ * returning `unsetValue` if resolution fails.
  */
 export function _evaluateCssExpressions(
   view: ViewBase,
@@ -448,7 +474,19 @@ export function _evaluateCssExpressions(
     return unsetValue;
   }
   try {
-    return _evaluateCssCalcExpression(afterVars);
+    let evaluated = _evaluateCssCalcExpression(afterVars);
+    if (hasCssMathFunction(evaluated)) {
+      const media = getCssMediaContext();
+      const rawFont = (view as unknown as { fontSize?: unknown }).fontSize;
+      const fontSize = typeof rawFont === 'number' && Number.isFinite(rawFont) ? rawFont : 16;
+      evaluated = substituteCssMath(evaluated, {
+        fontSize,
+        rootFontSize: media.fontSize,
+        viewportWidth: media.width,
+        viewportHeight: media.height,
+      });
+    }
+    return evaluated;
   } catch {
     return unsetValue;
   }
@@ -714,17 +752,37 @@ function flattenParsedRules(
         false,
       );
     } else if (node.type === 'rule') {
+      const declarations: CssDeclaration[] = [];
+      let containerQueries: string[] | undefined;
+      for (const d of node.declarations) {
+        if (d.property === CONTAINER_QUERY_MARKER) {
+          const parsedQueries = d.value
+            .split('\u001f')
+            .map((q) => q.trim())
+            .filter(Boolean);
+          if (parsedQueries.length > 0) {
+            containerQueries = containerQueries
+              ? [...containerQueries, ...parsedQueries]
+              : parsedQueries;
+          }
+          continue;
+        }
+        declarations.push(
+          d.important
+            ? { property: d.property, value: d.value, important: true }
+            : { property: d.property, value: d.value },
+        );
+      }
       const ruleset: RuleSet = {
         selectors: node.selectors.slice(),
-        declarations: node.declarations.map((d) =>
-          d.important ? { property: d.property, value: d.value, important: true } : { property: d.property, value: d.value },
-        ),
+        declarations,
         mediaQueryString:
           mediaStack && mediaStack.length > 0
             ? mediaStack.length === 1
               ? mediaStack[0]
               : mediaStack.slice()
             : undefined,
+        ...(containerQueries && containerQueries.length > 0 ? { containerQueries } : {}),
         layer: layerStack && layerStack.length > 0 ? layerStack.slice() : undefined,
       };
       const anims = CssAnimationParser.keyframeAnimationsFromCSSDeclarations(ruleset.declarations);
@@ -746,7 +804,8 @@ function parseCssToRulesAndKeyframes(
   if (!cssText || typeof cssText !== 'string') {
     return { rulesets, keyframes, layerDeclarations };
   }
-  const ast = parseCss(cssText);
+  const flattenedCss = flattenContainerRules(cssText);
+  const ast = parseCss(flattenedCss);
   const visited = importSource ? new Set<string>([importSource]) : new Set<string>();
   flattenParsedRules(
     ast.stylesheet.rules,
@@ -1181,6 +1240,40 @@ export function applyCssPropertyValue(
     return { cssName, descriptor: null, targetKey: 'className' };
   }
 
+  // Sync `@container` query configuration (`container-type`, `container-name`, `container`)
+  if (cssName === 'container-type') {
+    const str =
+      rawValue === unsetValue || rawValue === undefined || isPropertyKeyword(rawValue)
+        ? 'normal'
+        : String(rawValue).trim().toLowerCase();
+    const type: ContainerType = str === 'size' || str === 'inline-size' ? str : 'normal';
+    setContainerConfig(view, { type });
+  } else if (cssName === 'container-name') {
+    const str =
+      rawValue === unsetValue || rawValue === undefined || isPropertyKeyword(rawValue)
+        ? 'none'
+        : String(rawValue).trim();
+    setContainerConfig(view, { name: str });
+  } else if (cssName === 'container') {
+    if (rawValue === unsetValue || rawValue === undefined || isPropertyKeyword(rawValue)) {
+      setContainerConfig(view, { type: 'normal', name: 'none' });
+      const styleObj = (view as unknown as { style?: Record<string, unknown> }).style;
+      if (styleObj) {
+        styleObj['containerType'] = 'normal';
+        styleObj['containerName'] = 'none';
+      }
+      return { cssName, descriptor: null, targetKey: 'container', onStyle: true };
+    }
+    const parsed = parseContainerShorthand(String(rawValue));
+    setContainerConfig(view, { type: parsed.type, name: parsed.names });
+    const styleObj = (view as unknown as { style?: Record<string, unknown> }).style;
+    if (styleObj) {
+      styleObj['containerType'] = parsed.type;
+      styleObj['containerName'] = parsed.names.length > 0 ? parsed.names.join(' ') : 'none';
+    }
+    return { cssName, descriptor: null, targetKey: 'container', onStyle: true };
+  }
+
   const found = findPropertyDescriptor(view, cssName);
 
   // Expand CSS `transform` shorthand onto individual transform CssProperties when no plugin
@@ -1528,6 +1621,7 @@ export function resetCssValues(view: ViewBase, recursive = true): void {
     applied.clear();
   }
   resetScopedCssVariables(view);
+  clearGeneratedContent(view);
 
   const running = viewActiveAnimations.get(view);
   if (running) {
@@ -1613,7 +1707,9 @@ export function applyInlineStyle(view: ViewBase, styleStr: string): void {
   for (const decl of propDecls) {
     try {
       const value =
-        isCssVariableExpression(decl.value) || isCssCalcExpression(decl.value)
+        isCssVariableExpression(decl.value) ||
+        isCssCalcExpression(decl.value) ||
+        hasCssMathFunction(decl.value)
           ? _evaluateCssExpressions(view, decl.property, decl.value)
           : decl.value;
       applyCssPropertyValue(view, decl.property, value, 'local');
@@ -1745,8 +1841,10 @@ function computeOwnNodeSignature(node: CssNode, attrNames: readonly string[]): s
     node.parent == null || (node as { isRoot?: boolean }).isRoot === true ? '1' : '0';
   const enabledFlag = node.isEnabled === false ? '0' : '1';
   const checkedFlag = node.checked === true ? '1' : '0';
+  const focusVisibleFlag =
+    node.focusVisible === true || node.isFocusVisible === true ? '1' : '0';
 
-  let sig = `${nodeType}|${id}|${classes}|${pseudos}|${isRootFlag}${enabledFlag}${checkedFlag}`;
+  let sig = `${nodeType}|${id}|${classes}|${pseudos}|${isRootFlag}${enabledFlag}${checkedFlag}${focusVisibleFlag}`;
   if (attrNames.length > 0) {
     const rec = node as Record<string, unknown>;
     for (let i = 0; i < attrNames.length; i++) {
@@ -1808,9 +1906,11 @@ interface CompiledSelectorIndex {
 
 interface CompiledSelectorBundle {
   selectors: SelectorCore[];
+  pseudoElementSelectors: SelectorCore[];
   pureRootSelectors: SelectorCore[];
   index: CompiledSelectorIndex;
   hasMediaQueries: boolean;
+  hasContainerQueries: boolean;
   hasCombinators: boolean;
   hasSiblingOrStructural: boolean;
   referencedAttrNames: string[];
@@ -1880,23 +1980,30 @@ function getOrCompileApplicationSelectors(): CompiledSelectorBundle {
   };
 
   const selectors: SelectorCore[] = [];
+  const pseudoElementSelectors: SelectorCore[] = [];
   const pureRootSelectors: SelectorCore[] = [];
   let hasMediaQueries = false;
+  let hasContainerQueries = false;
   const attrNames = new Set<string>();
   const metaFlags = { hasCombinators: false, hasSiblingOrStructural: false };
 
   let appPos = 0;
   for (const ruleset of applicationAdditionalRules) {
     if (ruleset.mediaQueryString) hasMediaQueries = true;
+    if (ruleset.containerQueries && ruleset.containerQueries.length > 0) hasContainerQueries = true;
     const layerRank = resolveLayerRank(ruleset.layer);
     for (const rawSel of ruleset.selectors) {
       const parsedList = parseSelectorList(rawSel);
       for (const parsed of parsedList) {
         collectSelectorMetadata(parsed, attrNames, metaFlags);
         const core = new SelectorCore(parsed, ruleset, appPos++, SelectorTier.Application, layerRank);
-        selectors.push(core);
-        if (isPureRootParsedSelector(parsed)) {
-          pureRootSelectors.push(core);
+        if (parsed.pseudoElement === 'before' || parsed.pseudoElement === 'after') {
+          pseudoElementSelectors.push(core);
+        } else {
+          selectors.push(core);
+          if (isPureRootParsedSelector(parsed)) {
+            pureRootSelectors.push(core);
+          }
         }
       }
     }
@@ -1904,9 +2011,11 @@ function getOrCompileApplicationSelectors(): CompiledSelectorBundle {
 
   const bundle: CompiledSelectorBundle = {
     selectors,
+    pseudoElementSelectors,
     pureRootSelectors,
     index: buildSelectorIndex(selectors),
     hasMediaQueries,
+    hasContainerQueries,
     hasCombinators: metaFlags.hasCombinators,
     hasSiblingOrStructural: metaFlags.hasSiblingOrStructural,
     referencedAttrNames: Array.from(attrNames),
@@ -1926,6 +2035,7 @@ export class CssScope {
   _hasExplicitCss = false;
 
   private _compiledSelectors: SelectorCore[] = [];
+  private _pseudoElementSelectors: SelectorCore[] = [];
   private _pureRootSelectors: SelectorCore[] = [];
   private _selectorIndex: CompiledSelectorIndex = {
     byId: new Map(),
@@ -1938,6 +2048,7 @@ export class CssScope {
   private _appliedAppVersion = -1;
 
   private _hasMediaQueries = false;
+  private _hasContainerQueries = false;
   private _hasCombinators = false;
   private _hasSiblingOrStructural = false;
   private _referencedAttrNames: string[] = [];
@@ -1949,9 +2060,9 @@ export class CssScope {
   private _rootVarsCache: Map<string, string> | null = null;
 
   /** Optional media query context used when evaluating `@media` rules. */
-  mediaContext: MediaQueryContext | undefined;
+  mediaContext: CssMediaContext | MediaQueryContext | undefined;
 
-  constructor(cssText?: string, mediaContext?: MediaQueryContext) {
+  constructor(cssText?: string, mediaContext?: CssMediaContext | MediaQueryContext) {
     createdCssScopeCount++;
     this.mediaContext = mediaContext;
     if (cssText) {
@@ -2033,6 +2144,7 @@ export class CssScope {
     if (this._localRuleSets.length === 0 && this._localLayerDeclarations.length === 0) {
       const appBundle = getOrCompileApplicationSelectors();
       this._compiledSelectors = appBundle.selectors;
+      this._pseudoElementSelectors = appBundle.pseudoElementSelectors;
       this._pureRootSelectors = appBundle.pureRootSelectors;
       this._selectorIndex = appBundle.index;
       this._mergedKeyframes =
@@ -2041,6 +2153,7 @@ export class CssScope {
           : [...applicationAdditionalKeyframes, ...this._localKeyframes];
       this._hasMediaQueries =
         appBundle.hasMediaQueries || this._mergedKeyframes.some((k) => Boolean(k.mediaQueryString));
+      this._hasContainerQueries = appBundle.hasContainerQueries;
       this._hasCombinators = appBundle.hasCombinators;
       this._hasSiblingOrStructural = appBundle.hasSiblingOrStructural;
       this._referencedAttrNames = appBundle.referencedAttrNames;
@@ -2082,8 +2195,10 @@ export class CssScope {
     };
 
     const selectors: SelectorCore[] = [];
+    const pseudoElementSelectors: SelectorCore[] = [];
     const pureRootSelectors: SelectorCore[] = [];
     let hasMediaQueries = false;
+    let hasContainerQueries = false;
     const attrNames = new Set<string>();
     const metaFlags = { hasCombinators: false, hasSiblingOrStructural: false };
 
@@ -2093,10 +2208,14 @@ export class CssScope {
       for (let i = 0; i < appBundle.selectors.length; i++) {
         selectors.push(appBundle.selectors[i]!);
       }
+      for (let i = 0; i < appBundle.pseudoElementSelectors.length; i++) {
+        pseudoElementSelectors.push(appBundle.pseudoElementSelectors[i]!);
+      }
       for (let i = 0; i < appBundle.pureRootSelectors.length; i++) {
         pureRootSelectors.push(appBundle.pureRootSelectors[i]!);
       }
       if (appBundle.hasMediaQueries) hasMediaQueries = true;
+      if (appBundle.hasContainerQueries) hasContainerQueries = true;
       if (appBundle.hasCombinators) metaFlags.hasCombinators = true;
       if (appBundle.hasSiblingOrStructural) metaFlags.hasSiblingOrStructural = true;
       for (let i = 0; i < appBundle.referencedAttrNames.length; i++) {
@@ -2106,15 +2225,20 @@ export class CssScope {
       let appPos = 0;
       for (const ruleset of applicationAdditionalRules) {
         if (ruleset.mediaQueryString) hasMediaQueries = true;
+        if (ruleset.containerQueries && ruleset.containerQueries.length > 0) hasContainerQueries = true;
         const layerRank = resolveLayerRank(ruleset.layer);
         for (const rawSel of ruleset.selectors) {
           const parsedList = parseSelectorList(rawSel);
           for (const parsed of parsedList) {
             collectSelectorMetadata(parsed, attrNames, metaFlags);
             const core = new SelectorCore(parsed, ruleset, appPos++, SelectorTier.Application, layerRank);
-            selectors.push(core);
-            if (isPureRootParsedSelector(parsed)) {
-              pureRootSelectors.push(core);
+            if (parsed.pseudoElement === 'before' || parsed.pseudoElement === 'after') {
+              pseudoElementSelectors.push(core);
+            } else {
+              selectors.push(core);
+              if (isPureRootParsedSelector(parsed)) {
+                pureRootSelectors.push(core);
+              }
             }
           }
         }
@@ -2124,25 +2248,32 @@ export class CssScope {
     let localPos = 0;
     for (const ruleset of this._localRuleSets) {
       if (ruleset.mediaQueryString) hasMediaQueries = true;
+      if (ruleset.containerQueries && ruleset.containerQueries.length > 0) hasContainerQueries = true;
       const layerRank = resolveLayerRank(ruleset.layer);
       for (const rawSel of ruleset.selectors) {
         const parsedList = parseSelectorList(rawSel);
         for (const parsed of parsedList) {
           collectSelectorMetadata(parsed, attrNames, metaFlags);
           const core = new SelectorCore(parsed, ruleset, localPos++, SelectorTier.Local, layerRank);
-          selectors.push(core);
-          if (isPureRootParsedSelector(parsed)) {
-            pureRootSelectors.push(core);
+          if (parsed.pseudoElement === 'before' || parsed.pseudoElement === 'after') {
+            pseudoElementSelectors.push(core);
+          } else {
+            selectors.push(core);
+            if (isPureRootParsedSelector(parsed)) {
+              pureRootSelectors.push(core);
+            }
           }
         }
       }
     }
 
     this._compiledSelectors = selectors;
+    this._pseudoElementSelectors = pseudoElementSelectors;
     this._pureRootSelectors = pureRootSelectors;
     this._selectorIndex = buildSelectorIndex(selectors);
     this._mergedKeyframes = [...applicationAdditionalKeyframes, ...this._localKeyframes];
     this._hasMediaQueries = hasMediaQueries || this._mergedKeyframes.some((k) => Boolean(k.mediaQueryString));
+    this._hasContainerQueries = hasContainerQueries;
     this._hasCombinators = metaFlags.hasCombinators;
     this._hasSiblingOrStructural = metaFlags.hasSiblingOrStructural;
     this._referencedAttrNames = Array.from(attrNames);
@@ -2163,7 +2294,7 @@ export class CssScope {
       return null;
     }
     const version = this.getSelectorsVersion();
-    const mediaKey = this._hasMediaQueries ? resolveMediaContextKey(this.mediaContext) : '';
+    const mediaKey = this._hasMediaQueries ? getEffectiveMediaContextKey(this.mediaContext) : '';
     const cacheKey = `${version}\u0000${mediaKey}`;
     if (this._rootVarsCache !== null && this._rootVarsCacheKey === cacheKey) {
       return this._rootVarsCache.get(name) ?? null;
@@ -2172,7 +2303,7 @@ export class CssScope {
     const ctx = this.mediaContext;
     const matchedRoot: SelectorCore[] = [];
     for (const sel of this._pureRootSelectors) {
-      if (sel.ruleset.mediaQueryString && !matchMediaQuery(sel.ruleset.mediaQueryString, ctx)) {
+      if (sel.ruleset.mediaQueryString && !evaluateMediaQuery(sel.ruleset.mediaQueryString, ctx)) {
         continue;
       }
       matchedRoot.push(sel);
@@ -2213,15 +2344,16 @@ export class CssScope {
     return vars.get(name) ?? null;
   }
 
-  /** Match all applicable selectors (respecting `@media`, `@layer`, and indexed memoized caching) for `node`. */
+  /** Match all applicable selectors (respecting `@media`, `@container`, `@layer`, and indexed memoized caching) for `node`. */
   private _matchSelectorsInternal(node: CssNode): { cacheKey: string; selectors: SelectorCore[] } {
     this.ensureSelectors();
     const version = this.getSelectorsVersion();
-    const mediaKey = this._hasMediaQueries ? resolveMediaContextKey(this.mediaContext) : '';
+    const mediaKey = this._hasMediaQueries ? getEffectiveMediaContextKey(this.mediaContext) : '';
+    const cqKey = this._hasContainerQueries ? `|cq=${getContainerMetricsVersion()}` : '';
     const cacheKey = computeNodeMatchCacheKey(
       node,
       version,
-      mediaKey,
+      `${mediaKey}${cqKey}`,
       this._hasCombinators,
       this._hasSiblingOrStructural,
       this._referencedAttrNames,
@@ -2242,7 +2374,13 @@ export class CssScope {
       if (!bucket) return;
       for (let i = 0; i < bucket.length; i++) {
         const sel = bucket[i]!;
-        if (sel.ruleset.mediaQueryString && !matchMediaQuery(sel.ruleset.mediaQueryString, ctx)) {
+        if (sel.ruleset.mediaQueryString && !evaluateMediaQuery(sel.ruleset.mediaQueryString, ctx)) {
+          continue;
+        }
+        if (
+          sel.ruleset.containerQueries &&
+          !matchesContainerQueries(node as unknown as ViewBase, sel.ruleset.containerQueries)
+        ) {
           continue;
         }
         if (sel.match(node, getNodePseudoClassSet)) {
@@ -2355,7 +2493,7 @@ export class CssScope {
       if (rule.name !== animationName) {
         continue;
       }
-      if (!rule.mediaQueryString || matchMediaQuery(rule.mediaQueryString, ctx)) {
+      if (!rule.mediaQueryString || evaluateMediaQuery(rule.mediaQueryString, ctx)) {
         return rule;
       }
     }
@@ -2458,6 +2596,7 @@ export class CssScope {
 
     // Update scoped CSS variables first so expressions can read them
     resetScopedCssVariables(view);
+  clearGeneratedContent(view);
     settleScopedCssVariables(view, varDecls);
 
     let appliedMap = viewAppliedCss.get(view);
@@ -2482,7 +2621,7 @@ export class CssScope {
           hasVarExprs = true;
         }
         const evaluated =
-          usesVar || isCssCalcExpression(rawValue)
+          usesVar || isCssCalcExpression(rawValue) || hasCssMathFunction(rawValue)
             ? _evaluateCssExpressions(view, propName, rawValue)
             : rawValue;
 
@@ -2539,6 +2678,11 @@ export class CssScope {
       hasAnimations,
     });
 
+    // Evaluate `::before` and `::after` generated content pseudo-element rules
+    if (this._pseudoElementSelectors.length > 0) {
+      this._applyPseudoElementsToView(view);
+    }
+
     if (transitionBefore !== null) {
       CssTransitionManager.trigger(view, transitionSpecs, transitionBefore);
     }
@@ -2571,6 +2715,81 @@ export class CssScope {
       } else {
         viewActiveAnimations.delete(view);
       }
+    }
+  }
+
+  private _applyPseudoElementsToView(view: ViewBase): void {
+    const ctx = this.mediaContext;
+    const slots: readonly GeneratedContentSlot[] = ['before', 'after'];
+
+    for (const slot of slots) {
+      const matched: SelectorCore[] = [];
+      for (let i = 0; i < this._pseudoElementSelectors.length; i++) {
+        const sel = this._pseudoElementSelectors[i]!;
+        if (sel.selector.pseudoElement !== slot) continue;
+        if (sel.ruleset.mediaQueryString && !evaluateMediaQuery(sel.ruleset.mediaQueryString, ctx)) {
+          continue;
+        }
+        if (
+          sel.ruleset.containerQueries &&
+          !matchesContainerQueries(view, sel.ruleset.containerQueries)
+        ) {
+          continue;
+        }
+        if (matchesPseudoElementSelector(view, sel.selector, slot, getNodePseudoClassSet)) {
+          matched.push(sel);
+        }
+      }
+
+      if (matched.length === 0) {
+        applyGeneratedContent(view, slot, null);
+        continue;
+      }
+
+      if (matched.length > 1) {
+        matched.sort(compareSelectors);
+      }
+
+      const resolvedDecls = new Map<string, string>();
+      const importantSelectors: SelectorCore[] = [];
+
+      for (const sel of matched) {
+        let hasImportant = false;
+        for (const decl of sel.ruleset.declarations) {
+          if (decl.important) {
+            hasImportant = true;
+            continue;
+          }
+          const val =
+            isCssVariableExpression(decl.value) || hasCssMathFunction(decl.value)
+              ? _evaluateCssExpressions(view, decl.property, decl.value)
+              : decl.value;
+          if (val !== unsetValue) {
+            resolvedDecls.set(decl.property, val);
+          }
+        }
+        if (hasImportant) {
+          importantSelectors.push(sel);
+        }
+      }
+
+      if (importantSelectors.length > 0) {
+        importantSelectors.sort(compareImportantSelectors);
+        for (const sel of importantSelectors) {
+          for (const decl of sel.ruleset.declarations) {
+            if (!decl.important) continue;
+            const val =
+              isCssVariableExpression(decl.value) || hasCssMathFunction(decl.value)
+                ? _evaluateCssExpressions(view, decl.property, decl.value)
+                : decl.value;
+            if (val !== unsetValue) {
+              resolvedDecls.set(decl.property, val);
+            }
+          }
+        }
+      }
+
+      applyGeneratedContent(view, slot, resolvedDecls);
     }
   }
 

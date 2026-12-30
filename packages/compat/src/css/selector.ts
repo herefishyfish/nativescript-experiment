@@ -44,6 +44,8 @@ export interface CompoundSelector {
   classes: string[];
   attributes: AttributeSelectorPart[];
   pseudoClasses: PseudoClassPart[];
+  /** Optional pseudo-element (e.g. `'before'`, `'after'`). */
+  pseudoElement?: string | undefined;
 }
 
 export interface ParsedSelector {
@@ -59,6 +61,8 @@ export interface ParsedSelector {
   specificity: number;
   /** True if matching depends on attributes or pseudo-classes. */
   dynamic: boolean;
+  /** Subject pseudo-element (`'before'`, `'after'`, etc.) if present. */
+  pseudoElement?: string | undefined;
 }
 
 /** Minimal node contract implemented by `ViewBase` and lightweight query objects. */
@@ -72,6 +76,8 @@ export interface CssNode {
   cssPseudoClasses?: Set<string> | undefined;
   isEnabled?: boolean | undefined;
   checked?: boolean | undefined;
+  focusVisible?: boolean | undefined;
+  isFocusVisible?: boolean | undefined;
   _children?: readonly CssNode[] | undefined;
   getChildIndex?(node: CssNode): number;
   getChildAt?(index: number): CssNode | undefined;
@@ -89,6 +95,8 @@ export interface RuleSet {
   tag?: string | number | undefined;
   scopedTag?: string | null | undefined;
   mediaQueryString?: string | string[] | undefined;
+  /** Enclosing `@container` query preludes (all must hold for this ruleset to match). */
+  containerQueries?: string[] | undefined;
   animations?: unknown[] | undefined;
   /** Hierarchical CSS `@layer` path segments (e.g. `['framework', 'base']`), or `undefined` when unlayered. */
   layer?: readonly string[] | undefined;
@@ -289,7 +297,7 @@ function maxSpecificity(list: readonly ParsedSelector[]): SpecificityTuple {
 function computeCompoundSpecificity(compound: CompoundSelector): SpecificityTuple {
   let ids = compound.id !== undefined ? 1 : 0;
   let classes = compound.classes.length + compound.attributes.length;
-  let types = compound.type !== undefined ? 1 : 0;
+  let types = (compound.type !== undefined ? 1 : 0) + (compound.pseudoElement !== undefined ? 1 : 0);
 
   for (const pseudo of compound.pseudoClasses) {
     if (pseudo.kind === 'simple' || pseudo.kind === 'nth-child' || pseudo.kind === 'nth-last-child') {
@@ -584,9 +592,10 @@ export function parseSelector(rawSelector: string): ParsedSelector | null {
       }
 
       if (ch === ':') {
-        // Support both `:` and `::` pseudo syntax gracefully
         i++;
+        let isDoubleColon = false;
         if (i < len && raw[i] === ':') {
+          isDoubleColon = true;
           i++;
         }
         const ident = readIdent(raw, i);
@@ -604,11 +613,27 @@ export function parseSelector(rawSelector: string): ParsedSelector | null {
           const innerStr = raw.slice(i + 1, closeParen).trim();
           i = closeParen + 1;
 
-          if (pseudoName === 'not' || pseudoName === 'is' || pseudoName === 'where') {
-            const innerList = parseSelectorList(innerStr);
+          if (pseudoName === 'not') {
+            // W3C Selectors Level 4: `:not()` takes an unforgiving selector list
+            const rawItems = splitTopLevel(innerStr, ',');
+            const innerList: ParsedSelector[] = [];
+            for (const item of rawItems) {
+              const parsed = parseSelector(item);
+              if (!parsed) {
+                return null;
+              }
+              innerList.push(parsed);
+            }
             if (innerList.length === 0) {
               return null;
             }
+            compound.pseudoClasses.push({
+              kind: 'not',
+              selectors: innerList,
+            });
+          } else if (pseudoName === 'is' || pseudoName === 'where') {
+            // W3C Selectors Level 4: `:is()` and `:where()` take a forgiving selector list
+            const innerList = parseSelectorList(innerStr);
             compound.pseudoClasses.push({
               kind: pseudoName,
               selectors: innerList,
@@ -627,6 +652,12 @@ export function parseSelector(rawSelector: string): ParsedSelector | null {
             // Preserve unknown functional pseudo-class as simple name
             compound.pseudoClasses.push({ kind: 'simple', name: `${pseudoName}(${innerStr})` });
           }
+        } else if (
+          isDoubleColon ||
+          pseudoName === 'before' ||
+          pseudoName === 'after'
+        ) {
+          compound.pseudoElement = pseudoName;
         } else {
           compound.pseudoClasses.push({ kind: 'simple', name: pseudoName });
         }
@@ -691,6 +722,8 @@ export function parseSelector(rawSelector: string): ParsedSelector | null {
     }
   }
 
+  const subjectPseudoElement = compounds[compounds.length - 1]?.pseudoElement;
+
   return {
     raw,
     compounds,
@@ -698,6 +731,7 @@ export function parseSelector(rawSelector: string): ParsedSelector | null {
     specificityTuple: totalSpec,
     specificity: specificityToNumber(totalSpec),
     dynamic,
+    ...(subjectPseudoElement !== undefined ? { pseudoElement: subjectPseudoElement } : {}),
   };
 }
 
@@ -884,6 +918,39 @@ function matchesSimplePseudoClass(
       return Boolean(pseudoSet?.has('pressed') || pseudoSet?.has('highlighted'));
     case 'focus':
       return Boolean(pseudoSet?.has('focused'));
+    case 'focus-visible':
+      return (
+        node.focusVisible === true ||
+        node.isFocusVisible === true ||
+        Boolean(pseudoSet?.has('focus-visible'))
+      );
+    case 'focus-within': {
+      const checkFocused = (target: CssNode): boolean => {
+        const set = getPseudoClasses?.(target) ?? target.cssPseudoClasses;
+        if (
+          set?.has('focus') ||
+          set?.has('focused') ||
+          set?.has('focus-visible') ||
+          target.focusVisible === true ||
+          target.isFocusVisible === true
+        ) {
+          return true;
+        }
+        if (Array.isArray(target._children)) {
+          for (let i = 0; i < target._children.length; i++) {
+            if (checkFocused(target._children[i]!)) return true;
+          }
+        } else if (typeof target.getChildrenCount === 'function' && typeof target.getChildAt === 'function') {
+          const count = target.getChildrenCount();
+          for (let i = 0; i < count; i++) {
+            const child = target.getChildAt(i);
+            if (child && checkFocused(child)) return true;
+          }
+        }
+        return false;
+      };
+      return checkFocused(node);
+    }
     case 'root':
       return (
         node.parent == null ||
@@ -1040,6 +1107,22 @@ export function matchesParsedSelector(
   selector: ParsedSelector,
   getPseudoClasses?: (n: CssNode) => ReadonlySet<string> | undefined,
 ): boolean {
+  if (selector.pseudoElement !== undefined) {
+    return false;
+  }
+  return matchFromIndex(node, selector, selector.compounds.length - 1, getPseudoClasses);
+}
+
+/** Match a `CssNode` against a pseudo-element `ParsedSelector` (e.g. `::before` or `::after`). */
+export function matchesPseudoElementSelector(
+  node: CssNode,
+  selector: ParsedSelector,
+  pseudoElement: string,
+  getPseudoClasses?: (n: CssNode) => ReadonlySet<string> | undefined,
+): boolean {
+  if (selector.pseudoElement !== pseudoElement.toLowerCase()) {
+    return false;
+  }
   return matchFromIndex(node, selector, selector.compounds.length - 1, getPseudoClasses);
 }
 
