@@ -45,11 +45,15 @@ function buildNativeLinux() {
   const masonStaticLib = resolveMasonPrebuiltLib('linux', { required: true });
   mkdirSync(outDir, { recursive: true });
 
-  const pkgCflags = execFileSync('pkg-config', ['--cflags', 'gtk4'], { encoding: 'utf8' })
+  const pkgCflags = execFileSync('pkg-config', ['--cflags', 'gtk4', 'fontconfig', 'pangoft2'], {
+    encoding: 'utf8',
+  })
     .trim()
     .split(/\s+/)
     .filter(Boolean);
-  const pkgLibs = execFileSync('pkg-config', ['--libs', 'gtk4'], { encoding: 'utf8' })
+  const pkgLibs = execFileSync('pkg-config', ['--libs', 'gtk4', 'fontconfig', 'pangoft2'], {
+    encoding: 'utf8',
+  })
     .trim()
     .split(/\s+/)
     .filter(Boolean);

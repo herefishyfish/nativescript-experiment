@@ -8,8 +8,9 @@
  */
 
 import { TransformProp } from './animation.js';
-import { getMasonRawCssMathMap } from './css/css-tree.js';
+import { _evaluateCssExpressions, getMasonRawCssMathMap } from './css/css-tree.js';
 import { parseCssColorValue, type CssColorLike } from './css/style.js';
+import { unsetValue } from './properties.js';
 import { BACKEND_MASON, MasonSabOpcode, MasonTextProp } from './sab-android.js';
 import {
   backgroundColorProperty,
@@ -158,6 +159,7 @@ export interface MasonV2CssSyncSink {
     rotateDeg: number,
   ): void;
   setFontFamily(view: View, fontFamily: string): void;
+  syncEvents?(view: View): void;
 }
 
 let externalCssSyncSink: MasonV2CssSyncSink | null = null;
@@ -197,12 +199,30 @@ function formatMasonLength(raw: unknown): string | null {
 }
 
 const CSS_COLOR_4_FN_RE = /^(?:color-mix|oklab|oklch|lab|lch|hwb)\(/i;
+const CSS_VAR_FN_RE = /\bvar\s*\(/i;
 
-function formatMasonColor(raw: unknown): string | null {
+function formatMasonColor(raw: unknown, view?: View, cssProp?: string): string | null {
   if (raw === undefined || raw === null) return null;
   if (typeof raw === 'string') {
     const s = raw.trim();
     if (s.length === 0) return null;
+    if (CSS_VAR_FN_RE.test(s)) {
+      if (!view) return null;
+      const styleAny = (view as unknown as { style?: { _trackExternalCssVar?: (p: string) => void } }).style;
+      if (cssProp && typeof styleAny?._trackExternalCssVar === 'function') {
+        styleAny._trackExternalCssVar(cssProp);
+      }
+      const evaluated = _evaluateCssExpressions(view, cssProp ?? 'color', s);
+      if (
+        evaluated === unsetValue ||
+        typeof evaluated !== 'string' ||
+        evaluated.trim() === '' ||
+        CSS_VAR_FN_RE.test(evaluated)
+      ) {
+        return null;
+      }
+      return formatMasonColor(evaluated);
+    }
     if (CSS_COLOR_4_FN_RE.test(s)) {
       try {
         const parsed = parseCssColorValue(s);
@@ -511,7 +531,7 @@ export function buildMasonCssBlock(view: View, mode: MasonCssSyncMode = 'view'):
 
   // ---- Background, Borders, Radii, Shadows, Filters, Blend, Clip ----
   if (backgroundColorProperty.isSet(view)) {
-    const bg = formatMasonColor(view.backgroundColor);
+    const bg = formatMasonColor(view.backgroundColor, view, 'background-color');
     parts.push(`background-color:${bg ?? 'transparent'}`);
   }
   if (backgroundImageProperty.isSet(view) && typeof view.backgroundImage === 'string' && view.backgroundImage.trim()) {
@@ -562,28 +582,36 @@ export function buildMasonCssBlock(view: View, mode: MasonCssSyncMode = 'view'):
   ) {
     if (btW > 0) {
       parts.push(`border-top-width:${btW}px`, `border-top-style:${btStyle || 'solid'}`);
-      const c = borderTopColorProperty.isSet(view) ? formatMasonColor(view.borderTopColor) : null;
+      const c = borderTopColorProperty.isSet(view)
+        ? formatMasonColor(view.borderTopColor, view, 'border-top-color')
+        : null;
       if (c) parts.push(`border-top-color:${c}`);
     } else if (borderTopWidthProperty.isSet(view)) {
       parts.push('border-top-width:0px', `border-top-style:${btStyle || 'none'}`);
     }
     if (brW > 0) {
       parts.push(`border-right-width:${brW}px`, `border-right-style:${brStyle || 'solid'}`);
-      const c = borderRightColorProperty.isSet(view) ? formatMasonColor(view.borderRightColor) : null;
+      const c = borderRightColorProperty.isSet(view)
+        ? formatMasonColor(view.borderRightColor, view, 'border-right-color')
+        : null;
       if (c) parts.push(`border-right-color:${c}`);
     } else if (borderRightWidthProperty.isSet(view)) {
       parts.push('border-right-width:0px', `border-right-style:${brStyle || 'none'}`);
     }
     if (bbW > 0) {
       parts.push(`border-bottom-width:${bbW}px`, `border-bottom-style:${bbStyle || 'solid'}`);
-      const c = borderBottomColorProperty.isSet(view) ? formatMasonColor(view.borderBottomColor) : null;
+      const c = borderBottomColorProperty.isSet(view)
+        ? formatMasonColor(view.borderBottomColor, view, 'border-bottom-color')
+        : null;
       if (c) parts.push(`border-bottom-color:${c}`);
     } else if (borderBottomWidthProperty.isSet(view)) {
       parts.push('border-bottom-width:0px', `border-bottom-style:${bbStyle || 'none'}`);
     }
     if (blW > 0) {
       parts.push(`border-left-width:${blW}px`, `border-left-style:${blStyle || 'solid'}`);
-      const c = borderLeftColorProperty.isSet(view) ? formatMasonColor(view.borderLeftColor) : null;
+      const c = borderLeftColorProperty.isSet(view)
+        ? formatMasonColor(view.borderLeftColor, view, 'border-left-color')
+        : null;
       if (c) parts.push(`border-left-color:${c}`);
     } else if (borderLeftWidthProperty.isSet(view)) {
       parts.push('border-left-width:0px', `border-left-style:${blStyle || 'none'}`);
@@ -687,7 +715,7 @@ export function buildMasonCssBlock(view: View, mode: MasonCssSyncMode = 'view'):
     mode === 'text' || mode === 'input' || mode === 'textarea' || mode === 'button';
   if (isTextMode) {
     if (colorProperty.isSet(view)) {
-      const col = formatMasonColor(view.color);
+      const col = formatMasonColor(view.color, view, 'color');
       if (col) parts.push(`color:${col}`);
     }
     pushLengthProp('font-size', fontSizeProperty.isSet(view), view.fontSize);
@@ -851,6 +879,9 @@ export function syncMasonViewCssNow(view: View): void {
         externalCssSyncSink!.setFontFamily(view, family);
       }
     }
+  }
+  if (useSink) {
+    externalCssSyncSink!.syncEvents?.(view);
   }
 }
 

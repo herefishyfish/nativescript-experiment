@@ -10,6 +10,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.widget.ImageView
 import android.widget.TextView
 import org.nativescript.experiment.NodeTable
@@ -112,6 +113,8 @@ class NsMasonBackend :
         var lastImageSrc: String? = null
         var customFontFamily: String? = null
         var customTypeface: Typeface? = null
+        var fontWeight: Int = 400
+        var fontItalic: Boolean = false
         var bgColorArgb: Int = 0
         var borderWidthPx: Int = 0
         var borderColorArgb: Int = 0
@@ -927,9 +930,16 @@ class NsMasonBackend :
                 ptr,
                 rustId,
                 NsMasonV2Native.LAYOUT_CSS_BLOCK,
-                NsMasonV2Native.NODE_HAS_PAINT or NsMasonV2Native.NODE_CUSTOM_MEASURE,
+                NsMasonV2Native.NODE_HAS_PAINT or NsMasonV2Native.NODE_CUSTOM_MEASURE or NsMasonV2Native.NODE_CLIPS,
             )
             NsMasonV2Native.nativeSetStyleI32(ptr, rustId, NsMasonV2Native.PROP_BOX_SIZING, 0)
+            if (childView is ViewGroup) {
+                childView.clipChildren = true
+                if (childView.outlineProvider === ViewOutlineProvider.BACKGROUND && childView.background == null) {
+                    childView.outlineProvider = ViewOutlineProvider.BOUNDS
+                }
+                childView.clipToOutline = true
+            }
             extRec = ExternalChildRecord(rustId, childView, parentId)
             externalIdByView[childView] = rustId
             externalViewsByRustId[rustId] = extRec
@@ -1249,27 +1259,16 @@ class NsMasonBackend :
                         layoutDirty = true
                     }
                     6 -> { // BOLD / font-weight
-                        NsMasonViews.applyTextWeight(tv, rec, arg0)
-                        rec.contentDirty = true
-                        if (!preDrained && ptr != 0L) {
-                            NsMasonV2Native.nativeMarkDirty(ptr, nodeId)
+                        if (NsMasonViews.applyTextWeight(tv, rec, arg0)) {
+                            rec.contentDirty = true
+                            if (!preDrained && ptr != 0L) {
+                                NsMasonV2Native.nativeMarkDirty(ptr, nodeId)
+                            }
+                            layoutDirty = true
                         }
-                        layoutDirty = true
                     }
                     TEXT_PROP_FONT_ITALIC -> { // FONT_ITALIC (0 = normal, non-zero = italic)
-                        val italic = arg0 != 0
-                        val curTf = tv.typeface ?: Typeface.DEFAULT
-                        val isBold = curTf.isBold
-                        val style = when {
-                            isBold && italic -> Typeface.BOLD_ITALIC
-                            isBold -> Typeface.BOLD
-                            italic -> Typeface.ITALIC
-                            else -> Typeface.NORMAL
-                        }
-                        val base = rec.customTypeface ?: Typeface.DEFAULT
-                        val target = Typeface.create(base, style)
-                        if (tv.typeface !== target) {
-                            tv.typeface = target
+                        if (NsMasonViews.applyTextItalic(tv, rec, arg0 != 0)) {
                             rec.contentDirty = true
                             if (!preDrained && ptr != 0L) {
                                 NsMasonV2Native.nativeMarkDirty(ptr, nodeId)
@@ -1348,17 +1347,9 @@ class NsMasonBackend :
                     val normalized = value.ifEmpty { null }
                     if (rec.customFontFamily != normalized) {
                         rec.customFontFamily = normalized
-                        val tf = if (normalized != null) {
-                            NsMasonViews.resolveCustomTypeface(rec.view?.context ?: host.getContext(), normalized)
-                        } else {
-                            null
-                        }
-                        rec.customTypeface = tf
                         val tv = rec.view as? TextView
                         if (tv != null) {
-                            val target = tf ?: Typeface.DEFAULT
-                            if (tv.typeface !== target) {
-                                tv.typeface = target
+                            if (NsMasonViews.applyTextTypeface(tv, rec)) {
                                 rec.contentDirty = true
                                 if (!preDrained) {
                                     NsMasonV2Native.nativeMarkDirty(ensureEngine(), nodeId)
@@ -1366,6 +1357,16 @@ class NsMasonBackend :
                                 layoutDirty = true
                             }
                         } else {
+                            rec.customTypeface = if (normalized != null) {
+                                NsMasonViews.resolveCustomTypeface(
+                                    host.getContext(),
+                                    normalized,
+                                    rec.fontWeight,
+                                    rec.fontItalic,
+                                )
+                            } else {
+                                null
+                            }
                             rec.contentDirty = true
                             if (!preDrained) {
                                 NsMasonV2Native.nativeMarkDirty(ensureEngine(), nodeId)
@@ -1850,7 +1851,6 @@ class NsMasonBackend :
     private fun applyDirtyRects(rootId: Int, dirtyCount: Int, density: Float) {
         val buf = rectBuf
         val ptr = enginePtr
-        val dCeil = ceil(density).toInt().coerceAtLeast(1)
         touchedScrollNodes.clear()
         touchedZParents.clear()
         var lastInsParent: ViewGroup? = null
@@ -2026,17 +2026,13 @@ class NsMasonBackend :
                         false
                     } else if (view is TextView && view.javaClass == TextView::class.java) {
                         val lay = view.layout
-                        val hGravity = view.gravity and Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK
-                        val singleLineFit = lay != null &&
-                            lay.lineCount == 1 &&
-                            lay.getEllipsisCount(0) == 0 &&
-                            wPx >= rec.lastMeasuredW &&
-                            (hGravity == Gravity.START || hGravity == Gravity.LEFT)
-                        rec.contentDirty ||
+                        val innerW = (wPx - view.compoundPaddingLeft - view.compoundPaddingRight).coerceAtLeast(0)
+                        reparented ||
+                            rec.contentDirty ||
                             lay == null ||
-                            (wPx != rec.lastMeasuredW && !singleLineFit) ||
-                            hPx < rec.lastMeasuredH ||
-                            hPx > rec.lastMeasuredH + dCeil
+                            rec.lastMeasuredW != wPx ||
+                            rec.lastMeasuredH != hPx ||
+                            lay.width != innerW
                     } else {
                         reparented || rec.contentDirty || wPx != rec.lastMeasuredW || hPx != rec.lastMeasuredH
                     }
@@ -2286,10 +2282,13 @@ class NsMasonBackend :
         view.measure(wSpec, hSpec)
         val mw = view.measuredWidth
         val mh = view.measuredHeight
+        // Speculative Taffy probes (especially AVAIL_MIN_CONTENT / AT_MOST) mutate view.mLayout
+        // and measured dimensions; NEVER clear rec.contentDirty or record probe sizes into
+        // rec.lastMeasuredW/H. Invalidate cached exact dimensions so applyDirtyRects() always
+        // performs the authoritative EXACTLY measure pass and owns rec.lastMeasuredW/H + contentDirty.
         if (rec != null) {
-            rec.lastMeasuredW = mw
-            rec.lastMeasuredH = mh
-            rec.contentDirty = false
+            rec.lastMeasuredW = -1
+            rec.lastMeasuredH = -1
         }
         val wDp = if (knownWidth >= 0f && knownWidth.isFinite()) {
             knownWidth
@@ -2329,10 +2328,11 @@ class NsMasonBackend :
         if (lay != null && !rec.contentDirty && rec.lastMeasuredW >= 0 && rec.lastMeasuredH >= 0 &&
             (lay.lineCount <= 0 || lay.getEllipsisCount(0) == 0)
         ) {
-            if (knownWidth < 0f && availableWidth >= 0f && availableWidth.isFinite()) {
+            val padH = tv.compoundPaddingLeft + tv.compoundPaddingRight
+            val innerW = (rec.lastMeasuredW - padH).coerceAtLeast(0)
+            if (lay.width == innerW && knownWidth < 0f && availableWidth >= 0f && availableWidth.isFinite()) {
                 val availWPx = (availableWidth * d).roundToInt()
                 if (availWPx == rec.lastMeasuredW) {
-                    val padH = tv.compoundPaddingLeft + tv.compoundPaddingRight
                     val exactWPx = when {
                         lay.lineCount <= 0 -> padH.coerceAtMost(availWPx)
                         lay.lineCount == 1 -> (ceil(lay.getLineWidth(0)).toInt() + padH).coerceAtMost(availWPx)

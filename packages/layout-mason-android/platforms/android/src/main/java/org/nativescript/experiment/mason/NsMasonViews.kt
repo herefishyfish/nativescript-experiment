@@ -2,7 +2,9 @@ package org.nativescript.experiment.mason
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.AssetManager
 import android.content.res.ColorStateList
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
@@ -71,101 +73,476 @@ internal object NsMasonViews {
 
     // Cached Typeface.create(Typeface.DEFAULT, weight, italic) for weights 100..900 x {normal, italic}
     private val defaultTypefaceCache = arrayOfNulls<Typeface>(20)
-    // Cached custom .ttf/.otf/system font families (e.g. 'Line Awesome Free')
+    // Cached custom .ttf/.otf/system font families keyed by "<familySpec>|<weight>|<italic>"
     private val customTypefaceCache = ConcurrentHashMap<String, Typeface>()
     private val missingFontCache = ConcurrentHashMap<String, Boolean>()
 
-    fun resolveCustomTypeface(ctx: Context, familySpec: String): Typeface? {
+    private class FontEntry(
+        val stemNorm: String,
+        val weight: Int,
+        val italic: Boolean,
+        val file: File?,
+        val assetPath: String?,
+    ) {
+        @Volatile
+        private var cached: Typeface? = null
+
+        @Volatile
+        private var loadFailed: Boolean = false
+
+        fun load(ctx: Context): Typeface? {
+            cached?.let { return it }
+            if (loadFailed) return null
+            synchronized(this) {
+                cached?.let { return it }
+                if (loadFailed) return null
+                val tf = try {
+                    when {
+                        file != null -> Typeface.createFromFile(file)
+                        assetPath != null -> (ctx.applicationContext ?: ctx).assets?.let {
+                            Typeface.createFromAsset(it, assetPath)
+                        }
+                        else -> null
+                    }
+                } catch (_: Throwable) {
+                    null
+                }
+                if (tf != null) {
+                    cached = tf
+                } else {
+                    loadFailed = true
+                }
+                return tf
+            }
+        }
+    }
+
+    private class FontIndex(
+        val byFamily: Map<String, List<FontEntry>>,
+        val byStem: Map<String, List<FontEntry>>,
+        val allEntries: List<FontEntry>,
+    )
+
+    private class ParsedFontMeta(
+        val family16: String?,
+        val family1: String?,
+        val weight: Int,
+        val italic: Boolean,
+    )
+
+    @Volatile
+    private var bundledFontIndex: FontIndex? = null
+
+    private fun normalizeFontKey(name: String): String {
+        val sb = StringBuilder(name.length)
+        for (i in 0 until name.length) {
+            val ch = name[i]
+            if (ch.isLetterOrDigit()) {
+                sb.append(ch.lowercaseChar())
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun readU16BE(b: ByteArray, o: Int): Int =
+        ((b[o].toInt() and 0xFF) shl 8) or (b[o + 1].toInt() and 0xFF)
+
+    private fun readU32BE(b: ByteArray, o: Int): Long =
+        ((b[o].toLong() and 0xFFL) shl 24) or
+            ((b[o + 1].toLong() and 0xFFL) shl 16) or
+            ((b[o + 2].toLong() and 0xFFL) shl 8) or
+            (b[o + 3].toLong() and 0xFFL)
+
+    private fun inferWeightFromName(hint: String): Int {
+        val lower = hint.lowercase(Locale.US)
+        // Explicit numeric weight suffix/token (e.g. "fa-solid-900", "la-regular-400")
+        var idx = 0
+        while (idx + 3 <= lower.length) {
+            val c0 = lower[idx]
+            if (c0 in '1'..'9' && lower[idx + 1] == '0' && lower[idx + 2] == '0') {
+                val beforeOk = idx == 0 || !lower[idx - 1].isDigit()
+                val afterOk = idx + 3 == lower.length || !lower[idx + 3].isDigit()
+                if (beforeOk && afterOk) {
+                    return (c0 - '0') * 100
+                }
+            }
+            idx++
+        }
+        val compact = normalizeFontKey(lower)
+        return when {
+            compact.contains("thin") || compact.contains("hairline") -> 100
+            compact.contains("extralight") || compact.contains("ultralight") -> 200
+            compact.contains("light") -> 300
+            compact.contains("medium") -> 500
+            compact.contains("semibold") || compact.contains("demibold") -> 600
+            compact.contains("extrabold") || compact.contains("ultrabold") -> 800
+            compact.contains("bold") -> 700
+            compact.contains("black") || compact.contains("heavy") || compact.contains("solid") -> 900
+            else -> 400
+        }
+    }
+
+    /**
+     * Parses OpenType/TrueType `name` (nameID 16 typographic family, nameID 1 legacy family,
+     * nameID 17/2 subfamily) and `OS/2` (`usWeightClass` + `fsSelection` italic/oblique bits).
+     */
+    private fun parseTrueTypeMeta(bytes: ByteArray, stem: String): ParsedFontMeta {
+        var family16: String? = null
+        var family1: String? = null
+        var subfamily17: String? = null
+        var subfamily2: String? = null
+        var fam16Prio = -1
+        var fam1Prio = -1
+        var sub17Prio = -1
+        var sub2Prio = -1
+        var os2Weight = -1
+        var os2Italic = false
+        var hasOs2Selection = false
+
+        if (bytes.size >= 12) {
+            val tag0 = readU32BE(bytes, 0)
+            val headerOff = if (tag0 == 0x74746366L) { // 'ttcf' TrueType Collection
+                if (bytes.size >= 16 && readU32BE(bytes, 8) > 0L) readU32BE(bytes, 12).toInt() else -1
+            } else {
+                0
+            }
+            if (headerOff >= 0 && headerOff + 12 <= bytes.size) {
+                val numTables = readU16BE(bytes, headerOff + 4)
+                var nameOff = -1
+                var os2Off = -1
+                var os2Len = 0
+                for (i in 0 until numTables) {
+                    val entry = headerOff + 12 + i * 16
+                    if (entry + 16 > bytes.size) break
+                    val b0 = bytes[entry].toInt()
+                    val b1 = bytes[entry + 1].toInt()
+                    val b2 = bytes[entry + 2].toInt()
+                    val b3 = bytes[entry + 3].toInt()
+                    if (b0 == 'n'.code && b1 == 'a'.code && b2 == 'm'.code && b3 == 'e'.code) {
+                        nameOff = readU32BE(bytes, entry + 8).toInt()
+                    } else if (b0 == 'O'.code && b1 == 'S'.code && b2 == '/'.code && b3 == '2'.code) {
+                        os2Off = readU32BE(bytes, entry + 8).toInt()
+                        os2Len = readU32BE(bytes, entry + 12).toInt()
+                    }
+                    if (nameOff >= 0 && os2Off >= 0) break
+                }
+
+                if (nameOff >= 0 && nameOff + 6 <= bytes.size) {
+                    val count = readU16BE(bytes, nameOff + 2)
+                    val strStorage = nameOff + readU16BE(bytes, nameOff + 4)
+                    for (i in 0 until count) {
+                        val recOff = nameOff + 6 + i * 12
+                        if (recOff + 12 > bytes.size) break
+                        val platformId = readU16BE(bytes, recOff)
+                        val languageId = readU16BE(bytes, recOff + 4)
+                        val nameId = readU16BE(bytes, recOff + 6)
+                        if (nameId != 1 && nameId != 2 && nameId != 16 && nameId != 17) continue
+
+                        val strLen = readU16BE(bytes, recOff + 8)
+                        val strOff = strStorage + readU16BE(bytes, recOff + 10)
+                        if (strLen <= 0 || strOff < 0 || strOff + strLen > bytes.size) continue
+
+                        val prio = when {
+                            platformId == 3 && languageId == 0x0409 -> 3
+                            platformId == 3 || platformId == 0 -> 2
+                            platformId == 1 -> 1
+                            else -> 0
+                        }
+                        if (prio == 0) continue
+
+                        val decoded = try {
+                            if (platformId == 3 || platformId == 0) {
+                                String(bytes, strOff, strLen, Charsets.UTF_16BE).trim()
+                            } else {
+                                String(bytes, strOff, strLen, Charsets.ISO_8859_1).trim()
+                            }
+                        } catch (_: Throwable) {
+                            ""
+                        }
+                        if (decoded.isEmpty()) continue
+
+                        when (nameId) {
+                            16 -> if (prio > fam16Prio) {
+                                fam16Prio = prio
+                                family16 = decoded
+                            }
+                            1 -> if (prio > fam1Prio) {
+                                fam1Prio = prio
+                                family1 = decoded
+                            }
+                            17 -> if (prio > sub17Prio) {
+                                sub17Prio = prio
+                                subfamily17 = decoded
+                            }
+                            2 -> if (prio > sub2Prio) {
+                                sub2Prio = prio
+                                subfamily2 = decoded
+                            }
+                        }
+                    }
+                }
+
+                if (os2Off >= 0 && os2Len >= 6 && os2Off + 6 <= bytes.size) {
+                    val rawW = readU16BE(bytes, os2Off + 4)
+                    os2Weight = when {
+                        rawW in 1..9 -> rawW * 100
+                        rawW in 100..1000 -> rawW.coerceIn(100, 900)
+                        else -> -1
+                    }
+                    if (os2Len >= 64 && os2Off + 64 <= bytes.size) {
+                        val fsSelection = readU16BE(bytes, os2Off + 62)
+                        os2Italic = (fsSelection and 0x0201) != 0 // bit 0 ITALIC | bit 9 OBLIQUE
+                        hasOs2Selection = true
+                    }
+                }
+            }
+        }
+
+        val hint = subfamily17 ?: subfamily2 ?: stem
+        val weight = if (os2Weight in 100..900) os2Weight else inferWeightFromName("$hint $stem")
+        val italic = if (hasOs2Selection) {
+            os2Italic
+        } else {
+            val hl = "$hint $stem".lowercase(Locale.US)
+            hl.contains("italic") || hl.contains("oblique")
+        }
+        return ParsedFontMeta(family16, family1, weight, italic)
+    }
+
+    private fun ensureFontIndex(ctx: Context): FontIndex {
+        bundledFontIndex?.let { return it }
+        synchronized(this) {
+            bundledFontIndex?.let { return it }
+            val appCtx = ctx.applicationContext ?: ctx
+            val byFamily = HashMap<String, MutableList<FontEntry>>()
+            val byStem = HashMap<String, MutableList<FontEntry>>()
+            val allEntries = ArrayList<FontEntry>()
+            val seenNames = HashSet<String>()
+
+            fun registerEntry(fname: String, bytes: ByteArray, file: File?, assetPath: String?) {
+                val dot = fname.lastIndexOf('.')
+                val stem = if (dot > 0) fname.substring(0, dot) else fname
+                val stemNorm = normalizeFontKey(stem)
+                if (stemNorm.isEmpty()) return
+                val meta = parseTrueTypeMeta(bytes, stem)
+                val entry = FontEntry(
+                    stemNorm = stemNorm,
+                    weight = meta.weight,
+                    italic = meta.italic,
+                    file = file,
+                    assetPath = assetPath,
+                )
+                allEntries.add(entry)
+                byStem.getOrPut(stemNorm) { ArrayList(2) }.add(entry)
+
+                val keys = LinkedHashSet<String>(4)
+                meta.family16?.let { normalizeFontKey(it) }?.takeIf { it.isNotEmpty() }?.let { keys.add(it) }
+                meta.family1?.let { normalizeFontKey(it) }?.takeIf { it.isNotEmpty() }?.let { keys.add(it) }
+                keys.add(stemNorm)
+                for (k in keys) {
+                    byFamily.getOrPut(k) { ArrayList(4) }.add(entry)
+                }
+            }
+
+            // 1. Scan extracted filesystem font directories first
+            val dirs = arrayOf(
+                File(appCtx.filesDir, "app/fonts"),
+                File(appCtx.filesDir, "fonts"),
+                File(appCtx.filesDir, "app"),
+            )
+            for (dir in dirs) {
+                if (!dir.exists() || !dir.isDirectory) continue
+                val files = dir.listFiles() ?: continue
+                for (f in files) {
+                    if (!f.isFile) continue
+                    val fname = f.name
+                    val lower = fname.lowercase(Locale.US)
+                    if (!lower.endsWith(".ttf") && !lower.endsWith(".otf")) continue
+                    if (!seenNames.add(lower)) continue
+                    val bytes = try {
+                        f.readBytes()
+                    } catch (_: Throwable) {
+                        continue
+                    }
+                    registerEntry(fname, bytes, file = f, assetPath = null)
+                }
+            }
+
+            // 2. Scan APK assets fallback (`assets/app/fonts/` and `assets/fonts/`)
+            val assets = appCtx.assets
+            if (assets != null) {
+                val assetDirs = arrayOf("app/fonts", "fonts")
+                for (aDir in assetDirs) {
+                    val list = try {
+                        assets.list(aDir)
+                    } catch (_: Throwable) {
+                        null
+                    } ?: continue
+                    for (fname in list) {
+                        val lower = fname.lowercase(Locale.US)
+                        if (!lower.endsWith(".ttf") && !lower.endsWith(".otf")) continue
+                        if (!seenNames.add(lower)) continue
+                        val aPath = "$aDir/$fname"
+                        val bytes = try {
+                            assets.open(aPath).use { it.readBytes() }
+                        } catch (_: Throwable) {
+                            continue
+                        }
+                        registerEntry(fname, bytes, file = null, assetPath = aPath)
+                    }
+                }
+            }
+
+            val idx = FontIndex(byFamily, byStem, allEntries)
+            bundledFontIndex = idx
+            return idx
+        }
+    }
+
+    /**
+     * CSS Fonts Level 4 font-matching within a family bucket:
+     * picks the closest matching `(weight, italic)` variant and synthesizes bold/italic via
+     * `Typeface.create(tf, style)` ONLY when no dedicated weight/italic file exists.
+     */
+    private fun selectBestFontVariant(
+        ctx: Context,
+        candidates: List<FontEntry>,
+        reqWeight: Int,
+        reqItalic: Boolean,
+    ): Typeface? {
+        if (candidates.isEmpty()) return null
+        val clamped = reqWeight.coerceIn(100, 900)
+
+        // Prefer entries matching requested italic/normal slope; fallback to other slope if none
+        val slopeMatches = candidates.filter { it.italic == reqItalic }
+        val pool = if (slopeMatches.isNotEmpty()) slopeMatches else candidates
+
+        var best: FontEntry? = null
+        // 1. Exact weight match
+        for (e in pool) {
+            if (e.weight == clamped) {
+                best = e
+                break
+            }
+        }
+        // 2. CSS Fonts 4 directional weight fallback
+        if (best == null) {
+            best = when {
+                clamped in 400..500 -> {
+                    pool.filter { it.weight in clamped..500 }.minByOrNull { it.weight }
+                        ?: pool.filter { it.weight < clamped }.maxByOrNull { it.weight }
+                        ?: pool.filter { it.weight > 500 }.minByOrNull { it.weight }
+                }
+                clamped < 400 -> {
+                    pool.filter { it.weight <= clamped }.maxByOrNull { it.weight }
+                        ?: pool.filter { it.weight > clamped }.minByOrNull { it.weight }
+                }
+                else -> {
+                    pool.filter { it.weight >= clamped }.minByOrNull { it.weight }
+                        ?: pool.filter { it.weight < clamped }.maxByOrNull { it.weight }
+                }
+            } ?: pool[0]
+        }
+
+        val baseTf = best.load(ctx) ?: return null
+        val needSynthBold = clamped >= 600 && best.weight < 600
+        val needSynthItalic = reqItalic && !best.italic
+        return when {
+            needSynthBold && needSynthItalic -> Typeface.create(baseTf, Typeface.BOLD_ITALIC)
+            needSynthBold -> Typeface.create(baseTf, Typeface.BOLD)
+            needSynthItalic -> Typeface.create(baseTf, Typeface.ITALIC)
+            else -> baseTf
+        }
+    }
+
+    private fun createStyledSystemTypeface(base: Typeface, weight: Int, italic: Boolean): Typeface {
+        val clamped = weight.coerceIn(100, 900)
+        if (base === Typeface.DEFAULT || base === Typeface.SANS_SERIF) {
+            return getCachedDefaultTypeface(clamped, italic)
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Typeface.create(base, clamped, italic)
+        } else {
+            val bold = clamped >= 600
+            val style = when {
+                bold && italic -> Typeface.BOLD_ITALIC
+                bold -> Typeface.BOLD
+                italic -> Typeface.ITALIC
+                else -> Typeface.NORMAL
+            }
+            Typeface.create(base, style)
+        }
+    }
+
+    fun resolveCustomTypeface(
+        ctx: Context,
+        familySpec: String,
+        weight: Int = 400,
+        italic: Boolean = false,
+    ): Typeface? {
         val raw = familySpec.trim()
         if (raw.isEmpty()) return null
-        customTypefaceCache[raw]?.let { return it }
+        val clamped = weight.coerceIn(100, 900)
+        val cacheKey = "$raw|$clamped|${if (italic) 1 else 0}"
+        customTypefaceCache[cacheKey]?.let { return it }
         if (missingFontCache[raw] == true) return null
 
+        val index = ensureFontIndex(ctx)
         val parts = raw.split(',')
         for (part in parts) {
             val name = part.trim().trim('"', '\'').trim()
             if (name.isEmpty()) continue
             val lower = name.lowercase(Locale.US)
-            if (lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system") {
-                return Typeface.SANS_SERIF
+            if (lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" || lower == "ui-sans-serif") {
+                return createStyledSystemTypeface(Typeface.SANS_SERIF, clamped, italic).also {
+                    customTypefaceCache[cacheKey] = it
+                }
             }
-            if (lower == "serif") return Typeface.SERIF
-            if (lower == "monospace") return Typeface.MONOSPACE
-
-            customTypefaceCache[name]?.let {
-                customTypefaceCache[raw] = it
-                return it
+            if (lower == "serif" || lower == "ui-serif") {
+                return createStyledSystemTypeface(Typeface.SERIF, clamped, italic).also {
+                    customTypefaceCache[cacheKey] = it
+                }
+            }
+            if (lower == "monospace" || lower == "ui-monospace") {
+                return createStyledSystemTypeface(Typeface.MONOSPACE, clamped, italic).also {
+                    customTypefaceCache[cacheKey] = it
+                }
             }
 
-            val loaded = loadBundledFontFile(ctx, name)
-            if (loaded != null) {
-                customTypefaceCache[name] = loaded
-                customTypefaceCache[raw] = loaded
-                return loaded
+            val norm = normalizeFontKey(name)
+            if (norm.isEmpty()) continue
+
+            val bucket = index.byFamily[norm]
+                ?: index.byStem[norm]
+                ?: index.allEntries.filter { it.stemNorm.startsWith(norm) }.takeIf { it.isNotEmpty() }
+            if (bucket != null) {
+                val resolved = selectBestFontVariant(ctx, bucket, clamped, italic)
+                if (resolved != null) {
+                    customTypefaceCache[cacheKey] = resolved
+                    return resolved
+                }
             }
         }
         missingFontCache[raw] = true
         return null
     }
 
-    private fun loadBundledFontFile(ctx: Context, familyName: String): Typeface? {
-        val appCtx = ctx.applicationContext ?: ctx
-        val normalized = familyName.replace(" ", "").replace("-", "").replace("_", "").lowercase(Locale.US)
-        val dirs = arrayOf(
-            File(appCtx.filesDir, "app/fonts"),
-            File(appCtx.filesDir, "fonts"),
-            File(appCtx.filesDir, "app"),
-        )
-        val exts = arrayOf("", ".ttf", ".otf")
-        for (dir in dirs) {
-            if (!dir.exists() || !dir.isDirectory) continue
-            for (ext in exts) {
-                val exact = File(dir, familyName + ext)
-                if (exact.isFile) {
-                    try {
-                        return Typeface.createFromFile(exact)
-                    } catch (_: Throwable) {
-                    }
-                }
-            }
-            val files = dir.listFiles() ?: continue
-            for (f in files) {
-                if (!f.isFile) continue
-                val fname = f.name
-                val lower = fname.lowercase(Locale.US)
-                if (!lower.endsWith(".ttf") && !lower.endsWith(".otf")) continue
-                val stem = fname.substring(0, fname.lastIndexOf('.'))
-                val stemNorm = stem.replace(" ", "").replace("-", "").replace("_", "").lowercase(Locale.US)
-                if (stemNorm == normalized || stem.equals(familyName, ignoreCase = true) || stemNorm.startsWith(normalized)) {
-                    try {
-                        return Typeface.createFromFile(f)
-                    } catch (_: Throwable) {
-                    }
-                }
-            }
+    fun applyTextTypeface(tv: TextView, rec: NsMasonBackend.NodeRecord): Boolean {
+        val family = rec.customFontFamily
+        val weight = rec.fontWeight.coerceIn(100, 900)
+        val italic = rec.fontItalic
+        val resolvedCustom = if (!family.isNullOrEmpty()) {
+            resolveCustomTypeface(tv.context, family, weight, italic)
+        } else {
+            null
         }
-        val assets = appCtx.assets ?: return null
-        val assetDirs = arrayOf("fonts", "app/fonts")
-        for (aDir in assetDirs) {
-            val list = try {
-                assets.list(aDir)
-            } catch (_: Throwable) {
-                null
-            } ?: continue
-            for (fname in list) {
-                val lower = fname.lowercase(Locale.US)
-                if (!lower.endsWith(".ttf") && !lower.endsWith(".otf")) continue
-                val stem = fname.substring(0, fname.lastIndexOf('.'))
-                val stemNorm = stem.replace(" ", "").replace("-", "").replace("_", "").lowercase(Locale.US)
-                if (stemNorm == normalized || stem.equals(familyName, ignoreCase = true) || stemNorm.startsWith(normalized)) {
-                    try {
-                        return Typeface.createFromAsset(assets, "$aDir/$fname")
-                    } catch (_: Throwable) {
-                    }
-                }
-            }
+        rec.customTypeface = resolvedCustom
+        val targetTf = resolvedCustom ?: getCachedDefaultTypeface(weight, italic)
+        if (tv.typeface !== targetTf) {
+            tv.typeface = targetTf
+            return true
         }
-        return null
+        return false
     }
 
     private fun getCachedDefaultTypeface(weight: Int, italic: Boolean): Typeface {
@@ -907,36 +1284,13 @@ internal object NsMasonViews {
             rec.contentDirty = true
         }
 
-        // Font weight + style (italic/oblique) with cached Typeface lookup (preserve custom .ttf/.otf fontFamily!)
+        // Font weight + style (italic/oblique) with TrueType family+weight resolution
         val italic = visual.fontStyle == NsMasonV2Native.FONT_STYLE_ITALIC ||
             visual.fontStyle == NsMasonV2Native.FONT_STYLE_OBLIQUE
         val weight = visual.fontWeight.coerceIn(100, 900)
-        val customTf = rec.customTypeface
-        val targetTf = if (customTf != null) {
-            customTf
-        } else {
-            val curTf = tv.typeface
-            if (curTf == null || curTf === Typeface.DEFAULT || curTf === Typeface.DEFAULT_BOLD) {
-                getCachedDefaultTypeface(weight, italic)
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                if (curTf.weight == weight && curTf.isItalic == italic) {
-                    curTf
-                } else {
-                    getCachedDefaultTypeface(weight, italic)
-                }
-            } else {
-                val bold = weight >= 600
-                val style = when {
-                    bold && italic -> Typeface.BOLD_ITALIC
-                    bold -> Typeface.BOLD
-                    italic -> Typeface.ITALIC
-                    else -> Typeface.NORMAL
-                }
-                if (curTf.style == style) curTf else Typeface.create(curTf, style)
-            }
-        }
-        if (tv.typeface !== targetTf) {
-            tv.typeface = targetTf
+        rec.fontWeight = weight
+        rec.fontItalic = italic
+        if (applyTextTypeface(tv, rec)) {
             rec.contentDirty = true
         }
 
@@ -1182,24 +1536,20 @@ internal object NsMasonViews {
         img.imageMatrix = m
     }
 
-    fun applyTextWeight(tv: TextView, rec: NsMasonBackend.NodeRecord, arg0: Int) {
-        if (rec.customTypeface != null) {
-            if (tv.typeface !== rec.customTypeface) {
-                tv.typeface = rec.customTypeface
-            }
-            return
-        }
+    fun applyTextWeight(tv: TextView, rec: NsMasonBackend.NodeRecord, arg0: Int): Boolean {
         val weight = when {
             arg0 == 0 -> 400
             arg0 == 1 -> 700
             arg0 in 100..900 -> arg0
             else -> 400
         }
-        val italic = tv.typeface?.isItalic == true
-        val target = getCachedDefaultTypeface(weight, italic)
-        if (tv.typeface !== target) {
-            tv.typeface = target
-        }
+        rec.fontWeight = weight
+        return applyTextTypeface(tv, rec)
+    }
+
+    fun applyTextItalic(tv: TextView, rec: NsMasonBackend.NodeRecord, italic: Boolean): Boolean {
+        rec.fontItalic = italic
+        return applyTextTypeface(tv, rec)
     }
 
     fun applyTextMaxLines(tv: TextView, maxLines: Int) {
@@ -1212,6 +1562,15 @@ internal object NsMasonViews {
         }
     }
 
+    private fun assetExists(assets: AssetManager, path: String): Boolean {
+        return try {
+            assets.open(path).close()
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     fun applyImageSrc(img: ImageView, src: String) {
         val raw = src.trim()
         if (raw.isEmpty()) {
@@ -1219,9 +1578,25 @@ internal object NsMasonViews {
             img.setImageDrawable(null)
             return
         }
+        val appCtx = img.context?.applicationContext ?: img.context
         val resolved = if (raw.startsWith("~/")) {
-            val appCtx = img.context?.applicationContext ?: img.context
-            if (appCtx != null) File(appCtx.filesDir, "app/" + raw.substring(2)).absolutePath else raw
+            val rel = raw.substring(2).trimStart('/')
+            if (appCtx != null) {
+                val diskFile = File(appCtx.filesDir, "app/$rel")
+                if (diskFile.isFile) {
+                    diskFile.absolutePath
+                } else {
+                    val assets = appCtx.assets
+                    val appAssetPath = "app/$rel"
+                    when {
+                        assets != null && assetExists(assets, appAssetPath) -> "file:///android_asset/$appAssetPath"
+                        assets != null && assetExists(assets, rel) -> "file:///android_asset/$rel"
+                        else -> "file:///android_asset/$appAssetPath"
+                    }
+                }
+            } else {
+                raw
+            }
         } else {
             raw
         }
@@ -1237,8 +1612,20 @@ internal object NsMasonViews {
                     NsHttpHelper.loadImageInto(img, resolved)
                 } else {
                     NsHttpHelper.cancelImageLoad(img)
-                    val path = if (resolved.startsWith("file://")) resolved.removePrefix("file://") else resolved
-                    NsImageHelper.decodeFileWithExif(path)?.let { img.setImageBitmap(it) }
+                    if (resolved.startsWith("file:///android_asset/")) {
+                        val assetPath = resolved.removePrefix("file:///android_asset/")
+                        val bmp = try {
+                            appCtx?.assets?.open(assetPath)?.use { BitmapFactory.decodeStream(it) }
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        if (bmp != null) {
+                            img.setImageBitmap(bmp)
+                        }
+                    } else {
+                        val path = if (resolved.startsWith("file://")) resolved.removePrefix("file://") else resolved
+                        NsImageHelper.decodeFileWithExif(path)?.let { img.setImageBitmap(it) }
+                    }
                 }
             }
         }

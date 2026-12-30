@@ -614,6 +614,7 @@ export class Style extends Observable implements PropertyHost {
   private _extraProps: Map<string, unknown> | null = null;
   private _percentEdges: Map<string, PercentLengthType> | null = null;
   private _varExprs: Map<string, { cssName: string; expr: string }> | null = null;
+  private _externalVarProps: Set<string> | null = null;
   private _isReapplyingCssVars = false;
 
   [key: symbol]: any;
@@ -732,19 +733,39 @@ export class Style extends Observable implements PropertyHost {
     return { resolved: value, unresolved: false };
   }
 
+  /** @internal Track a `var(...)` stored directly on the owner View so CSS var mutations trigger Mason resync. */
+  _trackExternalCssVar(propName: string): void {
+    if (!this._externalVarProps) this._externalVarProps = new Set();
+    this._externalVarProps.add(propName);
+    registerStyleWithVarExprs(this);
+  }
+
   /** @internal Re-evaluate direct `Style` properties that were bound to `var(--...)` / `calc(...)`. */
   _reapplyCssVarProps(): void {
-    if (!this._varExprs || this._varExprs.size === 0 || this._isReapplyingCssVars) {
+    const hasStyleVars = this._varExprs !== null && this._varExprs.size > 0;
+    const hasExtVars = this._externalVarProps !== null && this._externalVarProps.size > 0;
+    if ((!hasStyleVars && !hasExtVars) || this._isReapplyingCssVars) {
       return;
     }
     this._isReapplyingCssVars = true;
     try {
-      const self = this as unknown as Record<string, unknown>;
-      for (const [propName, { expr }] of this._varExprs) {
-        try {
-          self[propName] = expr;
-        } catch {
-          // Ignore while referenced custom property is not yet defined
+      if (hasStyleVars) {
+        const self = this as unknown as Record<string, unknown>;
+        for (const [propName, { expr }] of this._varExprs!) {
+          try {
+            self[propName] = expr;
+          } catch {
+            // Ignore while referenced custom property is not yet defined
+          }
+        }
+      }
+      if (hasExtVars) {
+        const notify = (this.view as unknown as { _onMasonStylePropChanged?: (p: string) => void })
+          ?._onMasonStylePropChanged;
+        if (typeof notify === 'function') {
+          for (const propName of this._externalVarProps!) {
+            notify(propName);
+          }
         }
       }
     } finally {
@@ -987,10 +1008,28 @@ export class Style extends Observable implements PropertyHost {
 
   /* ---- Color properties ---- */
 
-  private _readColor(propName: string): CssColorLike | undefined {
+  private _readColor(propName: string, cssName?: string): CssColorLike | undefined {
     const raw = this._getViewProp(propName);
     if (raw === undefined || raw === null || raw === '') {
       return undefined;
+    }
+    if (typeof raw === 'string' && raw.includes('var(')) {
+      const v = this.view;
+      if (!v) return undefined;
+      const evaluated = _evaluateCssExpressions(v, cssName ?? camelToKebab(propName), raw);
+      if (
+        evaluated === unsetValue ||
+        typeof evaluated !== 'string' ||
+        evaluated.trim() === '' ||
+        evaluated.includes('var(')
+      ) {
+        return undefined;
+      }
+      try {
+        return parseCssColorValue(evaluated);
+      } catch {
+        return undefined;
+      }
     }
     try {
       return parseCssColorValue(raw);
@@ -1000,25 +1039,30 @@ export class Style extends Observable implements PropertyHost {
   }
 
   private _writeColor(propName: string, cssName: string, value: unknown): void {
-    const oldVal = this._readColor(propName);
+    const rawBefore = this._getViewProp(propName);
+    const wasRawVar = typeof rawBefore === 'string' && rawBefore.includes('var(');
+    const oldVal = this._readColor(propName, cssName);
     if (value === unsetValue || value === undefined) {
       if (!this._isReapplyingCssVars) this._varExprs?.delete(propName);
       this._setViewProp(propName, cssName, unsetValue);
-      this._notifyChange(propName, this._readColor(propName), oldVal);
+      this._notifyChange(propName, this._readColor(propName, cssName), oldVal);
       return;
     }
     if (isCssWideKeyword(value)) {
       if (!this._isReapplyingCssVars) this._varExprs?.delete(propName);
       this._setViewProp(propName, cssName, value);
-      this._notifyChange(propName, this._readColor(propName), oldVal);
+      this._notifyChange(propName, this._readColor(propName, cssName), oldVal);
       return;
     }
     const { resolved, unresolved } = this._resolveCssVarInput(propName, cssName, value);
     if (unresolved) {
+      if (typeof value === 'string' && value.includes('var(')) {
+        this._setViewProp(propName, cssName, value.trim());
+      }
       return;
     }
     const parsed = parseCssColorValue(resolved);
-    if (valuesEqual(oldVal, parsed)) {
+    if (!wasRawVar && !this._isReapplyingCssVars && valuesEqual(oldVal, parsed)) {
       // Ensure local override is still recorded even if equal to inherited/CSS
       const src = this.getValueSource(propName);
       if (src !== ValueSource.Local) {
@@ -1027,7 +1071,11 @@ export class Style extends Observable implements PropertyHost {
       return;
     }
     this._setViewProp(propName, cssName, parsed);
-    this._notifyChange(propName, this._readColor(propName), oldVal);
+    if (this._isReapplyingCssVars) {
+      (this.view as unknown as { _onMasonStylePropChanged?: (p: string) => void })
+        ?._onMasonStylePropChanged?.(propName);
+    }
+    this._notifyChange(propName, this._readColor(propName, cssName), oldVal);
   }
 
   get color(): CssColorLike | undefined {
@@ -1109,6 +1157,9 @@ export class Style extends Observable implements PropertyHost {
     }
     const { resolved, unresolved } = this._resolveCssVarInput('borderColor', 'border-color', value);
     if (unresolved) {
+      if (typeof value === 'string' && value.includes('var(')) {
+        this._setViewProp('borderColor', 'border-color', value.trim());
+      }
       return;
     }
     const [t, r, b, l] = splitColorShorthand(resolved as CssColorLike | string);

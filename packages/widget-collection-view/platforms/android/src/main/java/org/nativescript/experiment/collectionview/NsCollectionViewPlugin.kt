@@ -1,7 +1,9 @@
 package org.nativescript.experiment.collectionview
 
+import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import org.nativescript.experiment.NsWidgetPlugin
@@ -37,7 +39,19 @@ class NsCollectionViewPlugin : NsWidgetPlugin {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT,
                     )
+                    clipChildren = true
                     clipToPadding = false
+                    outlineProvider = ViewOutlineProvider.BOUNDS
+                    clipToOutline = true
+                    val boundsRect = Rect()
+                    addOnLayoutChangeListener { v, left, top, right, bottom, _, _, _, _ ->
+                        val w = (right - left).coerceAtLeast(0)
+                        val h = (bottom - top).coerceAtLeast(0)
+                        if (boundsRect.right != w || boundsRect.bottom != h || v.clipBounds == null) {
+                            boundsRect.set(0, 0, w, h)
+                            v.clipBounds = boundsRect
+                        }
+                    }
                     setItemViewCacheSize(8)
                     (itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
                 }

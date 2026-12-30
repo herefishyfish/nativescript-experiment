@@ -89,6 +89,7 @@ describe('@ns-experiment/layout-mason-linux companion package', () => {
       'ns_mason_linux_set_transform',
       'ns_mason_linux_set_text',
       'ns_mason_linux_set_font_family',
+      'ns_mason_linux_register_font_dir',
       'ns_mason_linux_set_image_src',
       'ns_mason_linux_set_image_stretch',
       'ns_mason_linux_set_scroll_options',
@@ -105,6 +106,7 @@ describe('@ns-experiment/layout-mason-linux companion package', () => {
       'ns_mason_linux_set_event_callback',
       'ns_mason_linux_enable_events',
     ];
+    expect(header).toContain('NS_MASON_LINUX_EVENT_LAYOUT');
     for (const sym of requiredSymbols) {
       expect(header).toContain(`${sym}(`);
     }
@@ -112,6 +114,10 @@ describe('@ns-experiment/layout-mason-linux companion package', () => {
     const cSrcPath = path.join(getMasonLinuxPackageRoot(), 'native', 'ns_mason_v2_gtk4.c');
     expect(fs.existsSync(cSrcPath)).toBe(true);
     const cSrc = fs.readFileSync(cSrcPath, 'utf8');
+    expect(cSrc).toContain('FcConfigAppFontAddFile(');
+    expect(cSrc).toContain('g_filename_from_uri(');
+    expect(cSrc).toContain('GDK_EVENT_PROPAGATE');
+    expect(cSrc).toContain('"layoutChanged"');
     expect(cSrc).toContain('gtk_fixed_new()');
     expect(cSrc).toContain('gtk_label_new(');
     expect(cSrc).toContain('gtk_picture_new()');

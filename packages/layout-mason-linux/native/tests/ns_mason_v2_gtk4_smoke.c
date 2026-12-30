@@ -40,8 +40,10 @@ typedef struct EventLog {
   int text_change_count;
   int return_press_count;
   int scroll_count;
+  int layout_changed_count;
   char last_text_payload[256];
   char last_scroll_payload[256];
+  char last_layout_payload[256];
 } EventLog;
 
 static void on_event(uint32_t node_id, const char *event_type, const char *payload_json, void *user_data) {
@@ -57,6 +59,9 @@ static void on_event(uint32_t node_id, const char *event_type, const char *paylo
   } else if (strcmp(event_type, "scroll") == 0) {
     log->scroll_count++;
     g_strlcpy(log->last_scroll_payload, payload_json ? payload_json : "", sizeof(log->last_scroll_payload));
+  } else if (strcmp(event_type, "layoutChanged") == 0) {
+    log->layout_changed_count++;
+    g_strlcpy(log->last_layout_payload, payload_json ? payload_json : "", sizeof(log->last_layout_payload));
   }
 }
 
@@ -167,7 +172,7 @@ int main(void) {
   ns_mason_linux_append_child(engine, root, scroll);
 
   uint32_t scroll_body = ns_mason_linux_create_node(engine, NS_MASON_LINUX_OP_VIEW);
-  ns_mason_linux_apply_css_block(engine, scroll_body, "width: 100%; height: 360px; background-color: #24242f;");
+  ns_mason_linux_apply_css_block(engine, scroll_body, "width: 100%; height: 360px; flex-shrink: 0; background-color: #24242f;");
   ns_mason_linux_append_child(engine, scroll, scroll_body);
 
   /* 5. Input (`GtkEntry`) + TextArea (`GtkTextView`) */
@@ -281,6 +286,75 @@ int main(void) {
   ns_mason_linux_set_clip(engine, card2, 1);
   CHECK(gtk_widget_get_overflow(GTK_WIDGET(ns_mason_linux_get_widget(engine, card2))) == GTK_OVERFLOW_HIDDEN, "set_clip");
   ns_mason_linux_set_transform(engine, card2, 4.0f, 8.0f, 1.1f, 1.1f, 15.0f);
+
+  /* 7. Regression checks for P0/P1 fixes */
+  /* 7a. CSS block reset: removing overflow:hidden restores GTK_OVERFLOW_VISIBLE */
+  uint32_t reset_box = ns_mason_linux_create_node(engine, NS_MASON_LINUX_OP_VIEW);
+  GtkWidget *reset_w = (GtkWidget *)ns_mason_linux_get_widget(engine, reset_box);
+  ns_mason_linux_apply_css_block(engine, reset_box, "overflow: hidden; font-family: 'la-solid-900', 'Line Awesome Free';");
+  CHECK(gtk_widget_get_overflow(reset_w) == GTK_OVERFLOW_HIDDEN, "overflow: hidden must clip");
+  ns_mason_linux_apply_css_block(engine, reset_box, "background-color: #111116;");
+  CHECK(gtk_widget_get_overflow(reset_w) == GTK_OVERFLOW_VISIBLE, "removing overflow:hidden must restore GTK_OVERFLOW_VISIBLE");
+  ns_mason_linux_destroy_node(engine, reset_box);
+
+  /* 7b. z-index reset back to 0 restores DOM paint order */
+  GtkWidget *card1_w = (GtkWidget *)ns_mason_linux_get_widget(engine, card1);
+  GtkWidget *card2_w = (GtkWidget *)ns_mason_linux_get_widget(engine, card2);
+  ns_mason_linux_apply_css_block(engine, card1, "height: 80px; z-index: 50;");
+  ns_mason_linux_layout_root(engine, root, 640.0f, 600.0f);
+  CHECK(gtk_widget_get_next_sibling(card2_w) == card1_w, "z-index: 50 must move card1 above card2");
+  ns_mason_linux_apply_css_block(engine, card1, "height: 80px; z-index: 0;");
+  ns_mason_linux_layout_root(engine, root, 640.0f, 600.0f);
+  CHECK(gtk_widget_get_next_sibling(card1_w) == card2_w, "z-index: 0 must restore card1 before card2");
+
+  /* 7c. layoutChanged (event_mask & 256) emitted on resize */
+  ns_mason_linux_enable_events(engine, root, NS_MASON_LINUX_EVENT_LAYOUT);
+  events.layout_changed_count = 0;
+  ns_mason_linux_layout_root(engine, root, 720.0f, 620.0f);
+  CHECK(events.layout_changed_count >= 1, "layoutChanged must fire when root resizes");
+  CHECK(strstr(events.last_layout_payload, "\"width\":720.00") != NULL, "layoutChanged payload must report new width");
+  printf("[smoke] layoutChanged: count=%d payload=%s\n", events.layout_changed_count, events.last_layout_payload);
+
+  /* 7d. file:// URI percent-decoding (%20 spaces) on GtkPicture */
+  const char *tmp_space_png = "/tmp/ns_mason_album cover_test.png";
+  gsize png_len = 0;
+  guchar *png_bytes = g_base64_decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    &png_len
+  );
+  CHECK(png_bytes != NULL && g_file_set_contents(tmp_space_png, (const char *)png_bytes, (gssize)png_len, NULL),
+        "failed to write temp PNG with space in path");
+  g_free(png_bytes);
+  uint32_t img_uri = ns_mason_linux_create_node(engine, NS_MASON_LINUX_OP_IMAGE);
+  GtkWidget *img_uri_w = (GtkWidget *)ns_mason_linux_get_widget(engine, img_uri);
+  ns_mason_linux_set_image_src(engine, img_uri, "file:///tmp/ns_mason_album%20cover_test.png");
+  CHECK(gtk_picture_get_paintable(GTK_PICTURE(img_uri_w)) != NULL, "file:// URI with %20 must decode and load texture");
+  ns_mason_linux_destroy_node(engine, img_uri);
+  remove(tmp_space_png);
+
+  /* 7e. Multi-family font-family parsing + transparent GtkEntry styling */
+  uint32_t icon_lbl = ns_mason_linux_create_node(engine, NS_MASON_LINUX_OP_TEXT);
+  ns_mason_linux_set_text(engine, icon_lbl, "\xef\x83\x89"); /* U+F0C9 */
+  ns_mason_linux_apply_css_block(
+    engine, icon_lbl,
+    "font-family: 'la-solid-900', 'Line Awesome Free'; font-size: 18px; font-weight: 900; color: #f4f4f8;"
+  );
+  PangoAttrList *icon_attrs = gtk_label_get_attributes(GTK_LABEL(ns_mason_linux_get_widget(engine, icon_lbl)));
+  CHECK(icon_attrs != NULL, "icon label must have Pango attributes");
+  PangoAttrIterator *it = pango_attr_list_get_iterator(icon_attrs);
+  PangoAttribute *fam_attr = pango_attr_iterator_get(it, PANGO_ATTR_FAMILY);
+  CHECK(fam_attr != NULL, "icon label must have PANGO_ATTR_FAMILY");
+  const char *resolved_fam = ((PangoAttrString *)fam_attr)->value;
+  CHECK(strchr(resolved_fam, '\'') == NULL && strchr(resolved_fam, '"') == NULL,
+        "resolved Pango font family must not contain stray quotes");
+  printf("[smoke] resolved multi-family Pango family: %s\n", resolved_fam);
+  pango_attr_iterator_destroy(it);
+  ns_mason_linux_destroy_node(engine, icon_lbl);
+
+  ns_mason_linux_apply_css_block(
+    engine, input,
+    "width: 100%; height: 32px; background-color: transparent; border: none; color: #f4f4f8; font-size: 13px;"
+  );
 
   /* Clean teardown */
   gtk_window_destroy(GTK_WINDOW(win));

@@ -12,8 +12,11 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
+using System.Threading.Tasks;
 using Microsoft.UI;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
@@ -24,6 +27,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
+using Windows.UI.Core;
 using Windows.UI.Text;
 
 namespace NativeScript.Experiment.MasonV2
@@ -450,20 +454,20 @@ namespace NativeScript.Experiment.MasonV2
 
         internal void UpdateClipGeometry(double width, double height)
         {
-            if (!_clipToBounds)
+            if (!_clipToBounds ||
+                double.IsNaN(width) || double.IsInfinity(width) || width <= 0 ||
+                double.IsNaN(height) || double.IsInfinity(height) || height <= 0)
             {
                 if (Clip != null) Clip = null;
                 return;
             }
-            double w = width > 0 && !double.IsNaN(width) && !double.IsInfinity(width) ? width : 0;
-            double h = height > 0 && !double.IsNaN(height) && !double.IsInfinity(height) ? height : 0;
             if (Clip is RectangleGeometry rg)
             {
-                rg.Rect = new Rect(0, 0, w, h);
+                rg.Rect = new Rect(0, 0, width, height);
             }
             else
             {
-                Clip = new RectangleGeometry { Rect = new Rect(0, 0, w, h) };
+                Clip = new RectangleGeometry { Rect = new Rect(0, 0, width, height) };
             }
         }
 
@@ -581,6 +585,7 @@ namespace NativeScript.Experiment.MasonV2
             double finalH = SanitizeDim(finalSize.Height);
 
             Owner.UpdateSizeDependentVisuals(NodeId, finalW, finalH);
+            Owner.NotifyArrangedBounds(NodeId, finalW, finalH);
 
             if (_chromeBorder != null)
             {
@@ -604,6 +609,7 @@ namespace NativeScript.Experiment.MasonV2
                     double ch = SanitizeDim(cr.Height);
                     childEl.Arrange(new Rect(cx, cy, cw, ch));
                     Owner.UpdateSizeDependentVisuals(childId, cw, ch);
+                    Owner.NotifyArrangedBounds(childId, cw, ch);
                 }
             }
 
@@ -646,6 +652,7 @@ namespace NativeScript.Experiment.MasonV2
         public const int EventScroll = 32;
         public const int EventInput = 64;
         public const int EventFocus = 128;
+        public const int EventLayout = 256;
 
         public static NsMasonWinUIBackend Instance { get; } = new NsMasonWinUIBackend();
 
@@ -675,6 +682,9 @@ namespace NativeScript.Experiment.MasonV2
             public string RawText = string.Empty;
             public byte TextTransform;
             public string CustomFontFamily;
+            public string LastAppliedFontSource;
+            public ushort CurrentFontWeight = 400;
+            public bool CurrentFontItalic;
             public bool ScrollVertical = true;
             public bool ScrollHorizontal;
             public bool ScrollShowIndicator = true;
@@ -687,13 +697,20 @@ namespace NativeScript.Experiment.MasonV2
             // Leaf padding extracted from CSS block (since NsVisualStyle omits padding)
             public double PadTop, PadRight, PadBottom, PadLeft;
 
-            // Percentage radius / transform metadata resolved against finalSize
-            public bool HasPercentRadius;
-            public float RadiusPctTL, RadiusPctTR, RadiusPctBR, RadiusPctBL;
+            // CornerRadius & percentage transform metadata resolved against finalSize
+            public bool HasCornerRadius;
+            public float RadiusValTL, RadiusValTR, RadiusValBR, RadiusValBL;
+            public bool RadiusIsPctTL, RadiusIsPctTR, RadiusIsPctBR, RadiusIsPctBL;
             public bool HasPercentTransform;
             public NsTransformVisual LastTransform;
             public bool ExplicitClipSet;
             public bool ExplicitClipValue;
+            public bool CssWantsClip;
+            public bool EffectiveClip => ExplicitClipSet ? ExplicitClipValue : CssWantsClip;
+
+            // Last arranged size for `layoutChanged` change detection
+            public double LastArrangedW = -1;
+            public double LastArrangedH = -1;
 
             // Event wiring state
             public int EventMask;
@@ -707,6 +724,15 @@ namespace NativeScript.Experiment.MasonV2
             public bool HasExplicitVisualBg;
         }
 
+        private sealed class BundledFontEntry
+        {
+            public string FontUri;
+            public string FamilyName;
+            public string Stem;
+            public int Weight;
+            public bool IsItalic;
+        }
+
         private IntPtr _engine;
         private int _nextNodeId = 1;
         private int _rootNodeId;
@@ -717,9 +743,16 @@ namespace NativeScript.Experiment.MasonV2
         private Action<int, string, string> _eventCallback;
         private bool _disposed;
 
-        // Cached font lookup (normalized family name -> FontFamily)
+        // Primary pointer press state for reliable tap recognition with slop
+        private int _pressedNodeId;
+        private int _pressedPointerId = -1;
+        private double _pressedRootX;
+        private double _pressedRootY;
+
+        // Cached font lookup (stem & family+weight+italic -> FontFamily)
         private static readonly object FontCacheLock = new object();
-        private static Dictionary<string, string> _bundledFontMap;
+        private static Dictionary<string, BundledFontEntry> _bundledFontByStem;
+        private static Dictionary<string, List<BundledFontEntry>> _bundledFontFamilies;
         private static readonly Dictionary<string, FontFamily> _resolvedFontCache =
             new Dictionary<string, FontFamily>(StringComparer.OrdinalIgnoreCase);
 
@@ -833,6 +866,17 @@ namespace NativeScript.Experiment.MasonV2
 
         public static void EnableEvents(int nodeId, int eventMask) => Instance.EnableEventsInternal(nodeId, eventMask);
 
+        // Zero-focus-steal, zero-cursor-touch in-process self-test helpers
+        public static string DumpTreeJson() => Instance.DumpTreeJsonInternal();
+
+        public static bool SimulateEvent(int nodeId, string eventType, string payloadJson)
+            => Instance.SimulateEventInternal(nodeId, eventType, payloadJson);
+
+        public static Task<string> CaptureElementPngAsync(UIElement element, string pngPath)
+            => CaptureElementPngAsyncInternal(element, pngPath);
+
+        public static string CaptureRootPng(string pngPath) => Instance.CaptureRootPngInternal(pngPath);
+
         // =====================================================================
         // Core Node Lifecycle & Tree Operations
         // =====================================================================
@@ -847,6 +891,8 @@ namespace NativeScript.Experiment.MasonV2
             _activePointers.Clear();
             _rootNodeId = 0;
             _nextNodeId = 1;
+            _pressedNodeId = 0;
+            _pressedPointerId = -1;
             if (_engine != IntPtr.Zero)
             {
                 NsMasonNative.ns_mason_destroy(_engine);
@@ -1239,14 +1285,34 @@ namespace NativeScript.Experiment.MasonV2
             {
                 if (rec.TextControl != null)
                 {
-                    if (availableWidth == -2.0f && knownWidth < 0 && rec.TextControl.TextWrapping != TextWrapping.NoWrap)
+                    bool isNoWrap = rec.TextControl.TextWrapping == TextWrapping.NoWrap;
+                    bool isEllipsisOrClipped = rec.TextControl.TextTrimming == TextTrimming.CharacterEllipsis || rec.EffectiveClip;
+
+                    if (availableWidth == -2.0f && knownWidth < 0)
                     {
-                        // MinContent probe for wrapping text
-                        maxW = 1.0;
+                        if (isNoWrap && isEllipsisOrClipped)
+                        {
+                            // Single-line clipped/ellipsis text has 0 automatic min-width so flex siblings never collapse.
+                            rec.TextControl.Measure(new Size(double.PositiveInfinity, maxH));
+                            Size dsMin = rec.TextControl.DesiredSize;
+                            float hMin = knownHeight >= 0 ? knownHeight : (float)Math.Ceiling(SanitizePositive(dsMin.Height));
+                            return new NsMeasureSize { Width = 0f, Height = hMin };
+                        }
+                        if (!isNoWrap)
+                        {
+                            // MinContent probe for wrapping text
+                            maxW = 1.0;
+                        }
                     }
+
                     rec.TextControl.Measure(new Size(maxW, maxH));
                     Size ds = rec.TextControl.DesiredSize;
-                    float w = knownWidth >= 0 ? knownWidth : (float)Math.Ceiling(SanitizePositive(ds.Width));
+                    double measuredW = Math.Ceiling(SanitizePositive(ds.Width));
+                    if (isNoWrap && isEllipsisOrClipped && !double.IsInfinity(maxW) && knownWidth < 0)
+                    {
+                        measuredW = Math.Min(measuredW, maxW);
+                    }
+                    float w = knownWidth >= 0 ? knownWidth : (float)measuredW;
                     float h = knownHeight >= 0 ? knownHeight : (float)Math.Ceiling(SanitizePositive(ds.Height));
                     return new NsMeasureSize { Width = w, Height = h };
                 }
@@ -1429,17 +1495,22 @@ namespace NativeScript.Experiment.MasonV2
             bool hasRadius = (vis.VisualFlags & NsMasonNative.VisualHasRadius) != 0 &&
                              (vis.Border.RadiusX0 > 0 || vis.Border.RadiusX1 > 0 || vis.Border.RadiusX2 > 0 || vis.Border.RadiusX3 > 0);
 
-            rec.HasPercentRadius =
-                vis.Border.RadiusIsPercent0 != 0 ||
-                vis.Border.RadiusIsPercent1 != 0 ||
-                vis.Border.RadiusIsPercent2 != 0 ||
-                vis.Border.RadiusIsPercent3 != 0;
-            if (rec.HasPercentRadius)
+            rec.HasCornerRadius = hasRadius;
+            if (hasRadius)
             {
-                rec.RadiusPctTL = vis.Border.RadiusIsPercent0 != 0 ? vis.Border.RadiusX0 : -vis.Border.RadiusX0;
-                rec.RadiusPctTR = vis.Border.RadiusIsPercent1 != 0 ? vis.Border.RadiusX1 : -vis.Border.RadiusX1;
-                rec.RadiusPctBR = vis.Border.RadiusIsPercent2 != 0 ? vis.Border.RadiusX2 : -vis.Border.RadiusX2;
-                rec.RadiusPctBL = vis.Border.RadiusIsPercent3 != 0 ? vis.Border.RadiusX3 : -vis.Border.RadiusX3;
+                rec.RadiusValTL = Math.Max(0f, vis.Border.RadiusX0);
+                rec.RadiusValTR = Math.Max(0f, vis.Border.RadiusX1);
+                rec.RadiusValBR = Math.Max(0f, vis.Border.RadiusX2);
+                rec.RadiusValBL = Math.Max(0f, vis.Border.RadiusX3);
+                rec.RadiusIsPctTL = vis.Border.RadiusIsPercent0 != 0;
+                rec.RadiusIsPctTR = vis.Border.RadiusIsPercent1 != 0;
+                rec.RadiusIsPctBR = vis.Border.RadiusIsPercent2 != 0;
+                rec.RadiusIsPctBL = vis.Border.RadiusIsPercent3 != 0;
+            }
+            else
+            {
+                rec.RadiusValTL = rec.RadiusValTR = rec.RadiusValBR = rec.RadiusValBL = 0f;
+                rec.RadiusIsPctTL = rec.RadiusIsPctTR = rec.RadiusIsPctBR = rec.RadiusIsPctBL = false;
             }
 
             Thickness borderThickness = hasBorder
@@ -1452,33 +1523,23 @@ namespace NativeScript.Experiment.MasonV2
 
             Brush borderBrush = hasBorder ? new SolidColorBrush(PickBorderColor(vis.Border)) : null;
 
-            CornerRadius cornerRadius = hasRadius && !rec.HasPercentRadius
-                ? new CornerRadius(
-                    Math.Max(0, vis.Border.RadiusX0),
-                    Math.Max(0, vis.Border.RadiusX1),
-                    Math.Max(0, vis.Border.RadiusX2),
-                    Math.Max(0, vis.Border.RadiusX3))
-                : new CornerRadius(0);
+            double knownW = rec.LastArrangedW > 0 ? rec.LastArrangedW : outer.ActualWidth;
+            double knownH = rec.LastArrangedH > 0 ? rec.LastArrangedH : outer.ActualHeight;
+            CornerRadius cornerRadius = ResolveClampedCornerRadius(rec, knownW, knownH);
 
             if (rec.LeafBorder != null)
             {
                 rec.LeafBorder.Background = bgBrush ?? (rec.EventMask != 0 ? TransparentHitBrush : null);
                 rec.LeafBorder.BorderThickness = borderThickness;
                 rec.LeafBorder.BorderBrush = borderBrush;
-                if (!rec.HasPercentRadius)
-                {
-                    rec.LeafBorder.CornerRadius = cornerRadius;
-                }
+                rec.LeafBorder.CornerRadius = cornerRadius;
             }
             else if (rec.ScrollControl != null)
             {
-                rec.ScrollControl.Background = bgBrush;
+                rec.ScrollControl.Background = bgBrush ?? (rec.EventMask != 0 ? TransparentHitBrush : null);
                 rec.ScrollControl.BorderThickness = borderThickness;
                 rec.ScrollControl.BorderBrush = borderBrush;
-                if (!rec.HasPercentRadius)
-                {
-                    rec.ScrollControl.CornerRadius = cornerRadius;
-                }
+                rec.ScrollControl.CornerRadius = cornerRadius;
             }
             else if (rec.PanelControl != null)
             {
@@ -1488,10 +1549,7 @@ namespace NativeScript.Experiment.MasonV2
                     chrome.Background = bgBrush;
                     chrome.BorderThickness = borderThickness;
                     chrome.BorderBrush = borderBrush;
-                    if (!rec.HasPercentRadius)
-                    {
-                        chrome.CornerRadius = cornerRadius;
-                    }
+                    chrome.CornerRadius = cornerRadius;
                 }
                 else
                 {
@@ -1554,11 +1612,20 @@ namespace NativeScript.Experiment.MasonV2
             tb.FontSize = fontSize;
 
             ushort weight = tv.FontWeight >= 100 && tv.FontWeight <= 950 ? tv.FontWeight : (ushort)400;
-            tb.FontWeight = new FontWeight { Weight = weight };
+            bool isItalic = tv.FontStyle == 1 || tv.FontStyle == 2;
+            bool fontStyleOrWeightChanged = rec.CurrentFontWeight != weight || rec.CurrentFontItalic != isItalic;
+            rec.CurrentFontWeight = weight;
+            rec.CurrentFontItalic = isItalic;
 
+            tb.FontWeight = new FontWeight { Weight = weight };
             tb.FontStyle = tv.FontStyle == 1
                 ? FontStyle.Italic
                 : (tv.FontStyle == 2 ? FontStyle.Oblique : FontStyle.Normal);
+
+            if (fontStyleOrWeightChanged && !string.IsNullOrEmpty(rec.CustomFontFamily))
+            {
+                ApplyResolvedFontFamily(rec);
+            }
 
             switch (tv.TextAlign)
             {
@@ -1604,24 +1671,38 @@ namespace NativeScript.Experiment.MasonV2
 
         private void ApplyInputTypography(NodeRecord rec, ref NsTextVisual tv)
         {
-            var fg = new SolidColorBrush(ColorFromRgba(tv.Color));
+            Color fgColor = ColorFromRgba(tv.Color);
+            bool hasFg = fgColor.A > 0;
+            var fg = hasFg ? new SolidColorBrush(fgColor) : null;
             double fontSize = tv.FontSize > 0 ? tv.FontSize : 14.0;
-            var weight = new FontWeight { Weight = tv.FontWeight >= 100 && tv.FontWeight <= 950 ? tv.FontWeight : (ushort)400 };
+            ushort weightVal = tv.FontWeight >= 100 && tv.FontWeight <= 950 ? tv.FontWeight : (ushort)400;
+            var weight = new FontWeight { Weight = weightVal };
             var style = tv.FontStyle == 1 ? FontStyle.Italic : (tv.FontStyle == 2 ? FontStyle.Oblique : FontStyle.Normal);
+            bool isItalic = tv.FontStyle == 1 || tv.FontStyle == 2;
+            bool fontStyleOrWeightChanged = rec.CurrentFontWeight != weightVal || rec.CurrentFontItalic != isItalic;
+            rec.CurrentFontWeight = weightVal;
+            rec.CurrentFontItalic = isItalic;
 
             if (rec.TextBoxControl != null)
             {
-                rec.TextBoxControl.Foreground = fg;
+                if (hasFg) rec.TextBoxControl.Foreground = fg;
                 rec.TextBoxControl.FontSize = fontSize;
                 rec.TextBoxControl.FontWeight = weight;
                 rec.TextBoxControl.FontStyle = style;
+                ApplyTextBoxChromeResources(rec.TextBoxControl, hasFg ? fgColor : (Color?)null);
             }
             if (rec.PasswordBoxControl != null)
             {
-                rec.PasswordBoxControl.Foreground = fg;
+                if (hasFg) rec.PasswordBoxControl.Foreground = fg;
                 rec.PasswordBoxControl.FontSize = fontSize;
                 rec.PasswordBoxControl.FontWeight = weight;
                 rec.PasswordBoxControl.FontStyle = style;
+                ApplyTextBoxChromeResources(rec.PasswordBoxControl, hasFg ? fgColor : (Color?)null);
+            }
+
+            if (fontStyleOrWeightChanged && !string.IsNullOrEmpty(rec.CustomFontFamily))
+            {
+                ApplyResolvedFontFamily(rec);
             }
         }
 
@@ -1690,9 +1771,12 @@ namespace NativeScript.Experiment.MasonV2
                 i = semi < 0 ? len : semi + 1;
             }
 
-            if (sawOverflow && !rec.ExplicitClipSet && rec.PanelControl != null)
+            if (sawOverflow)
             {
-                rec.PanelControl.ClipToBounds = shouldClip;
+                rec.CssWantsClip = shouldClip;
+                double aw = rec.OuterElement != null ? rec.OuterElement.ActualWidth : 0;
+                double ah = rec.OuterElement != null ? rec.OuterElement.ActualHeight : 0;
+                UpdateNodeClip(rec, aw, ah);
             }
 
             if (padChanged)
@@ -1708,18 +1792,123 @@ namespace NativeScript.Experiment.MasonV2
             }
         }
 
+        private void UpdateNodeClip(NodeRecord rec, double width, double height)
+        {
+            if (rec == null) return;
+            if (rec.ScrollControl != null)
+            {
+                // ScrollViewer natively clips its viewport; never clip the inner scrolling content panel to viewport height.
+                if (rec.PanelControl != null) rec.PanelControl.ClipToBounds = false;
+                return;
+            }
+            bool shouldClip = rec.EffectiveClip;
+            if (rec.PanelControl != null)
+            {
+                rec.PanelControl.ClipToBounds = shouldClip;
+                rec.PanelControl.UpdateClipGeometry(width, height);
+            }
+            else if (rec.OuterElement != null)
+            {
+                if (!shouldClip ||
+                    double.IsNaN(width) || double.IsInfinity(width) || width <= 0 ||
+                    double.IsNaN(height) || double.IsInfinity(height) || height <= 0)
+                {
+                    if (rec.OuterElement.Clip != null)
+                    {
+                        rec.OuterElement.Clip = null;
+                    }
+                }
+                else if (rec.OuterElement.Clip is RectangleGeometry rg)
+                {
+                    rg.Rect = new Rect(0, 0, width, height);
+                }
+                else
+                {
+                    rec.OuterElement.Clip = new RectangleGeometry
+                    {
+                        Rect = new Rect(0, 0, width, height),
+                    };
+                }
+            }
+        }
+
+        internal void NotifyArrangedBounds(int nodeId, double width, double height)
+        {
+            if (!_nodes.TryGetValue(nodeId, out var rec)) return;
+            if (double.IsNaN(width) || double.IsInfinity(width) || width < 0) width = 0;
+            if (double.IsNaN(height) || double.IsInfinity(height) || height < 0) height = 0;
+
+            if (Math.Abs(width - rec.LastArrangedW) <= 0.5 && Math.Abs(height - rec.LastArrangedH) <= 0.5)
+            {
+                return;
+            }
+            rec.LastArrangedW = width;
+            rec.LastArrangedH = height;
+
+            if ((rec.EventMask & EventLayout) == 0 && rec.Opcode != OpcodeScroll)
+            {
+                return;
+            }
+
+            string payload = string.Format(
+                CultureInfo.InvariantCulture,
+                "{{\"x\":0,\"y\":0,\"width\":{0:G},\"height\":{1:G}}}",
+                width,
+                height);
+
+            var dq = rec.OuterElement?.DispatcherQueue;
+            if (dq != null)
+            {
+                int capturedId = nodeId;
+                string capturedPayload = payload;
+                dq.TryEnqueue(() => EmitEvent(capturedId, "layoutChanged", capturedPayload));
+            }
+            else
+            {
+                EmitEvent(nodeId, "layoutChanged", payload);
+            }
+        }
+
+        private static CornerRadius ResolveClampedCornerRadius(NodeRecord rec, double width, double height)
+        {
+            if (rec == null || !rec.HasCornerRadius)
+            {
+                return new CornerRadius(0);
+            }
+
+            bool hasKnownSize =
+                !double.IsNaN(width) && !double.IsInfinity(width) && width > 0 &&
+                !double.IsNaN(height) && !double.IsInfinity(height) && height > 0;
+            double basis = hasKnownSize ? Math.Min(width, height) : 0.0;
+            double maxRadius = hasKnownSize ? basis / 2.0 : double.PositiveInfinity;
+
+            double tl = rec.RadiusIsPctTL ? (hasKnownSize ? basis * (rec.RadiusValTL / 100.0) : 0.0) : rec.RadiusValTL;
+            double tr = rec.RadiusIsPctTR ? (hasKnownSize ? basis * (rec.RadiusValTR / 100.0) : 0.0) : rec.RadiusValTR;
+            double br = rec.RadiusIsPctBR ? (hasKnownSize ? basis * (rec.RadiusValBR / 100.0) : 0.0) : rec.RadiusValBR;
+            double bl = rec.RadiusIsPctBL ? (hasKnownSize ? basis * (rec.RadiusValBL / 100.0) : 0.0) : rec.RadiusValBL;
+
+            if (hasKnownSize)
+            {
+                // CSS Backgrounds & Borders Level 3: clamp corner radii to min(w, h) / 2 so large
+                // pill radii (e.g. border-radius: 999) render as true circular-cap stadium pills.
+                tl = Math.Min(tl, maxRadius);
+                tr = Math.Min(tr, maxRadius);
+                br = Math.Min(br, maxRadius);
+                bl = Math.Min(bl, maxRadius);
+            }
+
+            return new CornerRadius(Math.Max(0.0, tl), Math.Max(0.0, tr), Math.Max(0.0, br), Math.Max(0.0, bl));
+        }
+
         internal void UpdateSizeDependentVisuals(int nodeId, double width, double height)
         {
             if (!_nodes.TryGetValue(nodeId, out var rec)) return;
 
-            if (rec.HasPercentRadius && width > 0 && height > 0)
+            UpdateNodeClip(rec, width, height);
+
+            if (rec.HasCornerRadius && width > 0 && height > 0)
             {
-                double basis = Math.Min(width, height);
-                double tl = rec.RadiusPctTL >= 0 ? basis * (rec.RadiusPctTL / 100.0) : -rec.RadiusPctTL;
-                double tr = rec.RadiusPctTR >= 0 ? basis * (rec.RadiusPctTR / 100.0) : -rec.RadiusPctTR;
-                double br = rec.RadiusPctBR >= 0 ? basis * (rec.RadiusPctBR / 100.0) : -rec.RadiusPctBR;
-                double bl = rec.RadiusPctBL >= 0 ? basis * (rec.RadiusPctBL / 100.0) : -rec.RadiusPctBL;
-                var cr = new CornerRadius(Math.Max(0, tl), Math.Max(0, tr), Math.Max(0, br), Math.Max(0, bl));
+                var cr = ResolveClampedCornerRadius(rec, width, height);
 
                 if (rec.LeafBorder != null)
                 {
@@ -1815,24 +2004,9 @@ namespace NativeScript.Experiment.MasonV2
             if (!_nodes.TryGetValue(nodeId, out var rec)) return;
             rec.ExplicitClipSet = true;
             rec.ExplicitClipValue = clip;
-            if (rec.PanelControl != null)
-            {
-                rec.PanelControl.ClipToBounds = clip;
-            }
-            else if (rec.OuterElement != null)
-            {
-                if (!clip)
-                {
-                    rec.OuterElement.Clip = null;
-                }
-                else
-                {
-                    rec.OuterElement.Clip = new RectangleGeometry
-                    {
-                        Rect = new Rect(0, 0, Math.Max(0, rec.OuterElement.ActualWidth), Math.Max(0, rec.OuterElement.ActualHeight)),
-                    };
-                }
-            }
+            double aw = rec.OuterElement != null ? rec.OuterElement.ActualWidth : 0;
+            double ah = rec.OuterElement != null ? rec.OuterElement.ActualHeight : 0;
+            UpdateNodeClip(rec, aw, ah);
         }
 
         private void SetTransformInternal(int nodeId, double tx, double ty, double sx, double sy, double rotateDeg)
@@ -1881,16 +2055,24 @@ namespace NativeScript.Experiment.MasonV2
         {
             if (!_nodes.TryGetValue(nodeId, out var rec)) return;
             string raw = fontFamily ?? string.Empty;
-            if (string.Equals(rec.CustomFontFamily, raw, StringComparison.Ordinal)) return;
             rec.CustomFontFamily = raw;
+            ApplyResolvedFontFamily(rec);
+        }
 
-            FontFamily resolved = ResolveFontFamily(raw);
+        private void ApplyResolvedFontFamily(NodeRecord rec)
+        {
+            if (rec == null || string.IsNullOrWhiteSpace(rec.CustomFontFamily)) return;
+
+            FontFamily resolved = ResolveFontFamily(rec.CustomFontFamily, rec.CurrentFontWeight, rec.CurrentFontItalic);
             if (resolved == null) return;
+            string nextSource = resolved.Source ?? string.Empty;
+            if (string.Equals(rec.LastAppliedFontSource, nextSource, StringComparison.Ordinal)) return;
+            rec.LastAppliedFontSource = nextSource;
 
             if (rec.TextControl != null)
             {
                 rec.TextControl.FontFamily = resolved;
-                MarkDirtyInternal(nodeId);
+                MarkDirtyInternal(rec.Id);
             }
             else if (rec.TextBoxControl != null)
             {
@@ -2027,12 +2209,13 @@ namespace NativeScript.Experiment.MasonV2
                 {
                     var pb = new PasswordBox
                     {
-                        Background = new SolidColorBrush(Colors.Transparent),
+                        Background = TransparentHitBrush,
                         BorderThickness = new Thickness(0),
                     };
+                    ApplyTextBoxChromeResources(pb, null);
                     if (!string.IsNullOrEmpty(rec.CustomFontFamily))
                     {
-                        var ff = ResolveFontFamily(rec.CustomFontFamily);
+                        var ff = ResolveFontFamily(rec.CustomFontFamily, rec.CurrentFontWeight, rec.CurrentFontItalic);
                         if (ff != null) pb.FontFamily = ff;
                     }
                     rec.TextBoxControl = null;
@@ -2044,7 +2227,7 @@ namespace NativeScript.Experiment.MasonV2
                     var tb = CreateConfiguredTextBox(multiline, rec.InputRows);
                     if (!string.IsNullOrEmpty(rec.CustomFontFamily))
                     {
-                        var ff = ResolveFontFamily(rec.CustomFontFamily);
+                        var ff = ResolveFontFamily(rec.CustomFontFamily, rec.CurrentFontWeight, rec.CurrentFontItalic);
                         if (ff != null) tb.FontFamily = ff;
                     }
                     rec.PasswordBoxControl = null;
@@ -2154,14 +2337,57 @@ namespace NativeScript.Experiment.MasonV2
 
         private static TextBox CreateConfiguredTextBox(bool multiline, int rows)
         {
-            return new TextBox
+            var tb = new TextBox
             {
                 AcceptsReturn = multiline,
                 TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
                 VerticalContentAlignment = multiline ? VerticalAlignment.Top : VerticalAlignment.Center,
-                Background = new SolidColorBrush(Colors.Transparent),
+                Background = TransparentHitBrush,
+                BorderBrush = TransparentHitBrush,
                 BorderThickness = new Thickness(0),
             };
+            ApplyTextBoxChromeResources(tb, null);
+            return tb;
+        }
+
+        private static void ApplyTextBoxChromeResources(Control ctrl, Color? fgColor)
+        {
+            if (ctrl == null) return;
+            ctrl.Background = TransparentHitBrush;
+            ctrl.BorderBrush = TransparentHitBrush;
+            ctrl.BorderThickness = new Thickness(0);
+
+            var res = ctrl.Resources;
+            if (res == null) return;
+            res["TextControlBackground"] = TransparentHitBrush;
+            res["TextControlBackgroundPointerOver"] = TransparentHitBrush;
+            res["TextControlBackgroundFocused"] = TransparentHitBrush;
+            res["TextControlBackgroundDisabled"] = TransparentHitBrush;
+            res["TextControlBorderBrush"] = TransparentHitBrush;
+            res["TextControlBorderBrushPointerOver"] = TransparentHitBrush;
+            res["TextControlBorderBrushFocused"] = TransparentHitBrush;
+            res["TextControlBorderBrushDisabled"] = TransparentHitBrush;
+            res["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
+
+            if (fgColor.HasValue)
+            {
+                Color c = fgColor.Value;
+                var fgBrush = new SolidColorBrush(c);
+                var phColor = Color.FromArgb((byte)Math.Clamp((int)(c.A * 0.6), 96, 220), c.R, c.G, c.B);
+                var phBrush = new SolidColorBrush(phColor);
+
+                res["TextControlForeground"] = fgBrush;
+                res["TextControlForegroundPointerOver"] = fgBrush;
+                res["TextControlForegroundFocused"] = fgBrush;
+                res["TextControlPlaceholderForeground"] = phBrush;
+                res["TextControlPlaceholderForegroundPointerOver"] = phBrush;
+                res["TextControlPlaceholderForegroundFocused"] = phBrush;
+
+                if (ctrl is TextBox tb)
+                {
+                    tb.PlaceholderForeground = phBrush;
+                }
+            }
         }
 
         // =====================================================================
@@ -2266,6 +2492,10 @@ namespace NativeScript.Experiment.MasonV2
             {
                 rec.LeafBorder.Background = eventMask != 0 ? TransparentHitBrush : null;
             }
+            if (rec.ScrollControl != null && !rec.HasExplicitVisualBg)
+            {
+                rec.ScrollControl.Background = eventMask != 0 ? TransparentHitBrush : null;
+            }
 
             bool needPointer = (eventMask & (EventTap | EventPointer | EventContextMenu)) != 0;
             bool needHover = (eventMask & EventHover) != 0;
@@ -2338,11 +2568,16 @@ namespace NativeScript.Experiment.MasonV2
                 rec.TextBoxControl.TextChanged += OnTextBoxTextChanged;
                 rec.TextBoxControl.KeyDown += OnInputKeyDown;
             }
-            if (rec.PasswordBoxControl != null)
+            else if (rec.PasswordBoxControl != null)
             {
                 rec.PasswordBoxControl.Tag = rec.Id;
                 rec.PasswordBoxControl.PasswordChanged += OnPasswordBoxChanged;
                 rec.PasswordBoxControl.KeyDown += OnInputKeyDown;
+            }
+            else if (rec.OuterElement != null)
+            {
+                rec.OuterElement.Tag = rec.Id;
+                rec.OuterElement.KeyDown += OnInputKeyDown;
             }
         }
 
@@ -2359,6 +2594,10 @@ namespace NativeScript.Experiment.MasonV2
             {
                 rec.PasswordBoxControl.PasswordChanged -= OnPasswordBoxChanged;
                 rec.PasswordBoxControl.KeyDown -= OnInputKeyDown;
+            }
+            if (rec.OuterElement != null)
+            {
+                rec.OuterElement.KeyDown -= OnInputKeyDown;
             }
         }
 
@@ -2426,69 +2665,122 @@ namespace NativeScript.Experiment.MasonV2
             UnhookFocusEvents(rec);
         }
 
+        private bool HasSelfOrAncestorEventMask(int nodeId, int bit)
+        {
+            int cur = nodeId;
+            int guard = 0;
+            while (cur != 0 && guard++ < 512 && _nodes.TryGetValue(cur, out var r))
+            {
+                if ((r.EventMask & bit) != 0) return true;
+                cur = r.ParentId;
+            }
+            return false;
+        }
+
         private void OnElementPointerPressed(object sender, PointerRoutedEventArgs e)
         {
+            if (e.Handled) return;
             if (!(sender is FrameworkElement el) || !(el.Tag is int nodeId) || !_nodes.TryGetValue(nodeId, out var rec)) return;
-            _activePointers[(int)e.Pointer.PointerId] = e.Pointer;
-            rec.PointerPressedInside = true;
+            int pid = (int)e.Pointer.PointerId;
+            _activePointers[pid] = e.Pointer;
 
-            if ((rec.EventMask & EventPointer) != 0)
+            PointerPoint localPt = e.GetCurrentPoint(el);
+            PointerPoint rootPt = e.GetCurrentPoint(null);
+            int button = ExtractButtonIndex(localPt.Properties);
+
+            rec.PointerPressedInside = true;
+            if (button == 0)
+            {
+                _pressedNodeId = nodeId;
+                _pressedPointerId = pid;
+                _pressedRootX = rootPt.Position.X;
+                _pressedRootY = rootPt.Position.Y;
+            }
+
+            if (HasSelfOrAncestorEventMask(nodeId, EventPointer))
             {
                 EmitEvent(nodeId, "pointerdown", BuildPointerPayloadJson(el, e, false));
             }
+            e.Handled = true;
         }
 
         private void OnElementPointerMoved(object sender, PointerRoutedEventArgs e)
         {
+            if (e.Handled) return;
             if (!(sender is FrameworkElement el) || !(el.Tag is int nodeId) || !_nodes.TryGetValue(nodeId, out var rec)) return;
             _activePointers[(int)e.Pointer.PointerId] = e.Pointer;
-            if ((rec.EventMask & EventPointer) != 0)
+            if (HasSelfOrAncestorEventMask(nodeId, EventPointer))
             {
                 EmitEvent(nodeId, "pointermove", BuildPointerPayloadJson(el, e, false));
+                e.Handled = true;
             }
         }
 
         private void OnElementPointerReleased(object sender, PointerRoutedEventArgs e)
         {
+            if (e.Handled) return;
             if (!(sender is FrameworkElement el) || !(el.Tag is int nodeId) || !_nodes.TryGetValue(nodeId, out var rec)) return;
             int pid = (int)e.Pointer.PointerId;
-            bool wasPressed = rec.PointerPressedInside;
+            bool wasPressed = rec.PointerPressedInside || (_pressedNodeId == nodeId && _pressedPointerId == pid);
             rec.PointerPressedInside = false;
 
             PointerPoint pt = e.GetCurrentPoint(el);
+            PointerPoint rootPt = e.GetCurrentPoint(null);
             int button = ExtractButtonIndex(pt.Properties);
             string payload = BuildPointerPayloadJson(el, e, false);
 
-            if ((rec.EventMask & EventPointer) != 0)
+            if (HasSelfOrAncestorEventMask(nodeId, EventPointer))
             {
                 EmitEvent(nodeId, "pointerup", payload);
             }
-            if (button == 2 && (rec.EventMask & EventContextMenu) != 0)
+            if (button == 2 && HasSelfOrAncestorEventMask(nodeId, EventContextMenu))
             {
                 EmitEvent(nodeId, "contextmenu", payload);
             }
-            else if (wasPressed && button == 0 && (rec.EventMask & EventTap) != 0)
+            else if (wasPressed && button == 0 && HasSelfOrAncestorEventMask(nodeId, EventTap))
             {
-                if (pt.Position.X >= 0 && pt.Position.Y >= 0 &&
-                    pt.Position.X <= el.ActualWidth && pt.Position.Y <= el.ActualHeight)
+                const double boundsSlop = 12.0;
+                const double dragSlop = 16.0;
+                bool insideBounds =
+                    el.ActualWidth <= 0 || el.ActualHeight <= 0 ||
+                    (pt.Position.X >= -boundsSlop && pt.Position.Y >= -boundsSlop &&
+                     pt.Position.X <= el.ActualWidth + boundsSlop && pt.Position.Y <= el.ActualHeight + boundsSlop);
+                bool withinDragSlop =
+                    _pressedPointerId == pid &&
+                    Math.Abs(rootPt.Position.X - _pressedRootX) <= dragSlop &&
+                    Math.Abs(rootPt.Position.Y - _pressedRootY) <= dragSlop;
+                if (insideBounds || withinDragSlop)
                 {
                     EmitEvent(nodeId, "tap", payload);
                 }
             }
 
+            if (_pressedPointerId == pid)
+            {
+                _pressedNodeId = 0;
+                _pressedPointerId = -1;
+            }
             _activePointers.Remove(pid);
+            e.Handled = true;
         }
 
         private void OnElementPointerCanceled(object sender, PointerRoutedEventArgs e)
         {
+            if (e.Handled) return;
             if (!(sender is FrameworkElement el) || !(el.Tag is int nodeId) || !_nodes.TryGetValue(nodeId, out var rec)) return;
             rec.PointerPressedInside = false;
             int pid = (int)e.Pointer.PointerId;
-            if ((rec.EventMask & EventPointer) != 0)
+            if (_pressedPointerId == pid)
+            {
+                _pressedNodeId = 0;
+                _pressedPointerId = -1;
+            }
+            if (HasSelfOrAncestorEventMask(nodeId, EventPointer))
             {
                 EmitEvent(nodeId, "pointercancel", BuildPointerPayloadJson(el, e, false));
             }
             _activePointers.Remove(pid);
+            e.Handled = true;
         }
 
         private void OnElementPointerEntered(object sender, PointerRoutedEventArgs e)
@@ -2511,10 +2803,12 @@ namespace NativeScript.Experiment.MasonV2
 
         private void OnElementPointerWheelChanged(object sender, PointerRoutedEventArgs e)
         {
+            if (e.Handled) return;
             if (!(sender is FrameworkElement el) || !(el.Tag is int nodeId) || !_nodes.TryGetValue(nodeId, out var rec)) return;
-            if ((rec.EventMask & EventWheel) != 0)
+            if (HasSelfOrAncestorEventMask(nodeId, EventWheel))
             {
                 EmitEvent(nodeId, "wheel", BuildPointerPayloadJson(el, e, true));
+                e.Handled = true;
             }
         }
 
@@ -2546,11 +2840,86 @@ namespace NativeScript.Experiment.MasonV2
 
         private void OnInputKeyDown(object sender, KeyRoutedEventArgs e)
         {
-            if (e.Key != VirtualKey.Enter) return;
             if (!(sender is FrameworkElement el) || !(el.Tag is int nodeId) || !_nodes.TryGetValue(nodeId, out var rec)) return;
-            if (rec.InputMultiline || (rec.EventMask & EventInput) == 0) return;
-            string val = rec.PasswordBoxControl != null ? rec.PasswordBoxControl.Password : (rec.TextBoxControl?.Text ?? string.Empty);
-            EmitEvent(nodeId, "returnPress", BuildValueJson(val));
+            if ((rec.EventMask & EventInput) == 0) return;
+
+            bool ctrl = IsKeyDownSafe(VirtualKey.Control);
+            bool shift = IsKeyDownSafe(VirtualKey.Shift);
+            bool alt = IsKeyDownSafe(VirtualKey.Menu);
+            bool meta = IsKeyDownSafe(VirtualKey.LeftWindows) || IsKeyDownSafe(VirtualKey.RightWindows);
+
+            MapVirtualKey(e.Key, shift, out string keyStr, out string codeStr);
+            string val = rec.PasswordBoxControl != null
+                ? rec.PasswordBoxControl.Password
+                : (rec.TextBoxControl?.Text ?? string.Empty);
+
+            string keyPayload = string.Format(
+                CultureInfo.InvariantCulture,
+                "{{\"key\":\"{0}\",\"code\":\"{1}\",\"ctrlKey\":{2},\"shiftKey\":{3},\"altKey\":{4},\"metaKey\":{5},\"value\":\"{6}\"}}",
+                EscapeJsonString(keyStr),
+                EscapeJsonString(codeStr),
+                ctrl ? "true" : "false",
+                shift ? "true" : "false",
+                alt ? "true" : "false",
+                meta ? "true" : "false",
+                EscapeJsonString(val));
+            EmitEvent(nodeId, "keydown", keyPayload);
+
+            if (e.Key == VirtualKey.Enter && !rec.InputMultiline)
+            {
+                EmitEvent(nodeId, "returnPress", BuildValueJson(val));
+            }
+        }
+
+        private static bool IsKeyDownSafe(VirtualKey key)
+        {
+            try
+            {
+                return (InputKeyboardSource.GetKeyStateForCurrentThread(key) & CoreVirtualKeyStates.Down) != 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void MapVirtualKey(VirtualKey key, bool shift, out string keyStr, out string codeStr)
+        {
+            switch (key)
+            {
+                case VirtualKey.Escape: keyStr = "Escape"; codeStr = "Escape"; return;
+                case VirtualKey.Enter: keyStr = "Enter"; codeStr = "Enter"; return;
+                case VirtualKey.Tab: keyStr = "Tab"; codeStr = "Tab"; return;
+                case VirtualKey.Back: keyStr = "Backspace"; codeStr = "Backspace"; return;
+                case VirtualKey.Delete: keyStr = "Delete"; codeStr = "Delete"; return;
+                case VirtualKey.Space: keyStr = " "; codeStr = "Space"; return;
+                case VirtualKey.Left: keyStr = "ArrowLeft"; codeStr = "ArrowLeft"; return;
+                case VirtualKey.Right: keyStr = "ArrowRight"; codeStr = "ArrowRight"; return;
+                case VirtualKey.Up: keyStr = "ArrowUp"; codeStr = "ArrowUp"; return;
+                case VirtualKey.Down: keyStr = "ArrowDown"; codeStr = "ArrowDown"; return;
+                case VirtualKey.Home: keyStr = "Home"; codeStr = "Home"; return;
+                case VirtualKey.End: keyStr = "End"; codeStr = "End"; return;
+                case VirtualKey.PageUp: keyStr = "PageUp"; codeStr = "PageUp"; return;
+                case VirtualKey.PageDown: keyStr = "PageDown"; codeStr = "PageDown"; return;
+                default:
+                    if (key >= VirtualKey.A && key <= VirtualKey.Z)
+                    {
+                        char c = (char)('a' + ((int)key - (int)VirtualKey.A));
+                        keyStr = (shift ? char.ToUpperInvariant(c) : c).ToString();
+                        codeStr = "Key" + char.ToUpperInvariant(c);
+                        return;
+                    }
+                    if (key >= VirtualKey.Number0 && key <= VirtualKey.Number9)
+                    {
+                        char d = (char)('0' + ((int)key - (int)VirtualKey.Number0));
+                        keyStr = d.ToString();
+                        codeStr = "Digit" + d;
+                        return;
+                    }
+                    keyStr = key.ToString();
+                    codeStr = keyStr;
+                    return;
+            }
         }
 
         private void OnElementGotFocus(object sender, RoutedEventArgs e)
@@ -2682,16 +3051,18 @@ namespace NativeScript.Experiment.MasonV2
         }
 
         // =====================================================================
-        // Font Resolution (Custom app/fonts/*.ttf|*.otf + System Fallbacks)
+        // Font Resolution (Custom app/fonts/*.ttf|*.otf + OS/2 Weight/Italic + ms-appx:///)
         // =====================================================================
 
-        private static FontFamily ResolveFontFamily(string rawCssFamily)
+        private static FontFamily ResolveFontFamily(string rawCssFamily, int requestedWeight = 400, bool requestedItalic = false)
         {
             if (string.IsNullOrWhiteSpace(rawCssFamily)) return null;
+            int normWeight = requestedWeight >= 100 && requestedWeight <= 950 ? requestedWeight : 400;
+            string cacheKey = string.Concat(normWeight.ToString(CultureInfo.InvariantCulture), ":", requestedItalic ? "1:" : "0:", rawCssFamily);
 
             lock (FontCacheLock)
             {
-                if (_resolvedFontCache.TryGetValue(rawCssFamily, out var cached))
+                if (_resolvedFontCache.TryGetValue(cacheKey, out var cached))
                 {
                     return cached;
                 }
@@ -2699,6 +3070,8 @@ namespace NativeScript.Experiment.MasonV2
                 EnsureBundledFontIndexLocked();
 
                 string[] parts = rawCssFamily.Split(',');
+                var resolvedList = new List<string>(parts.Length);
+
                 for (int i = 0; i < parts.Length; i++)
                 {
                     string name = parts[i].Trim().Trim('\'', '"');
@@ -2707,53 +3080,85 @@ namespace NativeScript.Experiment.MasonV2
                     string lower = name.ToLowerInvariant();
                     if (lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system")
                     {
-                        var ff = new FontFamily("Segoe UI");
-                        _resolvedFontCache[rawCssFamily] = ff;
-                        return ff;
+                        resolvedList.Add("Segoe UI");
+                        continue;
                     }
                     if (lower == "monospace" || lower == "ui-monospace")
                     {
-                        var ff = new FontFamily("Cascadia Mono, Consolas");
-                        _resolvedFontCache[rawCssFamily] = ff;
-                        return ff;
+                        resolvedList.Add("Cascadia Mono, Consolas");
+                        continue;
                     }
                     if (lower == "serif")
                     {
-                        var ff = new FontFamily("Georgia");
-                        _resolvedFontCache[rawCssFamily] = ff;
-                        return ff;
+                        resolvedList.Add("Georgia");
+                        continue;
                     }
 
                     string norm = NormalizeFontKey(name);
-                    if (_bundledFontMap != null && _bundledFontMap.TryGetValue(norm, out var fontSpec))
+                    if (_bundledFontByStem != null && _bundledFontByStem.TryGetValue(norm, out var stemEntry))
                     {
-                        var ff = new FontFamily(fontSpec);
-                        _resolvedFontCache[rawCssFamily] = ff;
-                        return ff;
+                        resolvedList.Add(stemEntry.FontUri);
+                        continue;
+                    }
+
+                    if (_bundledFontFamilies != null && _bundledFontFamilies.TryGetValue(norm, out var candidates) && candidates.Count > 0)
+                    {
+                        BundledFontEntry best = PickBestFontEntry(candidates, normWeight, requestedItalic);
+                        if (best != null)
+                        {
+                            resolvedList.Add(best.FontUri);
+                            continue;
+                        }
                     }
 
                     // Fallback to WinUI installed system font family name
-                    var sys = new FontFamily(name);
-                    _resolvedFontCache[rawCssFamily] = sys;
-                    return sys;
+                    resolvedList.Add(name);
+                }
+
+                if (resolvedList.Count == 0) return null;
+                var ff = new FontFamily(string.Join(", ", resolvedList));
+                _resolvedFontCache[cacheKey] = ff;
+                return ff;
+            }
+        }
+
+        private static BundledFontEntry PickBestFontEntry(List<BundledFontEntry> entries, int requestedWeight, bool requestedItalic)
+        {
+            BundledFontEntry best = null;
+            int bestScore = int.MaxValue;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                int italicPenalty = entry.IsItalic == requestedItalic ? 0 : 10000;
+                int weightDiff = Math.Abs(entry.Weight - requestedWeight) * 10;
+                // Prefer exact weight, then closer to regular (400) on ties
+                int tieBreaker = Math.Abs(entry.Weight - 400) / 100;
+                int score = italicPenalty + weightDiff + tieBreaker;
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    best = entry;
                 }
             }
-            return null;
+            return best;
         }
 
         private static void EnsureBundledFontIndexLocked()
         {
-            if (_bundledFontMap != null) return;
-            _bundledFontMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (_bundledFontByStem != null && _bundledFontFamilies != null) return;
+            _bundledFontByStem = new Dictionary<string, BundledFontEntry>(StringComparer.OrdinalIgnoreCase);
+            _bundledFontFamilies = new Dictionary<string, List<BundledFontEntry>>(StringComparer.OrdinalIgnoreCase);
 
             string baseDir = AppContext.BaseDirectory ?? string.Empty;
             string[] dirs = new[]
             {
                 Path.Combine(baseDir, "app", "fonts"),
                 Path.Combine(baseDir, "fonts"),
+                Path.Combine(baseDir, "assets", "fonts"),
                 Path.Combine(baseDir, "Assets", "Fonts"),
             };
 
+            var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string dir in dirs)
             {
                 if (!Directory.Exists(dir)) continue;
@@ -2769,34 +3174,79 @@ namespace NativeScript.Experiment.MasonV2
 
                 foreach (string file in files)
                 {
-                    string ext = Path.GetExtension(file);
+                    string fullPath = Path.GetFullPath(file);
+                    if (!seenFiles.Add(fullPath)) continue;
+
+                    string ext = Path.GetExtension(fullPath);
                     if (!string.Equals(ext, ".ttf", StringComparison.OrdinalIgnoreCase) &&
                         !string.Equals(ext, ".otf", StringComparison.OrdinalIgnoreCase))
                     {
                         continue;
                     }
 
-                    string stem = Path.GetFileNameWithoutExtension(file);
-                    string ttfFamily = TryReadTrueTypeFamilyName(file) ?? stem;
-                    string spec = file + "#" + ttfFamily;
+                    string stem = Path.GetFileNameWithoutExtension(fullPath);
+                    TryReadTrueTypeInfo(fullPath, stem, out string family16, out string family1, out int weight, out bool isItalic);
+                    string ttfFamily = family16 ?? family1 ?? stem;
+                    string fontUri = BuildWinUIFontUri(baseDir, fullPath, ttfFamily);
+
+                    var entry = new BundledFontEntry
+                    {
+                        FontUri = fontUri,
+                        FamilyName = ttfFamily,
+                        Stem = stem,
+                        Weight = weight,
+                        IsItalic = isItalic,
+                    };
 
                     string stemKey = NormalizeFontKey(stem);
-                    string famKey = NormalizeFontKey(ttfFamily);
-
-                    // Prefer Regular variant when multiple weights share one family name
-                    bool isRegular = stem.IndexOf("regular", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                     stem.IndexOf("solid", StringComparison.OrdinalIgnoreCase) >= 0;
-
-                    if (!_bundledFontMap.ContainsKey(stemKey))
+                    if (!_bundledFontByStem.ContainsKey(stemKey))
                     {
-                        _bundledFontMap[stemKey] = spec;
+                        _bundledFontByStem[stemKey] = entry;
                     }
-                    if (!_bundledFontMap.ContainsKey(famKey) || isRegular)
+
+                    AddBundledFamilyKeyLocked(family16, entry);
+                    AddBundledFamilyKeyLocked(family1, entry);
+                    if (string.IsNullOrWhiteSpace(family16) && string.IsNullOrWhiteSpace(family1))
                     {
-                        _bundledFontMap[famKey] = spec;
+                        AddBundledFamilyKeyLocked(stem, entry);
                     }
                 }
             }
+        }
+
+        private static void AddBundledFamilyKeyLocked(string familyName, BundledFontEntry entry)
+        {
+            if (string.IsNullOrWhiteSpace(familyName)) return;
+            string famKey = NormalizeFontKey(familyName);
+            if (string.IsNullOrEmpty(famKey)) return;
+            if (!_bundledFontFamilies.TryGetValue(famKey, out var list))
+            {
+                list = new List<BundledFontEntry>();
+                _bundledFontFamilies[famKey] = list;
+            }
+            if (!list.Contains(entry))
+            {
+                list.Add(entry);
+            }
+        }
+
+        private static string BuildWinUIFontUri(string baseDir, string fullFilePath, string ttfFamily)
+        {
+            if (!string.IsNullOrEmpty(baseDir))
+            {
+                try
+                {
+                    string rel = Path.GetRelativePath(baseDir, fullFilePath).Replace('\\', '/').TrimStart('/');
+                    if (!string.IsNullOrEmpty(rel) && !rel.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(rel))
+                    {
+                        // WinUI 3 (packaged MSIX and unpackaged Windows App SDK 1.6) resolves `ms-appx:///`
+                        // relative to the package / app base directory and silently rejects raw `C:\...` paths in MSIX.
+                        return "ms-appx:///" + rel + "#" + ttfFamily;
+                    }
+                }
+                catch { }
+            }
+            return fullFilePath + "#" + ttfFamily;
         }
 
         private static string NormalizeFontKey(string name)
@@ -2813,71 +3263,598 @@ namespace NativeScript.Experiment.MasonV2
             return sb.ToString();
         }
 
-        /// <summary>Reads OpenType/TrueType `name` table (nameID=16 or nameID=1) so WinUI `path#Family` matches.</summary>
-        private static string TryReadTrueTypeFamilyName(string path)
+        /// <summary>
+        /// Reads OpenType/TrueType `name` table (nameID=16 &amp; nameID=1) AND `OS/2` table
+        /// (`usWeightClass` + `fsSelection` italic/oblique bits) so WinUI `ms-appx:///...#Family`
+        /// selects the exact weight/style face without colliding e.g. `la-solid-900` vs `la-regular-400`.
+        /// </summary>
+        private static void TryReadTrueTypeInfo(
+            string path,
+            string stem,
+            out string family16,
+            out string family1,
+            out int weight,
+            out bool isItalic)
         {
+            family16 = null;
+            family1 = null;
+            weight = 0;
+            isItalic = false;
+
             try
             {
                 byte[] data = File.ReadAllBytes(path);
-                if (data.Length < 12) return null;
-
-                int numTables = ReadU16BE(data, 4);
-                int nameOffset = -1;
-                for (int i = 0; i < numTables; i++)
+                if (data.Length >= 12)
                 {
-                    int entry = 12 + i * 16;
-                    if (entry + 16 > data.Length) break;
-                    if (data[entry] == 'n' && data[entry + 1] == 'a' && data[entry + 2] == 'm' && data[entry + 3] == 'e')
+                    int numTables = ReadU16BE(data, 4);
+                    int nameOffset = -1;
+                    int os2Offset = -1;
+                    int os2Length = 0;
+
+                    for (int i = 0; i < numTables; i++)
                     {
-                        nameOffset = (int)ReadU32BE(data, entry + 8);
-                        break;
+                        int entry = 12 + i * 16;
+                        if (entry + 16 > data.Length) break;
+                        byte b0 = data[entry], b1 = data[entry + 1], b2 = data[entry + 2], b3 = data[entry + 3];
+                        if (b0 == 'n' && b1 == 'a' && b2 == 'm' && b3 == 'e')
+                        {
+                            nameOffset = (int)ReadU32BE(data, entry + 8);
+                        }
+                        else if (b0 == 'O' && b1 == 'S' && b2 == '/' && b3 == '2')
+                        {
+                            os2Offset = (int)ReadU32BE(data, entry + 8);
+                            os2Length = (int)ReadU32BE(data, entry + 12);
+                        }
+                    }
+
+                    if (nameOffset >= 0 && nameOffset + 6 <= data.Length)
+                    {
+                        int count = ReadU16BE(data, nameOffset + 2);
+                        int strStorage = nameOffset + ReadU16BE(data, nameOffset + 4);
+                        for (int i = 0; i < count; i++)
+                        {
+                            int rec = nameOffset + 6 + i * 12;
+                            if (rec + 12 > data.Length) break;
+                            int platformId = ReadU16BE(data, rec);
+                            int nameId = ReadU16BE(data, rec + 6);
+                            if (nameId != 1 && nameId != 16) continue;
+
+                            int strLen = ReadU16BE(data, rec + 8);
+                            int strOff = strStorage + ReadU16BE(data, rec + 10);
+                            if (strOff < 0 || strOff + strLen > data.Length || strLen == 0) continue;
+
+                            string decoded = null;
+                            if (platformId == 3 || platformId == 0)
+                            {
+                                decoded = Encoding.BigEndianUnicode.GetString(data, strOff, strLen);
+                            }
+                            else if (platformId == 1)
+                            {
+                                decoded = Encoding.ASCII.GetString(data, strOff, strLen);
+                            }
+
+                            if (!string.IsNullOrWhiteSpace(decoded))
+                            {
+                                if (nameId == 16 && family16 == null) family16 = decoded.Trim();
+                                else if (nameId == 1 && family1 == null) family1 = decoded.Trim();
+                            }
+                        }
+                    }
+
+                    if (os2Offset >= 0 && os2Length >= 64 && os2Offset + 64 <= data.Length)
+                    {
+                        int usWeight = ReadU16BE(data, os2Offset + 4);
+                        if (usWeight >= 1 && usWeight <= 1000)
+                        {
+                            weight = usWeight;
+                        }
+                        ushort fsSelection = ReadU16BE(data, os2Offset + 62);
+                        isItalic = (fsSelection & 0x0001) != 0 || (fsSelection & 0x0200) != 0;
                     }
                 }
-                if (nameOffset < 0 || nameOffset + 6 > data.Length) return null;
-
-                int count = ReadU16BE(data, nameOffset + 2);
-                int strStorage = nameOffset + ReadU16BE(data, nameOffset + 4);
-                string family1 = null;
-                string family16 = null;
-
-                for (int i = 0; i < count; i++)
-                {
-                    int rec = nameOffset + 6 + i * 12;
-                    if (rec + 12 > data.Length) break;
-                    int platformId = ReadU16BE(data, rec);
-                    int nameId = ReadU16BE(data, rec + 6);
-                    if (nameId != 1 && nameId != 16) continue;
-
-                    int strLen = ReadU16BE(data, rec + 8);
-                    int strOff = strStorage + ReadU16BE(data, rec + 10);
-                    if (strOff < 0 || strOff + strLen > data.Length || strLen == 0) continue;
-
-                    string decoded = null;
-                    if (platformId == 3 || platformId == 0)
-                    {
-                        decoded = Encoding.BigEndianUnicode.GetString(data, strOff, strLen);
-                    }
-                    else if (platformId == 1)
-                    {
-                        decoded = Encoding.ASCII.GetString(data, strOff, strLen);
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(decoded))
-                    {
-                        if (nameId == 16 && family16 == null) family16 = decoded.Trim();
-                        else if (nameId == 1 && family1 == null) family1 = decoded.Trim();
-                    }
-                }
-                return family16 ?? family1;
             }
-            catch
+            catch { }
+
+            if (weight == 0)
             {
-                return null;
+                weight = InferFontWeightFromStem(stem);
             }
+            if (!isItalic && !string.IsNullOrEmpty(stem))
+            {
+                isItalic = stem.IndexOf("italic", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                           stem.IndexOf("oblique", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+        }
+
+        private static int InferFontWeightFromStem(string stem)
+        {
+            if (string.IsNullOrEmpty(stem)) return 400;
+            string s = stem.ToLowerInvariant();
+            if (s.Contains("900") || s.Contains("black") || s.Contains("heavy") || s.Contains("solid")) return 900;
+            if (s.Contains("800") || s.Contains("extrabold") || s.Contains("ultrabold")) return 800;
+            if (s.Contains("700") || s.Contains("bold")) return 700;
+            if (s.Contains("600") || s.Contains("semibold") || s.Contains("demibold")) return 600;
+            if (s.Contains("500") || s.Contains("medium")) return 500;
+            if (s.Contains("300") || s.Contains("light")) return 300;
+            if (s.Contains("200") || s.Contains("extralight") || s.Contains("ultralight")) return 200;
+            if (s.Contains("100") || s.Contains("thin") || s.Contains("hairline")) return 100;
+            return 400;
         }
 
         private static ushort ReadU16BE(byte[] b, int o) => (ushort)((b[o] << 8) | b[o + 1]);
         private static uint ReadU32BE(byte[] b, int o) => ((uint)b[o] << 24) | ((uint)b[o + 1] << 16) | ((uint)b[o + 2] << 8) | b[o + 3];
+
+        // =====================================================================
+        // Zero-Focus-Steal, Zero-Cursor-Touch In-Process Self-Test Helpers
+        // =====================================================================
+
+        private string DumpTreeJsonInternal()
+        {
+            var ids = new List<int>(_nodes.Keys);
+            ids.Sort();
+
+            var sb = new StringBuilder(Math.Max(256, ids.Count * 160));
+            sb.Append('[');
+            for (int i = 0; i < ids.Count; i++)
+            {
+                if (i > 0) sb.Append(',');
+                int id = ids[i];
+                NodeRecord rec = _nodes[id];
+                NsLayoutRect r = GetNodeRect(id);
+
+                double actualW = 0, actualH = 0, clipW = -1, clipH = -1, opacity = 1.0;
+                bool visible = true;
+
+                if (rec.OuterElement != null)
+                {
+                    actualW = SanitizePositive(rec.OuterElement.ActualWidth);
+                    actualH = SanitizePositive(rec.OuterElement.ActualHeight);
+                    opacity = rec.OuterElement.Opacity;
+                    visible = rec.OuterElement.Visibility == Visibility.Visible;
+                    if (rec.OuterElement.Clip is RectangleGeometry rg)
+                    {
+                        clipW = rg.Rect.Width;
+                        clipH = rg.Rect.Height;
+                    }
+                }
+
+                string text = rec.TextControl != null
+                    ? (rec.TextControl.Text ?? string.Empty)
+                    : (rec.TextBoxControl != null
+                        ? (rec.TextBoxControl.Text ?? string.Empty)
+                        : (rec.RawText ?? string.Empty));
+
+                string fontFamily = rec.TextControl?.FontFamily?.Source
+                    ?? rec.TextBoxControl?.FontFamily?.Source
+                    ?? rec.PasswordBoxControl?.FontFamily?.Source
+                    ?? rec.CustomFontFamily
+                    ?? string.Empty;
+
+                sb.AppendFormat(
+                    CultureInfo.InvariantCulture,
+                    "{{\"nodeId\":{0},\"opcode\":{1},\"parentId\":{2},\"x\":{3:G},\"y\":{4:G},\"width\":{5:G},\"height\":{6:G},\"actualWidth\":{7:G},\"actualHeight\":{8:G},\"clipW\":{9:G},\"clipH\":{10:G},\"text\":\"{11}\",\"fontFamily\":\"{12}\",\"opacity\":{13:G},\"visible\":{14},\"eventMask\":{15}}}",
+                    rec.Id,
+                    rec.Opcode,
+                    rec.ParentId,
+                    r.X,
+                    r.Y,
+                    r.Width,
+                    r.Height,
+                    actualW,
+                    actualH,
+                    clipW,
+                    clipH,
+                    EscapeJsonString(text),
+                    EscapeJsonString(fontFamily),
+                    opacity,
+                    visible ? "true" : "false",
+                    rec.EventMask);
+            }
+            sb.Append(']');
+            return sb.ToString();
+        }
+
+        private bool SimulateEventInternal(int nodeId, string eventType, string payloadJson)
+        {
+            if (string.IsNullOrEmpty(eventType) || !_nodes.TryGetValue(nodeId, out var rec))
+            {
+                return false;
+            }
+
+            string payload = string.IsNullOrEmpty(payloadJson) ? "{}" : payloadJson;
+            Action dispatch = () =>
+            {
+                if ((string.Equals(eventType, "textChange", StringComparison.Ordinal) ||
+                     string.Equals(eventType, "input", StringComparison.Ordinal)) &&
+                    TryExtractJsonStringProp(payload, "value", out string newVal))
+                {
+                    SetInputTextInternal(nodeId, newVal);
+                }
+                EmitEvent(nodeId, eventType, payload);
+            };
+
+            var dq = rec.OuterElement?.DispatcherQueue;
+            if (dq != null && !dq.HasThreadAccess)
+            {
+                return dq.TryEnqueue(() => dispatch());
+            }
+
+            dispatch();
+            return true;
+        }
+
+        private static bool TryExtractJsonStringProp(string json, string propName, out string value)
+        {
+            value = null;
+            if (string.IsNullOrEmpty(json) || string.IsNullOrEmpty(propName)) return false;
+            string needle = "\"" + propName + "\"";
+            int keyIdx = json.IndexOf(needle, StringComparison.Ordinal);
+            if (keyIdx < 0) return false;
+            int colonIdx = json.IndexOf(':', keyIdx + needle.Length);
+            if (colonIdx < 0) return false;
+            int i = colonIdx + 1;
+            while (i < json.Length && char.IsWhiteSpace(json[i])) i++;
+            if (i >= json.Length || json[i] != '"') return false;
+            i++;
+
+            var sb = new StringBuilder();
+            while (i < json.Length)
+            {
+                char c = json[i++];
+                if (c == '"')
+                {
+                    value = sb.ToString();
+                    return true;
+                }
+                if (c == '\\' && i < json.Length)
+                {
+                    char esc = json[i++];
+                    switch (esc)
+                    {
+                        case '"': sb.Append('"'); break;
+                        case '\\': sb.Append('\\'); break;
+                        case '/': sb.Append('/'); break;
+                        case 'b': sb.Append('\b'); break;
+                        case 'f': sb.Append('\f'); break;
+                        case 'n': sb.Append('\n'); break;
+                        case 'r': sb.Append('\r'); break;
+                        case 't': sb.Append('\t'); break;
+                        case 'u':
+                            if (i + 4 <= json.Length &&
+                                int.TryParse(json.Substring(i, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int cp))
+                            {
+                                sb.Append((char)cp);
+                                i += 4;
+                            }
+                            break;
+                        default: sb.Append(esc); break;
+                    }
+                }
+                else
+                {
+                    sb.Append(c);
+                }
+            }
+            return false;
+        }
+
+        private static async Task<string> CaptureElementPngAsyncInternal(UIElement element, string pngPath)
+        {
+            if (element == null || string.IsNullOrWhiteSpace(pngPath)) return string.Empty;
+            string fullPath = Path.GetFullPath(pngPath);
+            string dir = Path.GetDirectoryName(fullPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+            var rtb = new RenderTargetBitmap();
+            await rtb.RenderAsync(element);
+            int width = rtb.PixelWidth;
+            int height = rtb.PixelHeight;
+            if (width <= 0 || height <= 0) return string.Empty;
+
+            var pixelBuffer = await rtb.GetPixelsAsync();
+            byte[] bgra = pixelBuffer.ToArray();
+            WriteBgraToPngFile(fullPath, bgra, width, height);
+            return fullPath;
+        }
+
+        private string CaptureRootPngInternal(string pngPath)
+        {
+            if (string.IsNullOrWhiteSpace(pngPath)) return string.Empty;
+            string fullPath = Path.GetFullPath(pngPath);
+            string dir = Path.GetDirectoryName(fullPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+            FrameworkElement rootEl = _rootNodeId != 0 ? GetOuterElement(_rootNodeId) : null;
+            if (rootEl == null)
+            {
+                foreach (var rec in _nodes.Values)
+                {
+                    if (rec.ParentId == 0 && rec.OuterElement != null)
+                    {
+                        rootEl = rec.OuterElement;
+                        break;
+                    }
+                }
+            }
+
+            // Off-UI-thread caller: safely marshal RenderTargetBitmap onto DispatcherQueue without deadlock
+            var dq = rootEl?.DispatcherQueue;
+            if (rootEl != null && dq != null && !dq.HasThreadAccess)
+            {
+                var tcs = new TaskCompletionSource<string>();
+                if (dq.TryEnqueue(async () =>
+                {
+                    try
+                    {
+                        string saved = await CaptureElementPngAsyncInternal(rootEl, fullPath);
+                        tcs.TrySetResult(saved);
+                    }
+                    catch
+                    {
+                        tcs.TrySetResult(string.Empty);
+                    }
+                }))
+                {
+                    string rtbResult = tcs.Task.Wait(TimeSpan.FromSeconds(5)) ? tcs.Task.Result : string.Empty;
+                    if (!string.IsNullOrEmpty(rtbResult)) return rtbResult;
+                }
+            }
+
+            // Synchronous background-safe capture via PrintWindow(..., PW_RENDERFULLCONTENT) —
+            // never activates, raises, moves, or steals focus from any window.
+            if (TryCaptureCurrentThreadWindowPng(fullPath))
+            {
+                return fullPath;
+            }
+
+            // Last-resort async fire-and-save on UI thread if no top-level HWND was found
+            if (rootEl != null && dq != null && dq.HasThreadAccess)
+            {
+                _ = CaptureElementPngAsyncInternal(rootEl, fullPath);
+                return fullPath;
+            }
+
+            return string.Empty;
+        }
+
+        // Read-only Win32 P/Invoke for zero-focus-steal background PrintWindow capture
+        private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Win32Rect
+        {
+            public int Left, Top, Right, Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BitmapInfoHeader
+        {
+            public uint biSize;
+            public int biWidth;
+            public int biHeight;
+            public ushort biPlanes;
+            public ushort biBitCount;
+            public uint biCompression;
+            public uint biSizeImage;
+            public int biXPelsPerMeter;
+            public int biYPelsPerMeter;
+            public uint biClrUsed;
+            public uint biClrImportant;
+        }
+
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+
+        [DllImport("user32.dll")]
+        private static extern bool EnumThreadWindows(uint dwThreadId, EnumWindowsProc lpfn, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out Win32Rect lpRect);
+
+        [DllImport("user32.dll")]
+        private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetDC(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr SelectObject(IntPtr hdc, IntPtr h);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr ho);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateDIBSection(
+            IntPtr hdc,
+            ref BitmapInfoHeader pbmi,
+            uint usage,
+            out IntPtr ppvBits,
+            IntPtr hSection,
+            uint offset);
+
+        private const uint PwRenderFullContent = 0x00000002;
+
+        private static bool TryCaptureCurrentThreadWindowPng(string fullPath)
+        {
+            IntPtr bestHwnd = IntPtr.Zero;
+            int bestArea = 0;
+            uint tid = GetCurrentThreadId();
+
+            EnumThreadWindows(tid, (hWnd, _) =>
+            {
+                if (!IsWindowVisible(hWnd)) return true;
+                if (GetWindowRect(hWnd, out var rc))
+                {
+                    int w = rc.Right - rc.Left;
+                    int h = rc.Bottom - rc.Top;
+                    int area = w * h;
+                    if (w > 0 && h > 0 && area > bestArea)
+                    {
+                        bestArea = area;
+                        bestHwnd = hWnd;
+                    }
+                }
+                return true;
+            }, IntPtr.Zero);
+
+            if (bestHwnd == IntPtr.Zero || !GetWindowRect(bestHwnd, out var rect)) return false;
+            int width = rect.Right - rect.Left;
+            int height = rect.Bottom - rect.Top;
+            if (width <= 0 || height <= 0) return false;
+
+            IntPtr screenDc = GetDC(IntPtr.Zero);
+            if (screenDc == IntPtr.Zero) return false;
+            IntPtr memDc = IntPtr.Zero;
+            IntPtr hBitmap = IntPtr.Zero;
+            IntPtr prevObj = IntPtr.Zero;
+
+            try
+            {
+                memDc = CreateCompatibleDC(screenDc);
+                if (memDc == IntPtr.Zero) return false;
+
+                var bmi = new BitmapInfoHeader
+                {
+                    biSize = (uint)Marshal.SizeOf<BitmapInfoHeader>(),
+                    biWidth = width,
+                    biHeight = -height, // top-down BGRA32
+                    biPlanes = 1,
+                    biBitCount = 32,
+                    biCompression = 0, // BI_RGB
+                };
+
+                hBitmap = CreateDIBSection(memDc, ref bmi, 0, out IntPtr bitsPtr, IntPtr.Zero, 0);
+                if (hBitmap == IntPtr.Zero || bitsPtr == IntPtr.Zero) return false;
+
+                prevObj = SelectObject(memDc, hBitmap);
+                if (!PrintWindow(bestHwnd, memDc, PwRenderFullContent))
+                {
+                    return false;
+                }
+
+                byte[] bgra = new byte[width * height * 4];
+                Marshal.Copy(bitsPtr, bgra, 0, bgra.Length);
+                WriteBgraToPngFile(fullPath, bgra, width, height);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                if (prevObj != IntPtr.Zero && memDc != IntPtr.Zero) SelectObject(memDc, prevObj);
+                if (hBitmap != IntPtr.Zero) DeleteObject(hBitmap);
+                if (memDc != IntPtr.Zero) DeleteDC(memDc);
+                ReleaseDC(IntPtr.Zero, screenDc);
+            }
+        }
+
+        private static readonly uint[] Crc32Table = BuildCrc32Table();
+
+        private static uint[] BuildCrc32Table()
+        {
+            var table = new uint[256];
+            for (uint n = 0; n < 256; n++)
+            {
+                uint c = n;
+                for (int k = 0; k < 8; k++)
+                {
+                    c = (c & 1) != 0 ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+                }
+                table[n] = c;
+            }
+            return table;
+        }
+
+        private static void WriteBgraToPngFile(string fullPath, byte[] bgra, int width, int height)
+        {
+            using var fs = new FileStream(fullPath, FileMode.Create, FileAccess.Write, FileShare.Read);
+            // PNG signature
+            fs.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }, 0, 8);
+
+            // IHDR
+            var ihdr = new byte[13];
+            WriteU32BE(ihdr, 0, (uint)width);
+            WriteU32BE(ihdr, 4, (uint)height);
+            ihdr[8] = 8; // bit depth
+            ihdr[9] = 6; // RGBA
+            WritePngChunk(fs, "IHDR", ihdr);
+
+            // IDAT (ZLib-compressed scanlines converting BGRA -> RGBA)
+            byte[] idatBytes;
+            using (var ms = new MemoryStream())
+            {
+                using (var z = new ZLibStream(ms, CompressionLevel.Fastest, leaveOpen: true))
+                {
+                    int rowBytes = 1 + width * 4;
+                    var row = new byte[rowBytes];
+                    row[0] = 0; // Filter None
+                    for (int y = 0; y < height; y++)
+                    {
+                        int srcOff = y * width * 4;
+                        int dstOff = 1;
+                        for (int x = 0; x < width; x++)
+                        {
+                            byte b = bgra[srcOff++];
+                            byte g = bgra[srcOff++];
+                            byte r = bgra[srcOff++];
+                            byte a = bgra[srcOff++];
+                            row[dstOff++] = r;
+                            row[dstOff++] = g;
+                            row[dstOff++] = b;
+                            row[dstOff++] = a;
+                        }
+                        z.Write(row, 0, rowBytes);
+                    }
+                }
+                idatBytes = ms.ToArray();
+            }
+            WritePngChunk(fs, "IDAT", idatBytes);
+
+            // IEND
+            WritePngChunk(fs, "IEND", Array.Empty<byte>());
+        }
+
+        private static void WritePngChunk(Stream s, string type, byte[] data)
+        {
+            var lenBuf = new byte[4];
+            WriteU32BE(lenBuf, 0, (uint)data.Length);
+            s.Write(lenBuf, 0, 4);
+
+            byte[] typeBytes = Encoding.ASCII.GetBytes(type);
+            s.Write(typeBytes, 0, 4);
+            if (data.Length > 0) s.Write(data, 0, data.Length);
+
+            uint crc = 0xFFFFFFFFu;
+            for (int i = 0; i < 4; i++) crc = Crc32Table[(crc ^ typeBytes[i]) & 0xFF] ^ (crc >> 8);
+            for (int i = 0; i < data.Length; i++) crc = Crc32Table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
+            crc ^= 0xFFFFFFFFu;
+
+            var crcBuf = new byte[4];
+            WriteU32BE(crcBuf, 0, crc);
+            s.Write(crcBuf, 0, 4);
+        }
+
+        private static void WriteU32BE(byte[] buf, int offset, uint val)
+        {
+            buf[offset] = (byte)((val >> 24) & 0xFF);
+            buf[offset + 1] = (byte)((val >> 16) & 0xFF);
+            buf[offset + 2] = (byte)((val >> 8) & 0xFF);
+            buf[offset + 3] = (byte)(val & 0xFF);
+        }
 
         // =====================================================================
         // Helpers (URI, TextTransform, CSS Parsing, JSON Escaping)

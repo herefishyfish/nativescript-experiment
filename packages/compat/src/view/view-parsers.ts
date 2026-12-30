@@ -122,7 +122,16 @@ export function parseStrictFixedLengthString(raw: string): LengthValue {
   return raw;
 }
 
+const CSS_VAR_EXPR_RE = /\bvar\s*\(/i;
+
+export function isCssVarExpression(raw: string): boolean {
+  return CSS_VAR_EXPR_RE.test(raw);
+}
+
 export function validateColorOrThrow(raw: string): string | CssColorLike {
+  if (isCssVarExpression(raw)) {
+    return raw.trim();
+  }
   if (tryParseCssColorArgb(raw) !== null || isCssColorValid(raw)) {
     return hasExternalColorConstructor() ? (parseCssColorValue(raw) ?? raw) : raw;
   }
@@ -147,6 +156,12 @@ export function colorsEqual(
     return true;
   }
   if (x === undefined || y === undefined || x === null || y === null) {
+    return false;
+  }
+  if (
+    (typeof x === 'string' && isCssVarExpression(x)) ||
+    (typeof y === 'string' && isCssVarExpression(y))
+  ) {
     return false;
   }
   const ax =

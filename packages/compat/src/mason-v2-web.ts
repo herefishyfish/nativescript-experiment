@@ -1101,8 +1101,16 @@ export interface MasonWebStyleElementLike {
 export interface MasonWebDocumentLike {
   getElementById(id: string): MasonWebStyleElementLike | null;
   createElement(tag: string): MasonWebStyleElementLike;
-  head?: { appendChild(node: MasonWebStyleElementLike): unknown } | null;
-  documentElement?: { appendChild(node: MasonWebStyleElementLike): unknown } | null;
+  head?: {
+    firstChild?: unknown;
+    insertBefore?(node: any, ref: any): unknown;
+    appendChild(node: any): unknown;
+  } | null;
+  documentElement?: {
+    firstChild?: unknown;
+    insertBefore?(node: any, ref: any): unknown;
+    appendChild(node: any): unknown;
+  } | null;
   addEventListener?: (type: string, listener: (ev: any) => void, capture?: boolean) => void;
   removeEventListener?: (type: string, listener: (ev: any) => void, capture?: boolean) => void;
 }
@@ -1170,7 +1178,13 @@ export function installMasonV2Web(
     styleEl.id = MASON_V2_WEB_STYLE_ID;
     styleEl.textContent = fullCss;
     const mountParent = targetDoc.head ?? targetDoc.documentElement;
-    mountParent?.appendChild(styleEl);
+    if (mountParent) {
+      if (typeof mountParent.insertBefore === 'function') {
+        mountParent.insertBefore(styleEl, mountParent.firstChild ?? null);
+      } else {
+        mountParent.appendChild(styleEl);
+      }
+    }
   } else if (options.extraCss && styleEl.textContent !== fullCss) {
     styleEl.textContent = fullCss;
   }

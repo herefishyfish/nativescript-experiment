@@ -11,9 +11,12 @@
 #include "ns_mason_v2_linux.h"
 #include "ns_mason_v2.h"
 
+#include <fontconfig/fontconfig.h>
 #include <gdk/gdk.h>
 #include <gtk/gtk.h>
 #include <pango/pango.h>
+#include <pango/pangocairo.h>
+#include <pango/pangofc-fontmap.h>
 
 #include <ctype.h>
 #include <math.h>
@@ -77,7 +80,9 @@ typedef struct NsMasonNode {
   /* Text / Font state */
   char *text;
   char *hint;
-  char *font_family;
+  char *font_family;          /* explicit setter via ns_mason_linux_set_font_family */
+  char *css_font_family;      /* parsed from apply_css_block */
+  gboolean font_family_explicit_wins;
 
   /* Image state */
   char *image_src;
@@ -87,6 +92,9 @@ typedef struct NsMasonNode {
   /* Scroll state */
   int scroll_orientation; /* 0 = vertical, 1 = horizontal, 2 = both */
   gboolean scroll_show_indicator;
+  int scroll_content_w;
+  int scroll_content_h;
+  gboolean children_reordered_by_z;
 
   /* Input / TextArea state */
   gboolean input_editable;
@@ -97,6 +105,7 @@ typedef struct NsMasonNode {
   /* Event controllers & guards */
   uint32_t event_mask;
   gboolean suppress_signals;
+  gboolean pointer_pressed;
   GtkGesture *click_gesture;
   GtkEventController *motion_ctrl;
   GtkEventController *scroll_ctrl;
@@ -408,8 +417,545 @@ static gboolean value_triggers_clip(const char *vs, const char *ve) {
          span_ieq(vs, ve, "scroll") || span_ieq(vs, ve, "auto");
 }
 
+/* ============================================================================
+ * Bundled Fontconfig Loader & Multi-Family CSS/Pango Font Resolution
+ * ============================================================================ */
+
+typedef struct NsBundledFontEntry {
+  char *path;
+  char *stem_key;
+  char *fc_family;
+  char *fc_specific_family;
+  char *fc_family_key;
+  int css_weight;
+  gboolean is_italic;
+} NsBundledFontEntry;
+
+static GMutex g_font_mutex;
+static GPtrArray *g_bundled_fonts = NULL;    /* NsBundledFontEntry* */
+static GHashTable *g_registered_paths = NULL; /* canonical path -> GINT_TO_POINTER(1) */
+static gboolean g_default_fonts_scanned = FALSE;
+static char *g_cached_exe_dir = NULL;
+
+static const char *get_executable_dir(void) {
+  if (g_cached_exe_dir != NULL) {
+    return g_cached_exe_dir;
+  }
+  char *exe_path = g_file_read_link("/proc/self/exe", NULL);
+  if (exe_path && exe_path[0] != '\0') {
+    g_cached_exe_dir = g_path_get_dirname(exe_path);
+    g_free(exe_path);
+  } else {
+    g_free(exe_path);
+    g_cached_exe_dir = g_get_current_dir();
+  }
+  return g_cached_exe_dir;
+}
+
+static char *normalize_font_key(const char *name) {
+  if (!name) return g_strdup("");
+  size_t len = strlen(name);
+  GString *out = g_string_sized_new(len);
+  for (size_t i = 0; i < len; ++i) {
+    unsigned char ch = (unsigned char)name[i];
+    if (isalnum(ch)) {
+      g_string_append_c(out, (char)tolower(ch));
+    }
+  }
+  return g_string_free(out, FALSE);
+}
+
+static int map_fc_weight_to_css(int fc_weight, const char *stem_key) {
+  int css_w = 400;
+  if (fc_weight > 0) {
+    int ot = FcWeightToOpenType(fc_weight);
+    if (ot >= 100 && ot <= 950) {
+      css_w = ot;
+    } else if (fc_weight <= FC_WEIGHT_THIN) {
+      css_w = 100;
+    } else if (fc_weight <= FC_WEIGHT_EXTRALIGHT) {
+      css_w = 200;
+    } else if (fc_weight <= FC_WEIGHT_LIGHT) {
+      css_w = 300;
+    } else if (fc_weight <= FC_WEIGHT_REGULAR) {
+      css_w = 400;
+    } else if (fc_weight <= FC_WEIGHT_MEDIUM) {
+      css_w = 500;
+    } else if (fc_weight <= FC_WEIGHT_SEMIBOLD) {
+      css_w = 600;
+    } else if (fc_weight <= FC_WEIGHT_BOLD) {
+      css_w = 700;
+    } else if (fc_weight <= FC_WEIGHT_EXTRABOLD) {
+      css_w = 800;
+    } else {
+      css_w = 900;
+    }
+  }
+  if (stem_key && css_w == 400) {
+    if (strstr(stem_key, "900") != NULL || strstr(stem_key, "solid") != NULL ||
+        strstr(stem_key, "black") != NULL || strstr(stem_key, "heavy") != NULL) {
+      css_w = 900;
+    } else if (strstr(stem_key, "700") != NULL || strstr(stem_key, "bold") != NULL) {
+      css_w = 700;
+    } else if (strstr(stem_key, "300") != NULL || strstr(stem_key, "light") != NULL) {
+      css_w = 300;
+    }
+  }
+  return css_w;
+}
+
+static gboolean has_font_extension(const char *filename) {
+  if (!filename) return FALSE;
+  const char *dot = strrchr(filename, '.');
+  if (!dot) return FALSE;
+  return g_ascii_strcasecmp(dot, ".ttf") == 0 || g_ascii_strcasecmp(dot, ".otf") == 0;
+}
+
+static gboolean register_font_file_locked(const char *file_path) {
+  if (!file_path || !g_file_test(file_path, G_FILE_TEST_IS_REGULAR)) return FALSE;
+
+  char *canon = g_canonicalize_filename(file_path, NULL);
+  if (!canon) return FALSE;
+
+  if (!g_bundled_fonts) {
+    g_bundled_fonts = g_ptr_array_new();
+  }
+  if (!g_registered_paths) {
+    g_registered_paths = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+  }
+  if (g_hash_table_contains(g_registered_paths, canon)) {
+    g_free(canon);
+    return FALSE;
+  }
+
+  FcInit();
+  if (!FcConfigAppFontAddFile(NULL, (const FcChar8 *)canon)) {
+    g_free(canon);
+    return FALSE;
+  }
+
+  g_hash_table_insert(g_registered_paths, g_strdup(canon), GINT_TO_POINTER(1));
+
+  char *base = g_path_get_basename(canon);
+  char *dot = strrchr(base, '.');
+  if (dot) *dot = '\0';
+  char *stem_key = normalize_font_key(base);
+
+  FcFontSet *fset = FcFontSetCreate();
+  if (fset) {
+    FcFreeTypeQueryAll((const FcChar8 *)canon, (unsigned int)-1, NULL, NULL, fset);
+  }
+
+  if (fset && fset->nfont > 0) {
+    for (int i = 0; i < fset->nfont; ++i) {
+      FcPattern *pat = fset->fonts[i];
+      FcChar8 *fam0 = NULL;
+      FcChar8 *fam_last = NULL;
+      if (FcPatternGetString(pat, FC_FAMILY, 0, &fam0) != FcResultMatch || !fam0) {
+        continue;
+      }
+      fam_last = fam0;
+      for (int idx = 1; idx < 8; ++idx) {
+        FcChar8 *fnext = NULL;
+        if (FcPatternGetString(pat, FC_FAMILY, idx, &fnext) == FcResultMatch && fnext) {
+          fam_last = fnext;
+        } else {
+          break;
+        }
+      }
+      int fc_weight = FC_WEIGHT_REGULAR;
+      int fc_slant = FC_SLANT_ROMAN;
+      FcPatternGetInteger(pat, FC_WEIGHT, 0, &fc_weight);
+      FcPatternGetInteger(pat, FC_SLANT, 0, &fc_slant);
+
+      NsBundledFontEntry *entry = g_new0(NsBundledFontEntry, 1);
+      entry->path = g_strdup(canon);
+      entry->stem_key = g_strdup(stem_key);
+      entry->fc_family = g_strdup((const char *)fam0);
+      entry->fc_specific_family = (fam_last != fam0) ? g_strdup((const char *)fam_last) : NULL;
+      entry->fc_family_key = normalize_font_key((const char *)fam0);
+      entry->css_weight = map_fc_weight_to_css(fc_weight, stem_key);
+      entry->is_italic = (fc_slant >= FC_SLANT_ITALIC);
+      g_ptr_array_add(g_bundled_fonts, entry);
+    }
+  } else {
+    NsBundledFontEntry *entry = g_new0(NsBundledFontEntry, 1);
+    entry->path = g_strdup(canon);
+    entry->stem_key = g_strdup(stem_key);
+    entry->fc_family = g_strdup(base);
+    entry->fc_family_key = normalize_font_key(base);
+    entry->css_weight = map_fc_weight_to_css(FC_WEIGHT_REGULAR, stem_key);
+    entry->is_italic = (strstr(stem_key, "italic") != NULL);
+    g_ptr_array_add(g_bundled_fonts, entry);
+  }
+
+  if (fset) FcFontSetDestroy(fset);
+  g_free(stem_key);
+  g_free(base);
+  g_free(canon);
+  return TRUE;
+}
+
+static int32_t register_font_dir_locked(const char *dir_path) {
+  if (!dir_path || dir_path[0] == '\0' || !g_file_test(dir_path, G_FILE_TEST_IS_DIR)) {
+    return 0;
+  }
+  GDir *dir = g_dir_open(dir_path, 0, NULL);
+  if (!dir) return 0;
+
+  int32_t added = 0;
+  const char *name = NULL;
+  while ((name = g_dir_read_name(dir)) != NULL) {
+    if (!has_font_extension(name)) continue;
+    char *full = g_build_filename(dir_path, name, NULL);
+    if (register_font_file_locked(full)) {
+      added++;
+    }
+    g_free(full);
+  }
+  g_dir_close(dir);
+  return added;
+}
+
+static void notify_pango_fonts_changed(void) {
+  PangoFontMap *fm = pango_cairo_font_map_get_default();
+  if (fm && PANGO_IS_FC_FONT_MAP(fm)) {
+    pango_fc_font_map_config_changed(PANGO_FC_FONT_MAP(fm));
+  }
+}
+
+static void ensure_bundled_fonts_loaded(void) {
+  g_mutex_lock(&g_font_mutex);
+  if (g_default_fonts_scanned) {
+    g_mutex_unlock(&g_font_mutex);
+    return;
+  }
+  g_default_fonts_scanned = TRUE;
+
+  int32_t total_added = 0;
+
+  /* 1. Explicit NS_MASON_FONT_DIR env override (supports ':'-separated paths) */
+  const char *env_dirs = g_getenv("NS_MASON_FONT_DIR");
+  if (env_dirs && env_dirs[0] != '\0') {
+    char **parts = g_strsplit(env_dirs, ":", -1);
+    for (int i = 0; parts && parts[i] != NULL; ++i) {
+      if (parts[i][0] != '\0') {
+        total_added += register_font_dir_locked(parts[i]);
+      }
+    }
+    g_strfreev(parts);
+  }
+
+  /* 2. Executable directory candidates */
+  const char *exe_dir = get_executable_dir();
+  static const char *kSubdirs[] = { "app/fonts", "fonts", "assets/fonts", "src/fonts" };
+  if (exe_dir && exe_dir[0] != '\0') {
+    for (size_t i = 0; i < G_N_ELEMENTS(kSubdirs); ++i) {
+      char *cand = g_build_filename(exe_dir, kSubdirs[i], NULL);
+      total_added += register_font_dir_locked(cand);
+      g_free(cand);
+    }
+  }
+
+  /* 3. Current working directory candidates (if distinct from exe_dir) */
+  char *cwd = g_get_current_dir();
+  if (cwd && (!exe_dir || strcmp(cwd, exe_dir) != 0)) {
+    for (size_t i = 0; i < G_N_ELEMENTS(kSubdirs); ++i) {
+      char *cand = g_build_filename(cwd, kSubdirs[i], NULL);
+      total_added += register_font_dir_locked(cand);
+      g_free(cand);
+    }
+  }
+  g_free(cwd);
+
+  g_mutex_unlock(&g_font_mutex);
+
+  if (total_added > 0) {
+    notify_pango_fonts_changed();
+  }
+}
+
+NS_MASON_LINUX_API int32_t ns_mason_linux_register_font_dir(const char *dir_path) {
+  if (!dir_path || dir_path[0] == '\0') return -1;
+  g_mutex_lock(&g_font_mutex);
+  int32_t added = register_font_dir_locked(dir_path);
+  g_mutex_unlock(&g_font_mutex);
+  if (added > 0) {
+    notify_pango_fonts_changed();
+  }
+  return added;
+}
+
+static gboolean is_css_generic_family(const char *name) {
+  if (!name) return FALSE;
+  return g_ascii_strcasecmp(name, "sans-serif") == 0 ||
+         g_ascii_strcasecmp(name, "serif") == 0 ||
+         g_ascii_strcasecmp(name, "monospace") == 0 ||
+         g_ascii_strcasecmp(name, "cursive") == 0 ||
+         g_ascii_strcasecmp(name, "fantasy") == 0 ||
+         g_ascii_strcasecmp(name, "system-ui") == 0 ||
+         g_ascii_strcasecmp(name, "ui-sans-serif") == 0 ||
+         g_ascii_strcasecmp(name, "ui-serif") == 0 ||
+         g_ascii_strcasecmp(name, "ui-monospace") == 0 ||
+         g_ascii_strcasecmp(name, "sans") == 0;
+}
+
+static gboolean str_array_contains_icase(GPtrArray *arr, const char *s) {
+  if (!arr || !s) return FALSE;
+  for (guint i = 0; i < arr->len; ++i) {
+    const char *existing = (const char *)g_ptr_array_index(arr, i);
+    if (existing && g_ascii_strcasecmp(existing, s) == 0) return TRUE;
+  }
+  return FALSE;
+}
+
+static void add_unique_family(GPtrArray *out, const char *name) {
+  if (!out || !name || name[0] == '\0') return;
+  if (!str_array_contains_icase(out, name)) {
+    g_ptr_array_add(out, g_strdup(name));
+  }
+}
+
+static const NsBundledFontEntry *find_bundled_by_stem_locked(const char *key) {
+  if (!g_bundled_fonts || !key || key[0] == '\0') return NULL;
+  for (guint i = 0; i < g_bundled_fonts->len; ++i) {
+    const NsBundledFontEntry *e = (const NsBundledFontEntry *)g_ptr_array_index(g_bundled_fonts, i);
+    if (e && e->stem_key && strcmp(e->stem_key, key) == 0) {
+      return e;
+    }
+  }
+  return NULL;
+}
+
+static const NsBundledFontEntry *find_bundled_by_family_locked(const char *key, int target_weight, gboolean target_italic) {
+  if (!g_bundled_fonts || !key || key[0] == '\0') return NULL;
+  const NsBundledFontEntry *best = NULL;
+  int best_score = 1000000;
+  for (guint i = 0; i < g_bundled_fonts->len; ++i) {
+    const NsBundledFontEntry *e = (const NsBundledFontEntry *)g_ptr_array_index(g_bundled_fonts, i);
+    if (!e || !e->fc_family_key) continue;
+    gboolean match = (strcmp(e->fc_family_key, key) == 0);
+    if (!match && e->fc_specific_family) {
+      char *spec_key = normalize_font_key(e->fc_specific_family);
+      match = (strcmp(spec_key, key) == 0);
+      g_free(spec_key);
+    }
+    if (!match) continue;
+    int score = abs(e->css_weight - target_weight) + (e->is_italic != target_italic ? 500 : 0);
+    if (score < best_score) {
+      best_score = score;
+      best = e;
+    }
+  }
+  return best;
+}
+
+static void resolve_single_family_token(
+  const char *token,
+  int css_weight,
+  gboolean is_italic,
+  GPtrArray *resolved
+) {
+  if (!token || token[0] == '\0') return;
+  if (is_css_generic_family(token)) {
+    add_unique_family(resolved, token);
+    return;
+  }
+
+  char *key = normalize_font_key(token);
+  g_mutex_lock(&g_font_mutex);
+
+  /* 1. Direct filename stem match (e.g. "fa-solid-900", "la-solid-900", "OpenSans-Bold") */
+  const NsBundledFontEntry *by_stem = find_bundled_by_stem_locked(key);
+  if (by_stem) {
+    if (by_stem->fc_specific_family && by_stem->fc_specific_family[0] != '\0') {
+      add_unique_family(resolved, by_stem->fc_specific_family);
+    }
+    if (by_stem->fc_family && by_stem->fc_family[0] != '\0') {
+      add_unique_family(resolved, by_stem->fc_family);
+    }
+    g_mutex_unlock(&g_font_mutex);
+    g_free(key);
+    return;
+  }
+
+  /* 2. Direct Fontconfig family name match */
+  const NsBundledFontEntry *by_fam = find_bundled_by_family_locked(key, css_weight, is_italic);
+  if (by_fam && by_fam->fc_family && by_fam->fc_family[0] != '\0') {
+    add_unique_family(resolved, by_fam->fc_family);
+    g_mutex_unlock(&g_font_mutex);
+    g_free(key);
+    return;
+  }
+
+  /* 3. Standard Line Awesome aliases (Line Awesome TTFs store stem as internal FC_FAMILY) */
+  if (strcmp(key, "lineawesomefree") == 0) {
+    const NsBundledFontEntry *la = (css_weight >= 700)
+      ? find_bundled_by_stem_locked("lasolid900")
+      : find_bundled_by_stem_locked("laregular400");
+    if (!la) la = find_bundled_by_stem_locked("lasolid900");
+    if (!la) la = find_bundled_by_stem_locked("laregular400");
+    if (la && la->fc_family) {
+      add_unique_family(resolved, la->fc_family);
+    }
+  } else if (strcmp(key, "lineawesomebrands") == 0) {
+    const NsBundledFontEntry *lab = find_bundled_by_stem_locked("labrands400");
+    if (lab && lab->fc_family) {
+      add_unique_family(resolved, lab->fc_family);
+    }
+  }
+
+  g_mutex_unlock(&g_font_mutex);
+  g_free(key);
+
+  /* Preserve original unquoted family name as fallback for system/Fontconfig resolution */
+  add_unique_family(resolved, token);
+}
+
+static char *unquote_font_token(const char *start, const char *end) {
+  while (start < end && isspace((unsigned char)*start)) ++start;
+  while (end > start && isspace((unsigned char)*(end - 1))) --end;
+  if (start >= end) return NULL;
+
+  char q = '\0';
+  if ((end - start) >= 2 &&
+      ((start[0] == '\'' && end[-1] == '\'') || (start[0] == '"' && end[-1] == '"'))) {
+    q = start[0];
+    start++;
+    end--;
+  }
+
+  GString *out = g_string_sized_new((gsize)(end - start));
+  for (const char *p = start; p < end; ++p) {
+    if (*p == '\\' && (p + 1) < end && (p[1] == '\'' || p[1] == '"' || p[1] == '\\')) {
+      ++p;
+    } else if (q == '\0' && (*p == '\'' || *p == '"')) {
+      /* Strip stray unmatched quotes if any */
+      continue;
+    }
+    g_string_append_c(out, *p);
+  }
+
+  const char *ts = out->str;
+  const char *te = out->str + out->len;
+  while (ts < te && isspace((unsigned char)*ts)) ++ts;
+  while (te > ts && isspace((unsigned char)*(te - 1))) --te;
+  char *result = (te > ts) ? g_strndup(ts, (gsize)(te - ts)) : NULL;
+  g_string_free(out, TRUE);
+  return result;
+}
+
+static void resolve_font_family_lists(
+  const char *raw_css_list,
+  int css_weight,
+  gboolean is_italic,
+  char **out_pango_csv,
+  char **out_gtk_css
+) {
+  if (out_pango_csv) *out_pango_csv = NULL;
+  if (out_gtk_css) *out_gtk_css = NULL;
+  if (!raw_css_list || raw_css_list[0] == '\0') return;
+
+  GPtrArray *resolved = g_ptr_array_new_with_free_func(g_free);
+
+  const char *p = raw_css_list;
+  while (*p != '\0') {
+    const char *tok_start = p;
+    char quote = '\0';
+    while (*p != '\0') {
+      char ch = *p;
+      if (quote != '\0') {
+        if (ch == quote && (p == tok_start || p[-1] != '\\')) quote = '\0';
+      } else if (ch == '\'' || ch == '"') {
+        quote = ch;
+      } else if (ch == ',') {
+        break;
+      }
+      ++p;
+    }
+    const char *tok_end = p;
+    if (*p == ',') ++p;
+
+    char *clean = unquote_font_token(tok_start, tok_end);
+    if (clean && clean[0] != '\0') {
+      resolve_single_family_token(clean, css_weight, is_italic, resolved);
+    }
+    g_free(clean);
+  }
+
+  if (resolved->len == 0u) {
+    g_ptr_array_free(resolved, TRUE);
+    return;
+  }
+
+  gboolean has_generic = FALSE;
+  for (guint i = 0; i < resolved->len; ++i) {
+    if (is_css_generic_family((const char *)g_ptr_array_index(resolved, i))) {
+      has_generic = TRUE;
+      break;
+    }
+  }
+
+  if (out_pango_csv) {
+    GString *ps = g_string_sized_new(64);
+    for (guint i = 0; i < resolved->len; ++i) {
+      if (i > 0u) g_string_append(ps, ", ");
+      g_string_append(ps, (const char *)g_ptr_array_index(resolved, i));
+    }
+    *out_pango_csv = g_string_free(ps, FALSE);
+  }
+
+  if (out_gtk_css) {
+    GString *cs = g_string_sized_new(64);
+    for (guint i = 0; i < resolved->len; ++i) {
+      const char *fam = (const char *)g_ptr_array_index(resolved, i);
+      if (i > 0u) g_string_append(cs, ", ");
+      if (is_css_generic_family(fam)) {
+        g_string_append(cs, fam);
+      } else {
+        g_string_append_c(cs, '"');
+        for (const char *c = fam; *c != '\0'; ++c) {
+          if (*c == '"' || *c == '\\') g_string_append_c(cs, '\\');
+          g_string_append_c(cs, *c);
+        }
+        g_string_append_c(cs, '"');
+      }
+    }
+    if (!has_generic) {
+      g_string_append(cs, ", sans-serif");
+    }
+    *out_gtk_css = g_string_free(cs, FALSE);
+  }
+
+  g_ptr_array_free(resolved, TRUE);
+}
+
+static const char *get_effective_font_family(const NsMasonNode *node) {
+  if (!node) return NULL;
+  if (node->font_family_explicit_wins && node->font_family && node->font_family[0] != '\0') {
+    return node->font_family;
+  }
+  if (node->css_font_family && node->css_font_family[0] != '\0') {
+    return node->css_font_family;
+  }
+  if (node->font_family && node->font_family[0] != '\0') {
+    return node->font_family;
+  }
+  return NULL;
+}
+
 static void scan_css_block_extras(NsMasonNode *node, const char *css_block) {
   if (!node || !css_block) return;
+
+  /* Reset per-CSS-block tracked fields so removing a CSS property clears it cleanly */
+  node->has_css_clips = FALSE;
+  node->css_clips = FALSE;
+  node->has_css_width = FALSE;
+  node->has_css_height = FALSE;
+  g_free(node->css_font_family);
+  node->css_font_family = NULL;
+  node->css_dirty = TRUE;
+
   const char *p = css_block;
   while (*p != '\0') {
     p = skip_ws_and_comments(p);
@@ -452,13 +998,9 @@ static void scan_css_block_extras(NsMasonNode *node, const char *css_block) {
     if (vs >= ve) continue;
 
     if (span_ieq(ks, ke, "font-family")) {
-      g_free(node->font_family);
-      /* Strip surrounding quotes if single quoted family */
-      if (ve - vs >= 2 && ((vs[0] == '"' && ve[-1] == '"') || (vs[0] == '\'' && ve[-1] == '\''))) {
-        vs++;
-        ve--;
-      }
-      node->font_family = g_strndup(vs, (gsize)(ve - vs));
+      g_free(node->css_font_family);
+      node->css_font_family = g_strndup(vs, (gsize)(ve - vs));
+      node->font_family_explicit_wins = FALSE;
       node->css_dirty = TRUE;
     } else if (span_ieq(ks, ke, "overflow") || span_ieq(ks, ke, "overflow-x") || span_ieq(ks, ke, "overflow-y")) {
       /* May have two tokens e.g. "hidden visible" */
@@ -533,17 +1075,26 @@ static PangoAttrList *build_pango_attrs(const NsMasonNode *node) {
   const gboolean has_ts = node->has_visual &&
                           ((node->visual.visual_flags & NS_MASON_VISUAL_HAS_TEXT_STYLE) != 0u);
 
-  const char *fam = (node->font_family && node->font_family[0] != '\0')
-    ? node->font_family
+  int weight = (has_ts && tv->font_weight > 0u) ? (int)tv->font_weight : 400;
+  if (weight < 100) weight = 100;
+  if (weight > 900) weight = 900;
+  gboolean is_italic = has_ts && (tv->font_style == NS_MASON_FONT_STYLE_ITALIC ||
+                                  tv->font_style == NS_MASON_FONT_STYLE_OBLIQUE);
+
+  const char *raw_fam = get_effective_font_family(node);
+  char *resolved_pango_fam = NULL;
+  if (raw_fam && raw_fam[0] != '\0') {
+    resolve_font_family_lists(raw_fam, weight, is_italic, &resolved_pango_fam, NULL);
+  }
+  const char *fam = (resolved_pango_fam && resolved_pango_fam[0] != '\0')
+    ? resolved_pango_fam
     : kDefaultFontFamily;
   pango_attr_list_insert(attrs, pango_attr_family_new(fam));
+  g_free(resolved_pango_fam);
 
   float font_size = (has_ts && tv->font_size > 0.0f) ? tv->font_size : 16.0f;
   pango_attr_list_insert(attrs, pango_attr_size_new_absolute((int)lroundf(font_size * (float)PANGO_SCALE)));
 
-  int weight = (has_ts && tv->font_weight > 0u) ? (int)tv->font_weight : 400;
-  if (weight < 100) weight = 100;
-  if (weight > 900) weight = 900;
   pango_attr_list_insert(attrs, pango_attr_weight_new((PangoWeight)weight));
 
   if (has_ts) {
@@ -916,12 +1467,21 @@ static void rebuild_node_css(NsMasonNode *node) {
 
   const gboolean has_vis = node->has_visual;
   const ns_visual_style_t *v = has_vis ? &node->visual : NULL;
+  const gboolean has_bg_flag = has_vis && ((v->visual_flags & NS_MASON_VISUAL_HAS_BG_COLOR) != 0u);
+  const gboolean has_bg_opaque = has_bg_flag && ((v->background_color & 0xffu) != 0u);
+  const gboolean has_ts = has_vis && ((v->visual_flags & NS_MASON_VISUAL_HAS_TEXT_STYLE) != 0u);
+  const gboolean has_any_shadow = has_vis && ((v->visual_flags & NS_MASON_VISUAL_HAS_BOX_SHADOW) != 0u) && v->box_shadow_count > 0u;
+  gboolean has_any_border = FALSE;
 
-  /* Background color */
-  if (has_vis && (v->visual_flags & NS_MASON_VISUAL_HAS_BG_COLOR) != 0u && (v->background_color & 0xffu) != 0u) {
-    g_string_append(rules, "background-image: none; background-color: ");
-    append_rgba_css(rules, v->background_color);
-    g_string_append(rules, "; ");
+  /* Background color (honor alpha==0 / transparent so Adwaita theme boxes don't leak through) */
+  if (has_bg_flag) {
+    if (has_bg_opaque) {
+      g_string_append(rules, "background-image: none; background-color: ");
+      append_rgba_css(rules, v->background_color);
+      g_string_append(rules, "; ");
+    } else {
+      g_string_append(rules, "background-image: none; background-color: transparent; ");
+    }
   }
 
   /* Gradients */
@@ -948,6 +1508,7 @@ static void rebuild_node_css(NsMasonNode *node) {
     static const char *kSides[4] = {"top", "right", "bottom", "left"};
     for (int i = 0; i < 4; ++i) {
       if (v->border.width[i] > 0.0f && v->border.style[i] != NS_MASON_BORDER_NONE) {
+        has_any_border = TRUE;
         g_string_append_printf(
           rules, "border-%s: %.2fpx %s ",
           kSides[i], (double)v->border.width[i], border_style_name(v->border.style[i])
@@ -1026,8 +1587,16 @@ static void rebuild_node_css(NsMasonNode *node) {
       g_string_append(rules, "; ");
     }
   }
-  if (node->font_family && node->font_family[0] != '\0') {
-    g_string_append_printf(rules, "font-family: \"%s\", sans-serif; ", node->font_family);
+  const char *eff_font_fam = get_effective_font_family(node);
+  char *resolved_gtk_font_css = NULL;
+  if (eff_font_fam && eff_font_fam[0] != '\0') {
+    int fweight = (has_ts && v->text.font_weight > 0u) ? (int)v->text.font_weight : 400;
+    gboolean fitalic = has_ts && (v->text.font_style == NS_MASON_FONT_STYLE_ITALIC ||
+                                  v->text.font_style == NS_MASON_FONT_STYLE_OBLIQUE);
+    resolve_font_family_lists(eff_font_fam, fweight, fitalic, NULL, &resolved_gtk_font_css);
+    if (resolved_gtk_font_css && resolved_gtk_font_css[0] != '\0') {
+      g_string_append_printf(rules, "font-family: %s; ", resolved_gtk_font_css);
+    }
   }
 
   /* CSS 2D Transform (explicit setter takes precedence over CSS block) */
@@ -1101,30 +1670,115 @@ static void rebuild_node_css(NsMasonNode *node) {
     g_string_free(fstr, TRUE);
   }
 
-  /* Widget-specific Adwaita overrides so exact Mason dimensions work cleanly */
+  /* Widget-specific Adwaita overrides so exact Mason dimensions & dark/transparent inputs work cleanly */
   if (GTK_IS_BUTTON(node->widget)) {
     g_string_append(rules, "min-width: 0; min-height: 0; ");
   } else if (GTK_IS_ENTRY(node->widget)) {
-    g_string_append(rules, "min-width: 0; min-height: 0; ");
-    if (has_vis && (v->visual_flags & NS_MASON_VISUAL_HAS_TEXT_STYLE) != 0u) {
-      g_string_append_printf(extra, ".%s text { min-width: 0; ", node->css_class);
+    gboolean strip_chrome = has_bg_flag || !has_any_border;
+    g_string_append(rules, "min-width: 0; min-height: 0; outline: none; ");
+    if (strip_chrome) {
+      if (!has_bg_flag) {
+        g_string_append(rules, "background-image: none; background-color: transparent; ");
+      }
+      if (!has_any_border) {
+        g_string_append(rules, "border: none; ");
+      }
+      if (!has_any_shadow) {
+        g_string_append(rules, "box-shadow: none; ");
+      }
+      g_string_append(rules, "padding: 0; ");
+    }
+
+    if (!has_any_shadow) {
+      g_string_append_printf(
+        extra,
+        ".%s:focus, .%s:focus-within { outline: none; box-shadow: none; }\n",
+        node->css_class, node->css_class
+      );
+    }
+
+    g_string_append_printf(
+      extra,
+      ".%s text { min-width: 0; min-height: 0; background-image: none; background-color: transparent; "
+      "border: none; box-shadow: none; outline: none; padding: 0; ",
+      node->css_class
+    );
+    if (has_ts) {
       if ((v->text.color & 0xffu) != 0u) {
         g_string_append(extra, "color: ");
+        append_rgba_css(extra, v->text.color);
+        g_string_append(extra, "; caret-color: ");
         append_rgba_css(extra, v->text.color);
         g_string_append(extra, "; ");
       }
       if (v->text.font_size > 0.0f) {
         g_string_append_printf(extra, "font-size: %.2fpx; ", (double)v->text.font_size);
       }
-      g_string_append(extra, "}\n");
+      if (v->text.font_weight > 0u) {
+        g_string_append_printf(extra, "font-weight: %u; ", (unsigned)v->text.font_weight);
+      }
+    }
+    if (resolved_gtk_font_css && resolved_gtk_font_css[0] != '\0') {
+      g_string_append_printf(extra, "font-family: %s; ", resolved_gtk_font_css);
+    }
+    g_string_append(extra, "}\n");
+
+    if (has_ts && (v->text.color & 0xffu) != 0u) {
+      unsigned pr = (v->text.color >> 24) & 0xffu;
+      unsigned pg = (v->text.color >> 16) & 0xffu;
+      unsigned pb = (v->text.color >> 8) & 0xffu;
+      double pa = ((double)(v->text.color & 0xffu) / 255.0) * 0.55;
+      g_string_append_printf(
+        extra,
+        ".%s text placeholder, .%s placeholder { color: rgba(%u,%u,%u,%.4f); opacity: 1; }\n",
+        node->css_class, node->css_class, pr, pg, pb, pa
+      );
     }
   } else if (GTK_IS_TEXT_VIEW(node->widget)) {
-    if (has_vis && (v->visual_flags & NS_MASON_VISUAL_HAS_BG_COLOR) != 0u && (v->background_color & 0xffu) != 0u) {
-      g_string_append_printf(extra, ".%s text { background-color: ", node->css_class);
-      append_rgba_css(extra, v->background_color);
-      g_string_append(extra, "; }\n");
+    gboolean strip_chrome = has_bg_flag || !has_any_border;
+    g_string_append(rules, "min-width: 0; min-height: 0; outline: none; ");
+    if (strip_chrome) {
+      if (!has_bg_flag) {
+        g_string_append(rules, "background-image: none; background-color: transparent; ");
+      }
+      if (!has_any_border) {
+        g_string_append(rules, "border: none; ");
+      }
+      if (!has_any_shadow) {
+        g_string_append(rules, "box-shadow: none; ");
+      }
+      g_string_append(rules, "padding: 0; ");
     }
+
+    g_string_append_printf(extra, ".%s text { background-image: none; background-color: ", node->css_class);
+    if (has_bg_opaque) {
+      append_rgba_css(extra, v->background_color);
+    } else {
+      g_string_append(extra, "transparent");
+    }
+    g_string_append(extra, "; ");
+    if (has_ts) {
+      if ((v->text.color & 0xffu) != 0u) {
+        g_string_append(extra, "color: ");
+        append_rgba_css(extra, v->text.color);
+        g_string_append(extra, "; caret-color: ");
+        append_rgba_css(extra, v->text.color);
+        g_string_append(extra, "; ");
+      }
+      if (v->text.font_size > 0.0f) {
+        g_string_append_printf(extra, "font-size: %.2fpx; ", (double)v->text.font_size);
+      }
+      if (v->text.font_weight > 0u) {
+        g_string_append_printf(extra, "font-weight: %u; ", (unsigned)v->text.font_weight);
+      }
+    }
+    if (resolved_gtk_font_css && resolved_gtk_font_css[0] != '\0') {
+      g_string_append_printf(extra, "font-family: %s; ", resolved_gtk_font_css);
+    }
+    g_string_append(extra, "}\n");
   }
+
+  g_free(resolved_gtk_font_css);
 
   if (rules->len == 0 && extra->len == 0) {
     if (node->css_provider) {
@@ -1196,7 +1850,20 @@ static void sync_scroll_adjustments(NsMasonNode *node) {
   if (node->container) {
     int cw = (int)ceilf(max_x > 1.0f ? max_x : 1.0f);
     int ch = (int)ceilf(max_y > 1.0f ? max_y : 1.0f);
-    gtk_widget_set_size_request(node->container, cw, ch);
+    if (cw != node->scroll_content_w || ch != node->scroll_content_h) {
+      node->scroll_content_w = cw;
+      node->scroll_content_h = ch;
+      gtk_widget_set_size_request(node->container, cw, ch);
+    }
+  }
+
+  /*
+   * Do NOT fight GtkViewport's own GtkAdjustment configuration once the widget
+   * has a live GTK allocation (width > 0 && height > 0). Only seed adjustments
+   * before first allocation (e.g. headless / pre-frame scroll_to calls).
+   */
+  if (gtk_widget_get_width(node->widget) > 0 && gtk_widget_get_height(node->widget) > 0) {
+    return;
   }
 
   double page_w = (double)(node->width > 1.0f ? node->width : 1.0f);
@@ -1235,6 +1902,7 @@ static void on_click_pressed(GtkGestureClick *gesture, int n_press, double x, do
   NsMasonNode *node = (NsMasonNode *)user_data;
   if (!node || !node->engine || node->engine->destroying) return;
 
+  node->pointer_pressed = TRUE;
   guint gdk_btn = gtk_gesture_single_get_current_button(GTK_GESTURE_SINGLE(gesture));
   int w3c_btn = map_gdk_button_to_w3c(gdk_btn);
   GdkModifierType state = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(gesture));
@@ -1246,9 +1914,6 @@ static void on_click_pressed(GtkGestureClick *gesture, int n_press, double x, do
   if (node->event_mask & NS_MASON_LINUX_EVENT_POINTER) {
     emit_pointer_payload(node, "pointerdown", 1, x, y, w3c_btn, buttons, 0.0, 0.0, state);
   }
-  if ((node->event_mask & NS_MASON_LINUX_EVENT_CONTEXTMENU) && w3c_btn == 2) {
-    emit_pointer_payload(node, "contextmenu", 1, x, y, 2, buttons, 0.0, 0.0, state);
-  }
 }
 
 static void on_click_released(GtkGestureClick *gesture, int n_press, double x, double y, gpointer user_data) {
@@ -1256,6 +1921,8 @@ static void on_click_released(GtkGestureClick *gesture, int n_press, double x, d
   NsMasonNode *node = (NsMasonNode *)user_data;
   if (!node || !node->engine || node->engine->destroying) return;
 
+  gboolean was_pressed = node->pointer_pressed;
+  node->pointer_pressed = FALSE;
   guint gdk_btn = gtk_gesture_single_get_current_button(GTK_GESTURE_SINGLE(gesture));
   int w3c_btn = map_gdk_button_to_w3c(gdk_btn);
   GdkModifierType state = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(gesture));
@@ -1264,7 +1931,12 @@ static void on_click_released(GtkGestureClick *gesture, int n_press, double x, d
   if (node->event_mask & NS_MASON_LINUX_EVENT_POINTER) {
     emit_pointer_payload(node, "pointerup", 1, x, y, w3c_btn, buttons, 0.0, 0.0, state);
   }
-  if ((node->event_mask & NS_MASON_LINUX_EVENT_TAP) && w3c_btn == 0) {
+  if (w3c_btn == 2 && (node->event_mask & NS_MASON_LINUX_EVENT_CONTEXTMENU)) {
+    emit_pointer_payload(node, "contextmenu", 1, x, y, 2, buttons, 0.0, 0.0, state);
+  } else if (was_pressed && w3c_btn == 0 &&
+             (node->event_mask & NS_MASON_LINUX_EVENT_TAP) &&
+             !GTK_IS_BUTTON(node->widget)) {
+    /* GtkButton emits tap exclusively from its native "clicked" signal (avoiding double tap). */
     emit_pointer_payload(node, "tap", 1, x, y, 0, buttons, 0.0, 0.0, state);
   }
 }
@@ -1273,6 +1945,7 @@ static void on_click_cancel(GtkGesture *gesture, GdkEventSequence *seq, gpointer
   (void)seq;
   NsMasonNode *node = (NsMasonNode *)user_data;
   if (!node || !node->engine || node->engine->destroying) return;
+  node->pointer_pressed = FALSE;
   if (node->event_mask & NS_MASON_LINUX_EVENT_POINTER) {
     GdkModifierType state = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(gesture));
     emit_pointer_payload(node, "pointercancel", 1, 0.0, 0.0, 0, 0, 0.0, 0.0, state);
@@ -1331,9 +2004,9 @@ static gboolean on_wheel_scroll(GtkEventControllerScroll *ctrl, double dx, doubl
       node, "wheel", 1, 0.0, 0.0, 0, map_gdk_state_to_buttons(state),
       dx * scale, dy * scale, state
     );
-    return TRUE;
   }
-  return FALSE;
+  /* Always propagate so GtkScrolledWindow keeps native smooth wheel scrolling */
+  return GDK_EVENT_PROPAGATE;
 }
 
 static void on_focus_enter(GtkEventControllerFocus *ctrl, gpointer user_data) {
@@ -1501,6 +2174,7 @@ static void free_node_resources(NsMasonNode *node) {
   g_free(node->text);
   g_free(node->hint);
   g_free(node->font_family);
+  g_free(node->css_font_family);
   g_free(node->image_src);
   g_free(node);
 }
@@ -1512,6 +2186,8 @@ static void free_node_resources(NsMasonNode *node) {
 NS_MASON_LINUX_API NsMasonLinuxEngine *ns_mason_linux_create(void) {
   NsMasonLinuxEngine *engine = g_new0(NsMasonLinuxEngine, 1);
   if (!engine) return NULL;
+
+  ensure_bundled_fonts_loaded();
 
   if (!gtk_is_initialized()) {
     if (g_getenv("GSK_RENDERER") == NULL) {
@@ -1660,9 +2336,7 @@ NS_MASON_LINUX_API uint32_t ns_mason_linux_create_node(NsMasonLinuxEngine *engin
   g_snprintf(node->css_class, sizeof(node->css_class), "ns-mv2-%u-%u", engine->engine_tag, id);
   gtk_widget_add_css_class(widget, node->css_class);
 
-  uint8_t layout_mode = (opcode == NS_MASON_LINUX_OP_SCROLL)
-    ? NS_MASON_LAYOUT_MOBILE_STACK
-    : NS_MASON_LAYOUT_CSS_FLEX;
+  uint8_t layout_mode = NS_MASON_LAYOUT_CSS_FLEX;
 
   if (ns_mason_create_node(engine->core, id, layout_mode, flags) != NS_MASON_OK) {
     free_node_resources(node);
@@ -1670,6 +2344,7 @@ NS_MASON_LINUX_API uint32_t ns_mason_linux_create_node(NsMasonLinuxEngine *engin
   }
 
   if (opcode == NS_MASON_LINUX_OP_SCROLL) {
+    ns_mason_set_style_i32(engine->core, id, NS_MASON_PROP_FLEX_DIRECTION, NS_MASON_FLEX_COLUMN);
     ns_mason_set_style_i32(engine->core, id, NS_MASON_PROP_ORIENTATION, NS_MASON_ORIENTATION_VERTICAL);
     ns_mason_set_style_i32(engine->core, id, NS_MASON_PROP_OVERFLOW_X, NS_MASON_OVERFLOW_HIDDEN);
     ns_mason_set_style_i32(engine->core, id, NS_MASON_PROP_OVERFLOW_Y, NS_MASON_OVERFLOW_SCROLL);
@@ -1880,7 +2555,7 @@ static void sync_subtree_scroll_and_zorder(NsMasonLinuxEngine *engine, uint32_t 
   }
 
   if (node->children && node->children->len > 0u) {
-    /* Check if any child has non-zero z-index, and if so reorder in GtkFixed paint order */
+    /* Reorder in GtkFixed paint order when any child has z-index OR when resetting back to 0 */
     gboolean has_z = FALSE;
     for (guint i = 0; i < node->children->len; ++i) {
       uint32_t cid = g_array_index(node->children, uint32_t, i);
@@ -1890,7 +2565,7 @@ static void sync_subtree_scroll_and_zorder(NsMasonLinuxEngine *engine, uint32_t 
         break;
       }
     }
-    if (has_z && node->container && GTK_IS_FIXED(node->container)) {
+    if ((has_z || node->children_reordered_by_z) && node->container && GTK_IS_FIXED(node->container)) {
       uint32_t need = node->children->len;
       if (need > engine->zorder_cap) {
         engine->zorder_cap = need * 2u;
@@ -1905,6 +2580,7 @@ static void sync_subtree_scroll_and_zorder(NsMasonLinuxEngine *engine, uint32_t 
           prev = ch->widget;
         }
       }
+      node->children_reordered_by_z = has_z;
     }
 
     for (guint i = 0; i < node->children->len; ++i) {
@@ -1960,10 +2636,23 @@ NS_MASON_LINUX_API void ns_mason_linux_layout_root(
     if (dirty < 0) return;
   }
 
+  typedef struct LayoutChangedEntry {
+    uint32_t id;
+    float x;
+    float y;
+    float width;
+    float height;
+  } LayoutChangedEntry;
+  GArray *layout_events = NULL;
+
   for (int32_t i = 0; i < dirty; ++i) {
     const ns_layout_rect_t *r = &engine->rect_buf[i];
     NsMasonNode *node = find_node(engine, r->node_id);
     if (!node || !node->widget) continue;
+
+    gboolean had_layout = node->has_layout;
+    float prev_w = node->width;
+    float prev_h = node->height;
 
     node->x = r->x;
     node->y = r->y;
@@ -1998,9 +2687,35 @@ NS_MASON_LINUX_API void ns_mason_linux_layout_root(
          fabsf(node->visual.transform.translate_pct_y) > 1e-5f)) {
       node->css_dirty = TRUE;
     }
+
+    /* Record layoutChanged event when arranged size changes */
+    if ((node->event_mask & NS_MASON_LINUX_EVENT_LAYOUT) != 0u &&
+        (!had_layout || fabsf(r->width - prev_w) > 0.5f || fabsf(r->height - prev_h) > 0.5f)) {
+      if (!layout_events) {
+        layout_events = g_array_new(FALSE, FALSE, sizeof(LayoutChangedEntry));
+      }
+      LayoutChangedEntry ev = { r->node_id, r->x, r->y, r->width, r->height };
+      g_array_append_val(layout_events, ev);
+    }
   }
 
   sync_subtree_scroll_and_zorder(engine, target_root);
+
+  if (layout_events) {
+    for (guint i = 0; i < layout_events->len; ++i) {
+      if (engine->destroying) break;
+      const LayoutChangedEntry *ev = &g_array_index(layout_events, LayoutChangedEntry, i);
+      if (!find_node(engine, ev->id)) continue;
+      char buf[160];
+      g_snprintf(
+        buf, sizeof(buf),
+        "{\"x\":%.2f,\"y\":%.2f,\"width\":%.2f,\"height\":%.2f}",
+        (double)ev->x, (double)ev->y, (double)ev->width, (double)ev->height
+      );
+      emit_event(engine, ev->id, "layoutChanged", buf);
+    }
+    g_array_free(layout_events, TRUE);
+  }
 }
 
 NS_MASON_LINUX_API void ns_mason_linux_apply_css_block(
@@ -2164,6 +2879,7 @@ NS_MASON_LINUX_API void ns_mason_linux_set_font_family(
   if (!node || !node->widget) return;
   g_free(node->font_family);
   node->font_family = (font_family && font_family[0] != '\0') ? g_strdup(font_family) : NULL;
+  node->font_family_explicit_wins = (node->font_family != NULL);
 
   if (GTK_IS_LABEL(node->widget)) {
     apply_label_pango_and_text(node);
@@ -2171,6 +2887,75 @@ NS_MASON_LINUX_API void ns_mason_linux_set_font_family(
   }
   node->css_dirty = TRUE;
   rebuild_node_css(node);
+}
+
+static char *resolve_image_file_path(const char *src) {
+  if (!src || src[0] == '\0') return NULL;
+
+  /* 1. file:// URI -> decode percent-encoding (%20, UTF-8) via GLib */
+  if (g_str_has_prefix(src, "file://")) {
+    GError *uri_err = NULL;
+    char *decoded = g_filename_from_uri(src, NULL, &uri_err);
+    if (uri_err) g_error_free(uri_err);
+    if (decoded) return decoded;
+    char *unesc = g_uri_unescape_string(src + 7, NULL);
+    return unesc ? unesc : g_strdup(src + 7);
+  }
+
+  /* 2. NativeScript ~/ app-root relative path */
+  if (src[0] == '~' && (src[1] == '/' || src[1] == '\\')) {
+    const char *rel = src + 2;
+    const char *exe_dir = get_executable_dir();
+    char *cwd = g_get_current_dir();
+    char *cands[5] = {
+      exe_dir ? g_build_filename(exe_dir, "app", rel, NULL) : NULL,
+      exe_dir ? g_build_filename(exe_dir, rel, NULL) : NULL,
+      cwd ? g_build_filename(cwd, "app", rel, NULL) : NULL,
+      cwd ? g_build_filename(cwd, rel, NULL) : NULL,
+      cwd ? g_build_filename(cwd, "src", rel, NULL) : NULL,
+    };
+    char *picked = NULL;
+    for (size_t i = 0; i < G_N_ELEMENTS(cands); ++i) {
+      if (cands[i] && g_file_test(cands[i], G_FILE_TEST_EXISTS)) {
+        picked = g_strdup(cands[i]);
+        break;
+      }
+    }
+    if (!picked) {
+      picked = cands[0] ? g_strdup(cands[0]) : g_strdup(rel);
+    }
+    for (size_t i = 0; i < G_N_ELEMENTS(cands); ++i) g_free(cands[i]);
+    g_free(cwd);
+    return picked;
+  }
+
+  /* 3. Absolute path */
+  if (g_path_is_absolute(src)) {
+    return g_strdup(src);
+  }
+
+  /* 4. Relative path: check direct path, then app/exe dirs */
+  if (g_file_test(src, G_FILE_TEST_EXISTS)) {
+    return g_strdup(src);
+  }
+  const char *exe_dir = get_executable_dir();
+  char *cwd = g_get_current_dir();
+  char *cands[3] = {
+    exe_dir ? g_build_filename(exe_dir, "app", src, NULL) : NULL,
+    exe_dir ? g_build_filename(exe_dir, src, NULL) : NULL,
+    cwd ? g_build_filename(cwd, "app", src, NULL) : NULL,
+  };
+  char *picked = NULL;
+  for (size_t i = 0; i < G_N_ELEMENTS(cands); ++i) {
+    if (cands[i] && g_file_test(cands[i], G_FILE_TEST_EXISTS)) {
+      picked = g_strdup(cands[i]);
+      break;
+    }
+  }
+  if (!picked) picked = g_strdup(src);
+  for (size_t i = 0; i < G_N_ELEMENTS(cands); ++i) g_free(cands[i]);
+  g_free(cwd);
+  return picked;
 }
 
 NS_MASON_LINUX_API void ns_mason_linux_set_image_src(
@@ -2204,8 +2989,11 @@ NS_MASON_LINUX_API void ns_mason_linux_set_image_src(
       g_bytes_unref(gb);
     }
   } else {
-    const char *path = g_str_has_prefix(src, "file://") ? (src + 7) : src;
-    texture = gdk_texture_new_from_filename(path, &err);
+    char *resolved_path = resolve_image_file_path(src);
+    if (resolved_path) {
+      texture = gdk_texture_new_from_filename(resolved_path, &err);
+      g_free(resolved_path);
+    }
   }
 
   if (err) {
@@ -2268,17 +3056,20 @@ NS_MASON_LINUX_API void ns_mason_linux_set_scroll_options(
   GtkPolicyType active = node->scroll_show_indicator ? GTK_POLICY_AUTOMATIC : GTK_POLICY_EXTERNAL;
   if (orient == 1) {
     hpol = active;
+    ns_mason_set_style_i32(engine->core, node_id, NS_MASON_PROP_FLEX_DIRECTION, NS_MASON_FLEX_ROW);
     ns_mason_set_style_i32(engine->core, node_id, NS_MASON_PROP_ORIENTATION, NS_MASON_ORIENTATION_HORIZONTAL);
     ns_mason_set_style_i32(engine->core, node_id, NS_MASON_PROP_OVERFLOW_X, NS_MASON_OVERFLOW_SCROLL);
     ns_mason_set_style_i32(engine->core, node_id, NS_MASON_PROP_OVERFLOW_Y, NS_MASON_OVERFLOW_HIDDEN);
   } else if (orient == 2) {
     hpol = active;
     vpol = active;
+    ns_mason_set_style_i32(engine->core, node_id, NS_MASON_PROP_FLEX_DIRECTION, NS_MASON_FLEX_COLUMN);
     ns_mason_set_style_i32(engine->core, node_id, NS_MASON_PROP_ORIENTATION, NS_MASON_ORIENTATION_VERTICAL);
     ns_mason_set_style_i32(engine->core, node_id, NS_MASON_PROP_OVERFLOW_X, NS_MASON_OVERFLOW_SCROLL);
     ns_mason_set_style_i32(engine->core, node_id, NS_MASON_PROP_OVERFLOW_Y, NS_MASON_OVERFLOW_SCROLL);
   } else {
     vpol = active;
+    ns_mason_set_style_i32(engine->core, node_id, NS_MASON_PROP_FLEX_DIRECTION, NS_MASON_FLEX_COLUMN);
     ns_mason_set_style_i32(engine->core, node_id, NS_MASON_PROP_ORIENTATION, NS_MASON_ORIENTATION_VERTICAL);
     ns_mason_set_style_i32(engine->core, node_id, NS_MASON_PROP_OVERFLOW_X, NS_MASON_OVERFLOW_HIDDEN);
     ns_mason_set_style_i32(engine->core, node_id, NS_MASON_PROP_OVERFLOW_Y, NS_MASON_OVERFLOW_SCROLL);
@@ -2531,16 +3322,17 @@ NS_MASON_LINUX_API void ns_mason_linux_enable_events(
 
   node->event_mask = event_mask;
 
+  /* GtkButton tap uses native "clicked" signal exclusively (also handles keyboard activation) */
+  if (GTK_IS_BUTTON(node->widget) && (event_mask & NS_MASON_LINUX_EVENT_TAP) != 0u &&
+      !node->button_clicked_connected) {
+    node->button_clicked_connected = TRUE;
+    g_signal_connect(node->widget, "clicked", G_CALLBACK(on_button_clicked), node);
+  }
+
   /* Click / Pointer / ContextMenu gesture (all mouse buttons: 0 -> listens to 1,2,3...) */
   const uint32_t click_bits =
     NS_MASON_LINUX_EVENT_TAP | NS_MASON_LINUX_EVENT_POINTER | NS_MASON_LINUX_EVENT_CONTEXTMENU;
   if ((event_mask & click_bits) != 0u && !node->click_gesture) {
-    if (GTK_IS_BUTTON(node->widget) && (event_mask & NS_MASON_LINUX_EVENT_TAP) != 0u &&
-        !node->button_clicked_connected) {
-      node->button_clicked_connected = TRUE;
-      g_signal_connect(node->widget, "clicked", G_CALLBACK(on_button_clicked), node);
-    }
-    /* Attach GtkGestureClick for pointer/contextmenu (and tap on non-button widgets) */
     if (!GTK_IS_BUTTON(node->widget) ||
         (event_mask & (NS_MASON_LINUX_EVENT_POINTER | NS_MASON_LINUX_EVENT_CONTEXTMENU)) != 0u) {
       GtkGesture *g = gtk_gesture_click_new();

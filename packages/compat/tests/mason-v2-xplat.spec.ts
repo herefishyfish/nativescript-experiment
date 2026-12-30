@@ -28,6 +28,7 @@ import {
   MasonOl,
   MasonP,
   MasonPre,
+  MasonResizeObserver,
   MasonSabOpcode,
   MasonScroll,
   MasonStrong,
@@ -43,6 +44,7 @@ import {
   buildMasonCssBlock,
   cancelMasonTransitions,
   cubicBezier,
+  flushMasonObservers,
   flushPendingMasonCssSyncs,
   getActiveMasonTransitionCount,
   getMasonV2HostAdapter,
@@ -1188,5 +1190,194 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
         (globalThis as Record<string, unknown>)['CustomEvent'] = prevCustomEvent;
       }
     }
+  });
+
+  it('accepts var(--*) on view.color / view.style.color / backgroundColor / borderColor without throwing and resolves live CSS variables', () => {
+    const scope = new CssScope(`
+      :root {
+        --theme-accent-color: #ff5500;
+        --theme-surface: #18181b;
+        --theme-border: #3f3f46;
+      }
+    `);
+
+    const root = new MasonView();
+    const icon = new MasonText();
+    const card = new MasonView();
+
+    // Must never throw even when detached (before parent / CSS variable scope is attached)
+    expect(() => {
+      icon.color = 'var(--theme-accent-color)';
+      card.backgroundColor = 'var(--theme-surface)';
+      card.borderTopWidth = 1;
+      card.borderColor = 'var(--theme-border)';
+    }).not.toThrow();
+
+    const styleBound = new MasonText();
+    expect(() => {
+      styleBound.style.color = 'var(--theme-accent-color)';
+      styleBound.style.backgroundColor = 'var(--theme-surface)';
+      styleBound.style.borderColor = 'var(--theme-border)';
+    }).not.toThrow();
+
+    root.addChild(icon);
+    root.addChild(card);
+    root.addChild(styleBound);
+    scope.apply(root);
+
+    // Both direct view.* and view.style.* resolve to live CSS variable colors
+    expect(icon.style.color?.hex).toBe('#FF5500');
+    expect(styleBound.style.color?.hex).toBe('#FF5500');
+    expect(card.style.backgroundColor?.hex).toBe('#18181B');
+    expect(card.style.borderTopColor?.hex).toBe('#3F3F46');
+
+    // Mason CSS block serializer emits resolved colors for Rust ns-mason-core
+    expect(buildMasonCssBlock(icon, 'text')).toContain('color:#ff5500');
+    expect(buildMasonCssBlock(styleBound, 'text')).toContain('color:#ff5500');
+    const cardCss = buildMasonCssBlock(card, 'view');
+    expect(cardCss).toContain('background-color:#18181b');
+    expect(cardCss).toContain('border-top-color:#3f3f46');
+
+    // Dynamic CSS variable update re-resolves live
+    root.style.setUnscopedCssVariable('--theme-accent-color', '#00cc88');
+    expect(icon.style.color?.hex).toBe('#00CC88');
+    expect(styleBound.style.color?.hex).toBe('#00CC88');
+    expect(buildMasonCssBlock(icon, 'text')).toContain('color:#00cc88');
+    expect(buildMasonCssBlock(styleBound, 'text')).toContain('color:#00cc88');
+  });
+
+  it('bubbles pointer/tap/contextmenu events honoring stopPropagation(), deduplicates contextmenu, enables :hover, layoutChanged, keydown, and scrollTo(options)', () => {
+    let nextId = 1;
+    let eventCb: ((nodeId: number, evType: string, payloadJson: string) => void) | null = null;
+    const enabledMasks = new Map<number, number>();
+    const scrollCalls: Array<{ id: number; x: number; y: number; animated: boolean }> = [];
+    let currentRect = { x: 0, y: 0, width: 400, height: 600 };
+
+    const mockWinUI: MasonV2WinUIBridge = {
+      CreateNode: () => nextId++,
+      DestroyNode: () => {},
+      GetNativeView: (id) => ({ id }),
+      AppendChild: () => {},
+      InsertChild: () => {},
+      RemoveChild: () => {},
+      SetRoot: () => {},
+      ApplyCssBlock: () => {},
+      ScrollTo: (id, x, y, animated) => {
+        scrollCalls.push({ id, x, y, animated });
+      },
+      GetBoundingRectJson: () => JSON.stringify(currentRect),
+      SetEventCallback: (cb) => {
+        eventCb = cb;
+      },
+      EnableEvents: (id, mask) => {
+        enabledMasks.set(id, mask);
+      },
+    };
+    (globalThis as Record<string, unknown>)['NativeScript'] = {
+      Experiment: { MasonV2: { NsMasonWinUIBackend: mockWinUI } },
+    };
+
+    const backdrop = new MasonView();
+    backdrop.className = 'menu-backdrop';
+    const menuItem = new MasonButton();
+    const searchInput = new MasonInput();
+    const scroller = new MasonScroll();
+    backdrop.addChild(menuItem);
+    backdrop.addChild(searchInput);
+    backdrop.addChild(scroller);
+
+    const log: string[] = [];
+    let stopOnItem = true;
+    backdrop.addEventListener('tap', (ev: any) => {
+      log.push(`backdrop:tap:${ev.target === menuItem}:${ev.currentTarget === backdrop}`);
+    });
+    menuItem.addEventListener('tap', (ev: any) => {
+      log.push(`item:tap:${ev.target === menuItem}:${ev.currentTarget === menuItem}`);
+      if (stopOnItem) ev.stopPropagation();
+    });
+
+    let ctxCount = 0;
+    menuItem.addEventListener('pointerdown', () => {});
+    menuItem.addEventListener('contextmenu', () => {
+      ctxCount++;
+    });
+
+    const keys: string[] = [];
+    searchInput.addEventListener('keydown', (ev: any) => {
+      keys.push(`${ev.key}:${ev.code}`);
+    });
+
+    const layoutSizes: string[] = [];
+    scroller.addEventListener('layoutChanged', (ev: any) => {
+      layoutSizes.push(`${ev.width}x${ev.height}`);
+    });
+
+    const roSizes: string[] = [];
+    const ro = new MasonResizeObserver((entries) => {
+      for (const e of entries) {
+        roSizes.push(`${e.contentRect.width}x${e.contentRect.height}`);
+      }
+    });
+    ro.observe(scroller);
+
+    backdrop._setupUI(null);
+
+    const backdropId = (backdrop.nativeViewProtected as { id: number }).id;
+    const itemId = (menuItem.nativeViewProtected as { id: number }).id;
+    const inputId = (searchInput.nativeViewProtected as { id: number }).id;
+    const scrollId = (scroller.nativeViewProtected as { id: number }).id;
+
+    // 1. CSS :hover automatically enabled on classed views and buttons
+    expect((enabledMasks.get(backdropId) ?? 0) & MasonEventMask.HOVER).toBe(MasonEventMask.HOVER);
+    expect((enabledMasks.get(itemId) ?? 0) & MasonEventMask.HOVER).toBe(MasonEventMask.HOVER);
+    // 2. LAYOUT mask (256) automatically enabled on MasonScroll & layoutChanged listeners
+    expect(MasonEventMask.LAYOUT).toBe(256);
+    expect((enabledMasks.get(scrollId) ?? 0) & MasonEventMask.LAYOUT).toBe(MasonEventMask.LAYOUT);
+    // 3. INPUT mask enabled when keydown listener is attached
+    expect((enabledMasks.get(inputId) ?? 0) & MasonEventMask.INPUT).toBe(MasonEventMask.INPUT);
+
+    // 4. Tap with stopPropagation() does NOT reach backdrop
+    eventCb!(itemId, 'tap', JSON.stringify({ pointerId: 1, clientX: 20, clientY: 15 }));
+    expect(log).toEqual(['item:tap:true:true']);
+
+    // 5. Tap without stopPropagation() bubbles up to backdrop with preserved target & updated currentTarget
+    log.length = 0;
+    stopOnItem = false;
+    eventCb!(itemId, 'tap', JSON.stringify({ pointerId: 1, clientX: 20, clientY: 15 }));
+    expect(log).toEqual(['item:tap:true:true', 'backdrop:tap:true:true']);
+
+    // 6. Right-click pointerdown(button=2) + pointerup + native contextmenu fires contextmenu ONCE (never double)
+    eventCb!(itemId, 'pointerdown', JSON.stringify({ pointerId: 9, button: 2, clientX: 30, clientY: 40 }));
+    eventCb!(itemId, 'pointerup', JSON.stringify({ pointerId: 9, button: 2, clientX: 30, clientY: 40 }));
+    eventCb!(itemId, 'contextmenu', JSON.stringify({ pointerId: 9, button: 2, clientX: 30, clientY: 40 }));
+    expect(ctxCount).toBe(1);
+
+    // Standalone contextmenu (without prior pointerdown) still dispatches cleanly
+    eventCb!(itemId, 'contextmenu', JSON.stringify({ pointerId: 10, button: 2, clientX: 30, clientY: 40 }));
+    expect(ctxCount).toBe(2);
+
+    // 7. Escape keydown on input dispatches cleanly
+    eventCb!(inputId, 'keydown', JSON.stringify({ key: 'Escape', code: 'Escape', ctrlKey: false }));
+    expect(keys).toEqual(['Escape:Escape']);
+
+    // 8. layoutChanged notifies listeners AND ResizeObserver
+    currentRect = { x: 0, y: 0, width: 640, height: 480 };
+    eventCb!(scrollId, 'layoutChanged', JSON.stringify({ x: 0, y: 0, width: 640, height: 480 }));
+    flushMasonObservers();
+    expect(layoutSizes).toEqual(['640x480']);
+    expect(roSizes).toContain('640x480');
+
+    // 9. MasonScroll.scrollTo supports Web DOM { top, left, behavior } options AND positional args
+    scroller.scrollTo({ top: 240, behavior: 'smooth' });
+    scroller.scrollTo({ left: 32, behavior: 'auto' });
+    scroller.scrollTo(10, 20, true);
+    expect(scrollCalls).toEqual([
+      { id: scrollId, x: 0, y: 240, animated: true },
+      { id: scrollId, x: 32, y: 240, animated: false },
+      { id: scrollId, x: 10, y: 20, animated: true },
+    ]);
+
+    ro.disconnect();
+    backdrop._tearDownUI(true);
   });
 });

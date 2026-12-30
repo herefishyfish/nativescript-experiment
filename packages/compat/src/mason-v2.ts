@@ -37,6 +37,7 @@ import {
 } from './sab-android.js';
 import { View, type ViewBase } from './view.js';
 import { defineAriaProperties } from './web/aria.js';
+import { notifyMasonLayoutChange } from './web/observers.js';
 import { attachWinUIChild, detachWinUIChild, isWinUIPanel } from './windows-winui.js';
 
 export interface MasonHtmlHooks {
@@ -76,6 +77,7 @@ export const MasonEventMask = {
   SCROLL: 1 << 5,
   INPUT: 1 << 6,
   FOCUS: 1 << 7,
+  LAYOUT: 1 << 8,
 } as const;
 
 /* ============================================================================
@@ -481,6 +483,28 @@ function dispatchNativeBridgeEvent(
     } else {
       view.notify({ eventName: 'scroll', object: view, scrollX: sx, scrollY: sy });
     }
+    return;
+  }
+
+  if (eventType === 'layoutChanged') {
+    const x = Number(payload['x'] ?? 0) || 0;
+    const y = Number(payload['y'] ?? 0) || 0;
+    const width = Number(payload['width'] ?? 0) || 0;
+    const height = Number(payload['height'] ?? 0) || 0;
+    view.notify({
+      eventName: 'layoutChanged',
+      object: view,
+      x,
+      y,
+      width,
+      height,
+    });
+    notifyMasonLayoutChange(view);
+    return;
+  }
+
+  if (eventType === 'keydown' || eventType === 'keyup') {
+    dispatchMasonKeyboardEvent(view, eventType, payload);
     return;
   }
 
@@ -1006,11 +1030,16 @@ registerMasonV2CssSyncSink({
     const b = masonNodeBindings.get(view);
     if (b && b.nodeId !== 0) b.adapter.setFontFamily(view, b.nodeId, family);
   },
+  syncEvents(view) {
+    syncMasonAdapterEventMask(view);
+  },
 });
 
 /* ============================================================================
  * Shared Lifecycle, Geometry & Pointer Helpers for All Mason v2 Views
  * ============================================================================ */
+
+const lastSyncedEventMask = new WeakMap<View, number>();
 
 function computeMasonEventMask(view: View): number {
   let mask = MasonEventMask.NONE;
@@ -1023,7 +1052,17 @@ function computeMasonEventMask(view: View): number {
   ) {
     mask |= MasonEventMask.POINTER;
   }
-  if (view.hasListeners('pointerenter') || view.hasListeners('pointerleave')) {
+  const hasClassOrId =
+    (typeof view.className === 'string' && view.className.trim().length > 0) ||
+    (typeof view.id === 'string' && view.id.trim().length > 0);
+  if (
+    view.hasListeners('pointerenter') ||
+    view.hasListeners('pointerleave') ||
+    view instanceof MasonButton ||
+    hasClassOrId ||
+    (mask & (MasonEventMask.TAP | MasonEventMask.POINTER)) !== 0 ||
+    view.hasListeners('contextmenu')
+  ) {
     mask |= MasonEventMask.HOVER;
   }
   if (view.hasListeners('wheel')) mask |= MasonEventMask.WHEEL;
@@ -1033,12 +1072,17 @@ function computeMasonEventMask(view: View): number {
     view.hasListeners('textChange') ||
     view.hasListeners('input') ||
     view.hasListeners('returnPress') ||
-    view.hasListeners('submit')
+    view.hasListeners('submit') ||
+    view.hasListeners('keydown') ||
+    view.hasListeners('keyup')
   ) {
     mask |= MasonEventMask.INPUT;
   }
   if (view.hasListeners('focus') || view.hasListeners('blur')) {
     mask |= MasonEventMask.FOCUS;
+  }
+  if (view.hasListeners('layoutChanged') || view instanceof MasonScroll) {
+    mask |= MasonEventMask.LAYOUT;
   }
   return mask;
 }
@@ -1046,7 +1090,11 @@ function computeMasonEventMask(view: View): number {
 function syncMasonAdapterEventMask(view: View): void {
   const b = getMasonBinding(view);
   if (!b || b.nodeId === 0) return;
-  b.adapter.enableEvents(view, b.nodeId, computeMasonEventMask(view));
+  const mask = computeMasonEventMask(view);
+  const prev = lastSyncedEventMask.get(view) ?? 0;
+  if (prev === mask) return;
+  lastSyncedEventMask.set(view, mask);
+  b.adapter.enableEvents(view, b.nodeId, mask);
 }
 
 export function measureMasonBoundingRect(view: View): MasonDOMRect {
@@ -1089,9 +1137,67 @@ export function measureMasonBoundingRect(view: View): MasonDOMRect {
   return new MasonDOMRect(left, top, width, height);
 }
 
+const NON_BUBBLING_POINTER_EVENTS = new Set(['pointerenter', 'pointerleave']);
+const synthesizedContextMenuPointers = new Set<number>();
+
+function collectBubblePath(targetView: View, bubbles: boolean): View[] {
+  const path: View[] = [targetView];
+  if (!bubbles) return path;
+  let cur: ViewBase | null | undefined = targetView.parent;
+  let guard = 0;
+  while (cur && guard++ < 512) {
+    if (cur instanceof View) {
+      path.push(cur);
+    }
+    cur = cur.parent;
+  }
+  return path;
+}
+
+function dispatchMasonKeyboardEvent(
+  view: View,
+  eventName: string,
+  payload: Record<string, any>,
+): void {
+  const path = collectBubblePath(view, true);
+  const ev: Record<string, any> = {
+    eventName,
+    object: view,
+    currentTarget: view,
+    target: view,
+    key: typeof payload['key'] === 'string' ? payload['key'] : '',
+    code: typeof payload['code'] === 'string' ? payload['code'] : '',
+    ctrlKey: Boolean(payload['ctrlKey']),
+    shiftKey: Boolean(payload['shiftKey']),
+    altKey: Boolean(payload['altKey']),
+    metaKey: Boolean(payload['metaKey']),
+    value: typeof payload['value'] === 'string' ? payload['value'] : undefined,
+    defaultPrevented: false,
+    cancelBubble: false,
+    preventDefault() {
+      this['defaultPrevented'] = true;
+    },
+    stopPropagation() {
+      this['cancelBubble'] = true;
+    },
+    stopImmediatePropagation() {
+      this['cancelBubble'] = true;
+    },
+  };
+  for (let i = 0; i < path.length; i++) {
+    const cur = path[i]!;
+    ev['currentTarget'] = cur;
+    ev['object'] = cur;
+    if (cur.hasListeners(eventName)) {
+      cur.notify(ev as any);
+    }
+    if (ev['cancelBubble']) break;
+  }
+}
+
 /**
  * Dispatch a normalized W3C pointer / mouse / wheel / contextmenu / tap event on a Mason v2
- * view, automatically updating `:hover` and `:active` pseudo-classes.
+ * view, bubbling up `view.parent` honoring `stopPropagation()` and updating `:hover`/`:active`.
  */
 export function dispatchMasonPointerEvent(
   view: View,
@@ -1099,12 +1205,14 @@ export function dispatchMasonPointerEvent(
   payload: MasonPointerEventPayload = {},
 ): MasonPointerEvent {
   const normalizedName = eventName === 'click' ? 'tap' : eventName;
+  const pointerId = Number(payload.pointerId ?? 1);
 
   if (normalizedName === 'pointerenter') {
     view.addPseudoClass('hover');
   } else if (normalizedName === 'pointerleave') {
     view.deletePseudoClass('hover');
   } else if (normalizedName === 'pointerdown') {
+    synthesizedContextMenuPointers.delete(pointerId);
     view.addPseudoClass('active');
   } else if (normalizedName === 'pointerup' || normalizedName === 'pointercancel') {
     view.deletePseudoClass('active');
@@ -1112,12 +1220,12 @@ export function dispatchMasonPointerEvent(
 
   const clientX = Number(payload.clientX ?? payload.pageX ?? 0) || 0;
   const clientY = Number(payload.clientY ?? payload.pageY ?? 0) || 0;
-  const ev: MasonPointerEvent = {
+  const ev: MasonPointerEvent & { object: View; currentTarget: View; stopImmediatePropagation?: () => void } = {
     eventName: normalizedName,
     object: view,
     currentTarget: view,
     target: view,
-    pointerId: Number(payload.pointerId ?? 1),
+    pointerId,
     clientX,
     clientY,
     pageX: Number(payload.pageX ?? clientX) || 0,
@@ -1141,13 +1249,59 @@ export function dispatchMasonPointerEvent(
     stopPropagation() {
       this.cancelBubble = true;
     },
+    stopImmediatePropagation() {
+      this.cancelBubble = true;
+    },
   };
 
-  view.notify(ev);
+  // Deduplicate native `contextmenu` if we already synthesized one on `pointerdown(button=2)`
+  if (normalizedName === 'contextmenu' && synthesizedContextMenuPointers.delete(pointerId)) {
+    return ev;
+  }
 
-  // Right-click (`pointerdown` with `button === 2`) also emits `contextmenu` when listeners exist
-  if (normalizedName === 'pointerdown' && ev.button === 2 && view.hasListeners('contextmenu')) {
-    view.notify({ ...ev, eventName: 'contextmenu' });
+  const bubbles = !NON_BUBBLING_POINTER_EVENTS.has(normalizedName);
+  const path = collectBubblePath(view, bubbles);
+
+  for (let i = 0; i < path.length; i++) {
+    const cur = path[i]!;
+    ev.currentTarget = cur;
+    ev.object = cur;
+    if (cur.hasListeners(normalizedName)) {
+      cur.notify(ev);
+    }
+    if (ev.cancelBubble) break;
+  }
+
+  // Right-click (`pointerdown` with `button === 2`) synthesizes `contextmenu` once along the bubble path
+  if (normalizedName === 'pointerdown' && ev.button === 2) {
+    const hasCtxListener = path.some((n) => n.hasListeners('contextmenu'));
+    if (hasCtxListener) {
+      synthesizedContextMenuPointers.add(pointerId);
+      const ctxEv: MasonPointerEvent & { object: View; currentTarget: View; stopImmediatePropagation?: () => void } = {
+        ...ev,
+        eventName: 'contextmenu',
+        defaultPrevented: false,
+        cancelBubble: false,
+        preventDefault() {
+          this.defaultPrevented = true;
+        },
+        stopPropagation() {
+          this.cancelBubble = true;
+        },
+        stopImmediatePropagation() {
+          this.cancelBubble = true;
+        },
+      };
+      for (let i = 0; i < path.length; i++) {
+        const cur = path[i]!;
+        ctxEv.currentTarget = cur;
+        ctxEv.object = cur;
+        if (cur.hasListeners('contextmenu')) {
+          cur.notify(ctxEv);
+        }
+        if (ctxEv.cancelBubble) break;
+      }
+    }
   }
 
   return ev;
@@ -1308,6 +1462,7 @@ function mountViaAdapter(
     view._syncMasonAdapterProps?.(adapter, binding.nodeId);
     const mask = computeMasonEventMask(view);
     if (mask !== 0) {
+      lastSyncedEventMask.set(view, mask);
       adapter.enableEvents(view, binding.nodeId, mask);
     }
   }
@@ -1446,6 +1601,7 @@ function attachForeignChildToAdapter(
 function tearDownMasonAdapter(view: View): void {
   clearMasonCssCache(view);
   activePointerCaptures.delete(view);
+  lastSyncedEventMask.delete(view);
   const b = masonNodeBindings.get(view);
   if (!b) return;
   masonNodeBindings.delete(view);
@@ -2145,13 +2301,31 @@ export class MasonScroll extends LayoutBase {
     return Number.isFinite(d) && d > 0 ? d : 1;
   }
 
-  scrollTo(x: number, y: number, animated = false): void {
-    this._horizontalOffset = Math.max(0, Number(x) || 0);
-    this._verticalOffset = Math.max(0, Number(y) || 0);
+  scrollTo(options: { top?: number; left?: number; behavior?: 'auto' | 'smooth' | 'instant' | string }): void;
+  scrollTo(x: number, y: number, animated?: boolean): void;
+  scrollTo(
+    xOrOptions: number | { top?: number; left?: number; behavior?: 'auto' | 'smooth' | 'instant' | string },
+    y?: number,
+    animated = false,
+  ): void {
+    let targetX: number;
+    let targetY: number;
+    let isAnimated: boolean;
+    if (xOrOptions !== null && typeof xOrOptions === 'object') {
+      targetX = xOrOptions.left !== undefined ? Number(xOrOptions.left) : this._horizontalOffset;
+      targetY = xOrOptions.top !== undefined ? Number(xOrOptions.top) : this._verticalOffset;
+      isAnimated = xOrOptions.behavior === 'smooth';
+    } else {
+      targetX = Number(xOrOptions);
+      targetY = Number(y);
+      isAnimated = Boolean(animated);
+    }
+    this._horizontalOffset = Math.max(0, Number.isFinite(targetX) ? targetX : 0);
+    this._verticalOffset = Math.max(0, Number.isFinite(targetY) ? targetY : 0);
 
     const b = getMasonBinding(this);
     if (b && b.nodeId !== 0) {
-      b.adapter.scrollTo(this, b.nodeId, this._horizontalOffset, this._verticalOffset, animated);
+      b.adapter.scrollTo(this, b.nodeId, this._horizontalOffset, this._verticalOffset, isAnimated);
       return;
     }
 
@@ -2162,7 +2336,7 @@ export class MasonScroll extends LayoutBase {
     const d = this._getDensity();
     const pxX = Math.round(this._horizontalOffset * d);
     const pxY = Math.round(this._verticalOffset * d);
-    if (animated && typeof sv.smoothScrollTo === 'function') {
+    if (isAnimated && typeof sv.smoothScrollTo === 'function') {
       sv.smoothScrollTo(pxX, pxY);
     } else if (typeof sv.scrollTo === 'function') {
       sv.scrollTo(pxX, pxY);

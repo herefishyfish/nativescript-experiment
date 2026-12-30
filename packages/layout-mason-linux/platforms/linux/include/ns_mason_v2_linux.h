@@ -40,6 +40,7 @@ extern "C" {
 #define NS_MASON_LINUX_EVENT_SCROLL      (1u << 5) /* 32  - scroll */
 #define NS_MASON_LINUX_EVENT_INPUT       (1u << 6) /* 64  - textChange/returnPress */
 #define NS_MASON_LINUX_EVENT_FOCUS       (1u << 7) /* 128 - focus/blur */
+#define NS_MASON_LINUX_EVENT_LAYOUT      (1u << 8) /* 256 - layoutChanged */
 
 typedef struct NsMasonLinuxEngine NsMasonLinuxEngine;
 
@@ -84,6 +85,7 @@ NS_MASON_LINUX_API void ns_mason_linux_set_transform(NsMasonLinuxEngine *engine,
 /* Text & Typography */
 NS_MASON_LINUX_API void ns_mason_linux_set_text(NsMasonLinuxEngine *engine, uint32_t node_id, const char *text);
 NS_MASON_LINUX_API void ns_mason_linux_set_font_family(NsMasonLinuxEngine *engine, uint32_t node_id, const char *font_family);
+NS_MASON_LINUX_API int32_t ns_mason_linux_register_font_dir(const char *dir_path);
 
 /* Image */
 NS_MASON_LINUX_API void ns_mason_linux_set_image_src(NsMasonLinuxEngine *engine, uint32_t node_id, const char *src);

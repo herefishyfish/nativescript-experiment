@@ -355,15 +355,31 @@ describe('mason-v2-web: browser Web target, PostCSS & Vite plugins', () => {
   });
 
   describe('installMasonV2Web() & browser helpers', () => {
-    function createMockDom() {
+    function createMockDom(initialHeadChildren: Array<{ id: string; textContent: string | null }> = []) {
       const byId = new Map<string, { id: string; textContent: string | null }>();
-      const appended: Array<{ id: string; textContent: string | null }> = [];
+      const appended: Array<{ id: string; textContent: string | null }> = [...initialHeadChildren];
+      for (const child of initialHeadChildren) {
+        if (child.id) byId.set(child.id, child);
+      }
       const listeners = new Map<string, Array<(ev: any) => void>>();
 
       const doc: MasonWebDocumentLike = {
         getElementById: (id) => byId.get(id) ?? null,
         createElement: () => ({ id: '', textContent: null }),
         head: {
+          get firstChild() {
+            return appended[0] ?? null;
+          },
+          insertBefore(node, ref) {
+            byId.set(node.id, node);
+            const idx = ref ? appended.indexOf(ref) : -1;
+            if (idx >= 0) {
+              appended.splice(idx, 0, node);
+            } else {
+              appended.push(node);
+            }
+            return node;
+          },
           appendChild(node) {
             byId.set(node.id, node);
             appended.push(node);
@@ -379,6 +395,17 @@ describe('mason-v2-web: browser Web target, PostCSS & Vite plugins', () => {
 
       return { doc, appended, listeners };
     }
+
+    it('prepends MASON_V2_WEB_BASE_CSS as the first child of head so app stylesheets win the cascade', () => {
+      const appStyle = { id: 'app-styles', textContent: 'scroll { overflow-y: hidden; }' };
+      const { doc, appended } = createMockDom([appStyle]);
+
+      const installed = installMasonV2Web(doc);
+      expect(installed?.id).toBe(MASON_V2_WEB_STYLE_ID);
+      expect(appended).toHaveLength(2);
+      expect(appended[0]).toBe(installed);
+      expect(appended[1]).toBe(appStyle);
+    });
 
     it('injects MASON_V2_WEB_BASE_CSS idempotently and supports extraCss normalization', () => {
       const { doc, appended } = createMockDom();
