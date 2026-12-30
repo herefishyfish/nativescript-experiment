@@ -437,6 +437,8 @@ namespace NativeScript.Experiment.MasonV2
             }
         }
 
+        internal bool HasChromeBorder => _chromeBorder != null;
+
         internal Border EnsureChromeBorder()
         {
             if (_chromeBorder == null)
@@ -563,6 +565,8 @@ namespace NativeScript.Experiment.MasonV2
 
                     bool canSkipMeasure =
                         !childRec.LayoutDirty &&
+                        !childRec.XamlLayoutDirty &&
+                        !childRec.HasDirtyXamlDescendant &&
                         childRec.TextBoxControl == null &&
                         childRec.PasswordBoxControl == null &&
                         childRec.ForeignElement == null &&
@@ -633,8 +637,17 @@ namespace NativeScript.Experiment.MasonV2
             double finalW = SanitizeDim(finalSize.Width);
             double finalH = SanitizeDim(finalSize.Height);
 
-            Owner.UpdateSizeDependentVisuals(NodeId, finalW, finalH);
-            Owner.NotifyArrangedBounds(NodeId, finalW, finalH);
+            var selfRec = Owner.GetRecord(NodeId);
+            if (!IsScrollContent)
+            {
+                if (actAsRoot && selfRec != null)
+                {
+                    selfRec.LastArrangedW = finalW;
+                    selfRec.LastArrangedH = finalH;
+                }
+                Owner.UpdateSizeDependentVisuals(NodeId, finalW, finalH);
+                Owner.NotifyArrangedBounds(NodeId, finalW, finalH);
+            }
 
             if (_chromeBorder != null &&
                 (Math.Abs(_lastChromeArrangeW - finalW) > 0.01 || Math.Abs(_lastChromeArrangeH - finalH) > 0.01))
@@ -663,6 +676,8 @@ namespace NativeScript.Experiment.MasonV2
 
                     bool canSkipArrange =
                         !childRec.LayoutDirty &&
+                        !childRec.XamlLayoutDirty &&
+                        !childRec.HasDirtyXamlDescendant &&
                         childRec.TextBoxControl == null &&
                         childRec.PasswordBoxControl == null &&
                         childRec.ForeignElement == null &&
@@ -680,19 +695,37 @@ namespace NativeScript.Experiment.MasonV2
                         continue;
                     }
 
+                    if (childRec.XamlLayoutDirty &&
+                        (childRec.LastMeasuredW < 0 ||
+                         Math.Abs(childRec.LastMeasuredW - cw) > 0.01 ||
+                         Math.Abs(childRec.LastMeasuredH - ch) > 0.01))
+                    {
+                        childEl.Measure(new Size(cw, ch));
+                        childRec.LastMeasuredW = cw;
+                        childRec.LastMeasuredH = ch;
+                    }
+
                     childEl.Arrange(new Rect(cx, cy, cw, ch));
                     childRec.LastArrangedX = cx;
                     childRec.LastArrangedY = cy;
+                    childRec.LastArrangedW = cw;
+                    childRec.LastArrangedH = ch;
                     Owner.UpdateSizeDependentVisuals(childId, cw, ch);
                     Owner.NotifyArrangedBounds(childId, cw, ch);
                     childRec.LayoutDirty = false;
+                    childRec.XamlLayoutDirty = false;
+                    if (childRec.PanelControl == null)
+                    {
+                        childRec.HasDirtyXamlDescendant = false;
+                    }
                 }
             }
 
-            var selfRec = Owner.GetRecord(NodeId);
             if (selfRec != null)
             {
                 selfRec.LayoutDirty = false;
+                selfRec.XamlLayoutDirty = false;
+                selfRec.HasDirtyXamlDescendant = false;
             }
 
             return finalSize;
@@ -823,12 +856,16 @@ namespace NativeScript.Experiment.MasonV2
 
             // Incremental layout & visual tracking
             public bool LayoutDirty = true;
+            public bool XamlLayoutDirty = true;
+            public bool HasDirtyXamlDescendant;
             public double LastMeasuredW = -1;
             public double LastMeasuredH = -1;
             public double LastArrangedX = double.NaN;
             public double LastArrangedY = double.NaN;
             public double LastArrangedW = -1;
             public double LastArrangedH = -1;
+            public double LastNotifiedLayoutW = -1;
+            public double LastNotifiedLayoutH = -1;
             public double LastVisualW = -1;
             public double LastVisualH = -1;
             public int VisualGen = 1;
@@ -1285,6 +1322,7 @@ namespace NativeScript.Experiment.MasonV2
                 }
             }
 
+            MarkXamlDirtyUp(childId);
             InvalidateAncestors(parentId);
         }
 
@@ -1311,6 +1349,7 @@ namespace NativeScript.Experiment.MasonV2
                 RemoveElementFromPanel(parent.PanelControl, child.OuterElement);
             }
 
+            MarkXamlDirtyUp(parentId);
             InvalidateAncestors(parentId);
         }
 
@@ -1349,6 +1388,7 @@ namespace NativeScript.Experiment.MasonV2
             if (_engine == IntPtr.Zero || !_nodes.TryGetValue(nodeId, out var rec)) return;
             rec.TextMeasureGen++;
             rec.LayoutDirty = true;
+            MarkXamlDirtyUp(nodeId);
             NsMasonNative.ns_mason_mark_dirty(_engine, (uint)nodeId);
             InvalidateAncestors(nodeId);
         }
@@ -1492,6 +1532,7 @@ namespace NativeScript.Experiment.MasonV2
                     {
                         // Single-line clipped/ellipsis text has 0 automatic min-width so flex siblings never collapse.
                         rec.TextControl.Measure(new Size(double.PositiveInfinity, maxH));
+                        MarkXamlDirtyUp((int)nodeId);
                         Size dsMin = rec.TextControl.DesiredSize;
                         float hMin = knownHeight >= 0 ? knownHeight : (float)Math.Ceiling(SanitizePositive(dsMin.Height));
                         result = new NsMeasureSize { Width = 0f, Height = hMin };
@@ -1505,6 +1546,7 @@ namespace NativeScript.Experiment.MasonV2
                         }
 
                         rec.TextControl.Measure(new Size(maxW, maxH));
+                        MarkXamlDirtyUp((int)nodeId);
                         Size ds = rec.TextControl.DesiredSize;
                         double measuredW = Math.Ceiling(SanitizePositive(ds.Width));
                         if (isNoWrap && isEllipsisOrClipped && !double.IsInfinity(maxW) && knownWidth < 0)
@@ -1569,6 +1611,7 @@ namespace NativeScript.Experiment.MasonV2
                 {
                     FrameworkElement inputEl = (FrameworkElement)rec.PasswordBoxControl ?? rec.TextBoxControl;
                     inputEl.Measure(new Size(maxW, maxH));
+                    MarkXamlDirtyUp((int)nodeId);
                     Size ds = inputEl.DesiredSize;
                     float defaultH = rec.InputMultiline ? Math.Max(64f, rec.InputRows * 22f) : 32f;
                     float w = knownWidth >= 0 ? knownWidth : (float)Math.Ceiling(Math.Max(ds.Width, 80.0));
@@ -1579,6 +1622,7 @@ namespace NativeScript.Experiment.MasonV2
                 if (rec.ForeignElement != null)
                 {
                     rec.ForeignElement.Measure(new Size(maxW, maxH));
+                    MarkXamlDirtyUp((int)nodeId);
                     Size ds = rec.ForeignElement.DesiredSize;
                     float w = knownWidth >= 0 ? knownWidth : (float)Math.Ceiling(SanitizePositive(ds.Width));
                     float h = knownHeight >= 0 ? knownHeight : (float)Math.Ceiling(SanitizePositive(ds.Height));
@@ -1613,6 +1657,62 @@ namespace NativeScript.Experiment.MasonV2
         private static double SanitizePositive(double v)
         {
             return (double.IsNaN(v) || double.IsInfinity(v) || v < 0) ? 0.0 : v;
+        }
+
+        /// <summary>
+        /// Marks a leaf/node as requiring WinUI 3 XAML Measure+Arrange and propagates
+        /// <see cref="NodeRecord.HasDirtyXamlDescendant"/> up the ancestor chain in O(depth)
+        /// without dirtying Rust layout or unchanged sibling subtrees.
+        /// </summary>
+        private void MarkXamlDirtyUp(int nodeId)
+        {
+            if (!_nodes.TryGetValue(nodeId, out var leaf)) return;
+            leaf.XamlLayoutDirty = true;
+            leaf.LastMeasuredW = -1;
+            leaf.LastMeasuredH = -1;
+
+            if (leaf.TextControl != null)
+            {
+                leaf.TextControl.InvalidateMeasure();
+                leaf.TextControl.InvalidateArrange();
+            }
+            else if (leaf.ImageControl != null)
+            {
+                leaf.ImageControl.InvalidateMeasure();
+                leaf.ImageControl.InvalidateArrange();
+            }
+            if (leaf.PanelControl != null)
+            {
+                leaf.PanelControl.InvalidateMeasure();
+                leaf.PanelControl.InvalidateArrange();
+            }
+            if (leaf.OuterElement != null && !ReferenceEquals(leaf.OuterElement, leaf.PanelControl))
+            {
+                leaf.OuterElement.InvalidateMeasure();
+                leaf.OuterElement.InvalidateArrange();
+            }
+
+            int cur = leaf.ParentId;
+            int guard = 0;
+            while (cur != 0 && guard++ < 512 && _nodes.TryGetValue(cur, out var anc))
+            {
+                if (anc.HasDirtyXamlDescendant)
+                {
+                    break;
+                }
+                anc.HasDirtyXamlDescendant = true;
+                if (anc.PanelControl != null)
+                {
+                    anc.PanelControl.InvalidateMeasure();
+                    anc.PanelControl.InvalidateArrange();
+                }
+                if (anc.OuterElement != null && !ReferenceEquals(anc.OuterElement, anc.PanelControl))
+                {
+                    anc.OuterElement.InvalidateMeasure();
+                    anc.OuterElement.InvalidateArrange();
+                }
+                cur = anc.ParentId;
+            }
         }
 
         private void InvalidateAncestors(int nodeId)
@@ -1678,18 +1778,22 @@ namespace NativeScript.Experiment.MasonV2
             bool clipChanged = prevCssClip != rec.CssWantsClip;
             bool fontChanged = !string.Equals(prevFontSource, rec.LastAppliedFontSource, StringComparison.Ordinal);
             bool padChanged = prevPadT != rec.PadTop || prevPadR != rec.PadRight || prevPadB != rec.PadBottom || prevPadL != rec.PadLeft;
-            bool newlyVisibleUnarranged =
+            bool newlyVisible =
                 prevVisibility == Visibility.Collapsed &&
                 rec.OuterElement != null &&
-                rec.OuterElement.Visibility == Visibility.Visible &&
-                rec.LastArrangedW < 0;
+                rec.OuterElement.Visibility == Visibility.Visible;
 
             if (layoutChanged > 0 || clipChanged || fontChanged)
             {
                 rec.TextMeasureGen++;
             }
 
-            if (layoutChanged > 0 || clipChanged || fontChanged || padChanged || newlyVisibleUnarranged)
+            if (newlyVisible)
+            {
+                MarkXamlDirtyUp(nodeId);
+            }
+
+            if (layoutChanged > 0 || clipChanged || fontChanged || padChanged || newlyVisible)
             {
                 InvalidateAncestors(nodeId);
             }
@@ -1816,7 +1920,11 @@ namespace NativeScript.Experiment.MasonV2
             {
                 Brush desiredBg = bgBrush ?? (rec.EventMask != 0 ? TransparentHitBrush : null);
                 if (!ReferenceEquals(rec.LeafBorder.Background, desiredBg)) rec.LeafBorder.Background = desiredBg;
-                if (rec.LeafBorder.BorderThickness != borderThickness) rec.LeafBorder.BorderThickness = borderThickness;
+                if (rec.LeafBorder.BorderThickness != borderThickness)
+                {
+                    rec.LeafBorder.BorderThickness = borderThickness;
+                    MarkXamlDirtyUp(rec.Id);
+                }
                 if (!ReferenceEquals(rec.LeafBorder.BorderBrush, borderBrush)) rec.LeafBorder.BorderBrush = borderBrush;
                 if (rec.LeafBorder.CornerRadius != cornerRadius) rec.LeafBorder.CornerRadius = cornerRadius;
             }
@@ -1832,11 +1940,13 @@ namespace NativeScript.Experiment.MasonV2
             {
                 if (bgBrush != null || hasBorder || hasRadius)
                 {
+                    bool chromeCreated = !rec.PanelControl.HasChromeBorder;
                     var chrome = rec.PanelControl.EnsureChromeBorder();
                     if (!ReferenceEquals(chrome.Background, bgBrush)) chrome.Background = bgBrush;
                     if (chrome.BorderThickness != borderThickness) chrome.BorderThickness = borderThickness;
                     if (!ReferenceEquals(chrome.BorderBrush, borderBrush)) chrome.BorderBrush = borderBrush;
                     if (chrome.CornerRadius != cornerRadius) chrome.CornerRadius = cornerRadius;
+                    if (chromeCreated) MarkXamlDirtyUp(rec.Id);
                 }
                 else
                 {
@@ -1899,6 +2009,7 @@ namespace NativeScript.Experiment.MasonV2
                 if (rec.ImageControl.Stretch != targetStretch)
                 {
                     rec.ImageControl.Stretch = targetStretch;
+                    MarkXamlDirtyUp(rec.Id);
                 }
             }
         }
@@ -1909,6 +2020,7 @@ namespace NativeScript.Experiment.MasonV2
             if (tb == null) return;
 
             bool measureRelevantChanged = false;
+            bool textLayoutChanged = false;
 
             Brush fgBrush = GetCachedBrush(tv.Color);
             if (!ReferenceEquals(tb.Foreground, fgBrush))
@@ -1959,6 +2071,7 @@ namespace NativeScript.Experiment.MasonV2
             if (tb.TextAlignment != targetAlign)
             {
                 tb.TextAlignment = targetAlign;
+                textLayoutChanged = true;
             }
 
             double targetLineHeight = tv.LineHeight > 0
@@ -1993,6 +2106,7 @@ namespace NativeScript.Experiment.MasonV2
             if (tb.TextDecorations != deco)
             {
                 tb.TextDecorations = deco;
+                textLayoutChanged = true;
             }
 
             if (tb.MaxLines != tv.LineClamp)
@@ -2027,6 +2141,10 @@ namespace NativeScript.Experiment.MasonV2
             {
                 rec.TextMeasureGen++;
             }
+            if (measureRelevantChanged || textLayoutChanged)
+            {
+                MarkXamlDirtyUp(rec.Id);
+            }
         }
 
         private void ApplyInputTypography(NodeRecord rec, ref NsTextVisual tv)
@@ -2043,26 +2161,31 @@ namespace NativeScript.Experiment.MasonV2
             rec.CurrentFontWeight = weightVal;
             rec.CurrentFontItalic = isItalic;
 
+            bool typoChanged = false;
             if (rec.TextBoxControl != null)
             {
                 if (hasFg && !ReferenceEquals(rec.TextBoxControl.Foreground, fg)) rec.TextBoxControl.Foreground = fg;
-                if (Math.Abs(rec.TextBoxControl.FontSize - fontSize) > 1e-4) rec.TextBoxControl.FontSize = fontSize;
-                if (rec.TextBoxControl.FontWeight.Weight != weightVal) rec.TextBoxControl.FontWeight = weight;
-                if (rec.TextBoxControl.FontStyle != style) rec.TextBoxControl.FontStyle = style;
+                if (Math.Abs(rec.TextBoxControl.FontSize - fontSize) > 1e-4) { rec.TextBoxControl.FontSize = fontSize; typoChanged = true; }
+                if (rec.TextBoxControl.FontWeight.Weight != weightVal) { rec.TextBoxControl.FontWeight = weight; typoChanged = true; }
+                if (rec.TextBoxControl.FontStyle != style) { rec.TextBoxControl.FontStyle = style; typoChanged = true; }
                 ApplyTextBoxChromeResources(rec, rec.TextBoxControl, fgRgba, hasFg);
             }
             if (rec.PasswordBoxControl != null)
             {
                 if (hasFg && !ReferenceEquals(rec.PasswordBoxControl.Foreground, fg)) rec.PasswordBoxControl.Foreground = fg;
-                if (Math.Abs(rec.PasswordBoxControl.FontSize - fontSize) > 1e-4) rec.PasswordBoxControl.FontSize = fontSize;
-                if (rec.PasswordBoxControl.FontWeight.Weight != weightVal) rec.PasswordBoxControl.FontWeight = weight;
-                if (rec.PasswordBoxControl.FontStyle != style) rec.PasswordBoxControl.FontStyle = style;
+                if (Math.Abs(rec.PasswordBoxControl.FontSize - fontSize) > 1e-4) { rec.PasswordBoxControl.FontSize = fontSize; typoChanged = true; }
+                if (rec.PasswordBoxControl.FontWeight.Weight != weightVal) { rec.PasswordBoxControl.FontWeight = weight; typoChanged = true; }
+                if (rec.PasswordBoxControl.FontStyle != style) { rec.PasswordBoxControl.FontStyle = style; typoChanged = true; }
                 ApplyTextBoxChromeResources(rec, rec.PasswordBoxControl, fgRgba, hasFg);
             }
 
             if (fontStyleOrWeightChanged && !string.IsNullOrEmpty(rec.CustomFontFamily))
             {
                 ApplyResolvedFontFamily(rec);
+            }
+            if (typoChanged)
+            {
+                MarkXamlDirtyUp(rec.Id);
             }
         }
 
@@ -2173,6 +2296,7 @@ namespace NativeScript.Experiment.MasonV2
                     if (rec.LeafBorder.Padding != nextPad)
                     {
                         rec.LeafBorder.Padding = nextPad;
+                        MarkXamlDirtyUp(rec.Id);
                     }
                 }
             }
@@ -2224,12 +2348,14 @@ namespace NativeScript.Experiment.MasonV2
             if (double.IsNaN(width) || double.IsInfinity(width) || width < 0) width = 0;
             if (double.IsNaN(height) || double.IsInfinity(height) || height < 0) height = 0;
 
-            if (Math.Abs(width - rec.LastArrangedW) <= 0.5 && Math.Abs(height - rec.LastArrangedH) <= 0.5)
+            if (rec.LastNotifiedLayoutW >= 0 &&
+                Math.Abs(width - rec.LastNotifiedLayoutW) <= 0.5 &&
+                Math.Abs(height - rec.LastNotifiedLayoutH) <= 0.5)
             {
                 return;
             }
-            rec.LastArrangedW = width;
-            rec.LastArrangedH = height;
+            rec.LastNotifiedLayoutW = width;
+            rec.LastNotifiedLayoutH = height;
 
             if ((rec.EventMask & EventLayout) == 0 && rec.Opcode != OpcodeScroll)
             {
@@ -2483,33 +2609,22 @@ namespace NativeScript.Experiment.MasonV2
                 rec.TextMeasureGen++;
                 rec.TextControl.Text = ApplyTextTransform(next, rec.TextTransform);
 
-                // Avoid full-ancestor XAML re-layout when the TextBlock's arranged box cannot change.
+                // Skip Rust relayout ONLY when the TextBlock's Rust-computed box truly cannot change,
+                // while still marking XAML dirty so WinUI 3 re-measures & re-arranges this TextBlock.
                 if (rec.LastArrangedW > 0 && rec.LastArrangedH > 0)
                 {
                     if (rec.HasExplicitFixedWidth && rec.HasExplicitFixedHeight)
                     {
+                        MarkXamlDirtyUp(nodeId);
                         return;
                     }
                     if (rec.TextControl.TextWrapping == TextWrapping.NoWrap &&
-                        rec.TextControl.TextTrimming == TextTrimming.CharacterEllipsis)
+                        rec.TextControl.TextTrimming == TextTrimming.CharacterEllipsis &&
+                        (rec.HasExplicitFixedWidth || rec.HasFlexGrow) &&
+                        !string.IsNullOrEmpty(prev) && !string.IsNullOrEmpty(next))
                     {
-                        if ((rec.HasExplicitFixedWidth || rec.HasFlexGrow) &&
-                            !string.IsNullOrEmpty(prev) && !string.IsNullOrEmpty(next))
-                        {
-                            return;
-                        }
-                        try
-                        {
-                            rec.TextControl.Measure(new Size(rec.LastArrangedW, double.PositiveInfinity));
-                            Size ds = rec.TextControl.DesiredSize;
-                            double newW = Math.Min(Math.Ceiling(SanitizePositive(ds.Width)), rec.LastArrangedW);
-                            double newH = Math.Ceiling(SanitizePositive(ds.Height));
-                            if (Math.Abs(newW - rec.LastArrangedW) <= 0.5 && Math.Abs(newH - rec.LastArrangedH) <= 0.5)
-                            {
-                                return;
-                            }
-                        }
-                        catch { }
+                        MarkXamlDirtyUp(nodeId);
+                        return;
                     }
                 }
 
@@ -2547,10 +2662,12 @@ namespace NativeScript.Experiment.MasonV2
             else if (rec.TextBoxControl != null)
             {
                 rec.TextBoxControl.FontFamily = resolved;
+                MarkXamlDirtyUp(rec.Id);
             }
             else if (rec.PasswordBoxControl != null)
             {
                 rec.PasswordBoxControl.FontFamily = resolved;
+                MarkXamlDirtyUp(rec.Id);
             }
         }
 
@@ -2584,24 +2701,17 @@ namespace NativeScript.Experiment.MasonV2
         {
             if (!_nodes.TryGetValue(nodeId, out var rec) || rec.ImageControl == null) return;
             string s = (stretch ?? string.Empty).Trim().ToLowerInvariant();
-            switch (s)
+            Stretch target = s switch
             {
-                case "fill":
-                    rec.ImageControl.Stretch = Stretch.Fill;
-                    break;
-                case "aspectfill":
-                case "cover":
-                    rec.ImageControl.Stretch = Stretch.UniformToFill;
-                    break;
-                case "none":
-                    rec.ImageControl.Stretch = Stretch.None;
-                    break;
-                case "aspectfit":
-                case "contain":
-                case "scale-down":
-                default:
-                    rec.ImageControl.Stretch = Stretch.Uniform;
-                    break;
+                "fill" => Stretch.Fill,
+                "aspectfill" or "cover" => Stretch.UniformToFill,
+                "none" => Stretch.None,
+                _ => Stretch.Uniform,
+            };
+            if (rec.ImageControl.Stretch != target)
+            {
+                rec.ImageControl.Stretch = target;
+                MarkXamlDirtyUp(nodeId);
             }
         }
 

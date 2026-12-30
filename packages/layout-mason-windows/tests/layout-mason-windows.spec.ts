@@ -123,4 +123,23 @@ describe('@ns-experiment/layout-mason-windows companion package', () => {
       expect(cs).toContain(`${method}(`);
     }
   });
+
+  it('tracks XamlLayoutDirty & HasDirtyXamlDescendant separately from Rust LayoutDirty so recycled text never skips Measure/Arrange', () => {
+    const cs = fs.readFileSync(getMasonWindowsWinUISourcePath(), 'utf8');
+    expect(cs).toContain('public bool XamlLayoutDirty = true;');
+    expect(cs).toContain('public bool HasDirtyXamlDescendant;');
+    expect(cs).toContain('public double LastNotifiedLayoutW = -1;');
+    expect(cs).toContain('private void MarkXamlDirtyUp(int nodeId)');
+    expect(cs).toContain('!childRec.XamlLayoutDirty &&');
+    expect(cs).toContain('!childRec.HasDirtyXamlDescendant &&');
+
+    const setTextStart = cs.indexOf('private void SetTextInternal(');
+    const setTextEnd = cs.indexOf('private void SetFontFamilyInternal(', setTextStart);
+    expect(setTextStart).toBeGreaterThan(-1);
+    expect(setTextEnd).toBeGreaterThan(setTextStart);
+    const setTextBody = cs.slice(setTextStart, setTextEnd);
+    expect(setTextBody).toContain('MarkXamlDirtyUp(nodeId);');
+    // Regression guard: never run an unarranged TextControl.Measure probe inside SetTextInternal.
+    expect(setTextBody).not.toContain('rec.TextControl.Measure(');
+  });
 });
