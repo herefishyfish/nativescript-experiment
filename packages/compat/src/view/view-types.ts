@@ -9,6 +9,7 @@ import type { CompatNativeViewBridge } from '../kernel-host.js';
 import type { EventData } from '../observable.js';
 import {
   getRegisteredProperties,
+  getRegisteredPropsVersion,
   type PropertyDescriptorLike,
   type PropertyHost,
 } from '../properties.js';
@@ -265,53 +266,133 @@ export function detectCompatPlatformCssInfo(): {
   };
 }
 
+interface CachedMirroredHooks {
+  version: number;
+  styleProto: object | null;
+  animCount: number;
+  setNativeSyms: symbol[];
+  getDefaultSyms: symbol[];
+}
+
+const mirroredHooksByViewProto = new WeakMap<object, CachedMirroredHooks>();
+const sharedSetNativeForwarders = new Map<symbol, (this: Style, val: unknown) => unknown>();
+const sharedGetDefaultForwarders = new Map<symbol, (this: Style) => unknown>();
+const STYLE_MIRRORED_VERSION_KEY = Symbol('ns:mirroredHooksVersion');
+
+function getSharedSetNativeForwarder(sym: symbol): (this: Style, val: unknown) => unknown {
+  let fn = sharedSetNativeForwarders.get(sym);
+  if (fn === undefined) {
+    fn = function forwardSetNative(this: Style, val: unknown): unknown {
+      const owner = this.view as Record<symbol, ((v: unknown) => unknown) | undefined> | undefined;
+      return owner?.[sym]?.(val);
+    };
+    sharedSetNativeForwarders.set(sym, fn);
+  }
+  return fn;
+}
+
+function getSharedGetDefaultForwarder(sym: symbol): (this: Style) => unknown {
+  let fn = sharedGetDefaultForwarders.get(sym);
+  if (fn === undefined) {
+    fn = function forwardGetDefault(this: Style): unknown {
+      const owner = this.view as Record<symbol, (() => unknown) | undefined> | undefined;
+      return owner?.[sym]?.();
+    };
+    sharedGetDefaultForwarders.set(sym, fn);
+  }
+  return fn;
+}
+
 export function mirrorCustomStyleNativeHooks(view: ViewBase, style: Style): void {
   // Forward `[prop.setNative]` / `[prop.getDefault]` symbols for custom properties registered on
   // `Style` (e.g. `customCssProperty.register(Style)` / `CssAnimationProperty.register(Style)`)
   // onto `style` so `Property._applyToNative(style, ...)` invokes the owner view's handlers.
-  const styleProps = getRegisteredProperties(style);
-  for (let i = 0; i < styleProps.length; i++) {
-    const prop = styleProps[i] as PropertyDescriptorLike & {
-      setNative?: symbol;
-      getDefault?: symbol;
-    };
-    if (prop.setNative && typeof view[prop.setNative] === 'function' && !(prop.setNative in style)) {
-      const sym = prop.setNative;
-      style[sym] = function (val: unknown) {
-        return view[sym](val);
-      };
-    }
-    if (prop.getDefault && typeof view[prop.getDefault] === 'function' && !(prop.getDefault in style)) {
-      const sym = prop.getDefault;
-      style[sym] = function () {
-        return view[sym]();
-      };
-    }
+  // Cached per `(viewProto, styleProto, registeredPropsVersion)` with shared stateless forwarders
+  // (zero per-instance reflection loop or closure allocation).
+  const propsVersion = getRegisteredPropsVersion();
+  const animNames = CssAnimationProperty._hasAnyPropertySet()
+    ? CssAnimationProperty._getPropertyNames()
+    : null;
+  const animCount = animNames ? animNames.length : 0;
+  const combinedVersion = propsVersion * 100003 + animCount;
+
+  const styleRecord = style as unknown as Record<symbol, unknown>;
+  if (styleRecord[STYLE_MIRRORED_VERSION_KEY] === combinedVersion) {
+    return;
   }
 
-  if (CssAnimationProperty._hasAnyPropertySet()) {
-    const animNames = CssAnimationProperty._getPropertyNames();
-    if (animNames.length > 0) {
+  const viewProto = Object.getPrototypeOf(view) as object | null;
+  const styleProto = Object.getPrototypeOf(style) as object | null;
+  let cached = viewProto ? mirroredHooksByViewProto.get(viewProto) : undefined;
+  if (
+    !cached ||
+    cached.version !== propsVersion ||
+    cached.styleProto !== styleProto ||
+    cached.animCount !== animCount
+  ) {
+    const setNativeSyms: symbol[] = [];
+    const getDefaultSyms: symbol[] = [];
+    const seenSet = new Set<symbol>();
+    const seenDef = new Set<symbol>();
+
+    const styleProps = getRegisteredProperties(style);
+    for (let i = 0; i < styleProps.length; i++) {
+      const prop = styleProps[i] as PropertyDescriptorLike & {
+        setNative?: symbol;
+        getDefault?: symbol;
+      };
+      if (prop.setNative && typeof view[prop.setNative] === 'function' && !seenSet.has(prop.setNative)) {
+        seenSet.add(prop.setNative);
+        setNativeSyms.push(prop.setNative);
+      }
+      if (prop.getDefault && typeof view[prop.getDefault] === 'function' && !seenDef.has(prop.getDefault)) {
+        seenDef.add(prop.getDefault);
+        getDefaultSyms.push(prop.getDefault);
+      }
+    }
+
+    if (animNames && animNames.length > 0) {
       const seenAnim = new Set<CssAnimationProperty<any, any>>();
       for (let i = 0; i < animNames.length; i++) {
         const animProp = CssAnimationProperty._getByCssName(animNames[i]!);
         if (!animProp || seenAnim.has(animProp)) continue;
         seenAnim.add(animProp);
-        if (typeof view[animProp.setNative] === 'function' && !(animProp.setNative in style)) {
-          const sym = animProp.setNative;
-          style[sym] = function (val: unknown) {
-            return view[sym](val);
-          };
+        if (typeof view[animProp.setNative] === 'function' && !seenSet.has(animProp.setNative)) {
+          seenSet.add(animProp.setNative);
+          setNativeSyms.push(animProp.setNative);
         }
-        if (typeof view[animProp.getDefault] === 'function' && !(animProp.getDefault in style)) {
-          const sym = animProp.getDefault;
-          style[sym] = function () {
-            return view[sym]();
-          };
+        if (typeof view[animProp.getDefault] === 'function' && !seenDef.has(animProp.getDefault)) {
+          seenDef.add(animProp.getDefault);
+          getDefaultSyms.push(animProp.getDefault);
         }
       }
     }
+
+    cached = {
+      version: propsVersion,
+      styleProto,
+      animCount,
+      setNativeSyms,
+      getDefaultSyms,
+    };
+    if (viewProto) {
+      mirroredHooksByViewProto.set(viewProto, cached);
+    }
   }
+
+  for (let i = 0; i < cached.setNativeSyms.length; i++) {
+    const sym = cached.setNativeSyms[i]!;
+    if (!(sym in style)) {
+      style[sym] = getSharedSetNativeForwarder(sym);
+    }
+  }
+  for (let i = 0; i < cached.getDefaultSyms.length; i++) {
+    const sym = cached.getDefaultSyms[i]!;
+    if (!(sym in style)) {
+      style[sym] = getSharedGetDefaultForwarder(sym);
+    }
+  }
+  styleRecord[STYLE_MIRRORED_VERSION_KEY] = combinedVersion;
 }
 
 export function isHostableNativeView(value: unknown, parentNative?: unknown): boolean {

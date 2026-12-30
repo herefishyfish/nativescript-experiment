@@ -21,6 +21,9 @@ import {
   Property,
   ShorthandProperty,
   getRegisteredProperties,
+  getRegisteredPropertyDescriptor,
+  getRegisteredPropsVersion,
+  runWithPropertyOrigin,
   unsetValue,
   type PropertyDescriptorLike,
   type UnsetValue,
@@ -60,13 +63,16 @@ import {
   compareImportantSelectors,
   compareSelectors,
   computeCascadeLayerRanks,
+  getNodeType,
   layerPathToKey,
+  normalizeCssType,
   parseSelectorList,
   type CssNode,
   type ParsedSelector,
   type RuleSet,
 } from './selector.js';
-import { hasExternalColorConstructor, parseCssColorValue } from './style.js';
+import { Style, hasExternalColorConstructor, parseCssColorValue } from './style.js';
+import { expandMasonShorthand } from './css-shorthands.js';
 
 export enum ValueSource {
   Default = 0,
@@ -85,6 +91,8 @@ export interface ApplyCssOptions {
   /** Optional hook invoked for matched keyframe animations during `apply`. */
   playAnimations?: boolean | undefined;
   animationHooks?: KeyframePlaybackHooks | undefined;
+  /** Force re-evaluation/re-application even if cached selector & variable versions match. */
+  force?: boolean | undefined;
 }
 
 /* ============================================================================
@@ -96,6 +104,44 @@ interface AppliedCssRecord {
   descriptor: PropertyDescriptorLike | CssAnimationProperty<any, any> | null;
   targetKey: string;
   onStyle?: boolean | undefined;
+  viaStyleSetter?: boolean | undefined;
+  expanded?: AppliedCssRecord[] | undefined;
+  rawMathProp?: string | undefined;
+}
+
+const masonRawCssMathValues = new WeakMap<ViewBase, Map<string, string>>();
+const CSS_MATH_FN_RE = /^\s*(?:calc|min|max|clamp)\s*\(/i;
+
+/** Read a raw CSS math expression (`min()`/`max()`/`clamp()`/`calc()`) stored for a Mason v2 view. */
+export function getMasonRawCssMathValue(view: ViewBase, cssName: string): string | undefined {
+  return masonRawCssMathValues.get(view)?.get(cssName);
+}
+
+/** Read all raw CSS math expressions stored for a Mason v2 view. */
+export function getMasonRawCssMathMap(view: ViewBase): ReadonlyMap<string, string> | undefined {
+  return masonRawCssMathValues.get(view);
+}
+
+/** Set or clear a raw CSS math expression (`min()`/`max()`/`clamp()`/`calc()`) on a view. */
+export function setMasonRawCssMathValue(view: ViewBase, cssName: string, value: string | null): void {
+  let map = masonRawCssMathValues.get(view);
+  if (value === null) {
+    map?.delete(cssName);
+    if (map && map.size === 0) {
+      masonRawCssMathValues.delete(view);
+    }
+  } else {
+    if (!map) {
+      map = new Map<string, string>();
+      masonRawCssMathValues.set(view, map);
+    }
+    map.set(cssName, value);
+  }
+  const onChange = (view as unknown as { _onMasonStylePropChanged?: (prop: string) => void })
+    ._onMasonStylePropChanged;
+  if (typeof onChange === 'function') {
+    onChange(cssName);
+  }
 }
 
 const viewPseudoClasses = new WeakMap<ViewBase, Set<string>>();
@@ -106,8 +152,30 @@ const viewAppliedCss = new WeakMap<ViewBase, Map<string, AppliedCssRecord>>();
 const viewInlineProps = new WeakMap<ViewBase, Set<string>>();
 const viewActiveScope = new WeakMap<ViewBase, CssScope>();
 const viewActiveAnimations = new WeakMap<ViewBase, KeyframeAnimation[]>();
+const viewLastApplied = new WeakMap<
+  ViewBase,
+  { scope: CssScope; key: string; varsVer: number; hasVars: boolean; hasAnimations: boolean }
+>();
 
 let createdCssScopeCount = 0;
+let cssVariablesVersion = 0;
+let sharedApplicationCssScope: CssScope | null = null;
+
+/** Monotonic version incremented whenever any CSS custom property changes. */
+export function getCssVariablesVersion(): number {
+  return cssVariablesVersion;
+}
+
+/**
+ * Shared singleton `CssScope` used for views that inherit only application-level CSS
+ * (avoids allocating a per-view `CssScope` and re-parsing application selectors).
+ */
+export function getSharedApplicationCssScope(): CssScope {
+  if (sharedApplicationCssScope === null) {
+    sharedApplicationCssScope = new CssScope();
+  }
+  return sharedApplicationCssScope;
+}
 
 /**
  * Fast-path check for `ViewBase`: returns `false` when no `CssScope` has ever been
@@ -290,22 +358,35 @@ export function setCssVariable(
   const mapStore = inline ? viewInlineCssVars : viewScopedCssVars;
   let vars = mapStore.get(view);
   if (value === null || value === undefined) {
-    vars?.delete(name);
+    if (vars?.delete(name)) {
+      cssVariablesVersion++;
+    }
     return;
   }
   if (!vars) {
     vars = new Map<string, string>();
     mapStore.set(view, vars);
   }
-  vars.set(name, value);
+  if (vars.get(name) !== value) {
+    vars.set(name, value);
+    cssVariablesVersion++;
+  }
 }
 
 export function resetScopedCssVariables(view: ViewBase): void {
-  viewScopedCssVars.get(view)?.clear();
+  const vars = viewScopedCssVars.get(view);
+  if (vars && vars.size > 0) {
+    vars.clear();
+    cssVariablesVersion++;
+  }
 }
 
 export function resetInlineCssVariables(view: ViewBase): void {
-  viewInlineCssVars.get(view)?.clear();
+  const vars = viewInlineCssVars.get(view);
+  if (vars && vars.size > 0) {
+    vars.clear();
+    cssVariablesVersion++;
+  }
 }
 
 /**
@@ -889,35 +970,90 @@ const CSS_LENGTH_PROPERTIES = new Set([
   'min-height',
 ]);
 
-function findPropertyDescriptor(
-  view: ViewBase,
-  cssName: string,
-): { descriptor: PropertyDescriptorLike | CssAnimationProperty<any, any>; onStyle: boolean } | null {
-  const camel = kebabToCamel(cssName);
-  const registered = getRegisteredProperties(view);
+interface FoundPropertyDescriptor {
+  descriptor: PropertyDescriptorLike | CssAnimationProperty<any, any>;
+  onStyle: boolean;
+  viaStyleSetter?: boolean;
+  styleKey?: string;
+}
 
-  for (const prop of registered) {
-    if (prop instanceof CssProperty || prop instanceof ShorthandProperty) {
-      if (prop.cssName === cssName || prop.name === cssName || prop.name === camel) {
-        return { descriptor: prop, onStyle: false };
+const propDescriptorCache = new WeakMap<
+  object,
+  { version: number; styleProto: object | null; animCount: number; map: Map<string, FoundPropertyDescriptor | null> }
+>();
+
+function findPropertyDescriptorUncached(
+  view: ViewBase,
+  styleObj: object | undefined,
+  cssName: string,
+): FoundPropertyDescriptor | null {
+  const camel = kebabToCamel(cssName);
+
+  // Check plugin/custom properties registered directly on `Style` FIRST (e.g. MasonKit's
+  // `gap`, `top`, `left`, `padding`, `order`, `transform`, `box-shadow`, or user
+  // `customCssProperty.register(Style)`), so `View`-registered compat properties do not
+  // shadow `Style`-registered plugin properties.
+  if (styleObj && typeof styleObj === 'object') {
+    const styleProps = getRegisteredProperties(styleObj);
+    const styleProto = Object.getPrototypeOf(styleObj) as object | null;
+    for (let i = styleProps.length - 1; i >= 0; i--) {
+      const prop = styleProps[i]!;
+      let matchedKey: string | null = null;
+      if (prop instanceof CssProperty || prop instanceof ShorthandProperty) {
+        if (prop.cssName === cssName) {
+          matchedKey = prop.cssName;
+        } else if (prop.name === cssName || prop.name === camel) {
+          matchedKey = prop.name;
+        }
+      } else if (prop.name === cssName || prop.name === camel) {
+        matchedKey = prop.name;
       }
-    } else if (prop.name === cssName || prop.name === camel) {
-      return { descriptor: prop, onStyle: false };
+      if (matchedKey !== null) {
+        const liveDesc = styleProto ? Object.getOwnPropertyDescriptor(styleProto, matchedKey) : undefined;
+        const regDesc = getRegisteredPropertyDescriptor(styleObj, matchedKey);
+        const viaStyleSetter = Boolean(
+          liveDesc && typeof liveDesc.set === 'function' && regDesc && liveDesc.set !== regDesc.set,
+        );
+        return { descriptor: prop, onStyle: true, viaStyleSetter, styleKey: matchedKey };
+      }
     }
   }
 
-  // Check custom properties registered directly on `Style` (e.g. `customCssProperty.register(Style)`)
-  const styleObj = (view as unknown as { style?: object }).style;
-  if (styleObj && typeof styleObj === 'object') {
-    const styleProps = getRegisteredProperties(styleObj);
-    for (const prop of styleProps) {
-      if (prop instanceof CssProperty || prop instanceof ShorthandProperty) {
-        if (prop.cssName === cssName || prop.name === cssName || prop.name === camel) {
-          return { descriptor: prop, onStyle: true };
-        }
+  const registered = getRegisteredProperties(view);
+  const styleProto =
+    styleObj && typeof styleObj === 'object'
+      ? (Object.getPrototypeOf(styleObj) as object | null)
+      : null;
+  for (const prop of registered) {
+    let matchedKey: string | null = null;
+    if (prop instanceof CssProperty || prop instanceof ShorthandProperty) {
+      if (prop.cssName === cssName) {
+        matchedKey = prop.cssName;
       } else if (prop.name === cssName || prop.name === camel) {
-        return { descriptor: prop, onStyle: true };
+        matchedKey = prop.name;
       }
+    } else if (prop.name === cssName || prop.name === camel) {
+      matchedKey = prop.name;
+    }
+    if (matchedKey !== null) {
+      // Honor foreign/plugin shadow prototypes installed on `view.style` (e.g. MasonKit's
+      // `adoptForeignLayout` `Object.setPrototypeOf(style, foreignProto)`) that wrap core
+      // `Style` setters to mirror dynamic CSS changes into a foreign layout engine.
+      if (styleProto !== null && styleProto !== Style.prototype) {
+        const candidateKeys =
+          prop instanceof CssProperty || prop instanceof ShorthandProperty
+            ? [prop.cssName, prop.name]
+            : [prop.name];
+        for (let k = 0; k < candidateKeys.length; k++) {
+          const key = candidateKeys[k];
+          if (!key) continue;
+          const ownShadowDesc = Object.getOwnPropertyDescriptor(styleProto, key);
+          if (ownShadowDesc && typeof ownShadowDesc.set === 'function') {
+            return { descriptor: prop, onStyle: true, viaStyleSetter: true, styleKey: key };
+          }
+        }
+      }
+      return { descriptor: prop, onStyle: false };
     }
   }
 
@@ -928,6 +1064,38 @@ function findPropertyDescriptor(
   }
 
   return null;
+}
+
+function findPropertyDescriptor(
+  view: ViewBase,
+  cssName: string,
+): FoundPropertyDescriptor | null {
+  const viewProto = Object.getPrototypeOf(view) as object | null;
+  const styleObj = (view as unknown as { style?: object }).style;
+  if (!viewProto) {
+    return findPropertyDescriptorUncached(view, styleObj, cssName);
+  }
+  const styleProto = styleObj && typeof styleObj === 'object' ? (Object.getPrototypeOf(styleObj) as object | null) : null;
+  const version = getRegisteredPropsVersion();
+  const animCount = CssAnimationProperty._hasAnyPropertySet()
+    ? CssAnimationProperty._getPropertyNames().length
+    : 0;
+  let entry = propDescriptorCache.get(viewProto);
+  if (
+    !entry ||
+    entry.version !== version ||
+    entry.styleProto !== styleProto ||
+    entry.animCount !== animCount
+  ) {
+    entry = { version, styleProto, animCount, map: new Map() };
+    propDescriptorCache.set(viewProto, entry);
+  }
+  if (entry.map.has(cssName)) {
+    return entry.map.get(cssName) ?? null;
+  }
+  const found = findPropertyDescriptorUncached(view, styleObj, cssName);
+  entry.map.set(cssName, found);
+  return found;
 }
 
 function syncPercentMarginEdges(view: ViewBase, cssName: string, rawValue: unknown): void {
@@ -1013,8 +1181,11 @@ export function applyCssPropertyValue(
     return { cssName, descriptor: null, targetKey: 'className' };
   }
 
-  // Expand CSS `transform` shorthand onto individual transform CssProperties under the given origin
-  if (cssName === 'transform' && origin === 'css') {
+  const found = findPropertyDescriptor(view, cssName);
+
+  // Expand CSS `transform` shorthand onto individual transform CssProperties when no plugin
+  // (e.g. MasonKit) registered a custom `transform` property on `Style`.
+  if (cssName === 'transform' && origin === 'css' && !found?.onStyle) {
     const isReset = rawValue === unsetValue || rawValue === undefined || isPropertyKeyword(rawValue);
     const t = isReset ? null : transformConverter(String(rawValue));
     const pairs: Array<[string, number | UnsetValue]> = t
@@ -1043,9 +1214,48 @@ export function applyCssPropertyValue(
     return { cssName, descriptor: null, targetKey: 'transform', onStyle: true };
   }
 
-  const found = findPropertyDescriptor(view, cssName);
+  // Expand Mason/W3C shorthands (`flex`, `inset`, `inset-inline`, `place-items`, `margin-inline`,
+  // `padding-block`, `border`, `border-top/right/bottom/left`, 2-value `gap`, 2-value `overflow`)
+  // when no custom Style plugin property overrides them.
+  if (!found?.onStyle) {
+    const expandedPairs = expandMasonShorthand(cssName, rawValue);
+    if (expandedPairs !== null) {
+      const subRecords: AppliedCssRecord[] = [];
+      for (let i = 0; i < expandedPairs.length; i++) {
+        const [subProp, subVal] = expandedPairs[i]!;
+        const subRec = applyCssPropertyValue(view, subProp, subVal, origin);
+        if (subRec) {
+          subRecords.push(subRec);
+        }
+      }
+      return {
+        cssName,
+        descriptor: null,
+        targetKey: cssName,
+        expanded: subRecords,
+      };
+    }
+  }
+
+  // Clear any previously stored raw CSS math override for this property unless rewritten below
+  if (masonRawCssMathValues.get(view)?.has(cssName)) {
+    setMasonRawCssMathValue(view, cssName, null);
+  }
+
+  // Preserve W3C CSS math functions (`min()`, `max()`, `clamp()`, mixed-unit `calc()`) on Mason v2 views
+  if (
+    typeof rawValue === 'string' &&
+    CSS_MATH_FN_RE.test(rawValue) &&
+    (view as unknown as { isMasonV2?: boolean }).isMasonV2 === true
+  ) {
+    setMasonRawCssMathValue(view, cssName, rawValue.trim());
+    return { cssName, descriptor: found?.descriptor ?? null, targetKey: cssName, rawMathProp: cssName };
+  }
+
   const descriptor = found?.descriptor ?? null;
   const onStyle = found?.onStyle ?? false;
+  const viaStyleSetter = found?.viaStyleSetter ?? false;
+  const styleKey = found?.styleKey ?? descriptor?.name ?? kebabToCamel(cssName);
   const target: any = onStyle ? (view as unknown as { style: any }).style : view;
   const camel = kebabToCamel(cssName);
 
@@ -1053,6 +1263,12 @@ export function applyCssPropertyValue(
   if (isPropertyKeyword(rawValue)) {
     const keyword = rawValue.trim().toLowerCase() as 'initial' | 'unset' | 'revert' | 'inherit';
     syncPercentMarginEdges(view, cssName, unsetValue);
+    if (viaStyleSetter) {
+      runWithPropertyOrigin(origin === 'css' ? 'css' : 'script', () => {
+        target[styleKey] = unsetValue;
+      });
+      return { cssName, descriptor, targetKey: styleKey, onStyle: true, viaStyleSetter: true };
+    }
     applyCssKeyword(target, descriptor, camel, keyword, origin);
     return { cssName, descriptor, targetKey: descriptor?.name ?? camel, onStyle };
   }
@@ -1068,6 +1284,13 @@ export function applyCssPropertyValue(
     } else if (CSS_LENGTH_PROPERTIES.has(cssName)) {
       effectiveValue = Length.parse(effectiveValue);
     }
+  }
+
+  if (viaStyleSetter) {
+    runWithPropertyOrigin(origin === 'css' ? 'css' : 'script', () => {
+      target[styleKey] = effectiveValue;
+    });
+    return { cssName, descriptor, targetKey: styleKey, onStyle: true, viaStyleSetter: true };
   }
 
   if (descriptor instanceof ShorthandProperty) {
@@ -1245,7 +1468,29 @@ function applyCssKeyword(
 }
 
 function unsetAppliedRecord(view: ViewBase, record: AppliedCssRecord): void {
-  const { descriptor, targetKey, onStyle, cssName } = record;
+  if (record.expanded && record.expanded.length > 0) {
+    for (let i = 0; i < record.expanded.length; i++) {
+      unsetAppliedRecord(view, record.expanded[i]!);
+    }
+    return;
+  }
+  if (record.rawMathProp) {
+    setMasonRawCssMathValue(view, record.rawMathProp, null);
+    return;
+  }
+  const { descriptor, targetKey, onStyle, cssName, viaStyleSetter } = record;
+  if (viaStyleSetter) {
+    const target: any = onStyle ? (view as unknown as { style: any }).style : view;
+    syncPercentMarginEdges(view, cssName, unsetValue);
+    try {
+      runWithPropertyOrigin('css', () => {
+        target[targetKey] = unsetValue;
+      });
+    } catch {
+      // Ignore reset errors on custom properties
+    }
+    return;
+  }
   if (cssName === 'transform') {
     applyCssPropertyValue(view, 'transform', unsetValue, 'css');
     return;
@@ -1274,6 +1519,7 @@ function unsetAppliedRecord(view: ViewBase, record: AppliedCssRecord): void {
  * preserving any explicit local script overrides.
  */
 export function resetCssValues(view: ViewBase, recursive = true): void {
+  viewLastApplied.delete(view);
   const applied = viewAppliedCss.get(view);
   if (applied) {
     for (const record of applied.values()) {
@@ -1457,9 +1703,16 @@ function collectSelectorMetadata(
     }
     for (const p of c.pseudoClasses) {
       if (p.kind === 'simple') {
-        if (p.name === 'first-child' || p.name === 'last-child') {
+        if (
+          p.name === 'first-child' ||
+          p.name === 'last-child' ||
+          p.name === 'only-child' ||
+          p.name === 'empty'
+        ) {
           flags.hasSiblingOrStructural = true;
         }
+      } else if (p.kind === 'nth-child' || p.kind === 'nth-last-child') {
+        flags.hasSiblingOrStructural = true;
       } else {
         for (const inner of p.selectors) {
           collectSelectorMetadata(inner, attrNames, flags);
@@ -1546,6 +1799,123 @@ function computeNodeMatchCacheKey(
   return key;
 }
 
+interface CompiledSelectorIndex {
+  byId: Map<string, SelectorCore[]>;
+  byClass: Map<string, SelectorCore[]>;
+  byType: Map<string, SelectorCore[]>;
+  universal: SelectorCore[];
+}
+
+interface CompiledSelectorBundle {
+  selectors: SelectorCore[];
+  pureRootSelectors: SelectorCore[];
+  index: CompiledSelectorIndex;
+  hasMediaQueries: boolean;
+  hasCombinators: boolean;
+  hasSiblingOrStructural: boolean;
+  referencedAttrNames: string[];
+}
+
+let cachedAppCompileVersion = -1;
+let cachedAppCompileBundle: CompiledSelectorBundle | null = null;
+
+function pushBucket(map: Map<string, SelectorCore[]>, key: string, sel: SelectorCore): void {
+  let list = map.get(key);
+  if (list === undefined) {
+    list = [sel];
+    map.set(key, list);
+  } else {
+    list.push(sel);
+  }
+}
+
+function buildSelectorIndex(selectors: readonly SelectorCore[]): CompiledSelectorIndex {
+  const byId = new Map<string, SelectorCore[]>();
+  const byClass = new Map<string, SelectorCore[]>();
+  const byType = new Map<string, SelectorCore[]>();
+  const universal: SelectorCore[] = [];
+
+  for (let i = 0; i < selectors.length; i++) {
+    const sel = selectors[i]!;
+    const compounds = sel.selector.compounds;
+    const subject = compounds[compounds.length - 1];
+    if (!subject) {
+      universal.push(sel);
+      continue;
+    }
+    if (subject.id) {
+      pushBucket(byId, subject.id, sel);
+    } else if (subject.classes.length > 0) {
+      pushBucket(byClass, subject.classes[0]!, sel);
+    } else if (subject.type && subject.type !== '*') {
+      pushBucket(byType, normalizeCssType(subject.type), sel);
+    } else {
+      universal.push(sel);
+    }
+  }
+
+  return { byId, byClass, byType, universal };
+}
+
+function getOrCompileApplicationSelectors(): CompiledSelectorBundle {
+  if (cachedAppCompileBundle !== null && cachedAppCompileVersion === applicationCssVersion) {
+    return cachedAppCompileBundle;
+  }
+
+  const allLayerDecls: (readonly string[])[] = [];
+  for (const entry of applicationAdditionalLayers) {
+    allLayerDecls.push(entry.path);
+  }
+  for (const ruleset of applicationAdditionalRules) {
+    if (ruleset.layer && ruleset.layer.length > 0) {
+      allLayerDecls.push(ruleset.layer);
+    }
+  }
+  const layerRanks = allLayerDecls.length > 0 ? computeCascadeLayerRanks(allLayerDecls) : null;
+  const resolveLayerRank = (layer?: readonly string[]): number => {
+    if (!layer || layer.length === 0 || !layerRanks) {
+      return Number.POSITIVE_INFINITY;
+    }
+    return layerRanks.get(layerPathToKey(layer)) ?? Number.POSITIVE_INFINITY;
+  };
+
+  const selectors: SelectorCore[] = [];
+  const pureRootSelectors: SelectorCore[] = [];
+  let hasMediaQueries = false;
+  const attrNames = new Set<string>();
+  const metaFlags = { hasCombinators: false, hasSiblingOrStructural: false };
+
+  let appPos = 0;
+  for (const ruleset of applicationAdditionalRules) {
+    if (ruleset.mediaQueryString) hasMediaQueries = true;
+    const layerRank = resolveLayerRank(ruleset.layer);
+    for (const rawSel of ruleset.selectors) {
+      const parsedList = parseSelectorList(rawSel);
+      for (const parsed of parsedList) {
+        collectSelectorMetadata(parsed, attrNames, metaFlags);
+        const core = new SelectorCore(parsed, ruleset, appPos++, SelectorTier.Application, layerRank);
+        selectors.push(core);
+        if (isPureRootParsedSelector(parsed)) {
+          pureRootSelectors.push(core);
+        }
+      }
+    }
+  }
+
+  const bundle: CompiledSelectorBundle = {
+    selectors,
+    pureRootSelectors,
+    index: buildSelectorIndex(selectors),
+    hasMediaQueries,
+    hasCombinators: metaFlags.hasCombinators,
+    hasSiblingOrStructural: metaFlags.hasSiblingOrStructural,
+    referencedAttrNames: Array.from(attrNames),
+  };
+  cachedAppCompileVersion = applicationCssVersion;
+  cachedAppCompileBundle = bundle;
+  return bundle;
+}
+
 export class CssScope {
   private _css = '';
   private _localRuleSets: RuleSet[] = [];
@@ -1557,6 +1927,12 @@ export class CssScope {
 
   private _compiledSelectors: SelectorCore[] = [];
   private _pureRootSelectors: SelectorCore[] = [];
+  private _selectorIndex: CompiledSelectorIndex = {
+    byId: new Map(),
+    byClass: new Map(),
+    byType: new Map(),
+    universal: [],
+  };
   private _mergedKeyframes: Keyframes[] = [];
   private _appliedLocalVersion = -1;
   private _appliedAppVersion = -1;
@@ -1653,6 +2029,29 @@ export class CssScope {
   }
 
   private _rebuildSelectors(): void {
+    // Fast path: no local CSS rules or layers -> reuse shared compiled app selector bundle & index directly!
+    if (this._localRuleSets.length === 0 && this._localLayerDeclarations.length === 0) {
+      const appBundle = getOrCompileApplicationSelectors();
+      this._compiledSelectors = appBundle.selectors;
+      this._pureRootSelectors = appBundle.pureRootSelectors;
+      this._selectorIndex = appBundle.index;
+      this._mergedKeyframes =
+        this._localKeyframes.length === 0
+          ? applicationAdditionalKeyframes
+          : [...applicationAdditionalKeyframes, ...this._localKeyframes];
+      this._hasMediaQueries =
+        appBundle.hasMediaQueries || this._mergedKeyframes.some((k) => Boolean(k.mediaQueryString));
+      this._hasCombinators = appBundle.hasCombinators;
+      this._hasSiblingOrStructural = appBundle.hasSiblingOrStructural;
+      this._referencedAttrNames = appBundle.referencedAttrNames;
+      this._appliedLocalVersion = this._localVersion;
+      this._appliedAppVersion = applicationCssVersion;
+      this._selectorMatchCache = new WeakMap<CssNode, { key: string; selectors: SelectorCore[] }>();
+      this._rootVarsCacheKey = '';
+      this._rootVarsCache = null;
+      return;
+    }
+
     const allLayerDecls: (readonly string[])[] = [];
     for (const entry of applicationAdditionalLayers) {
       allLayerDecls.push(entry.path);
@@ -1671,6 +2070,9 @@ export class CssScope {
       }
     }
 
+    const hasLocalLayers =
+      this._localLayerDeclarations.length > 0 ||
+      this._localRuleSets.some((r) => Boolean(r.layer && r.layer.length > 0));
     const layerRanks = allLayerDecls.length > 0 ? computeCascadeLayerRanks(allLayerDecls) : null;
     const resolveLayerRank = (layer?: readonly string[]): number => {
       if (!layer || layer.length === 0 || !layerRanks) {
@@ -1685,18 +2087,35 @@ export class CssScope {
     const attrNames = new Set<string>();
     const metaFlags = { hasCombinators: false, hasSiblingOrStructural: false };
 
-    let appPos = 0;
-    for (const ruleset of applicationAdditionalRules) {
-      if (ruleset.mediaQueryString) hasMediaQueries = true;
-      const layerRank = resolveLayerRank(ruleset.layer);
-      for (const rawSel of ruleset.selectors) {
-        const parsedList = parseSelectorList(rawSel);
-        for (const parsed of parsedList) {
-          collectSelectorMetadata(parsed, attrNames, metaFlags);
-          const core = new SelectorCore(parsed, ruleset, appPos++, SelectorTier.Application, layerRank);
-          selectors.push(core);
-          if (isPureRootParsedSelector(parsed)) {
-            pureRootSelectors.push(core);
+    if (!hasLocalLayers) {
+      // Reuse pre-compiled application selectors when local rules introduce no `@layer` declarations
+      const appBundle = getOrCompileApplicationSelectors();
+      for (let i = 0; i < appBundle.selectors.length; i++) {
+        selectors.push(appBundle.selectors[i]!);
+      }
+      for (let i = 0; i < appBundle.pureRootSelectors.length; i++) {
+        pureRootSelectors.push(appBundle.pureRootSelectors[i]!);
+      }
+      if (appBundle.hasMediaQueries) hasMediaQueries = true;
+      if (appBundle.hasCombinators) metaFlags.hasCombinators = true;
+      if (appBundle.hasSiblingOrStructural) metaFlags.hasSiblingOrStructural = true;
+      for (let i = 0; i < appBundle.referencedAttrNames.length; i++) {
+        attrNames.add(appBundle.referencedAttrNames[i]!);
+      }
+    } else {
+      let appPos = 0;
+      for (const ruleset of applicationAdditionalRules) {
+        if (ruleset.mediaQueryString) hasMediaQueries = true;
+        const layerRank = resolveLayerRank(ruleset.layer);
+        for (const rawSel of ruleset.selectors) {
+          const parsedList = parseSelectorList(rawSel);
+          for (const parsed of parsedList) {
+            collectSelectorMetadata(parsed, attrNames, metaFlags);
+            const core = new SelectorCore(parsed, ruleset, appPos++, SelectorTier.Application, layerRank);
+            selectors.push(core);
+            if (isPureRootParsedSelector(parsed)) {
+              pureRootSelectors.push(core);
+            }
           }
         }
       }
@@ -1721,6 +2140,7 @@ export class CssScope {
 
     this._compiledSelectors = selectors;
     this._pureRootSelectors = pureRootSelectors;
+    this._selectorIndex = buildSelectorIndex(selectors);
     this._mergedKeyframes = [...applicationAdditionalKeyframes, ...this._localKeyframes];
     this._hasMediaQueries = hasMediaQueries || this._mergedKeyframes.some((k) => Boolean(k.mediaQueryString));
     this._hasCombinators = metaFlags.hasCombinators;
@@ -1793,8 +2213,8 @@ export class CssScope {
     return vars.get(name) ?? null;
   }
 
-  /** Match all applicable selectors (respecting `@media`, `@layer`, and memoized caching) for `node`. */
-  matchSelectors(node: CssNode): SelectorMatchResult {
+  /** Match all applicable selectors (respecting `@media`, `@layer`, and indexed memoized caching) for `node`. */
+  private _matchSelectorsInternal(node: CssNode): { cacheKey: string; selectors: SelectorCore[] } {
     this.ensureSelectors();
     const version = this.getSelectorsVersion();
     const mediaKey = this._hasMediaQueries ? resolveMediaContextKey(this.mediaContext) : '';
@@ -1810,36 +2230,82 @@ export class CssScope {
     const cached = this._selectorMatchCache.get(node);
     if (cached && cached.key === cacheKey) {
       this._selectorCacheHits++;
-      return { selectors: cached.selectors.slice() };
+      return { cacheKey, selectors: cached.selectors };
     }
 
     this._selectorCacheMisses++;
     const matched: SelectorCore[] = [];
     const ctx = this.mediaContext;
+    const idx = this._selectorIndex;
 
-    for (const sel of this._compiledSelectors) {
-      if (sel.ruleset.mediaQueryString && !matchMediaQuery(sel.ruleset.mediaQueryString, ctx)) {
-        continue;
+    const testBucket = (bucket: SelectorCore[] | undefined): void => {
+      if (!bucket) return;
+      for (let i = 0; i < bucket.length; i++) {
+        const sel = bucket[i]!;
+        if (sel.ruleset.mediaQueryString && !matchMediaQuery(sel.ruleset.mediaQueryString, ctx)) {
+          continue;
+        }
+        if (sel.match(node, getNodePseudoClassSet)) {
+          matched.push(sel);
+        }
       }
-      if (sel.match(node, getNodePseudoClassSet)) {
-        matched.push(sel);
+    };
+
+    if (idx.byId.size > 0 && node.id) {
+      testBucket(idx.byId.get(node.id));
+    }
+    if (idx.byClass.size > 0) {
+      if (node.cssClasses !== undefined) {
+        if (node.cssClasses.size > 0) {
+          for (const cls of node.cssClasses) {
+            testBucket(idx.byClass.get(cls));
+          }
+        }
+      } else if (typeof node.className === 'string' && node.className.length > 0) {
+        const tokens = node.className.trim().split(/\s+/);
+        let seenClasses: Set<string> | null = null;
+        for (let i = 0; i < tokens.length; i++) {
+          const tok = tokens[i];
+          if (!tok) continue;
+          if (tokens.length > 1) {
+            if (seenClasses === null) seenClasses = new Set<string>();
+            if (seenClasses.has(tok)) continue;
+            seenClasses.add(tok);
+          }
+          testBucket(idx.byClass.get(tok));
+        }
       }
     }
+    if (idx.byType.size > 0) {
+      const nodeType = getNodeType(node);
+      if (nodeType) {
+        testBucket(idx.byType.get(nodeType));
+      }
+    }
+    if (idx.universal.length > 0) {
+      testBucket(idx.universal);
+    }
 
-    matched.sort(compareSelectors);
+    if (matched.length > 1) {
+      matched.sort(compareSelectors);
+    }
 
     // Attach resolved @keyframes onto any matched ruleset's animations
-    for (const sel of matched) {
-      const anims = sel.ruleset.animations as KeyframeAnimationInfo[] | undefined;
+    for (let i = 0; i < matched.length; i++) {
+      const anims = matched[i]!.ruleset.animations as KeyframeAnimationInfo[] | undefined;
       if (anims && anims.length > 0) {
-        for (const animInfo of anims) {
-          this._applyKeyframes(animInfo);
+        for (let j = 0; j < anims.length; j++) {
+          this._applyKeyframes(anims[j]!);
         }
       }
     }
 
     this._selectorMatchCache.set(node, { key: cacheKey, selectors: matched });
-    return { selectors: matched.slice() };
+    return { cacheKey, selectors: matched };
+  }
+
+  matchSelectors(node: CssNode): SelectorMatchResult {
+    return { selectors: this._matchSelectorsInternal(node).selectors.slice() };
   }
 
   /** Return all matching `SelectorCore` entries for `node` in cascade order. */
@@ -1900,14 +2366,31 @@ export class CssScope {
   applyToView(view: ViewBase, options?: ApplyCssOptions): void {
     viewActiveScope.set(view, this);
     (view as unknown as { _activeCssScope?: CssScope | undefined })._activeCssScope = this;
-    const { selectors } = this.matchSelectors(view);
+    const { cacheKey, selectors } = this._matchSelectorsInternal(view);
+
+    const prevState = viewLastApplied.get(view);
+    if (
+      !options?.force &&
+      prevState !== undefined &&
+      prevState.scope === this &&
+      prevState.key === cacheKey &&
+      (!prevState.hasVars || prevState.varsVer === cssVariablesVersion) &&
+      (!options?.playAnimations || !prevState.hasAnimations)
+    ) {
+      return;
+    }
 
     const varDecls = new Map<string, string>();
     const normalDecls = new Map<string, string>();
     const importantSelectors: SelectorCore[] = [];
     let transitionDecls: Map<string, string> | null = null;
+    let hasVarExprs = false;
+    let hasAnimations = false;
 
     for (const sel of selectors) {
+      if (!hasAnimations && sel.ruleset.animations && sel.ruleset.animations.length > 0) {
+        hasAnimations = true;
+      }
       let hasImportant = false;
       for (const decl of sel.ruleset.declarations) {
         if (decl.property.startsWith('animation')) {
@@ -1922,6 +2405,7 @@ export class CssScope {
             transitionDecls = new Map<string, string>();
           }
           transitionDecls.set(decl.property, decl.value);
+          normalDecls.set(decl.property, decl.value);
           continue;
         }
         if (isCssVariable(decl.property)) {
@@ -1993,12 +2477,29 @@ export class CssScope {
 
       // Apply current winning declarations
       for (const [propName, rawValue] of normalDecls) {
+        const usesVar = isCssVariableExpression(rawValue);
+        if (usesVar) {
+          hasVarExprs = true;
+        }
         const evaluated =
-          isCssVariableExpression(rawValue) || isCssCalcExpression(rawValue)
+          usesVar || isCssCalcExpression(rawValue)
             ? _evaluateCssExpressions(view, propName, rawValue)
             : rawValue;
 
-        if (evaluated === unsetValue) {
+        let finalEvaluated: string | UnsetValue = evaluated;
+        if (
+          finalEvaluated === unsetValue &&
+          (view as unknown as { isMasonV2?: boolean }).isMasonV2 === true &&
+          CSS_MATH_FN_RE.test(rawValue)
+        ) {
+          // Mixed-unit `calc(100% - 20px)` or `min()`/`max()`/`clamp()` is evaluated natively by Mason Rust.
+          const afterVars = usesVar ? _evaluateCssVariableExpression(view, propName, rawValue) : rawValue;
+          if (afterVars !== 'unset') {
+            finalEvaluated = afterVars;
+          }
+        }
+
+        if (finalEvaluated === unsetValue) {
           const existing = appliedMap!.get(propName);
           if (existing) {
             unsetAppliedRecord(view, existing);
@@ -2008,7 +2509,7 @@ export class CssScope {
         }
 
         try {
-          const record = applyCssPropertyValue(view, propName, evaluated, 'css');
+          const record = applyCssPropertyValue(view, propName, finalEvaluated, 'css');
           if (record) {
             appliedMap!.set(propName, record);
           }
@@ -2030,12 +2531,20 @@ export class CssScope {
       applyBatch();
     }
 
+    viewLastApplied.set(view, {
+      scope: this,
+      key: cacheKey,
+      varsVer: cssVariablesVersion,
+      hasVars: hasVarExprs || varDecls.size > 0,
+      hasAnimations,
+    });
+
     if (transitionBefore !== null) {
       CssTransitionManager.trigger(view, transitionSpecs, transitionBefore);
     }
 
-    // Optionally play matched keyframe animations
-    if (options?.playAnimations) {
+    // Optionally play matched keyframe animations (skip work when no matched rules declare animations)
+    if (options?.playAnimations && (hasAnimations || viewActiveAnimations.has(view))) {
       const prevAnims = viewActiveAnimations.get(view);
       if (prevAnims) {
         for (const anim of prevAnims) {
@@ -2118,7 +2627,7 @@ export class CssScope {
 
   /** Re-evaluate rules (including any added/removed tagged CSS) and re-apply across `root`. */
   reapply(root: ViewBase, options?: ApplyCssOptions): void {
-    this.apply(root, options);
+    this.apply(root, options ? { ...options, force: true } : { force: true });
   }
 
   /** Reset all CSS-applied values across `root` and its descendants. */

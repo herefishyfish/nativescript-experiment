@@ -21,6 +21,7 @@ import {
   isWindowsWinUIRuntime,
 } from '../windows-winui.js';
 import {
+  BACKEND_MASON,
   StandardA11yProp,
   StandardLayoutF32Prop,
   StandardLayoutI32Prop,
@@ -122,10 +123,11 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.WIDTH, dim.value, dim.unit);
       return;
     }
-    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && this._sabBackendId !== BACKEND_MASON) {
       this._sabSession.setLengthF32(this._sabNodeId, StandardLayoutF32Prop.WIDTH, value);
       return;
     }
+    if (this._sabBackendId === BACKEND_MASON) return;
     this._syncSelfToAndroidParent();
   };
 
@@ -135,10 +137,11 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.HEIGHT, dim.value, dim.unit);
       return;
     }
-    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && this._sabBackendId !== BACKEND_MASON) {
       this._sabSession.setLengthF32(this._sabNodeId, StandardLayoutF32Prop.HEIGHT, value);
       return;
     }
+    if (this._sabBackendId === BACKEND_MASON) return;
     this._syncSelfToAndroidParent();
   };
 
@@ -148,10 +151,11 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.MIN_WIDTH, dim.value, dim.unit);
       return;
     }
-    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && this._sabBackendId !== BACKEND_MASON) {
       this._sabSession.setLengthF32(this._sabNodeId, StandardLayoutF32Prop.MIN_WIDTH, value);
       return;
     }
+    if (this._sabBackendId === BACKEND_MASON) return;
     this._syncSelfToAndroidParent();
   };
 
@@ -161,10 +165,11 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.MIN_HEIGHT, dim.value, dim.unit);
       return;
     }
-    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && this._sabBackendId !== BACKEND_MASON) {
       this._sabSession.setLengthF32(this._sabNodeId, StandardLayoutF32Prop.MIN_HEIGHT, value);
       return;
     }
+    if (this._sabBackendId === BACKEND_MASON) return;
     this._syncSelfToAndroidParent();
   };
 
@@ -174,10 +179,11 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.MAX_WIDTH, dim.value, dim.unit);
       return;
     }
-    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && this._sabBackendId !== BACKEND_MASON) {
       this._sabSession.setLengthF32(this._sabNodeId, StandardLayoutF32Prop.MAX_WIDTH, value);
       return;
     }
+    if (this._sabBackendId === BACKEND_MASON) return;
     this._syncSelfToAndroidParent();
   };
 
@@ -187,10 +193,11 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this.kernelHost.setStyleF32(this.nodeId, CompatStyleProp.MAX_HEIGHT, dim.value, dim.unit);
       return;
     }
-    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && this._sabBackendId !== BACKEND_MASON) {
       this._sabSession.setLengthF32(this._sabNodeId, StandardLayoutF32Prop.MAX_HEIGHT, value);
       return;
     }
+    if (this._sabBackendId === BACKEND_MASON) return;
     this._syncSelfToAndroidParent();
   };
 
@@ -200,7 +207,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, n, CompatEdgeMask.TOP);
       return;
     }
-    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && this._sabBackendId !== BACKEND_MASON) {
       if (this._isBatchSyncingAndroidMount) {
         this._androidBatchFlags |= ANDROID_BATCH_MARGIN_DIRTY;
       } else {
@@ -212,6 +219,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       }
       return;
     }
+    if (this._sabBackendId === BACKEND_MASON) return;
     this._syncSelfToAndroidParent();
   };
 
@@ -221,7 +229,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, n, CompatEdgeMask.RIGHT);
       return;
     }
-    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && this._sabBackendId !== BACKEND_MASON) {
       if (this._isBatchSyncingAndroidMount) {
         this._androidBatchFlags |= ANDROID_BATCH_MARGIN_DIRTY;
       } else {
@@ -233,6 +241,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       }
       return;
     }
+    if (this._sabBackendId === BACKEND_MASON) return;
     this._syncSelfToAndroidParent();
   };
 
@@ -242,7 +251,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, n, CompatEdgeMask.BOTTOM);
       return;
     }
-    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && this._sabBackendId !== BACKEND_MASON) {
       if (this._isBatchSyncingAndroidMount) {
         this._androidBatchFlags |= ANDROID_BATCH_MARGIN_DIRTY;
       } else {
@@ -254,6 +263,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       }
       return;
     }
+    if (this._sabBackendId === BACKEND_MASON) return;
     this._syncSelfToAndroidParent();
   };
 
@@ -263,7 +273,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this.kernelHost.setStyleEdgesF32(this.nodeId, CompatStyleProp.MARGIN, n, CompatEdgeMask.LEFT);
       return;
     }
-    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && this._sabBackendId !== BACKEND_MASON) {
       if (this._isBatchSyncingAndroidMount) {
         this._androidBatchFlags |= ANDROID_BATCH_MARGIN_DIRTY;
       } else {
@@ -275,6 +285,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       }
       return;
     }
+    if (this._sabBackendId === BACKEND_MASON) return;
     this._syncSelfToAndroidParent();
   };
 
@@ -343,7 +354,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
   };
 
   proto[horizontalAlignmentProperty.setNative] = function (this: View, value: HorizontalAlignmentValue): void {
-    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && this._sabBackendId !== BACKEND_MASON) {
       const mapped =
         value === 'left' ? 1 : value === 'center' ? 2 : value === 'right' ? 3 : 0;
       this._sabSession.setLayoutI32(
@@ -353,11 +364,12 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       );
       return;
     }
+    if (this._sabBackendId === BACKEND_MASON) return;
     this._syncSelfToAndroidParent();
   };
 
   proto[verticalAlignmentProperty.setNative] = function (this: View, value: VerticalAlignmentValue): void {
-    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+    if (this._sabNodeId !== 0 && this._sabSession !== null && this._sabBackendId !== BACKEND_MASON) {
       const mapped =
         value === 'top'
           ? 1
@@ -373,6 +385,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       );
       return;
     }
+    if (this._sabBackendId === BACKEND_MASON) return;
     this._syncSelfToAndroidParent();
   };
 
@@ -381,7 +394,12 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this.kernelHost.setHostBgColor(this.nodeId, parseColorToRgba(colorToPrimitive(value)));
       return;
     }
-    if (this.kernelHost === null && isWindowsWinUIRuntime() && this._nativeView !== undefined) {
+    if (
+      this.kernelHost === null &&
+      this._sabBackendId !== BACKEND_MASON &&
+      isWindowsWinUIRuntime() &&
+      this._nativeView !== undefined
+    ) {
       const argb =
         value === undefined
           ? null
@@ -404,6 +422,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       );
       return;
     }
+    if (isWindowsWinUIRuntime()) return;
     const native = this._nativeView as { setEnabled?: (v: boolean) => void } | undefined;
     if (this.kernelHost === null && native && typeof native.setEnabled === 'function') {
       native.setEnabled(Boolean(value));
@@ -419,6 +438,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       );
       return;
     }
+    if (isWindowsWinUIRuntime()) return;
     const native = this._nativeView as
       | { setContentDescription?: (v: string | null) => void }
       | undefined;
@@ -456,7 +476,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
   };
 
   proto[fontWeightProperty.setNative] = function (this: View, value: string | number): void {
-    if (this.kernelHost !== null || (this._sabNodeId !== 0 && !this._sabHosted)) return;
+    if (this.kernelHost !== null || (this._sabNodeId !== 0 && !this._sabHosted) || isWindowsWinUIRuntime()) return;
     applyAndroidFontWeight(this._nativeView, value);
   };
 
@@ -470,12 +490,14 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       return;
     }
     const native = this._nativeView as { setAlpha?: (a: number) => void } | undefined;
-    if (native && typeof native.setAlpha === 'function') {
-      native.setAlpha(value);
+    if (this.kernelHost === null && isWindowsWinUIRuntime()) {
+      if (native && this._sabBackendId !== BACKEND_MASON) {
+        applyWinUIViewOpacity(native, value);
+      }
       return;
     }
-    if (this.kernelHost === null && isWindowsWinUIRuntime() && native) {
-      applyWinUIViewOpacity(native, value);
+    if (native && typeof native.setAlpha === 'function') {
+      native.setAlpha(value);
     }
   };
 
@@ -497,15 +519,17 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       }
     }
     const native = this._nativeView as { setVisibility?: (v: number) => void } | undefined;
+    if (this.kernelHost === null && isWindowsWinUIRuntime()) {
+      if (native && this._sabBackendId !== BACKEND_MASON) {
+        applyWinUIViewVisibility(native, value);
+      }
+      return;
+    }
     if (native && typeof native.setVisibility === 'function') {
       const normalized = (value ?? 'visible').trim().toLowerCase();
       const androidVis =
         normalized === 'hidden' ? 4 : normalized === 'collapse' || normalized === 'collapsed' ? 8 : 0;
       native.setVisibility(androidVis);
-      return;
-    }
-    if (this.kernelHost === null && isWindowsWinUIRuntime() && native) {
-      applyWinUIViewVisibility(native, value);
     }
   };
 
@@ -514,6 +538,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.ROTATE, value);
       return;
     }
+    if (isWindowsWinUIRuntime()) return;
     const native = this._nativeView as { setRotation?: (r: number) => void } | undefined;
     native?.setRotation?.(value);
   };
@@ -523,6 +548,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.SCALE_X, value);
       return;
     }
+    if (isWindowsWinUIRuntime()) return;
     const native = this._nativeView as { setScaleX?: (s: number) => void } | undefined;
     native?.setScaleX?.(value);
   };
@@ -532,6 +558,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.SCALE_Y, value);
       return;
     }
+    if (isWindowsWinUIRuntime()) return;
     const native = this._nativeView as { setScaleY?: (s: number) => void } | undefined;
     native?.setScaleY?.(value);
   };
@@ -541,6 +568,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.TRANSLATE_X, value);
       return;
     }
+    if (isWindowsWinUIRuntime()) return;
     const native = this._nativeView as { setTranslationX?: (x: number) => void } | undefined;
     if (native && typeof native.setTranslationX === 'function') {
       native.setTranslationX(value * this._getAndroidDensity());
@@ -552,6 +580,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.TRANSLATE_Y, value);
       return;
     }
+    if (isWindowsWinUIRuntime()) return;
     const native = this._nativeView as { setTranslationY?: (y: number) => void } | undefined;
     if (native && typeof native.setTranslationY === 'function') {
       native.setTranslationY(value * this._getAndroidDensity());
@@ -563,6 +592,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this._sabSession.setHostTransform(this._sabNodeId, TransformProp.ORIGIN_X, value, 0);
       return;
     }
+    if (isWindowsWinUIRuntime()) return;
     const native = this._nativeView as
       | { setPivotX?: (x: number) => void; getWidth?: () => number }
       | undefined;
@@ -578,6 +608,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this._sabSession.setHostTransform(this._sabNodeId, TransformProp.ORIGIN_Y, value, 0);
       return;
     }
+    if (isWindowsWinUIRuntime()) return;
     const native = this._nativeView as
       | { setPivotY?: (y: number) => void; getHeight?: () => number }
       | undefined;
@@ -593,6 +624,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this._sabSession.setLayoutF32(this._sabNodeId, StandardLayoutF32Prop.ELEVATION, value);
       return;
     }
+    if (isWindowsWinUIRuntime()) return;
     const native = this._nativeView as { setElevation?: (e: number) => void } | undefined;
     if (native && typeof native.setElevation === 'function') {
       native.setElevation(value > 0 ? value * this._getAndroidDensity() : 0);
@@ -604,6 +636,7 @@ export function installViewSetNativeHandlers(ViewClass: typeof View): void {
       this._sabSession.setLayoutI32(this._sabNodeId, StandardLayoutI32Prop.CLIP_TO_OUTLINE, value ? 1 : 0);
       return;
     }
+    if (isWindowsWinUIRuntime()) return;
     const native = this._nativeView as { setClipToOutline?: (c: boolean) => void } | undefined;
     native?.setClipToOutline?.(Boolean(value));
   };

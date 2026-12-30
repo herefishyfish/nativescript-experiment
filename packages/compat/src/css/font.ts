@@ -353,7 +353,11 @@ export class Font {
     if (Typeface !== cachedTypefaceRoot) {
       cachedTypefaceRoot = Typeface;
       androidTypefaceCache.clear();
+      androidFileTypefaceCache.clear();
     }
+    const sdkVersion = Number(g.android?.os?.Build?.VERSION?.SDK_INT ?? 0);
+    const useWeightApi = sdkVersion >= 28;
+    const fontWeightNum = getNumericFontWeight(this.fontWeight);
     const style =
       this.isBold && this.isItalic
         ? (Typeface.BOLD_ITALIC ?? 3)
@@ -363,20 +367,53 @@ export class Font {
             ? (Typeface.ITALIC ?? 2)
             : (Typeface.NORMAL ?? 0);
     const families = parseFontFamily(this.fontFamily);
-    const primary = families[0]?.toLowerCase() ?? '';
-    const cacheKey = `${primary}|${style}`;
+    const variationStr = FontVariationSettings.toString(this.fontVariationSettings) ?? '';
+    const cacheKey = `${families.join(',')}|${useWeightApi ? fontWeightNum : style}|${this.isItalic ? 1 : 0}|${variationStr}`;
     if (androidTypefaceCache.has(cacheKey)) {
       return androidTypefaceCache.get(cacheKey);
     }
-    let base = Typeface.DEFAULT ?? null;
-    if (primary === 'serif') {
-      base = Typeface.SERIF ?? base;
-    } else if (primary === 'monospace') {
-      base = Typeface.MONOSPACE ?? base;
-    } else if (primary === 'sans-serif') {
-      base = Typeface.SANS_SERIF ?? base;
+
+    const applyWeightAndStyle = (base: unknown): unknown => {
+      if (typeof Typeface.create !== 'function') {
+        return base;
+      }
+      if (useWeightApi) {
+        try {
+          return Typeface.create(base, fontWeightNum, this.isItalic);
+        } catch {
+          // Fall through to 2-arg Typeface.create
+        }
+      }
+      return Typeface.create(base, style);
+    };
+
+    let resolved: unknown = null;
+    for (const family of families) {
+      const lower = family.toLowerCase();
+      if (lower === genericFontFamilies.serif) {
+        resolved = applyWeightAndStyle(Typeface.SERIF ?? Typeface.DEFAULT ?? null);
+      } else if (lower === genericFontFamilies.monospace) {
+        resolved = applyWeightAndStyle(Typeface.MONOSPACE ?? Typeface.DEFAULT ?? null);
+      } else if (lower === genericFontFamilies.sansSerif || lower === genericFontFamilies.system) {
+        resolved = applyWeightAndStyle(Typeface.SANS_SERIF ?? Typeface.DEFAULT ?? null);
+      } else {
+        const customBase = loadAndroidFontFromFile(family, this, g, Typeface, sdkVersion);
+        if (customBase) {
+          resolved = useWeightApi || style !== (Typeface.NORMAL ?? 0)
+            ? applyWeightAndStyle(customBase)
+            : customBase;
+        }
+      }
+      if (resolved) {
+        break;
+      }
     }
-    const resolved = typeof Typeface.create === 'function' ? Typeface.create(base, style) : base;
+
+    if (!resolved) {
+      const fallbackBase = Typeface.SANS_SERIF ?? Typeface.DEFAULT ?? null;
+      resolved = applyWeightAndStyle(fallbackBase);
+    }
+
     androidTypefaceCache.set(cacheKey, resolved);
     return resolved;
   }
@@ -418,7 +455,113 @@ Font.default = new Font(
 
 const registeredFonts = new Set<string>();
 const androidTypefaceCache = new Map<string, unknown>();
+const androidFileTypefaceCache = new Map<string, unknown>();
 let cachedTypefaceRoot: unknown = undefined;
+
+function getAndroidAppContext(g: Record<string, any>): Record<string, any> | null {
+  try {
+    const app =
+      g.com?.tns?.NativeScriptApplication?.getInstance?.() ??
+      g.android?.app?.ActivityThread?.currentApplication?.() ??
+      null;
+    if (!app) {
+      return null;
+    }
+    return typeof app.getApplicationContext === 'function'
+      ? (app.getApplicationContext() ?? app)
+      : app;
+  } catch {
+    return null;
+  }
+}
+
+function loadAndroidFontFromFile(
+  fontFamily: string,
+  font: Font,
+  g: Record<string, any>,
+  Typeface: Record<string, any>,
+  sdkVersion: number,
+): unknown {
+  const variationStr =
+    sdkVersion >= 26
+      ? String(FontVariationSettings.toString(font.fontVariationSettings) ?? '')
+      : '';
+  const cacheKey = variationStr ? `${fontFamily}:${variationStr}` : fontFamily;
+  if (androidFileTypefaceCache.has(cacheKey)) {
+    return androidFileTypefaceCache.get(cacheKey);
+  }
+
+  let result: unknown = null;
+  const ctx = getAndroidAppContext(g);
+  const JavaFile = g.java?.io?.File;
+
+  // 1. Check extracted NativeScript app/fonts directory (<filesDir>/app/fonts/<family>.{ttf,otf})
+  let fontFilePath: string | null = null;
+  try {
+    const filesDir = ctx?.getFilesDir?.();
+    const filesDirPath = filesDir?.getAbsolutePath?.() ?? filesDir?.getPath?.();
+    if (filesDirPath) {
+      const basePath = `${String(filesDirPath)}/app${FONTS_BASE_PATH}/${fontFamily}`;
+      const ttfPath = `${basePath}.ttf`;
+      const otfPath = `${basePath}.otf`;
+      if (typeof JavaFile === 'function') {
+        if (new JavaFile(ttfPath).exists()) {
+          fontFilePath = ttfPath;
+        } else if (new JavaFile(otfPath).exists()) {
+          fontFilePath = otfPath;
+        }
+      } else {
+        fontFilePath = ttfPath;
+      }
+    }
+  } catch {
+    fontFilePath = null;
+  }
+
+  if (fontFilePath) {
+    try {
+      if (sdkVersion >= 26 && typeof Typeface.Builder === 'function') {
+        const builder = new Typeface.Builder(fontFilePath);
+        if (builder) {
+          if (typeof builder.setFontVariationSettings === 'function') {
+            builder.setFontVariationSettings(variationStr);
+          }
+          result = builder.build();
+        }
+      }
+      if (!result && typeof Typeface.createFromFile === 'function') {
+        result = Typeface.createFromFile(fontFilePath);
+      }
+    } catch {
+      result = null;
+    }
+  }
+
+  // 2. Fallback to Android APK AssetManager (assets/app/fonts/<family>.{ttf,otf})
+  if (!result && typeof Typeface.createFromAsset === 'function') {
+    try {
+      const assets = ctx?.getAssets?.();
+      if (assets) {
+        for (const ext of ['.ttf', '.otf']) {
+          try {
+            const loaded = Typeface.createFromAsset(assets, `app${FONTS_BASE_PATH}/${fontFamily}${ext}`);
+            if (loaded) {
+              result = loaded;
+              break;
+            }
+          } catch {
+            // Try next extension
+          }
+        }
+      }
+    } catch {
+      result = null;
+    }
+  }
+
+  androidFileTypefaceCache.set(cacheKey, result);
+  return result;
+}
 
 /** Platform-compatible font registration helper namespaces (no-op headlessly). */
 export const ios = {

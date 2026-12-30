@@ -42,6 +42,7 @@ import {
   resetScopedCssVariables,
   setCssVariable,
 } from './css-tree.js';
+import { expandMasonShorthand } from './css-shorthands.js';
 import {
   Font,
   FontStyle,
@@ -279,6 +280,16 @@ const HSL_COMMA_RE =
   /^hsla?\(\s*([+-]?\d*\.?\d+(?:deg|rad|grad|turn)?)\s*,\s*([+-]?\d*\.?\d+%?)\s*,\s*([+-]?\d*\.?\d+%?)(?:\s*,\s*([+-]?\d*\.?\d+%?))?\s*\)$/i;
 const HSL_SPACE_RE =
   /^hsla?\(\s*([+-]?\d*\.?\d+(?:deg|rad|grad|turn)?)\s+([+-]?\d*\.?\d+%?)\s+([+-]?\d*\.?\d+%?)(?:\s*\/\s*([+-]?\d*\.?\d+%?))?\s*\)$/i;
+const OKLAB_RE =
+  /^oklab\(\s*([+-]?\d*\.?\d+%?)\s+([+-]?\d*\.?\d+%?)\s+([+-]?\d*\.?\d+%?)(?:\s*\/\s*([+-]?\d*\.?\d+%?))?\s*\)$/i;
+const OKLCH_RE =
+  /^oklch\(\s*([+-]?\d*\.?\d+%?)\s+([+-]?\d*\.?\d+%?)\s+([+-]?\d*\.?\d+(?:deg|rad|grad|turn)?)(?:\s*\/\s*([+-]?\d*\.?\d+%?))?\s*\)$/i;
+const LAB_RE =
+  /^lab\(\s*([+-]?\d*\.?\d+%?)\s+([+-]?\d*\.?\d+%?)\s+([+-]?\d*\.?\d+%?)(?:\s*\/\s*([+-]?\d*\.?\d+%?))?\s*\)$/i;
+const LCH_RE =
+  /^lch\(\s*([+-]?\d*\.?\d+%?)\s+([+-]?\d*\.?\d+%?)\s+([+-]?\d*\.?\d+(?:deg|rad|grad|turn)?)(?:\s*\/\s*([+-]?\d*\.?\d+%?))?\s*\)$/i;
+const HWB_RE =
+  /^hwb\(\s*([+-]?\d*\.?\d+(?:deg|rad|grad|turn)?)\s+([+-]?\d*\.?\d+%?)\s+([+-]?\d*\.?\d+%?)(?:\s*\/\s*([+-]?\d*\.?\d+%?))?\s*\)$/i;
 
 function clampByte(n: number): number {
   if (!Number.isFinite(n)) return 0;
@@ -739,6 +750,90 @@ function parseColorStringRaw(raw: string): { argb: number; name: string | undefi
     return { argb: packArgb(a, r, g, b), name: undefined };
   }
 
+  const oklabMatch = OKLAB_RE.exec(trimmed);
+  if (oklabMatch) {
+    const L = oklabMatch[1]!.endsWith('%')
+      ? Number.parseFloat(oklabMatch[1]!.slice(0, -1)) / 100
+      : Number.parseFloat(oklabMatch[1]!);
+    const aCh = oklabMatch[2]!.endsWith('%')
+      ? (Number.parseFloat(oklabMatch[2]!.slice(0, -1)) / 100) * 0.4
+      : Number.parseFloat(oklabMatch[2]!);
+    const bCh = oklabMatch[3]!.endsWith('%')
+      ? (Number.parseFloat(oklabMatch[3]!.slice(0, -1)) / 100) * 0.4
+      : Number.parseFloat(oklabMatch[3]!);
+    const alpha = parseAlphaChannel(oklabMatch[4]);
+    const [r, g, b] = oklabToSrgb(L, aCh, bCh);
+    return { argb: packArgb(alpha, r * 255, g * 255, b * 255), name: undefined };
+  }
+
+  const oklchMatch = OKLCH_RE.exec(trimmed);
+  if (oklchMatch) {
+    const L = oklchMatch[1]!.endsWith('%')
+      ? Number.parseFloat(oklchMatch[1]!.slice(0, -1)) / 100
+      : Number.parseFloat(oklchMatch[1]!);
+    const C = oklchMatch[2]!.endsWith('%')
+      ? (Number.parseFloat(oklchMatch[2]!.slice(0, -1)) / 100) * 0.4
+      : Number.parseFloat(oklchMatch[2]!);
+    const H = parseHueDeg(oklchMatch[3]!);
+    const alpha = parseAlphaChannel(oklchMatch[4]);
+    const rad = (H * Math.PI) / 180;
+    const [r, g, b] = oklabToSrgb(L, C * Math.cos(rad), C * Math.sin(rad));
+    return { argb: packArgb(alpha, r * 255, g * 255, b * 255), name: undefined };
+  }
+
+  const labMatch = LAB_RE.exec(trimmed);
+  if (labMatch) {
+    const L = labMatch[1]!.endsWith('%')
+      ? Number.parseFloat(labMatch[1]!.slice(0, -1))
+      : Number.parseFloat(labMatch[1]!);
+    const aCh = labMatch[2]!.endsWith('%')
+      ? (Number.parseFloat(labMatch[2]!.slice(0, -1)) / 100) * 125
+      : Number.parseFloat(labMatch[2]!);
+    const bCh = labMatch[3]!.endsWith('%')
+      ? (Number.parseFloat(labMatch[3]!.slice(0, -1)) / 100) * 125
+      : Number.parseFloat(labMatch[3]!);
+    const alpha = parseAlphaChannel(labMatch[4]);
+    const [r, g, b] = labToSrgb(L, aCh, bCh);
+    return { argb: packArgb(alpha, r * 255, g * 255, b * 255), name: undefined };
+  }
+
+  const lchMatch = LCH_RE.exec(trimmed);
+  if (lchMatch) {
+    const L = lchMatch[1]!.endsWith('%')
+      ? Number.parseFloat(lchMatch[1]!.slice(0, -1))
+      : Number.parseFloat(lchMatch[1]!);
+    const C = lchMatch[2]!.endsWith('%')
+      ? (Number.parseFloat(lchMatch[2]!.slice(0, -1)) / 100) * 150
+      : Number.parseFloat(lchMatch[2]!);
+    const H = parseHueDeg(lchMatch[3]!);
+    const alpha = parseAlphaChannel(lchMatch[4]);
+    const rad = (H * Math.PI) / 180;
+    const [r, g, b] = labToSrgb(L, C * Math.cos(rad), C * Math.sin(rad));
+    return { argb: packArgb(alpha, r * 255, g * 255, b * 255), name: undefined };
+  }
+
+  const hwbMatch = HWB_RE.exec(trimmed);
+  if (hwbMatch) {
+    const h = parseHueDeg(hwbMatch[1]!);
+    const wh = parseHslPercent(hwbMatch[2]!) / 100;
+    const bl = parseHslPercent(hwbMatch[3]!) / 100;
+    const alpha = parseAlphaChannel(hwbMatch[4]);
+    let r: number;
+    let g: number;
+    let b: number;
+    if (wh + bl >= 1) {
+      const gray = wh / (wh + bl);
+      r = g = b = gray;
+    } else {
+      const [pr, pg, pb] = hslFloatToRgb(h, 100, 50);
+      const scale = 1 - wh - bl;
+      r = pr * scale + wh;
+      g = pg * scale + wh;
+      b = pb * scale + wh;
+    }
+    return { argb: packArgb(alpha, r * 255, g * 255, b * 255), name: undefined };
+  }
+
   return null;
 }
 
@@ -1163,6 +1258,62 @@ function camelToKebab(name: string): string {
   return name.replace(CAMEL_TO_KEBAB_RE, '-$1').toLowerCase();
 }
 
+const stylesWithVarExprs = new Set<WeakRef<Style>>();
+const styleVarExprRefs = new WeakMap<Style, WeakRef<Style>>();
+let cssVarMutationEpoch = 0;
+let lastFlushedCssVarEpoch = 0;
+let pendingCssVarRefresh = false;
+
+function registerStyleWithVarExprs(style: Style): void {
+  if (styleVarExprRefs.has(style)) {
+    return;
+  }
+  const ref = new WeakRef(style);
+  styleVarExprRefs.set(style, ref);
+  stylesWithVarExprs.add(ref);
+}
+
+function unregisterStyleWithVarExprs(style: Style): void {
+  const ref = styleVarExprRefs.get(style);
+  if (ref) {
+    stylesWithVarExprs.delete(ref);
+    styleVarExprRefs.delete(style);
+  }
+}
+
+/** Flush any coalesced CSS custom property refreshes onto styles that hold `var(...)` expressions. */
+export function flushPendingCssVarRefreshes(): void {
+  if (lastFlushedCssVarEpoch === cssVarMutationEpoch) {
+    pendingCssVarRefresh = false;
+    return;
+  }
+  pendingCssVarRefresh = false;
+  lastFlushedCssVarEpoch = cssVarMutationEpoch;
+  if (stylesWithVarExprs.size === 0) {
+    return;
+  }
+  for (const ref of Array.from(stylesWithVarExprs)) {
+    const s = ref.deref();
+    if (!s) {
+      stylesWithVarExprs.delete(ref);
+      continue;
+    }
+    s._reapplyCssVarProps();
+  }
+}
+
+function scheduleCssVarRefresh(): void {
+  cssVarMutationEpoch++;
+  if (stylesWithVarExprs.size === 0) {
+    lastFlushedCssVarEpoch = cssVarMutationEpoch;
+    return;
+  }
+  if (!pendingCssVarRefresh) {
+    pendingCssVarRefresh = true;
+    queueMicrotask(flushPendingCssVarRefreshes);
+  }
+}
+
 export class Style extends Observable implements PropertyHost {
   public readonly viewRef: WeakRef<ViewBase>;
   public _localValueVersion = 0;
@@ -1188,6 +1339,23 @@ export class Style extends Observable implements PropertyHost {
     } else {
       this._owner = ownerView as ViewBase;
       this.viewRef = new WeakRef(ownerView as ViewBase);
+    }
+    const refObj = this.viewRef as WeakRef<ViewBase> & {
+      get?: () => ViewBase | undefined;
+      deref?: () => ViewBase | undefined;
+    };
+    if (typeof refObj.get !== 'function') {
+      Object.defineProperty(refObj, 'get', {
+        configurable: true,
+        writable: true,
+        value: () => this.viewRef.deref(),
+      });
+    } else if (typeof refObj.deref !== 'function') {
+      Object.defineProperty(refObj, 'deref', {
+        configurable: true,
+        writable: true,
+        value: () => refObj.get?.(),
+      });
     }
     this.PropertyBag = Style.prototype.PropertyBag;
     _syncOwnerSourceKeysToStyle(this._owner, this);
@@ -1249,6 +1417,7 @@ export class Style extends Observable implements PropertyHost {
       if (!this._isReapplyingCssVars) {
         if (!this._varExprs) this._varExprs = new Map();
         this._varExprs.set(propName, { cssName, expr: value });
+        registerStyleWithVarExprs(this);
       }
       const v = this.view;
       if (!v) {
@@ -1267,6 +1436,9 @@ export class Style extends Observable implements PropertyHost {
     }
     if (!this._isReapplyingCssVars && this._varExprs?.has(propName)) {
       this._varExprs.delete(propName);
+      if (this._varExprs.size === 0) {
+        unregisterStyleWithVarExprs(this);
+      }
     }
     return { resolved: value, unresolved: false };
   }
@@ -1292,14 +1464,9 @@ export class Style extends Observable implements PropertyHost {
   }
 
   private _refreshSubtreeCssVarProps(): void {
-    this._reapplyCssVarProps();
-    const v = this.view;
-    if (!v || typeof v.eachDescendant !== 'function') return;
-    v.eachDescendant((desc) => {
-      const descStyle = (desc as unknown as { _style?: Style })._style;
-      descStyle?._reapplyCssVarProps();
-      return true;
-    });
+    // Coalesce per microtask across all styles that actually hold `var(...)` expressions
+    // instead of synchronously walking the entire view tree on every CSS variable write.
+    scheduleCssVarRefresh();
   }
 
   setScopedCssVariable(varName: string, value: string): void {
@@ -1446,6 +1613,9 @@ export class Style extends Observable implements PropertyHost {
   }
 
   private _getViewProp(propName: string): any {
+    if (this._varExprs !== null && this._varExprs.size > 0 && lastFlushedCssVarEpoch !== cssVarMutationEpoch) {
+      flushPendingCssVarRefreshes();
+    }
     const v = this.view as unknown as Record<string, any> | undefined;
     if (!v) return undefined;
     const regDesc = getRegisteredPropertyDescriptor(v, propName);
@@ -2822,6 +2992,17 @@ export class Style extends Observable implements PropertyHost {
     return this._readLengthEdge('gap');
   }
   set gap(value: LengthType | string | UnsetValue | undefined) {
+    if (typeof value === 'string') {
+      const expanded = expandMasonShorthand('gap', value);
+      if (expanded && this.view) {
+        this._batchViewUpdate(() => {
+          for (const [subProp, subVal] of expanded) {
+            applyCssPropertyValue(this.view!, subProp, subVal, 'local');
+          }
+        });
+        return;
+      }
+    }
     this._writeLengthEdge('gap', 'gap', value);
   }
 
@@ -2837,6 +3018,142 @@ export class Style extends Observable implements PropertyHost {
   }
   set columnGap(value: LengthType | string | UnsetValue | undefined) {
     this._writeLengthEdge('columnGap', 'column-gap', value);
+  }
+
+  /* ---- Mason v2 W3C CSS Shorthands ---- */
+
+  private _applyShorthandLocal(cssName: string, value: unknown): void {
+    const v = this.view;
+    if (!v) return;
+    this._batchViewUpdate(() => {
+      applyCssPropertyValue(v, cssName, value, 'local');
+    });
+  }
+
+  get flex(): string {
+    return `${this.flexGrow} ${this.flexShrink} ${typeof this.flexBasis === 'string' ? this.flexBasis : 'auto'}`;
+  }
+  set flex(value: string | number | UnsetValue | undefined) {
+    this._applyShorthandLocal('flex', value);
+  }
+
+  get flexFlow(): string {
+    return `${this.flexDirection} ${this.flexWrap}`;
+  }
+  set flexFlow(value: string | UnsetValue | undefined) {
+    this._applyShorthandLocal('flex-flow', value);
+  }
+
+  get inset(): string {
+    return `${this._getViewProp('top') ?? 'auto'} ${this._getViewProp('right') ?? 'auto'} ${this._getViewProp('bottom') ?? 'auto'} ${this._getViewProp('left') ?? 'auto'}`;
+  }
+  set inset(value: string | number | UnsetValue | undefined) {
+    this._applyShorthandLocal('inset', value);
+  }
+
+  get insetInline(): string {
+    return `${this._getViewProp('left') ?? 'auto'} ${this._getViewProp('right') ?? 'auto'}`;
+  }
+  set insetInline(value: string | number | UnsetValue | undefined) {
+    this._applyShorthandLocal('inset-inline', value);
+  }
+
+  get insetBlock(): string {
+    return `${this._getViewProp('top') ?? 'auto'} ${this._getViewProp('bottom') ?? 'auto'}`;
+  }
+  set insetBlock(value: string | number | UnsetValue | undefined) {
+    this._applyShorthandLocal('inset-block', value);
+  }
+
+  get placeItems(): string {
+    return `${this.alignItems} ${this._getViewProp('justifyItems') ?? 'stretch'}`;
+  }
+  set placeItems(value: string | UnsetValue | undefined) {
+    this._applyShorthandLocal('place-items', value);
+  }
+
+  get placeContent(): string {
+    return `${this.alignContent} ${this.justifyContent}`;
+  }
+  set placeContent(value: string | UnsetValue | undefined) {
+    this._applyShorthandLocal('place-content', value);
+  }
+
+  get placeSelf(): string {
+    return `${this.alignSelf} ${this._getViewProp('justifySelf') ?? 'auto'}`;
+  }
+  set placeSelf(value: string | UnsetValue | undefined) {
+    this._applyShorthandLocal('place-self', value);
+  }
+
+  get marginInline(): string {
+    return `${this._getViewProp('marginLeft') ?? 0} ${this._getViewProp('marginRight') ?? 0}`;
+  }
+  set marginInline(value: string | number | UnsetValue | undefined) {
+    this._applyShorthandLocal('margin-inline', value);
+  }
+
+  get marginBlock(): string {
+    return `${this._getViewProp('marginTop') ?? 0} ${this._getViewProp('marginBottom') ?? 0}`;
+  }
+  set marginBlock(value: string | number | UnsetValue | undefined) {
+    this._applyShorthandLocal('margin-block', value);
+  }
+
+  get paddingInline(): string {
+    return `${this._getViewProp('paddingLeft') ?? 0} ${this._getViewProp('paddingRight') ?? 0}`;
+  }
+  set paddingInline(value: string | number | UnsetValue | undefined) {
+    this._applyShorthandLocal('padding-inline', value);
+  }
+
+  get paddingBlock(): string {
+    return `${this._getViewProp('paddingTop') ?? 0} ${this._getViewProp('paddingBottom') ?? 0}`;
+  }
+  set paddingBlock(value: string | number | UnsetValue | undefined) {
+    this._applyShorthandLocal('padding-block', value);
+  }
+
+  get border(): string {
+    return `${this.borderTopWidth} ${this._getViewProp('borderTopStyle') ?? 'solid'} ${this.borderTopColor?.hex ?? ''}`.trim();
+  }
+  set border(value: string | UnsetValue | undefined) {
+    this._applyShorthandLocal('border', value);
+  }
+
+  get borderTop(): string {
+    return `${this.borderTopWidth} ${this._getViewProp('borderTopStyle') ?? 'solid'} ${this.borderTopColor?.hex ?? ''}`.trim();
+  }
+  set borderTop(value: string | UnsetValue | undefined) {
+    this._applyShorthandLocal('border-top', value);
+  }
+
+  get borderRight(): string {
+    return `${this.borderRightWidth} ${this._getViewProp('borderRightStyle') ?? 'solid'} ${this.borderRightColor?.hex ?? ''}`.trim();
+  }
+  set borderRight(value: string | UnsetValue | undefined) {
+    this._applyShorthandLocal('border-right', value);
+  }
+
+  get borderBottom(): string {
+    return `${this.borderBottomWidth} ${this._getViewProp('borderBottomStyle') ?? 'solid'} ${this.borderBottomColor?.hex ?? ''}`.trim();
+  }
+  set borderBottom(value: string | UnsetValue | undefined) {
+    this._applyShorthandLocal('border-bottom', value);
+  }
+
+  get borderLeft(): string {
+    return `${this.borderLeftWidth} ${this._getViewProp('borderLeftStyle') ?? 'solid'} ${this.borderLeftColor?.hex ?? ''}`.trim();
+  }
+  set borderLeft(value: string | UnsetValue | undefined) {
+    this._applyShorthandLocal('border-left', value);
+  }
+
+  get borderStyle(): string {
+    return String(this._getViewProp('borderTopStyle') ?? 'none');
+  }
+  set borderStyle(value: string | UnsetValue | undefined) {
+    this._applyShorthandLocal('border-style', value);
   }
 
   get statusBarStyle(): 'light' | 'dark' | undefined {
@@ -2937,6 +3254,21 @@ const STYLE_KEBAB_ALIASES: ReadonlyArray<readonly [string, string]> = [
   ['selected-text-color', 'selectedTextColor'],
   ['status-bar-style', 'statusBarStyle'],
   ['android-status-bar-background', 'androidStatusBarBackground'],
+  ['flex-flow', 'flexFlow'],
+  ['inset-inline', 'insetInline'],
+  ['inset-block', 'insetBlock'],
+  ['place-items', 'placeItems'],
+  ['place-content', 'placeContent'],
+  ['place-self', 'placeSelf'],
+  ['margin-inline', 'marginInline'],
+  ['margin-block', 'marginBlock'],
+  ['padding-inline', 'paddingInline'],
+  ['padding-block', 'paddingBlock'],
+  ['border-top', 'borderTop'],
+  ['border-right', 'borderRight'],
+  ['border-bottom', 'borderBottom'],
+  ['border-left', 'borderLeft'],
+  ['border-style', 'borderStyle'],
 ];
 
 for (const [kebab, camel] of STYLE_KEBAB_ALIASES) {

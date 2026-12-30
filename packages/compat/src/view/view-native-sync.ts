@@ -13,10 +13,12 @@ import {
 } from '../layouts/android-legacy.js';
 import type { PropertyChangeData } from '../observable.js';
 import {
+  BACKEND_MASON,
   StandardLayoutF32Prop,
   StandardLayoutI32Prop,
   mapStandardSabAlignSelf,
 } from '../sab-android.js';
+import { isWindowsWinUIRuntime } from '../windows-winui.js';
 import {
   backgroundColorProperty,
   backgroundImageProperty,
@@ -79,6 +81,9 @@ import {
 import type { View } from './view.js';
 
 export function beginAndroidMountBatch(this: View): void {
+  if (isWindowsWinUIRuntime()) {
+    return;
+  }
   this._isBatchSyncingAndroidMount = true;
   this._androidBatchFlags &= ~(
     ANDROID_BATCH_PADDING_DIRTY |
@@ -90,6 +95,10 @@ export function beginAndroidMountBatch(this: View): void {
 }
 
 export function endAndroidMountBatch(this: View): void {
+  if (isWindowsWinUIRuntime()) {
+    this._isBatchSyncingAndroidMount = false;
+    return;
+  }
   this._isBatchSyncingAndroidMount = false;
   const flags = this._androidBatchFlags;
   if (
@@ -114,7 +123,7 @@ export function endAndroidMountBatch(this: View): void {
 }
 
 export function beginAndroidResumeBatch(this: View): boolean {
-  if (this.kernelHost !== null || this._isBatchSyncingAndroidMount) {
+  if (this.kernelHost !== null || this._isBatchSyncingAndroidMount || isWindowsWinUIRuntime()) {
     return false;
   }
   this._isBatchSyncingAndroidMount = true;
@@ -132,6 +141,10 @@ export function beginAndroidResumeBatch(this: View): boolean {
 
 export function endAndroidResumeBatch(this: View): void {
   this._isBatchSyncingAndroidMount = false;
+  if (isWindowsWinUIRuntime()) {
+    this._androidBatchFlags = 0;
+    return;
+  }
   const flags = this._androidBatchFlags;
   this._androidBatchFlags =
     flags &
@@ -360,7 +373,7 @@ export function flushFontInternal(this: View): void {
 export function flushDeferredInternals(this: View, syncAll: boolean): void {
   if ((this._androidBatchFlags & ANDROID_BATCH_REQUEST_LAYOUT) !== 0) {
     this._androidBatchFlags &= ~ANDROID_BATCH_REQUEST_LAYOUT;
-    if (!syncAll && this.kernelHost === null && this._sabNodeId === 0) {
+    if (!syncAll && this.kernelHost === null && this._sabNodeId === 0 && !isWindowsWinUIRuntime()) {
       const native = this._nativeView as { requestLayout?: () => void } | undefined;
       if (native !== undefined && typeof native.requestLayout === 'function') {
         native.requestLayout();
@@ -428,7 +441,7 @@ export function recomputeSabBgPartsForMount(this: View): void {
 }
 
 export function syncSelfToAndroidParent(this: View): void {
-  if (this.kernelHost !== null || this._sabNodeId !== 0) return;
+  if (this.kernelHost !== null || this._sabNodeId !== 0 || isWindowsWinUIRuntime()) return;
   if (this._isBatchSyncingAndroidMount) {
     if ((this._androidBatchFlags & ANDROID_BATCH_DEFER_LP) !== 0) {
       this._androidBatchFlags |= ANDROID_BATCH_LP_DIRTY;
@@ -769,7 +782,7 @@ export function getAndroidDensity(this: View): number {
 }
 
 export function syncSabMargins(this: View): void {
-  if (this._sabNodeId === 0 || this._sabSession === null) return;
+  if (this._sabNodeId === 0 || this._sabSession === null || this._sabBackendId === BACKEND_MASON) return;
   const mL = typeof this.marginLeft === 'number' && Number.isFinite(this.marginLeft) ? this.marginLeft : 0;
   const mT = typeof this.marginTop === 'number' && Number.isFinite(this.marginTop) ? this.marginTop : 0;
   const mR = typeof this.marginRight === 'number' && Number.isFinite(this.marginRight) ? this.marginRight : 0;
@@ -778,7 +791,8 @@ export function syncSabMargins(this: View): void {
 }
 
 export function syncAndroidPadding(this: View): void {
-  if (this.kernelHost !== null) return;
+  if (this.kernelHost !== null || isWindowsWinUIRuntime()) return;
+  if (this._sabBackendId === BACKEND_MASON && !this._sabHosted) return;
   if (this._isBatchSyncingAndroidMount) {
     this._androidBatchFlags |= ANDROID_BATCH_PADDING_DIRTY;
     return;
@@ -814,6 +828,10 @@ export function syncSabBackground(this: View): void {
   const session = this._sabSession;
   const nodeId = this._sabNodeId;
   if (session === null || nodeId === 0) return;
+  if (this._sabBackendId === BACKEND_MASON && !this._sabHosted) {
+    this._sabBgDirtyParts = 0;
+    return;
+  }
   const parts = this._sabBgDirtyParts;
   this._sabBgDirtyParts = 0;
   if ((parts & SAB_BG_PART_COLOR) !== 0) {
@@ -860,7 +878,11 @@ export function syncAndroidBackground(
   hasOverride: boolean,
   overrideBgColor?: string | number | undefined,
 ): void {
-  if (this.kernelHost !== null) return;
+  if (this.kernelHost !== null || isWindowsWinUIRuntime()) return;
+  if (this._sabBackendId === BACKEND_MASON && !this._sabHosted) {
+    this._sabBgDirtyParts = 0;
+    return;
+  }
   if (this._isBatchSyncingAndroidMount) {
     this._androidBatchFlags |= ANDROID_BATCH_BG_DIRTY;
     return;
@@ -883,6 +905,9 @@ export function syncAndroidBackground(
 }
 
 export function syncAndroidAccessibilityDelegate(this: View): void {
+  if (isWindowsWinUIRuntime()) {
+    return;
+  }
   const native = this.nativeViewProtected as
     | { setAccessibilityDelegate?: (d: unknown) => void; getContext?: () => any }
     | undefined;

@@ -5,6 +5,7 @@
 
 import { CoreTypes, Length, PercentLength } from '../core-types.js';
 import {
+  hasExternalColorConstructor,
   isCssColorValid,
   parseCssColorValue,
   tryParseCssColorArgb,
@@ -121,9 +122,9 @@ export function parseStrictFixedLengthString(raw: string): LengthValue {
   return raw;
 }
 
-export function validateColorOrThrow(raw: string): string {
+export function validateColorOrThrow(raw: string): string | CssColorLike {
   if (tryParseCssColorArgb(raw) !== null || isCssColorValid(raw)) {
-    return raw;
+    return hasExternalColorConstructor() ? (parseCssColorValue(raw) ?? raw) : raw;
   }
   throw new Error(`Invalid color: ${raw}`);
 }

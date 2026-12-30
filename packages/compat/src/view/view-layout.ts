@@ -5,6 +5,7 @@
 
 import type { CompatRect } from '../kernel-host.js';
 import { isInsidePropertyLayoutWrite } from '../properties.js';
+import { isWindowsWinUIRuntime } from '../windows-winui.js';
 import { ViewBase } from './view-base.js';
 import { resolveDimensionPx, resolveEdgePx } from './view-parsers.js';
 import {
@@ -52,7 +53,12 @@ export function getViewIsLayoutValid(this: View): boolean {
   const native = this._nativeView as
     | { isLayoutRequested?: () => boolean; isLaidOut?: () => boolean }
     | undefined;
-  if (this.kernelHost === null && native && typeof native.isLayoutRequested === 'function') {
+  if (
+    this.kernelHost === null &&
+    !isWindowsWinUIRuntime() &&
+    native &&
+    typeof native.isLayoutRequested === 'function'
+  ) {
     const laidOut = typeof native.isLaidOut === 'function' ? Boolean(native.isLaidOut()) : true;
     return laidOut && !native.isLayoutRequested();
   }
@@ -157,8 +163,9 @@ export function requestViewLayout(this: View): void {
     this._isMeasuredInCurrentPass = false;
   }
   const isPureSab = this._sabNodeId !== 0 && !this._sabHosted;
+  const isWinUI = isWindowsWinUIRuntime();
   let nativeLayoutRequested = false;
-  if (this.kernelHost === null) {
+  if (this.kernelHost === null && !isWinUI) {
     if (isPureSab) {
       // Pure-SAB view: during `affectsLayout` property writes, setup, or child structural
       // add/remove mutations, the queued SAB commands (`LAYOUT_SET_*`, `APPEND_CHILD`,
@@ -202,6 +209,7 @@ export function requestViewLayout(this: View): void {
   }
   const shouldBubbleNativeRequest =
     !isPureSab &&
+    !isWinUI &&
     !nativeLayoutRequested &&
     this.kernelHost === null &&
     this._sabNodeId !== 0 &&
@@ -831,7 +839,12 @@ export function getViewMeasuredWidth(this: View): number {
     return (this._measuredWidth & MEASURED_SIZE_MASK) || 0;
   }
   const native = this._nativeView as { getMeasuredWidth?: () => number } | undefined;
-  if (this.kernelHost === null && native && typeof native.getMeasuredWidth === 'function') {
+  if (
+    this.kernelHost === null &&
+    !isWindowsWinUIRuntime() &&
+    native &&
+    typeof native.getMeasuredWidth === 'function'
+  ) {
     return Number(native.getMeasuredWidth()) || 0;
   }
   return (this._measuredWidth & MEASURED_SIZE_MASK) || 0;
@@ -859,7 +872,12 @@ export function getViewMeasuredHeight(this: View): number {
     return (this._measuredHeight & MEASURED_SIZE_MASK) || 0;
   }
   const native = this._nativeView as { getMeasuredHeight?: () => number } | undefined;
-  if (this.kernelHost === null && native && typeof native.getMeasuredHeight === 'function') {
+  if (
+    this.kernelHost === null &&
+    !isWindowsWinUIRuntime() &&
+    native &&
+    typeof native.getMeasuredHeight === 'function'
+  ) {
     return Number(native.getMeasuredHeight()) || 0;
   }
   return (this._measuredHeight & MEASURED_SIZE_MASK) || 0;
@@ -877,9 +895,15 @@ export function getViewActualSize(this: View): { width: number; height: number }
     }
   }
   const native = this._nativeView as
-    | { getWidth?: () => number; getHeight?: () => number }
+    | { getWidth?: () => number; getHeight?: () => number; ActualWidth?: number; ActualHeight?: number }
     | undefined;
-  if (this.kernelHost === null && native && typeof native.getWidth === 'function') {
+  if (this.kernelHost === null && isWindowsWinUIRuntime() && native) {
+    const aw = Number(native.ActualWidth);
+    const ah = Number(native.ActualHeight);
+    if (Number.isFinite(aw) && Number.isFinite(ah) && (aw > 0 || ah > 0)) {
+      return { width: aw, height: ah };
+    }
+  } else if (this.kernelHost === null && native && typeof native.getWidth === 'function') {
     const density = this._getAndroidDensity() || 1;
     return {
       width: Number(native.getWidth()) / density,

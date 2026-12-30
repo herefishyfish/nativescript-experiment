@@ -50,6 +50,12 @@ export interface PropertyOptions<T extends PropertyHost, U> {
   equalityComparer?: ((x: U, y: U) => boolean) | undefined;
   valueChanged?: ((target: T, oldValue: U, newValue: U) => void) | undefined;
   valueConverter?: ((value: string) => U) | undefined;
+  /**
+   * When true, explicitly assigning `defaultValue` (e.g. CSS `top: 0; left: 0;`)
+   * still marks the property as set (`isSet(target) === true`) so CSS engines can
+   * distinguish explicit `0` from unset/`auto`.
+   */
+  trackExplicitDefault?: boolean | undefined;
 }
 
 export interface CoerciblePropertyOptions<T extends PropertyHost, U>
@@ -121,6 +127,27 @@ export function _syncOwnerSourceKeysToStyle(owner: PropertyHost | null | undefin
 
 let registeredPropsVersion = 0;
 let inheritedPropsVersion = 0;
+let currentStyleWriteOrigin: PropertyChangeOrigin = 'script';
+
+/** Monotonic counter incremented whenever a property is registered on any prototype. */
+export function getRegisteredPropsVersion(): number {
+  return registeredPropsVersion;
+}
+
+/**
+ * Temporarily set the property write origin used by registered `Property` / `CssProperty` /
+ * `ShorthandProperty` setters (e.g. when `css-tree` dispatches through a `Style.prototype`
+ * wrapper installed by a plugin such as MasonKit's `registerAlongsideCore`).
+ */
+export function runWithPropertyOrigin<R>(origin: PropertyChangeOrigin, fn: () => R): R {
+  const prev = currentStyleWriteOrigin;
+  currentStyleWriteOrigin = origin;
+  try {
+    return fn();
+  } finally {
+    currentStyleWriteOrigin = prev;
+  }
+}
 let propertyAffectsLayoutDepth = 0;
 
 /** True while a `Property` / `CssProperty` with `affectsLayout: true` is dispatching `requestLayout()`. */
@@ -298,18 +325,26 @@ function forEachChildFast<T extends PropertyHost>(
   parent: T,
   prop: InheritedPropertyDescriptorLike,
 ): void {
+  if (!parent || typeof parent.eachChild !== 'function') {
+    return;
+  }
   if ((parent.eachChild as { _usesChildrenArray?: boolean })._usesChildrenArray === true) {
     const children = (parent as unknown as { _children?: readonly T[] })._children;
     if (children !== undefined) {
       const len = children.length;
       for (let i = 0; i < len; i++) {
-        prop.propagateToChild(parent, children[i]!);
+        const child = children[i];
+        if (child && typeof child.eachChild === 'function') {
+          prop.propagateToChild(parent, child);
+        }
       }
       return;
     }
   }
   parent.eachChild((child) => {
-    prop.propagateToChild(parent, child as T);
+    if (child && typeof (child as T).eachChild === 'function') {
+      prop.propagateToChild(parent, child as T);
+    }
     return true;
   });
 }
@@ -343,6 +378,7 @@ export class Property<T extends PropertyHost, U> {
 
   protected registered = false;
   protected _affectsLayout: boolean;
+  protected _trackExplicitDefault: boolean;
   protected _equalityComparer?: ((x: U, y: U) => boolean) | undefined;
   protected _valueChanged?: ((target: T, oldValue: U, newValue: U) => void) | undefined;
   protected _valueConverter?: ((value: string) => U) | undefined;
@@ -359,6 +395,7 @@ export class Property<T extends PropertyHost, U> {
     this.defaultValueKey = Symbol(`${options.name}:nativeDefaultValue`);
     this.defaultValue = options.defaultValue as U;
     this._affectsLayout = options.affectsLayout ?? false;
+    this._trackExplicitDefault = options.trackExplicitDefault ?? false;
     this._equalityComparer = options.equalityComparer;
     this._valueChanged = options.valueChanged;
     this._valueConverter = options.valueConverter;
@@ -376,15 +413,55 @@ export class Property<T extends PropertyHost, U> {
       this._affectsLayout = options.affectsLayout;
     }
     if (options.valueChanged !== undefined) {
-      this._valueChanged = options.valueChanged;
+      const userValueChanged = options.valueChanged;
+      if (this.isStyleProperty) {
+        const isFontSubProp =
+          this.name === 'fontFamily' ||
+          this.name === 'fontSize' ||
+          this.name === 'fontWeight' ||
+          this.name === 'fontStyle';
+        this._valueChanged = (target: T, oldValue: U, newValue: U) => {
+          const viewLike = target as unknown as {
+            _isViewBase?: boolean;
+            style?: T;
+            _syncFontInternal?: () => void;
+          };
+          const styleTarget = viewLike._isViewBase && viewLike.style ? viewLike.style : target;
+          userValueChanged(styleTarget, oldValue, newValue);
+          if (isFontSubProp && viewLike._isViewBase) {
+            viewLike._syncFontInternal?.();
+          }
+        };
+      } else {
+        this._valueChanged = userValueChanged;
+      }
     }
     if (options.valueConverter !== undefined) {
-      this._valueConverter = options.valueConverter;
+      const userValueConverter = options.valueConverter;
+      this._valueConverter = this.isStyleProperty
+        ? function (this: T, value: string): U {
+            const viewLike = this as unknown as { _isViewBase?: boolean; style?: T };
+            const styleTarget = viewLike._isViewBase && viewLike.style ? viewLike.style : this;
+            return userValueConverter.call(styleTarget, value);
+          }
+        : userValueConverter;
     }
   }
 
   isSet(instance: T): boolean {
-    return this.key in instance;
+    if (this.key in instance) {
+      return true;
+    }
+    if (this.isStyleProperty) {
+      const styleLike = instance as unknown as {
+        _isViewBase?: boolean;
+        view?: PropertyHost;
+      };
+      if (!styleLike._isViewBase && styleLike.view) {
+        return this.key in styleLike.view;
+      }
+    }
+    return false;
   }
 
   protected _getValue(target: T): U {
@@ -396,6 +473,20 @@ export class Property<T extends PropertyHost, U> {
   }
 
   protected _applyToNative(target: T, value: U, reset: boolean): void {
+    // Pure Mason v2 nodes (`_sabBackendId === 2 && !_sabHosted`) synchronize all CSS/style
+    // properties through Rust `applyCssBlock` via `_onMasonStylePropChanged` instead of emitting
+    // `BACKEND_STANDARD`-numbered `StandardLayoutF32Prop` / `StandardLayoutI32Prop` commands.
+    if (this.isStyleProperty) {
+      const targetMeta = target as unknown as {
+        _sabBackendId?: number;
+        _sabHosted?: boolean;
+        _sabNodeId?: number;
+      };
+      if (targetMeta._sabBackendId === 2 && !targetMeta._sabHosted && (targetMeta._sabNodeId ?? 0) !== 0) {
+        return;
+      }
+    }
+
     const setNativeFn = target[this.setNative] as ((val: U) => void) | undefined;
     if (typeof setNativeFn !== 'function') {
       return;
@@ -477,7 +568,12 @@ export class Property<T extends PropertyHost, U> {
     const oldValue = wasSet ? (target[this.key] as U) : this.defaultValue;
     const changed = !this._equals(oldValue, value);
 
-    if (!wrapped && !changed && !(reset && wasSet)) {
+    if (
+      !wrapped &&
+      !changed &&
+      !(reset && wasSet) &&
+      !(!reset && !wasSet && this._trackExplicitDefault)
+    ) {
       return;
     }
 
@@ -525,6 +621,15 @@ export class Property<T extends PropertyHost, U> {
     }
 
     this._applyToNative(target, value, reset);
+
+    if (this.isStyleProperty) {
+      const masonHook = (
+        target as unknown as { _onMasonStylePropChanged?: (propName: string) => void }
+      )._onMasonStylePropChanged;
+      if (masonHook !== undefined) {
+        masonHook.call(target, this.name);
+      }
+    }
 
     const eventName = this._changeEventName;
     if (target.hasListeners(eventName)) {
@@ -623,7 +728,12 @@ export class Property<T extends PropertyHost, U> {
         return property._getValue(this);
       },
       set(this: T, value: U | UnsetValue): void {
-        property._setValue(this, value, 'script');
+        const origin = currentStyleWriteOrigin;
+        if (origin === 'css' && property instanceof CssProperty) {
+          property.setCssValue(this, value);
+        } else {
+          property._setValue(this, value, origin);
+        }
       },
     };
 
@@ -1146,7 +1256,19 @@ export class ShorthandProperty<T extends PropertyHost, U> implements PropertyDes
   }
 
   isSet(instance: T): boolean {
-    return this.key in instance;
+    if (this.key in instance) {
+      return true;
+    }
+    if (this.isStyleProperty) {
+      const styleLike = instance as unknown as {
+        _isViewBase?: boolean;
+        view?: PropertyHost;
+      };
+      if (!styleLike._isViewBase && styleLike.view) {
+        return this.key in styleLike.view;
+      }
+    }
+    return false;
   }
 
   private _applyToNative(target: T, value: U | UnsetValue, reset: boolean): void {
@@ -1308,7 +1430,7 @@ export class ShorthandProperty<T extends PropertyHost, U> implements PropertyDes
         return property._getter.call(this);
       },
       set(this: T, value: string | U | UnsetValue): void {
-        property._apply(this, value, 'script');
+        property._apply(this, value, currentStyleWriteOrigin);
       },
     };
 

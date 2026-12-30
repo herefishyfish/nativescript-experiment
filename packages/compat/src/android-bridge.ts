@@ -44,6 +44,8 @@ export function mountAndroidStandardRoot(
       root._setupUI(null);
       if (root._sabNodeId !== 0) {
         session.setRoot(root._sabNodeId);
+      } else if (typeof runtime.setLegacyRootView === 'function' && root._nativeView !== undefined) {
+        runtime.setLegacyRootView(root._nativeView);
       }
     } finally {
       session.endBatch(true);

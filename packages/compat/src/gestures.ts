@@ -189,18 +189,132 @@ export function fromString(type: string): GestureTypes | undefined {
 const GESTURE_OBSERVERS_SYMBOL = Symbol('ns:gestureObservers');
 const ANDROID_TAP_LISTENER_SYMBOL = Symbol('ns:androidTapListener');
 const ANDROID_TAP_ACTIVE_SYMBOL = Symbol('ns:androidTapActive');
+const ANDROID_TOUCH_LISTENER_SYMBOL = Symbol('ns:androidTouchListener');
+const ANDROID_TOUCH_ACTIVE_SYMBOL = Symbol('ns:androidTouchActive');
+const ANDROID_TOUCH_CLEANUP_SYMBOL = Symbol('ns:androidTouchCleanup');
 const SAB_TAP_ENABLED_SYMBOL = Symbol('ns:sabTapEnabled');
 
-function syncAndroidTapListener(target: View): void {
-  if (target.kernelHost !== null || target.typeName === 'Button') {
+const ANDROID_MOTION_ACTION_DOWN = 0;
+const ANDROID_MOTION_ACTION_UP = 1;
+const ANDROID_MOTION_ACTION_MOVE = 2;
+const ANDROID_MOTION_ACTION_CANCEL = 3;
+
+const TOUCH_GESTURE_BITS =
+  GestureTypes.pan |
+  GestureTypes.swipe |
+  GestureTypes.doubleTap |
+  GestureTypes.longPress |
+  GestureTypes.touch;
+
+function hasGestureObserver(map: Record<number, GesturesObserver[]> | undefined, bit: GestureTypes): boolean {
+  return Boolean(map && map[bit] && map[bit]!.length > 0);
+}
+
+function getAndroidDisplayDensity(nativeView: any): number {
+  try {
+    const d = nativeView?.getResources?.()?.getDisplayMetrics?.()?.density;
+    if (typeof d === 'number' && Number.isFinite(d) && d > 0) {
+      return d;
+    }
+  } catch {
+    // fallback below
+  }
+  try {
+    const d = (globalThis as Record<string, any>).android?.content?.res?.Resources
+      ?.getSystem?.()
+      ?.getDisplayMetrics?.()?.density;
+    if (typeof d === 'number' && Number.isFinite(d) && d > 0) {
+      return d;
+    }
+  } catch {
+    // fallback below
+  }
+  return 1;
+}
+
+function createAndroidTouchPointer(motionEvent: any, pointerIndex: number, density: number): Pointer {
+  const getXPx = (): number => {
+    try {
+      return typeof motionEvent.getX === 'function' ? Number(motionEvent.getX(pointerIndex)) : 0;
+    } catch {
+      return typeof motionEvent.getX === 'function' ? Number(motionEvent.getX()) : 0;
+    }
+  };
+  const getYPx = (): number => {
+    try {
+      return typeof motionEvent.getY === 'function' ? Number(motionEvent.getY(pointerIndex)) : 0;
+    } catch {
+      return typeof motionEvent.getY === 'function' ? Number(motionEvent.getY()) : 0;
+    }
+  };
+  return {
+    android: motionEvent,
+    ios: undefined,
+    getX: () => getXPx() / density,
+    getY: () => getYPx() / density,
+    getXPixels: getXPx,
+    getXDIP: () => getXPx() / density,
+    getYPixels: getYPx,
+    getYDIP: () => getYPx() / density,
+  };
+}
+
+function buildTouchEventData(
+  target: View,
+  motionEvent: any,
+  action: 'down' | 'move' | 'up' | 'cancel',
+  density: number,
+): TouchGestureEventData {
+  const rawX = typeof motionEvent.getX === 'function' ? Number(motionEvent.getX()) : 0;
+  const rawY = typeof motionEvent.getY === 'function' ? Number(motionEvent.getY()) : 0;
+  const pointerCount =
+    typeof motionEvent.getPointerCount === 'function' ? Math.max(1, Number(motionEvent.getPointerCount())) : 1;
+  const actionIndex =
+    typeof motionEvent.getActionIndex === 'function' ? Number(motionEvent.getActionIndex()) : 0;
+  return {
+    eventName: 'touch',
+    object: target,
+    view: target,
+    type: GestureTypes.touch,
+    action,
+    android: motionEvent,
+    ios: undefined,
+    getPointerCount: () => pointerCount,
+    getX: () => rawX / density,
+    getY: () => rawY / density,
+    getActivePointers: () => [createAndroidTouchPointer(motionEvent, Math.min(actionIndex, pointerCount - 1), density)],
+    getAllPointers: () => {
+      const all: Pointer[] = [];
+      for (let i = 0; i < pointerCount; i++) {
+        all.push(createAndroidTouchPointer(motionEvent, i, density));
+      }
+      return all;
+    },
+  };
+}
+
+function syncAndroidGestureListeners(target: View): void {
+  if (target.kernelHost !== null) {
     return;
   }
   const host = target as unknown as Record<symbol, unknown>;
   const map = getGestureObserverMap(target, false);
-  const hasTap = Boolean(map && map[GestureTypes.tap] && map[GestureTypes.tap]!.length > 0);
+  const hasTap = hasGestureObserver(map, GestureTypes.tap);
+  const hasTouchGestures =
+    hasGestureObserver(map, GestureTypes.pan) ||
+    hasGestureObserver(map, GestureTypes.swipe) ||
+    hasGestureObserver(map, GestureTypes.doubleTap) ||
+    hasGestureObserver(map, GestureTypes.longPress) ||
+    hasGestureObserver(map, GestureTypes.touch);
 
-  // Pure-SAB path: emit 1-op TAP_ENABLED = 12 without materializing a V8 Java proxy
-  if (target._sabNodeId !== 0 && target._sabSession !== null && !target._sabHosted) {
+  // Pure-SAB fast path when only tap is observed on non-Button views
+  if (
+    !hasTouchGestures &&
+    target.typeName !== 'Button' &&
+    target._sabNodeId !== 0 &&
+    target._sabSession !== null &&
+    !target._sabHosted
+  ) {
     const wasEnabled = host[SAB_TAP_ENABLED_SYMBOL] === true;
     if (hasTap !== wasEnabled) {
       host[SAB_TAP_ENABLED_SYMBOL] = hasTap;
@@ -217,14 +331,457 @@ function syncAndroidTapListener(target: View): void {
     return;
   }
 
-  const native = target._nativeView as
-    | { setOnClickListener?: (l: unknown) => void; setClickable?: (v: boolean) => void }
+  // If upgrading from SAB tap-only to unified OnTouchListener (e.g. tap + pan on same view),
+  // disable SAB click listener so tap does not double-fire alongside OnTouchListener.
+  if (
+    hasTouchGestures &&
+    host[SAB_TAP_ENABLED_SYMBOL] === true &&
+    target._sabNodeId !== 0 &&
+    target._sabSession !== null
+  ) {
+    host[SAB_TAP_ENABLED_SYMBOL] = false;
+    target._sabSession.setWidgetProp(
+      target._sabNodeId,
+      target._standardSabOpcode || StandardSabOpcode.CONTENT_VIEW,
+      StandardWidgetProp.TAP_ENABLED,
+      0,
+    );
+  }
+
+  const native = (target._nativeView ??
+    (hasTouchGestures && target._sabNodeId !== 0 && target._sabSession !== null
+      ? target.nativeViewProtected
+      : undefined)) as
+    | {
+        setOnClickListener?: (l: unknown) => void;
+        setOnTouchListener?: (l: unknown) => void;
+        setClickable?: (v: boolean) => void;
+        getParent?: () => { requestDisallowInterceptTouchEvent?: (b: boolean) => void } | null;
+      }
     | undefined;
-  if (!native || typeof native.setOnClickListener !== 'function') {
+  if (!native) {
     return;
   }
   const g = globalThis as Record<string, any>;
-  const OnClickListener = g.android?.view?.View?.OnClickListener;
+  const AndroidView = g.android?.view?.View;
+  const OnTouchListener = AndroidView?.OnTouchListener;
+  const OnClickListener = AndroidView?.OnClickListener;
+
+  // 1. Unified OnTouchListener path when pan/swipe/doubleTap/longPress/touch is observed
+  if (hasTouchGestures && typeof native.setOnTouchListener === 'function' && typeof OnTouchListener === 'function') {
+    // Detach OnClickListener so tap doesn't double-fire after a pan/drag
+    if (host[ANDROID_TAP_ACTIVE_SYMBOL] === true && typeof native.setOnClickListener === 'function') {
+      native.setOnClickListener(null);
+      host[ANDROID_TAP_ACTIVE_SYMBOL] = false;
+    }
+
+    if (host[ANDROID_TOUCH_ACTIVE_SYMBOL] !== true) {
+      let downRawX = 0;
+      let downRawY = 0;
+      let startX = 0;
+      let startY = 0;
+      let downTime = 0;
+      let panning = false;
+      let longPressFired = false;
+      let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+      let lastTapTime = 0;
+      let lastTapRawX = 0;
+      let lastTapRawY = 0;
+      let lastDeltaX = 0;
+      let lastDeltaY = 0;
+      let inNativeTouch = false;
+      let nativeTouchActive = false;
+      let disallowedIntercept = false;
+
+      const canAncestorScrollVertically = (viewObj: any, direction: number): boolean => {
+        try {
+          let cursor = viewObj?.getParent?.();
+          for (let depth = 0; depth < 4 && cursor; depth++) {
+            if (typeof cursor.canScrollVertically === 'function' && cursor.canScrollVertically(direction)) {
+              return true;
+            }
+            cursor = cursor.getParent?.();
+          }
+        } catch {
+          // ignore
+        }
+        return false;
+      };
+
+      const forwardNativeTouch = (viewObj: any, ev: any): void => {
+        if (inNativeTouch || !viewObj || typeof viewObj.onTouchEvent !== 'function') {
+          return;
+        }
+        inNativeTouch = true;
+        try {
+          viewObj.onTouchEvent(ev);
+        } catch {
+          // ignore
+        } finally {
+          inNativeTouch = false;
+        }
+      };
+
+      const cancelNativeTouch = (viewObj: any, sourceEv: any): void => {
+        if (!nativeTouchActive) {
+          return;
+        }
+        nativeTouchActive = false;
+        if (!viewObj || typeof viewObj.onTouchEvent !== 'function') {
+          return;
+        }
+        const MotionEvent = g.android?.view?.MotionEvent;
+        if (typeof MotionEvent?.obtain === 'function' && sourceEv) {
+          let cancelEv: any = null;
+          try {
+            cancelEv = MotionEvent.obtain(sourceEv);
+            cancelEv.setAction?.(ANDROID_MOTION_ACTION_CANCEL);
+            forwardNativeTouch(viewObj, cancelEv);
+          } catch {
+            // ignore
+          } finally {
+            try {
+              cancelEv?.recycle?.();
+            } catch {
+              // ignore
+            }
+          }
+        }
+      };
+
+      const clearLongPress = (): void => {
+        if (longPressTimer !== null) {
+          clearTimeout(longPressTimer);
+          longPressTimer = null;
+        }
+      };
+      host[ANDROID_TOUCH_CLEANUP_SYMBOL] = clearLongPress;
+
+      const touchSlopDip = 8;
+      const swipeMinDip = 32;
+      const swipeMaxMs = 600;
+      const doubleTapMaxMs = 300;
+      const longPressMs = 500;
+      let cachedDensity = 0;
+
+      const listener = new OnTouchListener({
+        onTouch(nativeV: any, motionEvent: any): boolean {
+          if (inNativeTouch) {
+            return false;
+          }
+          const curMap = getGestureObserverMap(target, false);
+          if (!curMap || !motionEvent) {
+            return false;
+          }
+          const viewTarget = nativeV ?? native;
+          const action =
+            typeof motionEvent.getActionMasked === 'function'
+              ? Number(motionEvent.getActionMasked())
+              : Number(motionEvent.getAction?.() ?? -1) & 0xff;
+          if (cachedDensity <= 0) {
+            cachedDensity = getAndroidDisplayDensity(viewTarget);
+          }
+          const density = cachedDensity;
+          const rawX =
+            typeof motionEvent.getRawX === 'function'
+              ? Number(motionEvent.getRawX())
+              : typeof motionEvent.getX === 'function'
+                ? Number(motionEvent.getX())
+                : 0;
+          const rawY =
+            typeof motionEvent.getRawY === 'function'
+              ? Number(motionEvent.getRawY())
+              : typeof motionEvent.getY === 'function'
+                ? Number(motionEvent.getY())
+                : 0;
+          const readLocalX = (): number =>
+            (typeof motionEvent.getX === 'function' ? Number(motionEvent.getX()) : rawX) / density;
+          const readLocalY = (): number =>
+            (typeof motionEvent.getY === 'function' ? Number(motionEvent.getY()) : rawY) / density;
+          const now = Date.now();
+
+          const wantsPan = hasGestureObserver(curMap, GestureTypes.pan);
+          const wantsSwipe = hasGestureObserver(curMap, GestureTypes.swipe);
+          const wantsTap = hasGestureObserver(curMap, GestureTypes.tap);
+          const wantsDoubleTap = hasGestureObserver(curMap, GestureTypes.doubleTap);
+          const wantsLongPress = hasGestureObserver(curMap, GestureTypes.longPress);
+          const wantsTouch = hasGestureObserver(curMap, GestureTypes.touch);
+
+          if (action === ANDROID_MOTION_ACTION_DOWN) {
+            downRawX = rawX;
+            downRawY = rawY;
+            startX = readLocalX();
+            startY = readLocalY();
+            downTime = now;
+            panning = false;
+            disallowedIntercept = false;
+            longPressFired = false;
+            lastDeltaX = 0;
+            lastDeltaY = 0;
+            nativeTouchActive = false;
+            clearLongPress();
+
+            // Forward DOWN to native onTouchEvent when core does not own `tap` so
+            // native click listeners (e.g. MasonKit's `addEventListener('click')`) still work.
+            if (!wantsTap && typeof viewTarget?.onTouchEvent === 'function') {
+              nativeTouchActive = true;
+              forwardNativeTouch(viewTarget, motionEvent);
+            }
+
+            if (wantsLongPress) {
+              longPressTimer = setTimeout(() => {
+                longPressTimer = null;
+                if (!panning) {
+                  longPressFired = true;
+                  cancelNativeTouch(viewTarget, motionEvent);
+                  target.notify({
+                    eventName: 'longPress',
+                    object: target,
+                    view: target,
+                    type: GestureTypes.longPress,
+                    state: GestureStateTypes.began,
+                    android: motionEvent,
+                    ios: undefined,
+                  } as GestureEventDataWithState);
+                }
+              }, longPressMs);
+            }
+
+            if (wantsTouch) {
+              target.notify(buildTouchEventData(target, motionEvent, 'down', density));
+            }
+            return true;
+          }
+
+          const deltaX = (rawX - downRawX) / density;
+          const deltaY = (rawY - downRawY) / density;
+          const dist = Math.hypot(deltaX, deltaY);
+
+          if (action === ANDROID_MOTION_ACTION_MOVE) {
+            if (dist > touchSlopDip) {
+              clearLongPress();
+              cancelNativeTouch(viewTarget, motionEvent);
+              if (wantsPan) {
+                if (!panning) {
+                  panning = true;
+                  const isVerticalDrag = Math.abs(deltaY) > Math.abs(deltaX) * 1.15;
+                  const parentHandlesVerticalScroll =
+                    isVerticalDrag && canAncestorScrollVertically(viewTarget, deltaY > 0 ? -1 : 1);
+                  if (!parentHandlesVerticalScroll) {
+                    try {
+                      viewTarget?.getParent?.()?.requestDisallowInterceptTouchEvent?.(true);
+                      disallowedIntercept = true;
+                    } catch {
+                      // ignore
+                    }
+                  }
+                  target.notify({
+                    eventName: 'pan',
+                    object: target,
+                    view: target,
+                    type: GestureTypes.pan,
+                    state: GestureStateTypes.began,
+                    startX,
+                    startY,
+                    deltaX: 0,
+                    deltaY: 0,
+                    android: motionEvent,
+                    ios: undefined,
+                  } as PanGestureEventData);
+                }
+                lastDeltaX = deltaX;
+                lastDeltaY = deltaY;
+                target.notify({
+                  eventName: 'pan',
+                  object: target,
+                  view: target,
+                  type: GestureTypes.pan,
+                  state: GestureStateTypes.changed,
+                  startX,
+                  startY,
+                  deltaX,
+                  deltaY,
+                  android: motionEvent,
+                  ios: undefined,
+                } as PanGestureEventData);
+              }
+            }
+            if (wantsTouch) {
+              target.notify(buildTouchEventData(target, motionEvent, 'move', density));
+            }
+            return true;
+          }
+
+          if (action === ANDROID_MOTION_ACTION_UP) {
+            clearLongPress();
+            if (panning) {
+              panning = false;
+              cancelNativeTouch(viewTarget, motionEvent);
+              if (disallowedIntercept) {
+                disallowedIntercept = false;
+                try {
+                  viewTarget?.getParent?.()?.requestDisallowInterceptTouchEvent?.(false);
+                } catch {
+                  // ignore
+                }
+              }
+              target.notify({
+                eventName: 'pan',
+                object: target,
+                view: target,
+                type: GestureTypes.pan,
+                state: GestureStateTypes.ended,
+                startX,
+                startY,
+                deltaX: Number.isFinite(deltaX) ? deltaX : lastDeltaX,
+                deltaY: Number.isFinite(deltaY) ? deltaY : lastDeltaY,
+                android: motionEvent,
+                ios: undefined,
+              } as PanGestureEventData);
+            } else if (wantsSwipe && dist >= swipeMinDip && now - downTime <= swipeMaxMs) {
+              cancelNativeTouch(viewTarget, motionEvent);
+              const direction =
+                Math.abs(deltaX) >= Math.abs(deltaY)
+                  ? deltaX >= 0
+                    ? SwipeDirection.right
+                    : SwipeDirection.left
+                  : deltaY >= 0
+                    ? SwipeDirection.down
+                    : SwipeDirection.up;
+              target.notify({
+                eventName: 'swipe',
+                object: target,
+                view: target,
+                type: GestureTypes.swipe,
+                direction,
+                android: motionEvent,
+                ios: undefined,
+              } as SwipeGestureEventData);
+            } else if (longPressFired) {
+              cancelNativeTouch(viewTarget, motionEvent);
+              target.notify({
+                eventName: 'longPress',
+                object: target,
+                view: target,
+                type: GestureTypes.longPress,
+                state: GestureStateTypes.ended,
+                android: motionEvent,
+                ios: undefined,
+              } as GestureEventDataWithState);
+            } else if (dist <= touchSlopDip) {
+              const isDouble =
+                wantsDoubleTap &&
+                lastTapTime > 0 &&
+                now - lastTapTime <= doubleTapMaxMs &&
+                Math.hypot(rawX - lastTapRawX, rawY - lastTapRawY) / density <= 24;
+              if (isDouble) {
+                cancelNativeTouch(viewTarget, motionEvent);
+                lastTapTime = 0;
+                const upX = readLocalX();
+                const upY = readLocalY();
+                target.notify({
+                  eventName: 'doubleTap',
+                  object: target,
+                  view: target,
+                  type: GestureTypes.doubleTap,
+                  android: motionEvent,
+                  ios: undefined,
+                  getPointerCount: () => 1,
+                  getX: () => upX,
+                  getY: () => upY,
+                } as TapGestureEventData);
+              } else {
+                lastTapTime = now;
+                lastTapRawX = rawX;
+                lastTapRawY = rawY;
+                if (wantsTap) {
+                  nativeTouchActive = false;
+                  const upX = readLocalX();
+                  const upY = readLocalY();
+                  target.notify({
+                    eventName: 'tap',
+                    object: target,
+                    view: target,
+                    type: GestureTypes.tap,
+                    android: motionEvent,
+                    ios: undefined,
+                    getPointerCount: () => 1,
+                    getX: () => upX,
+                    getY: () => upY,
+                  } as TapGestureEventData);
+                } else if (nativeTouchActive) {
+                  nativeTouchActive = false;
+                  forwardNativeTouch(viewTarget, motionEvent);
+                }
+              }
+            } else {
+              cancelNativeTouch(viewTarget, motionEvent);
+            }
+            if (wantsTouch) {
+              target.notify(buildTouchEventData(target, motionEvent, 'up', density));
+            }
+            return true;
+          }
+
+          if (action === ANDROID_MOTION_ACTION_CANCEL) {
+            clearLongPress();
+            if (panning) {
+              panning = false;
+              nativeTouchActive = false;
+              if (disallowedIntercept) {
+                disallowedIntercept = false;
+                try {
+                  viewTarget?.getParent?.()?.requestDisallowInterceptTouchEvent?.(false);
+                } catch {
+                  // ignore
+                }
+              }
+              target.notify({
+                eventName: 'pan',
+                object: target,
+                view: target,
+                type: GestureTypes.pan,
+                state: GestureStateTypes.cancelled,
+                startX,
+                startY,
+                deltaX: Number.isFinite(deltaX) ? deltaX : lastDeltaX,
+                deltaY: Number.isFinite(deltaY) ? deltaY : lastDeltaY,
+                android: motionEvent,
+                ios: undefined,
+              } as PanGestureEventData);
+            } else if (nativeTouchActive) {
+              nativeTouchActive = false;
+              forwardNativeTouch(viewTarget, motionEvent);
+            }
+            if (wantsTouch) {
+              target.notify(buildTouchEventData(target, motionEvent, 'cancel', density));
+            }
+            return false;
+          }
+
+          return false;
+        },
+      });
+      host[ANDROID_TOUCH_LISTENER_SYMBOL] = listener;
+      host[ANDROID_TOUCH_ACTIVE_SYMBOL] = true;
+      native.setOnTouchListener(listener);
+    }
+    return;
+  }
+
+  // Clean up OnTouchListener when no touch gestures remain
+  if (host[ANDROID_TOUCH_ACTIVE_SYMBOL] === true) {
+    (host[ANDROID_TOUCH_CLEANUP_SYMBOL] as (() => void) | undefined)?.();
+    host[ANDROID_TOUCH_CLEANUP_SYMBOL] = undefined;
+    native.setOnTouchListener?.(null);
+    host[ANDROID_TOUCH_LISTENER_SYMBOL] = undefined;
+    host[ANDROID_TOUCH_ACTIVE_SYMBOL] = false;
+  }
+
+  // 2. Lightweight OnClickListener path for tap-only views (excluding Button)
+  if (target.typeName === 'Button' || typeof native.setOnClickListener !== 'function') {
+    return;
+  }
   if (typeof OnClickListener !== 'function') {
     return;
   }
@@ -321,8 +878,8 @@ export class GesturesObserver implements GesturesObserverDefinition {
         }
       }
     }
-    if ((type & GestureTypes.tap) !== 0) {
-      syncAndroidTapListener(this._target);
+    if ((type & (GestureTypes.tap | TOUCH_GESTURE_BITS)) !== 0) {
+      syncAndroidGestureListeners(this._target);
     }
   }
 
@@ -350,7 +907,7 @@ export class GesturesObserver implements GesturesObserverDefinition {
           }
         }
       }
-      syncAndroidTapListener(target);
+      syncAndroidGestureListeners(target);
     }
     this._target = null;
     this._callback = null;
@@ -429,7 +986,7 @@ export function ensureViewGestureSupport(): void {
     if (typeof baseInitNativeView === 'function') {
       baseInitNativeView.call(this);
     }
-    syncAndroidTapListener(this);
+    syncAndroidGestureListeners(this);
   });
 
   proto['_syncSabGestures'] = function viewGestureSyncSab(this: View): void {
@@ -440,7 +997,7 @@ export function ensureViewGestureSupport(): void {
     if (host[GESTURE_OBSERVERS_SYMBOL] === undefined) {
       return;
     }
-    syncAndroidTapListener(this);
+    syncAndroidGestureListeners(this);
   };
 
   const baseOnSabUiEvent = proto['_onSabUiEvent'] as
@@ -470,6 +1027,14 @@ export function ensureViewGestureSupport(): void {
   const baseDisposeNativeView = proto['disposeNativeView'] as ((this: View) => void) | undefined;
   proto['disposeNativeView'] = function viewGestureDisposeNativeView(this: View): void {
     const host = this as unknown as Record<symbol, unknown>;
+    if (host[ANDROID_TOUCH_ACTIVE_SYMBOL] === true || host[ANDROID_TOUCH_LISTENER_SYMBOL]) {
+      (host[ANDROID_TOUCH_CLEANUP_SYMBOL] as (() => void) | undefined)?.();
+      host[ANDROID_TOUCH_CLEANUP_SYMBOL] = undefined;
+      const native = this._nativeView as { setOnTouchListener?: (l: unknown) => void } | undefined;
+      native?.setOnTouchListener?.(null);
+      host[ANDROID_TOUCH_LISTENER_SYMBOL] = undefined;
+      host[ANDROID_TOUCH_ACTIVE_SYMBOL] = false;
+    }
     if (host[ANDROID_TAP_ACTIVE_SYMBOL] === true || host[ANDROID_TAP_LISTENER_SYMBOL]) {
       const native = this._nativeView as { setOnClickListener?: (l: unknown) => void } | undefined;
       native?.setOnClickListener?.(null);

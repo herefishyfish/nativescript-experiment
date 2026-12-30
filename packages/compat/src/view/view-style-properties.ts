@@ -69,7 +69,7 @@ export const visibilityProperty = new CssProperty<View, VisibilityValue>({
 export const flexDirectionProperty = new CssProperty<View, FlexDirectionValue>({
   name: 'flexDirection',
   cssName: 'flex-direction',
-  defaultValue: 'column',
+  defaultValue: 'row',
   affectsLayout: true,
 });
 
@@ -598,6 +598,7 @@ export const leftProperty = new CssProperty<View, number>({
   cssName: 'left',
   defaultValue: 0,
   affectsLayout: true,
+  trackExplicitDefault: true,
   valueConverter: parseSingleEdgeNumber,
   valueChanged: (target) => target.parent?._onChildLayoutPropChanged(target),
 });
@@ -607,6 +608,315 @@ export const topProperty = new CssProperty<View, number>({
   cssName: 'top',
   defaultValue: 0,
   affectsLayout: true,
+  trackExplicitDefault: true,
   valueConverter: parseSingleEdgeNumber,
   valueChanged: (target) => target.parent?._onChildLayoutPropChanged(target),
+});
+
+export const rightProperty = new CssProperty<View, number | string | undefined>({
+  name: 'right',
+  cssName: 'right',
+  defaultValue: undefined,
+  affectsLayout: true,
+});
+
+export const bottomProperty = new CssProperty<View, number | string | undefined>({
+  name: 'bottom',
+  cssName: 'bottom',
+  defaultValue: undefined,
+  affectsLayout: true,
+});
+
+export const displayProperty = new CssProperty<View, string | undefined>({
+  name: 'display',
+  cssName: 'display',
+  defaultValue: undefined,
+  affectsLayout: true,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const positionProperty = new CssProperty<View, string | undefined>({
+  name: 'position',
+  cssName: 'position',
+  defaultValue: undefined,
+  affectsLayout: true,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const overflowProperty = new CssProperty<View, string | undefined>({
+  name: 'overflow',
+  cssName: 'overflow',
+  defaultValue: undefined,
+  affectsLayout: true,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const overflowXProperty = new CssProperty<View, string | undefined>({
+  name: 'overflowX',
+  cssName: 'overflow-x',
+  defaultValue: undefined,
+  affectsLayout: true,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const overflowYProperty = new CssProperty<View, string | undefined>({
+  name: 'overflowY',
+  cssName: 'overflow-y',
+  defaultValue: undefined,
+  affectsLayout: true,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const objectFitProperty = new CssProperty<View, string | undefined>({
+  name: 'objectFit',
+  cssName: 'object-fit',
+  defaultValue: undefined,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const pointerEventsProperty = new CssProperty<View, string | undefined>({
+  name: 'pointerEvents',
+  cssName: 'pointer-events',
+  defaultValue: undefined,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const aspectRatioProperty = new CssProperty<View, number | string | undefined>({
+  name: 'aspectRatio',
+  cssName: 'aspect-ratio',
+  defaultValue: undefined,
+  affectsLayout: true,
+});
+
+export const gridTemplateColumnsProperty = new CssProperty<View, string | undefined>({
+  name: 'gridTemplateColumns',
+  cssName: 'grid-template-columns',
+  defaultValue: undefined,
+  affectsLayout: true,
+});
+
+export const gridTemplateRowsProperty = new CssProperty<View, string | undefined>({
+  name: 'gridTemplateRows',
+  cssName: 'grid-template-rows',
+  defaultValue: undefined,
+  affectsLayout: true,
+});
+
+export const gridColumnProperty = new CssProperty<View, string | undefined>({
+  name: 'gridColumn',
+  cssName: 'grid-column',
+  defaultValue: undefined,
+  affectsLayout: true,
+});
+
+export const gridRowProperty = new CssProperty<View, string | undefined>({
+  name: 'gridRow',
+  cssName: 'grid-row',
+  defaultValue: undefined,
+  affectsLayout: true,
+});
+
+export const gridAreaProperty = new CssProperty<View, string | undefined>({
+  name: 'gridArea',
+  cssName: 'grid-area',
+  defaultValue: undefined,
+  affectsLayout: true,
+});
+
+export const lineClampProperty = new CssProperty<View, number | undefined>({
+  name: 'lineClamp',
+  cssName: 'line-clamp',
+  defaultValue: undefined,
+  valueConverter: (v) => {
+    const n = Number.parseInt(v, 10);
+    return Number.isFinite(n) && n > 0 ? n : undefined;
+  },
+});
+
+export const cursorProperty = new CssProperty<View, string | undefined>({
+  name: 'cursor',
+  cssName: 'cursor',
+  defaultValue: undefined,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const userSelectProperty = new CssProperty<View, string | undefined>({
+  name: 'userSelect',
+  cssName: 'user-select',
+  defaultValue: undefined,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const wordBreakProperty = new CssProperty<View, string | undefined>({
+  name: 'wordBreak',
+  cssName: 'word-break',
+  defaultValue: undefined,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const overflowWrapProperty = new CssProperty<View, string | undefined>({
+  name: 'overflowWrap',
+  cssName: 'overflow-wrap',
+  defaultValue: undefined,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const filterProperty = new CssProperty<View, string | undefined>({
+  name: 'filter',
+  cssName: 'filter',
+  defaultValue: undefined,
+});
+
+export const backdropFilterProperty = new CssProperty<View, string | undefined>({
+  name: 'backdropFilter',
+  cssName: 'backdrop-filter',
+  defaultValue: undefined,
+});
+
+export const mixBlendModeProperty = new CssProperty<View, string | undefined>({
+  name: 'mixBlendMode',
+  cssName: 'mix-blend-mode',
+  defaultValue: undefined,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const transformOriginProperty = new CssProperty<View, string | undefined>({
+  name: 'transformOrigin',
+  cssName: 'transform-origin',
+  defaultValue: undefined,
+});
+
+export const gridAutoFlowProperty = new CssProperty<View, string | undefined>({
+  name: 'gridAutoFlow',
+  cssName: 'grid-auto-flow',
+  defaultValue: undefined,
+  affectsLayout: true,
+});
+
+export const gridAutoRowsProperty = new CssProperty<View, string | undefined>({
+  name: 'gridAutoRows',
+  cssName: 'grid-auto-rows',
+  defaultValue: undefined,
+  affectsLayout: true,
+});
+
+export const gridAutoColumnsProperty = new CssProperty<View, string | undefined>({
+  name: 'gridAutoColumns',
+  cssName: 'grid-auto-columns',
+  defaultValue: undefined,
+  affectsLayout: true,
+});
+
+export const gridTemplateAreasProperty = new CssProperty<View, string | undefined>({
+  name: 'gridTemplateAreas',
+  cssName: 'grid-template-areas',
+  defaultValue: undefined,
+  affectsLayout: true,
+});
+
+export const justifyItemsProperty = new CssProperty<View, string | undefined>({
+  name: 'justifyItems',
+  cssName: 'justify-items',
+  defaultValue: undefined,
+  affectsLayout: true,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const justifySelfProperty = new CssProperty<View, string | undefined>({
+  name: 'justifySelf',
+  cssName: 'justify-self',
+  defaultValue: undefined,
+  affectsLayout: true,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const borderTopStyleProperty = new CssProperty<View, string | undefined>({
+  name: 'borderTopStyle',
+  cssName: 'border-top-style',
+  defaultValue: undefined,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const borderRightStyleProperty = new CssProperty<View, string | undefined>({
+  name: 'borderRightStyle',
+  cssName: 'border-right-style',
+  defaultValue: undefined,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const borderBottomStyleProperty = new CssProperty<View, string | undefined>({
+  name: 'borderBottomStyle',
+  cssName: 'border-bottom-style',
+  defaultValue: undefined,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const borderLeftStyleProperty = new CssProperty<View, string | undefined>({
+  name: 'borderLeftStyle',
+  cssName: 'border-left-style',
+  defaultValue: undefined,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const transitionProperty = new CssProperty<View, string | undefined>({
+  name: 'transition',
+  cssName: 'transition',
+  defaultValue: undefined,
+});
+
+export const transitionPropertyProperty = new CssProperty<View, string | undefined>({
+  name: 'transitionProperty',
+  cssName: 'transition-property',
+  defaultValue: undefined,
+});
+
+export const transitionDurationProperty = new CssProperty<View, string | undefined>({
+  name: 'transitionDuration',
+  cssName: 'transition-duration',
+  defaultValue: undefined,
+});
+
+export const transitionTimingFunctionProperty = new CssProperty<View, string | undefined>({
+  name: 'transitionTimingFunction',
+  cssName: 'transition-timing-function',
+  defaultValue: undefined,
+});
+
+export const transitionDelayProperty = new CssProperty<View, string | undefined>({
+  name: 'transitionDelay',
+  cssName: 'transition-delay',
+  defaultValue: undefined,
+});
+
+export const animationProperty = new CssProperty<View, string | undefined>({
+  name: 'animation',
+  cssName: 'animation',
+  defaultValue: undefined,
+});
+
+export const listStyleTypeProperty = new InheritedCssProperty<View, string | undefined>({
+  name: 'listStyleType',
+  cssName: 'list-style-type',
+  defaultValue: undefined,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const boxSizingProperty = new CssProperty<View, string | undefined>({
+  name: 'boxSizing',
+  cssName: 'box-sizing',
+  defaultValue: undefined,
+  affectsLayout: true,
+  valueConverter: (v) => v.trim().toLowerCase(),
+});
+
+export const outlineProperty = new CssProperty<View, string | undefined>({
+  name: 'outline',
+  cssName: 'outline',
+  defaultValue: undefined,
+});
+
+export const outlineOffsetProperty = new CssProperty<View, string | number | undefined>({
+  name: 'outlineOffset',
+  cssName: 'outline-offset',
+  defaultValue: undefined,
 });

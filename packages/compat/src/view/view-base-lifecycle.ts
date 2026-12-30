@@ -5,14 +5,25 @@
 
 import { hasAnyCssScopesOrAppCss } from '../css/css-tree.js';
 import { CssAnimationProperty } from '../css/keyframe-animation.js';
-import type { CompatKernelHost } from '../kernel-host.js';
+import {
+  CompatFlexDirection,
+  CompatStyleProp,
+  type CompatKernelHost,
+} from '../kernel-host.js';
 import { getInheritedProperties, getRegisteredProperties } from '../properties.js';
 import {
+  BACKEND_MASON,
+  MasonSabOpcode,
   StandardSabOpcode,
   getActiveStandardSabSession,
   isSabBuiltin,
   type StandardSabSession,
 } from '../sab-android.js';
+import {
+  clearMasonCssCache,
+  queueMasonCssSync,
+  syncMasonViewCssNow,
+} from '../mason-v2-css.js';
 import type { ViewBase } from './view-base.js';
 import {
   EMPTY_INHERIT_SOURCE,
@@ -37,7 +48,9 @@ export function resumeViewBaseNativeUpdates(this: ViewBase, syncAllSetProperties
   const pending = this._suspendedUpdates;
   this._suspendedUpdates = null;
 
-  this.onResumeNativeUpdates();
+  if (this._hasNativeView || this.nativeViewProtected !== undefined) {
+    this.onResumeNativeUpdates();
+  }
 
   if (!syncAllSetProperties) {
     if (pending !== null) {
@@ -169,11 +182,17 @@ export function setupViewBaseUI(this: ViewBase, context?: CompatKernelHost<any> 
             this._standardSabOpcode !== 0 && isSabBuiltin(this.createNativeView);
           if (canUsePureSab) {
             const nodeId = sabSession.allocateNodeId();
+            const targetBackendId = this._sabBackendId || sabSession.backendId;
             this._sabSession = sabSession;
             this._sabNodeId = nodeId;
             this._sabHosted = false;
             this._hasNativeView = true;
-            sabSession.createNode(nodeId, this._standardSabOpcode, this._getStandardSabSubtype());
+            sabSession.createNode(
+              nodeId,
+              this._standardSabOpcode,
+              this._getStandardSabSubtype(),
+              targetBackendId,
+            );
             if (!isSabBuiltin(this.initNativeView)) {
               this.initNativeView();
             }
@@ -182,13 +201,23 @@ export function setupViewBaseUI(this: ViewBase, context?: CompatKernelHost<any> 
             if (created !== undefined || this._nativeView === undefined) {
               this._nativeView = created;
             }
-            if (isHostableNativeView(this._nativeView)) {
+            const parentNeedsSabHost =
+              this.parent != null && this.parent._sabNodeId !== 0 && !this.parent._sabHosted;
+            if (parentNeedsSabHost && isHostableNativeView(this._nativeView)) {
               const nodeId = sabSession.allocateNodeId();
+              const parentIsMason = this.parent!._sabBackendId === BACKEND_MASON;
               this._sabSession = sabSession;
               this._sabNodeId = nodeId;
               this._sabHosted = true;
               this._hasNativeView = true;
-              sabSession.createNode(nodeId, StandardSabOpcode.VIEW_HOST, 0);
+              if (parentIsMason) {
+                this._sabBackendId = BACKEND_MASON;
+                this._onMasonStylePropChanged = (propName: string) =>
+                  queueMasonCssSync(this as unknown as any, propName);
+                sabSession.createNode(nodeId, MasonSabOpcode.VIEW, 0, BACKEND_MASON);
+              } else {
+                sabSession.createNode(nodeId, StandardSabOpcode.VIEW_HOST, 0);
+              }
               sabSession.adoptNativeView(nodeId, this._nativeView);
               this._hostedNativeView = this._nativeView;
             } else {
@@ -197,7 +226,44 @@ export function setupViewBaseUI(this: ViewBase, context?: CompatKernelHost<any> 
             this.initNativeView();
           }
         }
+      } else {
+        if (host !== null && this.nodeId === 0) {
+          this.nodeId = host.createNode(this._widgetOpcode);
+          if (typeof host.setStyleI32 === 'function') {
+            host.setStyleI32(this.nodeId, CompatStyleProp.FLEX_DIRECTION, CompatFlexDirection.ROW);
+          }
+        }
 
+        if (this._nativeView === undefined) {
+          const created = this.createNativeView();
+          // A plugin may already have assigned `this.nativeView` inside `createNativeView()`.
+          if (created !== undefined || this._nativeView === undefined) {
+            this.nativeViewProtected = created;
+          }
+          this._syncHostedNativeView();
+          this.initNativeView();
+        } else {
+          this._syncHostedNativeView();
+        }
+      }
+
+      if (this.parent == null && !this._isModalRootView) {
+        this._applyRootOrModalSystemCssClasses(false);
+      }
+
+      if (hasAnyCssScopesOrAppCss()) {
+        const activeScope = this._getActiveCssScope();
+        if (activeScope !== undefined) {
+          activeScope.applyToView(
+            this,
+            this.parent?.isLoaded
+              ? { playAnimations: true, animationHooks: { immediate: true } }
+              : undefined,
+          );
+        }
+      }
+
+      if (sabSession !== null) {
         let deferSabParentAttach = false;
         if (this.parent != null) {
           if (
@@ -215,31 +281,11 @@ export function setupViewBaseUI(this: ViewBase, context?: CompatKernelHost<any> 
           pendingSabParentAttach = true;
         }
       } else {
-        if (host !== null && this.nodeId === 0) {
-          this.nodeId = host.createNode(this._widgetOpcode);
-        }
-
-        if (this._nativeView === undefined) {
-          const created = this.createNativeView();
-          // A plugin may already have assigned `this.nativeView` inside `createNativeView()`.
-          if (created !== undefined || this._nativeView === undefined) {
-            this.nativeViewProtected = created;
-          }
-          this._syncHostedNativeView();
-          this.initNativeView();
-        } else {
-          this._syncHostedNativeView();
-        }
-
         if (host !== null && this.parent != null && this.parent.nodeId !== 0 && this.nodeId !== 0) {
           this._attachToParentInKernel(host, this.parent, atIndex);
         } else if (host === null && this.parent != null) {
           this.parent._addViewToNativeVisualTree(this, atIndex);
         }
-      }
-
-      if (this.parent == null && !this._isModalRootView) {
-        this._applyRootOrModalSystemCssClasses(false);
       }
 
       this._isAddedToNativeVisualTree = true;
@@ -257,6 +303,9 @@ export function setupViewBaseUI(this: ViewBase, context?: CompatKernelHost<any> 
     }
 
     if (this._sabSession !== null && this._sabNodeId !== 0) {
+      if (this._sabHosted && this._sabBackendId === BACKEND_MASON) {
+        syncMasonViewCssNow(this as unknown as any);
+      }
       this._syncSabOwnProps(this._sabSession, this._sabNodeId);
       this._syncSabGestures();
     }
@@ -334,8 +383,30 @@ export function attachToParentInKernel(this: ViewBase,
   host.appendChild(parent.nodeId, this.nodeId);
 }
 
+/**
+ * Cancel any queued MasonKit foreign-layout style microtask sync before detaching/disposing a
+ * foreign view's native handle (otherwise MasonKit's deferred `flushStyleSyncs` microtask can
+ * call `Mason.syncStyleParts(view.android, ...)` after `_nativeView` has been cleared to `undefined`).
+ */
+export function resetPendingForeignStyleSync(view: ViewBase): void {
+  const syms = Object.getOwnPropertySymbols(view);
+  for (let i = 0; i < syms.length; i++) {
+    const sym = syms[i]!;
+    if (sym.description === 'mason:foreignStyle') {
+      const helper = (view as unknown as Record<symbol, { resetState?: () => void } | undefined>)[
+        sym
+      ];
+      if (helper && typeof helper.resetState === 'function') {
+        helper.resetState();
+      }
+      break;
+    }
+  }
+}
+
 export function tearDownViewBaseUI(this: ViewBase, _force?: boolean): void {
   this._stopAnimationsForTearDown();
+  resetPendingForeignStyleSync(this);
   // Unload the entire subtree first while nativeView handles are still live
   if (this.isLoaded) {
     this.onUnloaded();
@@ -396,6 +467,11 @@ export function tearDownViewBaseUI(this: ViewBase, _force?: boolean): void {
   this.nodeId = 0;
   this._sabNodeId = 0;
   this._sabSession = null;
+  if (this._sabHosted && this._sabBackendId === BACKEND_MASON) {
+    clearMasonCssCache(this);
+    this._sabBackendId = 0;
+    this._onMasonStylePropChanged = undefined;
+  }
   this._sabHosted = false;
   this._hasNativeView = false;
   this._isAddedToNativeVisualTree = false;
@@ -528,7 +604,13 @@ export function addViewToViewBase(this: ViewBase, view: ViewBase, atIndex?: numb
     }
   }
 
-  if (hasAnyCssScopesOrAppCss()) {
+  if (this._isAddedToNativeVisualTree) {
+    // Live mounted tree: `_setupUI` applies CSS once inside `_suspendNativeUpdates()` before initial native sync.
+    view._setupUI(this.kernelHost, atIndex);
+  } else if (
+    hasAnyCssScopesOrAppCss() &&
+    (this.isLoaded || this._styleScope !== undefined || this._activeCssScope !== undefined)
+  ) {
     const activeScope = this._getActiveCssScope();
     if (activeScope !== undefined) {
       activeScope.apply(
@@ -536,10 +618,6 @@ export function addViewToViewBase(this: ViewBase, view: ViewBase, atIndex?: numb
         this.isLoaded ? { playAnimations: true, animationHooks: { immediate: true } } : undefined,
       );
     }
-  }
-
-  if (this._isAddedToNativeVisualTree) {
-    view._setupUI(this.kernelHost, atIndex);
   }
   if (this.isLoaded && !view.isLoaded) {
     view.onLoaded();
@@ -618,8 +696,13 @@ export function insertChildInViewBase(this: ViewBase, child: ViewBase, atIndex: 
     }
   }
 
-  // Apply any active ancestor CSS scope (or application CSS) to the newly attached child subtree
-  if (hasAnyCssScopesOrAppCss()) {
+  if (this._isAddedToNativeVisualTree) {
+    // Live mounted tree: `_setupUI` applies CSS once inside `_suspendNativeUpdates()` before initial native sync.
+    child._setupUI(this.kernelHost, clampedIndex);
+  } else if (
+    hasAnyCssScopesOrAppCss() &&
+    (this.isLoaded || this._styleScope !== undefined || this._activeCssScope !== undefined)
+  ) {
     const activeScope = this._getActiveCssScope();
     if (activeScope !== undefined) {
       activeScope.apply(
@@ -627,10 +710,6 @@ export function insertChildInViewBase(this: ViewBase, child: ViewBase, atIndex: 
         this.isLoaded ? { playAnimations: true, animationHooks: { immediate: true } } : undefined,
       );
     }
-  }
-
-  if (this._isAddedToNativeVisualTree) {
-    child._setupUI(this.kernelHost, clampedIndex);
   }
   if (this.isLoaded && !child.isLoaded) {
     child.onLoaded();

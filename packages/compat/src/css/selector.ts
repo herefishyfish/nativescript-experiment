@@ -33,6 +33,8 @@ export interface AttributeSelectorPart {
 
 export type PseudoClassPart =
   | { kind: 'simple'; name: string }
+  | { kind: 'nth-child'; a: number; b: number }
+  | { kind: 'nth-last-child'; a: number; b: number }
   | { kind: 'not' | 'is' | 'where'; selectors: ParsedSelector[] };
 
 export interface CompoundSelector {
@@ -290,7 +292,7 @@ function computeCompoundSpecificity(compound: CompoundSelector): SpecificityTupl
   let types = compound.type !== undefined ? 1 : 0;
 
   for (const pseudo of compound.pseudoClasses) {
-    if (pseudo.kind === 'simple') {
+    if (pseudo.kind === 'simple' || pseudo.kind === 'nth-child' || pseudo.kind === 'nth-last-child') {
       classes += 1;
     } else if (pseudo.kind === 'where') {
       // `:where(...)` always has zero specificity (CSS Selectors Level 4).
@@ -499,7 +501,7 @@ function isCompoundDynamic(compound: CompoundSelector): boolean {
     return true;
   }
   for (const pseudo of compound.pseudoClasses) {
-    if (pseudo.kind === 'simple') {
+    if (pseudo.kind === 'simple' || pseudo.kind === 'nth-child' || pseudo.kind === 'nth-last-child') {
       return true;
     }
     if (pseudo.selectors.some((s) => s.dynamic)) {
@@ -611,6 +613,16 @@ export function parseSelector(rawSelector: string): ParsedSelector | null {
               kind: pseudoName,
               selectors: innerList,
             });
+          } else if (pseudoName === 'nth-child' || pseudoName === 'nth-last-child') {
+            const nth = parseNthExpression(innerStr);
+            if (!nth) {
+              return null;
+            }
+            compound.pseudoClasses.push({
+              kind: pseudoName,
+              a: nth.a,
+              b: nth.b,
+            });
           } else {
             // Preserve unknown functional pseudo-class as simple name
             compound.pseudoClasses.push({ kind: 'simple', name: `${pseudoName}(${innerStr})` });
@@ -627,7 +639,7 @@ export function parseSelector(rawSelector: string): ParsedSelector | null {
       if (!ident.value) {
         return null;
       }
-      compound.type = ident.value.toLowerCase();
+      compound.type = normalizeCssType(ident.value);
       matchedPart = true;
       i = ident.next;
     }
@@ -706,23 +718,33 @@ export function parseSelectorList(selectorList: string): ParsedSelector[] {
  * Node Inspection & Selector Matching
  * ============================================================================ */
 
-function getNodeType(node: CssNode): string {
+/**
+ * Normalize CSS type selector / node `cssType` names matching `@nativescript/core`
+ * hyphen-stripping semantics (e.g. `dp-virtual-list`, `dpvirtual-list`, `DpVirtualList`,
+ * and `stack-layout` / `StackLayout` all normalize to the same canonical key).
+ */
+export function normalizeCssType(raw: string): string {
+  const lower = raw.toLowerCase();
+  return lower.indexOf('-') === -1 ? lower : lower.replace(/-/g, '');
+}
+
+export function getNodeType(node: CssNode): string {
   if (typeof node.cssType === 'string' && node.cssType) {
-    return node.cssType.toLowerCase();
+    return normalizeCssType(node.cssType);
   }
   if (typeof node.nodeName === 'string' && node.nodeName) {
-    return node.nodeName.toLowerCase();
+    return normalizeCssType(node.nodeName);
   }
   const ctorName = node.constructor?.name;
   if (typeof ctorName === 'string' && ctorName && ctorName !== 'Object') {
-    return ctorName.toLowerCase();
+    return normalizeCssType(ctorName);
   }
   return '';
 }
 
 function nodeHasClass(node: CssNode, targetClass: string): boolean {
-  if (node.cssClasses && node.cssClasses.has(targetClass)) {
-    return true;
+  if (node.cssClasses !== undefined) {
+    return node.cssClasses.has(targetClass);
   }
   if (typeof node.className === 'string' && node.className.length > 0) {
     const tokens = node.className.trim().split(/\s+/);
@@ -818,6 +840,30 @@ function matchesAttribute(node: CssNode, attr: AttributeSelectorPart): boolean {
   }
 }
 
+function parseNthExpression(raw: string): { a: number; b: number } | null {
+  const s = raw.replace(/\s+/g, '').toLowerCase();
+  if (!s) return null;
+  if (s === 'odd') return { a: 2, b: 1 };
+  if (s === 'even') return { a: 2, b: 0 };
+  if (/^[+-]?\d+$/.test(s)) {
+    return { a: 0, b: Number.parseInt(s, 10) };
+  }
+  const m = /^([+-]?\d*)n([+-]\d+)?$/.exec(s);
+  if (!m) return null;
+  const aStr = m[1]!;
+  const a = aStr === '' || aStr === '+' ? 1 : aStr === '-' ? -1 : Number.parseInt(aStr, 10);
+  const b = m[2] ? Number.parseInt(m[2], 10) : 0;
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  return { a, b };
+}
+
+function matchesNth(pos1Based: number, a: number, b: number): boolean {
+  if (a === 0) return pos1Based === b;
+  const diff = pos1Based - b;
+  if (a > 0) return diff >= 0 && diff % a === 0;
+  return diff <= 0 && diff % a === 0;
+}
+
 function matchesSimplePseudoClass(
   node: CssNode,
   name: string,
@@ -830,6 +876,14 @@ function matchesSimplePseudoClass(
 
   // Structural & state fallbacks when not explicitly stored in `cssPseudoClasses`
   switch (name) {
+    case 'hover':
+      return Boolean(pseudoSet?.has('hovered'));
+    case 'hovered':
+      return Boolean(pseudoSet?.has('hover'));
+    case 'active':
+      return Boolean(pseudoSet?.has('pressed') || pseudoSet?.has('highlighted'));
+    case 'focus':
+      return Boolean(pseudoSet?.has('focused'));
     case 'root':
       return (
         node.parent == null ||
@@ -849,6 +903,19 @@ function matchesSimplePseudoClass(
     case 'last-child': {
       const info = getSiblingIndexAndCount(node);
       return info !== null && info.index === info.count - 1;
+    }
+    case 'only-child': {
+      const info = getSiblingIndexAndCount(node);
+      return info !== null && info.count === 1;
+    }
+    case 'empty': {
+      if (Array.isArray(node._children)) {
+        return node._children.length === 0;
+      }
+      if (typeof node.getChildrenCount === 'function') {
+        return node.getChildrenCount() === 0;
+      }
+      return true;
     }
     default:
       return false;
@@ -883,6 +950,15 @@ function matchesCompound(
   for (const pseudo of compound.pseudoClasses) {
     if (pseudo.kind === 'simple') {
       if (!matchesSimplePseudoClass(node, pseudo.name, getPseudoClasses)) {
+        return false;
+      }
+    } else if (pseudo.kind === 'nth-child' || pseudo.kind === 'nth-last-child') {
+      const info = getSiblingIndexAndCount(node);
+      if (!info) {
+        return false;
+      }
+      const pos = pseudo.kind === 'nth-child' ? info.index + 1 : info.count - info.index;
+      if (!matchesNth(pos, pseudo.a, pseudo.b)) {
         return false;
       }
     } else if (pseudo.kind === 'not') {

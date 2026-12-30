@@ -93,6 +93,16 @@ const backendDescriptors = new Map<number, CompatBackendDescriptor>([
       supportsLazyNativeView: true,
     },
   ],
+  [
+    BACKEND_MASON,
+    {
+      id: BACKEND_MASON,
+      name: 'mason',
+      opcodeMin: 0xa0,
+      opcodeMax: 0xaf,
+      supportsLazyNativeView: true,
+    },
+  ],
 ]);
 
 /** Register a backend descriptor (Open/Closed extensibility for Mason, Yoga, Canvas, custom plugins). */
@@ -220,6 +230,53 @@ export const AnimFlag = {
   DIRECTION_ALTERNATE: 0x08,
   COMMIT_ON_CANCEL: 0x10,
   INTERRUPT_EXISTING: 0x20,
+} as const;
+
+/** Headless Rust Mason v2 widget opcodes (`0xA0..0xAA`) dispatched to `NsMasonBackend` (`BACKEND_MASON = 2`). */
+export const MasonSabOpcode = {
+  VIEW: 0xa0,
+  TEXT: 0xa1,
+  IMAGE: 0xa2,
+  SCROLL: 0xa3,
+  INPUT: 0xa4,
+  BUTTON: 0xaa,
+  SWITCH: 0xab,
+  SLIDER: 0xac,
+} as const;
+
+/** Widget prop IDs for Mason v2 `OP_WIDGET_TEXT` (`0xA1`) and `OP_WIDGET_BUTTON` (`0xAA`). */
+export const MasonTextProp = {
+  TEXT: 1,
+  FONT_SIZE: 2,
+  COLOR: 3,
+  TEXT_ALIGN: 4,
+  MAX_LINES: 5,
+  FONT_WEIGHT: 6,
+  FONT_ITALIC: 7,
+  TEXT_WRAP: 8,
+  FONT_FAMILY: 9,
+  FORMATTED_SPANS: 120,
+} as const;
+
+/** Widget prop IDs for Mason v2 `OP_WIDGET_IMAGE` (`0xA2`). */
+export const MasonImageProp = {
+  SRC: 1,
+  SCALE_TYPE: 2,
+  TINT: 3,
+} as const;
+
+/** Widget prop IDs for Mason v2 `OP_WIDGET_INPUT` (`0xA4`). */
+export const MasonInputProp = {
+  TEXT: 1,
+  HINT: 2,
+  KEYBOARD_TYPE: 3,
+  SECURE: 4,
+  EDITABLE: 5,
+  MAX_LENGTH: 6,
+  FOCUS: 7,
+  FONT_SIZE: 8,
+  COLOR: 9,
+  HINT_COLOR: 10,
 } as const;
 
 /** Standard built-in widget opcodes (`0xB0..0xC2`) dispatched to `NsStandardBackend`. */
@@ -1300,6 +1357,7 @@ export class StandardSabSession {
   private _eventTargets: Map<number, StandardSabEventTarget> | null = null;
   private _animListeners: Map<number, StandardSabAnimListener> | null = null;
   private _pendingLayoutRequests: Set<number> | null = null;
+  private _backendAvailability: Map<number, boolean> | null = null;
   private _flushCount = 0;
   private _totalFlushedOps = 0;
 
@@ -1658,10 +1716,40 @@ export class StandardSabSession {
     }
   }
 
+  /* ---- Backend Capability Queries ---- */
+
+  hasBackend(backendId: number): boolean {
+    if (this._backendAvailability !== null && this._backendAvailability.has(backendId)) {
+      return this._backendAvailability.get(backendId) === true;
+    }
+    let available = false;
+    if (this.provider && typeof this.provider.hasBackend === 'function') {
+      try {
+        available = Boolean(this.provider.hasBackend(backendId));
+      } catch {
+        available = false;
+      }
+    }
+    if (this._backendAvailability === null) {
+      this._backendAvailability = new Map();
+    }
+    this._backendAvailability.set(backendId, available);
+    return available;
+  }
+
+  hasMasonBackend(): boolean {
+    return this.hasBackend(BACKEND_MASON);
+  }
+
   /* ---- High-level Kernel Tree Commands ---- */
 
-  createNode(nodeId: number, widgetOpcode: number, subtype = 0): void {
-    const flags = packStandardNodeFlags(subtype, this.backendId);
+  createNode(
+    nodeId: number,
+    widgetOpcode: number,
+    subtype = 0,
+    backendId: number = this.backendId,
+  ): void {
+    const flags = packStandardNodeFlags(subtype, backendId);
     this._push(StandardKernelOpcode.CREATE_NODE, nodeId, widgetOpcode & 0xff, flags, 0);
   }
 
@@ -1715,6 +1803,14 @@ export class StandardSabSession {
 
   setLayoutI32(nodeId: number, propId: number, value: number): void {
     this._push(StandardKernelOpcode.LAYOUT_SET_I32, nodeId, (value | 0) >>> 0, 0, propId);
+  }
+
+  setLayoutStr(nodeId: number, propId: number, value: string): void {
+    this._pushString(StandardKernelOpcode.LAYOUT_SET_STR, nodeId, propId, value);
+  }
+
+  applyCssBlock(nodeId: number, cssBlock: string): void {
+    this._pushString(StandardKernelOpcode.APPLY_CSS_BLOCK, nodeId, 0, cssBlock);
   }
 
   setEdgesF32(nodeId: number, propId: number, value: number, edgeMask: number): void {

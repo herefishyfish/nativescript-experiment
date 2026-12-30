@@ -61,8 +61,17 @@ import {
   alignItemsProperty,
   alignSelfProperty,
   androidElevationProperty,
+  animationProperty,
+  aspectRatioProperty,
   automationTextProperty,
+  backdropFilterProperty,
+  borderBottomStyleProperty,
+  borderLeftStyleProperty,
+  borderRightStyleProperty,
+  borderTopStyleProperty,
+  bottomProperty,
   boxShadowProperty,
+  boxSizingProperty,
   clipPathProperty,
   clipToOutlineProperty,
   colorProperty,
@@ -70,8 +79,11 @@ import {
   columnProperty,
   columnSpanProperty,
   cornerShapeProperty,
+  cursorProperty,
   directionProperty,
+  displayProperty,
   dockProperty,
+  filterProperty,
   flexBasisProperty,
   flexDirectionProperty,
   flexGrowProperty,
@@ -84,6 +96,15 @@ import {
   fontStyleProperty,
   fontWeightProperty,
   gapProperty,
+  gridAreaProperty,
+  gridAutoColumnsProperty,
+  gridAutoFlowProperty,
+  gridAutoRowsProperty,
+  gridColumnProperty,
+  gridRowProperty,
+  gridTemplateAreasProperty,
+  gridTemplateColumnsProperty,
+  gridTemplateRowsProperty,
   horizontalAlignmentProperty,
   iosAccessibilityAdjustsFontSizeProperty,
   iosAccessibilityMaxFontScaleProperty,
@@ -92,14 +113,29 @@ import {
   isEnabledProperty,
   isUserInteractionEnabledProperty,
   justifyContentProperty,
+  justifyItemsProperty,
+  justifySelfProperty,
   leftProperty,
   letterSpacingProperty,
+  lineClampProperty,
   lineHeightProperty,
+  listStyleTypeProperty,
+  mixBlendModeProperty,
+  objectFitProperty,
   opacityProperty,
   orderProperty,
   originXProperty,
   originYProperty,
+  outlineOffsetProperty,
+  outlineProperty,
+  overflowProperty,
+  overflowWrapProperty,
+  overflowXProperty,
+  overflowYProperty,
   perspectiveProperty,
+  pointerEventsProperty,
+  positionProperty,
+  rightProperty,
   rotateProperty,
   rotateXProperty,
   rotateYProperty,
@@ -115,11 +151,19 @@ import {
   textShadowProperty,
   textTransformProperty,
   topProperty,
+  transformOriginProperty,
+  transitionDelayProperty,
+  transitionDurationProperty,
+  transitionProperty,
+  transitionPropertyProperty,
+  transitionTimingFunctionProperty,
   translateXProperty,
   translateYProperty,
+  userSelectProperty,
   verticalAlignmentProperty,
   visibilityProperty,
   whiteSpaceProperty,
+  wordBreakProperty,
   zIndexProperty,
 } from './view-style-properties.js';
 import { INTERNAL_BG_SET, INTERNAL_FONT_SET } from './view-types.js';
@@ -348,6 +392,50 @@ export function registerViewClass(ViewClass: typeof View): void {
   dockProperty.register(ViewClass);
   leftProperty.register(ViewClass);
   topProperty.register(ViewClass);
+  rightProperty.register(ViewClass);
+  bottomProperty.register(ViewClass);
+  displayProperty.register(ViewClass);
+  positionProperty.register(ViewClass);
+  overflowProperty.register(ViewClass);
+  overflowXProperty.register(ViewClass);
+  overflowYProperty.register(ViewClass);
+  objectFitProperty.register(ViewClass);
+  pointerEventsProperty.register(ViewClass);
+  aspectRatioProperty.register(ViewClass);
+  gridTemplateColumnsProperty.register(ViewClass);
+  gridTemplateRowsProperty.register(ViewClass);
+  gridColumnProperty.register(ViewClass);
+  gridRowProperty.register(ViewClass);
+  gridAreaProperty.register(ViewClass);
+  lineClampProperty.register(ViewClass);
+  cursorProperty.register(ViewClass);
+  userSelectProperty.register(ViewClass);
+  wordBreakProperty.register(ViewClass);
+  overflowWrapProperty.register(ViewClass);
+  filterProperty.register(ViewClass);
+  backdropFilterProperty.register(ViewClass);
+  mixBlendModeProperty.register(ViewClass);
+  transformOriginProperty.register(ViewClass);
+  gridAutoFlowProperty.register(ViewClass);
+  gridAutoRowsProperty.register(ViewClass);
+  gridAutoColumnsProperty.register(ViewClass);
+  gridTemplateAreasProperty.register(ViewClass);
+  justifyItemsProperty.register(ViewClass);
+  justifySelfProperty.register(ViewClass);
+  borderTopStyleProperty.register(ViewClass);
+  borderRightStyleProperty.register(ViewClass);
+  borderBottomStyleProperty.register(ViewClass);
+  borderLeftStyleProperty.register(ViewClass);
+  transitionProperty.register(ViewClass);
+  transitionPropertyProperty.register(ViewClass);
+  transitionDurationProperty.register(ViewClass);
+  transitionTimingFunctionProperty.register(ViewClass);
+  transitionDelayProperty.register(ViewClass);
+  animationProperty.register(ViewClass);
+  listStyleTypeProperty.register(ViewClass);
+  boxSizingProperty.register(ViewClass);
+  outlineProperty.register(ViewClass);
+  outlineOffsetProperty.register(ViewClass);
 
   // Lazy fallback getters for `backgroundInternal` / `fontInternal` when sub-properties were written
   // via the zero-allocation dirty-flag fast path (explicit assignments still take precedence).
@@ -429,9 +517,10 @@ export function registerViewClass(ViewClass: typeof View): void {
     installCssKeywordInterception(ViewClass, cssProp);
   }
 
-  // Mirror `keyframe:<name>` and `cssLocalName` accessors onto `Style.prototype` so
-  // CSS transition/keyframe engines (e.g. MasonKit) can read/write `style[prop.keyframe]`
-  // and wrap `Style.prototype[prop.cssLocalName]` seamlessly.
+  // Mirror any `CssProperty` registered on `View` that is not yet defined on `Style.prototype`
+  // (e.g. W3C `display`, `position`, `right`, `bottom`, `overflow*`, `objectFit`, `pointerEvents`,
+  // `aspectRatio`, `grid*`, `lineClamp`), along with `cssName`, `keyframe:<name>`, and `cssLocalName`,
+  // so Angular's `renderer.setStyle(el, name, val)` (`el.style[name] = val`) and CSS engines work seamlessly.
   const styleProto = Style.prototype as unknown as Record<string, unknown>;
   for (const prop of _getStyleProperties()) {
     const p = prop as unknown as {
@@ -440,6 +529,29 @@ export function registerViewClass(ViewClass: typeof View): void {
       cssLocalName?: string;
       keyframe?: string;
     };
+    if (p.name && !Object.getOwnPropertyDescriptor(styleProto, p.name)) {
+      const propName = p.name;
+      Object.defineProperty(styleProto, propName, {
+        configurable: true,
+        enumerable: true,
+        get(this: Style) {
+          const owner = this.view as unknown as Record<string, unknown> | undefined;
+          return owner ? owner[propName] : undefined;
+        },
+        set(this: Style, value: unknown) {
+          const owner = this.view as unknown as Record<string, unknown> | undefined;
+          if (owner) {
+            owner[propName] = value;
+          }
+        },
+      });
+    }
+    if (p.cssName && p.cssName !== p.name && !Object.getOwnPropertyDescriptor(styleProto, p.cssName)) {
+      const nameDesc = Object.getOwnPropertyDescriptor(styleProto, p.name);
+      if (nameDesc) {
+        Object.defineProperty(styleProto, p.cssName, nameDesc);
+      }
+    }
     const keyframeKey = p.keyframe;
     if (keyframeKey && !Object.getOwnPropertyDescriptor(styleProto, keyframeKey)) {
       Object.defineProperty(styleProto, keyframeKey, {
