@@ -4,8 +4,12 @@
   "cpu": "x64",
   "triple": "x86_64-unknown-linux-gnu",
   "library": "libns_mason_core.a",
+  "sharedLibrary": "libns_mason_v2_gtk4.so",
+  "sharedLibraryRelativePath": "lib/x64/libns_mason_v2_gtk4.so",
+  "headerRelativePath": "include/ns_mason_v2_linux.h",
   "prebuiltRelativePath": "../../native/prebuilt/linux-x86_64/libns_mason_core.a",
   "headerPackage": "@ns-experiment/layout-mason",
   "abiVersion": "2.1.0",
-  "buildCommand": "node scripts/build-mason-core.mjs --target=linux"
+  "buildCommand": "node scripts/build-mason-core.mjs --target=linux",
+  "gtk4BuildCommand": "node packages/layout-mason-linux/scripts/build-gtk4-lib.mjs"
 }

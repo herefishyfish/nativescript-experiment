@@ -136,15 +136,31 @@ function buildWindows() {
     '--target',
     'x86_64-pc-windows-msvc',
   ]);
-  const src = path.join(
+  const libSrc = path.join(
     CRATE_DIR,
     'target',
     'x86_64-pc-windows-msvc',
     'release',
     'ns_mason_core.lib',
   );
-  const dst = getMasonPrebuiltOutputPath('windows');
-  return [copyArtifact(src, dst)];
+  const libDst = getMasonPrebuiltOutputPath('windows');
+  const dllSrc = path.join(
+    CRATE_DIR,
+    'target',
+    'x86_64-pc-windows-msvc',
+    'release',
+    'ns_mason_core.dll',
+  );
+  const dllDst = path.join(
+    REPO_ROOT,
+    'packages',
+    'layout-mason-windows',
+    'platforms',
+    'windows',
+    'x64',
+    'ns_mason_core.dll',
+  );
+  return [copyArtifact(libSrc, libDst), copyArtifact(dllSrc, dllDst)];
 }
 
 function buildLinux() {

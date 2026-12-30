@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  @ns-experiment/layout-mason-windows — Windows WinUI 3 plugin targets.
+
+  1. Compiles `src/NsMasonV2WinUI.cs` cleanly into any `@nativescript/windows` (.NET 10 WinUI 3)
+     app `.csproj` without duplicate-item conflicts (works both when staged under `plugins/` inside
+     `$(MSBuildProjectDirectory)` and when imported externally).
+  2. Deploys the native headless Rust `ns_mason_core.dll` next to the app executable (`$(OutDir)`)
+     and registers it for MSIX / `dotnet publish` packaging (`CopyToOutputDirectory=PreserveNewest`).
+-->
+<Project>
+  <PropertyGroup>
+    <_NSMasonV2ArchDir Condition="'$(Platform)'=='ARM64' or '$(Platform)'=='arm64'">$(MSBuildThisFileDirectory)arm64\</_NSMasonV2ArchDir>
+    <_NSMasonV2ArchDir Condition="'$(Platform)'=='x64' or '$(Platform)'=='x86_64'">$(MSBuildThisFileDirectory)x64\</_NSMasonV2ArchDir>
+    <_NSMasonV2ArchDir Condition="'$(_NSMasonV2ArchDir)'=='' or !Exists('$(_NSMasonV2ArchDir)ns_mason_core.dll')">$(MSBuildThisFileDirectory)x64\</_NSMasonV2ArchDir>
+    <_NSMasonV2HasDll>false</_NSMasonV2HasDll>
+    <_NSMasonV2HasDll Condition="Exists('$(_NSMasonV2ArchDir)ns_mason_core.dll')">true</_NSMasonV2HasDll>
+  </PropertyGroup>
+
+  <!-- Compile the WinUI 3 Mason v2 backend C# source cleanly with zero duplicate Compile items. -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)src\NsMasonV2WinUI.cs')">
+    <Compile Remove="$(MSBuildThisFileDirectory)src\NsMasonV2WinUI.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)src\NsMasonV2WinUI.cs"
+             Link="Plugins\NsMasonV2\NsMasonV2WinUI.cs" />
+  </ItemGroup>
+
+  <!-- Include native `ns_mason_core.dll` for MSIX packaging and `dotnet publish`. -->
+  <Target Name="AddNSMasonV2CoreToPackage"
+          BeforeTargets="AssignTargetPaths"
+          Condition="'$(_NSMasonV2HasDll)'=='true'">
+    <ItemGroup>
+      <None Include="$(_NSMasonV2ArchDir)ns_mason_core.dll"
+            Link="ns_mason_core.dll"
+            CopyToOutputDirectory="PreserveNewest"
+            CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Also explicitly copy `ns_mason_core.dll` to $(OutDir) so unpackaged `ns build windows` always has it. -->
+  <Target Name="CopyNSMasonV2CoreDll"
+          AfterTargets="Build"
+          Condition="'$(_NSMasonV2HasDll)'=='true'">
+    <Message Text="[@ns-experiment/layout-mason-windows] Copying ns_mason_core.dll to $(OutDir)" Importance="normal" />
+    <Copy SourceFiles="$(_NSMasonV2ArchDir)ns_mason_core.dll"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true" />
+  </Target>
+</Project>

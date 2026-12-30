@@ -4,9 +4,12 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   MASON_WINDOWS_METADATA,
+  getMasonWindowsDllPath,
   getMasonWindowsPackageRoot,
   getMasonWindowsPlatformDir,
   getMasonWindowsPrebuiltPath,
+  getMasonWindowsWinUISourcePath,
+  isMasonWindowsDllAvailable,
   resolveMasonWindowsLib,
 } from '../src/index.js';
 
@@ -58,5 +61,66 @@ describe('@ns-experiment/layout-mason-windows companion package', () => {
     expect(resWithCustomFallback.candidates[1]).toBe(
       path.join(tmpFallback, 'native', 'prebuilt', 'windows-x86_64', 'ns_mason_core.lib'),
     );
+  });
+
+  it('ships WinUI 3 plugin.props, plugin.targets, NsMasonV2WinUI.cs, and x64/ns_mason_core.dll', () => {
+    const platDir = getMasonWindowsPlatformDir();
+    const propsPath = path.join(platDir, 'plugin.props');
+    const targetsPath = path.join(platDir, 'plugin.targets');
+    const csPath = getMasonWindowsWinUISourcePath();
+    const dllPath = getMasonWindowsDllPath();
+
+    expect(fs.existsSync(propsPath)).toBe(true);
+    expect(fs.existsSync(targetsPath)).toBe(true);
+    expect(fs.existsSync(csPath)).toBe(true);
+    expect(dllPath).toBe(path.join(platDir, 'x64', 'ns_mason_core.dll'));
+    expect(isMasonWindowsDllAvailable()).toBe(true);
+
+    const targets = fs.readFileSync(targetsPath, 'utf8');
+    expect(targets).toContain('NsMasonV2WinUI.cs');
+    expect(targets).toContain('ns_mason_core.dll');
+    expect(targets).not.toContain('NativeScript.Mason');
+    expect(targets).not.toContain('NativeScript.Widgets');
+
+    const cs = fs.readFileSync(csPath, 'utf8');
+    expect(cs).toContain('namespace NativeScript.Experiment.MasonV2');
+    expect(cs).toContain('public sealed class NsMasonWinUIBackend');
+    expect(cs).toContain('public sealed class NsMasonPanel : Panel');
+    const requiredMethods = [
+      'CreateNode',
+      'AdoptForeignElement',
+      'DestroyNode',
+      'GetNativeView',
+      'AppendChild',
+      'InsertChild',
+      'RemoveChild',
+      'SetRoot',
+      'MarkDirty',
+      'ApplyCssBlock',
+      'SetOpacity',
+      'SetClip',
+      'SetTransform',
+      'SetText',
+      'SetFontFamily',
+      'SetImageSrc',
+      'SetImageStretch',
+      'SetScrollOptions',
+      'ScrollTo',
+      'GetScrollOffsetJson',
+      'SetInputProps',
+      'SetInputText',
+      'SetInputHint',
+      'FocusNode',
+      'BlurNode',
+      'GetBoundingRectJson',
+      'SetPointerCapture',
+      'ReleasePointerCapture',
+      'SetEventCallback',
+      'EnableEvents',
+    ];
+    for (const method of requiredMethods) {
+      expect(cs).toContain(`public static `);
+      expect(cs).toContain(`${method}(`);
+    }
   });
 });

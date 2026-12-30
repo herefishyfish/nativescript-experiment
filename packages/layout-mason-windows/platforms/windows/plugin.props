@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  @ns-experiment/layout-mason-windows — Windows WinUI 3 plugin props.
+
+  Pure managed WinUI 3 C# (`src/NsMasonV2WinUI.cs`) + headless Rust C ABI DLL (`x64/ns_mason_core.dll`).
+  Requires zero external NuGet packages and zero WinRT activatable class registrations.
+-->
+<Project>
+  <PropertyGroup>
+    <NSMasonV2WindowsEnabled>true</NSMasonV2WindowsEnabled>
+  </PropertyGroup>
+</Project>

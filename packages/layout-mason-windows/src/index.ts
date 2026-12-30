@@ -54,6 +54,18 @@ export function getMasonWindowsPrebuiltPath(): string {
   );
 }
 
+export function getMasonWindowsDllPath(): string {
+  return path.join(PACKAGE_ROOT, 'platforms', 'windows', 'x64', 'ns_mason_core.dll');
+}
+
+export function getMasonWindowsWinUISourcePath(): string {
+  return path.join(PACKAGE_ROOT, 'platforms', 'windows', 'src', 'NsMasonV2WinUI.cs');
+}
+
+export function isMasonWindowsDllAvailable(): boolean {
+  return existsSync(getMasonWindowsDllPath());
+}
+
 /**
  * Resolves the prebuilt Windows `ns_mason_core.lib` path from this companion package first,
  * falling back cleanly to `packages/layout-mason/native/prebuilt/windows-x86_64/ns_mason_core.lib`.
