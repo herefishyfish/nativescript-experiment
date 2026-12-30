@@ -6,7 +6,7 @@
  *  - `@nativescript/webpack` required subpath entries (`globals/index`, `bundle-entry-points`,
  *    `ui/frame/activity.android.js`, `inspector_modules`, and deep subpath forwarders)
  *  - Prebuilt `platforms/android/ns-experiment-android-release.aar` (Kotlin host + legacy layouts +
- *    C11 kernel/N-API `libns_experiment_android.so`) + `include.gradle` (zero Mason by default; pass `--with-mason` to bundle headless Rust Mason v2 `libns_mason_v2.so` + `NsMasonBackend` directly inside the AAR with zero `masonkit-release.aar`)
+ *    C11 kernel/N-API `libns_experiment_android.so`) + `include.gradle` (zero Mason by default; pass `--with-mason` to bundle headless Rust Mason v2 across Android `libns_mason_v2.so` + `NsMasonBackend`, Windows `platforms/windows/{plugin.props,plugin.targets,src/NsMasonV2WinUI.cs,x64/ns_mason_core.dll}`, and Linux `platforms/linux/{include/ns_mason_v2_linux.h,lib/x64/libns_mason_v2_gtk4.so}` with zero `masonkit-release.aar`)
  *
  * Usage:
  *   node scripts/pack-core-dropin.mjs [--abis=arm64-v8a,x86_64] [--version=9.2.2-experiment.0] [--no-mason | --with-mason] [--skip-aar]
@@ -236,7 +236,7 @@ function buildDtsDeclarations(pkgDir) {
       "export * from './types/image-cache/index.js';",
       "export { getRegisteredModules, registerModule } from './types/compat/index.js';",
       "import type { View, ObservableArray } from './types/compat/index.js';",
-      "import type { CollectionViewController, CollectionTemplateDefinition, CollectionTemplateMap, CollectionViewOrientationInput, CollectionPatchOp } from './types/widget-collection-view/index.js';",
+      "import type { CollectionViewController, CollectionTemplateDefinition, CollectionTemplateMap, CollectionViewOrientationInput, CollectionPatchOp, CollectionScrollLinkBinding } from './types/widget-collection-view/index.js';",
       'export interface NsCollectionItemTapEventData<TItem = Record<string, unknown>> {',
       "  eventName: 'itemTap';",
       '  object: NsCollectionView<TItem>;',
@@ -279,6 +279,11 @@ function buildDtsDeclarations(pkgDir) {
       '  itemSpacing: number | undefined;',
       '  loadMoreThreshold: number;',
       '  recyclePoolSize: number | undefined;',
+      '  contentInsetTop: number | undefined;',
+      '  contentInsetBottom: number | undefined;',
+      '  scrollEventsEnabled: boolean | undefined;',
+      '  scrollThrottleMs: number | undefined;',
+      '  scrollLinks: readonly CollectionScrollLinkBinding[] | undefined;',
       '  setCollectionBackgroundColor(color: number | string): void;',
       '  setTemplates(templates: readonly CollectionTemplateDefinition[] | CollectionTemplateMap): void;',
       '  setItems(items: readonly TItem[]): void;',
@@ -287,10 +292,40 @@ function buildDtsDeclarations(pkgDir) {
       '  batchPatches(ops: readonly CollectionPatchOp<TItem>[]): void;',
       '  scrollToIndex(index: number, animated?: boolean): void;',
       '}',
+      'export { NsCollectionView as CollectionView };',
+      'export declare function isLinuxGtkRuntime(): boolean;',
       'export declare function setActivityCallbacks(activity: any): void;',
       'export declare function isEmbedded(): boolean;',
       '',
     ].join('\n'),
+    'utf8',
+  );
+
+  // Mason v2 subpath `.d.ts` declarations (`@nativescript/core/mason-v2` and `@nativescript/core/mason-v2/web`)
+  const masonV2RootDts = [
+    "export * from './types/compat/mason-v2.js';",
+    "export * from './types/compat/mason-v2-angular.js';",
+    "export * from './types/compat/mason-v2-web.js';",
+    "export * from './types/compat/css/css-shorthands.js';",
+    "export * from './types/compat/css/ua-styles.js';",
+    "export * from './types/compat/css/css-transitions.js';",
+    '',
+  ].join('\n');
+  writeFileSync(path.join(pkgDir, 'mason-v2.d.ts'), masonV2RootDts, 'utf8');
+  mkdirSync(path.join(pkgDir, 'mason-v2', 'web'), { recursive: true });
+  writeFileSync(
+    path.join(pkgDir, 'mason-v2', 'index.d.ts'),
+    "export * from '../mason-v2.js';\n",
+    'utf8',
+  );
+  writeFileSync(
+    path.join(pkgDir, 'mason-v2', 'web.d.ts'),
+    "export * from '../types/compat/mason-v2-web.js';\n",
+    'utf8',
+  );
+  writeFileSync(
+    path.join(pkgDir, 'mason-v2', 'web', 'index.d.ts'),
+    "export * from '../web.js';\n",
     'utf8',
   );
 }
@@ -325,6 +360,11 @@ function stagePackageFiles(pkgDir, { version, builtAar, withMason }) {
   writeFileSync(path.join(pkgDir, 'ns-kernel.d.ts'), "export * from './types/kernel/index.js';\n", 'utf8');
   mkdirSync(path.join(pkgDir, 'ns-kernel'), { recursive: true });
   writeFileSync(path.join(pkgDir, 'ns-kernel', 'index.d.ts'), "export * from '../types/kernel/index.js';\n", 'utf8');
+
+  // Mason v2 subpath entries (`@nativescript/core/mason-v2` + pure browser-safe `@nativescript/core/mason-v2/web`)
+  writeForwarder(pkgDir, 'mason-v2.js');
+  writeForwarder(pkgDir, 'mason-v2/index.js');
+  writeForwarder(pkgDir, 'mason-v2/web/index.js', 'mason-v2/web.js');
   cpSync(path.join(srcDir, 'bundle-entry-points.js'), path.join(pkgDir, 'bundle-entry-points.js'));
   cpSync(path.join(srcDir, 'inspector_modules.js'), path.join(pkgDir, 'inspector_modules.js'));
 
@@ -562,10 +602,59 @@ android {
 `;
   writeFileSync(path.join(androidPlatformDir, 'include.gradle'), includeGradle, 'utf8');
 
+  if (withMason) {
+    // Windows WinUI 3 Mason v2 native payload (`@nativescript/windows` MSBuild plugin discovery)
+    const winSrcDir = path.join(repoRoot, 'packages', 'layout-mason-windows', 'platforms', 'windows');
+    const winDstDir = path.join(pkgDir, 'platforms', 'windows');
+    const requiredWinFiles = [
+      'plugin.props',
+      'plugin.targets',
+      path.join('src', 'NsMasonV2WinUI.cs'),
+      path.join('x64', 'ns_mason_core.dll'),
+    ];
+    for (const rel of requiredWinFiles) {
+      const src = path.join(winSrcDir, rel);
+      if (!existsSync(src)) {
+        throw new Error(
+          `Mason v2 Windows payload missing at ${src}. Ensure @ns-experiment/layout-mason-windows prebuilts are built.`,
+        );
+      }
+      const dst = path.join(winDstDir, rel);
+      mkdirSync(path.dirname(dst), { recursive: true });
+      cpSync(src, dst);
+    }
+    const optionalWinArm64 = path.join(winSrcDir, 'arm64', 'ns_mason_core.dll');
+    if (existsSync(optionalWinArm64)) {
+      const dst = path.join(winDstDir, 'arm64', 'ns_mason_core.dll');
+      mkdirSync(path.dirname(dst), { recursive: true });
+      cpSync(optionalWinArm64, dst);
+    }
+
+    // Linux GTK4 Mason v2 native payload (`libns_mason_v2_gtk4.so` + `ns_mason_v2_linux.h`)
+    const linuxSrcDir = path.join(repoRoot, 'packages', 'layout-mason-linux', 'platforms', 'linux');
+    const linuxDstDir = path.join(pkgDir, 'platforms', 'linux');
+    const requiredLinuxFiles = [
+      path.join('include', 'ns_mason_v2_linux.h'),
+      path.join('lib', 'x64', 'libns_mason_v2_gtk4.so'),
+    ];
+    for (const rel of requiredLinuxFiles) {
+      const src = path.join(linuxSrcDir, rel);
+      if (!existsSync(src)) {
+        throw new Error(
+          `Mason v2 Linux payload missing at ${src}. Ensure @ns-experiment/layout-mason-linux GTK4 shared library is built.`,
+        );
+      }
+      const dst = path.join(linuxDstDir, rel);
+      mkdirSync(path.dirname(dst), { recursive: true });
+      cpSync(src, dst);
+    }
+  }
+
   const pkgJson = {
     name: '@nativescript/core',
     version,
-    description: 'Experimental drop-in @nativescript/core replacement powered by @ns-experiment (Android).',
+    description:
+      'Experimental drop-in @nativescript/core replacement powered by @ns-experiment (Android, Windows WinUI 3, Linux GTK4, and Web).',
     type: 'module',
     main: './index.js',
     module: './index.js',
@@ -583,6 +672,7 @@ android {
       platforms: {
         android: '9.0.0',
         windows: '9.1.0',
+        linux: '0.1.0-alpha.0',
       },
     },
     license: 'Apache-2.0',

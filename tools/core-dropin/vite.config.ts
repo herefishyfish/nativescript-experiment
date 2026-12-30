@@ -30,6 +30,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@ns-experiment/core': path.resolve(repoRoot, 'packages/core/src/index.ts'),
+      '@ns-experiment/compat/mason-v2-web': path.resolve(repoRoot, 'packages/compat/src/mason-v2-web.ts'),
       '@ns-experiment/compat': path.resolve(repoRoot, 'packages/compat/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(repoRoot, 'packages/kernel/src/index.ts'),
       '@ns-experiment/widget-collection-view': path.resolve(
@@ -51,6 +52,7 @@ export default defineConfig({
       entry: {
         index: path.resolve(__dirname, 'src/index.ts'),
         'ns-kernel': path.resolve(__dirname, 'src/ns-kernel.ts'),
+        'mason-v2/web': path.resolve(__dirname, 'src/mason-v2-web.ts'),
       },
       formats: ['es'],
     },

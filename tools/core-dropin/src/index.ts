@@ -13,6 +13,7 @@ import {
   CssProperty,
   Frame,
   Property,
+  ProxyViewContainer,
   Style,
   View,
   ViewBase,
@@ -22,6 +23,7 @@ import {
   createAndroidNativeViewBridge,
   ensureViewGestureSupport,
   findCurrentWindow,
+  flushPendingMasonCssSyncs,
   getCurrentWindow,
   getCurrentWindowScale,
   getWindowBounds,
@@ -52,6 +54,7 @@ export * from '@ns-experiment/widget-collection-view';
 export * from '@ns-experiment/image-cache';
 export {
   NsCollectionView,
+  NsCollectionView as CollectionView,
   type NsCollectionItemActionEventData,
   type NsCollectionItemTapEventData,
   type NsCollectionLoadMoreEventData,
@@ -71,9 +74,21 @@ registerModule('ui/collection-view', () => ({
   CollectionView: NsCollectionView,
 }));
 
+export function isLinuxGtkRuntime(): boolean {
+  const gAny = globalThis as Record<string, any>;
+  if (isWindowsWinUIRuntime() || typeof gAny['android'] !== 'undefined') {
+    return false;
+  }
+  return (
+    typeof gAny['__nsMasonLinux']?.createNode === 'function' ||
+    (typeof gAny['ns_mason_linux_create'] === 'function' &&
+      typeof gAny['ns_mason_linux_create_node'] === 'function')
+  );
+}
+
 const systemCssClasses = new Set<string>([
   'ns-root',
-  isWindowsWinUIRuntime() ? 'ns-windows' : 'ns-android',
+  isWindowsWinUIRuntime() ? 'ns-windows' : isLinuxGtkRuntime() ? 'ns-linux' : 'ns-android',
 ]);
 export const CSSUtils = {
   CLASS_PREFIX: 'ns-',
@@ -506,6 +521,15 @@ function syncWindowsPlatformMetrics(win?: any, preferredElement?: any): void {
       screenUpdate['heightDIPs'] = bounds.Height;
       screenUpdate['widthPixels'] = Math.round(bounds.Width * scale);
       screenUpdate['heightPixels'] = Math.round(bounds.Height * scale);
+      try {
+        const masonWinUI = (globalThis as Record<string, any>)['NativeScript']?.Experiment?.MasonV2
+          ?.NsMasonWinUIBackend;
+        if (typeof masonWinUI?.SetViewportBasis === 'function') {
+          masonWinUI.SetViewportBasis(bounds.Width, bounds.Height, 16, scale);
+        }
+      } catch {
+        // Ignore if Mason v2 WinUI backend is not loaded.
+      }
     }
     setPlatformInfo({
       device: {
@@ -650,6 +674,23 @@ function ensureWinUILifecycle(win: any, nativeWin: WindowsNativeWindow): void {
   void nativeWin;
 }
 
+function resolveWinUINativeContent(view: ViewBase): unknown {
+  if (view.nativeViewProtected != null) {
+    return view.nativeViewProtected;
+  }
+  if (view instanceof ProxyViewContainer) {
+    const count = view.getChildrenCount();
+    for (let i = 0; i < count; i++) {
+      const child = view.getChildAt(i);
+      if (child) {
+        const resolved = resolveWinUINativeContent(child);
+        if (resolved != null) return resolved;
+      }
+    }
+  }
+  return undefined;
+}
+
 function mountWinUIRootView(rootView: unknown): void {
   if (rootView == null) {
     return;
@@ -694,7 +735,8 @@ function mountWinUIRootView(rootView: unknown): void {
     if (!rootView._isAddedToNativeVisualTree) {
       rootView._setupAsRootView();
     }
-    const nativeContent = rootView.nativeViewProtected;
+    flushPendingMasonCssSyncs();
+    const nativeContent = resolveWinUINativeContent(rootView);
     if (nativeContent != null) {
       win.Content = nativeContent;
       onPrimaryWindowContentChanged();
@@ -728,6 +770,48 @@ function mountWinUIRootView(rootView: unknown): void {
       eventName: Application.displayedEvent,
       object: Application,
       windows: Application.windows,
+    });
+  }
+}
+
+function mountLinuxGtkRootView(rootView: unknown): void {
+  if (rootView == null || !isLinuxGtkRuntime()) {
+    return;
+  }
+  const prevRoot = Application.getRootView();
+  if (prevRoot && prevRoot !== rootView && prevRoot instanceof ViewBase) {
+    try {
+      if (prevRoot.isLoaded) prevRoot.callUnloaded();
+      if (prevRoot._isAddedToNativeVisualTree) prevRoot._tearDownUI(true);
+    } catch {
+      // ignore teardown errors on replaced root
+    }
+  }
+
+  Application.setRootView(rootView);
+  loadAppCssFromBundle();
+  Application.loadAppCss();
+
+  if (rootView instanceof ViewBase) {
+    if (!rootView._isAddedToNativeVisualTree) {
+      rootView._setupAsRootView();
+    }
+    flushPendingMasonCssSyncs();
+    const nativeWidget = resolveWinUINativeContent(rootView);
+    const gLinux = globalThis as Record<string, any>;
+    if (nativeWidget != null && typeof gLinux['__nsLinuxMountRoot'] === 'function') {
+      gLinux['__nsLinuxMountRoot'](nativeWidget);
+    }
+  }
+
+  Application.initRootView(rootView);
+  if (rootView instanceof ViewBase && !rootView.isLoaded) {
+    rootView.callLoaded();
+  }
+  if (!Application.hasDisplayed()) {
+    Application.notify({
+      eventName: Application.displayedEvent,
+      object: Application,
     });
   }
 }
@@ -799,6 +883,40 @@ Application.run = function dropinApplicationRun(entry?: string | ApplicationRunE
     }
     return;
   }
+  if (isLinuxGtkRuntime()) {
+    setPlatformInfo({
+      device: {
+        os: 'Linux',
+        deviceType: 'Desktop',
+      },
+    });
+    Application.setMainEntry(normalized);
+    Application._markLaunched();
+    const launchArgs: {
+      eventName: string;
+      object: unknown;
+      root?: unknown;
+    } = {
+      eventName: Application.launchEvent,
+      object: Application,
+      ...(normalized.root !== undefined ? { root: normalized.root } : {}),
+    };
+    Application.notify(launchArgs);
+
+    let rootView: unknown = launchArgs.root;
+    if (rootView === undefined) {
+      if (typeof normalized.create === 'function') {
+        rootView = normalized.create();
+      } else if (typeof normalized.moduleName === 'string' && normalized.moduleName.length > 0) {
+        rootView = Builder.createViewFromEntry(normalized);
+      }
+    }
+
+    if (rootView != null) {
+      mountLinuxGtkRootView(rootView);
+    }
+    return;
+  }
   originalRun(normalized);
 };
 
@@ -866,6 +984,27 @@ Application.resetRootView = function dropinResetRootView(
     }
     if (nextRoot != null) {
       mountWinUIRootView(nextRoot);
+    }
+    return Application.getRootView();
+  }
+  if (isLinuxGtkRuntime()) {
+    const normalized: ApplicationRunEntry =
+      typeof entry === 'string'
+        ? { moduleName: entry }
+        : (entry ?? Application.getMainEntry() ?? {});
+    if (entry !== undefined) {
+      Application.setMainEntry(normalized);
+    }
+    let nextRoot: unknown = normalized.root;
+    if (nextRoot === undefined) {
+      if (typeof normalized.create === 'function') {
+        nextRoot = normalized.create();
+      } else if (typeof normalized.moduleName === 'string' && normalized.moduleName.length > 0) {
+        nextRoot = Builder.createViewFromEntry(normalized);
+      }
+    }
+    if (nextRoot != null) {
+      mountLinuxGtkRootView(nextRoot);
     }
     return Application.getRootView();
   }

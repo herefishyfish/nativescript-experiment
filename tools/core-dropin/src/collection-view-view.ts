@@ -4,9 +4,27 @@ import {
   type CommandRingBuffer,
 } from '@ns-experiment/kernel';
 import {
+  BACKEND_MASON,
+  backgroundColorProperty,
+  bottomProperty,
+  flexGrowProperty,
+  flexShrinkProperty,
   getActiveStandardSabSession,
+  heightProperty,
+  leftProperty,
+  marginBottomProperty,
+  marginLeftProperty,
+  marginRightProperty,
+  marginTopProperty,
+  minHeightProperty,
+  minWidthProperty,
   ObservableArray,
+  positionProperty,
+  rightProperty,
+  topProperty,
   View,
+  visibilityProperty,
+  widthProperty,
   type CompatKernelHost,
   type StandardSabSession,
 } from '@ns-experiment/compat';
@@ -17,6 +35,7 @@ import {
   type CollectionLoadMoreEvent,
   type CollectionPatchOp,
   type CollectionScrollEvent,
+  type CollectionScrollLinkBinding,
   type CollectionTemplateDefinition,
   type CollectionTemplateMap,
   type CollectionViewOrientationInput,
@@ -121,7 +140,13 @@ export class NsCollectionView<TItem = Record<string, unknown>> extends View {
   private _itemSpacing: number | undefined;
   private _loadMoreThreshold = 4;
   private _recyclePoolSize: number | undefined;
+  private _contentInsetTop: number | undefined;
+  private _contentInsetBottom: number | undefined;
+  private _scrollEventsEnabled: boolean | undefined;
+  private _scrollThrottleMs: number | undefined;
+  private _scrollLinks: readonly CollectionScrollLinkBinding[] | undefined;
   private _collectionBgColor: number | string | undefined;
+  private _scrollWired = false;
 
   get controller(): CollectionViewController<TItem> | null {
     return this._controller;
@@ -248,10 +273,86 @@ export class NsCollectionView<TItem = Record<string, unknown>> extends View {
     }
   }
 
+  get contentInsetTop(): number | undefined {
+    return this._contentInsetTop;
+  }
+
+  set contentInsetTop(value: number | string | undefined) {
+    const n = typeof value === 'number' ? value : typeof value === 'string' ? Number.parseFloat(value) : NaN;
+    this._contentInsetTop = Number.isFinite(n) && n >= 0 ? n : undefined;
+    if (this._controller && this._contentInsetTop !== undefined) {
+      this._controller.setContentInsetTop(this._contentInsetTop);
+    }
+  }
+
+  get contentInsetBottom(): number | undefined {
+    return this._contentInsetBottom;
+  }
+
+  set contentInsetBottom(value: number | string | undefined) {
+    const n = typeof value === 'number' ? value : typeof value === 'string' ? Number.parseFloat(value) : NaN;
+    this._contentInsetBottom = Number.isFinite(n) && n >= 0 ? n : undefined;
+    if (this._controller && this._contentInsetBottom !== undefined) {
+      this._controller.setContentInsetBottom(this._contentInsetBottom);
+    }
+  }
+
+  get scrollEventsEnabled(): boolean | undefined {
+    return this._scrollEventsEnabled;
+  }
+
+  set scrollEventsEnabled(value: boolean | string | undefined) {
+    const bool = value === undefined ? undefined : value === true || value === 'true';
+    this._scrollEventsEnabled = bool;
+    if (this._controller && bool !== undefined) {
+      this._controller.setScrollEventsEnabled(bool);
+    }
+  }
+
+  get scrollThrottleMs(): number | undefined {
+    return this._scrollThrottleMs;
+  }
+
+  set scrollThrottleMs(value: number | string | undefined) {
+    const n = Number(value);
+    this._scrollThrottleMs = Number.isFinite(n) && n >= 0 ? Math.trunc(n) : undefined;
+    if (this._controller && this._scrollThrottleMs !== undefined) {
+      this._controller.setScrollThrottleMs(this._scrollThrottleMs);
+    }
+  }
+
+  get scrollLinks(): readonly CollectionScrollLinkBinding[] | undefined {
+    return this._scrollLinks;
+  }
+
+  set scrollLinks(value: readonly CollectionScrollLinkBinding[] | undefined) {
+    this._scrollLinks = value;
+    if (this._controller && value !== undefined) {
+      this._controller.setScrollLinks(value);
+    }
+  }
+
   setCollectionBackgroundColor(color: number | string): void {
     this._collectionBgColor = color;
     if (this._controller) {
       this._controller.setBackgroundColor(color);
+    }
+  }
+
+  [backgroundColorProperty.setNative](value: unknown): void {
+    if (value === undefined || value === null) {
+      return;
+    }
+    const colorVal =
+      typeof value === 'object' && value !== null && 'argb' in value
+        ? Number((value as { argb: number }).argb)
+        : typeof value === 'object' && value !== null && 'hex' in value
+          ? String((value as { hex: string }).hex)
+          : typeof value === 'number' || typeof value === 'string'
+            ? value
+            : undefined;
+    if (colorVal !== undefined) {
+      this.setCollectionBackgroundColor(colorVal);
     }
   }
 
@@ -300,6 +401,127 @@ export class NsCollectionView<TItem = Record<string, unknown>> extends View {
     this._controller?.scrollToIndex(index, animated);
   }
 
+  private _wireScrollEventIfNeeded(): void {
+    if (this._scrollWired || !this._controller) {
+      return;
+    }
+    if (this.hasListeners(NsCollectionView.scrollEvent)) {
+      this._scrollWired = true;
+      this._controller.onScroll((ev: CollectionScrollEvent) => {
+        this.notify({
+          eventName: NsCollectionView.scrollEvent,
+          object: this,
+          offsetX: ev.offsetX,
+          offsetY: ev.offsetY,
+          firstVisible: ev.firstVisible,
+          lastVisible: ev.lastVisible,
+        } as NsCollectionScrollEventData<TItem>);
+      });
+    }
+  }
+
+  private _ensureSabController(sabSession: StandardSabSession): boolean {
+    if (this._sabNodeId !== 0 && this._controller !== null) {
+      return false;
+    }
+    if (getActiveWireRegistry() === null) {
+      syncWireRegistry();
+    }
+    sabSession.beginBatch();
+    const nodeId = sabSession.allocateNodeId();
+    this._sabSession = sabSession;
+    this._sabNodeId = nodeId;
+    this._sabHosted = false;
+    this._hasNativeView = true;
+    this._scrollWired = false;
+    sabSession.registerEventTarget(nodeId, this);
+
+    const isObs = this._items instanceof ObservableArray;
+    const ctrl = new CollectionViewController<TItem>(getSabDynamicTarget(sabSession), {
+      nodeId,
+      templateKeyField: this._templateKeyField,
+      orientation: this._orientation,
+      spanCount: this._spanCount,
+      colWidth: this._colWidth,
+      rowHeight: this._rowHeight,
+      itemSpacing: this._itemSpacing,
+      loadMoreThreshold: this._loadMoreThreshold,
+      recyclePoolSize: this._recyclePoolSize,
+      contentInsetTop: this._contentInsetTop,
+      contentInsetBottom: this._contentInsetBottom,
+      scrollEventsEnabled: this._scrollEventsEnabled,
+      scrollThrottleMs: this._scrollThrottleMs,
+      scrollLinks: this._scrollLinks,
+      backgroundColor: this._collectionBgColor,
+      templates: this._templates,
+      ...(isObs
+        ? { observableItems: this._items as any }
+        : Array.isArray(this._items)
+          ? { items: this._items }
+          : {}),
+    });
+
+    ctrl.onItemTap((ev: CollectionItemTapEvent<TItem>) => {
+      this.notify({
+        eventName: NsCollectionView.itemTapEvent,
+        object: this,
+        index: ev.index,
+        item: ev.item,
+      } as NsCollectionItemTapEventData<TItem>);
+    });
+
+    ctrl.onItemAction((ev: CollectionItemActionEvent<TItem>) => {
+      this.notify({
+        eventName: NsCollectionView.itemActionEvent,
+        object: this,
+        index: ev.index,
+        action: ev.action,
+        item: ev.item,
+      } as NsCollectionItemActionEventData<TItem>);
+    });
+
+    ctrl.onLoadMore((ev: CollectionLoadMoreEvent) => {
+      this.notify({
+        eventName: NsCollectionView.loadMoreItemsEvent,
+        object: this,
+        itemCount: ev.itemCount,
+      } as NsCollectionLoadMoreEventData<TItem>);
+    });
+
+    this._controller = ctrl;
+    this._wireScrollEventIfNeeded();
+    return true;
+  }
+
+  override addEventListener(arg: any, callback: any, thisArg?: any, once?: boolean): void {
+    super.addEventListener(arg, callback, thisArg, once);
+    if (arg === NsCollectionView.scrollEvent || (typeof arg === 'string' && arg.includes('scroll'))) {
+      this._wireScrollEventIfNeeded();
+    }
+  }
+
+  override createNativeView(): unknown {
+    if (this.kernelHost === null) {
+      const sabSession = this.parent?._sabSession ?? getActiveStandardSabSession();
+      if (sabSession !== null) {
+        const began = this._ensureSabController(sabSession);
+        try {
+          if (this._sabNodeId !== 0) {
+            const rv = sabSession.materializeNativeView(this._sabNodeId);
+            if (rv !== undefined) {
+              return rv;
+            }
+          }
+        } finally {
+          if (began) {
+            sabSession.endBatch(false);
+          }
+        }
+      }
+    }
+    return super.createNativeView();
+  }
+
   override _setupUI(context?: CompatKernelHost<any> | null, atIndex?: number): void {
     const host = context ?? this.parent?.kernelHost ?? this.kernelHost ?? null;
     const sabSession =
@@ -307,78 +529,7 @@ export class NsCollectionView<TItem = Record<string, unknown>> extends View {
 
     let beganDynamicBatch = false;
     if (sabSession !== null && this._sabNodeId === 0) {
-      if (getActiveWireRegistry() === null) {
-        syncWireRegistry();
-      }
-      sabSession.beginBatch();
-      beganDynamicBatch = true;
-      const nodeId = sabSession.allocateNodeId();
-      this._sabSession = sabSession;
-      this._sabNodeId = nodeId;
-      this._sabHosted = false;
-      this._hasNativeView = true;
-
-      const isObs = this._items instanceof ObservableArray;
-      const ctrl = new CollectionViewController<TItem>(getSabDynamicTarget(sabSession), {
-        nodeId,
-        templateKeyField: this._templateKeyField,
-        orientation: this._orientation,
-        spanCount: this._spanCount,
-        colWidth: this._colWidth,
-        rowHeight: this._rowHeight,
-        itemSpacing: this._itemSpacing,
-        loadMoreThreshold: this._loadMoreThreshold,
-        recyclePoolSize: this._recyclePoolSize,
-        backgroundColor: this._collectionBgColor,
-        templates: this._templates,
-        ...(isObs
-          ? { observableItems: this._items as any }
-          : Array.isArray(this._items)
-            ? { items: this._items }
-            : {}),
-      });
-
-      ctrl.onItemTap((ev: CollectionItemTapEvent<TItem>) => {
-        this.notify({
-          eventName: NsCollectionView.itemTapEvent,
-          object: this,
-          index: ev.index,
-          item: ev.item,
-        } as NsCollectionItemTapEventData<TItem>);
-      });
-
-      ctrl.onItemAction((ev: CollectionItemActionEvent<TItem>) => {
-        this.notify({
-          eventName: NsCollectionView.itemActionEvent,
-          object: this,
-          index: ev.index,
-          action: ev.action,
-          item: ev.item,
-        } as NsCollectionItemActionEventData<TItem>);
-      });
-
-      ctrl.onLoadMore((ev: CollectionLoadMoreEvent) => {
-        this.notify({
-          eventName: NsCollectionView.loadMoreItemsEvent,
-          object: this,
-          itemCount: ev.itemCount,
-        } as NsCollectionLoadMoreEventData<TItem>);
-      });
-
-      if (this.hasListeners(NsCollectionView.scrollEvent)) {
-        ctrl.onScroll((ev: CollectionScrollEvent) => {
-          this.notify({
-            eventName: NsCollectionView.scrollEvent,
-            object: this,
-            offsetX: ev.offsetX,
-            offsetY: ev.offsetY,
-            firstVisible: ev.firstVisible,
-            lastVisible: ev.lastVisible,
-          } as NsCollectionScrollEventData<TItem>);
-        });
-      }
-
-      this._controller = ctrl;
+      beganDynamicBatch = this._ensureSabController(sabSession);
     }
 
     try {
@@ -390,11 +541,124 @@ export class NsCollectionView<TItem = Record<string, unknown>> extends View {
     }
   }
 
+  private _hasMasonAncestor(): boolean {
+    let cur: any = this.parent;
+    while (cur) {
+      if (cur._sabBackendId === BACKEND_MASON) {
+        return true;
+      }
+      if (cur.typeName !== 'ProxyViewContainer' && cur.nativeViewProtected !== undefined) {
+        return false;
+      }
+      cur = cur.parent;
+    }
+    return false;
+  }
+
+  private _syncExternalMasonLayout(): void {
+    if (this._sabNodeId === 0 || this._sabSession === null || !this._hasMasonAncestor()) {
+      return;
+    }
+    const rv = this.nativeViewProtected as any;
+    if (!rv) return;
+    const g = globalThis as Record<string, any>;
+    const density =
+      Number(g.android?.content?.res?.Resources?.getSystem?.()?.getDisplayMetrics?.()?.density) || 1;
+
+    const toLpDim = (raw: unknown): number => {
+      if (raw === undefined || raw === null || raw === 'auto' || raw === '') return -2; // WRAP_CONTENT
+      if (typeof raw === 'number' && Number.isFinite(raw)) return Math.max(0, Math.round(raw * density));
+      if (typeof raw === 'object' && 'unit' in (raw as object) && 'value' in (raw as object)) {
+        const u = raw as { unit: string; value: number };
+        if (u.unit === '%') return u.value >= 0.99 ? -1 : -2;
+        return Math.max(0, Math.round(u.value * density));
+      }
+      const s = String(raw).trim().toLowerCase();
+      if (s === '100%') return -1; // MATCH_PARENT
+      if (s === 'auto' || s === '') return -2;
+      const n = Number.parseFloat(s);
+      return Number.isFinite(n) ? Math.max(0, Math.round(n * density)) : -2;
+    };
+
+    const toPx = (raw: unknown): number => {
+      if (typeof raw === 'number' && Number.isFinite(raw)) return Math.round(raw * density);
+      if (raw && typeof raw === 'object' && 'value' in (raw as object)) {
+        return Math.round(Number((raw as { value: number }).value) * density);
+      }
+      const n = Number.parseFloat(String(raw ?? ''));
+      return Number.isFinite(n) ? Math.round(n * density) : 0;
+    };
+
+    const wLp = widthProperty.isSet(this) ? toLpDim(this.width) : -1;
+    const hLp = heightProperty.isSet(this) ? toLpDim(this.height) : -2;
+
+    const MarginLpCtor = g.android?.view?.ViewGroup?.MarginLayoutParams;
+    let lp = rv.getLayoutParams?.();
+    if (!lp || (MarginLpCtor && !(lp instanceof MarginLpCtor))) {
+      if (typeof MarginLpCtor === 'function') {
+        lp = new MarginLpCtor(wLp, hLp);
+      }
+    }
+    if (lp) {
+      lp.width = wLp;
+      lp.height = hLp;
+      if (marginLeftProperty.isSet(this) && 'leftMargin' in lp) lp.leftMargin = toPx(this.marginLeft);
+      if (marginTopProperty.isSet(this) && 'topMargin' in lp) lp.topMargin = toPx(this.marginTop);
+      if (marginRightProperty.isSet(this) && 'rightMargin' in lp) lp.rightMargin = toPx(this.marginRight);
+      if (marginBottomProperty.isSet(this) && 'bottomMargin' in lp) lp.bottomMargin = toPx(this.marginBottom);
+      rv.setLayoutParams?.(lp);
+    }
+
+    if (minWidthProperty.isSet(this)) {
+      rv.setMinimumWidth?.(Math.max(0, toPx(this.minWidth)));
+    }
+    if (minHeightProperty.isSet(this)) {
+      rv.setMinimumHeight?.(Math.max(0, toPx(this.minHeight)));
+    }
+    if (visibilityProperty.isSet(this)) {
+      const vis = String(this.visibility ?? 'visible').trim().toLowerCase();
+      rv.setVisibility?.(vis === 'hidden' ? 4 : vis === 'collapse' || vis === 'collapsed' ? 8 : 0);
+    }
+
+    const exp = g.org?.nativescript?.experiment;
+    const MetaCtor = exp?.NsDynamicLayoutMeta;
+    const DynBackend = exp?.NsDynamicWidgetBackend;
+    const tagKey = DynBackend?.TAG_KEY_DYNAMIC_LAYOUT_META;
+    if (typeof MetaCtor === 'function' && typeof tagKey === 'number' && typeof rv.getTag === 'function') {
+      let meta = rv.getTag(tagKey);
+      if (!meta) {
+        meta = new MetaCtor();
+        rv.setTag(tagKey, meta);
+      }
+      const vSelf = this as unknown as Record<string, unknown>;
+      const isAbs = positionProperty.isSet(this) && (vSelf['position'] === 'absolute' || vSelf['position'] === 'fixed');
+      meta.positionAbsolute = isAbs;
+      meta.insetLeftPx = leftProperty.isSet(this) ? toPx(this.left) : -2147483648;
+      meta.insetTopPx = topProperty.isSet(this) ? toPx(this.top) : -2147483648;
+      meta.insetRightPx = rightProperty.isSet(this) ? toPx(vSelf['right']) : -2147483648;
+      meta.insetBottomPx = bottomProperty.isSet(this) ? toPx(vSelf['bottom']) : -2147483648;
+      const hasFlex = flexGrowProperty.isSet(this) || flexShrinkProperty.isSet(this);
+      meta.hasFlexItem = hasFlex;
+      if (hasFlex) {
+        meta.flexGrow = flexGrowProperty.isSet(this) ? Number(this.flexGrow) || 0 : 0;
+        meta.flexShrink = flexShrinkProperty.isSet(this) ? Number(this.flexShrink) : 1;
+      }
+      meta.version = ((Number(meta.version) || 0) + 1) | 0;
+    }
+
+    rv.requestLayout?.();
+  }
+
+  override _onMasonStylePropChanged = (): void => {
+    this._syncExternalMasonLayout();
+  };
+
   protected override _syncSabOwnProps(session: StandardSabSession, nodeId: number): void {
     super._syncSabOwnProps(session, nodeId);
     if (!this._sabHosted) {
       session.registerEventTarget(nodeId, this);
     }
+    this._syncExternalMasonLayout();
   }
 
   override _onSabUiEvent(eventName: string, value?: string): void {
@@ -405,6 +669,7 @@ export class NsCollectionView<TItem = Record<string, unknown>> extends View {
   }
 
   override _tearDownUI(force?: boolean): void {
+    this._scrollWired = false;
     if (this._controller) {
       this._controller.destroy(false);
       this._controller = null;
