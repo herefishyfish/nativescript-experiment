@@ -8,9 +8,18 @@
  */
 
 import { AccessibilityRole } from '../core-types.js';
+import { mapAriaAttrToBatchProp } from '../mason-batch-encoder.js';
 import { unsetValue } from '../properties.js';
 import type { ViewBase } from '../view/view-base.js';
 import type { View } from '../view/view.js';
+
+export type MasonAriaBatchSink = (view: ViewBase, propId: number, value: string) => boolean;
+let masonAriaBatchSink: MasonAriaBatchSink | null = null;
+
+/** @internal Wire `mason-v2.ts` batch ARIA sink so `OP_SET_ARIA` coalesces into active frame batches. */
+export function registerMasonAriaBatchSink(sink: MasonAriaBatchSink | null): void {
+  masonAriaBatchSink = sink;
+}
 
 /** Mapping from camelCase DOM ARIA property names to standard HTML attribute names. */
 export const ARIA_ATTRIBUTES = {
@@ -253,13 +262,19 @@ function parseFiniteNumber(raw: string | undefined): number | undefined {
 }
 
 function forwardAriaToNativeBridges(view: ViewBase, attr: string, value: string): void {
+  const propId = mapAriaAttrToBatchProp(attr);
+  if (propId !== 0 && masonAriaBatchSink && masonAriaBatchSink(view, propId, value)) {
+    return;
+  }
   const g = globalThis as Record<string, any>;
   const nodeId = (view as unknown as { nodeId?: number; _sabNodeId?: number }).nodeId || 0;
   if (nodeId > 0) {
-    try {
-      g['NativeScript']?.Experiment?.MasonV2?.NsMasonWinUIBackend?.SetAria?.(nodeId, attr, value);
-    } catch {
-      // Optional native hook
+    if (propId !== 0) {
+      try {
+        g['NativeScript']?.Experiment?.MasonV2?.NsMasonBatchWinUIBackend?.SetAria?.(nodeId, propId, value);
+      } catch {
+        // Optional native hook
+      }
     }
     try {
       g['__nsMasonLinux']?.setAria?.(nodeId, attr, value);

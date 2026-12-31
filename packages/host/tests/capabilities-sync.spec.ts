@@ -215,53 +215,6 @@ const ANDROID_CODE_PROBES: Readonly<Record<CssCapabilityKey, NativeCodeProbe>> =
 };
 
 /**
- * Probes against `packages/layout-mason-windows/platforms/windows/src/NsMasonV2WinUI.cs`
- * (real rendered property writes on WinUI 3 controls — NOT P/Invoke struct field definitions).
- */
-const WINDOWS_MASON_V2_PROBES: Readonly<Record<CssCapabilityKey, NativeCodeProbe>> = {
-  'background-color': (s) => /VisualHasBgColor/.test(s) && /GetCachedBrush\(vis\.BackgroundColor\)/.test(s),
-  'background-image': (s) => /VisualHasGradient/.test(s) && /BuildGradientBrush\(/.test(s) && /LinearGradientBrush/.test(s),
-  'background-clip': (s) => /vis\.BackgroundClip\b/.test(s),
-  'background-size': (s) => /vis\.BackgroundSizeMode\b/.test(s),
-  'border': (s) => /VisualHasBorder/.test(s) && /BorderThickness\s*=/.test(s),
-  'border-style': (s) => /vis\.Border\.Style0\b/.test(s),
-  'border-radius': (s) => /VisualHasRadius/.test(s) && /CornerRadius\s*=/.test(s),
-  'opacity': (s) => /VisualHasOpacity/.test(s) && /outer\.Opacity\s*=/.test(s),
-  'visibility': (s) => /VisibilityCollapse/.test(s) && /outer\.Visibility\s*=/.test(s),
-  'box-shadow': (s) => /vis\.BoxShadowCount\b/.test(s) || /ThemeShadow/.test(s),
-  'text-shadow': (s) => /tv\.TextShadowCount\b/.test(s),
-  'clip-path': (s) => /vis\.ClipPath\b/.test(s),
-  'filter': (s) => /vis\.FilterCount\b/.test(s),
-  'backdrop-filter': (s) => /vis\.BackdropFilterCount\b/.test(s),
-  'transform': (s) => /VisualHasTransform/.test(s) && /ApplyTransformVisual\(/.test(s) && /MatrixTransform/.test(s),
-  'transform-origin': (s) => /el\.RenderTransformOrigin\s*=/.test(s) && /tr\.OriginX/.test(s),
-  'mix-blend-mode': (s) => /vis\.MixBlendMode\b/.test(s),
-  'color': (s) => /tv\.Color/.test(s) && /tb\.Foreground\s*=/.test(s),
-  'font-size': (s) => /tv\.FontSize/.test(s) && /tb\.FontSize\s*=/.test(s),
-  'font-weight': (s) => /tv\.FontWeight/.test(s) && /tb\.FontWeight\s*=/.test(s),
-  'font-style': (s) => /tv\.FontStyle/.test(s) && /tb\.FontStyle\s*=/.test(s),
-  'font-stretch': (s) => /tv\.FontStretch\b/.test(s) && /\.FontStretch\s*=/.test(s),
-  'font-variant-numeric': (s) => /tv\.FontVariantNumeric\b/.test(s),
-  'line-height': (s) => /tv\.LineHeight/.test(s) && /tb\.LineHeight\s*=/.test(s),
-  'letter-spacing': (s) => /tv\.LetterSpacing/.test(s) && /tb\.CharacterSpacing\s*=/.test(s),
-  'word-spacing': (s) => /tv\.WordSpacing\b/.test(s),
-  'text-align': (s) => /tv\.TextAlign/.test(s) && /tb\.TextAlignment\s*=/.test(s),
-  'text-decoration': (s) => /tv\.DecorationLine/.test(s) && /tb\.TextDecorations\s*=/.test(s),
-  'text-transform': (s) => /tv\.TextTransform/.test(s) && /ApplyTextTransform\(/.test(s),
-  'text-overflow': (s) => /tv\.TextOverflow/.test(s) && /tb\.TextTrimming\s*=/.test(s),
-  'white-space': (s) => /tv\.WhiteSpace/.test(s) && /tb\.TextWrapping\s*=/.test(s),
-  'text-wrap': (s) => /tv\.TextWrap/.test(s) && /tb\.TextWrapping\s*=/.test(s),
-  'text-indent': (s) => /tv\.TextIndent\b/.test(s),
-  'line-clamp': (s) => /tv\.LineClamp/.test(s) && /tb\.MaxLines\s*=/.test(s),
-  'caret-color': (s) => /tv\.CaretColor\b/.test(s),
-  'object-fit': (s) => /vis\.ObjectFit/.test(s) && /ImageControl\.Stretch\s*=/.test(s),
-  'object-position': (s) => /vis\.ObjectPosX\b/.test(s),
-  'pointer-events': (s) => /vis\.PointerEvents/.test(s) && /outer\.IsHitTestVisible\s*=/.test(s),
-  'cursor': (s) => /vis\.Cursor\b/.test(s),
-  'list-style': (s) => /vis\.ListStyleType\b/.test(s),
-};
-
-/**
  * Probes against `packages/host-windows/platforms/windows/src/NsWinUIBackend.cpp`
  * (C++20 WinUI 3 XAML Islands desktop addon).
  */
@@ -564,17 +517,28 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
     expect(mismatches).toEqual([]);
   });
 
-  it('Windows HOST_CAPABILITIES matches NsMasonV2WinUI.cs bidirectionally', () => {
-    const winMasonSource = readFileSync(
-      path.join(REPO_ROOT, 'packages/layout-mason-windows/platforms/windows/src/NsMasonV2WinUI.cs'),
+  it('Windows HOST_CAPABILITIES aligns with WINDOWS_MASON_CAPABILITIES and NsMasonBatchWinUI.cs', () => {
+    const winBatchSource = readFileSync(
+      path.join(REPO_ROOT, 'packages/layout-mason-windows/platforms/windows/src/NsMasonBatchWinUI.cs'),
       'utf8',
     );
-    const mismatches = auditHostCapabilitiesAgainstCode(
-      WINDOWS_HOST_CAPABILITIES,
-      winMasonSource,
-      WINDOWS_MASON_V2_PROBES,
-    );
-    expect(mismatches).toEqual([]);
+    expect(WINDOWS_HOST_CAPABILITIES.platform).toBe('windows');
+    expect(WINDOWS_HOST_CAPABILITIES.tier1).toBe(WINDOWS_MASON_CAPABILITIES.tier1);
+    expect(WINDOWS_HOST_CAPABILITIES.css).toEqual(WINDOWS_MASON_CAPABILITIES.css);
+    expect(WINDOWS_HOST_CAPABILITIES.extensions.masonModular).toBe(true);
+    expect(WINDOWS_HOST_CAPABILITIES.extensions.masonBatchProtocolV1).toBe(true);
+    expect(WINDOWS_HOST_CAPABILITIES.extensions.winui3NativeScriptMason).toBe(true);
+
+    // Verify NsMasonBatchWinUI.cs implements MASON_BATCH_PROTOCOL v1 over NativeScript.Mason.dll
+    expect(winBatchSource).toContain('public sealed class NsMasonBatchWinUIBackend');
+    expect(winBatchSource).toContain('"NativeScript.Mason.dll"');
+    expect(winBatchSource).toContain('0x4D424154u');
+    expect(winBatchSource).toContain('mason_win_batch_exec');
+    expect(winBatchSource).toContain('OpApplyCssDecls');
+    expect(winBatchSource).toContain('OpSetPseudoState');
+    expect(winBatchSource).toContain('OpSetAria');
+    expect(winBatchSource).toContain('SetPointerCaptureInternal');
+    expect(winBatchSource).not.toContain('NsMasonWinUIBackend');
   });
 
   it('Windows DESKTOP_HOST_CAPABILITIES matches NsWinUIBackend.cpp bidirectionally', () => {
@@ -617,8 +581,8 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
   });
 
   it('catches both forged overclaims and forged stale unsupported entries (mutation self-test)', () => {
-    const winMasonSource = readFileSync(
-      path.join(REPO_ROOT, 'packages/layout-mason-windows/platforms/windows/src/NsMasonV2WinUI.cs'),
+    const winDesktopSource = readFileSync(
+      path.join(REPO_ROOT, 'packages/host-windows/platforms/windows/src/NsWinUIBackend.cpp'),
       'utf8',
     );
     const linuxMasonSource = readFileSync(
@@ -627,16 +591,16 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
     );
 
     const forgedOverclaim: HostCapabilities = {
-      ...WINDOWS_HOST_CAPABILITIES,
-      css: { ...WINDOWS_HOST_CAPABILITIES.css, 'box-shadow': 'supported' },
+      ...WINDOWS_DESKTOP_HOST_CAPABILITIES,
+      css: { ...WINDOWS_DESKTOP_HOST_CAPABILITIES.css, 'backdrop-filter': 'supported' },
     };
     const overclaimErrors = auditHostCapabilitiesAgainstCode(
       forgedOverclaim,
-      winMasonSource,
-      WINDOWS_MASON_V2_PROBES,
+      winDesktopSource,
+      WINDOWS_DESKTOP_CODE_PROBES,
     );
     expect(overclaimErrors).toHaveLength(1);
-    expect(overclaimErrors[0]).toContain('OVERCLAIM [windows] "box-shadow"');
+    expect(overclaimErrors[0]).toContain('OVERCLAIM [windows] "backdrop-filter"');
 
     const forgedStale: HostCapabilities = {
       ...LINUX_HOST_CAPABILITIES,
@@ -664,14 +628,9 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
       }
     `;
 
-    // Legacy Mason v2 Windows (NsMasonV2WinUI.cs) lacks box-shadow and backdrop-filter
-    const winDiags = checkCssAgainstCapabilities(sampleCss, WINDOWS_HOST_CAPABILITIES, {
-      filePath: 'src/app.css',
-    });
-    expect(winDiags.map((d) => d.capability).sort()).toEqual(['backdrop-filter', 'box-shadow']);
-
-    // Modular MasonKit Windows / Linux / iOS / Android support all 4 properties in sampleCss
+    // Modular MasonKit Windows (WINDOWS_HOST_CAPABILITIES / WINDOWS_MASON_CAPABILITIES), Linux, iOS, and Android support all 4 properties in sampleCss
     for (const modularCaps of [
+      WINDOWS_HOST_CAPABILITIES,
       WINDOWS_MASON_CAPABILITIES,
       LINUX_MASON_CAPABILITIES,
       IOS_MASON_CAPABILITIES,
@@ -681,6 +640,20 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
         checkCssAgainstCapabilities(sampleCss, modularCaps, { filePath: 'src/app.css' }),
       ).toEqual([]);
     }
+
+    // Windows modular profile still flags unsupported caret-color honestly unless scoped
+    const winCaretDiags = checkCssAgainstCapabilities(
+      '.field { caret-color: #ff0000; }',
+      WINDOWS_HOST_CAPABILITIES,
+      { filePath: 'src/app.css' },
+    );
+    expect(winCaretDiags.map((d) => d.capability)).toEqual(['caret-color']);
+
+    // C++ XAML Islands desktop addon (NsWinUIBackend.cpp) lacks backdrop-filter
+    const winDesktopDiags = checkCssAgainstCapabilities(sampleCss, WINDOWS_DESKTOP_HOST_CAPABILITIES, {
+      filePath: 'src/app.css',
+    });
+    expect(winDesktopDiags.map((d) => d.capability)).toEqual(['backdrop-filter']);
 
     // Touch-first modular iOS flags desktop-only cursor unless scoped
     const iosCursorDiags = checkCssAgainstCapabilities(
@@ -706,14 +679,18 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
     expect(webDiags).toEqual([]);
 
     // Platform-suffixed stylesheet is explicitly scoped and produces zero diagnostics
-    const scopedDiags = checkCssAgainstCapabilities(sampleCss, WINDOWS_HOST_CAPABILITIES, {
-      filePath: 'src/app.android.css',
-    });
+    const scopedDiags = checkCssAgainstCapabilities(
+      '.field { caret-color: #ff0000; }',
+      WINDOWS_HOST_CAPABILITIES,
+      { filePath: 'src/app.android.css' },
+    );
     expect(scopedDiags).toEqual([]);
 
-    const webScopedDiags = checkCssAgainstCapabilities(sampleCss, WINDOWS_HOST_CAPABILITIES, {
-      filePath: 'src/app.web.css',
-    });
+    const webScopedDiags = checkCssAgainstCapabilities(
+      '.field { caret-color: #ff0000; }',
+      WINDOWS_HOST_CAPABILITIES,
+      { filePath: 'src/app.web.css' },
+    );
     expect(webScopedDiags).toEqual([]);
   });
 });

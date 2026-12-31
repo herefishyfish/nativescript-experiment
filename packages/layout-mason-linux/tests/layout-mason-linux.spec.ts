@@ -16,10 +16,12 @@ import {
   getMasonLinuxHeaderPath,
   getMasonLinuxIncludeDir,
   getMasonLinuxModularHeaderPath,
+  getMasonLinuxModularLibPath,
   getMasonLinuxPackageRoot,
   getMasonLinuxPlatformDir,
   getMasonLinuxPrebuiltPath,
   isMasonLinuxGtk4LibAvailable,
+  isMasonLinuxModularLibAvailable,
   resolveMasonLinuxLib,
   type MasonLinuxBatchBindings,
 } from '../src/index.js';
@@ -177,6 +179,41 @@ describe('@ns-experiment/layout-mason-linux companion package', () => {
       const desc = MASON_LINUX_BATCH_SYMBOLS[sym];
       expect(desc.symbol).toBe(sym);
       expect(header, `mason_linux.h must declare ${desc.cSignature}`).toContain(`${desc.cSignature};`);
+    }
+  });
+
+  it('stages modular libmasonkit.so as a valid ELF64 x86-64 shared object exporting all 7 batch symbols', () => {
+    const soPath = getMasonLinuxModularLibPath();
+    expect(soPath).toBe(
+      path.join(
+        getMasonLinuxPackageRoot(),
+        'native',
+        'prebuilt',
+        'linux-x86_64',
+        MASON_LINUX_MODULAR_LIB_NAME,
+      ),
+    );
+    expect(isMasonLinuxModularLibAvailable()).toBe(true);
+
+    const buf = fs.readFileSync(soPath);
+    expect(buf.byteLength).toBeGreaterThan(1_000_000);
+    // ELF magic: 0x7f 'E' 'L' 'F'
+    expect(buf[0]).toBe(0x7f);
+    expect(buf[1]).toBe(0x45);
+    expect(buf[2]).toBe(0x4c);
+    expect(buf[3]).toBe(0x46);
+    // ELFCLASS64 (2), ELFDATA2LSB (1), ET_DYN (3), EM_X86_64 (62)
+    expect(buf[4]).toBe(2);
+    expect(buf[5]).toBe(1);
+    expect(buf.readUInt16LE(16)).toBe(3);
+    expect(buf.readUInt16LE(18)).toBe(62);
+
+    for (const sym of MASON_LINUX_BATCH_SYMBOL_NAMES) {
+      const needle = Buffer.from(`\0${sym}\0`, 'ascii');
+      expect(
+        buf.includes(needle),
+        `staged libmasonkit.so must export ${sym} in its dynamic symbol table`,
+      ).toBe(true);
     }
   });
 

@@ -6,7 +6,11 @@
  *  - `@nativescript/webpack` required subpath entries (`globals/index`, `bundle-entry-points`,
  *    `ui/frame/activity.android.js`, `inspector_modules`, and deep subpath forwarders)
  *  - Prebuilt `platforms/android/ns-experiment-android-release.aar` (Kotlin host + legacy layouts +
- *    C11 kernel/N-API `libns_experiment_android.so`) + `include.gradle` (zero Mason by default; pass `--with-mason` to bundle headless Rust Mason v2 + modular MasonKit batch backend across Android `libns_mason_v2.so` + `NsMasonBackend`, Windows `platforms/windows/{plugin.props,plugin.targets,src/NsMasonV2WinUI.cs,src/NsMasonBatchWinUI.cs,x64/ns_mason_core.dll,native/x64/NativeScript.Mason.dll,native/x64/NativeScript.Mason.winmd}`, and Linux `platforms/linux/{include/ns_mason_v2_linux.h,lib/x64/libns_mason_v2_gtk4.so}` with zero `masonkit-release.aar`)
+ *    C11 kernel/N-API `libns_experiment_android.so`) + `include.gradle` (zero Mason by default;
+ *    pass `--with-mason` to bundle modular MasonKit batch backends across Android
+ *    `platforms/android/{masonkit-release.aar,java/org/nativescript/mason/NsMasonBatchAndroid.kt}`
+ *    + `libns_mason_v2.so`, Windows `platforms/windows/{plugin.props,plugin.targets,src/NsMasonBatchWinUI.cs,native/x64/NativeScript.Mason.dll,native/x64/NativeScript.Mason.winmd}`,
+ *    and Linux `platforms/linux/{include/ns_mason_v2_linux.h,lib/x64/libns_mason_v2_gtk4.so}`)
  *
  * Usage:
  *   node scripts/pack-core-dropin.mjs [--abis=arm64-v8a,x86_64] [--version=9.2.2-experiment.0] [--no-mason | --with-mason] [--skip-aar]
@@ -576,12 +580,56 @@ function stagePackageFiles(pkgDir, { version, builtAar, withMason }) {
     'utf8',
   );
 
-  // Android native plugin payload discovered automatically by NativeScript CLI + Gradle
-  // (when --with-mason is enabled, headless Rust Mason v2 libns_mason_v2.so + NsMasonBackend are
-  // bundled directly inside ns-experiment-android-release.aar with zero masonkit-release.aar).
+  // Android native plugin payload discovered automatically by NativeScript CLI + Gradle.
+  // `--no-mason` ships zero Mason C#/Kotlin/DLL/AAR files.
+  // `--with-mason` stages modular `masonkit-release.aar` + `NsMasonBatchAndroid.kt` alongside
+  // `ns-experiment-android-release.aar`.
   const androidPlatformDir = path.join(pkgDir, 'platforms', 'android');
   mkdirSync(androidPlatformDir, { recursive: true });
   cpSync(builtAar, path.join(androidPlatformDir, 'ns-experiment-android-release.aar'));
+
+  if (withMason) {
+    const androidMasonRoot = path.join(repoRoot, 'packages', 'layout-mason-android', 'platforms', 'android');
+    const masonKitAarSrc = path.join(androidMasonRoot, 'libs', 'masonkit-release.aar');
+    const masonBatchKtSrc = path.join(
+      androidMasonRoot,
+      'java',
+      'org',
+      'nativescript',
+      'mason',
+      'NsMasonBatchAndroid.kt',
+    );
+    if (!existsSync(masonKitAarSrc)) {
+      throw new Error(
+        `Modular Android masonkit-release.aar missing at ${masonKitAarSrc}. Ensure @ns-experiment/layout-mason-android modular prebuilts are staged.`,
+      );
+    }
+    if (!existsSync(masonBatchKtSrc)) {
+      throw new Error(
+        `Modular Android NsMasonBatchAndroid.kt missing at ${masonBatchKtSrc}.`,
+      );
+    }
+    cpSync(masonKitAarSrc, path.join(androidPlatformDir, 'masonkit-release.aar'));
+    const masonBatchKtDst = path.join(
+      androidPlatformDir,
+      'java',
+      'org',
+      'nativescript',
+      'mason',
+      'NsMasonBatchAndroid.kt',
+    );
+    mkdirSync(path.dirname(masonBatchKtDst), { recursive: true });
+    cpSync(masonBatchKtSrc, masonBatchKtDst);
+  }
+
+  const masonBatchAndroidGradleSnippet = withMason
+    ? `
+def nsMasonBatchJavaDir = buildscript?.sourceFile?.parentFile ? new File(buildscript.sourceFile.parentFile, 'java') : null
+if (nsMasonBatchJavaDir != null && nsMasonBatchJavaDir.exists()) {
+    android.sourceSets.main.java.srcDirs += nsMasonBatchJavaDir
+}
+`
+    : '';
 
   const includeGradle = `dependencies {
     implementation 'com.google.code.gson:gson:2.10'
@@ -608,19 +656,17 @@ android {
         pickFirst 'lib/x86/libNativeScript.so'
     }
 }
-`;
+${masonBatchAndroidGradleSnippet}`;
   writeFileSync(path.join(androidPlatformDir, 'include.gradle'), includeGradle, 'utf8');
 
   if (withMason) {
-    // Windows WinUI 3 Mason v2 + Modular Batch native payload (`@nativescript/windows` MSBuild plugin discovery)
+    // Windows WinUI 3 Modular Mason Batch native payload (`@nativescript/windows` MSBuild plugin discovery)
     const winSrcDir = path.join(repoRoot, 'packages', 'layout-mason-windows', 'platforms', 'windows');
     const winDstDir = path.join(pkgDir, 'platforms', 'windows');
     const requiredWinFiles = [
       'plugin.props',
       'plugin.targets',
-      path.join('src', 'NsMasonV2WinUI.cs'),
       path.join('src', 'NsMasonBatchWinUI.cs'),
-      path.join('x64', 'ns_mason_core.dll'),
       path.join('native', 'x64', 'NativeScript.Mason.dll'),
       path.join('native', 'x64', 'NativeScript.Mason.winmd'),
     ];
@@ -628,7 +674,7 @@ android {
       const src = path.join(winSrcDir, rel);
       if (!existsSync(src)) {
         throw new Error(
-          `Mason v2 Windows payload missing at ${src}. Ensure @ns-experiment/layout-mason-windows prebuilts are built.`,
+          `Modular Mason Windows payload missing at ${src}. Ensure @ns-experiment/layout-mason-windows prebuilts are built.`,
         );
       }
       const dst = path.join(winDstDir, rel);
@@ -636,7 +682,6 @@ android {
       cpSync(src, dst);
     }
     const optionalWinArm64Files = [
-      path.join('arm64', 'ns_mason_core.dll'),
       path.join('native', 'arm64', 'NativeScript.Mason.dll'),
       path.join('native', 'arm64', 'NativeScript.Mason.winmd'),
     ];

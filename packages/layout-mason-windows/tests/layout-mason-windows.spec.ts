@@ -5,14 +5,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   MASON_WINDOWS_METADATA,
   getMasonWindowsBatchWinUISourcePath,
-  getMasonWindowsDllPath,
   getMasonWindowsMasonDllPath,
   getMasonWindowsMasonWinmdPath,
   getMasonWindowsPackageRoot,
   getMasonWindowsPlatformDir,
   getMasonWindowsPrebuiltPath,
-  getMasonWindowsWinUISourcePath,
-  isMasonWindowsDllAvailable,
   isMasonWindowsMasonDllAvailable,
   isMasonWindowsMasonWinmdAvailable,
   resolveMasonWindowsLib,
@@ -68,92 +65,30 @@ describe('@ns-experiment/layout-mason-windows companion package', () => {
     );
   });
 
-  it('ships WinUI 3 plugin.props, plugin.targets, NsMasonV2WinUI.cs, and x64/ns_mason_core.dll', () => {
+  it('retires legacy NsMasonV2WinUI.cs and ns_mason_core.dll so NsMasonBatchWinUI.cs + NativeScript.Mason.dll is the single Windows backend', () => {
     const platDir = getMasonWindowsPlatformDir();
     const propsPath = path.join(platDir, 'plugin.props');
     const targetsPath = path.join(platDir, 'plugin.targets');
-    const csPath = getMasonWindowsWinUISourcePath();
-    const dllPath = getMasonWindowsDllPath();
 
     expect(fs.existsSync(propsPath)).toBe(true);
     expect(fs.existsSync(targetsPath)).toBe(true);
-    expect(fs.existsSync(csPath)).toBe(true);
-    expect(dllPath).toBe(path.join(platDir, 'x64', 'ns_mason_core.dll'));
-    expect(isMasonWindowsDllAvailable()).toBe(true);
+    expect(fs.existsSync(path.join(platDir, 'src', 'NsMasonV2WinUI.cs'))).toBe(false);
+    expect(fs.existsSync(path.join(platDir, 'x64', 'ns_mason_core.dll'))).toBe(false);
+    expect(fs.existsSync(path.join(platDir, 'native', 'x64', 'ns_mason_core.dll'))).toBe(false);
 
     const targets = fs.readFileSync(targetsPath, 'utf8');
-    expect(targets).toContain('NsMasonV2WinUI.cs');
+    expect(targets).not.toContain('NsMasonV2WinUI.cs');
+    expect(targets).not.toContain('ns_mason_core.dll');
     expect(targets).toContain('NsMasonBatchWinUI.cs');
-    expect(targets).toContain('ns_mason_core.dll');
     expect(targets).toContain('NativeScript.Mason.dll');
     expect(targets).toContain('NativeScript.Mason.winmd');
     expect(targets).toContain('InProcessServer');
     expect(targets).toContain('ActivatableClass');
     expect(targets).toContain('NativeScript.Mason.BatchExecutor');
     expect(targets).not.toContain('NativeScript.Widgets');
-
-    const cs = fs.readFileSync(csPath, 'utf8');
-    expect(cs).toContain('namespace NativeScript.Experiment.MasonV2');
-    expect(cs).toContain('public sealed class NsMasonWinUIBackend');
-    expect(cs).toContain('public sealed class NsMasonPanel : Panel');
-    const requiredMethods = [
-      'CreateNode',
-      'AdoptForeignElement',
-      'DestroyNode',
-      'GetNativeView',
-      'AppendChild',
-      'InsertChild',
-      'RemoveChild',
-      'SetRoot',
-      'MarkDirty',
-      'ApplyCssBlock',
-      'SetOpacity',
-      'SetClip',
-      'SetTransform',
-      'SetText',
-      'SetFontFamily',
-      'SetImageSrc',
-      'SetImageStretch',
-      'SetScrollOptions',
-      'ScrollTo',
-      'GetScrollOffsetJson',
-      'SetInputProps',
-      'SetInputText',
-      'SetInputHint',
-      'FocusNode',
-      'BlurNode',
-      'GetBoundingRectJson',
-      'SetPointerCapture',
-      'ReleasePointerCapture',
-      'SetEventCallback',
-      'EnableEvents',
-    ];
-    for (const method of requiredMethods) {
-      expect(cs).toContain(`public static `);
-      expect(cs).toContain(`${method}(`);
-    }
   });
 
-  it('tracks XamlLayoutDirty & HasDirtyXamlDescendant separately from Rust LayoutDirty so recycled text never skips Measure/Arrange', () => {
-    const cs = fs.readFileSync(getMasonWindowsWinUISourcePath(), 'utf8');
-    expect(cs).toContain('public bool XamlLayoutDirty = true;');
-    expect(cs).toContain('public bool HasDirtyXamlDescendant;');
-    expect(cs).toContain('public double LastNotifiedLayoutW = -1;');
-    expect(cs).toContain('private void MarkXamlDirtyUp(int nodeId)');
-    expect(cs).toContain('!childRec.XamlLayoutDirty &&');
-    expect(cs).toContain('!childRec.HasDirtyXamlDescendant &&');
-
-    const setTextStart = cs.indexOf('private void SetTextInternal(');
-    const setTextEnd = cs.indexOf('private void SetFontFamilyInternal(', setTextStart);
-    expect(setTextStart).toBeGreaterThan(-1);
-    expect(setTextEnd).toBeGreaterThan(setTextStart);
-    const setTextBody = cs.slice(setTextStart, setTextEnd);
-    expect(setTextBody).toContain('MarkXamlDirtyUp(nodeId);');
-    // Regression guard: never run an unarranged TextControl.Measure probe inside SetTextInternal.
-    expect(setTextBody).not.toContain('rec.TextControl.Measure(');
-  });
-
-  it('ships modular NativeScript.Mason.dll, NativeScript.Mason.winmd, and NsMasonBatchWinUI.cs with direct P/Invoke batch ABI', () => {
+  it('ships modular NativeScript.Mason.dll, NativeScript.Mason.winmd, and standalone NsMasonBatchWinUI.cs with direct P/Invoke batch ABI', () => {
     const masonDllPath = getMasonWindowsMasonDllPath();
     const masonWinmdPath = getMasonWindowsMasonWinmdPath();
     const batchCsPath = getMasonWindowsBatchWinUISourcePath();
@@ -169,6 +104,8 @@ describe('@ns-experiment/layout-mason-windows companion package', () => {
     expect(cs).toContain('public sealed class NsMasonBatchWinUIBackend');
     expect(cs).toContain('0x4D424154u');
     expect(cs).toContain('"NativeScript.Mason.dll"');
+    // Must be 100% standalone with zero references to retired NsMasonWinUIBackend
+    expect(cs).not.toContain('NsMasonWinUIBackend');
 
     const batchDllImports = [
       'mason_win_batch_create',
@@ -186,36 +123,62 @@ describe('@ns-experiment/layout-mason-windows companion package', () => {
     }
 
     const hostMethods = [
-      'ExecBatch',
-      'FlushBatch',
-      'CreateView',
-      'CreateText',
-      'CreateImage',
-      'CreateScroll',
-      'CreateButton',
-      'CreateInput',
-      'CreateTextArea',
-      'CreateForeign',
-      'DestroyNode',
-      'InsertChild',
-      'RemoveChild',
-      'ApplyCssBlock',
-      'SetText',
-      'SetImageSrc',
-      'SetScrollOptions',
-      'ScrollTo',
-      'SetInputProp',
-      'SetEventMask',
-      'GetRect',
-      'GetScrollOffset',
-      'GetNativeElement',
-      'CaptureRootPng',
-      'DumpTreeJson',
-      'SimulateEvent',
-      'SetFontDir',
+      'ExecBatch(byte[] cmdBytes, byte[] strBytes)',
+      'ExecBatch(byte[] cmdBytes, int cmdLen, byte[] strBytes, int strLen)',
+      'ExecBatchSlice(',
+      'FlushBatch(',
+      'CreateView(',
+      'CreateText(',
+      'CreateImage(',
+      'CreateScroll(',
+      'CreateButton(',
+      'CreateInput(',
+      'CreateTextArea(',
+      'CreateForeign(',
+      'CreateNode(',
+      'AdoptForeignElement(',
+      'DestroyNode(',
+      'AppendChild(',
+      'InsertChild(',
+      'RemoveChild(',
+      'SetRoot(',
+      'MarkDirty(',
+      'ApplyCssBlock(',
+      'SetOpacity(',
+      'SetClip(',
+      'SetTransform(',
+      'SetText(',
+      'SetFontFamily(',
+      'SetImageSrc(',
+      'SetImageStretch(',
+      'SetScrollOptions(',
+      'ScrollTo(',
+      'SetInputProp(',
+      'SetInputProps(',
+      'SetInputText(',
+      'SetInputHint(',
+      'FocusNode(',
+      'BlurNode(',
+      'SetEventMask(',
+      'EnableEvents(',
+      'SetEventCallback(',
+      'SetPseudoState(',
+      'SetAria(',
+      'GetRect(',
+      'GetBoundingRectJson(',
+      'GetScrollOffset(',
+      'GetScrollOffsetJson(',
+      'GetNativeElement(',
+      'GetNativeView(',
+      'SetPointerCapture(',
+      'ReleasePointerCapture(',
+      'CaptureRootPng(',
+      'DumpTreeJson(',
+      'SimulateEvent(',
+      'SetFontDir(',
     ];
     for (const method of hostMethods) {
-      expect(cs).toContain(`${method}(`);
+      expect(cs).toContain(method);
     }
   });
 

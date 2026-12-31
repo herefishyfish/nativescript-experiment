@@ -162,6 +162,8 @@ export interface MasonV2CssSyncSink {
   /** Returns true when `applyCssBlock` already handles `overflow` clip & `font-family` natively (WinUI / GTK4). */
   handlesInlineClipAndFont?(view: View): boolean;
   syncEvents?(view: View): void;
+  /** Flush any queued JS-side `MASON_BATCH_PROTOCOL v1` commands immediately after CSS syncs. */
+  flushBatches?(): void;
 }
 
 let externalCssSyncSink: MasonV2CssSyncSink | null = null;
@@ -891,15 +893,17 @@ export function syncMasonViewCssNow(view: View): void {
 
 export function flushPendingMasonCssSyncs(): void {
   masonCssFlushQueued = false;
-  if (pendingMasonCssViews.size === 0) return;
-  const batch = Array.from(pendingMasonCssViews);
-  pendingMasonCssViews.clear();
-  for (let i = 0; i < batch.length; i++) {
-    const view = batch[i]!;
-    if (canSyncView(view)) {
-      syncMasonViewCssNow(view);
+  if (pendingMasonCssViews.size > 0) {
+    const batch = Array.from(pendingMasonCssViews);
+    pendingMasonCssViews.clear();
+    for (let i = 0; i < batch.length; i++) {
+      const view = batch[i]!;
+      if (canSyncView(view)) {
+        syncMasonViewCssNow(view);
+      }
     }
   }
+  externalCssSyncSink?.flushBatches?.();
 }
 
 export function queueMasonCssSync(view: View, propName?: string): void {

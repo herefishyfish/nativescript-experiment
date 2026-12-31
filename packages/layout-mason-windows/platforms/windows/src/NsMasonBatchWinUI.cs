@@ -163,6 +163,26 @@ namespace NativeScript.Experiment.MasonV2
 
     public sealed class NsMasonBatchWinUIBackend : IDisposable
     {
+        public const int OpcodeView = 0xA0;
+        public const int OpcodeText = 0xA1;
+        public const int OpcodeImage = 0xA2;
+        public const int OpcodeScroll = 0xA3;
+        public const int OpcodeInput = 0xA4;
+        public const int OpcodeTextArea = 0xA5;
+        public const int OpcodeButton = 0xAA;
+        public const int OpcodeForeign = 0xFE;
+
+        public const int EventTap = 1;
+        public const int EventPointer = 2;
+        public const int EventHover = 4;
+        public const int EventWheel = 8;
+        public const int EventContextMenu = 16;
+        public const int EventScroll = 32;
+        public const int EventInput = 64;
+        public const int EventFocus = 128;
+        public const int EventLayout = 256;
+        public const int EventPointerMove = 512;
+
         private static NsMasonBatchWinUIBackend _instance;
         private static readonly object _instanceLock = new object();
 
@@ -435,6 +455,14 @@ namespace NativeScript.Experiment.MasonV2
                 WriteU32(_cmdPos + 8, len);
                 _cmdPos += 12;
             }
+
+            public void AppendRawRecord(byte[] src, int offset, int length)
+            {
+                EnsureCmd(length);
+                Buffer.BlockCopy(src, offset, _cmdBuf, _cmdPos, length);
+                _cmdPos += length;
+                _count++;
+            }
         }
 
         private IntPtr _ctx;
@@ -577,6 +605,9 @@ namespace NativeScript.Experiment.MasonV2
 
         public static int ExecBatch(byte[] cmdBytes, byte[] strBytes)
             => Instance.ExecBatchInternal(cmdBytes, cmdBytes?.Length ?? 0, strBytes, strBytes?.Length ?? 0);
+
+        public static int ExecBatch(byte[] cmdBytes, int cmdLen, byte[] strBytes, int strLen)
+            => Instance.ExecBatchInternal(cmdBytes, cmdLen, strBytes, strLen);
 
         public static int ExecBatchSlice(byte[] cmdBytes, int cmdLen, byte[] strBytes, int strLen)
             => Instance.ExecBatchInternal(cmdBytes, cmdLen, strBytes, strLen);
@@ -743,21 +774,335 @@ namespace NativeScript.Experiment.MasonV2
         // Internal Implementation
         // =====================================================================
 
+        private static ushort ReadU16LE(byte[] buf, int pos)
+            => (ushort)(buf[pos] | (buf[pos + 1] << 8));
+
+        private static uint ReadU32LE(byte[] buf, int pos)
+            => (uint)(buf[pos] | (buf[pos + 1] << 8) | (buf[pos + 2] << 16) | (buf[pos + 3] << 24));
+
+        private static int ReadI32LE(byte[] buf, int pos) => unchecked((int)ReadU32LE(buf, pos));
+
+        private static string DecodeBatchString(byte[] strBytes, int safeStrLen, uint off, uint len)
+        {
+            if (len == 0 || strBytes == null || safeStrLen <= 0) return string.Empty;
+            if (off > (uint)safeStrLen || len > (uint)safeStrLen - off) return string.Empty;
+            return Encoding.UTF8.GetString(strBytes, (int)off, (int)len);
+        }
+
+        private static int GetBatchRecordLength(byte[] cmdBytes, int pos, int safeCmdLen)
+        {
+            if (pos + 8 > safeCmdLen) return -1;
+            byte op = cmdBytes[pos];
+            switch (op)
+            {
+                case NsMasonBatchNative.OpCreateNode: return 12;
+                case NsMasonBatchNative.OpDestroyNode: return 8;
+                case NsMasonBatchNative.OpInsertChild: return 16;
+                case NsMasonBatchNative.OpRemoveChild: return 12;
+                case NsMasonBatchNative.OpWriteStyleBytes:
+                {
+                    if (pos + 12 > safeCmdLen) return -1;
+                    int byteLen = ReadU16LE(cmdBytes, pos + 10);
+                    return 12 + ((byteLen + 3) & ~3);
+                }
+                case NsMasonBatchNative.OpCommitStyle: return 24;
+                case NsMasonBatchNative.OpApplyCssDecls: return 16;
+                case NsMasonBatchNative.OpSetText: return 16;
+                case NsMasonBatchNative.OpSetImageSrc: return 16;
+                case NsMasonBatchNative.OpSetScrollOptions: return 20;
+                case NsMasonBatchNative.OpSetInputProp: return 20;
+                case NsMasonBatchNative.OpSetEventMask: return 12;
+                case NsMasonBatchNative.OpLayoutRoot: return 20;
+                case NsMasonBatchNative.OpSetPseudoState: return 12;
+                case NsMasonBatchNative.OpSetAria: return 20;
+                default: return -1;
+            }
+        }
+
         private int ExecBatchInternal(byte[] cmdBytes, int cmdLen, byte[] strBytes, int strLen)
         {
+            CaptureUiDispatcher();
             EnsureContext();
             if (_ctx == IntPtr.Zero || cmdBytes == null || cmdLen <= 0) return -1;
+
+            if (_writer.CommandCount > 0)
+            {
+                FlushBatchInternal();
+            }
+
             int safeCmdLen = Math.Min(cmdLen, cmdBytes.Length);
             int safeStrLen = strBytes != null ? Math.Min(Math.Max(0, strLen), strBytes.Length) : 0;
-            int res = NsMasonBatchNative.mason_win_batch_exec(
-                _ctx,
-                cmdBytes,
-                (uint)safeCmdLen,
-                safeStrLen > 0 ? strBytes : null,
-                (uint)safeStrLen);
-            _batchExecCalls++;
-            if (res > 0) _batchCommandsExecuted += res;
+
+            bool validHeader = safeCmdLen >= 8 &&
+                               ReadU32LE(cmdBytes, 0) == NsMasonBatchNative.ProtocolMagic &&
+                               ReadU16LE(cmdBytes, 4) == NsMasonBatchNative.ProtocolVersion;
+
+            bool needsRewriteOrSplit = false;
+            Dictionary<int, string> rewrittenCssByPos = null;
+
+            if (validHeader)
+            {
+                int pos = 8;
+                while (pos < safeCmdLen)
+                {
+                    int recLen = GetBatchRecordLength(cmdBytes, pos, safeCmdLen);
+                    if (recLen < 8 || pos + recLen > safeCmdLen) break;
+
+                    byte op = cmdBytes[pos];
+                    uint nodeId = ReadU32LE(cmdBytes, pos + 4);
+
+                    switch (op)
+                    {
+                        case NsMasonBatchNative.OpCreateNode:
+                        {
+                            byte kind = cmdBytes[pos + 8];
+                            if (nodeId >= _nextNodeId) _nextNodeId = nodeId + 1;
+                            _nodes[nodeId] = new BatchNodeMeta
+                            {
+                                Id = nodeId,
+                                Kind = kind,
+                                Opcode = MapKindToV2Opcode(kind),
+                            };
+                            break;
+                        }
+                        case NsMasonBatchNative.OpDestroyNode:
+                        {
+                            UnhookPointerCaptureTracking(nodeId);
+                            _nodes.Remove(nodeId);
+                            if (_rootNodeId == nodeId) _rootNodeId = 0;
+                            break;
+                        }
+                        case NsMasonBatchNative.OpInsertChild:
+                        {
+                            uint childId = ReadU32LE(cmdBytes, pos + 8);
+                            if (_nodes.TryGetValue(childId, out var childMeta))
+                            {
+                                childMeta.ParentId = nodeId;
+                            }
+                            break;
+                        }
+                        case NsMasonBatchNative.OpRemoveChild:
+                        {
+                            uint childId = ReadU32LE(cmdBytes, pos + 8);
+                            if (_nodes.TryGetValue(childId, out var childMeta) && childMeta.ParentId == nodeId)
+                            {
+                                childMeta.ParentId = 0;
+                            }
+                            break;
+                        }
+                        case NsMasonBatchNative.OpApplyCssDecls:
+                        {
+                            uint off = ReadU32LE(cmdBytes, pos + 8);
+                            uint len = ReadU32LE(cmdBytes, pos + 12);
+                            if (len > 0)
+                            {
+                                string css = DecodeBatchString(strBytes, safeStrLen, off, len);
+                                if (!string.IsNullOrEmpty(css))
+                                {
+                                    string processed = RewriteCssFontFamilyIfBundled(nodeId, css);
+                                    if (!string.Equals(processed, css, StringComparison.Ordinal))
+                                    {
+                                        needsRewriteOrSplit = true;
+                                        rewrittenCssByPos ??= new Dictionary<int, string>();
+                                        rewrittenCssByPos[pos] = processed;
+                                    }
+                                    if (_nodes.TryGetValue(nodeId, out var meta) &&
+                                        (meta.Kind == NsMasonBatchNative.KindInput || meta.Kind == NsMasonBatchNative.KindTextArea) &&
+                                        css.IndexOf("color", StringComparison.OrdinalIgnoreCase) >= 0)
+                                    {
+                                        if (TryExtractCssTextColor(css, out Color parsedColor))
+                                        {
+                                            meta.HasTextColor = true;
+                                            meta.TextColor = parsedColor;
+                                        }
+                                        _pendingInputPlaceholderSync.Add(nodeId);
+                                    }
+                                }
+                            }
+                            break;
+                        }
+                        case NsMasonBatchNative.OpSetText:
+                        {
+                            uint off = ReadU32LE(cmdBytes, pos + 8);
+                            uint len = ReadU32LE(cmdBytes, pos + 12);
+                            if (_nodes.TryGetValue(nodeId, out var meta))
+                            {
+                                meta.Text = DecodeBatchString(strBytes, safeStrLen, off, len);
+                            }
+                            break;
+                        }
+                        case NsMasonBatchNative.OpSetScrollOptions:
+                        {
+                            uint scrollFlags = ReadU32LE(cmdBytes, pos + 8);
+                            if (_nodes.TryGetValue(nodeId, out var meta))
+                            {
+                                meta.ScrollFlags = scrollFlags;
+                            }
+                            break;
+                        }
+                        case NsMasonBatchNative.OpSetInputProp:
+                        {
+                            ushort propId = ReadU16LE(cmdBytes, pos + 8);
+                            uint off = ReadU32LE(cmdBytes, pos + 12);
+                            uint len = ReadU32LE(cmdBytes, pos + 16);
+                            if (propId == NsMasonBatchNative.InputPropValue && _nodes.TryGetValue(nodeId, out var meta))
+                            {
+                                meta.Text = DecodeBatchString(strBytes, safeStrLen, off, len);
+                            }
+                            else if (propId == NsMasonBatchNative.InputPropPlaceholder)
+                            {
+                                _pendingInputPlaceholderSync.Add(nodeId);
+                            }
+                            break;
+                        }
+                        case NsMasonBatchNative.OpSetEventMask:
+                        {
+                            uint eventMask = ReadU32LE(cmdBytes, pos + 8);
+                            if (_nodes.TryGetValue(nodeId, out var meta))
+                            {
+                                meta.EventMask = eventMask;
+                            }
+                            if ((eventMask & NsMasonBatchNative.BatchEventPointer) != 0)
+                            {
+                                if (!_pointerPressedHookedNodes.Contains(nodeId))
+                                {
+                                    needsRewriteOrSplit = true;
+                                }
+                                if (!_pointerReleaseHookedNodes.Contains(nodeId))
+                                {
+                                    _pendingPointerReleaseHooks.Add(nodeId);
+                                }
+                            }
+                            break;
+                        }
+                    }
+
+                    pos += recLen;
+                }
+            }
+
+            int res;
+            if (!needsRewriteOrSplit)
+            {
+                res = NsMasonBatchNative.mason_win_batch_exec(
+                    _ctx,
+                    cmdBytes,
+                    (uint)safeCmdLen,
+                    safeStrLen > 0 ? strBytes : null,
+                    (uint)safeStrLen);
+                _batchExecCalls++;
+                if (res > 0) _batchCommandsExecuted += res;
+            }
+            else
+            {
+                res = ExecBatchRewrittenOrSplitInternal(cmdBytes, safeCmdLen, strBytes, safeStrLen, rewrittenCssByPos);
+            }
+
+            SyncPendingInputPlaceholders();
+            SyncPendingPointerCaptureHooks();
             return res;
+        }
+
+        private int ExecBatchRewrittenOrSplitInternal(
+            byte[] cmdBytes,
+            int safeCmdLen,
+            byte[] strBytes,
+            int safeStrLen,
+            Dictionary<int, string> rewrittenCssByPos)
+        {
+            var tmp = new BatchBufferWriter(Math.Max(safeCmdLen, 256), Math.Max(safeStrLen + 128, 256));
+            int totalExecuted = 0;
+
+            int FlushTmp()
+            {
+                if (tmp.CommandCount == 0) return 0;
+                int chunkRes = NsMasonBatchNative.mason_win_batch_exec(
+                    _ctx,
+                    tmp.CommandBytes,
+                    (uint)tmp.CommandLength,
+                    tmp.StringLength > 0 ? tmp.StringBytes : null,
+                    (uint)tmp.StringLength);
+                _batchExecCalls++;
+                if (chunkRes > 0)
+                {
+                    _batchCommandsExecuted += chunkRes;
+                    totalExecuted += chunkRes;
+                }
+                tmp.Reset();
+                return chunkRes;
+            }
+
+            int pos = 8;
+            while (pos < safeCmdLen)
+            {
+                int recLen = GetBatchRecordLength(cmdBytes, pos, safeCmdLen);
+                if (recLen < 8 || pos + recLen > safeCmdLen) break;
+
+                byte op = cmdBytes[pos];
+                uint nodeId = ReadU32LE(cmdBytes, pos + 4);
+
+                switch (op)
+                {
+                    case NsMasonBatchNative.OpApplyCssDecls:
+                    {
+                        string css = rewrittenCssByPos != null && rewrittenCssByPos.TryGetValue(pos, out string rw)
+                            ? rw
+                            : DecodeBatchString(strBytes, safeStrLen, ReadU32LE(cmdBytes, pos + 8), ReadU32LE(cmdBytes, pos + 12));
+                        tmp.ApplyCssDecls(nodeId, css);
+                        break;
+                    }
+                    case NsMasonBatchNative.OpSetText:
+                    {
+                        string text = DecodeBatchString(strBytes, safeStrLen, ReadU32LE(cmdBytes, pos + 8), ReadU32LE(cmdBytes, pos + 12));
+                        tmp.SetText(nodeId, text);
+                        break;
+                    }
+                    case NsMasonBatchNative.OpSetImageSrc:
+                    {
+                        string src = DecodeBatchString(strBytes, safeStrLen, ReadU32LE(cmdBytes, pos + 8), ReadU32LE(cmdBytes, pos + 12));
+                        tmp.SetImageSrc(nodeId, src);
+                        break;
+                    }
+                    case NsMasonBatchNative.OpSetInputProp:
+                    {
+                        ushort propId = ReadU16LE(cmdBytes, pos + 8);
+                        ushort intVal = ReadU16LE(cmdBytes, pos + 10);
+                        uint off = ReadU32LE(cmdBytes, pos + 12);
+                        uint len = ReadU32LE(cmdBytes, pos + 16);
+                        string val = len > 0 ? DecodeBatchString(strBytes, safeStrLen, off, len) : null;
+                        tmp.SetInputProp(nodeId, propId, intVal, val);
+                        break;
+                    }
+                    case NsMasonBatchNative.OpSetAria:
+                    {
+                        ushort propId = ReadU16LE(cmdBytes, pos + 8);
+                        string val = DecodeBatchString(strBytes, safeStrLen, ReadU32LE(cmdBytes, pos + 12), ReadU32LE(cmdBytes, pos + 16));
+                        tmp.SetAria(nodeId, propId, val);
+                        break;
+                    }
+                    case NsMasonBatchNative.OpSetEventMask:
+                    {
+                        uint eventMask = ReadU32LE(cmdBytes, pos + 8);
+                        if ((eventMask & NsMasonBatchNative.BatchEventPointer) != 0 && !_pointerPressedHookedNodes.Contains(nodeId))
+                        {
+                            FlushTmp();
+                            AttachPointerPressedTracking(nodeId);
+                        }
+                        tmp.SetEventMask(nodeId, eventMask);
+                        break;
+                    }
+                    default:
+                    {
+                        tmp.AppendRawRecord(cmdBytes, pos, recLen);
+                        break;
+                    }
+                }
+
+                pos += recLen;
+            }
+
+            int last = FlushTmp();
+            return totalExecuted > 0 ? totalExecuted : last;
         }
 
         private int FlushBatchInternal()
@@ -965,15 +1310,15 @@ namespace NativeScript.Experiment.MasonV2
         {
             return kind switch
             {
-                NsMasonBatchNative.KindView => NsMasonWinUIBackend.OpcodeView,
-                NsMasonBatchNative.KindText => NsMasonWinUIBackend.OpcodeText,
-                NsMasonBatchNative.KindImage => NsMasonWinUIBackend.OpcodeImage,
-                NsMasonBatchNative.KindScroll => NsMasonWinUIBackend.OpcodeScroll,
-                NsMasonBatchNative.KindInput => NsMasonWinUIBackend.OpcodeInput,
-                NsMasonBatchNative.KindTextArea => NsMasonWinUIBackend.OpcodeTextArea,
-                NsMasonBatchNative.KindButton => NsMasonWinUIBackend.OpcodeButton,
-                NsMasonBatchNative.KindForeign => NsMasonWinUIBackend.OpcodeForeign,
-                _ => NsMasonWinUIBackend.OpcodeView,
+                NsMasonBatchNative.KindView => OpcodeView,
+                NsMasonBatchNative.KindText => OpcodeText,
+                NsMasonBatchNative.KindImage => OpcodeImage,
+                NsMasonBatchNative.KindScroll => OpcodeScroll,
+                NsMasonBatchNative.KindInput => OpcodeInput,
+                NsMasonBatchNative.KindTextArea => OpcodeTextArea,
+                NsMasonBatchNative.KindButton => OpcodeButton,
+                NsMasonBatchNative.KindForeign => OpcodeForeign,
+                _ => OpcodeView,
             };
         }
 
@@ -981,14 +1326,14 @@ namespace NativeScript.Experiment.MasonV2
         {
             byte kind = opcode switch
             {
-                NsMasonWinUIBackend.OpcodeView => NsMasonBatchNative.KindView,
-                NsMasonWinUIBackend.OpcodeText => NsMasonBatchNative.KindText,
-                NsMasonWinUIBackend.OpcodeImage => NsMasonBatchNative.KindImage,
-                NsMasonWinUIBackend.OpcodeScroll => NsMasonBatchNative.KindScroll,
-                NsMasonWinUIBackend.OpcodeInput => NsMasonBatchNative.KindInput,
-                NsMasonWinUIBackend.OpcodeTextArea => NsMasonBatchNative.KindTextArea,
-                NsMasonWinUIBackend.OpcodeButton => NsMasonBatchNative.KindButton,
-                NsMasonWinUIBackend.OpcodeForeign => NsMasonBatchNative.KindForeign,
+                OpcodeView => NsMasonBatchNative.KindView,
+                OpcodeText => NsMasonBatchNative.KindText,
+                OpcodeImage => NsMasonBatchNative.KindImage,
+                OpcodeScroll => NsMasonBatchNative.KindScroll,
+                OpcodeInput => NsMasonBatchNative.KindInput,
+                OpcodeTextArea => NsMasonBatchNative.KindTextArea,
+                OpcodeButton => NsMasonBatchNative.KindButton,
+                OpcodeForeign => NsMasonBatchNative.KindForeign,
                 _ => NsMasonBatchNative.KindView,
             };
             return CreateTypedNodeInternal(kind, 0, 0, opcode);
@@ -998,7 +1343,7 @@ namespace NativeScript.Experiment.MasonV2
         {
             CaptureUiDispatcher();
             uint id = _nextNodeId++;
-            _nodes[id] = new BatchNodeMeta { Id = id, Kind = NsMasonBatchNative.KindForeign, Opcode = NsMasonWinUIBackend.OpcodeForeign };
+            _nodes[id] = new BatchNodeMeta { Id = id, Kind = NsMasonBatchNative.KindForeign, Opcode = OpcodeForeign };
             _writer.CreateNode(id, NsMasonBatchNative.KindForeign, 0, 0);
             FlushBatchInternal();
 
@@ -1892,15 +2237,15 @@ namespace NativeScript.Experiment.MasonV2
         private static uint TranslateV2EventMaskToBatch(int v2Mask)
         {
             uint m = 0;
-            if ((v2Mask & NsMasonWinUIBackend.EventTap) != 0) m |= NsMasonBatchNative.BatchEventTapClick;
-            if ((v2Mask & (NsMasonWinUIBackend.EventPointer | NsMasonWinUIBackend.EventPointerMove | NsMasonWinUIBackend.EventContextMenu)) != 0)
+            if ((v2Mask & EventTap) != 0) m |= NsMasonBatchNative.BatchEventTapClick;
+            if ((v2Mask & (EventPointer | EventPointerMove | EventContextMenu)) != 0)
                 m |= NsMasonBatchNative.BatchEventPointer;
-            if ((v2Mask & NsMasonWinUIBackend.EventHover) != 0) m |= NsMasonBatchNative.BatchEventHover;
-            if ((v2Mask & NsMasonWinUIBackend.EventInput) != 0) m |= NsMasonBatchNative.BatchEventInputChange;
-            if ((v2Mask & NsMasonWinUIBackend.EventFocus) != 0) m |= NsMasonBatchNative.BatchEventFocusBlur;
-            if ((v2Mask & (NsMasonWinUIBackend.EventScroll | NsMasonWinUIBackend.EventWheel)) != 0)
+            if ((v2Mask & EventHover) != 0) m |= NsMasonBatchNative.BatchEventHover;
+            if ((v2Mask & EventInput) != 0) m |= NsMasonBatchNative.BatchEventInputChange | NsMasonBatchNative.BatchEventKey;
+            if ((v2Mask & EventFocus) != 0) m |= NsMasonBatchNative.BatchEventFocusBlur;
+            if ((v2Mask & (EventScroll | EventWheel)) != 0)
                 m |= NsMasonBatchNative.BatchEventScroll;
-            if ((v2Mask & NsMasonWinUIBackend.EventLayout) != 0) m |= NsMasonBatchNative.BatchEventLayout;
+            if ((v2Mask & EventLayout) != 0) m |= NsMasonBatchNative.BatchEventLayout;
             return m;
         }
 

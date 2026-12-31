@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -178,6 +179,14 @@ const PACKAGE_ROOT = path.resolve(__dirname, '..');
 
 export function getMasonLinuxModularHeaderPath(packageRoot: string = PACKAGE_ROOT): string {
   return path.join(packageRoot, 'native', 'include', MASON_LINUX_MODULAR_HEADER_NAME);
+}
+
+export function getMasonLinuxModularLibPath(packageRoot: string = PACKAGE_ROOT): string {
+  return path.join(packageRoot, 'native', 'prebuilt', 'linux-x86_64', MASON_LINUX_MODULAR_LIB_NAME);
+}
+
+export function isMasonLinuxModularLibAvailable(packageRoot: string = PACKAGE_ROOT): boolean {
+  return existsSync(getMasonLinuxModularLibPath(packageRoot));
 }
 
 /**

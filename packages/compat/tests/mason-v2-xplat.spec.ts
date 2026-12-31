@@ -9,6 +9,13 @@ import {
   MASON_V2_WEB_STYLE_ID,
   MasonA,
   MasonB,
+  MasonBatchAriaProp,
+  MasonBatchEncoder,
+  MasonBatchEventMask,
+  MasonBatchInputProp,
+  MasonBatchNodeKind,
+  MasonBatchOpcode,
+  MasonBatchPseudoState,
   MasonBlockquote,
   MasonBr,
   MasonButton,
@@ -43,7 +50,11 @@ import {
   View,
   buildMasonCssBlock,
   cancelMasonTransitions,
+  captureMasonRootPng,
   cubicBezier,
+  decodeMasonBatch,
+  dumpMasonTreeJson,
+  flushMasonBatchQueue,
   flushMasonObservers,
   flushPendingMasonCssSyncs,
   getActiveMasonTransitionCount,
@@ -58,12 +69,16 @@ import {
   parseMasonTransitionSpecs,
   resetMasonComponentHostConfig,
   setMasonV2HostAdapter,
+  simulateMasonEvent,
   splitMasonTransition,
   startMasonTransition,
   stepMasonTransitions,
   transformMasonCssForWeb,
   transformMasonInlineStyleForWeb,
   type AngularMasonV2Adapter,
+  type MasonBatchAndroidBridge,
+  type MasonBatchIOSBridge,
+  type MasonBatchLinuxBridge,
   type MasonV2LinuxBridge,
   type MasonV2WinUIBridge,
 } from '../src/index.js';
@@ -74,6 +89,14 @@ function cleanupGlobals(): void {
   delete g['NativeScript'];
   delete g['Microsoft'];
   delete g['__nsMasonLinux'];
+  delete g['__nsMasonLinuxBatch'];
+  delete g['MasonLinuxBatchBridge'];
+  delete g['__nsMasonAndroidBatch'];
+  delete g['__nsAndroidContext'];
+  delete g['org'];
+  delete g['__nsMasonIOSBatch'];
+  delete g['NsMasonBatchIOS'];
+  delete g['MasonBatchExecutor'];
   delete g['__NS_MASON_BACKEND'];
   for (const key of Object.keys(g)) {
     if (key.startsWith('ns_mason_linux_')) {
@@ -129,7 +152,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     expect(child._isAddedToNativeVisualTree).toBe(true);
   });
 
-  it('auto-detects and drives Windows WinUI 3 NsMasonWinUIBackend bridge end-to-end', () => {
+  it('auto-detects and drives Windows WinUI 3 NsMasonBatchWinUIBackend direct-method fallback end-to-end', () => {
     let nextId = 1;
     const calls: Array<{ fn: string; args: unknown[] }> = [];
     let eventCallback: ((nodeId: number, evType: string, payloadJson: string) => void) | null = null;
@@ -224,7 +247,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     };
 
     (globalThis as Record<string, unknown>)['NativeScript'] = {
-      Experiment: { MasonV2: { NsMasonWinUIBackend: mockWinUI } },
+      Experiment: { MasonV2: { NsMasonBatchWinUIBackend: mockWinUI } },
     };
 
     expect(getMasonV2HostAdapter().kind).toBe('windows-winui');
@@ -359,14 +382,14 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
         get(_target, prop) {
           return () => {
             throw new Error(
-              `Method '${String(prop)}' not found on NativeScript.Experiment.MasonV2.NsMasonWinUIBackend (isStatic: false)`,
+              `Method '${String(prop)}' not found on NativeScript.Experiment.MasonV2.NsMasonBatchWinUIBackend (isStatic: false)`,
             );
           };
         },
       },
     );
 
-    class DotNetBridgeNsMasonWinUIBackend {
+    class DotNetBridgeNsMasonBatchWinUIBackend {
       static readonly Instance = throwingInstanceProxy;
       static SetEventCallback(_cb: unknown) {
         staticCalls.push('SetEventCallback');
@@ -400,7 +423,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     }
 
     (globalThis as Record<string, unknown>)['NativeScript'] = {
-      Experiment: { MasonV2: { NsMasonWinUIBackend: DotNetBridgeNsMasonWinUIBackend } },
+      Experiment: { MasonV2: { NsMasonBatchWinUIBackend: DotNetBridgeNsMasonBatchWinUIBackend } },
     };
 
     expect(getMasonV2HostAdapter().kind).toBe('windows-winui');
@@ -425,7 +448,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     (globalThis as Record<string, unknown>)['NativeScript'] = {
       Experiment: {
         MasonV2: {
-          NsMasonWinUIBackend: {
+          NsMasonBatchWinUIBackend: {
             Instance: {
               CreateNode: (op: number) => {
                 holderCalls.push(`inst:CreateNode:${op}`);
@@ -464,7 +487,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     (globalThis as Record<string, unknown>)['NativeScript'] = {
       Experiment: {
         MasonV2: {
-          NsMasonWinUIBackend: {
+          NsMasonBatchWinUIBackend: {
             SetEventCallback: () => {},
             CreateNode: () => nextId++,
             DestroyNode: () => {},
@@ -511,7 +534,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     (globalThis as Record<string, unknown>)['NativeScript'] = {
       Experiment: {
         MasonV2: {
-          NsMasonWinUIBackend: {
+          NsMasonBatchWinUIBackend: {
             SetEventCallback: () => {},
             CreateNode: (op: number) => {
               const id = nextId++;
@@ -1281,7 +1304,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
       },
     };
     (globalThis as Record<string, unknown>)['NativeScript'] = {
-      Experiment: { MasonV2: { NsMasonWinUIBackend: mockWinUI } },
+      Experiment: { MasonV2: { NsMasonBatchWinUIBackend: mockWinUI } },
     };
 
     const hoverScope = new CssScope(`
@@ -1414,7 +1437,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
       },
     };
     (globalThis as Record<string, unknown>)['NativeScript'] = {
-      Experiment: { MasonV2: { NsMasonWinUIBackend: mockWinUI } },
+      Experiment: { MasonV2: { NsMasonBatchWinUIBackend: mockWinUI } },
     };
 
     const scope = new CssScope(`
@@ -1634,7 +1657,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
       },
     };
     (globalThis as Record<string, unknown>)['NativeScript'] = {
-      Experiment: { MasonV2: { NsMasonWinUIBackend: mockWinUI } },
+      Experiment: { MasonV2: { NsMasonBatchWinUIBackend: mockWinUI } },
     };
 
     expect(MasonEventMask.POINTER).toBe(2);
@@ -1695,7 +1718,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
       },
     };
     (globalThis as Record<string, unknown>)['NativeScript'] = {
-      Experiment: { MasonV2: { NsMasonWinUIBackend: mockWinUI } },
+      Experiment: { MasonV2: { NsMasonBatchWinUIBackend: mockWinUI } },
     };
 
     const root = new MasonView();
@@ -1739,79 +1762,304 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     expect(getNativeViewCount).toBe(1);
   });
 
-  it('defaults to NsMasonBatchWinUIBackend on Windows and supports NS_MASON_BACKEND=v2 fallback escape hatch', () => {
-    const v2Calls: string[] = [];
-    const batchCalls: string[] = [];
+  it('drives true 1-crossing MASON_BATCH_PROTOCOL v1 ExecBatch on Windows with synchronous read barriers', async () => {
+    const batches: Array<{ cmds: Uint8Array; strs: Uint8Array }> = [];
+    const barrierLog: string[] = [];
     let batchEventCb: ((nodeId: number, evType: string, json: string) => void) | null = null;
-    let envMode = '';
 
-    const mockV2: MasonV2WinUIBridge = {
-      CreateNode: (op) => {
-        v2Calls.push(`CreateNode:${op}`);
-        return 10;
-      },
-      DestroyNode: (id) => v2Calls.push(`DestroyNode:${id}`),
-      AppendChild: () => {},
-      InsertChild: () => {},
-      RemoveChild: () => {},
-      ApplyCssBlock: () => {},
-    };
     const mockBatch: MasonV2WinUIBridge = {
-      GetConfiguredBackend: () => envMode,
       SetEventCallback: (cb) => {
         batchEventCb = cb;
       },
-      CreateNode: (op) => {
-        batchCalls.push(`CreateNode:${op}`);
-        return 20;
+      ExecBatch: (cmdBytes, strBytes) => {
+        barrierLog.push(`ExecBatch:${batches.length + 1}`);
+        batches.push({ cmds: cmdBytes.slice(), strs: strBytes.slice() });
+        return decodeMasonBatch(cmdBytes, strBytes).commands.length;
       },
-      DestroyNode: (id) => batchCalls.push(`DestroyNode:${id}`),
-      AppendChild: () => {},
-      InsertChild: () => {},
-      RemoveChild: () => {},
-      ApplyCssBlock: () => {},
+      SetRoot: (id) => {
+        barrierLog.push(`SetRoot:${id}`);
+      },
+      GetNativeView: (id) => {
+        barrierLog.push(`GetNativeView:${id}`);
+        return { nativeId: id };
+      },
+      GetBoundingRectJson: (id) => {
+        barrierLog.push(`GetBoundingRectJson:${id}`);
+        return JSON.stringify({ x: 4, y: 8, width: 400, height: 240 });
+      },
+      GetScrollOffsetJson: (id) => {
+        barrierLog.push(`GetScrollOffsetJson:${id}`);
+        return JSON.stringify({ x: 16, y: 92 });
+      },
+      SetPointerCapture: (id, pid) => {
+        barrierLog.push(`SetPointerCapture:${id}:${pid}`);
+        return true;
+      },
+      AdoptForeignElement: () => {
+        barrierLog.push('AdoptForeignElement');
+        return 50;
+      },
+      CaptureRootPng: (pngPath) => {
+        barrierLog.push(`CaptureRootPng:${pngPath}`);
+        return pngPath;
+      },
+      DumpTreeJson: () => {
+        barrierLog.push('DumpTreeJson');
+        return '[{"nodeId":1}]';
+      },
+      SimulateEvent: (nodeId, eventType, payloadJson) => {
+        barrierLog.push(`SimulateEvent:${nodeId}:${eventType}`);
+        batchEventCb?.(nodeId, eventType, payloadJson);
+        return true;
+      },
     };
 
-    const g = globalThis as Record<string, unknown>;
-    g['NativeScript'] = {
-      Experiment: {
-        MasonV2: {
-          NsMasonWinUIBackend: mockV2,
-          NsMasonBatchWinUIBackend: mockBatch,
-        },
-      },
+    (globalThis as Record<string, unknown>)['NativeScript'] = {
+      Experiment: { MasonV2: { NsMasonBatchWinUIBackend: mockBatch } },
     };
 
-    // Default resolves NsMasonBatchWinUIBackend (modular)
     expect(getResolvedWinUIMasonBackendName()).toBe('modular');
+    expect(getMasonV2HostAdapter().kind).toBe('windows-winui');
+
+    const root = new MasonView();
+    root.style.display = 'flex';
+    root.style.gap = 12;
+
+    const title = new MasonText();
+    title.text = 'Batch Fast Path';
+    const img = new MasonImage();
+    img.src = '~/hero.png';
     const scroll = new MasonScroll();
+    scroll.orientation = 'horizontal';
+    scroll.scrollBarIndicatorVisible = false;
+    const input = new MasonInput();
+    input.placeholder = 'Search';
+    input.text = 'abc';
+    const btn = new MasonButton();
+    btn.addEventListener('tap', () => {});
+
+    root.addChild(title);
+    root.addChild(img);
+    root.addChild(scroll);
+    root.addChild(input);
+    root.addChild(btn);
+
+    // Mounting the whole 6-node tree must perform ZERO ExecBatch crossings synchronously!
+    root._setupUI(null);
+    expect(batches).toHaveLength(0);
+
+    // Microtask coalesces ALL 6 nodes + CSS + text + image + scroll + input + events into ONE ExecBatch call!
+    await Promise.resolve();
+    expect(batches).toHaveLength(1);
+    const decoded = decodeMasonBatch(batches[0]!.cmds, batches[0]!.strs);
+    expect(decoded.magic).toBe(0x4d424154);
+    expect(decoded.version).toBe(1);
+
+    const createOps = decoded.commands.filter((c) => c.opcode === MasonBatchOpcode.OP_CREATE_NODE);
+    expect(createOps.map((c) => (c.opcode === MasonBatchOpcode.OP_CREATE_NODE ? c.kind : -1))).toEqual([
+      MasonBatchNodeKind.View,
+      MasonBatchNodeKind.Text,
+      MasonBatchNodeKind.Image,
+      MasonBatchNodeKind.Scroll,
+      MasonBatchNodeKind.Input,
+      MasonBatchNodeKind.Button,
+    ]);
+    expect(
+      decoded.commands.some((c) => c.opcode === MasonBatchOpcode.OP_SET_TEXT && c.value === 'Batch Fast Path'),
+    ).toBe(true);
+    expect(
+      decoded.commands.some((c) => c.opcode === MasonBatchOpcode.OP_SET_IMAGE_SRC && c.value === '~/hero.png'),
+    ).toBe(true);
+    expect(decoded.commands.some((c) => c.opcode === MasonBatchOpcode.OP_SET_SCROLL_OPTIONS)).toBe(true);
+    expect(
+      decoded.commands.some(
+        (c) =>
+          c.opcode === MasonBatchOpcode.OP_SET_INPUT_PROP &&
+          c.propId === MasonBatchInputProp.Placeholder &&
+          c.value === 'Search',
+      ),
+    ).toBe(true);
+    expect(
+      decoded.commands.some(
+        (c) =>
+          c.opcode === MasonBatchOpcode.OP_SET_EVENT_MASK &&
+          (c.eventMask & MasonBatchEventMask.TapClick) !== 0,
+      ),
+    ).toBe(true);
+    expect(barrierLog).toEqual(['ExecBatch:1', 'SetRoot:1']);
+
+    // Mutate pseudo-state, ARIA, and text, then hit a synchronous read barrier (getBoundingClientRect) -> flushes BEFORE read!
+    barrierLog.length = 0;
+    btn.disabled = true;
+    root.ariaLabel = 'Main Shell';
+    title.text = 'Updated';
+    const rect = root.getBoundingClientRect();
+    expect(rect.width).toBe(400);
+    expect(rect.height).toBe(240);
+    expect(barrierLog).toEqual(['ExecBatch:2', 'GetBoundingRectJson:1']);
+
+    const batch2 = decodeMasonBatch(batches[1]!.cmds, batches[1]!.strs);
+    expect(
+      batch2.commands.some(
+        (c) =>
+          c.opcode === MasonBatchOpcode.OP_SET_PSEUDO_STATE &&
+          (c.pseudoMask & MasonBatchPseudoState.Disabled) !== 0,
+      ),
+    ).toBe(true);
+    expect(
+      batch2.commands.some(
+        (c) =>
+          c.opcode === MasonBatchOpcode.OP_SET_ARIA &&
+          c.propId === MasonBatchAriaProp.Label &&
+          c.value === 'Main Shell',
+      ),
+    ).toBe(true);
+    expect(
+      batch2.commands.some((c) => c.opcode === MasonBatchOpcode.OP_SET_TEXT && c.value === 'Updated'),
+    ).toBe(true);
+
+    // Additional read barriers: scrollOffset, captureRootPng, dumpTreeJson, simulateEvent
+    barrierLog.length = 0;
+    scroll.scrollTo(10, 20, true);
+    expect(scroll.scrollLeft).toBe(16);
+    expect(barrierLog).toEqual(['ExecBatch:3', 'GetScrollOffsetJson:4']);
+
+    barrierLog.length = 0;
+    title.text = 'Before Capture';
+    expect(captureMasonRootPng('out.png')).toBe('out.png');
+    expect(barrierLog).toEqual(['ExecBatch:4', 'CaptureRootPng:out.png']);
+
+    barrierLog.length = 0;
+    title.text = 'Before Dump';
+    expect(dumpMasonTreeJson()).toBe('[{"nodeId":1}]');
+    expect(barrierLog).toEqual(['ExecBatch:5', 'DumpTreeJson']);
+
+    barrierLog.length = 0;
     let seenScrollY = -1;
     scroll.addEventListener('scroll', (ev: any) => {
       seenScrollY = ev.scrollY;
     });
-    scroll._setupUI(null);
-    expect(batchCalls).toContain(`CreateNode:${MasonSabOpcode.SCROLL}`);
-    expect(v2Calls).toHaveLength(0);
-    expect(batchEventCb).not.toBeNull();
-    // Modular BatchExecutor emits web-standard scrollLeft/scrollTop
-    batchEventCb!(20, 'scroll', JSON.stringify({ scrollLeft: 12, scrollTop: 340 }));
+    expect(simulateMasonEvent(4, 'scroll', JSON.stringify({ scrollLeft: 12, scrollTop: 340 }))).toBe(true);
+    expect(barrierLog[0]).toBe('ExecBatch:6');
+    expect(barrierLog[1]).toBe('SimulateEvent:4:scroll');
     expect(seenScrollY).toBe(340);
-    expect(scroll.verticalOffset).toBe(340);
-    expect(scroll.horizontalOffset).toBe(12);
-    scroll._tearDownUI(true);
 
-    // Explicit global override selects NsMasonWinUIBackend escape hatch
-    g['__NS_MASON_BACKEND'] = 'v2';
-    expect(getResolvedWinUIMasonBackendName()).toBe('v2');
-    const vFallback = new MasonView();
-    vFallback._setupUI(null);
-    expect(v2Calls).toContain(`CreateNode:${MasonSabOpcode.VIEW}`);
-    vFallback._tearDownUI(true);
+    root._tearDownUI(true);
+    flushMasonBatchQueue();
+    const lastBatch = decodeMasonBatch(batches[batches.length - 1]!.cmds, batches[batches.length - 1]!.strs);
+    expect(lastBatch.commands.some((c) => c.opcode === MasonBatchOpcode.OP_DESTROY_NODE)).toBe(true);
+  });
 
-    // C# env helper (`GetConfiguredBackend() === 'v2'`) also selects v2 escape hatch when global override is unset
-    delete g['__NS_MASON_BACKEND'];
-    setMasonV2HostAdapter(null);
-    envMode = 'v2';
-    expect(getResolvedWinUIMasonBackendName()).toBe('v2');
+  it('wires Android (NsMasonBatchAndroid), Linux (MasonLinuxBatchBridge), and iOS (NsMasonBatchIOS) 1-crossing batch hooks with graceful fallback', async () => {
+    // 0. When no native batch bridge is loaded, falls back gracefully to headless
+    expect(getMasonV2HostAdapter().kind).toBe('headless');
+
+    // 1. Android NsMasonBatchAndroid
+    const androidBatches: Array<{ cmds: Uint8Array; strs: Uint8Array }> = [];
+    const mockAndroidBatch: MasonBatchAndroidBridge = {
+      exec: (cmdBytes: unknown, strBytes: unknown) => {
+        const c = cmdBytes as Uint8Array;
+        const s = (strBytes as Uint8Array) ?? new Uint8Array(0);
+        androidBatches.push({ cmds: c.slice(), strs: s.slice() });
+        return decodeMasonBatch(c, s).commands.length;
+      },
+      getView: (id) => ({ androidViewId: id }),
+      getRectArray: () => [2, 4, 320, 64],
+    };
+    (globalThis as Record<string, unknown>)['__nsMasonAndroidBatch'] = mockAndroidBatch;
+    expect(getMasonV2HostAdapter().kind).toBe('android-batch');
+
+    const aRoot = new MasonView();
+    const aText = new MasonText();
+    aText.text = 'Android Modular';
+    aRoot.addChild(aText);
+    aRoot._setupUI(null);
+    expect(androidBatches).toHaveLength(0);
+    // Synchronous getBoundingClientRect flushes batch first
+    const aRect = aRoot.getBoundingClientRect();
+    expect(androidBatches).toHaveLength(1);
+    expect(aRect.width).toBe(320);
+    expect(aRect.height).toBe(64);
+    const aDecoded = decodeMasonBatch(androidBatches[0]!.cmds, androidBatches[0]!.strs);
+    expect(
+      aDecoded.commands.some((c) => c.opcode === MasonBatchOpcode.OP_SET_TEXT && c.value === 'Android Modular'),
+    ).toBe(true);
+    aRoot._tearDownUI(true);
+    flushMasonBatchQueue();
+
+    // 2. Linux MasonLinuxBatchBridge
+    cleanupGlobals();
+    const linuxBatches: Array<{ cmds: Uint8Array; strs: Uint8Array }> = [];
+    const mockLinuxBatch: MasonBatchLinuxBridge = {
+      exec: (cmds, strs = new Uint8Array(0)) => {
+        linuxBatches.push({ cmds: cmds.slice(), strs: strs.slice() });
+        return decodeMasonBatch(cmds, strs).commands.length;
+      },
+      getWidget: (id) => ({ gtkBatchId: id }),
+      getRect: () => ({ x: 1, y: 2, width: 256, height: 128 }),
+    };
+    (globalThis as Record<string, unknown>)['__nsMasonLinuxBatch'] = mockLinuxBatch;
+    expect(getMasonV2HostAdapter().kind).toBe('linux-gtk4');
+
+    const lRoot = new MasonView();
+    const lText = new MasonText();
+    lText.text = 'Linux Modular';
+    lRoot.addChild(lText);
+    lRoot._setupUI(null);
+    await Promise.resolve();
+    expect(linuxBatches).toHaveLength(1);
+    expect(lRoot.getBoundingClientRect().width).toBe(256);
+    const lDecoded = decodeMasonBatch(linuxBatches[0]!.cmds, linuxBatches[0]!.strs);
+    expect(
+      lDecoded.commands.some((c) => c.opcode === MasonBatchOpcode.OP_SET_TEXT && c.value === 'Linux Modular'),
+    ).toBe(true);
+    lRoot._tearDownUI(true);
+    flushMasonBatchQueue();
+
+    // 3. iOS NsMasonBatchIOS
+    cleanupGlobals();
+    const iosBatches: Array<{ cmds: Uint8Array; strs: Uint8Array }> = [];
+    const mockIOSBatch: MasonBatchIOSBridge = {
+      exec: (cmds, strs = new Uint8Array(0)) => {
+        iosBatches.push({ cmds: cmds.slice(), strs: strs.slice() });
+        return decodeMasonBatch(cmds, strs).commands.length;
+      },
+      getView: (id) => ({ iosViewId: id }),
+      getRectForNodeId: () => ({ origin: { x: 0, y: 12 }, size: { width: 390, height: 84 } }),
+    };
+    (globalThis as Record<string, unknown>)['NsMasonBatchIOS'] = mockIOSBatch;
+    expect(getMasonV2HostAdapter().kind).toBe('ios-batch');
+
+    const iRoot = new MasonView();
+    const iText = new MasonText();
+    iText.text = 'iOS Modular';
+    iRoot.addChild(iText);
+    iRoot._setupUI(null);
+    await Promise.resolve();
+    expect(iosBatches).toHaveLength(1);
+    expect(iRoot.getBoundingClientRect().width).toBe(390);
+    expect(iRoot.getBoundingClientRect().height).toBe(84);
+    const iDecoded = decodeMasonBatch(iosBatches[0]!.cmds, iosBatches[0]!.strs);
+    expect(
+      iDecoded.commands.some((c) => c.opcode === MasonBatchOpcode.OP_SET_TEXT && c.value === 'iOS Modular'),
+    ).toBe(true);
+    iRoot._tearDownUI(true);
+    flushMasonBatchQueue();
+
+    // 4. Verify MasonBatchEncoder round-trip for every core opcode directly
+    const enc = new MasonBatchEncoder();
+    enc
+      .createNode(1, MasonBatchNodeKind.View)
+      .createNode(2, MasonBatchNodeKind.Text)
+      .insertChild(1, 2, 0)
+      .applyCssDecls(1, 'display:flex;gap:8px;')
+      .setText(2, 'Hello')
+      .setPseudoState(1, MasonBatchPseudoState.Hover | MasonBatchPseudoState.Focus)
+      .setAria(1, MasonBatchAriaProp.Role, 'button')
+      .removeChild(1, 2)
+      .destroyNode(2);
+    const encoded = enc.finish();
+    const roundTrip = decodeMasonBatch(encoded.commands, encoded.strings);
+    expect(roundTrip.commands).toHaveLength(9);
   });
 });

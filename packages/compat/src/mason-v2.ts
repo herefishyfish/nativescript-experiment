@@ -9,6 +9,33 @@
 import { LayoutBase } from './layouts/layout-base.js';
 import type { CompatKernelHost } from './kernel-host.js';
 import {
+  MASON_BATCH_HEADER_SIZE,
+  MASON_BATCH_MAGIC,
+  MASON_BATCH_VERSION,
+  MasonBatchAriaProp,
+  MasonBatchEncoder,
+  MasonBatchEventMask,
+  MasonBatchInputProp,
+  MasonBatchNodeFlag,
+  MasonBatchNodeKind,
+  MasonBatchOpcode,
+  MasonBatchPseudoState,
+  MasonBatchScrollExtra,
+  MasonBatchScrollFlag,
+  computeMasonPseudoMask,
+  decodeMasonBatch,
+  mapAriaAttrToBatchProp,
+  mapMasonOpcodeToBatchKind,
+  translateMasonV2EventMaskToBatch,
+  type DecodedBatchCommand,
+  type DecodedMasonBatch,
+  type MasonBatchAriaPropValue,
+  type MasonBatchInputPropValue,
+  type MasonBatchNodeKindValue,
+  type MasonBatchOpcodeValue,
+  type MasonBatchResult,
+} from './mason-batch-encoder.js';
+import {
   buildMasonCssBlock,
   clearMasonCssCache,
   flushPendingMasonCssSyncs,
@@ -36,9 +63,37 @@ import {
   type StandardSabSession,
 } from './sab-android.js';
 import { View, type ViewBase } from './view.js';
-import { defineAriaProperties } from './web/aria.js';
+import { defineAriaProperties, registerMasonAriaBatchSink } from './web/aria.js';
 import { notifyMasonLayoutChange } from './web/observers.js';
 import { attachWinUIChild, detachWinUIChild, isWinUIPanel } from './windows-winui.js';
+
+export {
+  MASON_BATCH_HEADER_SIZE,
+  MASON_BATCH_MAGIC,
+  MASON_BATCH_VERSION,
+  MasonBatchAriaProp,
+  MasonBatchEncoder,
+  MasonBatchEventMask,
+  MasonBatchInputProp,
+  MasonBatchNodeFlag,
+  MasonBatchNodeKind,
+  MasonBatchOpcode,
+  MasonBatchPseudoState,
+  MasonBatchScrollExtra,
+  MasonBatchScrollFlag,
+  computeMasonPseudoMask,
+  decodeMasonBatch,
+  mapAriaAttrToBatchProp,
+  mapMasonOpcodeToBatchKind,
+  translateMasonV2EventMaskToBatch,
+  type DecodedBatchCommand,
+  type DecodedMasonBatch,
+  type MasonBatchAriaPropValue,
+  type MasonBatchInputPropValue,
+  type MasonBatchNodeKindValue,
+  type MasonBatchOpcodeValue,
+  type MasonBatchResult,
+};
 
 export interface MasonHtmlHooks {
   setInnerHtml(view: ViewBase, html: string): void;
@@ -197,8 +252,10 @@ export interface MasonPointerEvent extends MasonPointerEventPayload {
 
 export type MasonV2HostKind =
   | 'android-sab'
+  | 'android-batch'
   | 'windows-winui'
   | 'linux-gtk4'
+  | 'ios-batch'
   | 'desktop-kernel'
   | 'headless';
 
@@ -250,21 +307,28 @@ export interface MasonV2HostAdapter {
   setPointerCapture(view: View, nodeId: number, pointerId: number): boolean;
   releasePointerCapture(view: View, nodeId: number, pointerId: number): void;
   enableEvents(view: View, nodeId: number, eventMask: number): void;
+  setPseudoState?(view: View, nodeId: number, pseudoMask: number): void;
+  setAria?(view: View, nodeId: number, propId: number, value: string): void;
+  flushBatch?(): number;
 }
 
-/** Exact C# WinUI 3 bridge exposed via `@nativescript/windows` DotNetBridge. */
+/** Exact C# WinUI 3 modular batch bridge (`NsMasonBatchWinUIBackend`) exposed via `@nativescript/windows` DotNetBridge. */
 export interface MasonV2WinUIBridge {
   Instance?: MasonV2WinUIBridge;
-  CreateNode(opcode: number): number;
+  ExecBatch?(cmdBytes: Uint8Array, strBytes: Uint8Array): number;
+  ExecBatchSlice?(cmdBytes: Uint8Array, cmdLen: number, strBytes: Uint8Array, strLen: number): number;
+  FlushBatch?(): number;
+  CreateNode?(opcode: number): number;
   AdoptForeignElement?(nativeElement: unknown): number;
-  DestroyNode(nodeId: number): void;
+  DestroyNode?(nodeId: number): void;
   GetNativeView?(nodeId: number): unknown;
-  AppendChild(parentId: number, childId: number): void;
-  InsertChild(parentId: number, childId: number, index: number): void;
-  RemoveChild(parentId: number, childId: number): void;
+  GetNativeElement?(nodeId: number): unknown;
+  AppendChild?(parentId: number, childId: number): void;
+  InsertChild?(parentId: number, childId: number, index: number): void;
+  RemoveChild?(parentId: number, childId: number): void;
   SetRoot?(nodeId: number): void;
   MarkDirty?(nodeId: number): void;
-  ApplyCssBlock(nodeId: number, cssBlock: string): void;
+  ApplyCssBlock?(nodeId: number, cssBlock: string): void;
   SetOpacity?(nodeId: number, opacity: number): void;
   SetClip?(nodeId: number, clip: boolean): void;
   SetTransform?(nodeId: number, tx: number, ty: number, sx: number, sy: number, rotateDeg: number): void;
@@ -274,6 +338,7 @@ export interface MasonV2WinUIBridge {
   SetImageStretch?(nodeId: number, stretch: string): void;
   SetScrollOptions?(nodeId: number, orientation: string, showIndicator: boolean): void;
   ScrollTo?(nodeId: number, x: number, y: number, animated: boolean): void;
+  GetScrollOffset?(nodeId: number): ArrayLike<number> | null;
   GetScrollOffsetJson?(nodeId: number): string;
   SetInputProps?(
     nodeId: number,
@@ -288,12 +353,64 @@ export interface MasonV2WinUIBridge {
   SetInputHint?(nodeId: number, hint: string): void;
   FocusNode?(nodeId: number): void;
   BlurNode?(nodeId: number): void;
+  GetRect?(nodeId: number): ArrayLike<number> | null;
   GetBoundingRectJson?(nodeId: number): string;
   SetPointerCapture?(nodeId: number, pointerId: number): boolean;
   ReleasePointerCapture?(nodeId: number, pointerId: number): void;
   SetEventCallback?(cb: ((nodeId: number, eventType: string, payloadJson: string) => void) | null): void;
   EnableEvents?(nodeId: number, eventMask: number): void;
-  GetConfiguredBackend?(): string;
+  SetEventMask?(nodeId: number, eventMask: number): void;
+  SetPseudoState?(nodeId: number, pseudoMask: number): void;
+  SetAria?(nodeId: number, propId: number, value: string): void;
+  CaptureRootPng?(pngPath: string): string;
+  DumpTreeJson?(): string;
+  SimulateEvent?(nodeId: number, eventType: string, payloadJson: string): boolean;
+}
+
+/** Modular Android `MASON_BATCH_PROTOCOL v1` bridge (`org.nativescript.mason.NsMasonBatchAndroid`). */
+export interface MasonBatchAndroidBridge {
+  shared?: MasonBatchAndroidBridge;
+  context?: unknown;
+  exec?(...args: unknown[]): number;
+  execBytes?(
+    context: unknown,
+    cmdBytes: Uint8Array,
+    cmdLen?: number,
+    strBytes?: Uint8Array | null,
+    strLen?: number,
+  ): number;
+  getView?(nodeId: number): unknown;
+  registerForeignView?(nodeId: number, nativeView: unknown): void;
+  getRectArray?(nodeId: number): ArrayLike<number> | null;
+  getRect?(nodeId: number, out?: Float32Array): boolean | { x: number; y: number; width: number; height: number } | null;
+  setEventListener?(listener: unknown): void;
+  setEventCallback?(cb: ((nodeId: number, eventType: string, payloadJson: string) => void) | null): void;
+  clear?(): void;
+}
+
+/** Modular Linux `MASON_BATCH_PROTOCOL v1` bridge (`MasonLinuxBatchBridge` / `libmasonkit.so`). */
+export interface MasonBatchLinuxBridge {
+  exec(commands: Uint8Array, strings?: Uint8Array): number;
+  getWidget?(nodeId: number): unknown;
+  registerForeign?(nodeId: number, widget: unknown): boolean;
+  getRect?(nodeId: number): { x: number; y: number; width: number; height: number } | null;
+  setEventCallback?(cb: ((nodeId: number, eventType: string, payloadJson: string) => void) | null): void;
+  isDestroyed?: boolean;
+}
+
+/** Modular iOS/macOS `MASON_BATCH_PROTOCOL v1` bridge (`NsMasonBatchIOS` / `MasonBatchExecutor`). */
+export interface MasonBatchIOSBridge {
+  shared?: MasonBatchIOSBridge;
+  exec?(commands: Uint8Array, strings?: Uint8Array): number;
+  execute?(commands: Uint8Array, strings?: Uint8Array): number;
+  executeCommandsStrings?(commands: unknown, strings: unknown): number;
+  getView?(nodeId: number): unknown;
+  viewForNodeId?(nodeId: number): unknown;
+  registerForeignView?(nodeIdOrView: unknown, viewOrNodeId?: unknown): void;
+  getRect?(nodeId: number): { x: number; y: number; width: number; height: number } | ArrayLike<number> | null;
+  getRectForNodeId?(nodeId: number): { origin?: { x: number; y: number }; size?: { width: number; height: number }; x?: number; y?: number; width?: number; height?: number } | null;
+  setEventCallback?(cb: ((nodeId: number, eventType: string, payloadJson: string) => void) | null): void;
+  onEvent?: ((nodeId: number, eventType: string, payload: unknown) => void) | null;
 }
 
 /** Structured JS wrapper or FFI facade for Linux GTK4 `libns_mason_v2_gtk4.so`. */
@@ -354,79 +471,205 @@ function getMasonBinding(view: ViewBase): MasonNodeBinding | undefined {
   return masonNodeBindings.get(view);
 }
 
+function isWinUIBridgeCandidate(raw: MasonV2WinUIBridge | undefined): boolean {
+  return Boolean(
+    raw &&
+      (typeof raw.ExecBatch === 'function' ||
+        typeof raw.ExecBatchSlice === 'function' ||
+        typeof raw.CreateNode === 'function'),
+  );
+}
+
 function unwrapWinUIBridgeCandidate(raw: MasonV2WinUIBridge | undefined): MasonV2WinUIBridge | null {
   if (!raw) return null;
-  // On @nativescript/windows DotNetBridge, NsMasonWinUIBackend / NsMasonBatchWinUIBackend are class/type proxies
+  // On @nativescript/windows DotNetBridge, NsMasonBatchWinUIBackend is a class/type proxy
   // whose bridge methods are `public static`, while `.Instance` is an instance proxy
   // whose property trap returns callable functions that fail with `isStatic: false`.
-  // Prefer `raw` directly whenever it exposes `CreateNode`; only fall back to `raw.Instance`
-  // for explicit mock instance holders that do not expose static methods on `raw`.
-  if (typeof raw.CreateNode === 'function') {
+  // Prefer `raw` directly whenever it exposes `ExecBatch` or `CreateNode`; only fall back to
+  // `raw.Instance` for explicit mock instance holders that do not expose static methods on `raw`.
+  if (isWinUIBridgeCandidate(raw)) {
     return raw;
   }
   const inst = raw.Instance;
-  return inst && typeof inst.CreateNode === 'function' ? inst : null;
+  return inst && isWinUIBridgeCandidate(inst) ? inst : null;
 }
 
-let cachedEnvBackendBridge: unknown = null;
-let cachedEnvBackendValue: string | null = null;
-
-function readConfiguredWinUIMasonBackend(batchRaw: MasonV2WinUIBridge | undefined): string {
-  const g = globalThis as Record<string, any>;
-  if (typeof g['__NS_MASON_BACKEND'] === 'string' && g['__NS_MASON_BACKEND'].trim()) {
-    return g['__NS_MASON_BACKEND'].trim().toLowerCase();
-  }
-  const procEnv = g['process']?.env?.['NS_MASON_BACKEND'];
-  if (typeof procEnv === 'string' && procEnv.trim()) {
-    return procEnv.trim().toLowerCase();
-  }
-  if (batchRaw && typeof batchRaw.GetConfiguredBackend === 'function') {
-    if (cachedEnvBackendBridge !== batchRaw) {
-      cachedEnvBackendBridge = batchRaw;
-      try {
-        cachedEnvBackendValue = String(batchRaw.GetConfiguredBackend() ?? '').trim().toLowerCase();
-      } catch {
-        cachedEnvBackendValue = '';
-      }
-    }
-    if (cachedEnvBackendValue) {
-      return cachedEnvBackendValue;
-    }
-  }
-  return '';
-}
-
-/** Returns `'modular'` when Windows resolves `NsMasonBatchWinUIBackend` (default), `'v2'` for `NsMasonWinUIBackend`, or `null`. */
-export function getResolvedWinUIMasonBackendName(): 'modular' | 'v2' | null {
-  const g = globalThis as Record<string, any>;
-  const ns = g['NativeScript']?.Experiment?.MasonV2;
-  if (!ns) return null;
-  const v2Raw = ns.NsMasonWinUIBackend as MasonV2WinUIBridge | undefined;
-  const batchRaw = ns.NsMasonBatchWinUIBackend as MasonV2WinUIBridge | undefined;
-  const v2 = unwrapWinUIBridgeCandidate(v2Raw);
-  const batch = unwrapWinUIBridgeCandidate(batchRaw);
-  const mode = readConfiguredWinUIMasonBackend(batchRaw);
-  if (mode === 'v2' || mode === 'legacy') {
-    if (v2) return 'v2';
-    if (batch) return 'modular';
-    return null;
-  }
-  if (batch) return 'modular';
-  if (v2) return 'v2';
-  return null;
+/** Returns `'modular'` when Windows resolves `NsMasonBatchWinUIBackend`, or `null`. */
+export function getResolvedWinUIMasonBackendName(): 'modular' | null {
+  return resolveWinUIBridge() !== null ? 'modular' : null;
 }
 
 function resolveWinUIBridge(): MasonV2WinUIBridge | null {
   const g = globalThis as Record<string, any>;
-  const ns = g['NativeScript']?.Experiment?.MasonV2;
-  if (!ns) return null;
-  const v2Raw = ns.NsMasonWinUIBackend as MasonV2WinUIBridge | undefined;
-  const batchRaw = ns.NsMasonBatchWinUIBackend as MasonV2WinUIBridge | undefined;
-  const mode = readConfiguredWinUIMasonBackend(batchRaw);
-  if (mode === 'v2' || mode === 'legacy') {
-    return unwrapWinUIBridgeCandidate(v2Raw) ?? unwrapWinUIBridgeCandidate(batchRaw);
+  const batchRaw = g['NativeScript']?.Experiment?.MasonV2?.NsMasonBatchWinUIBackend as
+    | MasonV2WinUIBridge
+    | undefined;
+  return unwrapWinUIBridgeCandidate(batchRaw);
+}
+
+function resolveAndroidContext(): unknown {
+  const g = globalThis as Record<string, any>;
+  if (g['__nsAndroidContext']) return g['__nsAndroidContext'];
+  const app = g['__nsApplication'] ?? g['Application'];
+  const androidApp = app?.android;
+  return androidApp?.foregroundActivity ?? androidApp?.startActivity ?? androidApp?.context ?? null;
+}
+
+function resolveAndroidBatchBridge(): MasonBatchAndroidBridge | null {
+  const g = globalThis as Record<string, any>;
+  const direct = g['__nsMasonAndroidBatch'] as MasonBatchAndroidBridge | undefined;
+  const candidate =
+    direct ??
+    (g['org']?.nativescript?.mason?.NsMasonBatchAndroid as MasonBatchAndroidBridge | undefined);
+  if (!candidate) return null;
+  const bridge =
+    typeof candidate.exec === 'function' || typeof candidate.execBytes === 'function'
+      ? candidate
+      : candidate.shared &&
+          (typeof candidate.shared.exec === 'function' || typeof candidate.shared.execBytes === 'function')
+        ? candidate.shared
+        : null;
+  if (!bridge) return null;
+  // Kotlin static NsMasonBatchAndroid requires an Android Context unless a JS 2-arg facade is installed.
+  if (
+    typeof bridge.execBytes === 'function' &&
+    typeof bridge.exec !== 'function' &&
+    !bridge.context &&
+    !resolveAndroidContext()
+  ) {
+    return null;
   }
-  return unwrapWinUIBridgeCandidate(batchRaw) ?? unwrapWinUIBridgeCandidate(v2Raw);
+  return bridge;
+}
+
+function resolveLinuxBatchBridge(): MasonBatchLinuxBridge | null {
+  const g = globalThis as Record<string, any>;
+  const candidate = (g['__nsMasonLinuxBatch'] ?? g['MasonLinuxBatchBridge']) as
+    | MasonBatchLinuxBridge
+    | undefined;
+  if (!candidate || typeof candidate.exec !== 'function' || candidate.isDestroyed === true) {
+    return null;
+  }
+  return candidate;
+}
+
+function resolveIOSBatchBridge(): MasonBatchIOSBridge | null {
+  const g = globalThis as Record<string, any>;
+  const raw = (g['__nsMasonIOSBatch'] ?? g['NsMasonBatchIOS'] ?? g['MasonBatchExecutor']) as
+    | MasonBatchIOSBridge
+    | undefined;
+  if (!raw) return null;
+  const hasExec = (b: MasonBatchIOSBridge | undefined): boolean =>
+    Boolean(
+      b &&
+        (typeof b.exec === 'function' ||
+          typeof b.execute === 'function' ||
+          typeof b.executeCommandsStrings === 'function'),
+    );
+  if (hasExec(raw)) return raw;
+  return raw.shared && hasExec(raw.shared) ? raw.shared : null;
+}
+
+function mapStretchToObjectFit(stretch: string): string {
+  switch (stretch.trim().toLowerCase()) {
+    case 'aspectfill':
+    case 'cover':
+      return 'cover';
+    case 'aspectfit':
+    case 'contain':
+      return 'contain';
+    case 'none':
+      return 'none';
+    default:
+      return 'fill';
+  }
+}
+
+function computeScrollFlags(orientation: string, showIndicator: boolean): number {
+  const o = (orientation || 'vertical').trim().toLowerCase();
+  let flags = 0;
+  if (o === 'horizontal' || o === 'both') flags |= MasonBatchScrollFlag.ScrollX;
+  if (o !== 'horizontal') flags |= MasonBatchScrollFlag.ScrollY;
+  if (showIndicator) flags |= MasonBatchScrollFlag.ShowIndicator;
+  return flags;
+}
+
+const DEFAULT_SCROLL_FLAGS = MasonBatchScrollFlag.ScrollY | MasonBatchScrollFlag.ShowIndicator;
+
+/**
+ * Shared 1-crossing JS->Native `MASON_BATCH_PROTOCOL v1` frame queue used across
+ * Windows (`NsMasonBatchWinUIBackend`), Android (`NsMasonBatchAndroid`),
+ * Linux (`MasonLinuxBatchBridge`), and iOS (`NsMasonBatchIOS`).
+ *
+ * Accumulates high-frequency tree/style/text/event/pseudo/ARIA mutations into one
+ * `MasonBatchEncoder` binary slab and flushes in a single native crossing per microtask
+ * or immediately before any synchronous read barrier.
+ */
+class MasonBatchFrameQueue {
+  readonly encoder = new MasonBatchEncoder();
+  readonly scrollFlags = new Map<number, number>();
+  nextNodeId = 1;
+  pendingRootId = 0;
+  flushScheduled = false;
+  totalFlushes = 0;
+  totalCommands = 0;
+
+  constructor(
+    private readonly execFn: (commands: Uint8Array, strings: Uint8Array) => number,
+    private readonly onAfterFlush?: (pendingRootId: number) => void,
+  ) {}
+
+  reset(): void {
+    this.encoder.reset();
+    this.scrollFlags.clear();
+    this.nextNodeId = 1;
+    this.pendingRootId = 0;
+    this.flushScheduled = false;
+    this.totalFlushes = 0;
+    this.totalCommands = 0;
+  }
+
+  allocateNodeId(): number {
+    return this.nextNodeId++;
+  }
+
+  syncExternalNodeId(id: number): void {
+    if (id >= this.nextNodeId) {
+      this.nextNodeId = id + 1;
+    }
+  }
+
+  schedule(): void {
+    if (this.flushScheduled) return;
+    this.flushScheduled = true;
+    const run = () => {
+      this.flush();
+    };
+    if (typeof queueMicrotask === 'function') {
+      queueMicrotask(run);
+    } else {
+      Promise.resolve().then(run);
+    }
+  }
+
+  flush(): number {
+    this.flushScheduled = false;
+    const rootId = this.pendingRootId;
+    const count = this.encoder.commandCount;
+    let res = 0;
+    if (count > 0) {
+      const { commands, strings } = this.encoder.finish();
+      this.encoder.reset();
+      res = this.execFn(commands, strings);
+      this.totalFlushes++;
+      this.totalCommands += count;
+    }
+    if (rootId > 0) {
+      this.pendingRootId = 0;
+      this.onAfterFlush?.(rootId);
+    }
+    return res;
+  }
 }
 
 let cachedFlatLinuxEngine: unknown = null;
@@ -576,6 +819,7 @@ function dispatchNativeBridgeEvent(
   if (eventType === 'focus' || eventType === 'blur') {
     if (eventType === 'focus') view.addPseudoClass('focus');
     else view.deletePseudoClass('focus');
+    syncMasonPseudoState(view);
     view.notify({ eventName: eventType, object: view, target: view, currentTarget: view });
     return;
   }
@@ -585,26 +829,68 @@ function dispatchNativeBridgeEvent(
 
 /* ---- Built-in Cross-Platform Adapters ---- */
 
-function createWinUIMasonAdapter(): MasonV2HostAdapter {
+function createWinUIMasonAdapter(): MasonV2HostAdapter & { resetState(): void } {
   const nodes = new Map<number, View>();
   let wiredBridge: MasonV2WinUIBridge | null = null;
+
+  const queue = new MasonBatchFrameQueue(
+    (commands, strings) => {
+      const b = resolveWinUIBridge();
+      if (!b) return 0;
+      if (typeof b.ExecBatch === 'function') {
+        return b.ExecBatch(commands, strings);
+      }
+      if (typeof b.ExecBatchSlice === 'function') {
+        return b.ExecBatchSlice(commands, commands.byteLength, strings, strings.byteLength);
+      }
+      return 0;
+    },
+    (rootId) => {
+      resolveWinUIBridge()?.SetRoot?.(rootId);
+    },
+  );
+
+  const canBatch = (b: MasonV2WinUIBridge | null): boolean =>
+    Boolean(b && (typeof b.ExecBatch === 'function' || typeof b.ExecBatchSlice === 'function'));
 
   const ensureWired = (bridge: MasonV2WinUIBridge): void => {
     if (wiredBridge === bridge) return;
     wiredBridge = bridge;
+    queue.reset();
+    nodes.clear();
     bridge.SetEventCallback?.((nodeId, evType, json) => {
       dispatchNativeBridgeEvent(nodes, nodeId, evType, json);
     });
   };
 
+  const flushIfBatched = (): number => {
+    if (queue.encoder.commandCount > 0 || queue.pendingRootId > 0) {
+      return queue.flush();
+    }
+    return 0;
+  };
+
   return {
     kind: 'windows-winui',
+    resetState() {
+      wiredBridge = null;
+      nodes.clear();
+      queue.reset();
+    },
     isAvailable: () => resolveWinUIBridge() !== null,
+    flushBatch: () => flushIfBatched(),
     createNode(view, opcode) {
       const b = resolveWinUIBridge();
       if (!b) return 0;
       ensureWired(b);
-      const id = b.CreateNode(opcode);
+      if (canBatch(b)) {
+        const id = queue.allocateNodeId();
+        nodes.set(id, view);
+        queue.encoder.createNode(id, mapMasonOpcodeToBatchKind(opcode));
+        queue.schedule();
+        return id;
+      }
+      const id = b.CreateNode?.(opcode) ?? 0;
       if (id > 0) nodes.set(id, view);
       return id;
     },
@@ -612,66 +898,213 @@ function createWinUIMasonAdapter(): MasonV2HostAdapter {
       const b = resolveWinUIBridge();
       if (!b || typeof b.AdoptForeignElement !== 'function') return 0;
       ensureWired(b);
+      flushIfBatched();
       const id = b.AdoptForeignElement(nativeElement);
-      if (id > 0) nodes.set(id, view);
+      if (id > 0) {
+        queue.syncExternalNodeId(id);
+        nodes.set(id, view);
+      }
       return id;
     },
     destroyNode(_view, nodeId) {
       nodes.delete(nodeId);
-      resolveWinUIBridge()?.DestroyNode(nodeId);
+      queue.scrollFlags.delete(nodeId);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        queue.encoder.destroyNode(nodeId);
+        queue.schedule();
+        return;
+      }
+      b.DestroyNode?.(nodeId);
     },
     getNativeView(_view, nodeId) {
-      return resolveWinUIBridge()?.GetNativeView?.(nodeId);
+      const b = resolveWinUIBridge();
+      if (!b) return undefined;
+      flushIfBatched();
+      return b.GetNativeView?.(nodeId) ?? b.GetNativeElement?.(nodeId);
     },
     appendChild(_p, parentId, _c, childId) {
-      resolveWinUIBridge()?.AppendChild(parentId, childId);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        queue.encoder.insertChild(parentId, childId, -1);
+        queue.schedule();
+        return;
+      }
+      b.AppendChild?.(parentId, childId);
     },
     insertChild(_p, parentId, _c, childId, index) {
-      resolveWinUIBridge()?.InsertChild(parentId, childId, index);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        queue.encoder.insertChild(parentId, childId, index);
+        queue.schedule();
+        return;
+      }
+      b.InsertChild?.(parentId, childId, index);
     },
     removeChild(_p, parentId, _c, childId) {
-      resolveWinUIBridge()?.RemoveChild(parentId, childId);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        queue.encoder.removeChild(parentId, childId);
+        queue.schedule();
+        return;
+      }
+      b.RemoveChild?.(parentId, childId);
     },
     setRoot(_v, nodeId) {
-      resolveWinUIBridge()?.SetRoot?.(nodeId);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        queue.pendingRootId = nodeId;
+        queue.schedule();
+        return;
+      }
+      b.SetRoot?.(nodeId);
     },
     applyCssBlock(_v, nodeId, css) {
-      resolveWinUIBridge()?.ApplyCssBlock(nodeId, css);
+      if (!css) return;
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        queue.encoder.applyCssDecls(nodeId, css);
+        queue.schedule();
+        return;
+      }
+      b.ApplyCssBlock?.(nodeId, css);
     },
     setOpacity(_v, nodeId, opacity) {
-      resolveWinUIBridge()?.SetOpacity?.(nodeId, opacity);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        queue.encoder.applyCssDecls(nodeId, `opacity:${opacity};`);
+        queue.schedule();
+        return;
+      }
+      b.SetOpacity?.(nodeId, opacity);
     },
     setClip(_v, nodeId, clip) {
-      resolveWinUIBridge()?.SetClip?.(nodeId, clip);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        queue.encoder.applyCssDecls(nodeId, clip ? 'overflow:hidden;' : 'overflow:visible;');
+        queue.schedule();
+        return;
+      }
+      b.SetClip?.(nodeId, clip);
     },
     setTransform(_v, nodeId, tx, ty, sx, sy, rot) {
-      resolveWinUIBridge()?.SetTransform?.(nodeId, tx, ty, sx, sy, rot);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        queue.encoder.applyCssDecls(
+          nodeId,
+          `transform:translate(${tx}px, ${ty}px) rotate(${rot}deg) scale(${sx}, ${sy});`,
+        );
+        queue.schedule();
+        return;
+      }
+      b.SetTransform?.(nodeId, tx, ty, sx, sy, rot);
     },
     setText(_v, nodeId, text) {
-      resolveWinUIBridge()?.SetText?.(nodeId, text);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        queue.encoder.setText(nodeId, text ?? '');
+        queue.schedule();
+        return;
+      }
+      b.SetText?.(nodeId, text);
     },
     setFontFamily(_v, nodeId, family) {
-      resolveWinUIBridge()?.SetFontFamily?.(nodeId, family);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        if (family) {
+          queue.encoder.applyCssDecls(nodeId, `font-family:${family};`);
+          queue.schedule();
+        }
+        return;
+      }
+      b.SetFontFamily?.(nodeId, family);
     },
     setImageSrc(_v, nodeId, src) {
-      resolveWinUIBridge()?.SetImageSrc?.(nodeId, src);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        queue.encoder.setImageSrc(nodeId, src ?? '');
+        queue.schedule();
+        return;
+      }
+      b.SetImageSrc?.(nodeId, src);
     },
     setImageStretch(_v, nodeId, stretch) {
-      resolveWinUIBridge()?.SetImageStretch?.(nodeId, stretch);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        if (stretch) {
+          queue.encoder.applyCssDecls(nodeId, `object-fit:${mapStretchToObjectFit(stretch)};`);
+          queue.schedule();
+        }
+        return;
+      }
+      b.SetImageStretch?.(nodeId, stretch);
     },
     setScrollOptions(_v, nodeId, orient, show) {
-      resolveWinUIBridge()?.SetScrollOptions?.(nodeId, orient, show);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        const flags = computeScrollFlags(orient, show);
+        queue.scrollFlags.set(nodeId, flags);
+        queue.encoder.setScrollOptions(nodeId, flags, 0, 0, false, false);
+        queue.schedule();
+        return;
+      }
+      b.SetScrollOptions?.(nodeId, orient, show);
     },
     scrollTo(_v, nodeId, x, y, animated) {
-      resolveWinUIBridge()?.ScrollTo?.(nodeId, x, y, animated);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        const flags = queue.scrollFlags.get(nodeId) ?? DEFAULT_SCROLL_FLAGS;
+        queue.encoder.setScrollOptions(nodeId, flags, x, y, true, animated);
+        queue.schedule();
+        return;
+      }
+      b.ScrollTo?.(nodeId, x, y, animated);
     },
     getScrollOffset(_v, nodeId) {
-      const raw = resolveWinUIBridge()?.GetScrollOffsetJson?.(nodeId);
-      const parsed = parseJsonSafe<{ x?: number; y?: number }>(raw);
-      return parsed ? { x: Number(parsed.x) || 0, y: Number(parsed.y) || 0 } : null;
+      const b = resolveWinUIBridge();
+      if (!b) return null;
+      flushIfBatched();
+      if (typeof b.GetScrollOffsetJson === 'function') {
+        const raw = b.GetScrollOffsetJson(nodeId);
+        const parsed = parseJsonSafe<{ x?: number; y?: number }>(raw);
+        return parsed ? { x: Number(parsed.x) || 0, y: Number(parsed.y) || 0 } : null;
+      }
+      if (typeof b.GetScrollOffset === 'function') {
+        const arr = b.GetScrollOffset(nodeId);
+        if (arr && arr.length >= 2) {
+          return { x: Number(arr[0]) || 0, y: Number(arr[1]) || 0 };
+        }
+      }
+      return null;
     },
     setInputProps(_v, nodeId, props) {
-      resolveWinUIBridge()?.SetInputProps?.(
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Value, 0, props.text ?? '');
+        queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Placeholder, 0, props.hint ?? '');
+        queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Readonly, props.editable ? 0 : 1);
+        queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Secure, props.secure ? 1 : 0);
+        queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Multiline, props.multiline ? 1 : 0);
+        queue.schedule();
+        return;
+      }
+      b.SetInputProps?.(
         nodeId,
         props.text,
         props.hint,
@@ -682,37 +1115,531 @@ function createWinUIMasonAdapter(): MasonV2HostAdapter {
       );
     },
     setInputText(_v, nodeId, text) {
-      resolveWinUIBridge()?.SetInputText?.(nodeId, text);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Value, 0, text ?? '');
+        queue.schedule();
+        return;
+      }
+      b.SetInputText?.(nodeId, text);
     },
     setInputHint(_v, nodeId, hint) {
-      resolveWinUIBridge()?.SetInputHint?.(nodeId, hint);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Placeholder, 0, hint ?? '');
+        queue.schedule();
+        return;
+      }
+      b.SetInputHint?.(nodeId, hint);
     },
     focusNode(_v, nodeId) {
-      resolveWinUIBridge()?.FocusNode?.(nodeId);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Focus, 1);
+        queue.schedule();
+        return;
+      }
+      b.FocusNode?.(nodeId);
     },
     blurNode(_v, nodeId) {
-      resolveWinUIBridge()?.BlurNode?.(nodeId);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Focus, 0);
+        queue.schedule();
+        return;
+      }
+      b.BlurNode?.(nodeId);
     },
     getBoundingRect(_v, nodeId) {
-      const raw = resolveWinUIBridge()?.GetBoundingRectJson?.(nodeId);
-      const parsed = parseJsonSafe<MasonRectInit>(raw);
-      return parsed ? MasonDOMRect.fromRect(parsed) : null;
+      const b = resolveWinUIBridge();
+      if (!b) return null;
+      flushIfBatched();
+      if (typeof b.GetBoundingRectJson === 'function') {
+        const raw = b.GetBoundingRectJson(nodeId);
+        const parsed = parseJsonSafe<MasonRectInit>(raw);
+        return parsed ? MasonDOMRect.fromRect(parsed) : null;
+      }
+      if (typeof b.GetRect === 'function') {
+        const r = b.GetRect(nodeId);
+        if (r && r.length >= 4) {
+          return new MasonDOMRect(
+            Number(r[0]) || 0,
+            Number(r[1]) || 0,
+            Number(r[2]) || 0,
+            Number(r[3]) || 0,
+          );
+        }
+      }
+      return null;
     },
     setPointerCapture(_v, nodeId, pointerId) {
-      return Boolean(resolveWinUIBridge()?.SetPointerCapture?.(nodeId, pointerId));
+      const b = resolveWinUIBridge();
+      if (!b) return false;
+      flushIfBatched();
+      return Boolean(b.SetPointerCapture?.(nodeId, pointerId));
     },
     releasePointerCapture(_v, nodeId, pointerId) {
-      resolveWinUIBridge()?.ReleasePointerCapture?.(nodeId, pointerId);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      flushIfBatched();
+      b.ReleasePointerCapture?.(nodeId, pointerId);
     },
     enableEvents(_v, nodeId, mask) {
-      resolveWinUIBridge()?.EnableEvents?.(nodeId, mask);
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        queue.encoder.setEventMask(nodeId, translateMasonV2EventMaskToBatch(mask));
+        queue.schedule();
+        return;
+      }
+      b.EnableEvents?.(nodeId, mask);
+    },
+    setPseudoState(_v, nodeId, pseudoMask) {
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        queue.encoder.setPseudoState(nodeId, pseudoMask);
+        queue.schedule();
+        return;
+      }
+      b.SetPseudoState?.(nodeId, pseudoMask);
+    },
+    setAria(_v, nodeId, propId, value) {
+      const b = resolveWinUIBridge();
+      if (!b) return;
+      if (canBatch(b)) {
+        queue.encoder.setAria(nodeId, propId, value);
+        queue.schedule();
+        return;
+      }
+      b.SetAria?.(nodeId, propId, value);
     },
   };
 }
 
-function createLinuxGtk4MasonAdapter(): MasonV2HostAdapter {
+function createAndroidBatchMasonAdapter(): MasonV2HostAdapter & { resetState(): void } {
+  const nodes = new Map<number, View>();
+  let wiredBridge: MasonBatchAndroidBridge | null = null;
+
+  const queue = new MasonBatchFrameQueue((commands, strings) => {
+    const b = resolveAndroidBatchBridge();
+    if (!b) return 0;
+    const ctx = b.context ?? resolveAndroidContext();
+    if (ctx && typeof b.execBytes === 'function') {
+      return b.execBytes(ctx, commands, commands.byteLength, strings, strings.byteLength);
+    }
+    if (typeof b.exec === 'function') {
+      return ctx && b.exec.length >= 3
+        ? b.exec(ctx, commands, commands.byteLength, strings, strings.byteLength)
+        : b.exec(commands, strings);
+    }
+    return 0;
+  });
+
+  const ensureWired = (b: MasonBatchAndroidBridge): void => {
+    if (wiredBridge === b) return;
+    wiredBridge = b;
+    queue.reset();
+    nodes.clear();
+    if (typeof b.setEventCallback === 'function') {
+      b.setEventCallback((nodeId, evType, json) => {
+        dispatchNativeBridgeEvent(nodes, nodeId, evType, json);
+      });
+    }
+  };
+
+  return {
+    kind: 'android-batch',
+    resetState() {
+      wiredBridge = null;
+      nodes.clear();
+      queue.reset();
+    },
+    isAvailable: () => resolveAndroidBatchBridge() !== null,
+    flushBatch: () => queue.flush(),
+    createNode(view, opcode) {
+      const b = resolveAndroidBatchBridge();
+      if (!b) return 0;
+      ensureWired(b);
+      const id = queue.allocateNodeId();
+      nodes.set(id, view);
+      queue.encoder.createNode(id, mapMasonOpcodeToBatchKind(opcode));
+      queue.schedule();
+      return id;
+    },
+    adoptForeignView(view, nativeView) {
+      const b = resolveAndroidBatchBridge();
+      if (!b || typeof b.registerForeignView !== 'function') return 0;
+      ensureWired(b);
+      const id = queue.allocateNodeId();
+      nodes.set(id, view);
+      queue.encoder.createNode(id, MasonBatchNodeKind.Foreign);
+      queue.flush();
+      b.registerForeignView(id, nativeView);
+      return id;
+    },
+    destroyNode(_v, nodeId) {
+      nodes.delete(nodeId);
+      queue.scrollFlags.delete(nodeId);
+      queue.encoder.destroyNode(nodeId);
+      queue.schedule();
+    },
+    getNativeView(_v, nodeId) {
+      const b = resolveAndroidBatchBridge();
+      if (!b) return undefined;
+      queue.flush();
+      return b.getView?.(nodeId);
+    },
+    appendChild(_p, parentId, _c, childId) {
+      queue.encoder.insertChild(parentId, childId, -1);
+      queue.schedule();
+    },
+    insertChild(_p, parentId, _c, childId, index) {
+      queue.encoder.insertChild(parentId, childId, index);
+      queue.schedule();
+    },
+    removeChild(_p, parentId, _c, childId) {
+      queue.encoder.removeChild(parentId, childId);
+      queue.schedule();
+    },
+    applyCssBlock(_v, nodeId, css) {
+      if (!css) return;
+      queue.encoder.applyCssDecls(nodeId, css);
+      queue.schedule();
+    },
+    setOpacity(_v, nodeId, opacity) {
+      queue.encoder.applyCssDecls(nodeId, `opacity:${opacity};`);
+      queue.schedule();
+    },
+    setClip(_v, nodeId, clip) {
+      queue.encoder.applyCssDecls(nodeId, clip ? 'overflow:hidden;' : 'overflow:visible;');
+      queue.schedule();
+    },
+    setTransform(_v, nodeId, tx, ty, sx, sy, rot) {
+      queue.encoder.applyCssDecls(
+        nodeId,
+        `transform:translate(${tx}px, ${ty}px) rotate(${rot}deg) scale(${sx}, ${sy});`,
+      );
+      queue.schedule();
+    },
+    setText(_v, nodeId, text) {
+      queue.encoder.setText(nodeId, text ?? '');
+      queue.schedule();
+    },
+    setFontFamily(_v, nodeId, family) {
+      if (!family) return;
+      queue.encoder.applyCssDecls(nodeId, `font-family:${family};`);
+      queue.schedule();
+    },
+    setImageSrc(_v, nodeId, src) {
+      queue.encoder.setImageSrc(nodeId, src ?? '');
+      queue.schedule();
+    },
+    setImageStretch(_v, nodeId, stretch) {
+      if (!stretch) return;
+      queue.encoder.applyCssDecls(nodeId, `object-fit:${mapStretchToObjectFit(stretch)};`);
+      queue.schedule();
+    },
+    setScrollOptions(_v, nodeId, orient, show) {
+      const flags = computeScrollFlags(orient, show);
+      queue.scrollFlags.set(nodeId, flags);
+      queue.encoder.setScrollOptions(nodeId, flags, 0, 0, false, false);
+      queue.schedule();
+    },
+    scrollTo(_v, nodeId, x, y, animated) {
+      const flags = queue.scrollFlags.get(nodeId) ?? DEFAULT_SCROLL_FLAGS;
+      queue.encoder.setScrollOptions(nodeId, flags, x, y, true, animated);
+      queue.schedule();
+    },
+    getScrollOffset: () => null,
+    setInputProps(_v, nodeId, props) {
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Value, 0, props.text ?? '');
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Placeholder, 0, props.hint ?? '');
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Readonly, props.editable ? 0 : 1);
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Secure, props.secure ? 1 : 0);
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Multiline, props.multiline ? 1 : 0);
+      queue.schedule();
+    },
+    setInputText(_v, nodeId, text) {
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Value, 0, text ?? '');
+      queue.schedule();
+    },
+    setInputHint(_v, nodeId, hint) {
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Placeholder, 0, hint ?? '');
+      queue.schedule();
+    },
+    focusNode(_v, nodeId) {
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Focus, 1);
+      queue.schedule();
+    },
+    blurNode(_v, nodeId) {
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Focus, 0);
+      queue.schedule();
+    },
+    getBoundingRect(_v, nodeId) {
+      const b = resolveAndroidBatchBridge();
+      if (!b) return null;
+      queue.flush();
+      if (typeof b.getRectArray === 'function') {
+        const arr = b.getRectArray(nodeId);
+        if (arr && arr.length >= 4) {
+          return new MasonDOMRect(
+            Number(arr[0]) || 0,
+            Number(arr[1]) || 0,
+            Number(arr[2]) || 0,
+            Number(arr[3]) || 0,
+          );
+        }
+      }
+      if (typeof b.getRect === 'function') {
+        const out = new Float32Array(4);
+        const r = b.getRect(nodeId, out);
+        if (r === true) {
+          return new MasonDOMRect(out[0]!, out[1]!, out[2]!, out[3]!);
+        }
+        if (r && typeof r === 'object') {
+          return MasonDOMRect.fromRect(r);
+        }
+      }
+      return null;
+    },
+    setPointerCapture: () => true,
+    releasePointerCapture() {},
+    enableEvents(_v, nodeId, mask) {
+      queue.encoder.setEventMask(nodeId, translateMasonV2EventMaskToBatch(mask));
+      queue.schedule();
+    },
+    setPseudoState(_v, nodeId, pseudoMask) {
+      queue.encoder.setPseudoState(nodeId, pseudoMask);
+      queue.schedule();
+    },
+    setAria(_v, nodeId, propId, value) {
+      queue.encoder.setAria(nodeId, propId, value);
+      queue.schedule();
+    },
+  };
+}
+
+function createIOSBatchMasonAdapter(): MasonV2HostAdapter & { resetState(): void } {
+  const nodes = new Map<number, View>();
+  let wiredBridge: MasonBatchIOSBridge | null = null;
+
+  const queue = new MasonBatchFrameQueue((commands, strings) => {
+    const b = resolveIOSBatchBridge();
+    if (!b) return 0;
+    if (typeof b.exec === 'function') return b.exec(commands, strings);
+    if (typeof b.execute === 'function') return b.execute(commands, strings);
+    if (typeof b.executeCommandsStrings === 'function') {
+      return b.executeCommandsStrings(commands, strings);
+    }
+    return 0;
+  });
+
+  const ensureWired = (b: MasonBatchIOSBridge): void => {
+    if (wiredBridge === b) return;
+    wiredBridge = b;
+    queue.reset();
+    nodes.clear();
+    if (typeof b.setEventCallback === 'function') {
+      b.setEventCallback((nodeId, evType, json) => {
+        dispatchNativeBridgeEvent(nodes, nodeId, evType, json);
+      });
+    } else if ('onEvent' in b) {
+      b.onEvent = (nodeId, evType, payload) => {
+        const json = typeof payload === 'string' ? payload : JSON.stringify(payload ?? {});
+        dispatchNativeBridgeEvent(nodes, nodeId, evType, json);
+      };
+    }
+  };
+
+  return {
+    kind: 'ios-batch',
+    resetState() {
+      wiredBridge = null;
+      nodes.clear();
+      queue.reset();
+    },
+    isAvailable: () => resolveIOSBatchBridge() !== null,
+    flushBatch: () => queue.flush(),
+    createNode(view, opcode) {
+      const b = resolveIOSBatchBridge();
+      if (!b) return 0;
+      ensureWired(b);
+      const id = queue.allocateNodeId();
+      nodes.set(id, view);
+      queue.encoder.createNode(id, mapMasonOpcodeToBatchKind(opcode));
+      queue.schedule();
+      return id;
+    },
+    adoptForeignView(view, nativeView) {
+      const b = resolveIOSBatchBridge();
+      if (!b || typeof b.registerForeignView !== 'function') return 0;
+      ensureWired(b);
+      const id = queue.allocateNodeId();
+      nodes.set(id, view);
+      queue.encoder.createNode(id, MasonBatchNodeKind.Foreign);
+      queue.flush();
+      b.registerForeignView(id, nativeView);
+      return id;
+    },
+    destroyNode(_v, nodeId) {
+      nodes.delete(nodeId);
+      queue.scrollFlags.delete(nodeId);
+      queue.encoder.destroyNode(nodeId);
+      queue.schedule();
+    },
+    getNativeView(_v, nodeId) {
+      const b = resolveIOSBatchBridge();
+      if (!b) return undefined;
+      queue.flush();
+      return b.getView?.(nodeId) ?? b.viewForNodeId?.(nodeId);
+    },
+    appendChild(_p, parentId, _c, childId) {
+      queue.encoder.insertChild(parentId, childId, -1);
+      queue.schedule();
+    },
+    insertChild(_p, parentId, _c, childId, index) {
+      queue.encoder.insertChild(parentId, childId, index);
+      queue.schedule();
+    },
+    removeChild(_p, parentId, _c, childId) {
+      queue.encoder.removeChild(parentId, childId);
+      queue.schedule();
+    },
+    applyCssBlock(_v, nodeId, css) {
+      if (!css) return;
+      queue.encoder.applyCssDecls(nodeId, css);
+      queue.schedule();
+    },
+    setOpacity(_v, nodeId, opacity) {
+      queue.encoder.applyCssDecls(nodeId, `opacity:${opacity};`);
+      queue.schedule();
+    },
+    setClip(_v, nodeId, clip) {
+      queue.encoder.applyCssDecls(nodeId, clip ? 'overflow:hidden;' : 'overflow:visible;');
+      queue.schedule();
+    },
+    setTransform(_v, nodeId, tx, ty, sx, sy, rot) {
+      queue.encoder.applyCssDecls(
+        nodeId,
+        `transform:translate(${tx}px, ${ty}px) rotate(${rot}deg) scale(${sx}, ${sy});`,
+      );
+      queue.schedule();
+    },
+    setText(_v, nodeId, text) {
+      queue.encoder.setText(nodeId, text ?? '');
+      queue.schedule();
+    },
+    setFontFamily(_v, nodeId, family) {
+      if (!family) return;
+      queue.encoder.applyCssDecls(nodeId, `font-family:${family};`);
+      queue.schedule();
+    },
+    setImageSrc(_v, nodeId, src) {
+      queue.encoder.setImageSrc(nodeId, src ?? '');
+      queue.schedule();
+    },
+    setImageStretch(_v, nodeId, stretch) {
+      if (!stretch) return;
+      queue.encoder.applyCssDecls(nodeId, `object-fit:${mapStretchToObjectFit(stretch)};`);
+      queue.schedule();
+    },
+    setScrollOptions(_v, nodeId, orient, show) {
+      const flags = computeScrollFlags(orient, show);
+      queue.scrollFlags.set(nodeId, flags);
+      queue.encoder.setScrollOptions(nodeId, flags, 0, 0, false, false);
+      queue.schedule();
+    },
+    scrollTo(_v, nodeId, x, y, animated) {
+      const flags = queue.scrollFlags.get(nodeId) ?? DEFAULT_SCROLL_FLAGS;
+      queue.encoder.setScrollOptions(nodeId, flags, x, y, true, animated);
+      queue.schedule();
+    },
+    getScrollOffset: () => null,
+    setInputProps(_v, nodeId, props) {
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Value, 0, props.text ?? '');
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Placeholder, 0, props.hint ?? '');
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Readonly, props.editable ? 0 : 1);
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Secure, props.secure ? 1 : 0);
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Multiline, props.multiline ? 1 : 0);
+      queue.schedule();
+    },
+    setInputText(_v, nodeId, text) {
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Value, 0, text ?? '');
+      queue.schedule();
+    },
+    setInputHint(_v, nodeId, hint) {
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Placeholder, 0, hint ?? '');
+      queue.schedule();
+    },
+    focusNode(_v, nodeId) {
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Focus, 1);
+      queue.schedule();
+    },
+    blurNode(_v, nodeId) {
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Focus, 0);
+      queue.schedule();
+    },
+    getBoundingRect(_v, nodeId) {
+      const b = resolveIOSBatchBridge();
+      if (!b) return null;
+      queue.flush();
+      if (typeof b.getRect === 'function') {
+        const r = b.getRect(nodeId);
+        if (r && 'length' in r && r.length >= 4) {
+          return new MasonDOMRect(
+            Number(r[0]) || 0,
+            Number(r[1]) || 0,
+            Number(r[2]) || 0,
+            Number(r[3]) || 0,
+          );
+        }
+        if (r && typeof r === 'object') {
+          return MasonDOMRect.fromRect(r as MasonRectInit);
+        }
+      }
+      if (typeof b.getRectForNodeId === 'function') {
+        const r = b.getRectForNodeId(nodeId);
+        if (r) {
+          if (r.origin && r.size) {
+            return new MasonDOMRect(r.origin.x, r.origin.y, r.size.width, r.size.height);
+          }
+          return MasonDOMRect.fromRect(r);
+        }
+      }
+      return null;
+    },
+    setPointerCapture: () => true,
+    releasePointerCapture() {},
+    enableEvents(_v, nodeId, mask) {
+      queue.encoder.setEventMask(nodeId, translateMasonV2EventMaskToBatch(mask));
+      queue.schedule();
+    },
+    setPseudoState(_v, nodeId, pseudoMask) {
+      queue.encoder.setPseudoState(nodeId, pseudoMask);
+      queue.schedule();
+    },
+    setAria(_v, nodeId, propId, value) {
+      queue.encoder.setAria(nodeId, propId, value);
+      queue.schedule();
+    },
+  };
+}
+
+function createLinuxGtk4MasonAdapter(): MasonV2HostAdapter & { resetState(): void } {
   const nodes = new Map<number, View>();
   let wired = false;
+  let wiredBatch: MasonBatchLinuxBridge | null = null;
+
+  const batchQueue = new MasonBatchFrameQueue((commands, strings) => {
+    const b = resolveLinuxBatchBridge();
+    if (!b) return 0;
+    return b.exec(commands, strings);
+  });
 
   const ensureWired = (bridge: MasonV2LinuxBridge): void => {
     if (wired) return;
@@ -722,10 +1649,41 @@ function createLinuxGtk4MasonAdapter(): MasonV2HostAdapter {
     });
   };
 
+  const ensureBatchWired = (bridge: MasonBatchLinuxBridge): void => {
+    if (wiredBatch === bridge) return;
+    wiredBatch = bridge;
+    batchQueue.reset();
+    nodes.clear();
+    bridge.setEventCallback?.((nodeId, evType, json) => {
+      dispatchNativeBridgeEvent(nodes, nodeId, evType, json);
+    });
+  };
+
   return {
     kind: 'linux-gtk4',
-    isAvailable: () => resolveLinuxBridge() !== null,
+    resetState() {
+      wired = false;
+      wiredBatch = null;
+      nodes.clear();
+      batchQueue.reset();
+    },
+    isAvailable: () => resolveLinuxBatchBridge() !== null || resolveLinuxBridge() !== null,
+    flushBatch() {
+      if (resolveLinuxBatchBridge() !== null) {
+        return batchQueue.flush();
+      }
+      return 0;
+    },
     createNode(view, opcode) {
+      const batch = resolveLinuxBatchBridge();
+      if (batch) {
+        ensureBatchWired(batch);
+        const id = batchQueue.allocateNodeId();
+        nodes.set(id, view);
+        batchQueue.encoder.createNode(id, mapMasonOpcodeToBatchKind(opcode));
+        batchQueue.schedule();
+        return id;
+      }
       const b = resolveLinuxBridge();
       if (!b) return 0;
       ensureWired(b);
@@ -734,6 +1692,16 @@ function createLinuxGtk4MasonAdapter(): MasonV2HostAdapter {
       return id;
     },
     adoptForeignView(view, gtkWidget) {
+      const batch = resolveLinuxBatchBridge();
+      if (batch && typeof batch.registerForeign === 'function') {
+        ensureBatchWired(batch);
+        const id = batchQueue.allocateNodeId();
+        nodes.set(id, view);
+        batchQueue.encoder.createNode(id, MasonBatchNodeKind.Foreign);
+        batchQueue.flush();
+        batch.registerForeign(id, gtkWidget);
+        return id;
+      }
       const b = resolveLinuxBridge();
       if (!b || typeof b.adoptWidget !== 'function') return 0;
       ensureWired(b);
@@ -743,57 +1711,159 @@ function createLinuxGtk4MasonAdapter(): MasonV2HostAdapter {
     },
     destroyNode(_view, nodeId) {
       nodes.delete(nodeId);
+      batchQueue.scrollFlags.delete(nodeId);
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.encoder.destroyNode(nodeId);
+        batchQueue.schedule();
+        return;
+      }
       resolveLinuxBridge()?.destroyNode(nodeId);
     },
     getNativeView(_view, nodeId) {
+      const batch = resolveLinuxBatchBridge();
+      if (batch) {
+        batchQueue.flush();
+        return batch.getWidget?.(nodeId);
+      }
       return resolveLinuxBridge()?.getWidget?.(nodeId);
     },
     appendChild(_p, parentId, _c, childId) {
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.encoder.insertChild(parentId, childId, -1);
+        batchQueue.schedule();
+        return;
+      }
       resolveLinuxBridge()?.appendChild(parentId, childId);
     },
     insertChild(_p, parentId, _c, childId, index) {
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.encoder.insertChild(parentId, childId, index);
+        batchQueue.schedule();
+        return;
+      }
       resolveLinuxBridge()?.insertChild(parentId, childId, index);
     },
     removeChild(_p, parentId, _c, childId) {
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.encoder.removeChild(parentId, childId);
+        batchQueue.schedule();
+        return;
+      }
       resolveLinuxBridge()?.removeChild(parentId, childId);
     },
     setRoot(_v, nodeId) {
+      if (resolveLinuxBatchBridge() !== null) return;
       resolveLinuxBridge()?.setRoot?.(nodeId);
     },
     applyCssBlock(_v, nodeId, css) {
+      if (resolveLinuxBatchBridge() !== null) {
+        if (css) {
+          batchQueue.encoder.applyCssDecls(nodeId, css);
+          batchQueue.schedule();
+        }
+        return;
+      }
       resolveLinuxBridge()?.applyCssBlock(nodeId, css);
     },
     setOpacity(_v, nodeId, opacity) {
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.encoder.applyCssDecls(nodeId, `opacity:${opacity};`);
+        batchQueue.schedule();
+        return;
+      }
       resolveLinuxBridge()?.setOpacity?.(nodeId, opacity);
     },
     setClip(_v, nodeId, clip) {
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.encoder.applyCssDecls(nodeId, clip ? 'overflow:hidden;' : 'overflow:visible;');
+        batchQueue.schedule();
+        return;
+      }
       resolveLinuxBridge()?.setClip?.(nodeId, clip);
     },
     setTransform(_v, nodeId, tx, ty, sx, sy, rot) {
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.encoder.applyCssDecls(
+          nodeId,
+          `transform:translate(${tx}px, ${ty}px) rotate(${rot}deg) scale(${sx}, ${sy});`,
+        );
+        batchQueue.schedule();
+        return;
+      }
       resolveLinuxBridge()?.setTransform?.(nodeId, tx, ty, sx, sy, rot);
     },
     setText(_v, nodeId, text) {
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.encoder.setText(nodeId, text ?? '');
+        batchQueue.schedule();
+        return;
+      }
       resolveLinuxBridge()?.setText?.(nodeId, text);
     },
     setFontFamily(_v, nodeId, family) {
+      if (resolveLinuxBatchBridge() !== null) {
+        if (family) {
+          batchQueue.encoder.applyCssDecls(nodeId, `font-family:${family};`);
+          batchQueue.schedule();
+        }
+        return;
+      }
       resolveLinuxBridge()?.setFontFamily?.(nodeId, family);
     },
     setImageSrc(_v, nodeId, src) {
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.encoder.setImageSrc(nodeId, src ?? '');
+        batchQueue.schedule();
+        return;
+      }
       resolveLinuxBridge()?.setImageSrc?.(nodeId, src);
     },
     setImageStretch(_v, nodeId, stretch) {
+      if (resolveLinuxBatchBridge() !== null) {
+        if (stretch) {
+          batchQueue.encoder.applyCssDecls(nodeId, `object-fit:${mapStretchToObjectFit(stretch)};`);
+          batchQueue.schedule();
+        }
+        return;
+      }
       resolveLinuxBridge()?.setImageStretch?.(nodeId, stretch);
     },
     setScrollOptions(_v, nodeId, orient, show) {
+      if (resolveLinuxBatchBridge() !== null) {
+        const flags = computeScrollFlags(orient, show);
+        batchQueue.scrollFlags.set(nodeId, flags);
+        batchQueue.encoder.setScrollOptions(nodeId, flags, 0, 0, false, false);
+        batchQueue.schedule();
+        return;
+      }
       resolveLinuxBridge()?.setScrollOptions?.(nodeId, orient, show);
     },
     scrollTo(_v, nodeId, x, y, animated) {
+      if (resolveLinuxBatchBridge() !== null) {
+        const flags = batchQueue.scrollFlags.get(nodeId) ?? DEFAULT_SCROLL_FLAGS;
+        batchQueue.encoder.setScrollOptions(nodeId, flags, x, y, true, animated);
+        batchQueue.schedule();
+        return;
+      }
       resolveLinuxBridge()?.scrollTo?.(nodeId, x, y, animated);
     },
     getScrollOffset(_v, nodeId) {
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.flush();
+        return null;
+      }
       return resolveLinuxBridge()?.getScrollOffset?.(nodeId) ?? null;
     },
     setInputProps(_v, nodeId, props) {
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Value, 0, props.text ?? '');
+        batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Placeholder, 0, props.hint ?? '');
+        batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Readonly, props.editable ? 0 : 1);
+        batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Secure, props.secure ? 1 : 0);
+        batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Multiline, props.multiline ? 1 : 0);
+        batchQueue.schedule();
+        return;
+      }
       resolveLinuxBridge()?.setInputProps?.(
         nodeId,
         props.text,
@@ -805,29 +1875,80 @@ function createLinuxGtk4MasonAdapter(): MasonV2HostAdapter {
       );
     },
     setInputText(_v, nodeId, text) {
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Value, 0, text ?? '');
+        batchQueue.schedule();
+        return;
+      }
       resolveLinuxBridge()?.setInputText?.(nodeId, text);
     },
     setInputHint(_v, nodeId, hint) {
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Placeholder, 0, hint ?? '');
+        batchQueue.schedule();
+        return;
+      }
       resolveLinuxBridge()?.setInputHint?.(nodeId, hint);
     },
     focusNode(_v, nodeId) {
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Focus, 1);
+        batchQueue.schedule();
+        return;
+      }
       resolveLinuxBridge()?.focusNode?.(nodeId);
     },
     blurNode(_v, nodeId) {
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Focus, 0);
+        batchQueue.schedule();
+        return;
+      }
       resolveLinuxBridge()?.blurNode?.(nodeId);
     },
     getBoundingRect(_v, nodeId) {
+      const batch = resolveLinuxBatchBridge();
+      if (batch) {
+        batchQueue.flush();
+        const r = batch.getRect?.(nodeId);
+        return r ? MasonDOMRect.fromRect(r) : null;
+      }
       const r = resolveLinuxBridge()?.getRect?.(nodeId);
       return r ? MasonDOMRect.fromRect(r) : null;
     },
     setPointerCapture(_v, nodeId, pointerId) {
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.flush();
+        return true;
+      }
       return Boolean(resolveLinuxBridge()?.setPointerCapture?.(nodeId, pointerId));
     },
     releasePointerCapture(_v, nodeId, pointerId) {
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.flush();
+        return;
+      }
       resolveLinuxBridge()?.releasePointerCapture?.(nodeId, pointerId);
     },
     enableEvents(_v, nodeId, mask) {
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.encoder.setEventMask(nodeId, translateMasonV2EventMaskToBatch(mask));
+        batchQueue.schedule();
+        return;
+      }
       resolveLinuxBridge()?.enableEvents?.(nodeId, mask);
+    },
+    setPseudoState(_v, nodeId, pseudoMask) {
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.encoder.setPseudoState(nodeId, pseudoMask);
+        batchQueue.schedule();
+      }
+    },
+    setAria(_v, nodeId, propId, value) {
+      if (resolveLinuxBatchBridge() !== null) {
+        batchQueue.encoder.setAria(nodeId, propId, value);
+        batchQueue.schedule();
+      }
     },
   };
 }
@@ -981,7 +2102,9 @@ const HEADLESS_MASON_ADAPTER: MasonV2HostAdapter = {
 };
 
 const winuiAdapterSingleton = createWinUIMasonAdapter();
+const androidBatchAdapterSingleton = createAndroidBatchMasonAdapter();
 const linuxAdapterSingleton = createLinuxGtk4MasonAdapter();
+const iosBatchAdapterSingleton = createIOSBatchMasonAdapter();
 const desktopKernelAdapterSingleton = createDesktopKernelMasonAdapter();
 
 let customHostAdapter: MasonV2HostAdapter | null = null;
@@ -990,11 +2113,51 @@ let customHostAdapter: MasonV2HostAdapter | null = null;
 export function setMasonV2HostAdapter(adapter: MasonV2HostAdapter | null): void {
   customHostAdapter = adapter;
   cachedFlatLinuxEngine = null;
-  cachedEnvBackendBridge = null;
-  cachedEnvBackendValue = null;
+  winuiAdapterSingleton.resetState();
+  androidBatchAdapterSingleton.resetState();
+  linuxAdapterSingleton.resetState();
+  iosBatchAdapterSingleton.resetState();
 }
 
-/** Auto-detect the active Mason v2 host adapter (Custom -> Android SAB -> WinUI 3 -> Linux GTK4 -> Headless). */
+/** Flush any queued JS `MASON_BATCH_PROTOCOL v1` mutations synchronously across active native batch bridges. */
+export function flushMasonBatchQueue(): number {
+  let executed = 0;
+  if (customHostAdapter?.flushBatch) {
+    executed += customHostAdapter.flushBatch() || 0;
+  }
+  executed += winuiAdapterSingleton.flushBatch?.() || 0;
+  executed += androidBatchAdapterSingleton.flushBatch?.() || 0;
+  executed += linuxAdapterSingleton.flushBatch?.() || 0;
+  executed += iosBatchAdapterSingleton.flushBatch?.() || 0;
+  return executed;
+}
+
+/** Synchronous read-barrier wrapper for Windows `CaptureRootPng` — flushes pending JS batch mutations first. */
+export function captureMasonRootPng(pngPath: string): string {
+  flushPendingMasonCssSyncs();
+  flushMasonBatchQueue();
+  return resolveWinUIBridge()?.CaptureRootPng?.(pngPath) ?? '';
+}
+
+/** Synchronous read-barrier wrapper for Windows `DumpTreeJson` — flushes pending JS batch mutations first. */
+export function dumpMasonTreeJson(): string {
+  flushPendingMasonCssSyncs();
+  flushMasonBatchQueue();
+  return resolveWinUIBridge()?.DumpTreeJson?.() ?? '[]';
+}
+
+/** Synchronous read-barrier wrapper for Windows `SimulateEvent` — flushes pending JS batch mutations first. */
+export function simulateMasonEvent(
+  nodeId: number,
+  eventType: string,
+  payloadJson = '{}',
+): boolean {
+  flushPendingMasonCssSyncs();
+  flushMasonBatchQueue();
+  return Boolean(resolveWinUIBridge()?.SimulateEvent?.(nodeId, eventType, payloadJson));
+}
+
+/** Auto-detect the active Mason v2 host adapter (Custom -> Android SAB -> Android Batch -> WinUI 3 -> Linux GTK4 -> iOS Batch -> Headless). */
 export function getMasonV2HostAdapter(): MasonV2HostAdapter {
   if (customHostAdapter !== null) {
     return customHostAdapter;
@@ -1003,11 +2166,17 @@ export function getMasonV2HostAdapter(): MasonV2HostAdapter {
   if (sab !== null && sab.hasMasonBackend()) {
     return ANDROID_SAB_PROXY_ADAPTER;
   }
+  if (androidBatchAdapterSingleton.isAvailable()) {
+    return androidBatchAdapterSingleton;
+  }
   if (winuiAdapterSingleton.isAvailable()) {
     return winuiAdapterSingleton;
   }
   if (linuxAdapterSingleton.isAvailable()) {
     return linuxAdapterSingleton;
+  }
+  if (iosBatchAdapterSingleton.isAvailable()) {
+    return iosBatchAdapterSingleton;
   }
   return HEADLESS_MASON_ADAPTER;
 }
@@ -1093,12 +2262,41 @@ registerMasonV2CssSyncSink({
   },
   handlesInlineClipAndFont(view) {
     const b = masonNodeBindings.get(view);
-    return b !== undefined && (b.adapter.kind === 'windows-winui' || b.adapter.kind === 'linux-gtk4');
+    return (
+      b !== undefined &&
+      (b.adapter.kind === 'windows-winui' ||
+        b.adapter.kind === 'linux-gtk4' ||
+        b.adapter.kind === 'android-batch' ||
+        b.adapter.kind === 'ios-batch')
+    );
   },
   syncEvents(view) {
     syncMasonAdapterEventMask(view);
   },
+  flushBatches() {
+    flushMasonBatchQueue();
+  },
 });
+
+registerMasonAriaBatchSink((view, propId, value) => {
+  const b = masonNodeBindings.get(view);
+  if (!b || b.nodeId === 0 || !b.adapter.setAria) {
+    return false;
+  }
+  b.adapter.setAria(view as View, b.nodeId, propId, value);
+  return true;
+});
+
+const lastSyncedPseudoMask = new WeakMap<View, number>();
+
+function syncMasonPseudoState(view: View): void {
+  const b = getMasonBinding(view);
+  if (!b || b.nodeId === 0 || !b.adapter.setPseudoState) return;
+  const mask = computeMasonPseudoMask(view.cssPseudoClasses);
+  if ((lastSyncedPseudoMask.get(view) ?? 0) === mask) return;
+  lastSyncedPseudoMask.set(view, mask);
+  b.adapter.setPseudoState(view, b.nodeId, mask);
+}
 
 /* ============================================================================
  * Shared Lifecycle, Geometry & Pointer Helpers for All Mason v2 Views
@@ -1294,13 +2492,17 @@ export function dispatchMasonPointerEvent(
 
   if (normalizedName === 'pointerenter') {
     view.addPseudoClass('hover');
+    syncMasonPseudoState(view);
   } else if (normalizedName === 'pointerleave') {
     view.deletePseudoClass('hover');
+    syncMasonPseudoState(view);
   } else if (normalizedName === 'pointerdown') {
     synthesizedContextMenuPointers.delete(pointerId);
     view.addPseudoClass('active');
+    syncMasonPseudoState(view);
   } else if (normalizedName === 'pointerup' || normalizedName === 'pointercancel') {
     view.deletePseudoClass('active');
+    syncMasonPseudoState(view);
   }
 
   const clientX = Number(payload.clientX ?? payload.pageX ?? 0) || 0;
@@ -1420,6 +2622,7 @@ function masonHasPointerCapture(view: View, pointerId: number): boolean {
 
 function masonFocusView(view: View): void {
   view.addPseudoClass('focus');
+  syncMasonPseudoState(view);
   const b = getMasonBinding(view);
   if (b && b.nodeId !== 0) {
     b.adapter.focusNode?.(view, b.nodeId);
@@ -1432,6 +2635,7 @@ function masonFocusView(view: View): void {
 
 function masonBlurView(view: View): void {
   view.deletePseudoClass('focus');
+  syncMasonPseudoState(view);
   const b = getMasonBinding(view);
   if (b && b.nodeId !== 0) {
     b.adapter.blurNode?.(view, b.nodeId);
@@ -1492,9 +2696,14 @@ function setupMasonViewUI(
     return;
   }
 
-  // 4. Native WinUI 3 or Linux GTK4 bridge auto-detection
+  // 4. Native WinUI 3, Android Batch, Linux GTK4, or iOS Batch bridge auto-detection
   const adapter = getMasonV2HostAdapter();
-  if (adapter.kind === 'windows-winui' || adapter.kind === 'linux-gtk4') {
+  if (
+    adapter.kind === 'windows-winui' ||
+    adapter.kind === 'android-batch' ||
+    adapter.kind === 'linux-gtk4' ||
+    adapter.kind === 'ios-batch'
+  ) {
     mountViaAdapter(view, adapter, opcode, atIndex);
     return;
   }
@@ -1538,8 +2747,14 @@ function mountViaAdapter(
     binding = { adapter, nodeId };
     masonNodeBindings.set(view, binding);
     if (nodeId !== 0) {
-      if (adapter.kind === 'windows-winui') {
+      if (
+        adapter.kind === 'windows-winui' ||
+        adapter.kind === 'android-batch' ||
+        adapter.kind === 'ios-batch' ||
+        (adapter.kind === 'linux-gtk4' && resolveLinuxBatchBridge() !== null)
+      ) {
         // Defer GetNativeView lazily until nativeViewProtected / nativeView / windows is actually read
+        // so mounting a whole tree completes in ONE single `ExecBatch` crossing!
         view._hasNativeView = true;
       } else {
         const native = adapter.getNativeView(view, nodeId);
@@ -1694,6 +2909,7 @@ function tearDownMasonAdapter(view: View): void {
   clearMasonCssCache(view);
   activePointerCaptures.delete(view);
   lastSyncedEventMask.delete(view);
+  lastSyncedPseudoMask.delete(view);
   const b = masonNodeBindings.get(view);
   if (!b) return;
   masonNodeBindings.delete(view);
@@ -2679,6 +3895,7 @@ export class MasonInput extends View {
 
   set disabled(v: boolean) {
     this.isEnabled = !v;
+    syncMasonPseudoState(this);
     this._syncInputNativeState();
   }
 
@@ -2929,6 +4146,7 @@ export class MasonTextArea extends View {
 
   set disabled(v: boolean) {
     this.isEnabled = !v;
+    syncMasonPseudoState(this);
     this._syncNativeProps();
   }
 
@@ -3132,6 +4350,7 @@ export class MasonButton extends MasonView {
 
   set disabled(v: boolean) {
     this.isEnabled = !v;
+    syncMasonPseudoState(this);
   }
 }
 (MasonButton.prototype as unknown as Record<string, unknown>)['_standardSabOpcode'] =
