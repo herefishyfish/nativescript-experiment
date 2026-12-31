@@ -166,30 +166,69 @@ describe('MASON_BATCH_PROTOCOL v1 encoder & decoder (@ns-experiment/layout-mason
     });
   });
 
-  it('pads OP_WRITE_STYLE_BYTES to 4-byte alignment for lengths 0..9 and 920', () => {
+  it('pads OP_WRITE_STYLE_BYTES to 4-byte alignment for lengths 0..9, 320, and 596', () => {
     const enc = new MasonBatchEncoder(64, 64);
-    const lengths = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 920];
-    for (let i = 0; i < lengths.length; i++) {
-      const len = lengths[i]!;
+    const cases: Array<{ offset: number; len: number }> = [
+      ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((len, i) => ({ offset: i * 4, len })),
+      { offset: 0, len: 320 },
+      { offset: 324, len: 596 },
+    ];
+    for (let i = 0; i < cases.length; i++) {
+      const { offset, len } = cases[i]!;
       const payload = new Uint8Array(len);
       for (let j = 0; j < len; j++) payload[j] = (j + 1) & 0xff;
-      enc.writeStyleBytes(100 + i, i * 4, payload);
+      enc.writeStyleBytes(100 + i, offset, payload);
       expect(enc.byteLength % 4).toBe(0);
     }
 
     const { commands, strings } = enc.finish();
     const decoded = decodeMasonBatch(commands, strings);
-    expect(decoded.commands).toHaveLength(lengths.length);
-    for (let i = 0; i < lengths.length; i++) {
+    expect(decoded.commands).toHaveLength(cases.length);
+    for (let i = 0; i < cases.length; i++) {
       const cmd = decoded.commands[i]!;
       expect(cmd.opcode).toBe(MasonBatchOpcode.OP_WRITE_STYLE_BYTES);
       if (cmd.opcode === MasonBatchOpcode.OP_WRITE_STYLE_BYTES) {
-        expect(cmd.bytes.byteLength).toBe(lengths[i]);
-        for (let j = 0; j < (lengths[i] ?? 0); j++) {
+        expect(cmd.styleOffset).toBe(cases[i]!.offset);
+        expect(cmd.bytes.byteLength).toBe(cases[i]!.len);
+        for (let j = 0; j < cases[i]!.len; j++) {
           expect(cmd.bytes[j]).toBe((j + 1) & 0xff);
         }
       }
     }
+  });
+
+  it('rejects OOB style writes, REF_COUNT [320..324) overlap, invalid intVal, OOB zero-len strings, and bad UTF-8', () => {
+    const enc = new MasonBatchEncoder();
+    expect(() => enc.writeStyleBytes(1, -1, new Uint8Array(1))).toThrow(RangeError);
+    expect(() => enc.writeStyleBytes(1, 918, new Uint8Array(4))).toThrow(RangeError);
+    expect(() => enc.writeStyleBytes(1, 320, new Uint8Array(4))).toThrow(RangeError);
+    expect(() => enc.writeStyleBytes(1, 318, new Uint8Array(4))).toThrow(RangeError);
+    expect(() => enc.writeStyleBytes(1, 0, new Uint8Array(920))).toThrow(RangeError);
+    expect(() => enc.setInputProp(1, MasonBatchInputProp.MaxLength, -1)).toThrow(RangeError);
+    expect(() => enc.setInputProp(1, MasonBatchInputProp.MaxLength, 70000)).toThrow(RangeError);
+
+    enc.writeStyleBytes(1, 316, new Uint8Array(4));
+    enc.writeStyleBytes(1, 320, new Uint8Array(0));
+    enc.writeStyleBytes(1, 324, new Uint8Array(4));
+    expect(decodeMasonBatch(enc.finish().commands).commands).toHaveLength(3);
+
+    // Zero-len string with OOB offset must fail
+    const bufZeroStr = new Uint8Array(8 + 16);
+    const dv = new DataView(bufZeroStr.buffer);
+    dv.setUint32(0, MASON_BATCH_MAGIC, true);
+    dv.setUint16(4, MASON_BATCH_VERSION, true);
+    dv.setUint8(8, MasonBatchOpcode.OP_SET_TEXT);
+    dv.setUint32(12, 1, true);
+    dv.setUint32(16, 10, true);
+    dv.setUint32(20, 0, true);
+    expect(() => decodeMasonBatch(bufZeroStr, new Uint8Array([0x68, 0x69]))).toThrow(RangeError);
+
+    // Invalid UTF-8 throws TypeError
+    const encUtf8 = new MasonBatchEncoder();
+    encUtf8.setText(1, 'ab');
+    expect(() => decodeMasonBatch(encUtf8.finish().commands, new Uint8Array([0xff, 0xfe]))).toThrow(
+      TypeError,
+    );
   });
 
   it('deduplicates strings in the string slab and resets cleanly across frames', () => {

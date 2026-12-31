@@ -17,6 +17,10 @@ export const MASON_BATCH_MAGIC = 0x4d424154; // "MBAT"
 export const MASON_BATCH_VERSION = 1;
 export const MASON_BATCH_HEADER_SIZE = 8;
 
+const MASON_STYLE_BUFFER_SIZE = 920;
+const MASON_STYLE_REF_COUNT_START = 320;
+const MASON_STYLE_REF_COUNT_END = 324;
+
 export const MasonBatchOpcode = {
   OP_CREATE_NODE: 0x01,
   OP_DESTROY_NODE: 0x02,
@@ -130,7 +134,7 @@ export interface MasonBatchResult {
 }
 
 const textEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
-const textDecoder = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8') : null;
+const textDecoder = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8', { fatal: true }) : null;
 
 function encodeUtf8(value: string): Uint8Array {
   if (textEncoder) return textEncoder.encode(value);
@@ -162,30 +166,74 @@ function encodeUtf8(value: string): Uint8Array {
   return new Uint8Array(bytes);
 }
 
-function decodeUtf8(bytes: Uint8Array): string {
-  if (textDecoder) return textDecoder.decode(bytes);
+export function decodeUtf8Fallback(bytes: Uint8Array): string {
   let out = '';
   let i = 0;
-  while (i < bytes.length) {
+  const len = bytes.length;
+  while (i < len) {
     const b0 = bytes[i++]!;
     if (b0 < 0x80) {
       out += String.fromCharCode(b0);
-    } else if ((b0 & 0xe0) === 0xc0) {
+    } else if (b0 >= 0xc2 && b0 <= 0xdf) {
+      if (i >= len) throw new TypeError('Invalid UTF-8: truncated 2-byte sequence');
       const b1 = bytes[i++]!;
+      if ((b1 & 0xc0) !== 0x80) throw new TypeError('Invalid UTF-8: invalid continuation byte');
       out += String.fromCharCode(((b0 & 0x1f) << 6) | (b1 & 0x3f));
-    } else if ((b0 & 0xf0) === 0xe0) {
+    } else if (b0 >= 0xe0 && b0 <= 0xef) {
+      if (i + 1 >= len) throw new TypeError('Invalid UTF-8: truncated 3-byte sequence');
       const b1 = bytes[i++]!;
       const b2 = bytes[i++]!;
+      if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80) {
+        throw new TypeError('Invalid UTF-8: invalid continuation byte');
+      }
+      if (b0 === 0xe0 && b1 < 0xa0) throw new TypeError('Invalid UTF-8: overlong 3-byte sequence');
+      if (b0 === 0xed && b1 >= 0xa0) throw new TypeError('Invalid UTF-8: UTF-16 surrogate code point');
       out += String.fromCharCode(((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f));
-    } else {
+    } else if (b0 >= 0xf0 && b0 <= 0xf4) {
+      if (i + 2 >= len) throw new TypeError('Invalid UTF-8: truncated 4-byte sequence');
       const b1 = bytes[i++]!;
       const b2 = bytes[i++]!;
       const b3 = bytes[i++]!;
+      if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80 || (b3 & 0xc0) !== 0x80) {
+        throw new TypeError('Invalid UTF-8: invalid continuation byte');
+      }
+      if (b0 === 0xf0 && b1 < 0x90) throw new TypeError('Invalid UTF-8: overlong 4-byte sequence');
+      if (b0 === 0xf4 && b1 >= 0x90) throw new TypeError('Invalid UTF-8: code point above U+10FFFF');
       const cp = (((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f)) - 0x10000;
       out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+    } else {
+      throw new TypeError(`Invalid UTF-8 lead byte: 0x${b0.toString(16)}`);
     }
   }
   return out;
+}
+
+function decodeUtf8(bytes: Uint8Array): string {
+  if (textDecoder) return textDecoder.decode(bytes);
+  return decodeUtf8Fallback(bytes);
+}
+
+function validateStyleWriteRange(styleOffset: number, byteLen: number): void {
+  if (
+    !Number.isInteger(styleOffset) ||
+    !Number.isInteger(byteLen) ||
+    styleOffset < 0 ||
+    byteLen < 0 ||
+    styleOffset + byteLen > MASON_STYLE_BUFFER_SIZE
+  ) {
+    throw new RangeError(
+      `MasonBatch OP_WRITE_STYLE_BYTES range [${styleOffset}..${styleOffset + byteLen}) exceeds style buffer size ${MASON_STYLE_BUFFER_SIZE}`,
+    );
+  }
+  if (
+    byteLen > 0 &&
+    styleOffset < MASON_STYLE_REF_COUNT_END &&
+    styleOffset + byteLen > MASON_STYLE_REF_COUNT_START
+  ) {
+    throw new RangeError(
+      `MasonBatch OP_WRITE_STYLE_BYTES range [${styleOffset}..${styleOffset + byteLen}) overlaps reserved REF_COUNT [${MASON_STYLE_REF_COUNT_START}..${MASON_STYLE_REF_COUNT_END})`,
+    );
+  }
 }
 
 function align4(n: number): number {
@@ -425,6 +473,7 @@ export class MasonBatchEncoder {
   /** 0x05 OP_WRITE_STYLE_BYTES (12B + align4(byte_len)) */
   writeStyleBytes(nodeId: number, styleOffset: number, data: Uint8Array, flags = 0, extra = 0): this {
     const byteLen = data.byteLength;
+    validateStyleWriteRange(styleOffset, byteLen);
     const padded = align4(byteLen);
     this.ensureCmd(12 + padded);
     this.writeRecordHeader(MasonBatchOpcode.OP_WRITE_STYLE_BYTES, nodeId, flags, extra);
@@ -523,6 +572,11 @@ export class MasonBatchEncoder {
     flags = 0,
     extra = 0,
   ): this {
+    if (!Number.isInteger(intVal) || intVal < 0 || intVal > 0xffff) {
+      throw new RangeError(
+        `MasonBatch OP_SET_INPUT_PROP intVal ${intVal} out of uint16 range [0..65535]`,
+      );
+    }
     const str = strVal !== undefined ? this.internString(strVal) : { offset: 0, length: 0 };
     this.ensureCmd(20);
     this.writeRecordHeader(MasonBatchOpcode.OP_SET_INPUT_PROP, nodeId, flags, extra);
@@ -721,12 +775,12 @@ export interface DecodedMasonBatch {
 }
 
 function readBlobString(strings: Uint8Array, offset: number, length: number): string {
-  if (length === 0) return '';
-  if (offset + length > strings.byteLength) {
+  if (offset < 0 || length < 0 || offset + length > strings.byteLength) {
     throw new RangeError(
       `MasonBatch string slice [${offset}..${offset + length}] exceeds string blob length ${strings.byteLength}`,
     );
   }
+  if (length === 0) return '';
   return decodeUtf8(strings.subarray(offset, offset + length));
 }
 
@@ -805,6 +859,7 @@ export function decodeMasonBatch(
         const styleOffset = view.getUint16(pos, true);
         const byteLen = view.getUint16(pos + 2, true);
         pos += 4;
+        validateStyleWriteRange(styleOffset, byteLen);
         const padded = align4(byteLen);
         need(padded, opcode);
         const bytes = commands.slice(pos, pos + byteLen);

@@ -1775,7 +1775,7 @@ namespace NativeScript.Experiment.MasonV2
 
         private void SetAriaInternal(int nodeId, ushort propId, string value)
         {
-            if (nodeId <= 0) return;
+            if (nodeId <= 0 || propId < NsMasonBatchNative.AriaLabel || propId > NsMasonBatchNative.AriaValueText) return;
             _writer.SetAria((uint)nodeId, propId, value ?? string.Empty);
             ScheduleOrFlush();
         }

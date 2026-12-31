@@ -13,99 +13,111 @@ export const MASON_BATCH_VERSION = 1 as const;
 export const MASON_BATCH_HEADER_SIZE = 8 as const;
 export const MASON_BATCH_RECORD_HEADER_SIZE = 8 as const;
 
-export enum MasonBatchOpcode {
-  OP_CREATE_NODE = 0x01,
-  OP_DESTROY_NODE = 0x02,
-  OP_INSERT_CHILD = 0x03,
-  OP_REMOVE_CHILD = 0x04,
-  OP_WRITE_STYLE_BYTES = 0x05,
-  OP_COMMIT_STYLE = 0x06,
-  OP_APPLY_CSS_DECLS = 0x07,
-  OP_SET_TEXT = 0x08,
-  OP_SET_IMAGE_SRC = 0x09,
-  OP_SET_SCROLL_OPTIONS = 0x0a,
-  OP_SET_INPUT_PROP = 0x0b,
-  OP_SET_EVENT_MASK = 0x0c,
-  OP_LAYOUT_ROOT = 0x0d,
-  OP_SET_PSEUDO_STATE = 0x0e,
-  OP_SET_ARIA = 0x0f,
-}
+const MASON_STYLE_BUFFER_SIZE = 920;
+const MASON_STYLE_REF_COUNT_START = 320;
+const MASON_STYLE_REF_COUNT_END = 324;
 
-export enum MasonBatchNodeKind {
-  View = 0,
-  Text = 1,
-  TextNode = 2,
-  Image = 3,
-  Scroll = 4,
-  Button = 5,
-  Input = 6,
-  TextArea = 7,
-  List = 8,
-  Li = 9,
-  Br = 10,
-  Foreign = 11,
-}
+export const MasonBatchOpcode = {
+  OP_CREATE_NODE: 0x01,
+  OP_DESTROY_NODE: 0x02,
+  OP_INSERT_CHILD: 0x03,
+  OP_REMOVE_CHILD: 0x04,
+  OP_WRITE_STYLE_BYTES: 0x05,
+  OP_COMMIT_STYLE: 0x06,
+  OP_APPLY_CSS_DECLS: 0x07,
+  OP_SET_TEXT: 0x08,
+  OP_SET_IMAGE_SRC: 0x09,
+  OP_SET_SCROLL_OPTIONS: 0x0a,
+  OP_SET_INPUT_PROP: 0x0b,
+  OP_SET_EVENT_MASK: 0x0c,
+  OP_LAYOUT_ROOT: 0x0d,
+  OP_SET_PSEUDO_STATE: 0x0e,
+  OP_SET_ARIA: 0x0f,
+} as const;
+export type MasonBatchOpcode = (typeof MasonBatchOpcode)[keyof typeof MasonBatchOpcode];
 
-export enum MasonBatchNodeFlag {
-  None = 0,
-  IsAnonymous = 1 << 0,
-}
+export const MasonBatchNodeKind = {
+  View: 0,
+  Text: 1,
+  TextNode: 2,
+  Image: 3,
+  Scroll: 4,
+  Button: 5,
+  Input: 6,
+  TextArea: 7,
+  List: 8,
+  Li: 9,
+  Br: 10,
+  Foreign: 11,
+} as const;
+export type MasonBatchNodeKind = (typeof MasonBatchNodeKind)[keyof typeof MasonBatchNodeKind];
 
-export enum MasonBatchScrollFlag {
-  None = 0,
-  ScrollX = 1 << 0,
-  ScrollY = 1 << 1,
-  ShowIndicator = 1 << 2,
-}
+export const MasonBatchNodeFlag = {
+  None: 0,
+  IsAnonymous: 1 << 0,
+} as const;
+export type MasonBatchNodeFlag = (typeof MasonBatchNodeFlag)[keyof typeof MasonBatchNodeFlag];
 
-export enum MasonBatchScrollExtra {
-  None = 0,
-  ApplyScrollTo = 1 << 0,
-}
+export const MasonBatchScrollFlag = {
+  None: 0,
+  ScrollX: 1 << 0,
+  ScrollY: 1 << 1,
+  ShowIndicator: 1 << 2,
+} as const;
+export type MasonBatchScrollFlag = (typeof MasonBatchScrollFlag)[keyof typeof MasonBatchScrollFlag];
 
-export enum MasonBatchInputProp {
-  Value = 1,
-  Placeholder = 2,
-  Disabled = 3,
-  Readonly = 4,
-  Secure = 5,
-  Multiline = 6,
-  MaxLength = 7,
-  Checked = 8,
-  Focus = 9,
-}
+export const MasonBatchScrollExtra = {
+  None: 0,
+  ApplyScrollTo: 1 << 0,
+} as const;
+export type MasonBatchScrollExtra = (typeof MasonBatchScrollExtra)[keyof typeof MasonBatchScrollExtra];
 
-export enum MasonBatchEventBit {
-  None = 0,
-  TapClick = 1 << 0,
-  Pointer = 1 << 1,
-  Hover = 1 << 2,
-  InputChange = 1 << 3,
-  FocusBlur = 1 << 4,
-  Scroll = 1 << 5,
-  Layout = 1 << 6,
-  Key = 1 << 7,
-}
+export const MasonBatchInputProp = {
+  Value: 1,
+  Placeholder: 2,
+  Disabled: 3,
+  Readonly: 4,
+  Secure: 5,
+  Multiline: 6,
+  MaxLength: 7,
+  Checked: 8,
+  Focus: 9,
+} as const;
+export type MasonBatchInputProp = (typeof MasonBatchInputProp)[keyof typeof MasonBatchInputProp];
+
+export const MasonBatchEventBit = {
+  None: 0,
+  TapClick: 1 << 0,
+  Pointer: 1 << 1,
+  Hover: 1 << 2,
+  InputChange: 1 << 3,
+  FocusBlur: 1 << 4,
+  Scroll: 1 << 5,
+  Layout: 1 << 6,
+  Key: 1 << 7,
+} as const;
+export type MasonBatchEventBit = (typeof MasonBatchEventBit)[keyof typeof MasonBatchEventBit];
 
 /** Alias for `MasonBatchEventBit` matching `@triniwiz/mason-core`. */
 export const MasonBatchEventMask = MasonBatchEventBit;
 export type MasonBatchEventMask = MasonBatchEventBit;
 
 /** Shared `OP_SET_ARIA` prop IDs pinned identically across TS, Rust, Windows, Linux, Android, and iOS. */
-export enum MasonBatchAriaProp {
-  Label = 1,
-  Role = 2,
-  Checked = 3,
-  Disabled = 4,
-  Expanded = 5,
-  Hidden = 6,
-  Selected = 7,
-  Live = 8,
-  ValueMin = 9,
-  ValueMax = 10,
-  ValueNow = 11,
-  ValueText = 12,
-}
+export const MasonBatchAriaProp = {
+  Label: 1,
+  Role: 2,
+  Checked: 3,
+  Disabled: 4,
+  Expanded: 5,
+  Hidden: 6,
+  Selected: 7,
+  Live: 8,
+  ValueMin: 9,
+  ValueMax: 10,
+  ValueNow: 11,
+  ValueText: 12,
+} as const;
+export type MasonBatchAriaProp = (typeof MasonBatchAriaProp)[keyof typeof MasonBatchAriaProp];
 
 export interface MasonBatchResult {
   readonly commands: Uint8Array;
@@ -114,7 +126,7 @@ export interface MasonBatchResult {
 }
 
 const textEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
-const textDecoder = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8') : null;
+const textDecoder = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8', { fatal: true }) : null;
 
 function encodeUtf8(value: string): Uint8Array {
   if (textEncoder) return textEncoder.encode(value);
@@ -146,31 +158,75 @@ function encodeUtf8(value: string): Uint8Array {
   return new Uint8Array(bytes);
 }
 
-function decodeUtf8(bytes: Uint8Array): string {
-  if (textDecoder) return textDecoder.decode(bytes);
+export function decodeUtf8Fallback(bytes: Uint8Array): string {
   let out = '';
   let i = 0;
-  while (i < bytes.length) {
-    const b0 = bytes[i++] ?? 0;
+  const len = bytes.length;
+  while (i < len) {
+    const b0 = bytes[i++]!;
     if (b0 < 0x80) {
       out += String.fromCharCode(b0);
-    } else if ((b0 & 0xe0) === 0xc0) {
-      const b1 = bytes[i++] ?? 0;
+    } else if (b0 >= 0xc2 && b0 <= 0xdf) {
+      if (i >= len) throw new TypeError('Invalid UTF-8: truncated 2-byte sequence');
+      const b1 = bytes[i++]!;
+      if ((b1 & 0xc0) !== 0x80) throw new TypeError('Invalid UTF-8: invalid continuation byte');
       out += String.fromCharCode(((b0 & 0x1f) << 6) | (b1 & 0x3f));
-    } else if ((b0 & 0xf0) === 0xe0) {
-      const b1 = bytes[i++] ?? 0;
-      const b2 = bytes[i++] ?? 0;
+    } else if (b0 >= 0xe0 && b0 <= 0xef) {
+      if (i + 1 >= len) throw new TypeError('Invalid UTF-8: truncated 3-byte sequence');
+      const b1 = bytes[i++]!;
+      const b2 = bytes[i++]!;
+      if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80) {
+        throw new TypeError('Invalid UTF-8: invalid continuation byte');
+      }
+      if (b0 === 0xe0 && b1 < 0xa0) throw new TypeError('Invalid UTF-8: overlong 3-byte sequence');
+      if (b0 === 0xed && b1 >= 0xa0) throw new TypeError('Invalid UTF-8: UTF-16 surrogate code point');
       out += String.fromCharCode(((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f));
-    } else {
-      const b1 = bytes[i++] ?? 0;
-      const b2 = bytes[i++] ?? 0;
-      const b3 = bytes[i++] ?? 0;
+    } else if (b0 >= 0xf0 && b0 <= 0xf4) {
+      if (i + 2 >= len) throw new TypeError('Invalid UTF-8: truncated 4-byte sequence');
+      const b1 = bytes[i++]!;
+      const b2 = bytes[i++]!;
+      const b3 = bytes[i++]!;
+      if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80 || (b3 & 0xc0) !== 0x80) {
+        throw new TypeError('Invalid UTF-8: invalid continuation byte');
+      }
+      if (b0 === 0xf0 && b1 < 0x90) throw new TypeError('Invalid UTF-8: overlong 4-byte sequence');
+      if (b0 === 0xf4 && b1 >= 0x90) throw new TypeError('Invalid UTF-8: code point above U+10FFFF');
       const cp =
         (((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f)) - 0x10000;
       out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+    } else {
+      throw new TypeError(`Invalid UTF-8 lead byte: 0x${b0.toString(16)}`);
     }
   }
   return out;
+}
+
+function decodeUtf8(bytes: Uint8Array): string {
+  if (textDecoder) return textDecoder.decode(bytes);
+  return decodeUtf8Fallback(bytes);
+}
+
+function validateStyleWriteRange(styleOffset: number, byteLen: number): void {
+  if (
+    !Number.isInteger(styleOffset) ||
+    !Number.isInteger(byteLen) ||
+    styleOffset < 0 ||
+    byteLen < 0 ||
+    styleOffset + byteLen > MASON_STYLE_BUFFER_SIZE
+  ) {
+    throw new RangeError(
+      `MasonBatch OP_WRITE_STYLE_BYTES range [${styleOffset}..${styleOffset + byteLen}) exceeds style buffer size ${MASON_STYLE_BUFFER_SIZE}`,
+    );
+  }
+  if (
+    byteLen > 0 &&
+    styleOffset < MASON_STYLE_REF_COUNT_END &&
+    styleOffset + byteLen > MASON_STYLE_REF_COUNT_START
+  ) {
+    throw new RangeError(
+      `MasonBatch OP_WRITE_STYLE_BYTES range [${styleOffset}..${styleOffset + byteLen}) overlaps reserved REF_COUNT [${MASON_STYLE_REF_COUNT_START}..${MASON_STYLE_REF_COUNT_END})`,
+    );
+  }
 }
 
 function align4(n: number): number {
@@ -344,6 +400,7 @@ export class MasonBatchEncoder {
     extra = 0,
   ): this {
     const byteLen = data.byteLength;
+    validateStyleWriteRange(styleOffset, byteLen);
     const padded = align4(byteLen);
     this.ensureCmd(12 + padded);
     this.writeRecordHeader(MasonBatchOpcode.OP_WRITE_STYLE_BYTES, nodeId, flags, extra);
@@ -439,6 +496,11 @@ export class MasonBatchEncoder {
     flags = 0,
     extra = 0,
   ): this {
+    if (!Number.isInteger(intVal) || intVal < 0 || intVal > 0xffff) {
+      throw new RangeError(
+        `MasonBatch OP_SET_INPUT_PROP intVal ${intVal} out of uint16 range [0..65535]`,
+      );
+    }
     const str = strVal !== undefined ? this.internString(strVal) : { offset: 0, length: 0 };
     this.ensureCmd(20);
     this.writeRecordHeader(MasonBatchOpcode.OP_SET_INPUT_PROP, nodeId, flags, extra);
@@ -509,7 +571,7 @@ export class MasonBatchEncoder {
 
 export type DecodedBatchCommand =
   | {
-      opcode: MasonBatchOpcode.OP_CREATE_NODE;
+      opcode: typeof MasonBatchOpcode.OP_CREATE_NODE;
       flags: number;
       extra: number;
       nodeId: number;
@@ -517,9 +579,9 @@ export type DecodedBatchCommand =
       subkind: number;
       nodeFlags: number;
     }
-  | { opcode: MasonBatchOpcode.OP_DESTROY_NODE; flags: number; extra: number; nodeId: number }
+  | { opcode: typeof MasonBatchOpcode.OP_DESTROY_NODE; flags: number; extra: number; nodeId: number }
   | {
-      opcode: MasonBatchOpcode.OP_INSERT_CHILD;
+      opcode: typeof MasonBatchOpcode.OP_INSERT_CHILD;
       flags: number;
       extra: number;
       nodeId: number;
@@ -527,14 +589,14 @@ export type DecodedBatchCommand =
       index: number;
     }
   | {
-      opcode: MasonBatchOpcode.OP_REMOVE_CHILD;
+      opcode: typeof MasonBatchOpcode.OP_REMOVE_CHILD;
       flags: number;
       extra: number;
       nodeId: number;
       childId: number;
     }
   | {
-      opcode: MasonBatchOpcode.OP_WRITE_STYLE_BYTES;
+      opcode: typeof MasonBatchOpcode.OP_WRITE_STYLE_BYTES;
       flags: number;
       extra: number;
       nodeId: number;
@@ -542,7 +604,7 @@ export type DecodedBatchCommand =
       bytes: Uint8Array;
     }
   | {
-      opcode: MasonBatchOpcode.OP_COMMIT_STYLE;
+      opcode: typeof MasonBatchOpcode.OP_COMMIT_STYLE;
       flags: number;
       extra: number;
       nodeId: number;
@@ -552,7 +614,7 @@ export type DecodedBatchCommand =
       stateHighHi: number;
     }
   | {
-      opcode: MasonBatchOpcode.OP_APPLY_CSS_DECLS;
+      opcode: typeof MasonBatchOpcode.OP_APPLY_CSS_DECLS;
       flags: number;
       extra: number;
       nodeId: number;
@@ -561,7 +623,7 @@ export type DecodedBatchCommand =
       value: string;
     }
   | {
-      opcode: MasonBatchOpcode.OP_SET_TEXT;
+      opcode: typeof MasonBatchOpcode.OP_SET_TEXT;
       flags: number;
       extra: number;
       nodeId: number;
@@ -570,7 +632,7 @@ export type DecodedBatchCommand =
       value: string;
     }
   | {
-      opcode: MasonBatchOpcode.OP_SET_IMAGE_SRC;
+      opcode: typeof MasonBatchOpcode.OP_SET_IMAGE_SRC;
       flags: number;
       extra: number;
       nodeId: number;
@@ -579,7 +641,7 @@ export type DecodedBatchCommand =
       value: string;
     }
   | {
-      opcode: MasonBatchOpcode.OP_SET_SCROLL_OPTIONS;
+      opcode: typeof MasonBatchOpcode.OP_SET_SCROLL_OPTIONS;
       flags: number;
       extra: number;
       nodeId: number;
@@ -589,7 +651,7 @@ export type DecodedBatchCommand =
       applyScrollTo: boolean;
     }
   | {
-      opcode: MasonBatchOpcode.OP_SET_INPUT_PROP;
+      opcode: typeof MasonBatchOpcode.OP_SET_INPUT_PROP;
       flags: number;
       extra: number;
       nodeId: number;
@@ -600,14 +662,14 @@ export type DecodedBatchCommand =
       value: string;
     }
   | {
-      opcode: MasonBatchOpcode.OP_SET_EVENT_MASK;
+      opcode: typeof MasonBatchOpcode.OP_SET_EVENT_MASK;
       flags: number;
       extra: number;
       nodeId: number;
       eventMask: number;
     }
   | {
-      opcode: MasonBatchOpcode.OP_LAYOUT_ROOT;
+      opcode: typeof MasonBatchOpcode.OP_LAYOUT_ROOT;
       flags: number;
       extra: number;
       nodeId: number;
@@ -616,7 +678,7 @@ export type DecodedBatchCommand =
       dpiScale: number;
     }
   | {
-      opcode: MasonBatchOpcode.OP_SET_PSEUDO_STATE;
+      opcode: typeof MasonBatchOpcode.OP_SET_PSEUDO_STATE;
       flags: number;
       extra: number;
       nodeId: number;
@@ -624,7 +686,7 @@ export type DecodedBatchCommand =
       reserved: number;
     }
   | {
-      opcode: MasonBatchOpcode.OP_SET_ARIA;
+      opcode: typeof MasonBatchOpcode.OP_SET_ARIA;
       flags: number;
       extra: number;
       nodeId: number;
@@ -643,12 +705,12 @@ export interface DecodedMasonBatch {
 }
 
 function readBlobString(strings: Uint8Array, offset: number, length: number): string {
-  if (length === 0) return '';
-  if (offset + length > strings.byteLength) {
+  if (offset < 0 || length < 0 || offset + length > strings.byteLength) {
     throw new RangeError(
       `MasonBatch string slice [${offset}..${offset + length}] exceeds string blob length ${strings.byteLength}`,
     );
   }
+  if (length === 0) return '';
   return decodeUtf8(strings.subarray(offset, offset + length));
 }
 
@@ -729,6 +791,7 @@ export function decodeMasonBatch(
         const styleOffset = view.getUint16(pos, true);
         const byteLen = view.getUint16(pos + 2, true);
         pos += 4;
+        validateStyleWriteRange(styleOffset, byteLen);
         const padded = align4(byteLen);
         need(padded, opcode);
         const bytes = commands.slice(pos, pos + byteLen);
