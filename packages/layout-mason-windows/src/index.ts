@@ -62,8 +62,32 @@ export function getMasonWindowsWinUISourcePath(): string {
   return path.join(PACKAGE_ROOT, 'platforms', 'windows', 'src', 'NsMasonV2WinUI.cs');
 }
 
+export function getMasonWindowsBatchWinUISourcePath(): string {
+  return path.join(PACKAGE_ROOT, 'platforms', 'windows', 'src', 'NsMasonBatchWinUI.cs');
+}
+
+export function getMasonWindowsNativeDir(): string {
+  return path.join(PACKAGE_ROOT, 'platforms', 'windows', 'native', 'x64');
+}
+
+export function getMasonWindowsMasonDllPath(): string {
+  return path.join(getMasonWindowsNativeDir(), 'NativeScript.Mason.dll');
+}
+
+export function getMasonWindowsMasonWinmdPath(): string {
+  return path.join(getMasonWindowsNativeDir(), 'NativeScript.Mason.winmd');
+}
+
 export function isMasonWindowsDllAvailable(): boolean {
   return existsSync(getMasonWindowsDllPath());
+}
+
+export function isMasonWindowsMasonDllAvailable(): boolean {
+  return existsSync(getMasonWindowsMasonDllPath());
+}
+
+export function isMasonWindowsMasonWinmdAvailable(): boolean {
+  return existsSync(getMasonWindowsMasonWinmdPath());
 }
 
 /**

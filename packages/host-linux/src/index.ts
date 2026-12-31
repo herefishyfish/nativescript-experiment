@@ -132,4 +132,9 @@ export function mountLinuxCompatRoot(
   return mountDesktopCompatRoot(LINUX_HOST_DESCRIPTOR, initialRootView, options);
 }
 
-export { HOST_CAPABILITIES, LINUX_HOST_CAPABILITIES } from './capabilities.js';
+export {
+  HOST_CAPABILITIES,
+  LINUX_DESKTOP_HOST_CAPABILITIES,
+  LINUX_HOST_CAPABILITIES,
+  LINUX_MASON_CAPABILITIES,
+} from './capabilities.js';

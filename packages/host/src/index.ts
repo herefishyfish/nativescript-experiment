@@ -191,10 +191,18 @@ export {
 } from './desktop/index.js';
 
 export {
+  ANDROID_MASON_CAPABILITIES,
   CSS_CAPABILITY_KEYS,
   CSS_PROPERTY_TO_CAPABILITY,
+  IOS_MASON_CAPABILITIES,
+  LINUX_MASON_CAPABILITIES,
+  MACOS_MASON_CAPABILITIES,
+  MASON_MODULAR_CAPABILITIES,
+  WEB_MASON_CAPABILITIES,
+  WINDOWS_MASON_CAPABILITIES,
   checkCssAgainstCapabilities,
   defineHostCapabilities,
+  getMasonModularCapabilities,
   resolveCssCapabilityKey,
   type CapabilityPlatform,
   type CapabilitySupport,
@@ -202,6 +210,7 @@ export {
   type CssParityDiagnostic,
   type CssParityMode,
   type HostCapabilities,
+  type MasonModularPlatform,
 } from './capabilities.js';
 
 export { WEB_HOST_CAPABILITIES } from './web-capabilities.js';

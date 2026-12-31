@@ -326,3 +326,393 @@ export function checkCssAgainstCapabilities(
 
   return diagnostics;
 }
+
+/**
+ * Modular MasonKit (`1.0.0-rc.17+`) capability profile for iOS (`Mason.xcframework`,
+ * UIKit / CoreGraphics / CoreAnimation / CoreText).
+ *
+ * Covers the real visual/paint/typography features implemented in
+ * `src-native/mason-ios/Mason/Mason/{Background,Border,BoxShadowRenderer,ClipPath,CSSFilters,MasonStacking,MasonStyle,Img,MasonLi,MasonInput,MasonPointerEvents}.swift`.
+ */
+export const IOS_MASON_CAPABILITIES: HostCapabilities = defineHostCapabilities({
+  platform: 'ios',
+  tier1: 'full',
+  css: {
+    'background-color': 'supported',
+    'background-image': 'supported',
+    'background-clip': 'supported',
+    'background-size': 'supported',
+    'border': 'supported',
+    'border-style': 'supported',
+    'border-radius': 'supported',
+    'opacity': 'supported',
+    'visibility': 'supported',
+
+    'box-shadow': 'supported',
+    'text-shadow': 'supported',
+    'clip-path': 'supported',
+    'filter': 'supported',
+    'backdrop-filter': 'supported',
+    'transform': 'supported',
+    'transform-origin': 'supported',
+    'mix-blend-mode': 'supported',
+
+    'color': 'supported',
+    'font-size': 'supported',
+    'font-weight': 'supported',
+    'font-style': 'supported',
+    'font-stretch': 'supported',
+    'font-variant-numeric': 'supported',
+    'line-height': 'supported',
+    'letter-spacing': 'supported',
+    'word-spacing': 'supported',
+    'text-align': 'supported',
+    'text-decoration': 'supported',
+    'text-transform': 'supported',
+    'text-overflow': 'supported',
+    'white-space': 'supported',
+    'text-wrap': 'supported',
+    'text-indent': 'supported',
+    'line-clamp': 'supported',
+    'caret-color': 'supported',
+
+    'object-fit': 'supported',
+    'object-position': 'supported',
+    'pointer-events': 'supported',
+    'cursor': 'unsupported',
+    'list-style': 'supported',
+  },
+  extensions: {
+    masonModular: true,
+    masonBatchProtocolV1: true,
+    uikitViews: true,
+    coreImageFilters: true,
+    backdropFilter: true,
+    conicGradients: true,
+  },
+  notes: {
+    'background-image': 'Supports linear, radial, and conic gradients, multi-layer backgrounds, and color interpolation via Background.swift',
+    'backdrop-filter': 'Live backdrop capture and CoreImage CIFilter pipeline via CSSFilters.swift',
+    'mix-blend-mode': 'CALayer compositingFilter via MasonStacking.swift',
+    'cursor': 'Touch-first mobile platform (no UIPointerInteraction cursor wiring in Mason.xcframework)',
+  },
+});
+
+/**
+ * Modular MasonKit (`1.0.0-rc.17+`) capability profile for macOS (`Mason.xcframework`
+ * Mac Catalyst / AppKit slice).
+ */
+export const MACOS_MASON_CAPABILITIES: HostCapabilities = defineHostCapabilities({
+  platform: 'macos',
+  tier1: 'full',
+  css: {
+    ...IOS_MASON_CAPABILITIES.css,
+  },
+  extensions: {
+    masonModular: true,
+    masonBatchProtocolV1: true,
+    macCatalystViews: true,
+    coreImageFilters: true,
+    backdropFilter: true,
+    conicGradients: true,
+  },
+  notes: {
+    ...IOS_MASON_CAPABILITIES.notes,
+    'cursor': 'NSCursor wiring not yet bridged in Mason.xcframework macOS slice',
+  },
+});
+
+/**
+ * Modular MasonKit (`1.0.0-rc.17+`) capability profile for Android
+ * (`masonkit-release.aar`, Android Canvas / RenderEffect / TextEngine).
+ */
+export const ANDROID_MASON_CAPABILITIES: HostCapabilities = defineHostCapabilities({
+  platform: 'android',
+  tier1: 'full',
+  css: {
+    'background-color': 'supported',
+    'background-image': 'supported',
+    'background-clip': 'supported',
+    'background-size': 'supported',
+    'border': 'supported',
+    'border-style': 'supported',
+    'border-radius': 'supported',
+    'opacity': 'supported',
+    'visibility': 'supported',
+
+    'box-shadow': 'supported',
+    'text-shadow': 'supported',
+    'clip-path': 'supported',
+    'filter': 'supported',
+    'backdrop-filter': 'supported',
+    'transform': 'supported',
+    'transform-origin': 'supported',
+    'mix-blend-mode': 'supported',
+
+    'color': 'supported',
+    'font-size': 'supported',
+    'font-weight': 'supported',
+    'font-style': 'supported',
+    'font-stretch': 'supported',
+    'font-variant-numeric': 'supported',
+    'line-height': 'supported',
+    'letter-spacing': 'supported',
+    'word-spacing': 'supported',
+    'text-align': 'supported',
+    'text-decoration': 'supported',
+    'text-transform': 'supported',
+    'text-overflow': 'supported',
+    'white-space': 'supported',
+    'text-wrap': 'supported',
+    'text-indent': 'supported',
+    'line-clamp': 'supported',
+    'caret-color': 'supported',
+
+    'object-fit': 'supported',
+    'object-position': 'supported',
+    'pointer-events': 'supported',
+    'cursor': 'unsupported',
+    'list-style': 'supported',
+  },
+  extensions: {
+    masonModular: true,
+    masonBatchProtocolV1: true,
+    fragmentHost: true,
+    materialElevation: true,
+    backdropFilter: true,
+    conicGradients: true,
+  },
+  notes: {
+    'background-image': 'Supports linear, radial, and conic (SweepGradient) gradients plus multi-layer backgrounds via Background.kt',
+    'backdrop-filter': 'BackdropHelper.kt (hardware RenderEffect on API 31+ with fallback)',
+    'mix-blend-mode': 'BlendMode on Android Q+ with PorterDuff fallback on older API levels via MasonStacking.kt / Background.kt',
+    'cursor': 'Touch-first mobile platform (no PointerIcon wiring in masonkit-release.aar)',
+  },
+});
+
+/**
+ * Modular MasonKit (`1.0.0-rc.17+`) capability profile for Windows WinUI 3
+ * (`NativeScript.Mason` C++/WinRT + Direct2D / DirectWrite / Windows.UI.Composition).
+ */
+export const WINDOWS_MASON_CAPABILITIES: HostCapabilities = defineHostCapabilities({
+  platform: 'windows',
+  tier1: 'full',
+  css: {
+    'background-color': 'supported',
+    'background-image': 'supported',
+    'background-clip': 'supported',
+    'background-size': 'supported',
+    'border': 'supported',
+    'border-style': 'supported',
+    'border-radius': 'supported',
+    'opacity': 'supported',
+    'visibility': 'supported',
+
+    'box-shadow': 'supported',
+    'text-shadow': 'supported',
+    'clip-path': 'supported',
+    'filter': 'supported',
+    'backdrop-filter': 'supported',
+    'transform': 'supported',
+    'transform-origin': 'supported',
+    'mix-blend-mode': 'partial',
+
+    'color': 'supported',
+    'font-size': 'supported',
+    'font-weight': 'supported',
+    'font-style': 'supported',
+    'font-stretch': 'supported',
+    'font-variant-numeric': 'partial',
+    'line-height': 'supported',
+    'letter-spacing': 'supported',
+    'word-spacing': 'supported',
+    'text-align': 'supported',
+    'text-decoration': 'supported',
+    'text-transform': 'supported',
+    'text-overflow': 'supported',
+    'white-space': 'supported',
+    'text-wrap': 'supported',
+    'text-indent': 'supported',
+    'line-clamp': 'supported',
+    'caret-color': 'unsupported',
+
+    'object-fit': 'supported',
+    'object-position': 'supported',
+    'pointer-events': 'supported',
+    'cursor': 'supported',
+    'list-style': 'supported',
+  },
+  extensions: {
+    masonModular: true,
+    masonBatchProtocolV1: true,
+    winui3NativeScriptMason: true,
+    direct2dCssMask: true,
+    directWriteTypography: true,
+    backdropFilter: true,
+    conicGradients: true,
+  },
+  notes: {
+    'background-image': 'Supports linear, radial, and conic gradients plus SVG/raster layers via BackgroundDecode.h + CssMask.h',
+    'box-shadow': 'Full outset and inset CSS box-shadow via BoxShadow.h + ShadowBuffer.h',
+    'backdrop-filter': 'Composition backdrop filter brush pipeline via FilterEffects.h + VisualApply.h',
+    'mix-blend-mode': 'D2D1 blend modes supported on background layers (CssMask.h BlendModeOf); element-level mix-blend-mode compositing not yet wired',
+    'font-variant-numeric': 'DirectWrite OpenType font feature tags supported via DWriteText.h; StyleKeys kFontVariantNumeric bitmask wiring pending',
+    'caret-color': 'StyleKeys kCaretColor stored; WinUI TextBox caret brush override not wired yet',
+    'cursor': 'WinUI InputSystemCursor via ProtectedCursor in Hover.cpp',
+  },
+});
+
+/**
+ * Modular MasonKit (`1.0.0-rc.17+`) capability profile for Linux GTK4
+ * (`crates/mason-linux` Rust GTK4 / GSK / Pango renderer).
+ */
+export const LINUX_MASON_CAPABILITIES: HostCapabilities = defineHostCapabilities({
+  platform: 'linux',
+  tier1: 'full',
+  css: {
+    'background-color': 'supported',
+    'background-image': 'supported',
+    'background-clip': 'supported',
+    'background-size': 'supported',
+    'border': 'supported',
+    'border-style': 'supported',
+    'border-radius': 'supported',
+    'opacity': 'supported',
+    'visibility': 'supported',
+
+    'box-shadow': 'supported',
+    'text-shadow': 'supported',
+    'clip-path': 'supported',
+    'filter': 'supported',
+    'backdrop-filter': 'supported',
+    'transform': 'supported',
+    'transform-origin': 'supported',
+    'mix-blend-mode': 'supported',
+
+    'color': 'supported',
+    'font-size': 'supported',
+    'font-weight': 'supported',
+    'font-style': 'supported',
+    'font-stretch': 'supported',
+    'font-variant-numeric': 'supported',
+    'line-height': 'supported',
+    'letter-spacing': 'supported',
+    'word-spacing': 'supported',
+    'text-align': 'supported',
+    'text-decoration': 'supported',
+    'text-transform': 'supported',
+    'text-overflow': 'supported',
+    'white-space': 'supported',
+    'text-wrap': 'supported',
+    'text-indent': 'supported',
+    'line-clamp': 'supported',
+    'caret-color': 'unsupported',
+
+    'object-fit': 'supported',
+    'object-position': 'supported',
+    'pointer-events': 'supported',
+    'cursor': 'supported',
+    'list-style': 'supported',
+  },
+  extensions: {
+    masonModular: true,
+    masonBatchProtocolV1: true,
+    gtk4GskSceneGraph: true,
+    gtk4Accessible: true,
+    backdropFilter: true,
+    conicGradients: true,
+  },
+  notes: {
+    'background-image': 'Supports linear, radial, and conic gradients (gsk::Snapshot::append_conic_gradient) plus images via crates/mason-linux/src/paint.rs',
+    'backdrop-filter': 'Recorded scene-graph backdrop pass via crates/mason-linux/src/backdrop.rs',
+    'mix-blend-mode': 'All 16 GSK blend modes via crates/mason-linux/src/paint.rs',
+    'caret-color': 'Explicit CSS caret-color not wired in crates/mason-linux/src/input.rs yet',
+    'cursor': 'Native GDK cursors via hover::set_cursor / set_cursor_from_name',
+  },
+});
+
+/**
+ * Modular MasonKit (`1.0.0-rc.17+`) capability profile for Web (standard DOM/CSSOM).
+ */
+export const WEB_MASON_CAPABILITIES: HostCapabilities = defineHostCapabilities({
+  platform: 'web',
+  tier1: 'full',
+  css: {
+    'background-color': 'supported',
+    'background-image': 'supported',
+    'background-clip': 'supported',
+    'background-size': 'supported',
+    'border': 'supported',
+    'border-style': 'supported',
+    'border-radius': 'supported',
+    'opacity': 'supported',
+    'visibility': 'supported',
+
+    'box-shadow': 'supported',
+    'text-shadow': 'supported',
+    'clip-path': 'supported',
+    'filter': 'supported',
+    'backdrop-filter': 'supported',
+    'transform': 'supported',
+    'transform-origin': 'supported',
+    'mix-blend-mode': 'supported',
+
+    'color': 'supported',
+    'font-size': 'supported',
+    'font-weight': 'supported',
+    'font-style': 'supported',
+    'font-stretch': 'supported',
+    'font-variant-numeric': 'supported',
+    'line-height': 'supported',
+    'letter-spacing': 'supported',
+    'word-spacing': 'supported',
+    'text-align': 'supported',
+    'text-decoration': 'supported',
+    'text-transform': 'supported',
+    'text-overflow': 'supported',
+    'white-space': 'supported',
+    'text-wrap': 'supported',
+    'text-indent': 'supported',
+    'line-clamp': 'supported',
+    'caret-color': 'supported',
+
+    'object-fit': 'supported',
+    'object-position': 'supported',
+    'pointer-events': 'supported',
+    'cursor': 'supported',
+    'list-style': 'supported',
+  },
+  extensions: {
+    masonModular: true,
+    cssGrid: true,
+    containerQueries: true,
+    keyframes: true,
+    colorMix: true,
+    backdropFilter: true,
+    pseudoElements: true,
+    conicGradients: true,
+  },
+});
+
+export type MasonModularPlatform = 'android' | 'ios' | 'macos' | 'windows' | 'linux' | 'web';
+
+/**
+ * Unified modular MasonKit (`1.0.0-rc.17+`) capability lookup covering Android,
+ * iOS, macOS, Windows WinUI 3, Linux GTK4, and Web for `--with-mason` builds.
+ */
+export const MASON_MODULAR_CAPABILITIES: Readonly<Record<MasonModularPlatform, HostCapabilities>> =
+  Object.freeze({
+    android: ANDROID_MASON_CAPABILITIES,
+    ios: IOS_MASON_CAPABILITIES,
+    macos: MACOS_MASON_CAPABILITIES,
+    windows: WINDOWS_MASON_CAPABILITIES,
+    linux: LINUX_MASON_CAPABILITIES,
+    web: WEB_MASON_CAPABILITIES,
+  });
+
+/**
+ * Returns the modular MasonKit (`1.0.0-rc.17+`) capability matrix for a given platform.
+ */
+export function getMasonModularCapabilities(platform: MasonModularPlatform): HostCapabilities {
+  return MASON_MODULAR_CAPABILITIES[platform];
+}

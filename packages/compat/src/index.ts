@@ -1068,6 +1068,7 @@ export {
   dispatchMasonPointerEvent,
   flushPendingMasonCssSyncs,
   getMasonV2HostAdapter,
+  getResolvedWinUIMasonBackendName,
   masonContainerAngularMeta,
   masonImageSrcProperty,
   masonImageStretchProperty,

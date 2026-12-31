@@ -2,11 +2,15 @@
 <!--
   @ns-experiment/layout-mason-windows — Windows WinUI 3 plugin targets.
 
-  1. Compiles `src/NsMasonV2WinUI.cs` cleanly into any `@nativescript/windows` (.NET 10 WinUI 3)
-     app `.csproj` without duplicate-item conflicts (works both when staged under `plugins/` inside
-     `$(MSBuildProjectDirectory)` and when imported externally).
-  2. Deploys the native headless Rust `ns_mason_core.dll` next to the app executable (`$(OutDir)`)
-     and registers it for MSIX / `dotnet publish` packaging (`CopyToOutputDirectory=PreserveNewest`).
+  1. Compiles `src/NsMasonV2WinUI.cs` and `src/NsMasonBatchWinUI.cs` cleanly into any
+     `@nativescript/windows` (.NET 10 WinUI 3) app `.csproj` without duplicate-item conflicts
+     (works both when staged under `plugins/` inside `$(MSBuildProjectDirectory)` and when
+     imported externally).
+  2. Deploys the native headless Rust `ns_mason_core.dll` AND the modular WinUI 3 MasonKit
+     component (`native/x64/NativeScript.Mason.dll` + `native/x64/NativeScript.Mason.winmd`)
+     next to the app executable (`$(OutDir)`) and registers them for MSIX / `dotnet publish`.
+  3. Registers `NativeScript.Mason.dll` `<InProcessServer>` `<ActivatableClass>` entries in
+     `Package.appxmanifest` cleanly before build.
 -->
 <Project>
   <PropertyGroup>
@@ -15,13 +19,24 @@
     <_NSMasonV2ArchDir Condition="'$(_NSMasonV2ArchDir)'=='' or !Exists('$(_NSMasonV2ArchDir)ns_mason_core.dll')">$(MSBuildThisFileDirectory)x64\</_NSMasonV2ArchDir>
     <_NSMasonV2HasDll>false</_NSMasonV2HasDll>
     <_NSMasonV2HasDll Condition="Exists('$(_NSMasonV2ArchDir)ns_mason_core.dll')">true</_NSMasonV2HasDll>
+
+    <_NSMasonModularArchDir Condition="'$(Platform)'=='ARM64' or '$(Platform)'=='arm64'">$(MSBuildThisFileDirectory)native\arm64\</_NSMasonModularArchDir>
+    <_NSMasonModularArchDir Condition="'$(Platform)'=='x64' or '$(Platform)'=='x86_64'">$(MSBuildThisFileDirectory)native\x64\</_NSMasonModularArchDir>
+    <_NSMasonModularArchDir Condition="'$(_NSMasonModularArchDir)'=='' or !Exists('$(_NSMasonModularArchDir)NativeScript.Mason.dll')">$(MSBuildThisFileDirectory)native\x64\</_NSMasonModularArchDir>
+    <_NSMasonModularHasDll>false</_NSMasonModularHasDll>
+    <_NSMasonModularHasDll Condition="Exists('$(_NSMasonModularArchDir)NativeScript.Mason.dll')">true</_NSMasonModularHasDll>
   </PropertyGroup>
 
-  <!-- Compile the WinUI 3 Mason v2 backend C# source cleanly with zero duplicate Compile items. -->
+  <!-- Compile the WinUI 3 Mason v2 + Modular Batch backend C# sources cleanly with zero duplicate Compile items. -->
   <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)src\NsMasonV2WinUI.cs')">
     <Compile Remove="$(MSBuildThisFileDirectory)src\NsMasonV2WinUI.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)src\NsMasonV2WinUI.cs"
              Link="Plugins\NsMasonV2\NsMasonV2WinUI.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)src\NsMasonBatchWinUI.cs')">
+    <Compile Remove="$(MSBuildThisFileDirectory)src\NsMasonBatchWinUI.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)src\NsMasonBatchWinUI.cs"
+             Link="Plugins\NsMasonV2\NsMasonBatchWinUI.cs" />
   </ItemGroup>
 
   <!-- Include native `ns_mason_core.dll` for MSIX packaging and `dotnet publish`. -->
@@ -44,5 +59,68 @@
     <Copy SourceFiles="$(_NSMasonV2ArchDir)ns_mason_core.dll"
           DestinationFolder="$(OutDir)"
           SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- Include modular `NativeScript.Mason.dll` for MSIX packaging and `dotnet publish`.
+       Note: `NativeScript.Mason.winmd` stays staged under `native/x64/` and is opt-in via
+       `NSDeployMasonWinmd=true` because `@nativescript/windows` auto-scans `$(OutDir)\*.winmd`
+       into WinRT `globalThis.NativeScript`, which would shadow DotNetBridge's
+       `globalThis.NativeScript.Experiment.MasonV2`. `NsMasonBatchWinUI.cs` uses direct C ABI P/Invoke. -->
+  <Target Name="AddNSMasonModularToPackage"
+          BeforeTargets="AssignTargetPaths"
+          Condition="'$(_NSMasonModularHasDll)'=='true'">
+    <ItemGroup>
+      <None Include="$(_NSMasonModularArchDir)NativeScript.Mason.dll"
+            Link="NativeScript.Mason.dll"
+            CopyToOutputDirectory="PreserveNewest"
+            CopyToPublishDirectory="PreserveNewest" />
+      <None Include="$(_NSMasonModularArchDir)NativeScript.Mason.winmd"
+            Link="NativeScript.Mason.winmd"
+            Condition="'$(NSDeployMasonWinmd)'=='true' and Exists('$(_NSMasonModularArchDir)NativeScript.Mason.winmd')"
+            CopyToOutputDirectory="PreserveNewest"
+            CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Copy modular `NativeScript.Mason.dll` (and opt-in `.winmd`) to $(OutDir) for unpackaged builds. -->
+  <Target Name="CopyNSMasonModularFiles"
+          AfterTargets="Build"
+          Condition="'$(_NSMasonModularHasDll)'=='true'">
+    <ItemGroup>
+      <_NSMasonModularOutFiles Include="$(_NSMasonModularArchDir)NativeScript.Mason.dll" />
+      <_NSMasonModularOutFiles Include="$(_NSMasonModularArchDir)NativeScript.Mason.winmd"
+                               Condition="'$(NSDeployMasonWinmd)'=='true' and Exists('$(_NSMasonModularArchDir)NativeScript.Mason.winmd')" />
+    </ItemGroup>
+    <Message Text="[@ns-experiment/layout-mason-windows] Copying NativeScript.Mason.dll to $(OutDir)" Importance="normal" />
+    <Copy SourceFiles="@(_NSMasonModularOutFiles)"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <ItemGroup>
+    <!-- Activatable runtimeclasses exported by NativeScript.Mason.dll. -->
+    <NSMasonActivatableClass Include="NativeScript.Mason.Mason" />
+    <NSMasonActivatableClass Include="NativeScript.Mason.MeasureOutput" />
+    <NSMasonActivatableClass Include="NativeScript.Mason.View" />
+    <NSMasonActivatableClass Include="NativeScript.Mason.Text" />
+    <NSMasonActivatableClass Include="NativeScript.Mason.Image" />
+    <NSMasonActivatableClass Include="NativeScript.Mason.Button" />
+    <NSMasonActivatableClass Include="NativeScript.Mason.Br" />
+    <NSMasonActivatableClass Include="NativeScript.Mason.Li" />
+    <NSMasonActivatableClass Include="NativeScript.Mason.List" />
+    <NSMasonActivatableClass Include="NativeScript.Mason.TextNode" />
+    <NSMasonActivatableClass Include="NativeScript.Mason.TextArea" />
+    <NSMasonActivatableClass Include="NativeScript.Mason.Input" />
+    <NSMasonActivatableClass Include="NativeScript.Mason.Css" />
+    <NSMasonActivatableClass Include="NativeScript.Mason.Diagnostics" />
+    <NSMasonActivatableClass Include="NativeScript.Mason.BatchExecutor" />
+  </ItemGroup>
+
+  <!-- Register NativeScript.Mason.dll InProcessServer + ActivatableClass entries in Package.appxmanifest. -->
+  <Target Name="NSRegisterMasonActivatableClasses"
+          BeforeTargets="PrepareForBuild"
+          Condition="'$(_NSMasonModularHasDll)'=='true' and Exists('$(MSBuildProjectDirectory)\Package.appxmanifest')">
+    <Message Text="[@ns-experiment/layout-mason-windows] Registering NativeScript.Mason InProcessServer ActivatableClass entries in Package.appxmanifest" Importance="normal" />
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -Command &quot;$ErrorActionPreference='Stop'; $p='$(MSBuildProjectDirectory)\Package.appxmanifest'; if(-not (Test-Path $p)){exit 0}; $dll='NativeScript.Mason.dll'; $ids='@(NSMasonActivatableClass)'.Split(';'); [xml]$d=Get-Content -LiteralPath $p; $ns='http://schemas.microsoft.com/appx/manifest/foundation/windows10'; $m=New-Object System.Xml.XmlNamespaceManager($d.NameTable); $m.AddNamespace('a',$ns); $pkg=$d.DocumentElement; $ext=$pkg.SelectSingleNode('a:Extensions',$m); if(-not $ext){$ext=$d.CreateElement('Extensions',$ns);[void]$pkg.AppendChild($ext)}; $srv=$ext.SelectSingleNode('a:Extension[@Category=''windows.activatableClass.inProcessServer'']/a:InProcessServer[a:Path=''' + $dll + ''']',$m); if(-not $srv){$e=$d.CreateElement('Extension',$ns);$e.SetAttribute('Category','windows.activatableClass.inProcessServer');$srv=$d.CreateElement('InProcessServer',$ns);$pa=$d.CreateElement('Path',$ns);$pa.InnerText=$dll;[void]$srv.AppendChild($pa);[void]$e.AppendChild($srv);[void]$ext.AppendChild($e)}; $have=@($srv.SelectNodes('a:ActivatableClass',$m)|ForEach-Object{$_.GetAttribute('ActivatableClassId')}); $chg=$false; foreach($id in $ids){if($id -and ($have -notcontains $id)){$c=$d.CreateElement('ActivatableClass',$ns);$c.SetAttribute('ActivatableClassId',$id);$c.SetAttribute('ThreadingModel','both');[void]$srv.AppendChild($c);$chg=$true}}; if($chg){$d.Save($p)}&quot;" />
   </Target>
 </Project>

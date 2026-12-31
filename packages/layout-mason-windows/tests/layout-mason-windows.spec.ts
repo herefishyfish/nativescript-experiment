@@ -4,12 +4,17 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   MASON_WINDOWS_METADATA,
+  getMasonWindowsBatchWinUISourcePath,
   getMasonWindowsDllPath,
+  getMasonWindowsMasonDllPath,
+  getMasonWindowsMasonWinmdPath,
   getMasonWindowsPackageRoot,
   getMasonWindowsPlatformDir,
   getMasonWindowsPrebuiltPath,
   getMasonWindowsWinUISourcePath,
   isMasonWindowsDllAvailable,
+  isMasonWindowsMasonDllAvailable,
+  isMasonWindowsMasonWinmdAvailable,
   resolveMasonWindowsLib,
 } from '../src/index.js';
 
@@ -78,8 +83,13 @@ describe('@ns-experiment/layout-mason-windows companion package', () => {
 
     const targets = fs.readFileSync(targetsPath, 'utf8');
     expect(targets).toContain('NsMasonV2WinUI.cs');
+    expect(targets).toContain('NsMasonBatchWinUI.cs');
     expect(targets).toContain('ns_mason_core.dll');
-    expect(targets).not.toContain('NativeScript.Mason');
+    expect(targets).toContain('NativeScript.Mason.dll');
+    expect(targets).toContain('NativeScript.Mason.winmd');
+    expect(targets).toContain('InProcessServer');
+    expect(targets).toContain('ActivatableClass');
+    expect(targets).toContain('NativeScript.Mason.BatchExecutor');
     expect(targets).not.toContain('NativeScript.Widgets');
 
     const cs = fs.readFileSync(csPath, 'utf8');
@@ -141,5 +151,71 @@ describe('@ns-experiment/layout-mason-windows companion package', () => {
     expect(setTextBody).toContain('MarkXamlDirtyUp(nodeId);');
     // Regression guard: never run an unarranged TextControl.Measure probe inside SetTextInternal.
     expect(setTextBody).not.toContain('rec.TextControl.Measure(');
+  });
+
+  it('ships modular NativeScript.Mason.dll, NativeScript.Mason.winmd, and NsMasonBatchWinUI.cs with direct P/Invoke batch ABI', () => {
+    const masonDllPath = getMasonWindowsMasonDllPath();
+    const masonWinmdPath = getMasonWindowsMasonWinmdPath();
+    const batchCsPath = getMasonWindowsBatchWinUISourcePath();
+
+    expect(isMasonWindowsMasonDllAvailable()).toBe(true);
+    expect(isMasonWindowsMasonWinmdAvailable()).toBe(true);
+    expect(fs.statSync(masonDllPath).size).toBeGreaterThan(100_000);
+    expect(fs.statSync(masonWinmdPath).size).toBeGreaterThan(1_000);
+    expect(fs.existsSync(batchCsPath)).toBe(true);
+
+    const cs = fs.readFileSync(batchCsPath, 'utf8');
+    expect(cs).toContain('namespace NativeScript.Experiment.MasonV2');
+    expect(cs).toContain('public sealed class NsMasonBatchWinUIBackend');
+    expect(cs).toContain('0x4D424154u');
+    expect(cs).toContain('"NativeScript.Mason.dll"');
+
+    const batchDllImports = [
+      'mason_win_batch_create',
+      'mason_win_batch_destroy',
+      'mason_win_batch_exec',
+      'mason_win_batch_get_ui_abi',
+      'mason_win_batch_set_foreign_ui_abi',
+      'mason_win_batch_set_event_callback',
+      'mason_win_batch_get_rect',
+      'mason_win_batch_get_scroll_offset',
+      'mason_win_batch_version',
+    ];
+    for (const sym of batchDllImports) {
+      expect(cs).toContain(sym);
+    }
+
+    const hostMethods = [
+      'ExecBatch',
+      'FlushBatch',
+      'CreateView',
+      'CreateText',
+      'CreateImage',
+      'CreateScroll',
+      'CreateButton',
+      'CreateInput',
+      'CreateTextArea',
+      'CreateForeign',
+      'DestroyNode',
+      'InsertChild',
+      'RemoveChild',
+      'ApplyCssBlock',
+      'SetText',
+      'SetImageSrc',
+      'SetScrollOptions',
+      'ScrollTo',
+      'SetInputProp',
+      'SetEventMask',
+      'GetRect',
+      'GetScrollOffset',
+      'GetNativeElement',
+      'CaptureRootPng',
+      'DumpTreeJson',
+      'SimulateEvent',
+      'SetFontDir',
+    ];
+    for (const method of hostMethods) {
+      expect(cs).toContain(`${method}(`);
+    }
   });
 });

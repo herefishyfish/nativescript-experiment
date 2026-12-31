@@ -293,6 +293,7 @@ export interface MasonV2WinUIBridge {
   ReleasePointerCapture?(nodeId: number, pointerId: number): void;
   SetEventCallback?(cb: ((nodeId: number, eventType: string, payloadJson: string) => void) | null): void;
   EnableEvents?(nodeId: number, eventMask: number): void;
+  GetConfiguredBackend?(): string;
 }
 
 /** Structured JS wrapper or FFI facade for Linux GTK4 `libns_mason_v2_gtk4.so`. */
@@ -353,14 +354,10 @@ function getMasonBinding(view: ViewBase): MasonNodeBinding | undefined {
   return masonNodeBindings.get(view);
 }
 
-function resolveWinUIBridge(): MasonV2WinUIBridge | null {
-  const g = globalThis as Record<string, any>;
-  const raw = g['NativeScript']?.Experiment?.MasonV2?.NsMasonWinUIBackend as
-    | MasonV2WinUIBridge
-    | undefined;
+function unwrapWinUIBridgeCandidate(raw: MasonV2WinUIBridge | undefined): MasonV2WinUIBridge | null {
   if (!raw) return null;
-  // On @nativescript/windows DotNetBridge, NsMasonWinUIBackend is a class/type proxy
-  // whose 29 bridge methods are `public static`, while `.Instance` is an instance proxy
+  // On @nativescript/windows DotNetBridge, NsMasonWinUIBackend / NsMasonBatchWinUIBackend are class/type proxies
+  // whose bridge methods are `public static`, while `.Instance` is an instance proxy
   // whose property trap returns callable functions that fail with `isStatic: false`.
   // Prefer `raw` directly whenever it exposes `CreateNode`; only fall back to `raw.Instance`
   // for explicit mock instance holders that do not expose static methods on `raw`.
@@ -369,6 +366,67 @@ function resolveWinUIBridge(): MasonV2WinUIBridge | null {
   }
   const inst = raw.Instance;
   return inst && typeof inst.CreateNode === 'function' ? inst : null;
+}
+
+let cachedEnvBackendBridge: unknown = null;
+let cachedEnvBackendValue: string | null = null;
+
+function readConfiguredWinUIMasonBackend(batchRaw: MasonV2WinUIBridge | undefined): string {
+  const g = globalThis as Record<string, any>;
+  if (typeof g['__NS_MASON_BACKEND'] === 'string' && g['__NS_MASON_BACKEND'].trim()) {
+    return g['__NS_MASON_BACKEND'].trim().toLowerCase();
+  }
+  const procEnv = g['process']?.env?.['NS_MASON_BACKEND'];
+  if (typeof procEnv === 'string' && procEnv.trim()) {
+    return procEnv.trim().toLowerCase();
+  }
+  if (batchRaw && typeof batchRaw.GetConfiguredBackend === 'function') {
+    if (cachedEnvBackendBridge !== batchRaw) {
+      cachedEnvBackendBridge = batchRaw;
+      try {
+        cachedEnvBackendValue = String(batchRaw.GetConfiguredBackend() ?? '').trim().toLowerCase();
+      } catch {
+        cachedEnvBackendValue = '';
+      }
+    }
+    if (cachedEnvBackendValue) {
+      return cachedEnvBackendValue;
+    }
+  }
+  return '';
+}
+
+/** Returns `'modular'` when Windows resolves `NsMasonBatchWinUIBackend` (default), `'v2'` for `NsMasonWinUIBackend`, or `null`. */
+export function getResolvedWinUIMasonBackendName(): 'modular' | 'v2' | null {
+  const g = globalThis as Record<string, any>;
+  const ns = g['NativeScript']?.Experiment?.MasonV2;
+  if (!ns) return null;
+  const v2Raw = ns.NsMasonWinUIBackend as MasonV2WinUIBridge | undefined;
+  const batchRaw = ns.NsMasonBatchWinUIBackend as MasonV2WinUIBridge | undefined;
+  const v2 = unwrapWinUIBridgeCandidate(v2Raw);
+  const batch = unwrapWinUIBridgeCandidate(batchRaw);
+  const mode = readConfiguredWinUIMasonBackend(batchRaw);
+  if (mode === 'v2' || mode === 'legacy') {
+    if (v2) return 'v2';
+    if (batch) return 'modular';
+    return null;
+  }
+  if (batch) return 'modular';
+  if (v2) return 'v2';
+  return null;
+}
+
+function resolveWinUIBridge(): MasonV2WinUIBridge | null {
+  const g = globalThis as Record<string, any>;
+  const ns = g['NativeScript']?.Experiment?.MasonV2;
+  if (!ns) return null;
+  const v2Raw = ns.NsMasonWinUIBackend as MasonV2WinUIBridge | undefined;
+  const batchRaw = ns.NsMasonBatchWinUIBackend as MasonV2WinUIBridge | undefined;
+  const mode = readConfiguredWinUIMasonBackend(batchRaw);
+  if (mode === 'v2' || mode === 'legacy') {
+    return unwrapWinUIBridgeCandidate(v2Raw) ?? unwrapWinUIBridgeCandidate(batchRaw);
+  }
+  return unwrapWinUIBridgeCandidate(batchRaw) ?? unwrapWinUIBridgeCandidate(v2Raw);
 }
 
 let cachedFlatLinuxEngine: unknown = null;
@@ -477,8 +535,8 @@ function dispatchNativeBridgeEvent(
   const payload = parseJsonSafe<Record<string, any>>(payloadJson) ?? {};
 
   if (eventType === 'scroll') {
-    const sx = Number(payload['scrollX'] ?? payload['x'] ?? 0) || 0;
-    const sy = Number(payload['scrollY'] ?? payload['y'] ?? 0) || 0;
+    const sx = Number(payload['scrollX'] ?? payload['scrollLeft'] ?? payload['x'] ?? 0) || 0;
+    const sy = Number(payload['scrollY'] ?? payload['scrollTop'] ?? payload['y'] ?? 0) || 0;
     if (view instanceof MasonScroll) {
       view._onNativeScrollOffset(sx, sy);
     } else {
@@ -932,6 +990,8 @@ let customHostAdapter: MasonV2HostAdapter | null = null;
 export function setMasonV2HostAdapter(adapter: MasonV2HostAdapter | null): void {
   customHostAdapter = adapter;
   cachedFlatLinuxEngine = null;
+  cachedEnvBackendBridge = null;
+  cachedEnvBackendValue = null;
 }
 
 /** Auto-detect the active Mason v2 host adapter (Custom -> Android SAB -> WinUI 3 -> Linux GTK4 -> Headless). */

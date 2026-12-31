@@ -3,15 +3,25 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  MASON_LINUX_BATCH_FFI_DESCRIPTOR,
+  MASON_LINUX_BATCH_MAGIC,
+  MASON_LINUX_BATCH_PROTOCOL_VERSION,
+  MASON_LINUX_BATCH_SYMBOLS,
+  MASON_LINUX_BATCH_SYMBOL_NAMES,
   MASON_LINUX_METADATA,
+  MASON_LINUX_MODULAR_HEADER_NAME,
+  MASON_LINUX_MODULAR_LIB_NAME,
+  MasonLinuxBatchBridge,
   getMasonLinuxGtk4LibPath,
   getMasonLinuxHeaderPath,
   getMasonLinuxIncludeDir,
+  getMasonLinuxModularHeaderPath,
   getMasonLinuxPackageRoot,
   getMasonLinuxPlatformDir,
   getMasonLinuxPrebuiltPath,
   isMasonLinuxGtk4LibAvailable,
   resolveMasonLinuxLib,
+  type MasonLinuxBatchBindings,
 } from '../src/index.js';
 
 const tempDirs: string[] = [];
@@ -144,5 +154,93 @@ describe('@ns-experiment/layout-mason-linux companion package', () => {
     expect(buf[1]).toBe(0x45);
     expect(buf[2]).toBe(0x4c);
     expect(buf[3]).toBe(0x46);
+  });
+
+  it('stages modular mason_linux.h with all 7 MASON_BATCH_PROTOCOL v1 exports matching batch-bridge.ts', () => {
+    const modularHeaderPath = getMasonLinuxModularHeaderPath();
+    expect(modularHeaderPath).toBe(
+      path.join(getMasonLinuxPackageRoot(), 'native', 'include', MASON_LINUX_MODULAR_HEADER_NAME),
+    );
+    expect(fs.existsSync(modularHeaderPath)).toBe(true);
+
+    const header = fs.readFileSync(modularHeaderPath, 'utf8');
+    expect(header).toContain('MASON_BATCH_PROTOCOL v1');
+
+    expect(MASON_LINUX_MODULAR_LIB_NAME).toBe('libmasonkit.so');
+    expect(MASON_LINUX_BATCH_PROTOCOL_VERSION).toBe(1);
+    expect(MASON_LINUX_BATCH_MAGIC).toBe(0x4d424154);
+    expect(MASON_LINUX_BATCH_SYMBOL_NAMES).toHaveLength(7);
+    expect(MASON_LINUX_BATCH_FFI_DESCRIPTOR.protocolVersion).toBe(1);
+    expect(MASON_LINUX_BATCH_FFI_DESCRIPTOR.libraryName).toBe('libmasonkit.so');
+
+    for (const sym of MASON_LINUX_BATCH_SYMBOL_NAMES) {
+      const desc = MASON_LINUX_BATCH_SYMBOLS[sym];
+      expect(desc.symbol).toBe(sym);
+      expect(header, `mason_linux.h must declare ${desc.cSignature}`).toContain(`${desc.cSignature};`);
+    }
+  });
+
+  it('validates MASON_BATCH_PROTOCOL v1 version and dispatches FFI calls cleanly via MasonLinuxBatchBridge', () => {
+    const handle = { ptr: 1 };
+    const widgets = new Map<number, unknown>();
+    let destroyed = false;
+    let lastExecArgs: { cmdLen: number; strLen: number } | null = null;
+
+    const mockBindings: MasonLinuxBatchBindings = {
+      mason_linux_batch_version: () => MASON_LINUX_BATCH_PROTOCOL_VERSION,
+      mason_linux_batch_new: () => handle,
+      mason_linux_batch_destroy: (ctx) => {
+        expect(ctx).toBe(handle);
+        destroyed = true;
+      },
+      mason_linux_batch_exec: (ctx, _cmds, cmdLen, _strs, strLen) => {
+        expect(ctx).toBe(handle);
+        lastExecArgs = { cmdLen, strLen };
+        return 3;
+      },
+      mason_linux_batch_widget: (_ctx, nodeId) => widgets.get(nodeId) ?? null,
+      mason_linux_batch_register_foreign: (_ctx, nodeId, widget) => {
+        widgets.set(nodeId, widget);
+        return true;
+      },
+      mason_linux_batch_get_rect: (_ctx, nodeId, out) => {
+        if (!widgets.has(nodeId)) return false;
+        out[0] = 10;
+        out[1] = 20;
+        out[2] = 120;
+        out[3] = 44;
+        return true;
+      },
+    };
+
+    const bridge = new MasonLinuxBatchBridge(mockBindings);
+    expect(bridge.protocolVersion).toBe(1);
+    expect(bridge.isDestroyed).toBe(false);
+
+    const cmds = new Uint8Array(16);
+    const strs = new Uint8Array(8);
+    expect(bridge.exec(cmds, strs)).toBe(3);
+    expect(lastExecArgs).toEqual({ cmdLen: 16, strLen: 8 });
+
+    const foreignWidget = { gtk: 'GtkButton' };
+    expect(bridge.registerForeign(42, foreignWidget)).toBe(true);
+    expect(bridge.getWidget(42)).toBe(foreignWidget);
+    expect(bridge.getWidget(999)).toBeNull();
+    expect(bridge.getRect(42)).toEqual({ x: 10, y: 20, width: 120, height: 44 });
+    expect(bridge.getRect(999)).toBeNull();
+
+    bridge.destroy();
+    expect(destroyed).toBe(true);
+    expect(bridge.isDestroyed).toBe(true);
+    expect(() => bridge.exec(cmds)).toThrow(/destroyed/);
+
+    // Rejects mismatched protocol versions
+    expect(
+      () =>
+        new MasonLinuxBatchBridge({
+          ...mockBindings,
+          mason_linux_batch_version: () => 99,
+        }),
+    ).toThrow(/Unsupported libmasonkit\.so batch protocol version: 99/);
   });
 });

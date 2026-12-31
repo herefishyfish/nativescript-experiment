@@ -1,4 +1,9 @@
-// Native Rust + Taffy Mason Core v2 (libns_mason_v2.so — zero AARs, zero MasonView wrappers)
+// Native Rust + Taffy Mason Core v2 (libns_mason_v2.so) + optional modular MasonKit batch AAR
+def nsMasonKitAar = new File(nsRepoRoot, "packages/layout-mason-android/platforms/android/libs/masonkit-release.aar")
+if (!nsMasonKitAar.exists()) {
+    nsMasonKitAar = new File(nsRepoRoot, "node_modules/@ns-experiment/layout-mason-android/platforms/android/libs/masonkit-release.aar")
+}
+
 android {
     sourceSets {
         main {
@@ -10,5 +15,13 @@ android {
                 jniLibs.srcDirs += nsMasonJniLibs
             }
         }
+    }
+}
+
+// Optional default image loader runtime dependency for modular masonkit-release.aar
+// (the AAR itself is auto-staged from platforms/android/libs/ by build-android-app.mjs).
+if (nsMasonKitAar.exists()) {
+    dependencies {
+        implementation 'com.github.bumptech.glide:glide:4.16.0'
     }
 }

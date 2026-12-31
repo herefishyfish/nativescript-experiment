@@ -20,6 +20,14 @@
       "types": "./dist/mason-v2-adapter.d.ts",
       "default": "./dist/mason-v2-adapter.js"
     },
+    "./batch-protocol": {
+      "types": "./dist/batch-protocol.d.ts",
+      "default": "./dist/batch-protocol.js"
+    },
+    "./mason-host-next": {
+      "types": "./dist/mason-host-next.d.ts",
+      "default": "./dist/mason-host-next.js"
+    },
     "./angular": {
       "types": "./dist/angular.d.ts",
       "default": "./dist/angular.js"

@@ -92,4 +92,8 @@ export function createAndroidKernelHostRuntime(
   });
 }
 
-export { ANDROID_HOST_CAPABILITIES, HOST_CAPABILITIES } from './capabilities.js';
+export {
+  ANDROID_HOST_CAPABILITIES,
+  ANDROID_MASON_CAPABILITIES,
+  HOST_CAPABILITIES,
+} from './capabilities.js';

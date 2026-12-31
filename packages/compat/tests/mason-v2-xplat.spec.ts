@@ -48,6 +48,7 @@ import {
   flushPendingMasonCssSyncs,
   getActiveMasonTransitionCount,
   getMasonV2HostAdapter,
+  getResolvedWinUIMasonBackendName,
   installMasonV2,
   installMasonV2Web,
   installStandardSabSession,
@@ -73,6 +74,7 @@ function cleanupGlobals(): void {
   delete g['NativeScript'];
   delete g['Microsoft'];
   delete g['__nsMasonLinux'];
+  delete g['__NS_MASON_BACKEND'];
   for (const key of Object.keys(g)) {
     if (key.startsWith('ns_mason_linux_')) {
       delete g[key];
@@ -1735,5 +1737,81 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     // 5. Teardown MUST NOT materialize untouched children's native views
     root._tearDownUI(true);
     expect(getNativeViewCount).toBe(1);
+  });
+
+  it('defaults to NsMasonBatchWinUIBackend on Windows and supports NS_MASON_BACKEND=v2 fallback escape hatch', () => {
+    const v2Calls: string[] = [];
+    const batchCalls: string[] = [];
+    let batchEventCb: ((nodeId: number, evType: string, json: string) => void) | null = null;
+    let envMode = '';
+
+    const mockV2: MasonV2WinUIBridge = {
+      CreateNode: (op) => {
+        v2Calls.push(`CreateNode:${op}`);
+        return 10;
+      },
+      DestroyNode: (id) => v2Calls.push(`DestroyNode:${id}`),
+      AppendChild: () => {},
+      InsertChild: () => {},
+      RemoveChild: () => {},
+      ApplyCssBlock: () => {},
+    };
+    const mockBatch: MasonV2WinUIBridge = {
+      GetConfiguredBackend: () => envMode,
+      SetEventCallback: (cb) => {
+        batchEventCb = cb;
+      },
+      CreateNode: (op) => {
+        batchCalls.push(`CreateNode:${op}`);
+        return 20;
+      },
+      DestroyNode: (id) => batchCalls.push(`DestroyNode:${id}`),
+      AppendChild: () => {},
+      InsertChild: () => {},
+      RemoveChild: () => {},
+      ApplyCssBlock: () => {},
+    };
+
+    const g = globalThis as Record<string, unknown>;
+    g['NativeScript'] = {
+      Experiment: {
+        MasonV2: {
+          NsMasonWinUIBackend: mockV2,
+          NsMasonBatchWinUIBackend: mockBatch,
+        },
+      },
+    };
+
+    // Default resolves NsMasonBatchWinUIBackend (modular)
+    expect(getResolvedWinUIMasonBackendName()).toBe('modular');
+    const scroll = new MasonScroll();
+    let seenScrollY = -1;
+    scroll.addEventListener('scroll', (ev: any) => {
+      seenScrollY = ev.scrollY;
+    });
+    scroll._setupUI(null);
+    expect(batchCalls).toContain(`CreateNode:${MasonSabOpcode.SCROLL}`);
+    expect(v2Calls).toHaveLength(0);
+    expect(batchEventCb).not.toBeNull();
+    // Modular BatchExecutor emits web-standard scrollLeft/scrollTop
+    batchEventCb!(20, 'scroll', JSON.stringify({ scrollLeft: 12, scrollTop: 340 }));
+    expect(seenScrollY).toBe(340);
+    expect(scroll.verticalOffset).toBe(340);
+    expect(scroll.horizontalOffset).toBe(12);
+    scroll._tearDownUI(true);
+
+    // Explicit global override selects NsMasonWinUIBackend escape hatch
+    g['__NS_MASON_BACKEND'] = 'v2';
+    expect(getResolvedWinUIMasonBackendName()).toBe('v2');
+    const vFallback = new MasonView();
+    vFallback._setupUI(null);
+    expect(v2Calls).toContain(`CreateNode:${MasonSabOpcode.VIEW}`);
+    vFallback._tearDownUI(true);
+
+    // C# env helper (`GetConfiguredBackend() === 'v2'`) also selects v2 escape hatch when global override is unset
+    delete g['__NS_MASON_BACKEND'];
+    setMasonV2HostAdapter(null);
+    envMode = 'v2';
+    expect(getResolvedWinUIMasonBackendName()).toBe('v2');
   });
 });

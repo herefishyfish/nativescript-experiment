@@ -1,4 +1,8 @@
-import { defineHostCapabilities, type HostCapabilities } from '@ns-experiment/host';
+import {
+  ANDROID_MASON_CAPABILITIES,
+  defineHostCapabilities,
+  type HostCapabilities,
+} from '@ns-experiment/host';
 
 /**
  * Declared visual CSS and platform capabilities for `@ns-experiment/host-android`
@@ -71,4 +75,5 @@ export const ANDROID_HOST_CAPABILITIES: HostCapabilities = defineHostCapabilitie
   },
 });
 
+export { ANDROID_MASON_CAPABILITIES };
 export const HOST_CAPABILITIES = ANDROID_HOST_CAPABILITIES;

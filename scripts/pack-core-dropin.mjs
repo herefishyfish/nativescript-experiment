@@ -6,7 +6,7 @@
  *  - `@nativescript/webpack` required subpath entries (`globals/index`, `bundle-entry-points`,
  *    `ui/frame/activity.android.js`, `inspector_modules`, and deep subpath forwarders)
  *  - Prebuilt `platforms/android/ns-experiment-android-release.aar` (Kotlin host + legacy layouts +
- *    C11 kernel/N-API `libns_experiment_android.so`) + `include.gradle` (zero Mason by default; pass `--with-mason` to bundle headless Rust Mason v2 across Android `libns_mason_v2.so` + `NsMasonBackend`, Windows `platforms/windows/{plugin.props,plugin.targets,src/NsMasonV2WinUI.cs,x64/ns_mason_core.dll}`, and Linux `platforms/linux/{include/ns_mason_v2_linux.h,lib/x64/libns_mason_v2_gtk4.so}` with zero `masonkit-release.aar`)
+ *    C11 kernel/N-API `libns_experiment_android.so`) + `include.gradle` (zero Mason by default; pass `--with-mason` to bundle headless Rust Mason v2 + modular MasonKit batch backend across Android `libns_mason_v2.so` + `NsMasonBackend`, Windows `platforms/windows/{plugin.props,plugin.targets,src/NsMasonV2WinUI.cs,src/NsMasonBatchWinUI.cs,x64/ns_mason_core.dll,native/x64/NativeScript.Mason.dll,native/x64/NativeScript.Mason.winmd}`, and Linux `platforms/linux/{include/ns_mason_v2_linux.h,lib/x64/libns_mason_v2_gtk4.so}` with zero `masonkit-release.aar`)
  *
  * Usage:
  *   node scripts/pack-core-dropin.mjs [--abis=arm64-v8a,x86_64] [--version=9.2.2-experiment.0] [--no-mason | --with-mason] [--skip-aar]
@@ -612,14 +612,17 @@ android {
   writeFileSync(path.join(androidPlatformDir, 'include.gradle'), includeGradle, 'utf8');
 
   if (withMason) {
-    // Windows WinUI 3 Mason v2 native payload (`@nativescript/windows` MSBuild plugin discovery)
+    // Windows WinUI 3 Mason v2 + Modular Batch native payload (`@nativescript/windows` MSBuild plugin discovery)
     const winSrcDir = path.join(repoRoot, 'packages', 'layout-mason-windows', 'platforms', 'windows');
     const winDstDir = path.join(pkgDir, 'platforms', 'windows');
     const requiredWinFiles = [
       'plugin.props',
       'plugin.targets',
       path.join('src', 'NsMasonV2WinUI.cs'),
+      path.join('src', 'NsMasonBatchWinUI.cs'),
       path.join('x64', 'ns_mason_core.dll'),
+      path.join('native', 'x64', 'NativeScript.Mason.dll'),
+      path.join('native', 'x64', 'NativeScript.Mason.winmd'),
     ];
     for (const rel of requiredWinFiles) {
       const src = path.join(winSrcDir, rel);
@@ -632,11 +635,18 @@ android {
       mkdirSync(path.dirname(dst), { recursive: true });
       cpSync(src, dst);
     }
-    const optionalWinArm64 = path.join(winSrcDir, 'arm64', 'ns_mason_core.dll');
-    if (existsSync(optionalWinArm64)) {
-      const dst = path.join(winDstDir, 'arm64', 'ns_mason_core.dll');
-      mkdirSync(path.dirname(dst), { recursive: true });
-      cpSync(optionalWinArm64, dst);
+    const optionalWinArm64Files = [
+      path.join('arm64', 'ns_mason_core.dll'),
+      path.join('native', 'arm64', 'NativeScript.Mason.dll'),
+      path.join('native', 'arm64', 'NativeScript.Mason.winmd'),
+    ];
+    for (const rel of optionalWinArm64Files) {
+      const src = path.join(winSrcDir, rel);
+      if (existsSync(src)) {
+        const dst = path.join(winDstDir, rel);
+        mkdirSync(path.dirname(dst), { recursive: true });
+        cpSync(src, dst);
+      }
     }
 
     // Linux GTK4 Mason v2 native payload (`libns_mason_v2_gtk4.so` + `ns_mason_v2_linux.h`)

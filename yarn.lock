@@ -1355,6 +1355,10 @@ __metadata:
   dependencies:
     "@nativescript/android": "npm:~9.2.0"
     "@ns-experiment/core": "workspace:*"
+    "@ns-experiment/host": "workspace:*"
+    "@ns-experiment/host-android": "workspace:*"
+    "@ns-experiment/host-linux": "workspace:*"
+    "@ns-experiment/host-windows": "workspace:*"
     "@ns-experiment/image-cache": "workspace:*"
     "@ns-experiment/kernel": "workspace:*"
     "@ns-experiment/layout-mason": "workspace:*"
@@ -1465,7 +1469,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@ns-experiment/host-android@workspace:packages/host-android":
+"@ns-experiment/host-android@workspace:*, @ns-experiment/host-android@workspace:packages/host-android":
   version: 0.0.0-use.local
   resolution: "@ns-experiment/host-android@workspace:packages/host-android"
   dependencies:
@@ -1557,6 +1561,17 @@ __metadata:
 "@ns-experiment/layout-mason-android@workspace:*, @ns-experiment/layout-mason-android@workspace:packages/layout-mason-android":
   version: 0.0.0-use.local
   resolution: "@ns-experiment/layout-mason-android@workspace:packages/layout-mason-android"
+  peerDependencies:
+    vitest: ^5.0.0
+  peerDependenciesMeta:
+    vitest:
+      optional: true
+  languageName: unknown
+  linkType: soft
+
+"@ns-experiment/layout-mason-ios@workspace:packages/layout-mason-ios":
+  version: 0.0.0-use.local
+  resolution: "@ns-experiment/layout-mason-ios@workspace:packages/layout-mason-ios"
   peerDependencies:
     vitest: ^5.0.0
   peerDependenciesMeta:

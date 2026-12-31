@@ -143,3 +143,5 @@ export function resolveMasonLinuxLib(options?: {
 export function isMasonLinuxLibAvailable(): boolean {
   return resolveMasonLinuxLib().exists;
 }
+
+export * from './batch-bridge.js';
