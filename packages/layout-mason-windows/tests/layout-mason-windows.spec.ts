@@ -218,4 +218,41 @@ describe('@ns-experiment/layout-mason-windows companion package', () => {
       expect(cs).toContain(`${method}(`);
     }
   });
+
+  it('implements real WinUI 3 pointer capture in NsMasonBatchWinUI.cs instead of stubs', () => {
+    const cs = fs.readFileSync(getMasonWindowsBatchWinUISourcePath(), 'utf8');
+
+    // Regression guard: never stub SetPointerCapture / ReleasePointerCapture as no-ops.
+    expect(cs).not.toMatch(/SetPointerCapture\s*\([^)]*\)\s*=>\s*false\s*;/);
+    expect(cs).not.toMatch(/ReleasePointerCapture\s*\([^)]*\)\s*\{\s*\}/);
+
+    // Public static bridge methods delegate to internal WinUI pointer capture helpers.
+    expect(cs).toContain('Instance.SetPointerCaptureInternal(nodeId, pointerId)');
+    expect(cs).toContain('Instance.ReleasePointerCaptureInternal(nodeId, pointerId)');
+
+    // Active pointer tracking dictionary and real WinUI CapturePointer / ReleasePointerCapture calls.
+    expect(cs).toContain('Dictionary<int, Microsoft.UI.Xaml.Input.Pointer> _activePointers');
+    expect(cs).toContain('el.CapturePointer(pointer)');
+    expect(cs).toContain('el.ReleasePointerCapture(pointer)');
+    expect(cs).toContain('el.ReleasePointerCaptures()');
+
+    // PointerPressed capture + cleanup on PointerReleased, PointerCanceled, and PointerCaptureLost.
+    expect(cs).toContain('UIElement.PointerPressedEvent');
+    expect(cs).toContain('UIElement.PointerReleasedEvent');
+    expect(cs).toContain('UIElement.PointerCanceledEvent');
+    expect(cs).toContain('UIElement.PointerCaptureLostEvent');
+    expect(cs).toContain('_activePointers[(int)e.Pointer.PointerId] = e.Pointer;');
+    expect(cs).toContain('_activePointers.Remove((int)e.Pointer.PointerId);');
+
+    // PointerPressed tracking attaches before C++ OpSetEventMask so _activePointers is populated before JS pointerdown.
+    const setMaskStart = cs.indexOf('private void SetEventMaskInternal(');
+    const setMaskEnd = cs.indexOf('private void OnTrackedPointerPressed(', setMaskStart);
+    expect(setMaskStart).toBeGreaterThan(-1);
+    expect(setMaskEnd).toBeGreaterThan(setMaskStart);
+    const setMaskBody = cs.slice(setMaskStart, setMaskEnd);
+    const attachIdx = setMaskBody.indexOf('AttachPointerPressedTracking(id)');
+    const writeMaskIdx = setMaskBody.indexOf('_writer.SetEventMask(id, eventMask)');
+    expect(attachIdx).toBeGreaterThan(-1);
+    expect(writeMaskIdx).toBeGreaterThan(attachIdx);
+  });
 });

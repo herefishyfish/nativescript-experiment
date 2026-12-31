@@ -20,6 +20,7 @@ using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Foundation;
@@ -449,10 +450,24 @@ namespace NativeScript.Experiment.MasonV2
         private long _batchExecCalls;
         private long _batchCommandsExecuted;
         private readonly HashSet<uint> _pendingInputPlaceholderSync = new HashSet<uint>();
+        private readonly Dictionary<int, Microsoft.UI.Xaml.Input.Pointer> _activePointers =
+            new Dictionary<int, Microsoft.UI.Xaml.Input.Pointer>();
+        private readonly Dictionary<uint, UIElement> _pointerHookedElements = new Dictionary<uint, UIElement>();
+        private readonly HashSet<uint> _pointerPressedHookedNodes = new HashSet<uint>();
+        private readonly HashSet<uint> _pointerReleaseHookedNodes = new HashSet<uint>();
+        private readonly HashSet<uint> _pendingPointerReleaseHooks = new HashSet<uint>();
+        private readonly PointerEventHandler _onPointerCaptureTrackPressed;
+        private readonly PointerEventHandler _onPointerCaptureTrackReleased;
+        private readonly PointerEventHandler _onPointerCaptureTrackCanceled;
+        private readonly PointerEventHandler _onPointerCaptureTrackLost;
 
         public NsMasonBatchWinUIBackend()
         {
             _nativeEventCallback = OnNativeEvent;
+            _onPointerCaptureTrackPressed = OnTrackedPointerPressed;
+            _onPointerCaptureTrackReleased = OnTrackedPointerReleased;
+            _onPointerCaptureTrackCanceled = OnTrackedPointerCanceled;
+            _onPointerCaptureTrackLost = OnTrackedPointerCaptureLost;
             _uiDispatcherQueue = DispatcherQueue.GetForCurrentThread();
             EnsureContext();
         }
@@ -528,6 +543,7 @@ namespace NativeScript.Experiment.MasonV2
 
         public void Dispose()
         {
+            ClearAllPointerCaptureTracking();
             if (_ctx != IntPtr.Zero)
             {
                 NsMasonBatchNative.mason_win_batch_set_event_callback(_ctx, null, IntPtr.Zero);
@@ -703,9 +719,11 @@ namespace NativeScript.Experiment.MasonV2
 
         public static object GetNativeView(int nodeId) => Instance.GetNativeElementInternal(nodeId);
 
-        public static bool SetPointerCapture(int nodeId, int pointerId) => false;
+        public static bool SetPointerCapture(int nodeId, int pointerId)
+            => Instance.SetPointerCaptureInternal(nodeId, pointerId);
 
-        public static void ReleasePointerCapture(int nodeId, int pointerId) { }
+        public static void ReleasePointerCapture(int nodeId, int pointerId)
+            => Instance.ReleasePointerCaptureInternal(nodeId, pointerId);
 
         public static void SetFontDir(string fontDir) => Instance.SetFontDirInternal(fontDir);
 
@@ -762,6 +780,7 @@ namespace NativeScript.Experiment.MasonV2
             if (res > 0) _batchCommandsExecuted += res;
             _writer.Reset();
             SyncPendingInputPlaceholders();
+            SyncPendingPointerCaptureHooks();
             return res;
         }
 
@@ -916,6 +935,7 @@ namespace NativeScript.Experiment.MasonV2
 
         private void ResetInternal()
         {
+            ClearAllPointerCaptureTracking();
             _writer.Reset();
             _nodes.Clear();
             _nextNodeId = 1;
@@ -1005,6 +1025,7 @@ namespace NativeScript.Experiment.MasonV2
         {
             if (nodeId <= 0) return;
             uint id = (uint)nodeId;
+            UnhookPointerCaptureTracking(id);
             _nodes.Remove(id);
             if (_rootNodeId == id) _rootNodeId = 0;
             _writer.DestroyNode(id);
@@ -1042,6 +1063,11 @@ namespace NativeScript.Experiment.MasonV2
             if (nodeId <= 0) return;
             CaptureUiDispatcher();
             _rootNodeId = (uint)nodeId;
+            _pendingPointerReleaseHooks.Add(_rootNodeId);
+            if (_writer.CommandCount == 0 && _ctx != IntPtr.Zero)
+            {
+                SyncPendingPointerCaptureHooks();
+            }
         }
 
         private void LayoutRootInternal(int nodeId, float availWidth, float availHeight, float dpiScale)
@@ -1202,8 +1228,197 @@ namespace NativeScript.Experiment.MasonV2
             if (nodeId <= 0) return;
             uint id = (uint)nodeId;
             if (_nodes.TryGetValue(id, out var meta)) meta.EventMask = eventMask;
+            if ((eventMask & NsMasonBatchNative.BatchEventPointer) != 0)
+            {
+                if (!_pointerPressedHookedNodes.Contains(id))
+                {
+                    // Flush node creation first so C# attaches its handledEventsToo PointerPressed
+                    // handler BEFORE C++ OpSetEventMask attaches its own PointerPressed handler.
+                    // WinUI runs same-element handlers in registration order, guaranteeing
+                    // _activePointers[pointerId] is populated before C++ emits pointerdown into JS.
+                    FlushBatchInternal();
+                    AttachPointerPressedTracking(id);
+                }
+                if (!_pointerReleaseHookedNodes.Contains(id))
+                {
+                    _pendingPointerReleaseHooks.Add(id);
+                }
+            }
             _writer.SetEventMask(id, eventMask);
             ScheduleOrFlush();
+        }
+
+        private void OnTrackedPointerPressed(object sender, PointerRoutedEventArgs e)
+        {
+            if (e?.Pointer == null) return;
+            _activePointers[(int)e.Pointer.PointerId] = e.Pointer;
+        }
+
+        private void OnTrackedPointerReleased(object sender, PointerRoutedEventArgs e)
+        {
+            if (e?.Pointer == null) return;
+            _activePointers.Remove((int)e.Pointer.PointerId);
+        }
+
+        private void OnTrackedPointerCanceled(object sender, PointerRoutedEventArgs e)
+        {
+            if (e?.Pointer == null) return;
+            _activePointers.Remove((int)e.Pointer.PointerId);
+        }
+
+        private void OnTrackedPointerCaptureLost(object sender, PointerRoutedEventArgs e)
+        {
+            if (e?.Pointer == null) return;
+            _activePointers.Remove((int)e.Pointer.PointerId);
+        }
+
+        private void AttachPointerPressedTracking(uint id)
+        {
+            if (id == 0 || _pointerPressedHookedNodes.Contains(id)) return;
+            UIElement el = GetNativeElementInternal((int)id);
+            if (el == null) return;
+            try
+            {
+                el.AddHandler(UIElement.PointerPressedEvent, _onPointerCaptureTrackPressed, true);
+                _pointerPressedHookedNodes.Add(id);
+                _pointerHookedElements[id] = el;
+            }
+            catch { }
+        }
+
+        private void SyncPendingPointerCaptureHooks()
+        {
+            if (_pendingPointerReleaseHooks.Count == 0 || _ctx == IntPtr.Zero) return;
+            var ids = new List<uint>(_pendingPointerReleaseHooks);
+            _pendingPointerReleaseHooks.Clear();
+            foreach (uint id in ids)
+            {
+                if (id == 0) continue;
+                if (id != _rootNodeId && !_nodes.ContainsKey(id)) continue;
+                UIElement el = GetNativeElementInternal((int)id);
+                if (el == null) continue;
+
+                if (_pointerHookedElements.TryGetValue(id, out var prevEl) && !ReferenceEquals(prevEl, el))
+                {
+                    UnhookPointerCaptureTracking(id);
+                }
+
+                if (!_pointerPressedHookedNodes.Contains(id))
+                {
+                    try
+                    {
+                        el.AddHandler(UIElement.PointerPressedEvent, _onPointerCaptureTrackPressed, true);
+                        _pointerPressedHookedNodes.Add(id);
+                        _pointerHookedElements[id] = el;
+                    }
+                    catch { }
+                }
+
+                if (!_pointerReleaseHookedNodes.Contains(id))
+                {
+                    try
+                    {
+                        el.AddHandler(UIElement.PointerReleasedEvent, _onPointerCaptureTrackReleased, true);
+                        el.AddHandler(UIElement.PointerCanceledEvent, _onPointerCaptureTrackCanceled, true);
+                        el.AddHandler(UIElement.PointerCaptureLostEvent, _onPointerCaptureTrackLost, true);
+                        _pointerReleaseHookedNodes.Add(id);
+                        _pointerHookedElements[id] = el;
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        private void UnhookPointerCaptureTracking(uint id)
+        {
+            _pendingPointerReleaseHooks.Remove(id);
+            bool hadPressed = _pointerPressedHookedNodes.Remove(id);
+            bool hadRelease = _pointerReleaseHookedNodes.Remove(id);
+            if (_pointerHookedElements.TryGetValue(id, out var el))
+            {
+                _pointerHookedElements.Remove(id);
+                if (el != null)
+                {
+                    try
+                    {
+                        if (hadPressed) el.RemoveHandler(UIElement.PointerPressedEvent, _onPointerCaptureTrackPressed);
+                        if (hadRelease)
+                        {
+                            el.RemoveHandler(UIElement.PointerReleasedEvent, _onPointerCaptureTrackReleased);
+                            el.RemoveHandler(UIElement.PointerCanceledEvent, _onPointerCaptureTrackCanceled);
+                            el.RemoveHandler(UIElement.PointerCaptureLostEvent, _onPointerCaptureTrackLost);
+                        }
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        private void ClearAllPointerCaptureTracking()
+        {
+            foreach (var kvp in _pointerHookedElements)
+            {
+                UIElement el = kvp.Value;
+                if (el == null) continue;
+                try
+                {
+                    if (_pointerPressedHookedNodes.Contains(kvp.Key))
+                    {
+                        el.RemoveHandler(UIElement.PointerPressedEvent, _onPointerCaptureTrackPressed);
+                    }
+                    if (_pointerReleaseHookedNodes.Contains(kvp.Key))
+                    {
+                        el.RemoveHandler(UIElement.PointerReleasedEvent, _onPointerCaptureTrackReleased);
+                        el.RemoveHandler(UIElement.PointerCanceledEvent, _onPointerCaptureTrackCanceled);
+                        el.RemoveHandler(UIElement.PointerCaptureLostEvent, _onPointerCaptureTrackLost);
+                    }
+                }
+                catch { }
+            }
+            _pointerHookedElements.Clear();
+            _pointerPressedHookedNodes.Clear();
+            _pointerReleaseHookedNodes.Clear();
+            _pendingPointerReleaseHooks.Clear();
+            _activePointers.Clear();
+        }
+
+        private bool SetPointerCaptureInternal(int nodeId, int pointerId)
+        {
+            if (nodeId <= 0) return false;
+            if (!_activePointers.TryGetValue(pointerId, out var pointer) || pointer == null) return false;
+            UIElement el = GetNativeElementInternal(nodeId);
+            if (el == null) return false;
+            try
+            {
+                return el.CapturePointer(pointer);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private void ReleasePointerCaptureInternal(int nodeId, int pointerId)
+        {
+            if (nodeId <= 0) return;
+            UIElement el = GetNativeElementInternal(nodeId);
+            if (el == null) return;
+            if (_activePointers.TryGetValue(pointerId, out var pointer) && pointer != null)
+            {
+                try
+                {
+                    el.ReleasePointerCapture(pointer);
+                }
+                catch { }
+            }
+            else
+            {
+                try
+                {
+                    el.ReleasePointerCaptures();
+                }
+                catch { }
+            }
         }
 
         private void SetPseudoStateInternal(int nodeId, ushort pseudoMask)
