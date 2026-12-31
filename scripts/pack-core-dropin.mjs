@@ -7,10 +7,10 @@
  *    `ui/frame/activity.android.js`, `inspector_modules`, and deep subpath forwarders)
  *  - Prebuilt `platforms/android/ns-experiment-android-release.aar` (Kotlin host + legacy layouts +
  *    C11 kernel/N-API `libns_experiment_android.so`) + `include.gradle` (zero Mason by default;
- *    pass `--with-mason` to bundle modular MasonKit batch backends across Android
- *    `platforms/android/{masonkit-release.aar,java/org/nativescript/mason/NsMasonBatchAndroid.kt}`
- *    + `libns_mason_v2.so`, Windows `platforms/windows/{plugin.props,plugin.targets,src/NsMasonBatchWinUI.cs,native/x64/NativeScript.Mason.dll,native/x64/NativeScript.Mason.winmd}`,
- *    and Linux `platforms/linux/{include/ns_mason_v2_linux.h,lib/x64/libns_mason_v2_gtk4.so}`)
+ *    pass `--with-mason` to bundle ONLY modular MasonKit batch backends across Android
+ *    `platforms/android/{masonkit-release.aar,java/org/nativescript/mason/NsMasonBatchAndroid.kt,include.gradle}`,
+ *    Windows `platforms/windows/{plugin.props,plugin.targets,src/NsMasonBatchWinUI.cs,native/x64/NativeScript.Mason.dll,native/x64/NativeScript.Mason.winmd}`,
+ *    and Linux `platforms/linux/{include/mason_linux.h,lib/x64/libmasonkit.so}`)
  *
  * Usage:
  *   node scripts/pack-core-dropin.mjs [--abis=arm64-v8a,x86_64] [--version=9.2.2-experiment.0] [--no-mason | --with-mason] [--skip-aar]
@@ -93,20 +93,29 @@ function copyDtsTree(srcDir, dstDir, rewrites) {
 function buildAndroidAar(abis, { withMason }) {
   const aarProjectDir = path.join(repoRoot, 'tools', 'android-dropin-aar');
   const frameworkDir = path.join(repoRoot, 'node_modules', '@nativescript', 'android', 'framework');
-  const masonJniDir = path.join(repoRoot, 'packages', 'layout-mason-android', 'platforms', 'android', 'src', 'main', 'jniLibs');
   const runtimeAarSrc = path.join(frameworkDir, 'app', 'libs', 'runtime-libs', 'nativescript-optimized.aar');
 
   if (!existsSync(frameworkDir)) {
     throw new Error(`@nativescript/android framework missing at ${frameworkDir}`);
   }
   if (withMason) {
-    for (const abi of abis.split(',').map((s) => s.trim()).filter(Boolean)) {
-      const soPath = path.join(masonJniDir, abi, 'libns_mason_v2.so');
-      if (!existsSync(soPath)) {
-        throw new Error(
-          `Mason v2 JNI library missing at ${soPath}. Run \`node scripts/build-mason-core.mjs --target=android && node packages/layout-mason-android/platforms/android/native/build-jni.mjs\` first.`,
-        );
-      }
+    const androidMasonRoot = path.join(repoRoot, 'packages', 'layout-mason-android', 'platforms', 'android');
+    const masonKitAarSrc = path.join(androidMasonRoot, 'libs', 'masonkit-release.aar');
+    const masonBatchKtSrc = path.join(
+      androidMasonRoot,
+      'java',
+      'org',
+      'nativescript',
+      'mason',
+      'NsMasonBatchAndroid.kt',
+    );
+    if (!existsSync(masonKitAarSrc)) {
+      throw new Error(
+        `Modular Android masonkit-release.aar missing at ${masonKitAarSrc}. Ensure @ns-experiment/layout-mason-android modular prebuilts are staged.`,
+      );
+    }
+    if (!existsSync(masonBatchKtSrc)) {
+      throw new Error(`Modular Android NsMasonBatchAndroid.kt missing at ${masonBatchKtSrc}.`);
     }
   }
   if (!existsSync(runtimeAarSrc)) {
@@ -694,18 +703,18 @@ ${masonBatchAndroidGradleSnippet}`;
       }
     }
 
-    // Linux GTK4 Mason v2 native payload (`libns_mason_v2_gtk4.so` + `ns_mason_v2_linux.h`)
+    // Linux GTK4 Modular MasonKit native payload (`libmasonkit.so` + `mason_linux.h`)
     const linuxSrcDir = path.join(repoRoot, 'packages', 'layout-mason-linux', 'platforms', 'linux');
     const linuxDstDir = path.join(pkgDir, 'platforms', 'linux');
     const requiredLinuxFiles = [
-      path.join('include', 'ns_mason_v2_linux.h'),
-      path.join('lib', 'x64', 'libns_mason_v2_gtk4.so'),
+      path.join('include', 'mason_linux.h'),
+      path.join('lib', 'x64', 'libmasonkit.so'),
     ];
     for (const rel of requiredLinuxFiles) {
       const src = path.join(linuxSrcDir, rel);
       if (!existsSync(src)) {
         throw new Error(
-          `Mason v2 Linux payload missing at ${src}. Ensure @ns-experiment/layout-mason-linux GTK4 shared library is built.`,
+          `Modular MasonKit Linux payload missing at ${src}. Ensure @ns-experiment/layout-mason-linux modular libmasonkit.so and mason_linux.h are staged.`,
         );
       }
       const dst = path.join(linuxDstDir, rel);

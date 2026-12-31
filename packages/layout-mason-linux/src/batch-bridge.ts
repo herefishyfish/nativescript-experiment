@@ -44,7 +44,7 @@ export type MasonLinuxBatchSymbolName = (typeof MASON_LINUX_BATCH_SYMBOL_NAMES)[
 
 /**
  * FFI symbol table for modular `libmasonkit.so` (`crates/mason-linux`) `MASON_BATCH_PROTOCOL v1`
- * C ABI declared in `native/include/mason_linux.h`.
+ * C ABI declared in `platforms/linux/include/mason_linux.h`.
  */
 export const MASON_LINUX_BATCH_SYMBOLS: Readonly<
   Record<MasonLinuxBatchSymbolName, MasonLinuxFfiSymbolDescriptor>
@@ -178,11 +178,11 @@ const __dirname = path.dirname(__filename);
 const PACKAGE_ROOT = path.resolve(__dirname, '..');
 
 export function getMasonLinuxModularHeaderPath(packageRoot: string = PACKAGE_ROOT): string {
-  return path.join(packageRoot, 'native', 'include', MASON_LINUX_MODULAR_HEADER_NAME);
+  return path.join(packageRoot, 'platforms', 'linux', 'include', MASON_LINUX_MODULAR_HEADER_NAME);
 }
 
 export function getMasonLinuxModularLibPath(packageRoot: string = PACKAGE_ROOT): string {
-  return path.join(packageRoot, 'native', 'prebuilt', 'linux-x86_64', MASON_LINUX_MODULAR_LIB_NAME);
+  return path.join(packageRoot, 'platforms', 'linux', 'lib', 'x64', MASON_LINUX_MODULAR_LIB_NAME);
 }
 
 export function isMasonLinuxModularLibAvailable(packageRoot: string = PACKAGE_ROOT): boolean {

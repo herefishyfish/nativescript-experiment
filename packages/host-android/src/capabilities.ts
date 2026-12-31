@@ -6,73 +6,27 @@ import {
 
 /**
  * Declared visual CSS and platform capabilities for `@ns-experiment/host-android`
- * (real Android `View`/`ViewGroup`/`TextView` views + `NsMasonViews.kt` + `NsCssDrawable.kt`).
+ * backed by the modular MasonKit Android batch backend
+ * (`packages/layout-mason-android/platforms/android/java/org/nativescript/mason/NsMasonBatchAndroid.kt`
+ * + `masonkit-release.aar` Canvas / RenderEffect / TextEngine).
  *
- * Verified automatically against the real Kotlin source by
+ * Aligned 1:1 with `ANDROID_MASON_CAPABILITIES` (39/40 capabilities) and verified by
  * `packages/host/tests/capabilities-sync.spec.ts`.
  */
 export const ANDROID_HOST_CAPABILITIES: HostCapabilities = defineHostCapabilities({
   platform: 'android',
-  tier1: 'full',
+  tier1: ANDROID_MASON_CAPABILITIES.tier1,
   css: {
-    'background-color': 'supported',
-    'background-image': 'supported',
-    'background-clip': 'unsupported',
-    'background-size': 'unsupported',
-    'border': 'supported',
-    'border-style': 'supported',
-    'border-radius': 'supported',
-    'opacity': 'supported',
-    'visibility': 'supported',
-
-    'box-shadow': 'supported',
-    'text-shadow': 'supported',
-    'clip-path': 'supported',
-    'filter': 'supported',
-    'backdrop-filter': 'unsupported',
-    'transform': 'supported',
-    'transform-origin': 'supported',
-    'mix-blend-mode': 'unsupported',
-
-    'color': 'supported',
-    'font-size': 'supported',
-    'font-weight': 'supported',
-    'font-style': 'supported',
-    'font-stretch': 'unsupported',
-    'font-variant-numeric': 'partial',
-    'line-height': 'supported',
-    'letter-spacing': 'supported',
-    'word-spacing': 'unsupported',
-    'text-align': 'supported',
-    'text-decoration': 'supported',
-    'text-transform': 'supported',
-    'text-overflow': 'supported',
-    'white-space': 'partial',
-    'text-wrap': 'partial',
-    'text-indent': 'unsupported',
-    'line-clamp': 'supported',
-    'caret-color': 'unsupported',
-
-    'object-fit': 'supported',
-    'object-position': 'supported',
-    'pointer-events': 'supported',
-    'cursor': 'unsupported',
-    'list-style': 'unsupported',
+    ...ANDROID_MASON_CAPABILITIES.css,
   },
   extensions: {
+    ...ANDROID_MASON_CAPABILITIES.extensions,
     fragmentHost: true,
     materialElevation: true,
     nativeToolbar: true,
     talkBackDelegate: true,
   },
-  notes: {
-    'backdrop-filter': 'Parsed by ns-mason-core; Android RenderEffect backdrop blur not wired yet',
-    'mix-blend-mode': 'Parsed by ns-mason-core; Android BlendMode layer not wired yet',
-    'font-variant-numeric': 'Mapped via TextView.fontFeatureSettings (tnum)',
-    'white-space': 'Maps nowrap/pre/normal wrapping modes on TextView',
-    'text-wrap': 'Maps nowrap/wrap on TextView',
-    'cursor': 'Touch-first mobile platform',
-  },
+  ...(ANDROID_MASON_CAPABILITIES.notes ? { notes: { ...ANDROID_MASON_CAPABILITIES.notes } } : {}),
 });
 
 export { ANDROID_MASON_CAPABILITIES };

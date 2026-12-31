@@ -1,6 +1,7 @@
 /**
- * Cross-platform headless Rust Mason v2 compat views, `MasonV2HostAdapter`
- * (Android SAB, Windows WinUI 3, Linux GTK4, Desktop Node-API SAB, and Headless),
+ * Cross-platform modular MasonKit v2 compat views, `MasonV2HostAdapter`
+ * (Android `NsMasonBatchAndroid` / SAB compat, Windows WinUI 3 `NsMasonBatchWinUIBackend`,
+ * Linux GTK4 `MasonLinuxBatchBridge`, iOS `NsMasonBatchIOS`, Desktop Node-API SAB, and Headless),
  * semantic HTML elements with UA defaults, and DOM-compat geometry & pointer APIs.
  *
  * ZERO `@triniwiz/nativescript-masonkit` dependency.
@@ -413,49 +414,6 @@ export interface MasonBatchIOSBridge {
   onEvent?: ((nodeId: number, eventType: string, payload: unknown) => void) | null;
 }
 
-/** Structured JS wrapper or FFI facade for Linux GTK4 `libns_mason_v2_gtk4.so`. */
-export interface MasonV2LinuxBridge {
-  createNode(opcode: number): number;
-  adoptWidget?(gtkWidget: unknown): number;
-  destroyNode(nodeId: number): void;
-  getWidget?(nodeId: number): unknown;
-  appendChild(parentId: number, childId: number): void;
-  insertChild(parentId: number, childId: number, index: number): void;
-  removeChild(parentId: number, childId: number): void;
-  setRoot?(nodeId: number): void;
-  markDirty?(nodeId: number): void;
-  layoutRoot?(rootId: number, width: number, height: number): void;
-  applyCssBlock(nodeId: number, cssBlock: string): void;
-  setOpacity?(nodeId: number, opacity: number): void;
-  setClip?(nodeId: number, clip: boolean): void;
-  setTransform?(nodeId: number, tx: number, ty: number, sx: number, sy: number, rotDeg: number): void;
-  setText?(nodeId: number, text: string): void;
-  setFontFamily?(nodeId: number, fontFamily: string): void;
-  setImageSrc?(nodeId: number, src: string): void;
-  setImageStretch?(nodeId: number, stretch: string): void;
-  setScrollOptions?(nodeId: number, orientation: string, showIndicator: boolean): void;
-  scrollTo?(nodeId: number, x: number, y: number, animated: boolean): void;
-  getScrollOffset?(nodeId: number): { x: number; y: number } | null;
-  setInputProps?(
-    nodeId: number,
-    text: string,
-    hint: string,
-    editable: boolean,
-    secure: boolean,
-    multiline: boolean,
-    rows: number,
-  ): void;
-  setInputText?(nodeId: number, text: string): void;
-  setInputHint?(nodeId: number, hint: string): void;
-  focusNode?(nodeId: number): void;
-  blurNode?(nodeId: number): void;
-  getRect?(nodeId: number): { x: number; y: number; width: number; height: number } | null;
-  setPointerCapture?(nodeId: number, pointerId: number): boolean | number;
-  releasePointerCapture?(nodeId: number, pointerId: number): void;
-  setEventCallback?(cb: ((nodeId: number, eventType: string, payloadJson: string) => void) | null): void;
-  enableEvents?(nodeId: number, eventMask: number): void;
-}
-
 /* ---- Per-view adapter attachment state ---- */
 
 interface MasonNodeBinding {
@@ -670,90 +628,6 @@ class MasonBatchFrameQueue {
     }
     return res;
   }
-}
-
-let cachedFlatLinuxEngine: unknown = null;
-
-function resolveLinuxBridge(): MasonV2LinuxBridge | null {
-  const g = globalThis as Record<string, any>;
-  const structured = g['__nsMasonLinux'] as MasonV2LinuxBridge | undefined;
-  if (structured && typeof structured.createNode === 'function') {
-    return structured;
-  }
-  if (typeof g['ns_mason_linux_create'] === 'function' && typeof g['ns_mason_linux_create_node'] === 'function') {
-    if (!cachedFlatLinuxEngine) {
-      cachedFlatLinuxEngine = g['ns_mason_linux_create']();
-    }
-    const eng = cachedFlatLinuxEngine;
-    const bridge: MasonV2LinuxBridge = {
-      createNode: (op) => g['ns_mason_linux_create_node'](eng, op),
-      destroyNode: (id) => g['ns_mason_linux_destroy_node']?.(eng, id),
-      appendChild: (p, c) => g['ns_mason_linux_append_child']?.(eng, p, c),
-      insertChild: (p, c, idx) => g['ns_mason_linux_insert_child']?.(eng, p, c, idx),
-      removeChild: (p, c) => g['ns_mason_linux_remove_child']?.(eng, p, c),
-      setRoot: (id) => g['ns_mason_linux_set_root']?.(eng, id),
-      markDirty: (id) => g['ns_mason_linux_mark_dirty']?.(eng, id),
-      layoutRoot: (id, w, h) => g['ns_mason_linux_layout_root']?.(eng, id, w, h),
-      applyCssBlock: (id, css) => g['ns_mason_linux_apply_css_block']?.(eng, id, css),
-      setOpacity: (id, o) => g['ns_mason_linux_set_opacity']?.(eng, id, o),
-      setClip: (id, c) => g['ns_mason_linux_set_clip']?.(eng, id, c ? 1 : 0),
-      setTransform: (id, tx, ty, sx, sy, rot) =>
-        g['ns_mason_linux_set_transform']?.(eng, id, tx, ty, sx, sy, rot),
-      setText: (id, t) => g['ns_mason_linux_set_text']?.(eng, id, t),
-      setFontFamily: (id, f) => g['ns_mason_linux_set_font_family']?.(eng, id, f),
-      setImageSrc: (id, s) => g['ns_mason_linux_set_image_src']?.(eng, id, s),
-      setImageStretch: (id, s) => g['ns_mason_linux_set_image_stretch']?.(eng, id, s),
-      setScrollOptions: (id, o, show) =>
-        g['ns_mason_linux_set_scroll_options']?.(eng, id, o, show ? 1 : 0),
-      scrollTo: (id, x, y, anim) => g['ns_mason_linux_scroll_to']?.(eng, id, x, y, anim ? 1 : 0),
-      setInputProps: (id, text, hint, editable, secure, multiline, rows) =>
-        g['ns_mason_linux_set_input_props']?.(
-          eng,
-          id,
-          text,
-          hint,
-          editable ? 1 : 0,
-          secure ? 1 : 0,
-          multiline ? 1 : 0,
-          rows,
-        ),
-      setInputText: (id, t) => g['ns_mason_linux_set_input_text']?.(eng, id, t),
-      setInputHint: (id, h) => g['ns_mason_linux_set_input_hint']?.(eng, id, h),
-      focusNode: (id) => g['ns_mason_linux_focus_node']?.(eng, id),
-      blurNode: (id) => g['ns_mason_linux_blur_node']?.(eng, id),
-      releasePointerCapture: (id, pid) =>
-        g['ns_mason_linux_release_pointer_capture']?.(eng, id, pid),
-      setEventCallback: (cb) => g['ns_mason_linux_set_event_callback']?.(eng, cb, null),
-      enableEvents: (id, mask) => g['ns_mason_linux_enable_events']?.(eng, id, mask),
-    };
-    if (typeof g['ns_mason_linux_adopt_widget'] === 'function') {
-      bridge.adoptWidget = (w) => g['ns_mason_linux_adopt_widget'](eng, w);
-    }
-    if (typeof g['ns_mason_linux_get_widget'] === 'function') {
-      bridge.getWidget = (id) => g['ns_mason_linux_get_widget'](eng, id);
-    }
-    if (typeof g['ns_mason_linux_get_scroll_offset'] === 'function') {
-      bridge.getScrollOffset = (id) => {
-        const out = { x: 0, y: 0 };
-        const res = g['ns_mason_linux_get_scroll_offset'](eng, id, out);
-        if (res && typeof res === 'object') return res as { x: number; y: number };
-        return out;
-      };
-    }
-    if (typeof g['ns_mason_linux_get_rect'] === 'function') {
-      bridge.getRect = (id) => {
-        const out = { x: 0, y: 0, width: 0, height: 0 };
-        const ok = g['ns_mason_linux_get_rect'](eng, id, out);
-        return ok === 1 || ok === true ? out : null;
-      };
-    }
-    if (typeof g['ns_mason_linux_set_pointer_capture'] === 'function') {
-      bridge.setPointerCapture = (id, pid) =>
-        Boolean(g['ns_mason_linux_set_pointer_capture'](eng, id, pid));
-    }
-    return bridge;
-  }
-  return null;
 }
 
 function parseJsonSafe<T>(raw: unknown): T | null {
@@ -1249,6 +1123,17 @@ function createAndroidBatchMasonAdapter(): MasonV2HostAdapter & { resetState(): 
       b.setEventCallback((nodeId, evType, json) => {
         dispatchNativeBridgeEvent(nodes, nodeId, evType, json);
       });
+    } else if (typeof b.setEventListener === 'function') {
+      const g = globalThis as Record<string, any>;
+      const BatchEventListenerCtor = g['org']?.nativescript?.mason?.masonkit?.BatchEventListener;
+      const handler = {
+        onEvent(nodeId: number, evType: string, json: string) {
+          dispatchNativeBridgeEvent(nodes, nodeId, evType, json);
+        },
+      };
+      b.setEventListener(
+        typeof BatchEventListenerCtor === 'function' ? new BatchEventListenerCtor(handler) : handler,
+      );
     }
   };
 
@@ -1632,7 +1517,6 @@ function createIOSBatchMasonAdapter(): MasonV2HostAdapter & { resetState(): void
 
 function createLinuxGtk4MasonAdapter(): MasonV2HostAdapter & { resetState(): void } {
   const nodes = new Map<number, View>();
-  let wired = false;
   let wiredBatch: MasonBatchLinuxBridge | null = null;
 
   const batchQueue = new MasonBatchFrameQueue((commands, strings) => {
@@ -1640,14 +1524,6 @@ function createLinuxGtk4MasonAdapter(): MasonV2HostAdapter & { resetState(): voi
     if (!b) return 0;
     return b.exec(commands, strings);
   });
-
-  const ensureWired = (bridge: MasonV2LinuxBridge): void => {
-    if (wired) return;
-    wired = true;
-    bridge.setEventCallback?.((nodeId, evType, json) => {
-      dispatchNativeBridgeEvent(nodes, nodeId, evType, json);
-    });
-  };
 
   const ensureBatchWired = (bridge: MasonBatchLinuxBridge): void => {
     if (wiredBatch === bridge) return;
@@ -1662,293 +1538,160 @@ function createLinuxGtk4MasonAdapter(): MasonV2HostAdapter & { resetState(): voi
   return {
     kind: 'linux-gtk4',
     resetState() {
-      wired = false;
       wiredBatch = null;
       nodes.clear();
       batchQueue.reset();
     },
-    isAvailable: () => resolveLinuxBatchBridge() !== null || resolveLinuxBridge() !== null,
-    flushBatch() {
-      if (resolveLinuxBatchBridge() !== null) {
-        return batchQueue.flush();
-      }
-      return 0;
-    },
+    isAvailable: () => resolveLinuxBatchBridge() !== null,
+    flushBatch: () => batchQueue.flush(),
     createNode(view, opcode) {
       const batch = resolveLinuxBatchBridge();
-      if (batch) {
-        ensureBatchWired(batch);
-        const id = batchQueue.allocateNodeId();
-        nodes.set(id, view);
-        batchQueue.encoder.createNode(id, mapMasonOpcodeToBatchKind(opcode));
-        batchQueue.schedule();
-        return id;
-      }
-      const b = resolveLinuxBridge();
-      if (!b) return 0;
-      ensureWired(b);
-      const id = b.createNode(opcode);
-      if (id > 0) nodes.set(id, view);
+      if (!batch) return 0;
+      ensureBatchWired(batch);
+      const id = batchQueue.allocateNodeId();
+      nodes.set(id, view);
+      batchQueue.encoder.createNode(id, mapMasonOpcodeToBatchKind(opcode));
+      batchQueue.schedule();
       return id;
     },
     adoptForeignView(view, gtkWidget) {
       const batch = resolveLinuxBatchBridge();
-      if (batch && typeof batch.registerForeign === 'function') {
-        ensureBatchWired(batch);
-        const id = batchQueue.allocateNodeId();
-        nodes.set(id, view);
-        batchQueue.encoder.createNode(id, MasonBatchNodeKind.Foreign);
-        batchQueue.flush();
-        batch.registerForeign(id, gtkWidget);
-        return id;
-      }
-      const b = resolveLinuxBridge();
-      if (!b || typeof b.adoptWidget !== 'function') return 0;
-      ensureWired(b);
-      const id = b.adoptWidget(gtkWidget);
-      if (id > 0) nodes.set(id, view);
+      if (!batch || typeof batch.registerForeign !== 'function') return 0;
+      ensureBatchWired(batch);
+      const id = batchQueue.allocateNodeId();
+      nodes.set(id, view);
+      batchQueue.encoder.createNode(id, MasonBatchNodeKind.Foreign);
+      batchQueue.flush();
+      batch.registerForeign(id, gtkWidget);
       return id;
     },
     destroyNode(_view, nodeId) {
       nodes.delete(nodeId);
       batchQueue.scrollFlags.delete(nodeId);
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.encoder.destroyNode(nodeId);
-        batchQueue.schedule();
-        return;
-      }
-      resolveLinuxBridge()?.destroyNode(nodeId);
+      batchQueue.encoder.destroyNode(nodeId);
+      batchQueue.schedule();
     },
     getNativeView(_view, nodeId) {
       const batch = resolveLinuxBatchBridge();
-      if (batch) {
-        batchQueue.flush();
-        return batch.getWidget?.(nodeId);
-      }
-      return resolveLinuxBridge()?.getWidget?.(nodeId);
+      if (!batch) return undefined;
+      batchQueue.flush();
+      return batch.getWidget?.(nodeId);
     },
     appendChild(_p, parentId, _c, childId) {
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.encoder.insertChild(parentId, childId, -1);
-        batchQueue.schedule();
-        return;
-      }
-      resolveLinuxBridge()?.appendChild(parentId, childId);
+      batchQueue.encoder.insertChild(parentId, childId, -1);
+      batchQueue.schedule();
     },
     insertChild(_p, parentId, _c, childId, index) {
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.encoder.insertChild(parentId, childId, index);
-        batchQueue.schedule();
-        return;
-      }
-      resolveLinuxBridge()?.insertChild(parentId, childId, index);
+      batchQueue.encoder.insertChild(parentId, childId, index);
+      batchQueue.schedule();
     },
     removeChild(_p, parentId, _c, childId) {
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.encoder.removeChild(parentId, childId);
-        batchQueue.schedule();
-        return;
-      }
-      resolveLinuxBridge()?.removeChild(parentId, childId);
+      batchQueue.encoder.removeChild(parentId, childId);
+      batchQueue.schedule();
     },
-    setRoot(_v, nodeId) {
-      if (resolveLinuxBatchBridge() !== null) return;
-      resolveLinuxBridge()?.setRoot?.(nodeId);
-    },
+    setRoot() {},
     applyCssBlock(_v, nodeId, css) {
-      if (resolveLinuxBatchBridge() !== null) {
-        if (css) {
-          batchQueue.encoder.applyCssDecls(nodeId, css);
-          batchQueue.schedule();
-        }
-        return;
-      }
-      resolveLinuxBridge()?.applyCssBlock(nodeId, css);
+      if (!css) return;
+      batchQueue.encoder.applyCssDecls(nodeId, css);
+      batchQueue.schedule();
     },
     setOpacity(_v, nodeId, opacity) {
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.encoder.applyCssDecls(nodeId, `opacity:${opacity};`);
-        batchQueue.schedule();
-        return;
-      }
-      resolveLinuxBridge()?.setOpacity?.(nodeId, opacity);
+      batchQueue.encoder.applyCssDecls(nodeId, `opacity:${opacity};`);
+      batchQueue.schedule();
     },
     setClip(_v, nodeId, clip) {
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.encoder.applyCssDecls(nodeId, clip ? 'overflow:hidden;' : 'overflow:visible;');
-        batchQueue.schedule();
-        return;
-      }
-      resolveLinuxBridge()?.setClip?.(nodeId, clip);
+      batchQueue.encoder.applyCssDecls(nodeId, clip ? 'overflow:hidden;' : 'overflow:visible;');
+      batchQueue.schedule();
     },
     setTransform(_v, nodeId, tx, ty, sx, sy, rot) {
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.encoder.applyCssDecls(
-          nodeId,
-          `transform:translate(${tx}px, ${ty}px) rotate(${rot}deg) scale(${sx}, ${sy});`,
-        );
-        batchQueue.schedule();
-        return;
-      }
-      resolveLinuxBridge()?.setTransform?.(nodeId, tx, ty, sx, sy, rot);
+      batchQueue.encoder.applyCssDecls(
+        nodeId,
+        `transform:translate(${tx}px, ${ty}px) rotate(${rot}deg) scale(${sx}, ${sy});`,
+      );
+      batchQueue.schedule();
     },
     setText(_v, nodeId, text) {
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.encoder.setText(nodeId, text ?? '');
-        batchQueue.schedule();
-        return;
-      }
-      resolveLinuxBridge()?.setText?.(nodeId, text);
+      batchQueue.encoder.setText(nodeId, text ?? '');
+      batchQueue.schedule();
     },
     setFontFamily(_v, nodeId, family) {
-      if (resolveLinuxBatchBridge() !== null) {
-        if (family) {
-          batchQueue.encoder.applyCssDecls(nodeId, `font-family:${family};`);
-          batchQueue.schedule();
-        }
-        return;
-      }
-      resolveLinuxBridge()?.setFontFamily?.(nodeId, family);
+      if (!family) return;
+      batchQueue.encoder.applyCssDecls(nodeId, `font-family:${family};`);
+      batchQueue.schedule();
     },
     setImageSrc(_v, nodeId, src) {
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.encoder.setImageSrc(nodeId, src ?? '');
-        batchQueue.schedule();
-        return;
-      }
-      resolveLinuxBridge()?.setImageSrc?.(nodeId, src);
+      batchQueue.encoder.setImageSrc(nodeId, src ?? '');
+      batchQueue.schedule();
     },
     setImageStretch(_v, nodeId, stretch) {
-      if (resolveLinuxBatchBridge() !== null) {
-        if (stretch) {
-          batchQueue.encoder.applyCssDecls(nodeId, `object-fit:${mapStretchToObjectFit(stretch)};`);
-          batchQueue.schedule();
-        }
-        return;
-      }
-      resolveLinuxBridge()?.setImageStretch?.(nodeId, stretch);
+      if (!stretch) return;
+      batchQueue.encoder.applyCssDecls(nodeId, `object-fit:${mapStretchToObjectFit(stretch)};`);
+      batchQueue.schedule();
     },
     setScrollOptions(_v, nodeId, orient, show) {
-      if (resolveLinuxBatchBridge() !== null) {
-        const flags = computeScrollFlags(orient, show);
-        batchQueue.scrollFlags.set(nodeId, flags);
-        batchQueue.encoder.setScrollOptions(nodeId, flags, 0, 0, false, false);
-        batchQueue.schedule();
-        return;
-      }
-      resolveLinuxBridge()?.setScrollOptions?.(nodeId, orient, show);
+      const flags = computeScrollFlags(orient, show);
+      batchQueue.scrollFlags.set(nodeId, flags);
+      batchQueue.encoder.setScrollOptions(nodeId, flags, 0, 0, false, false);
+      batchQueue.schedule();
     },
     scrollTo(_v, nodeId, x, y, animated) {
-      if (resolveLinuxBatchBridge() !== null) {
-        const flags = batchQueue.scrollFlags.get(nodeId) ?? DEFAULT_SCROLL_FLAGS;
-        batchQueue.encoder.setScrollOptions(nodeId, flags, x, y, true, animated);
-        batchQueue.schedule();
-        return;
-      }
-      resolveLinuxBridge()?.scrollTo?.(nodeId, x, y, animated);
+      const flags = batchQueue.scrollFlags.get(nodeId) ?? DEFAULT_SCROLL_FLAGS;
+      batchQueue.encoder.setScrollOptions(nodeId, flags, x, y, true, animated);
+      batchQueue.schedule();
     },
-    getScrollOffset(_v, nodeId) {
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.flush();
-        return null;
-      }
-      return resolveLinuxBridge()?.getScrollOffset?.(nodeId) ?? null;
+    getScrollOffset() {
+      batchQueue.flush();
+      return null;
     },
     setInputProps(_v, nodeId, props) {
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Value, 0, props.text ?? '');
-        batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Placeholder, 0, props.hint ?? '');
-        batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Readonly, props.editable ? 0 : 1);
-        batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Secure, props.secure ? 1 : 0);
-        batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Multiline, props.multiline ? 1 : 0);
-        batchQueue.schedule();
-        return;
-      }
-      resolveLinuxBridge()?.setInputProps?.(
-        nodeId,
-        props.text,
-        props.hint,
-        props.editable,
-        props.secure,
-        props.multiline,
-        props.rows,
-      );
+      batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Value, 0, props.text ?? '');
+      batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Placeholder, 0, props.hint ?? '');
+      batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Readonly, props.editable ? 0 : 1);
+      batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Secure, props.secure ? 1 : 0);
+      batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Multiline, props.multiline ? 1 : 0);
+      batchQueue.schedule();
     },
     setInputText(_v, nodeId, text) {
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Value, 0, text ?? '');
-        batchQueue.schedule();
-        return;
-      }
-      resolveLinuxBridge()?.setInputText?.(nodeId, text);
+      batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Value, 0, text ?? '');
+      batchQueue.schedule();
     },
     setInputHint(_v, nodeId, hint) {
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Placeholder, 0, hint ?? '');
-        batchQueue.schedule();
-        return;
-      }
-      resolveLinuxBridge()?.setInputHint?.(nodeId, hint);
+      batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Placeholder, 0, hint ?? '');
+      batchQueue.schedule();
     },
     focusNode(_v, nodeId) {
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Focus, 1);
-        batchQueue.schedule();
-        return;
-      }
-      resolveLinuxBridge()?.focusNode?.(nodeId);
+      batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Focus, 1);
+      batchQueue.schedule();
     },
     blurNode(_v, nodeId) {
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Focus, 0);
-        batchQueue.schedule();
-        return;
-      }
-      resolveLinuxBridge()?.blurNode?.(nodeId);
+      batchQueue.encoder.setInputProp(nodeId, MasonBatchInputProp.Focus, 0);
+      batchQueue.schedule();
     },
     getBoundingRect(_v, nodeId) {
       const batch = resolveLinuxBatchBridge();
-      if (batch) {
-        batchQueue.flush();
-        const r = batch.getRect?.(nodeId);
-        return r ? MasonDOMRect.fromRect(r) : null;
-      }
-      const r = resolveLinuxBridge()?.getRect?.(nodeId);
+      if (!batch) return null;
+      batchQueue.flush();
+      const r = batch.getRect?.(nodeId);
       return r ? MasonDOMRect.fromRect(r) : null;
     },
-    setPointerCapture(_v, nodeId, pointerId) {
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.flush();
-        return true;
-      }
-      return Boolean(resolveLinuxBridge()?.setPointerCapture?.(nodeId, pointerId));
+    setPointerCapture() {
+      batchQueue.flush();
+      return true;
     },
-    releasePointerCapture(_v, nodeId, pointerId) {
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.flush();
-        return;
-      }
-      resolveLinuxBridge()?.releasePointerCapture?.(nodeId, pointerId);
+    releasePointerCapture() {
+      batchQueue.flush();
     },
     enableEvents(_v, nodeId, mask) {
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.encoder.setEventMask(nodeId, translateMasonV2EventMaskToBatch(mask));
-        batchQueue.schedule();
-        return;
-      }
-      resolveLinuxBridge()?.enableEvents?.(nodeId, mask);
+      batchQueue.encoder.setEventMask(nodeId, translateMasonV2EventMaskToBatch(mask));
+      batchQueue.schedule();
     },
     setPseudoState(_v, nodeId, pseudoMask) {
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.encoder.setPseudoState(nodeId, pseudoMask);
-        batchQueue.schedule();
-      }
+      batchQueue.encoder.setPseudoState(nodeId, pseudoMask);
+      batchQueue.schedule();
     },
     setAria(_v, nodeId, propId, value) {
-      if (resolveLinuxBatchBridge() !== null) {
-        batchQueue.encoder.setAria(nodeId, propId, value);
-        batchQueue.schedule();
-      }
+      batchQueue.encoder.setAria(nodeId, propId, value);
+      batchQueue.schedule();
     },
   };
 }
@@ -2112,7 +1855,6 @@ let customHostAdapter: MasonV2HostAdapter | null = null;
 /** Explicitly override the active Mason v2 host adapter (primarily for tests or custom hosts). */
 export function setMasonV2HostAdapter(adapter: MasonV2HostAdapter | null): void {
   customHostAdapter = adapter;
-  cachedFlatLinuxEngine = null;
   winuiAdapterSingleton.resetState();
   androidBatchAdapterSingleton.resetState();
   linuxAdapterSingleton.resetState();
@@ -2157,17 +1899,17 @@ export function simulateMasonEvent(
   return Boolean(resolveWinUIBridge()?.SimulateEvent?.(nodeId, eventType, payloadJson));
 }
 
-/** Auto-detect the active Mason v2 host adapter (Custom -> Android SAB -> Android Batch -> WinUI 3 -> Linux GTK4 -> iOS Batch -> Headless). */
+/** Auto-detect the active Mason v2 host adapter (Custom -> Android Batch -> Android SAB -> WinUI 3 -> Linux GTK4 -> iOS Batch -> Headless). */
 export function getMasonV2HostAdapter(): MasonV2HostAdapter {
   if (customHostAdapter !== null) {
     return customHostAdapter;
   }
+  if (androidBatchAdapterSingleton.isAvailable()) {
+    return androidBatchAdapterSingleton;
+  }
   const sab = getActiveStandardSabSession();
   if (sab !== null && sab.hasMasonBackend()) {
     return ANDROID_SAB_PROXY_ADAPTER;
-  }
-  if (androidBatchAdapterSingleton.isAvailable()) {
-    return androidBatchAdapterSingleton;
   }
   if (winuiAdapterSingleton.isAvailable()) {
     return winuiAdapterSingleton;
@@ -2671,7 +2413,13 @@ function setupMasonViewUI(
     return;
   }
 
-  // 2. Android SAB path — strictly guarded by `hasMasonBackend()`
+  // 2. Modular Android MasonKit batch bridge (`NsMasonBatchAndroid`) takes priority over legacy SAB
+  if (host === null && androidBatchAdapterSingleton.isAvailable()) {
+    mountViaAdapter(view, androidBatchAdapterSingleton, opcode, atIndex);
+    return;
+  }
+
+  // 3. Android SAB compatibility path — strictly guarded by `hasMasonBackend()`
   if (sabSession !== null) {
     if (sabSession.hasMasonBackend()) {
       view._sabBackendId = BACKEND_MASON;
@@ -2684,7 +2432,7 @@ function setupMasonViewUI(
     return;
   }
 
-  // 3. Desktop Node-API SAB (`CompatKernelHost`)
+  // 4. Desktop Node-API SAB (`CompatKernelHost`)
   if (host !== null) {
     view._widgetOpcode = opcode;
     superSetup(host, atIndex);
@@ -2696,7 +2444,7 @@ function setupMasonViewUI(
     return;
   }
 
-  // 4. Native WinUI 3, Android Batch, Linux GTK4, or iOS Batch bridge auto-detection
+  // 5. Native WinUI 3, Android Batch, Linux GTK4, or iOS Batch bridge auto-detection
   const adapter = getMasonV2HostAdapter();
   if (
     adapter.kind === 'windows-winui' ||
@@ -2708,7 +2456,7 @@ function setupMasonViewUI(
     return;
   }
 
-  // 5. Headless / Vitest fallback
+  // 6. Headless / Vitest fallback
   superSetup(context, atIndex);
 }
 
@@ -2751,7 +2499,7 @@ function mountViaAdapter(
         adapter.kind === 'windows-winui' ||
         adapter.kind === 'android-batch' ||
         adapter.kind === 'ios-batch' ||
-        (adapter.kind === 'linux-gtk4' && resolveLinuxBatchBridge() !== null)
+        adapter.kind === 'linux-gtk4'
       ) {
         // Defer GetNativeView lazily until nativeViewProtected / nativeView / windows is actually read
         // so mounting a whole tree completes in ONE single `ExecBatch` crossing!

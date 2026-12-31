@@ -460,45 +460,22 @@ if (masonH) {
 }
 
 /* ============================================================================
- * 7. Verify Android Mason & Runtime Kotlin files
+ * 7. Verify Modular Android Mason Batch Adapter & Runtime Kotlin files
  * ============================================================================ */
 
-const masonV2Kt = readRepoFile(
-  'packages/layout-mason-android/platforms/android/src/main/java/org/nativescript/experiment/mason/NsMasonV2Native.kt',
+const masonBatchAndroidKt = readRepoFile(
+  'packages/layout-mason-android/platforms/android/java/org/nativescript/mason/NsMasonBatchAndroid.kt',
 );
-if (masonV2Kt) {
-  const ktConsts = parseKotlinConsts(masonV2Kt);
-  checkValue('NsMasonV2Native.kt RING_OP_LAYOUT_SET_STR', ktConsts.get('RING_OP_LAYOUT_SET_STR'), cOpcodes.get('NS_OP_LAYOUT_SET_STR'), true);
-  checkValue('NsMasonV2Native.kt RING_OP_APPLY_CSS_BLOCK', ktConsts.get('RING_OP_APPLY_CSS_BLOCK'), cOpcodes.get('NS_OP_APPLY_CSS_BLOCK'), true);
-  checkAllMatching(
-    'NsMasonV2Native.kt',
-    cStyleProps,
-    ktConsts,
-    (k) => k.replace(/^NS_STYLE_PROP_/, 'PROP_'),
-    false,
-    false,
-  );
-}
-
-const masonBackendKt = readRepoFile(
-  'packages/layout-mason-android/platforms/android/src/main/java/org/nativescript/experiment/mason/NsMasonBackend.kt',
-);
-if (masonBackendKt) {
-  const ktConsts = parseKotlinConsts(masonBackendKt);
-  if (ktConsts.has('OP_LAYOUT_SET_STR')) {
-    checkValue('NsMasonBackend.kt OP_LAYOUT_SET_STR', ktConsts.get('OP_LAYOUT_SET_STR'), cOpcodes.get('NS_OP_LAYOUT_SET_STR'), true);
+if (masonBatchAndroidKt) {
+  if (!masonBatchAndroidKt.includes('const val PROTOCOL_VERSION: Int = MasonBatchExecutor.VERSION')) {
+    errors.push('[DRIFT] NsMasonBatchAndroid.kt missing PROTOCOL_VERSION = MasonBatchExecutor.VERSION');
+  } else {
+    checksPassed++;
   }
-  if (ktConsts.has('OP_APPLY_CSS_BLOCK')) {
-    checkValue('NsMasonBackend.kt OP_APPLY_CSS_BLOCK', ktConsts.get('OP_APPLY_CSS_BLOCK'), cOpcodes.get('NS_OP_APPLY_CSS_BLOCK'), true);
-  }
-  if (dtViewProps && ktConsts.has('VP_TAP_ENABLED')) {
-    checkValue('NsMasonBackend.kt VP_TAP_ENABLED', ktConsts.get('VP_TAP_ENABLED'), dtViewProps.get('TAP_ENABLED'));
-  }
-  if (hostTextProps && ktConsts.has('TEXT_PROP_FONT_ITALIC')) {
-    checkValue('NsMasonBackend.kt TEXT_PROP_FONT_ITALIC', ktConsts.get('TEXT_PROP_FONT_ITALIC'), hostTextProps.get('FONT_ITALIC'));
-  }
-  if (hostTextProps && ktConsts.has('TEXT_PROP_FONT_FAMILY')) {
-    checkValue('NsMasonBackend.kt TEXT_PROP_FONT_FAMILY', ktConsts.get('TEXT_PROP_FONT_FAMILY'), hostTextProps.get('FONT_FAMILY'));
+  if (!masonBatchAndroidKt.includes('const val MAGIC: Int = MasonBatchExecutor.MAGIC')) {
+    errors.push('[DRIFT] NsMasonBatchAndroid.kt missing MAGIC = MasonBatchExecutor.MAGIC');
+  } else {
+    checksPassed++;
   }
 }
 

@@ -9,18 +9,15 @@ import {
   MASON_ANDROID_BATCH_MAGIC,
   MASON_ANDROID_BATCH_METADATA,
   MASON_ANDROID_BATCH_PROTOCOL_VERSION,
-  MASON_ANDROID_JNI_LIB_NAME,
-  MASON_ANDROID_LAYOUT_BACKEND_CLASS,
   MASON_ANDROID_MODULAR_AAR_NAME,
   MASON_ANDROID_MODULAR_NATIVE_LIB_NAME,
   MASON_ANDROID_PACKAGE_NAME,
   getMasonAndroidBatchAdapterPath,
-  getMasonAndroidJniLibPath,
+  getMasonAndroidIncludeGradlePath,
   getMasonAndroidPackageRoot,
   getMasonAndroidPlatformDir,
   getModularMasonAarPath,
   isModularMasonAarAvailable,
-  resolveMasonAndroidStaticLib,
 } from '../src/index.js';
 
 interface ZipEntryRecord {
@@ -93,8 +90,8 @@ function extractZipEntry(buf: Buffer, entry: ZipEntryRecord): Buffer {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 
-describe('@ns-experiment/layout-mason-android companion package', () => {
-  it('declares clean zero-manifest package metadata and ignores native/prebuilt/', () => {
+describe('@ns-experiment/layout-mason-android modular companion package', () => {
+  it('declares clean zero-manifest package metadata and retires legacy custom Android paint engine files', () => {
     const pkgRoot = getMasonAndroidPackageRoot();
     const pkg = JSON.parse(
       fs.readFileSync(path.join(pkgRoot, 'package.json'), 'utf8'),
@@ -103,66 +100,34 @@ describe('@ns-experiment/layout-mason-android companion package', () => {
     expect(pkg['name']).toBe(MASON_ANDROID_PACKAGE_NAME);
     expect(pkg['ns']).toBeUndefined();
     expect(fs.readFileSync(path.join(pkgRoot, '.gitignore'), 'utf8')).toContain('native/prebuilt/');
-  });
 
-  it('hosts all Android Kotlin, JNI C, Gradle, SPI, and stripped .so assets under platforms/android/', () => {
     const androidDir = getMasonAndroidPlatformDir();
-    const masonJavaDir = path.join(
-      androidDir,
-      'src',
-      'main',
-      'java',
-      'org',
-      'nativescript',
-      'experiment',
-      'mason',
-    );
-
-    for (const ktFile of [
-      'NsMasonBackend.kt',
-      'NsMasonContainers.kt',
-      'NsMasonViews.kt',
-      'NsMasonV2Native.kt',
-      'NsCssDrawable.kt',
+    // Retired legacy custom Android v2 paint stack must be absent
+    for (const retiredRel of [
+      'src/main/java/org/nativescript/experiment/mason/NsCssDrawable.kt',
+      'src/main/java/org/nativescript/experiment/mason/NsMasonViews.kt',
+      'src/main/java/org/nativescript/experiment/mason/NsMasonBackend.kt',
+      'src/main/java/org/nativescript/experiment/mason/NsMasonContainers.kt',
+      'src/main/java/org/nativescript/experiment/mason/NsMasonV2Native.kt',
+      'src/main/resources/META-INF/services/org.nativescript.experiment.NsLayoutBackend',
+      'src/main/jniLibs',
+      'native/ns_mason_v2_jni.c',
+      'native/build-jni.mjs',
     ]) {
-      expect(fs.existsSync(path.join(masonJavaDir, ktFile)), `Missing ${ktFile}`).toBe(true);
+      expect(fs.existsSync(path.join(androidDir, retiredRel)), `Retired asset still exists: ${retiredRel}`).toBe(
+        false,
+      );
     }
 
-    expect(fs.existsSync(path.join(androidDir, 'native', 'ns_mason_v2_jni.c'))).toBe(true);
-    expect(fs.existsSync(path.join(androidDir, 'native', 'build-jni.mjs'))).toBe(true);
-
-    const includeGradle = fs.readFileSync(path.join(androidDir, 'include.gradle'), 'utf8');
-    expect(includeGradle).toContain('packages/layout-mason-android/platforms/android/src/main/jniLibs');
-
-    const spiFile = path.join(
-      androidDir,
-      'src',
-      'main',
-      'resources',
-      'META-INF',
-      'services',
-      'org.nativescript.experiment.NsLayoutBackend',
-    );
-    expect(fs.readFileSync(spiFile, 'utf8').trim()).toBe(MASON_ANDROID_LAYOUT_BACKEND_CLASS);
-
-    for (const abi of MASON_ANDROID_ABIS) {
-      const soPath = getMasonAndroidJniLibPath(abi);
-      expect(path.basename(soPath)).toBe(MASON_ANDROID_JNI_LIB_NAME);
-      expect(fs.existsSync(soPath), `Missing ${abi} JNI library`).toBe(true);
-      expect(fs.statSync(soPath).size).toBeGreaterThan(100_000);
-    }
+    const includeGradlePath = getMasonAndroidIncludeGradlePath();
+    expect(fs.existsSync(includeGradlePath)).toBe(true);
+    const includeGradle = fs.readFileSync(includeGradlePath, 'utf8');
+    expect(includeGradle).toContain('masonkit-release.aar');
+    expect(includeGradle).not.toContain('src/main/jniLibs');
+    expect(includeGradle).not.toContain('libns_mason_v2.so');
   });
 
-  it('resolves Android static prebuilts cleanly and integrates with build-android-app.mjs presets', async () => {
-    for (const abi of MASON_ANDROID_ABIS) {
-      const res = resolveMasonAndroidStaticLib(abi);
-      expect(res.abi).toBe(abi);
-      expect(res.candidates).toHaveLength(2);
-      expect(res.candidates[0]).toContain('layout-mason-android');
-      expect(res.candidates[1]).toContain('layout-mason');
-      expect(res.buildCommand).toBe('node scripts/build-mason-core.mjs --target=android');
-    }
-
+  it('integrates cleanly with build-android-app.mjs presets (standard, mason, hybrid)', async () => {
     const buildScript = await import('../../../scripts/build-android-app.mjs');
     const demoCompatDir = path.join(REPO_ROOT, 'apps', 'demo-compat');
 
@@ -271,6 +236,8 @@ describe('@ns-experiment/layout-mason-android companion package', () => {
     expect(kt).toContain('fun getRect(nodeId: Int, out: FloatArray): Boolean');
     expect(kt).toContain('fun setEventListener(listener: BatchEventListener?)');
     expect(kt).toContain('fun clear()');
+    expect(kt).not.toContain('NsMasonBackend');
+    expect(kt).not.toContain('NsMasonViews');
 
     const lineCount = kt.trimEnd().split(/\r?\n/).length;
     expect(lineCount).toBeGreaterThanOrEqual(100);

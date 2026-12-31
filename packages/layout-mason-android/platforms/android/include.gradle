@@ -1,24 +1,10 @@
-// Native Rust + Taffy Mason Core v2 (libns_mason_v2.so) + optional modular MasonKit batch AAR
+// Modular MasonKit Android batch backend (`masonkit-release.aar` + `NsMasonBatchAndroid.kt`)
 def nsMasonKitAar = new File(nsRepoRoot, "packages/layout-mason-android/platforms/android/libs/masonkit-release.aar")
 if (!nsMasonKitAar.exists()) {
     nsMasonKitAar = new File(nsRepoRoot, "node_modules/@ns-experiment/layout-mason-android/platforms/android/libs/masonkit-release.aar")
 }
 
-android {
-    sourceSets {
-        main {
-            def nsMasonJniLibs = new File(nsRepoRoot, "packages/layout-mason-android/platforms/android/src/main/jniLibs")
-            if (!nsMasonJniLibs.exists()) {
-                nsMasonJniLibs = new File(nsRepoRoot, "node_modules/@ns-experiment/layout-mason-android/platforms/android/src/main/jniLibs")
-            }
-            if (nsMasonJniLibs.exists()) {
-                jniLibs.srcDirs += nsMasonJniLibs
-            }
-        }
-    }
-}
-
-// Optional default image loader runtime dependency for modular masonkit-release.aar
+// Default image loader runtime dependency for modular masonkit-release.aar
 // (the AAR itself is auto-staged from platforms/android/libs/ by build-android-app.mjs).
 if (nsMasonKitAar.exists()) {
     dependencies {

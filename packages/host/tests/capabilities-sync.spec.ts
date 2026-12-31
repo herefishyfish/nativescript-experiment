@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -164,57 +164,6 @@ function extractRustCssDeclarations(source: string): string[] {
 type NativeCodeProbe = (nativeSource: string) => boolean;
 
 /**
- * Per-platform code probes verifying that each `CssCapabilityKey` actually has
- * (or lacks) a real native implementation in that host's backend source.
- *
- * Bi-directional enforcement:
- * - Declared `supported` / `partial` MUST match the native implementation probe (no overclaiming).
- * - Declared `unsupported` MUST NOT match the native implementation probe (no forgotten updates).
- */
-const ANDROID_CODE_PROBES: Readonly<Record<CssCapabilityKey, NativeCodeProbe>> = {
-  'background-color': (s) => /VISUAL_HAS_BG_COLOR/.test(s),
-  'background-image': (s) => /VISUAL_HAS_GRADIENT/.test(s) && /LinearGradient/.test(s),
-  'background-clip': (s) => /backgroundClip\b/.test(s) && /applyBackgroundClip|CLIP_TEXT/.test(s),
-  'background-size': (s) => /backgroundSize\b/.test(s) && /applyBackgroundSize|BG_SIZE_COVER/.test(s),
-  'border': (s) => /VISUAL_HAS_BORDER/.test(s),
-  'border-style': (s) => /BORDER_DASHED|borderStyle/.test(s),
-  'border-radius': (s) => /VISUAL_HAS_RADIUS/.test(s),
-  'opacity': (s) => /VISUAL_HAS_OPACITY/.test(s),
-  'visibility': (s) => /VISIBILITY_HIDDEN|View\.INVISIBLE/.test(s),
-  'box-shadow': (s) => /VISUAL_HAS_BOX_SHADOW/.test(s) && /boxShadows/.test(s),
-  'text-shadow': (s) => /textShadowCount\s*>\s*0/.test(s) && /setShadowLayer/.test(s),
-  'clip-path': (s) => /VISUAL_HAS_CLIP_PATH/.test(s) && /clipPathSpec/.test(s),
-  'filter': (s) => /VISUAL_HAS_FILTER/.test(s) && /ColorMatrixColorFilter|RenderEffect/.test(s),
-  'backdrop-filter': (s) => /backdropFilterCount\s*>\s*0/.test(s) && /createBlurEffect|backdropBlur/.test(s),
-  'transform': (s) => /VISUAL_HAS_TRANSFORM/.test(s) && /applyViewTransform/.test(s),
-  'transform-origin': (s) => /pivotX|originX/.test(s) && /applyViewTransform/.test(s),
-  'mix-blend-mode': (s) => /mixBlendMode/.test(s) && /BlendMode|PorterDuff/.test(s),
-  'color': (s) => /setTextColor/.test(s),
-  'font-size': (s) => /setTextSize/.test(s),
-  'font-weight': (s) => /fontWeight/.test(s) && /Typeface/.test(s),
-  'font-style': (s) => /FONT_STYLE_ITALIC|Typeface\.ITALIC/.test(s),
-  'font-stretch': (s) => /fontStretch/.test(s) && /fontVariationSettings|wdth/.test(s),
-  'font-variant-numeric': (s) => /fontVariantNumeric|fontFeatureSettings/.test(s),
-  'line-height': (s) => /visual\.lineHeight\s*>\s*0f/.test(s),
-  'letter-spacing': (s) => /visual\.letterSpacing/.test(s) && /tv\.letterSpacing/.test(s),
-  'word-spacing': (s) => /wordSpacing/.test(s) && /wordSpacing\s*>\s*0f/.test(s),
-  'text-align': (s) => /textAlign/.test(s) && /Gravity\./.test(s),
-  'text-decoration': (s) => /textDecoration|UNDERLINE_TEXT_FLAG|STRIKE_THRU_TEXT_FLAG/.test(s),
-  'text-transform': (s) => /transformText\(/.test(s),
-  'text-overflow': (s) => /TEXT_OVERFLOW_ELLIPSIS|TruncateAt\.END/.test(s),
-  'white-space': (s) => /WHITE_SPACE_NOWRAP|setSingleLine/.test(s),
-  'text-wrap': (s) => /setSingleLine|maxLines/.test(s),
-  'text-indent': (s) => /textIndent/.test(s) && /LeadingMarginSpan/.test(s),
-  'line-clamp': (s) => /lineClamp|maxLines/.test(s),
-  'caret-color': (s) => /caretColor/.test(s) && /textCursorDrawable/.test(s),
-  'object-fit': (s) => /applyImageObjectFit/.test(s),
-  'object-position': (s) => /objectPosX/.test(s) && /applyImageObjectFit/.test(s),
-  'pointer-events': (s) => /POINTER_EVENTS_NONE/.test(s) && /pointerEventsNone/.test(s),
-  'cursor': (s) => /PointerIcon\.getSystemIcon/.test(s),
-  'list-style': (s) => /listStyleType/.test(s) && /BulletSpan|listMarker/.test(s),
-};
-
-/**
  * Probes against `packages/host-windows/platforms/windows/src/NsWinUIBackend.cpp`
  * (C++20 WinUI 3 XAML Islands desktop addon).
  */
@@ -258,58 +207,6 @@ const WINDOWS_DESKTOP_CODE_PROBES: Readonly<Record<CssCapabilityKey, NativeCodeP
   'object-position': (s) => /vis\.object_pos_x/.test(s) && /img\.HorizontalAlignment\(/.test(s),
   'pointer-events': (s) => /NS_MASON_POINTER_EVENTS_NONE/.test(s) && /IsHitTestVisible\(/.test(s),
   'cursor': (s) => /vis\.cursor\b/.test(s),
-  'list-style': (s) => /list_style_type/.test(s),
-};
-
-/**
- * Probes against `packages/layout-mason-linux/native/ns_mason_v2_gtk4.c`
- * (active Mason v2 GTK4 native backend).
- */
-const LINUX_MASON_V2_PROBES: Readonly<Record<CssCapabilityKey, NativeCodeProbe>> = {
-  'background-color': (s) => /NS_MASON_VISUAL_HAS_BG_COLOR/.test(s) && /background-color:\s*/.test(s),
-  'background-image': (s) =>
-    /NS_MASON_VISUAL_HAS_GRADIENT/.test(s) &&
-    /NS_MASON_GRADIENT_LINEAR/.test(s) &&
-    /NS_MASON_GRADIENT_RADIAL/.test(s) &&
-    /linear-gradient\(/.test(s) &&
-    /radial-gradient\(/.test(s),
-  'background-clip': (s) => /background_clip/.test(s),
-  'background-size': (s) => /background_size/.test(s),
-  'border': (s) => /NS_MASON_VISUAL_HAS_BORDER/.test(s) && /border-%s:/.test(s),
-  'border-style': (s) => /border_style_name\(/.test(s) && /NS_MASON_BORDER_DASHED/.test(s),
-  'border-radius': (s) => /NS_MASON_VISUAL_HAS_RADIUS/.test(s) && /border-radius:/.test(s),
-  'opacity': (s) => /NS_MASON_VISUAL_HAS_OPACITY/.test(s) && /gtk_widget_set_opacity/.test(s),
-  'visibility': (s) => /NS_MASON_VISIBILITY_COLLAPSE/.test(s) && /NS_MASON_VISIBILITY_HIDDEN/.test(s) && /gtk_widget_set_visible/.test(s),
-  'box-shadow': (s) => /NS_MASON_VISUAL_HAS_BOX_SHADOW/.test(s) && /box-shadow:/.test(s),
-  'text-shadow': (s) => /tv->text_shadow_count/.test(s) && /text-shadow:/.test(s),
-  'clip-path': (s) => /NS_MASON_VISUAL_HAS_CLIP_PATH/.test(s),
-  'filter': (s) => /NS_MASON_VISUAL_HAS_FILTER/.test(s) && /filter:\s*%s;/.test(s),
-  'backdrop-filter': (s) => /NS_MASON_VISUAL_HAS_BACKDROP_FILTER|backdrop_filter_count/.test(s),
-  'transform': (s) => /NS_MASON_VISUAL_HAS_TRANSFORM/.test(s) && /transform:\s*matrix\(/.test(s),
-  'transform-origin': (s) => /transform-origin:/.test(s),
-  'mix-blend-mode': (s) => /mix_blend_mode/.test(s),
-  'color': (s) => /pango_attr_foreground_new/.test(s) && /"color:\s*"/.test(s),
-  'font-size': (s) => /pango_attr_size_new_absolute/.test(s) && /font-size:\s*%/.test(s),
-  'font-weight': (s) => /pango_attr_weight_new/.test(s) && /font-weight:\s*%u/.test(s),
-  'font-style': (s) => /PANGO_STYLE_ITALIC/.test(s) && /font-style:\s*italic;/.test(s),
-  'font-stretch': (s) => /tv->font_stretch/.test(s) && /pango_attr_stretch_new/.test(s),
-  'font-variant-numeric': (s) => /tv->font_variant_numeric/.test(s) && /pango_attr_font_features_new/.test(s),
-  'line-height': (s) => /tv->line_height/.test(s) && /pango_attr_line_height_new/.test(s),
-  'letter-spacing': (s) => /tv->letter_spacing/.test(s) && /pango_attr_letter_spacing_new/.test(s),
-  'word-spacing': (s) => /word_spacing/.test(s),
-  'text-align': (s) => /NS_MASON_TEXT_ALIGN_CENTER/.test(s) && /gtk_label_set_justify/.test(s),
-  'text-decoration': (s) => /tv->decoration_line/.test(s) && /pango_attr_underline_new/.test(s) && /pango_attr_strikethrough_new/.test(s),
-  'text-transform': (s) => /tv->text_transform/.test(s) && /transform_display_text\(/.test(s),
-  'text-overflow': (s) => /NS_MASON_TEXT_OVERFLOW_ELLIPSIS/.test(s) && /PANGO_ELLIPSIZE_END/.test(s),
-  'white-space': (s) => /NS_MASON_WHITE_SPACE_NOWRAP/.test(s) && /gtk_label_set_wrap/.test(s),
-  'text-wrap': (s) => /NS_MASON_TEXT_WRAP_NOWRAP/.test(s) && /gtk_label_set_wrap/.test(s),
-  'text-indent': (s) => /text_indent/.test(s),
-  'line-clamp': (s) => /tv->line_clamp/.test(s) && /gtk_label_set_lines/.test(s),
-  'caret-color': (s) => /caret_color/.test(s),
-  'object-fit': (s) => /vis\.object_fit/.test(s) && /gtk_picture_set_content_fit/.test(s),
-  'object-position': (s) => /object_pos_x/.test(s),
-  'pointer-events': (s) => /NS_MASON_POINTER_EVENTS_NONE/.test(s) && /gtk_widget_set_can_target/.test(s),
-  'cursor': (s) => /cursor_name_from_enum\(vis\.cursor\)/.test(s) && /gtk_widget_set_cursor/.test(s),
   'list-style': (s) => /list_style_type/.test(s),
 };
 
@@ -498,23 +395,42 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
     expect(MASON_MODULAR_CAPABILITIES.ios.css.cursor).toBe('unsupported');
   });
 
-  it('Android HOST_CAPABILITIES matches NsMasonViews.kt + NsCssDrawable.kt + NsMasonBackend.kt bidirectionally', () => {
-    const androidDir = path.join(
-      REPO_ROOT,
-      'packages/layout-mason-android/platforms/android/src/main/java/org/nativescript/experiment/mason',
+  it('Android HOST_CAPABILITIES aligns with ANDROID_MASON_CAPABILITIES and modular NsMasonBatchAndroid.kt', () => {
+    const androidBatchSource = readFileSync(
+      path.join(
+        REPO_ROOT,
+        'packages/layout-mason-android/platforms/android/java/org/nativescript/mason/NsMasonBatchAndroid.kt',
+      ),
+      'utf8',
     );
-    const androidSource = [
-      readFileSync(path.join(androidDir, 'NsMasonViews.kt'), 'utf8'),
-      readFileSync(path.join(androidDir, 'NsCssDrawable.kt'), 'utf8'),
-      readFileSync(path.join(androidDir, 'NsMasonBackend.kt'), 'utf8'),
-    ].join('\n');
+    expect(ANDROID_HOST_CAPABILITIES.platform).toBe('android');
+    expect(ANDROID_HOST_CAPABILITIES.tier1).toBe(ANDROID_MASON_CAPABILITIES.tier1);
+    expect(ANDROID_HOST_CAPABILITIES.css).toEqual(ANDROID_MASON_CAPABILITIES.css);
+    expect(ANDROID_HOST_CAPABILITIES.extensions.masonModular).toBe(true);
+    expect(ANDROID_HOST_CAPABILITIES.extensions.masonBatchProtocolV1).toBe(true);
+    expect(ANDROID_HOST_CAPABILITIES.extensions.fragmentHost).toBe(true);
 
-    const mismatches = auditHostCapabilitiesAgainstCode(
-      ANDROID_HOST_CAPABILITIES,
-      androidSource,
-      ANDROID_CODE_PROBES,
-    );
-    expect(mismatches).toEqual([]);
+    // 39/40 capabilities supported (only desktop cursor is honestly unsupported on touch-first Android)
+    const supportedCount = Object.values(ANDROID_HOST_CAPABILITIES.css).filter(
+      (v) => v === 'supported',
+    ).length;
+    expect(supportedCount).toBe(39);
+    expect(ANDROID_HOST_CAPABILITIES.css.cursor).toBe('unsupported');
+
+    // Verify NsMasonBatchAndroid.kt implements MASON_BATCH_PROTOCOL v1 over masonkit-release.aar
+    expect(androidBatchSource).toContain('class NsMasonBatchAndroid');
+    expect(androidBatchSource).toContain('MasonBatchExecutor.exec');
+    expect(androidBatchSource).toContain('MasonImageLoader');
+    expect(androidBatchSource).toContain('MasonBatchExecutor.VERSION');
+    expect(androidBatchSource).toContain('MasonBatchExecutor.MAGIC');
+    expect(
+      existsSync(
+        path.join(
+          REPO_ROOT,
+          'packages/layout-mason-android/platforms/android/libs/masonkit-release.aar',
+        ),
+      ),
+    ).toBe(true);
   });
 
   it('Windows HOST_CAPABILITIES aligns with WINDOWS_MASON_CAPABILITIES and NsMasonBatchWinUI.cs', () => {
@@ -554,17 +470,39 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
     expect(mismatches).toEqual([]);
   });
 
-  it('Linux HOST_CAPABILITIES matches ns_mason_v2_gtk4.c bidirectionally', () => {
-    const linuxMasonSource = readFileSync(
-      path.join(REPO_ROOT, 'packages/layout-mason-linux/native/ns_mason_v2_gtk4.c'),
+  it('Linux HOST_CAPABILITIES aligns with LINUX_MASON_CAPABILITIES and modular libmasonkit.so batch bridge', () => {
+    const linuxBatchBridgeSource = readFileSync(
+      path.join(REPO_ROOT, 'packages/layout-mason-linux/src/batch-bridge.ts'),
       'utf8',
     );
-    const mismatches = auditHostCapabilitiesAgainstCode(
-      LINUX_HOST_CAPABILITIES,
-      linuxMasonSource,
-      LINUX_MASON_V2_PROBES,
-    );
-    expect(mismatches).toEqual([]);
+    expect(LINUX_HOST_CAPABILITIES.platform).toBe('linux');
+    expect(LINUX_HOST_CAPABILITIES.tier1).toBe(LINUX_MASON_CAPABILITIES.tier1);
+    expect(LINUX_HOST_CAPABILITIES.css).toEqual(LINUX_MASON_CAPABILITIES.css);
+    expect(LINUX_HOST_CAPABILITIES.extensions.masonModular).toBe(true);
+    expect(LINUX_HOST_CAPABILITIES.extensions.masonBatchProtocolV1).toBe(true);
+    expect(LINUX_HOST_CAPABILITIES.extensions.gtk4GskSceneGraph).toBe(true);
+
+    // 39/40 capabilities supported (only caret-color is honestly unsupported)
+    const supportedCount = Object.values(LINUX_HOST_CAPABILITIES.css).filter(
+      (v) => v === 'supported',
+    ).length;
+    expect(supportedCount).toBe(39);
+    expect(LINUX_HOST_CAPABILITIES.css['caret-color']).toBe('unsupported');
+
+    // Verify modular MasonLinuxBatchBridge + staged libmasonkit.so & mason_linux.h
+    expect(linuxBatchBridgeSource).toContain('libmasonkit.so');
+    expect(linuxBatchBridgeSource).toContain('mason_linux_batch_exec');
+    expect(linuxBatchBridgeSource).toContain('mason_linux.h');
+    expect(
+      existsSync(
+        path.join(REPO_ROOT, 'packages/layout-mason-linux/platforms/linux/lib/x64/libmasonkit.so'),
+      ),
+    ).toBe(true);
+    expect(
+      existsSync(
+        path.join(REPO_ROOT, 'packages/layout-mason-linux/platforms/linux/include/mason_linux.h'),
+      ),
+    ).toBe(true);
   });
 
   it('Linux DESKTOP_HOST_CAPABILITIES matches NsGtk4Backend.cpp bidirectionally', () => {
@@ -585,8 +523,8 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
       path.join(REPO_ROOT, 'packages/host-windows/platforms/windows/src/NsWinUIBackend.cpp'),
       'utf8',
     );
-    const linuxMasonSource = readFileSync(
-      path.join(REPO_ROOT, 'packages/layout-mason-linux/native/ns_mason_v2_gtk4.c'),
+    const linuxDesktopSource = readFileSync(
+      path.join(REPO_ROOT, 'packages/host-linux/platforms/linux/src/NsGtk4Backend.cpp'),
       'utf8',
     );
 
@@ -603,16 +541,16 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
     expect(overclaimErrors[0]).toContain('OVERCLAIM [windows] "backdrop-filter"');
 
     const forgedStale: HostCapabilities = {
-      ...LINUX_HOST_CAPABILITIES,
-      css: { ...LINUX_HOST_CAPABILITIES.css, cursor: 'unsupported' },
+      ...LINUX_DESKTOP_HOST_CAPABILITIES,
+      css: { ...LINUX_DESKTOP_HOST_CAPABILITIES.css, 'box-shadow': 'unsupported' },
     };
     const staleErrors = auditHostCapabilitiesAgainstCode(
       forgedStale,
-      linuxMasonSource,
-      LINUX_MASON_V2_PROBES,
+      linuxDesktopSource,
+      LINUX_DESKTOP_CODE_PROBES,
     );
     expect(staleErrors).toHaveLength(1);
-    expect(staleErrors[0]).toContain('FORGOTTEN [linux] "cursor"');
+    expect(staleErrors[0]).toContain('FORGOTTEN [linux] "box-shadow"');
   });
 
   it('checkCssAgainstCapabilities reports unsupported CSS, respects *.platform.css and @supports', () => {
@@ -628,50 +566,51 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
       }
     `;
 
-    // Modular MasonKit Windows (WINDOWS_HOST_CAPABILITIES / WINDOWS_MASON_CAPABILITIES), Linux, iOS, and Android support all 4 properties in sampleCss
+    // Modular MasonKit Windows, Linux, Android, and iOS profiles support all 4 properties in sampleCss
     for (const modularCaps of [
       WINDOWS_HOST_CAPABILITIES,
       WINDOWS_MASON_CAPABILITIES,
+      LINUX_HOST_CAPABILITIES,
       LINUX_MASON_CAPABILITIES,
-      IOS_MASON_CAPABILITIES,
+      ANDROID_HOST_CAPABILITIES,
       ANDROID_MASON_CAPABILITIES,
+      IOS_MASON_CAPABILITIES,
     ]) {
       expect(
         checkCssAgainstCapabilities(sampleCss, modularCaps, { filePath: 'src/app.css' }),
       ).toEqual([]);
     }
 
-    // Windows modular profile still flags unsupported caret-color honestly unless scoped
-    const winCaretDiags = checkCssAgainstCapabilities(
-      '.field { caret-color: #ff0000; }',
-      WINDOWS_HOST_CAPABILITIES,
-      { filePath: 'src/app.css' },
-    );
-    expect(winCaretDiags.map((d) => d.capability)).toEqual(['caret-color']);
+    // Windows & Linux modular profiles still flag unsupported caret-color honestly unless scoped
+    for (const desktopModular of [WINDOWS_HOST_CAPABILITIES, LINUX_HOST_CAPABILITIES]) {
+      const caretDiags = checkCssAgainstCapabilities(
+        '.field { caret-color: #ff0000; }',
+        desktopModular,
+        { filePath: 'src/app.css' },
+      );
+      expect(caretDiags.map((d) => d.capability)).toEqual(['caret-color']);
+    }
 
-    // C++ XAML Islands desktop addon (NsWinUIBackend.cpp) lacks backdrop-filter
+    // C++ desktop addons (NsWinUIBackend.cpp & NsGtk4Backend.cpp) lack backdrop-filter
     const winDesktopDiags = checkCssAgainstCapabilities(sampleCss, WINDOWS_DESKTOP_HOST_CAPABILITIES, {
       filePath: 'src/app.css',
     });
     expect(winDesktopDiags.map((d) => d.capability)).toEqual(['backdrop-filter']);
 
-    // Touch-first modular iOS flags desktop-only cursor unless scoped
-    const iosCursorDiags = checkCssAgainstCapabilities(
-      '.btn { cursor: pointer; }',
-      IOS_MASON_CAPABILITIES,
-      { filePath: 'src/app.css' },
-    );
-    expect(iosCursorDiags.map((d) => d.capability)).toEqual(['cursor']);
-
-    const androidDiags = checkCssAgainstCapabilities(sampleCss, ANDROID_HOST_CAPABILITIES, {
+    const linuxDesktopDiags = checkCssAgainstCapabilities(sampleCss, LINUX_DESKTOP_HOST_CAPABILITIES, {
       filePath: 'src/app.css',
     });
-    expect(androidDiags.map((d) => d.capability)).toEqual(['backdrop-filter']);
+    expect(linuxDesktopDiags.map((d) => d.capability)).toEqual(['backdrop-filter']);
 
-    const linuxDiags = checkCssAgainstCapabilities(sampleCss, LINUX_HOST_CAPABILITIES, {
-      filePath: 'src/app.css',
-    });
-    expect(linuxDiags.map((d) => d.capability)).toEqual(['backdrop-filter']);
+    // Touch-first modular Android & iOS flag desktop-only cursor unless scoped
+    for (const mobileModular of [ANDROID_HOST_CAPABILITIES, IOS_MASON_CAPABILITIES]) {
+      const cursorDiags = checkCssAgainstCapabilities(
+        '.btn { cursor: pointer; }',
+        mobileModular,
+        { filePath: 'src/app.css' },
+      );
+      expect(cursorDiags.map((d) => d.capability)).toEqual(['cursor']);
+    }
 
     const webDiags = checkCssAgainstCapabilities(sampleCss, WEB_HOST_CAPABILITIES, {
       filePath: 'src/app.css',

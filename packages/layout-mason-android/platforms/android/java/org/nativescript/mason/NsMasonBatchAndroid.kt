@@ -12,11 +12,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Thin Android adapter bridging NativeScript Next runtime batch flushes onto modular MasonKit's
- * `MASON_BATCH_PROTOCOL v1` [MasonBatchExecutor] and pluggable [MasonImageLoader].
- *
- * Coexists cleanly alongside the existing `org.nativescript.experiment.mason.NsMasonBackend` /
- * `NsMasonViews` stack so apps can opt into modular MasonKit incrementally.
+ * Canonical Android Mason adapter bridging NativeScript Next runtime batch flushes onto modular
+ * MasonKit's `MASON_BATCH_PROTOCOL v1` [MasonBatchExecutor] and pluggable [MasonImageLoader].
  */
 class NsMasonBatchAndroid(
     private val executor: MasonBatchExecutor = MasonBatchExecutor.shared,

@@ -9,11 +9,10 @@ export interface MasonLinuxMetadata {
   readonly cpu: 'x64';
   readonly triple: 'x86_64-unknown-linux-gnu';
   readonly libraryName: 'libns_mason_core.a';
-  readonly sharedLibraryName: 'libns_mason_v2_gtk4.so';
-  readonly headerName: 'ns_mason_v2_linux.h';
+  readonly sharedLibraryName: 'libmasonkit.so';
+  readonly headerName: 'mason_linux.h';
   readonly subdir: 'linux-x86_64';
   readonly buildCommand: 'node scripts/build-mason-core.mjs --target=linux';
-  readonly gtk4BuildCommand: 'node packages/layout-mason-linux/scripts/build-gtk4-lib.mjs';
 }
 
 export interface MasonLinuxLibResolution {
@@ -31,11 +30,10 @@ export const MASON_LINUX_METADATA: MasonLinuxMetadata = Object.freeze({
   cpu: 'x64',
   triple: 'x86_64-unknown-linux-gnu',
   libraryName: 'libns_mason_core.a',
-  sharedLibraryName: 'libns_mason_v2_gtk4.so',
-  headerName: 'ns_mason_v2_linux.h',
+  sharedLibraryName: 'libmasonkit.so',
+  headerName: 'mason_linux.h',
   subdir: 'linux-x86_64',
   buildCommand: 'node scripts/build-mason-core.mjs --target=linux',
-  gtk4BuildCommand: 'node packages/layout-mason-linux/scripts/build-gtk4-lib.mjs',
 });
 
 const __filename = fileURLToPath(import.meta.url);
@@ -56,21 +54,6 @@ export function getMasonLinuxIncludeDir(): string {
 
 export function getMasonLinuxHeaderPath(): string {
   return path.join(getMasonLinuxIncludeDir(), MASON_LINUX_METADATA.headerName);
-}
-
-export function getMasonLinuxGtk4LibPath(): string {
-  return path.join(
-    PACKAGE_ROOT,
-    'platforms',
-    'linux',
-    'lib',
-    MASON_LINUX_METADATA.cpu,
-    MASON_LINUX_METADATA.sharedLibraryName,
-  );
-}
-
-export function isMasonLinuxGtk4LibAvailable(): boolean {
-  return existsSync(getMasonLinuxGtk4LibPath());
 }
 
 export function getMasonLinuxPrebuiltPath(): string {

@@ -80,9 +80,9 @@ export function isLinuxGtkRuntime(): boolean {
     return false;
   }
   return (
-    typeof gAny['__nsMasonLinux']?.createNode === 'function' ||
-    (typeof gAny['ns_mason_linux_create'] === 'function' &&
-      typeof gAny['ns_mason_linux_create_node'] === 'function')
+    typeof gAny['__nsMasonLinuxBatch']?.exec === 'function' ||
+    typeof gAny['MasonLinuxBatchBridge']?.exec === 'function' ||
+    typeof gAny['mason_linux_batch_exec'] === 'function'
   );
 }
 
@@ -523,7 +523,7 @@ function syncWindowsPlatformMetrics(win?: any, preferredElement?: any): void {
       screenUpdate['heightPixels'] = Math.round(bounds.Height * scale);
       try {
         const masonWinUI = (globalThis as Record<string, any>)['NativeScript']?.Experiment?.MasonV2
-          ?.NsMasonWinUIBackend;
+          ?.NsMasonBatchWinUIBackend;
         if (typeof masonWinUI?.SetViewportBasis === 'function') {
           masonWinUI.SetViewportBasis(bounds.Width, bounds.Height, 16, scale);
         }

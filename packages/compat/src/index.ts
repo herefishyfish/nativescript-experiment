@@ -1131,7 +1131,6 @@ export {
   type MasonV2ElementDescriptor,
   type MasonV2HostAdapter,
   type MasonV2HostKind,
-  type MasonV2LinuxBridge,
   type MasonV2WinUIBridge,
 } from './mason-v2.js';
 

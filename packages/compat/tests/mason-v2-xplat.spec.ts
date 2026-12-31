@@ -79,7 +79,6 @@ import {
   type MasonBatchAndroidBridge,
   type MasonBatchIOSBridge,
   type MasonBatchLinuxBridge,
-  type MasonV2LinuxBridge,
   type MasonV2WinUIBridge,
 } from '../src/index.js';
 import { getCssVariablesVersion } from '../src/css/css-tree.js';
@@ -581,60 +580,38 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     routeLayer._tearDownUI(true);
   });
 
-  it('auto-detects and drives Linux GTK4 bridge via both __nsMasonLinux and flat ns_mason_linux_* FFI', () => {
-    // 1. Structured __nsMasonLinux
-    let nextId = 10;
-    const gtkCalls: string[] = [];
+  it('auto-detects and drives modular Linux GTK4 MasonLinuxBatchBridge (1-crossing MASON_BATCH_PROTOCOL v1) via __nsMasonLinuxBatch and global MasonLinuxBatchBridge', async () => {
+    // 1. Modular __nsMasonLinuxBatch with full batch encoding, events, rect barrier, and foreign widget adoption
+    const linuxBatches: Array<{ cmds: Uint8Array; strs: Uint8Array }> = [];
+    const adopted: Array<{ id: number; widget: unknown }> = [];
     let gtkEventCb: ((nodeId: number, evType: string, payloadJson: string) => void) | null = null;
 
-    const linuxBridge: MasonV2LinuxBridge = {
-      createNode(op) {
-        const id = nextId++;
-        gtkCalls.push(`create:${op}:${id}`);
-        return id;
-      },
-      destroyNode(id) {
-        gtkCalls.push(`destroy:${id}`);
+    const linuxBridge: MasonBatchLinuxBridge = {
+      exec(cmds, strs = new Uint8Array(0)) {
+        linuxBatches.push({ cmds: cmds.slice(), strs: strs.slice() });
+        return decodeMasonBatch(cmds, strs).commands.length;
       },
       getWidget(id) {
         return { gtkWidgetId: id };
       },
-      appendChild(p, c) {
-        gtkCalls.push(`append:${p}:${c}`);
-      },
-      insertChild(p, c, idx) {
-        gtkCalls.push(`insert:${p}:${c}:${idx}`);
-      },
-      removeChild(p, c) {
-        gtkCalls.push(`remove:${p}:${c}`);
-      },
-      applyCssBlock(id, css) {
-        gtkCalls.push(`css:${id}:${css}`);
-      },
-      setText(id, t) {
-        gtkCalls.push(`text:${id}:${t}`);
+      registerForeign(id, widget) {
+        adopted.push({ id, widget });
+        return true;
       },
       getRect() {
         return { x: 5, y: 15, width: 200, height: 60 };
       },
-      setPointerCapture(id, pid) {
-        gtkCalls.push(`cap:${id}:${pid}`);
-        return 1;
-      },
       setEventCallback(cb) {
         gtkEventCb = cb;
       },
-      enableEvents(id, mask) {
-        gtkCalls.push(`events:${id}:${mask}`);
-      },
     };
-    (globalThis as Record<string, unknown>)['__nsMasonLinux'] = linuxBridge;
+    (globalThis as Record<string, unknown>)['__nsMasonLinuxBatch'] = linuxBridge;
 
     expect(getMasonV2HostAdapter().kind).toBe('linux-gtk4');
 
     const box = new MasonView();
     const txt = new MasonText();
-    txt.text = 'GTK4 Hello';
+    txt.text = 'GTK4 Modular Hello';
     box.addChild(txt);
     let wheelDelta = 0;
     box.addEventListener('wheel', (ev: any) => {
@@ -642,10 +619,8 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     });
     box._setupUI(null);
 
-    expect(gtkCalls).toContain('create:160:10');
-    expect(gtkCalls).toContain('create:161:11');
-    expect(gtkCalls).toContain('text:11:GTK4 Hello');
-    expect(gtkCalls).toContain(`events:10:${MasonEventMask.WHEEL}`);
+    // Zero synchronous crossings during mount; synchronous rect read barrier flushes in 1 batch!
+    expect(linuxBatches).toHaveLength(0);
     expect(box.getBoundingClientRect().toJSON()).toEqual({
       x: 5,
       y: 15,
@@ -656,37 +631,60 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
       right: 205,
       bottom: 75,
     });
-    expect(box.setPointerCapture(3)).toBe(true);
-    gtkEventCb!(10, 'wheel', JSON.stringify({ deltaY: -120 }));
-    expect(wheelDelta).toBe(-120);
+    expect(linuxBatches).toHaveLength(1);
 
-    // 2. Flat C-FFI globals (`ns_mason_linux_*`)
+    const decoded = decodeMasonBatch(linuxBatches[0]!.cmds, linuxBatches[0]!.strs);
+    expect(decoded.magic).toBe(0x4d424154);
+    expect(decoded.version).toBe(1);
+    expect(
+      decoded.commands.some((c) => c.opcode === MasonBatchOpcode.OP_CREATE_NODE && c.kind === MasonBatchNodeKind.View),
+    ).toBe(true);
+    expect(
+      decoded.commands.some((c) => c.opcode === MasonBatchOpcode.OP_CREATE_NODE && c.kind === MasonBatchNodeKind.Text),
+    ).toBe(true);
+    expect(
+      decoded.commands.some((c) => c.opcode === MasonBatchOpcode.OP_SET_TEXT && c.value === 'GTK4 Modular Hello'),
+    ).toBe(true);
+    expect(
+      decoded.commands.some(
+        (c) =>
+          c.opcode === MasonBatchOpcode.OP_SET_EVENT_MASK &&
+          (c.eventMask & MasonBatchEventMask.Scroll) !== 0,
+      ),
+    ).toBe(true);
+
+    expect(box.setPointerCapture(3)).toBe(true);
+    const boxId = (box.nativeViewProtected as { gtkWidgetId: number }).gtkWidgetId;
+    gtkEventCb!(boxId, 'wheel', JSON.stringify({ deltaY: -120 }));
+    expect(wheelDelta).toBe(-120);
+    box._tearDownUI(true);
+    flushMasonBatchQueue();
+
+    // 2. Global `MasonLinuxBatchBridge` resolution + `isDestroyed` guard
     cleanupGlobals();
-    const flatCalls: string[] = [];
-    const g = globalThis as Record<string, unknown>;
-    g['ns_mason_linux_create'] = () => ({ engineHandle: 99 });
-    g['ns_mason_linux_create_node'] = (_eng: unknown, op: number) => {
-      flatCalls.push(`ffi_create:${op}`);
-      return 501;
+    const globalBatches: number[] = [];
+    const globalBridge: MasonBatchLinuxBridge = {
+      exec(cmds, strs = new Uint8Array(0)) {
+        const count = decodeMasonBatch(cmds, strs).commands.length;
+        globalBatches.push(count);
+        return count;
+      },
+      getRect: () => ({ x: 1, y: 2, width: 100, height: 50 }),
     };
-    g['ns_mason_linux_apply_css_block'] = (_eng: unknown, id: number, css: string) => {
-      flatCalls.push(`ffi_css:${id}:${css}`);
-    };
-    g['ns_mason_linux_get_rect'] = (_eng: unknown, _id: number, out: any) => {
-      out.x = 1;
-      out.y = 2;
-      out.width = 100;
-      out.height = 50;
-      return 1;
-    };
+    (globalThis as Record<string, unknown>)['MasonLinuxBatchBridge'] = globalBridge;
 
     expect(getMasonV2HostAdapter().kind).toBe('linux-gtk4');
-    const flatView = new MasonView();
-    flatView.style.width = 100;
-    flatView._setupUI(null);
-    expect(flatCalls.some((c) => c === 'ffi_create:160')).toBe(true);
-    expect(flatCalls.some((c) => c.startsWith('ffi_css:501:') && c.includes('width:100px'))).toBe(true);
-    expect(flatView.getBoundingClientRect().width).toBe(100);
+    const view2 = new MasonView();
+    view2.style.width = 100;
+    view2._setupUI(null);
+    expect(view2.getBoundingClientRect().width).toBe(100);
+    expect(globalBatches.length).toBe(1);
+    expect(globalBatches[0]).toBeGreaterThanOrEqual(2);
+
+    // Destroyed Linux batch bridge falls back cleanly to headless
+    globalBridge.isDestroyed = true;
+    expect(getMasonV2HostAdapter().kind).toBe('headless');
+    expect(adopted).toEqual([]);
   });
 
   it('drives Desktop Node-API CompatKernelHost cleanly with opcode, CSS block, text, src, and hint', () => {
@@ -1986,6 +1984,30 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     ).toBe(true);
     aRoot._tearDownUI(true);
     flushMasonBatchQueue();
+
+    // 1b. Modular NsMasonBatchAndroid takes priority even when StandardSabSession (without legacy BACKEND_MASON) is active!
+    const sabSession = new StandardSabSession({
+      ring: {
+        push: () => true,
+        pushString: () => true,
+        getCount: () => 0,
+        reset() {},
+      } as any,
+      transport: { flush: () => 0 },
+      provider: { hasBackend: (id: number) => id !== BACKEND_MASON },
+    });
+    installStandardSabSession(sabSession);
+    expect(getMasonV2HostAdapter().kind).toBe('android-batch');
+    const aSabCoexist = new MasonView();
+    const aSabText = new MasonText();
+    aSabText.text = 'Coexist With Standard SAB';
+    aSabCoexist.addChild(aSabText);
+    aSabCoexist._setupUI(null);
+    flushMasonBatchQueue();
+    expect(androidBatches.length).toBeGreaterThanOrEqual(3);
+    aSabCoexist._tearDownUI(true);
+    flushMasonBatchQueue();
+    installStandardSabSession(null);
 
     // 2. Linux MasonLinuxBatchBridge
     cleanupGlobals();

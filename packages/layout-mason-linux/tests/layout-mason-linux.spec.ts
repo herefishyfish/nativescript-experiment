@@ -12,7 +12,6 @@ import {
   MASON_LINUX_MODULAR_HEADER_NAME,
   MASON_LINUX_MODULAR_LIB_NAME,
   MasonLinuxBatchBridge,
-  getMasonLinuxGtk4LibPath,
   getMasonLinuxHeaderPath,
   getMasonLinuxIncludeDir,
   getMasonLinuxModularHeaderPath,
@@ -20,7 +19,6 @@ import {
   getMasonLinuxPackageRoot,
   getMasonLinuxPlatformDir,
   getMasonLinuxPrebuiltPath,
-  isMasonLinuxGtk4LibAvailable,
   isMasonLinuxModularLibAvailable,
   resolveMasonLinuxLib,
   type MasonLinuxBatchBindings,
@@ -35,7 +33,7 @@ afterEach(() => {
 });
 
 describe('@ns-experiment/layout-mason-linux companion package', () => {
-  it('declares linux/x64 metadata, zero custom ns manifest, and platforms/linux/ metadata', () => {
+  it('declares linux/x64 metadata, zero custom ns manifest, and retired legacy v2 GTK4 stack', () => {
     const pkgRoot = getMasonLinuxPackageRoot();
     const pkg = JSON.parse(
       fs.readFileSync(path.join(pkgRoot, 'package.json'), 'utf8'),
@@ -45,14 +43,23 @@ describe('@ns-experiment/layout-mason-linux companion package', () => {
     expect(pkg['os']).toEqual(['linux']);
     expect(pkg['cpu']).toEqual(['x64']);
     expect(pkg['ns']).toBeUndefined();
+    expect((pkg['scripts'] as Record<string, string>)['build:gtk4']).toBeUndefined();
     expect(fs.readFileSync(path.join(pkgRoot, '.gitignore'), 'utf8')).toContain('native/prebuilt/');
 
-    const metaPath = path.join(getMasonLinuxPlatformDir(), 'mason-prebuilt.json');
-    expect(fs.existsSync(metaPath)).toBe(true);
-    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as Record<string, unknown>;
-    expect(meta['platform']).toBe(MASON_LINUX_METADATA.platform);
-    expect(meta['triple']).toBe(MASON_LINUX_METADATA.triple);
-    expect(meta['library']).toBe(MASON_LINUX_METADATA.libraryName);
+    expect(MASON_LINUX_METADATA.sharedLibraryName).toBe('libmasonkit.so');
+    expect(MASON_LINUX_METADATA.headerName).toBe('mason_linux.h');
+
+    // Legacy duplicated C GTK4 paint stack and stale duplicate staging paths must stay deleted
+    expect(fs.existsSync(path.join(pkgRoot, 'native', 'ns_mason_v2_gtk4.c'))).toBe(false);
+    expect(fs.existsSync(path.join(pkgRoot, 'native', 'tests', 'ns_mason_v2_gtk4_smoke.c'))).toBe(false);
+    expect(fs.existsSync(path.join(pkgRoot, 'platforms', 'linux', 'include', 'ns_mason_v2_linux.h'))).toBe(false);
+    expect(fs.existsSync(path.join(pkgRoot, 'platforms', 'linux', 'lib', 'x64', 'libns_mason_v2_gtk4.so'))).toBe(false);
+    expect(fs.existsSync(path.join(pkgRoot, 'platforms', 'linux', 'mason-prebuilt.json'))).toBe(false);
+    expect(fs.existsSync(path.join(pkgRoot, 'scripts', 'build-gtk4-lib.mjs'))).toBe(false);
+    expect(fs.existsSync(path.join(pkgRoot, 'native', 'include', 'mason_linux.h'))).toBe(false);
+    expect(
+      fs.existsSync(path.join(pkgRoot, 'native', 'prebuilt', 'linux-x86_64', 'libmasonkit.so')),
+    ).toBe(false);
   });
 
   it('resolves libns_mason_core.a from companion package first with clean fallback path', () => {
@@ -76,92 +83,20 @@ describe('@ns-experiment/layout-mason-linux companion package', () => {
     );
   });
 
-  it('ships ns_mason_v2_linux.h C ABI header matching all 33 MasonV2LinuxBridge symbols and real GTK4 backend', () => {
+  it('stages modular mason_linux.h at platforms/linux/include/ with all 7 MASON_BATCH_PROTOCOL v1 exports', () => {
     const headerPath = getMasonLinuxHeaderPath();
-    expect(path.dirname(headerPath)).toBe(getMasonLinuxIncludeDir());
-    expect(fs.existsSync(headerPath)).toBe(true);
-
-    const header = fs.readFileSync(headerPath, 'utf8');
-    const requiredSymbols = [
-      'ns_mason_linux_create',
-      'ns_mason_linux_destroy',
-      'ns_mason_linux_create_node',
-      'ns_mason_linux_adopt_widget',
-      'ns_mason_linux_destroy_node',
-      'ns_mason_linux_get_widget',
-      'ns_mason_linux_append_child',
-      'ns_mason_linux_insert_child',
-      'ns_mason_linux_remove_child',
-      'ns_mason_linux_set_root',
-      'ns_mason_linux_mark_dirty',
-      'ns_mason_linux_layout_root',
-      'ns_mason_linux_apply_css_block',
-      'ns_mason_linux_set_opacity',
-      'ns_mason_linux_set_clip',
-      'ns_mason_linux_set_transform',
-      'ns_mason_linux_set_text',
-      'ns_mason_linux_set_font_family',
-      'ns_mason_linux_register_font_dir',
-      'ns_mason_linux_set_image_src',
-      'ns_mason_linux_set_image_stretch',
-      'ns_mason_linux_set_scroll_options',
-      'ns_mason_linux_scroll_to',
-      'ns_mason_linux_get_scroll_offset',
-      'ns_mason_linux_set_input_props',
-      'ns_mason_linux_set_input_text',
-      'ns_mason_linux_set_input_hint',
-      'ns_mason_linux_focus_node',
-      'ns_mason_linux_blur_node',
-      'ns_mason_linux_get_rect',
-      'ns_mason_linux_set_pointer_capture',
-      'ns_mason_linux_release_pointer_capture',
-      'ns_mason_linux_set_event_callback',
-      'ns_mason_linux_enable_events',
-    ];
-    expect(header).toContain('NS_MASON_LINUX_EVENT_LAYOUT');
-    for (const sym of requiredSymbols) {
-      expect(header).toContain(`${sym}(`);
-    }
-
-    const cSrcPath = path.join(getMasonLinuxPackageRoot(), 'native', 'ns_mason_v2_gtk4.c');
-    expect(fs.existsSync(cSrcPath)).toBe(true);
-    const cSrc = fs.readFileSync(cSrcPath, 'utf8');
-    expect(cSrc).toContain('FcConfigAppFontAddFile(');
-    expect(cSrc).toContain('g_filename_from_uri(');
-    expect(cSrc).toContain('GDK_EVENT_PROPAGATE');
-    expect(cSrc).toContain('"layoutChanged"');
-    expect(cSrc).toContain('gtk_fixed_new()');
-    expect(cSrc).toContain('gtk_label_new(');
-    expect(cSrc).toContain('gtk_picture_new()');
-    expect(cSrc).toContain('gtk_scrolled_window_new()');
-    expect(cSrc).toContain('gtk_entry_new()');
-    expect(cSrc).toContain('gtk_text_view_new()');
-    expect(cSrc).toContain('gtk_button_new()');
-    expect(cSrc).toContain('gtk_css_provider_new()');
-    expect(cSrc).toContain('gtk_gesture_click_new()');
-    expect(cSrc).toContain('gtk_event_controller_motion_new()');
-    expect(cSrc).toContain('gtk_event_controller_scroll_new(');
-    expect(cSrc).toContain('ns_mason_set_measure_callback(');
-  });
-
-  it('resolves built libns_mason_v2_gtk4.so as a valid ELF shared library', () => {
-    const soPath = getMasonLinuxGtk4LibPath();
-    expect(soPath).toContain(path.join('platforms', 'linux', 'lib', 'x64', 'libns_mason_v2_gtk4.so'));
-    expect(isMasonLinuxGtk4LibAvailable()).toBe(true);
-
-    const buf = fs.readFileSync(soPath);
-    expect(buf.byteLength).toBeGreaterThan(100_000);
-    // ELF magic: 0x7f 'E' 'L' 'F'
-    expect(buf[0]).toBe(0x7f);
-    expect(buf[1]).toBe(0x45);
-    expect(buf[2]).toBe(0x4c);
-    expect(buf[3]).toBe(0x46);
-  });
-
-  it('stages modular mason_linux.h with all 7 MASON_BATCH_PROTOCOL v1 exports matching batch-bridge.ts', () => {
     const modularHeaderPath = getMasonLinuxModularHeaderPath();
+    expect(path.dirname(headerPath)).toBe(getMasonLinuxIncludeDir());
+    expect(path.dirname(getMasonLinuxIncludeDir())).toBe(getMasonLinuxPlatformDir());
+    expect(headerPath).toBe(modularHeaderPath);
     expect(modularHeaderPath).toBe(
-      path.join(getMasonLinuxPackageRoot(), 'native', 'include', MASON_LINUX_MODULAR_HEADER_NAME),
+      path.join(
+        getMasonLinuxPackageRoot(),
+        'platforms',
+        'linux',
+        'include',
+        MASON_LINUX_MODULAR_HEADER_NAME,
+      ),
     );
     expect(fs.existsSync(modularHeaderPath)).toBe(true);
 
@@ -182,14 +117,15 @@ describe('@ns-experiment/layout-mason-linux companion package', () => {
     }
   });
 
-  it('stages modular libmasonkit.so as a valid ELF64 x86-64 shared object exporting all 7 batch symbols', () => {
+  it('stages modular libmasonkit.so at platforms/linux/lib/x64/ as a valid ELF64 x86-64 shared object exporting all 7 batch symbols', () => {
     const soPath = getMasonLinuxModularLibPath();
     expect(soPath).toBe(
       path.join(
         getMasonLinuxPackageRoot(),
-        'native',
-        'prebuilt',
-        'linux-x86_64',
+        'platforms',
+        'linux',
+        'lib',
+        'x64',
         MASON_LINUX_MODULAR_LIB_NAME,
       ),
     );
