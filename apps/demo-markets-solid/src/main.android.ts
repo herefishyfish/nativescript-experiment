@@ -7,4 +7,4 @@ installGlobals();
 export { MarketsApp };
 export { VERIFY_TAG, type AndroidRuntimeBridge } from '@ns-experiment/solid';
 
-runNativeScriptSolidApp(MarketsApp, { backend: 'standard' });
+runNativeScriptSolidApp(MarketsApp);

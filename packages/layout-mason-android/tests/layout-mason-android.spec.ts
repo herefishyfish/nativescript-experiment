@@ -109,7 +109,6 @@ describe('@ns-experiment/layout-mason-android modular companion package', () => 
       'src/main/java/org/nativescript/experiment/mason/NsMasonBackend.kt',
       'src/main/java/org/nativescript/experiment/mason/NsMasonContainers.kt',
       'src/main/java/org/nativescript/experiment/mason/NsMasonV2Native.kt',
-      'src/main/resources/META-INF/services/org.nativescript.experiment.NsLayoutBackend',
       'src/main/jniLibs',
       'native/ns_mason_v2_jni.c',
       'native/build-jni.mjs',
@@ -118,6 +117,21 @@ describe('@ns-experiment/layout-mason-android modular companion package', () => 
         false,
       );
     }
+
+    // Modular MasonKit SPI backend adapter must be present and registered
+    const spiPath = path.join(
+      androidDir,
+      'src/main/resources/META-INF/services/org.nativescript.experiment.NsLayoutBackend',
+    );
+    expect(fs.existsSync(spiPath)).toBe(true);
+    expect(fs.readFileSync(spiPath, 'utf8').trim()).toBe(
+      'org.nativescript.experiment.mason.NsMasonKitBackend',
+    );
+    expect(
+      fs.existsSync(
+        path.join(androidDir, 'java/org/nativescript/experiment/mason/NsMasonKitBackend.kt'),
+      ),
+    ).toBe(true);
 
     const includeGradlePath = getMasonAndroidIncludeGradlePath();
     expect(fs.existsSync(includeGradlePath)).toBe(true);
