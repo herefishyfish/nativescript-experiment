@@ -651,8 +651,13 @@ class NsMasonKitBackend :
                 val style = beginStyleEdit(rec, inBatch)
                 val ov = if (clip) Overflow.Hidden else Overflow.Visible
                 if (style != null) {
-                    style.overflow = Point(ov, ov)
-                } else {
+                    if (rec.widgetOpcode != NsAndroidRuntime.OP_WIDGET_SCROLL) {
+                        val cur = style.overflow
+                        val nx = if (cur.x == Overflow.Scroll || cur.x == Overflow.Auto) cur.x else ov
+                        val ny = if (cur.y == Overflow.Scroll || cur.y == Overflow.Auto) cur.y else ov
+                        style.overflow = Point(nx, ny)
+                    }
+                } else if (rec.widgetOpcode != NsAndroidRuntime.OP_WIDGET_SCROLL) {
                     execCssDecls(nodeId, if (clip) "overflow: hidden;" else "overflow: visible;")
                 }
                 rec.view.clipToOutline = clip
@@ -1319,20 +1324,41 @@ class NsMasonKitBackend :
             }
             74 -> {
                 val ox = mapOverflow(value)
-                style.overflow = Point(ox, style.overflow.y)
+                val oy = style.overflow.y
+                style.overflow = Point(ox, oy)
+                syncScrollAxesFromOverflow(rec, ox, oy)
             }
             75 -> {
+                val ox = style.overflow.x
                 val oy = mapOverflow(value)
-                style.overflow = Point(style.overflow.x, oy)
+                style.overflow = Point(ox, oy)
+                syncScrollAxesFromOverflow(rec, ox, oy)
             }
             86 -> style.zIndex = value
         }
     }
 
+    private fun syncScrollAxesFromOverflow(rec: MasonNodeRecord, ox: Overflow, oy: Overflow) {
+        if (rec.widgetOpcode != NsAndroidRuntime.OP_WIDGET_SCROLL) return
+        val scrollX = ox == Overflow.Scroll || ox == Overflow.Auto
+        val scrollY = oy == Overflow.Scroll || oy == Overflow.Auto
+        rec.scrollHorizontal = scrollX && !scrollY
+        (rec.view as? TwoDScrollView)?.let { sv ->
+            sv.enableScrollX = scrollX
+            sv.enableScrollY = scrollY
+            sv.isHorizontalScrollBarEnabled = scrollX
+            sv.isVerticalScrollBarEnabled = scrollY
+        }
+        if (rec.scrollHorizontal) {
+            syncHorizontalScrollChildren(rec)
+        }
+    }
+
+    // Canonical MasonV2Overflow / OVERFLOW_MAP wire enum: 0=visible, 1=clip, 2=hidden, 3=scroll, 4=auto.
     private fun mapOverflow(value: Int): Overflow = when (value) {
-        1 -> Overflow.Hidden
-        2 -> Overflow.Scroll
-        3 -> Overflow.Clip
+        1 -> Overflow.Clip
+        2 -> Overflow.Hidden
+        3 -> Overflow.Scroll
         4 -> Overflow.Auto
         else -> Overflow.Visible
     }

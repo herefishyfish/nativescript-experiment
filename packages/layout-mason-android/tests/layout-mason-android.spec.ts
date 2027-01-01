@@ -310,6 +310,9 @@ describe('@ns-experiment/layout-mason-android modular companion package', () => 
     expect(backendKt).toContain('refreshTextContainerVisuals');
     // Programmatic EditText inputType/transformationMethod changes suppress TextWatcher echoes.
     expect(backendKt).toContain('val prevSuppress = rec.suppressEvents');
+    // Canonical OVERFLOW_MAP wire enum: 1=Clip, 2=Hidden, 3=Scroll, 4=Auto (never invert Scroll to Clip).
+    expect(backendKt).toMatch(/1\s*->\s*Overflow\.Clip[\s\S]*2\s*->\s*Overflow\.Hidden[\s\S]*3\s*->\s*Overflow\.Scroll/);
+    expect(backendKt).toContain('syncScrollAxesFromOverflow');
 
     // NsAndroidRuntime defers widget event emission while inFlushBatch is true so callbacks cannot
     // re-entrantly reset the shared DirectByteBuffer mid-executeBatch.
