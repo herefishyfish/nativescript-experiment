@@ -58,6 +58,7 @@ import {
   flushMasonObservers,
   flushPendingMasonCssSyncs,
   getActiveMasonTransitionCount,
+  installNativeViewBridge,
   getMasonV2HostAdapter,
   getResolvedWinUIMasonBackendName,
   installMasonV2,
@@ -2083,5 +2084,146 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     const encoded = enc.finish();
     const roundTrip = decodeMasonBatch(encoded.commands, encoded.strings);
     expect(roundTrip.commands).toHaveLength(9);
+  });
+
+  it('prefers 5-arg ByteBuffer exec over execBytes for Kotlin NsMasonBatchAndroid proxies and handles CSV events and Java null views', async () => {
+    const execCalls: Array<{
+      ctx: unknown;
+      cmdBuf: Uint8Array;
+      cmdLen: number;
+      strBuf: Uint8Array | null;
+      strLen: number;
+    }> = [];
+    let execBytesCalled = 0;
+    let listener: { onEvent(nodeId: number, evType: string, payload: string | null): void } | null = null;
+    const fakeCtx = { androidContext: true };
+
+    // Simulate NativeScript Android V8 Java static proxy: both `exec` (length===0) and `execBytes` exist.
+    const kotlinProxy: MasonBatchAndroidBridge = {
+      exec: (...args: unknown[]) => {
+        const [ctx, cmdBuf, cmdLen, strBuf, strLen] = args as [
+          unknown,
+          Uint8Array,
+          number,
+          Uint8Array | null,
+          number,
+        ];
+        expect(cmdBuf.byteOffset).toBe(0);
+        expect(cmdBuf.byteLength).toBe(cmdBuf.buffer.byteLength);
+        expect(cmdLen).toBe(cmdBuf.byteLength);
+        if (strBuf !== null) {
+          expect(strBuf.byteOffset).toBe(0);
+          expect(strBuf.byteLength).toBe(strBuf.buffer.byteLength);
+          expect(strLen).toBe(strBuf.byteLength);
+        } else {
+          expect(strLen).toBe(0);
+        }
+        execCalls.push({ ctx, cmdBuf: cmdBuf.slice(), cmdLen, strBuf: strBuf ? strBuf.slice() : null, strLen });
+        return decodeMasonBatch(cmdBuf, strBuf ?? new Uint8Array(0)).commands.length;
+      },
+      execBytes: () => {
+        execBytesCalled++;
+        return -1;
+      },
+      getView: (id) => (id === 999 ? null : { nativeViewId: id }),
+      setEventListener: (l: unknown) => {
+        listener = l as typeof listener;
+      },
+    };
+    const g = globalThis as Record<string, unknown>;
+    installNativeViewBridge({
+      platform: 'android',
+      context: fakeCtx,
+      registerNativeView: () => 0,
+    });
+    g['__nsMasonAndroidBatch'] = kotlinProxy;
+    expect(kotlinProxy.exec!.length).toBe(0);
+    expect(getMasonV2HostAdapter().kind).toBe('android-batch');
+
+    const root = new MasonView();
+    const scroll = new MasonScroll();
+    const input = new MasonInput();
+    const events: string[] = [];
+    root.on('layoutChanged', (ev: any) => events.push(`layout:${ev.x},${ev.y},${ev.width},${ev.height}`));
+    root.on('pointerdown', (ev: any) => events.push(`ptr:${ev.clientX},${ev.clientY},${ev.pointerId}`));
+    scroll.on('scroll', (ev: any) => events.push(`scroll:${ev.scrollX},${ev.scrollY}`));
+    input.on('textChange', (ev: any) => events.push(`text:${ev.value}`));
+    root.addChild(scroll);
+    root.addChild(input);
+    root._setupUI(null);
+    flushMasonBatchQueue();
+
+    expect(execBytesCalled).toBe(0);
+    expect(execCalls.length).toBeGreaterThanOrEqual(1);
+    expect(execCalls[0]!.ctx).toBe(fakeCtx);
+    expect(listener).not.toBeNull();
+
+    // Verify Android BatchEventBinder compact CSV & raw string payloads dispatch cleanly
+    listener!.onEvent(1, 'layout', '4,8,360,640');
+    listener!.onEvent(1, 'pointerdown', '12,24,2');
+    listener!.onEvent(2, 'scroll', '10,120');
+    listener!.onEvent(3, 'change', 'hello-dyad');
+    expect(events).toEqual([
+      'layout:4,8,360,640',
+      'ptr:12,24,2',
+      'scroll:10,120',
+      'text:hello-dyad',
+    ]);
+
+    // Verify Page (Standard SAB without BACKEND_MASON) -> ProxyViewContainer -> MasonView
+    // delegates to android-batch and attaches the Mason root view to Page's native ViewGroup
+    const attachedToPage: unknown[] = [];
+    const fakePageNative = {
+      addView: (child: unknown) => attachedToPage.push(child),
+      getChildCount: () => attachedToPage.length,
+    };
+    const sabNodesCreated: Array<{ id: number; backend: number }> = [];
+    const sabSession = new StandardSabSession({
+      ring: {
+        push: (op: number, id: number, _a0: number, _a1: number, flags: number) => {
+          if (op === StandardKernelOpcode.CREATE_NODE) {
+            sabNodesCreated.push({ id, backend: flags & 0xff });
+          }
+          return true;
+        },
+        pushString: () => true,
+        getCount: () => 0,
+        reset() {},
+      } as any,
+      transport: { flush: () => 0 },
+      provider: {
+        hasBackend: (id: number) => id !== BACKEND_MASON,
+        getNativeView: () => fakePageNative,
+      },
+    });
+    installStandardSabSession(sabSession);
+    kotlinProxy.getView = (id) => ({ nativeMasonViewId: id });
+    const page = new Page();
+    const proxy = new ProxyViewContainer();
+    const shell = new MasonView();
+    const header = new MasonView();
+    shell.addChild(header);
+    proxy.addChild(shell);
+    page.content = proxy;
+    page._setupUI(null);
+    flushMasonBatchQueue();
+
+    expect(sabNodesCreated.some((n) => n.backend === BACKEND_MASON)).toBe(false);
+    expect(attachedToPage).toHaveLength(1);
+    expect(attachedToPage[0]).toEqual({ nativeMasonViewId: expect.any(Number) });
+
+    page._tearDownUI(true);
+    installStandardSabSession(null);
+
+    // Verify Java `null` from getView does not poison `_nativeView` or crash `_endAndroidResumeBatch`
+    kotlinProxy.getView = () => null;
+    const orphan = new MasonView();
+    orphan._setupUI(null);
+    expect(orphan.nativeViewProtected).toBeUndefined();
+
+    root._tearDownUI(true);
+    orphan._tearDownUI(true);
+    flushMasonBatchQueue();
+    installNativeViewBridge(null);
   });
 });

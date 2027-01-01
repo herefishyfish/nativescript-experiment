@@ -74,7 +74,12 @@ function isAndroidAdapterView(nativeView: unknown): boolean {
 }
 
 function safeAndroidAddView(parentNative: any, childNative: unknown, atIndex?: number): void {
-  if (!parentNative || typeof parentNative.addView !== 'function' || isAndroidAdapterView(parentNative)) {
+  if (
+    !parentNative ||
+    childNative == null ||
+    typeof parentNative.addView !== 'function' ||
+    isAndroidAdapterView(parentNative)
+  ) {
     return;
   }
   if (atIndex !== undefined && atIndex >= 0) {
@@ -115,8 +120,8 @@ function ensureAncestorNativeIndexTranslation(ancestor: ViewBase): void {
     if (
       parentNative &&
       isWinUIPanel(parentNative) &&
-      childNative !== undefined &&
-      !(typeof childNative === 'object' && childNative !== null && 'widgetOpcode' in childNative)
+      childNative != null &&
+      !(typeof childNative === 'object' && 'widgetOpcode' in childNative)
     ) {
       const nativeIndex =
         atIndex !== undefined && atIndex >= 0 ? computeNativeIndexBefore(this, atIndex) : undefined;
@@ -126,8 +131,8 @@ function ensureAncestorNativeIndexTranslation(ancestor: ViewBase): void {
     if (
       parentNative &&
       typeof parentNative.addView === 'function' &&
-      childNative !== undefined &&
-      !(typeof childNative === 'object' && childNative !== null && 'widgetOpcode' in childNative)
+      childNative != null &&
+      !(typeof childNative === 'object' && 'widgetOpcode' in childNative)
     ) {
       if (isAndroidAdapterView(parentNative)) {
         return;
@@ -302,8 +307,8 @@ export class ProxyViewContainer extends LayoutBase {
     if (
       parentNative &&
       isWinUIPanel(parentNative) &&
-      childNative !== undefined &&
-      !(typeof childNative === 'object' && childNative !== null && 'widgetOpcode' in childNative)
+      childNative != null &&
+      !(typeof childNative === 'object' && 'widgetOpcode' in childNative)
     ) {
       attachWinUIChild(parentNative, childNative, atNativeIndex);
       return;
@@ -314,8 +319,8 @@ export class ProxyViewContainer extends LayoutBase {
     if (
       parentNative &&
       typeof parentNative.addView === 'function' &&
-      childNative !== undefined &&
-      !(typeof childNative === 'object' && childNative !== null && 'widgetOpcode' in childNative)
+      childNative != null &&
+      !(typeof childNative === 'object' && 'widgetOpcode' in childNative)
     ) {
       safeAndroidAddView(parentNative, childNative, atNativeIndex);
     }
@@ -466,12 +471,13 @@ export class ProxyViewContainer extends LayoutBase {
     const target = this._findNonProxyAncestor();
     const sabSession = host === null ? (target?.ancestor._sabSession ?? this._sabSession) : null;
 
-    // Cross-platform Mason v2 views (WinUI 3, Linux GTK4, custom MasonV2HostAdapter) own
+    // Cross-platform Mason v2 views (Android NsMasonBatchAndroid, WinUI 3, Linux GTK4, iOS,
+    // custom MasonV2HostAdapter, or graceful fallback when SAB has no BACKEND_MASON) own
     // their native node creation, CSS sync, and flattened ancestor attachment inside `_setupUI`.
     if (
-      sabSession === null &&
       host === null &&
-      (child as unknown as { isMasonV2?: boolean }).isMasonV2 === true
+      (child as unknown as { isMasonV2?: boolean }).isMasonV2 === true &&
+      (sabSession === null || !sabSession.hasMasonBackend())
     ) {
       child._setupUI(null, nativeIndex);
       return;

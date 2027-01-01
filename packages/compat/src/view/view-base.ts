@@ -638,7 +638,7 @@ export class ViewBase extends Observable implements PropertyHost {
       }
     } else if (this._nativeView === undefined && this._hasNativeView) {
       const resolved = this._resolveLazyNativeView();
-      if (resolved !== undefined) {
+      if (resolved != null) {
         this._nativeView = resolved;
       }
     }

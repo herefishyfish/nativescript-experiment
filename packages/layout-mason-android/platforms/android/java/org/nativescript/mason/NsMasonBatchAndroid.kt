@@ -2,6 +2,7 @@ package org.nativescript.mason
 
 import android.content.Context
 import android.view.View
+import org.nativescript.mason.masonkit.AppFonts
 import org.nativescript.mason.masonkit.BatchEventListener
 import org.nativescript.mason.masonkit.GlideMasonImageLoader
 import org.nativescript.mason.masonkit.Mason
@@ -19,13 +20,28 @@ class NsMasonBatchAndroid(
     private val executor: MasonBatchExecutor = MasonBatchExecutor.shared,
     private val mason: Mason = Mason.shared,
 ) {
-    /**
-     * Executes a `MASON_BATCH_PROTOCOL v1` binary command buffer + UTF-8 string slab against
-     * the backing [MasonBatchExecutor].
-     *
-     * Returns the number of commands executed (`>= 0`) or a negative `MasonBatchExecutor.ERR_*`
-     * status code on protocol error.
-     */
+    @Volatile private var initialized: Boolean = false
+
+    internal fun ensureInitialized(context: Context) {
+        if (!initialized) {
+            initialized = true
+            mason.preflight = true
+            runCatching { mason.watchViewport(context) }.onFailure {
+                val d = context.resources?.displayMetrics?.density ?: 0f
+                if (d > 0f && d.isFinite() && mason.scale != d) mason.setDeviceScale(d)
+            }
+        }
+        if (mason.appFolder == null || AppFonts.fontsDirectory == null) {
+            runCatching {
+                val appDir = java.io.File(context.filesDir, "app")
+                if (mason.appFolder == null && appDir.isDirectory) mason.appFolder = appDir.absolutePath
+                val fontsDir = java.io.File(appDir, "fonts")
+                if (AppFonts.fontsDirectory == null && fontsDir.isDirectory) AppFonts.fontsDirectory = fontsDir.absolutePath
+            }
+        }
+    }
+
+    /** Executes a `MASON_BATCH_PROTOCOL v1` command buffer + UTF-8 string slab. */
     @JvmName("execInstance")
     fun exec(
         context: Context,
@@ -34,16 +50,15 @@ class NsMasonBatchAndroid(
         strBuf: ByteBuffer? = null,
         strLen: Int = strBuf?.limit() ?: 0,
     ): Int {
-        if (executor === MasonBatchExecutor.shared) {
-            return MasonBatchExecutor.exec(context, mason, cmdBuf, cmdLen, strBuf, strLen)
+        ensureInitialized(context)
+        return if (executor === MasonBatchExecutor.shared) {
+            MasonBatchExecutor.exec(context, mason, cmdBuf, cmdLen, strBuf, strLen)
+        } else {
+            executor.execute(context, mason, cmdBuf, cmdLen, strBuf, strLen)
         }
-        return executor.execute(context, mason, cmdBuf, cmdLen, strBuf, strLen)
     }
 
-    /**
-     * Convenience overload accepting `ByteArray` command/string payloads (for JNI / JS TypedArray
-     * callers that do not hold direct `ByteBuffer`s).
-     */
+    /** Convenience `ByteArray` overload for callers without direct `ByteBuffer`s. */
     @JvmName("execBytesInstance")
     fun execBytes(
         context: Context,
@@ -57,72 +72,38 @@ class NsMasonBatchAndroid(
         return exec(context, cmdBuf, cmdLen, strBuf, strLen)
     }
 
-    /** Returns the Android [View] registered for [nodeId], or `null` if absent or non-View. */
     @JvmName("getViewInstance")
     fun getView(nodeId: Int): View? = executor.getView(nodeId)
 
-    /** Returns the underlying Mason [Node] for [nodeId], if present. */
     @JvmName("getNodeInstance")
     fun getNode(nodeId: Int): Node? = executor.getNode(nodeId)
 
-    /** Registers an externally created native Android [View] (foreign widget) at [nodeId]. */
     @JvmName("registerForeignViewInstance")
-    fun registerForeignView(nodeId: Int, view: View) {
-        executor.registerForeignView(nodeId, view)
-    }
+    fun registerForeignView(nodeId: Int, view: View) = executor.registerForeignView(nodeId, view)
 
-    /**
-     * Copies `[x, y, width, height]` for [nodeId] into [out] (length >= 4).
-     * Returns `true` if the node exists and [out] was populated.
-     */
     @JvmName("getRectInstance")
     fun getRect(nodeId: Int, out: FloatArray): Boolean = executor.getRect(nodeId, out)
 
-    /** Returns a fresh `[x, y, width, height]` array for [nodeId], or `null` if missing. */
     @JvmName("getRectArrayInstance")
-    fun getRectArray(nodeId: Int): FloatArray? {
-        val rect = FloatArray(4)
-        return if (executor.getRect(nodeId, rect)) rect else null
-    }
+    fun getRectArray(nodeId: Int): FloatArray? = FloatArray(4).takeIf { executor.getRect(nodeId, it) }
 
-    /** Sets or clears the unified event callback for events gated by `OP_SET_EVENT_MASK`. */
     @JvmName("setEventListenerInstance")
-    fun setEventListener(listener: BatchEventListener?) {
-        executor.setEventListener(listener)
-    }
+    fun setEventListener(listener: BatchEventListener?) = executor.setEventListener(listener)
 
-    /**
-     * Installs a pluggable [MasonImageLoader] (e.g. Coil, Fresco, Picasso, or custom pipeline).
-     * Passing `null` restores MasonKit's default [GlideMasonImageLoader].
-     */
     @JvmName("setImageLoaderInstance")
-    fun setImageLoader(loader: MasonImageLoader?) {
-        Mason.imageLoader = loader ?: GlideMasonImageLoader
-    }
+    fun setImageLoader(loader: MasonImageLoader?) { Mason.imageLoader = loader ?: GlideMasonImageLoader }
 
-    /** Returns the currently active [MasonImageLoader]. */
     @JvmName("getImageLoaderInstance")
     fun getImageLoader(): MasonImageLoader = Mason.imageLoader
 
-    /** Configures the app root folder used for resolving `~/` asset URLs. */
     @JvmName("setAppFolderInstance")
-    fun setAppFolder(path: String?) {
-        mason.appFolder = path
-    }
+    fun setAppFolder(path: String?) { mason.appFolder = path }
 
-    /** Updates the device display density scale on the backing [Mason] instance. */
     @JvmName("setDeviceScaleInstance")
-    fun setDeviceScale(scale: Float) {
-        if (scale > 0f && scale.isFinite()) {
-            mason.setDeviceScale(scale)
-        }
-    }
+    fun setDeviceScale(scale: Float) { if (scale > 0f && scale.isFinite()) mason.setDeviceScale(scale) }
 
-    /** Detaches event listeners and empties the executor's node table. */
     @JvmName("clearInstance")
-    fun clear() {
-        executor.clear()
-    }
+    fun clear() = executor.clear()
 
     companion object {
         const val PROTOCOL_VERSION: Int = MasonBatchExecutor.VERSION
@@ -142,7 +123,10 @@ class NsMasonBatchAndroid(
             cmdLen: Int = cmdBuf.limit(),
             strBuf: ByteBuffer? = null,
             strLen: Int = strBuf?.limit() ?: 0,
-        ): Int = MasonBatchExecutor.exec(context, Mason.shared, cmdBuf, cmdLen, strBuf, strLen)
+        ): Int {
+            shared.ensureInitialized(context)
+            return MasonBatchExecutor.exec(context, Mason.shared, cmdBuf, cmdLen, strBuf, strLen)
+        }
 
         @JvmStatic
         @JvmOverloads

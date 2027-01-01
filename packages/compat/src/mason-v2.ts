@@ -64,6 +64,7 @@ import {
   type StandardSabSession,
 } from './sab-android.js';
 import { View, type ViewBase } from './view.js';
+import { viewState } from './view/view-types.js';
 import { defineAriaProperties, registerMasonAriaBatchSink } from './web/aria.js';
 import { notifyMasonLayoutChange } from './web/observers.js';
 import { attachWinUIChild, detachWinUIChild, isWinUIPanel } from './windows-winui.js';
@@ -466,6 +467,10 @@ function resolveWinUIBridge(): MasonV2WinUIBridge | null {
 }
 
 function resolveAndroidContext(): unknown {
+  if (viewState.activeSetupContext) return viewState.activeSetupContext;
+  if (viewState.nativeViewBridge?.platform === 'android' && viewState.nativeViewBridge.context) {
+    return viewState.nativeViewBridge.context;
+  }
   const g = globalThis as Record<string, any>;
   if (g['__nsAndroidContext']) return g['__nsAndroidContext'];
   const app = g['__nsApplication'] ?? g['Application'];
@@ -491,7 +496,6 @@ function resolveAndroidBatchBridge(): MasonBatchAndroidBridge | null {
   // Kotlin static NsMasonBatchAndroid requires an Android Context unless a JS 2-arg facade is installed.
   if (
     typeof bridge.execBytes === 'function' &&
-    typeof bridge.exec !== 'function' &&
     !bridge.context &&
     !resolveAndroidContext()
   ) {
@@ -640,20 +644,29 @@ function parseJsonSafe<T>(raw: unknown): T | null {
   }
 }
 
-/** Shared inbound native event dispatcher for WinUI 3 and Linux GTK4 bridges. */
+/** Shared inbound native event dispatcher for Android, WinUI 3, Linux GTK4, and iOS bridges. */
 function dispatchNativeBridgeEvent(
   nodeMap: Map<number, View>,
   nodeId: number,
   eventType: string,
-  payloadJson: string,
+  payloadJson: string | null | undefined,
 ): void {
   const view = nodeMap.get(nodeId);
   if (!view) return;
-  const payload = parseJsonSafe<Record<string, any>>(payloadJson) ?? {};
+  const rawStr = typeof payloadJson === 'string' ? payloadJson : '';
+  const payload = parseJsonSafe<Record<string, any>>(payloadJson);
 
   if (eventType === 'scroll') {
-    const sx = Number(payload['scrollX'] ?? payload['scrollLeft'] ?? payload['x'] ?? 0) || 0;
-    const sy = Number(payload['scrollY'] ?? payload['scrollTop'] ?? payload['y'] ?? 0) || 0;
+    let sx = 0;
+    let sy = 0;
+    if (payload) {
+      sx = Number(payload['scrollX'] ?? payload['scrollLeft'] ?? payload['x'] ?? 0) || 0;
+      sy = Number(payload['scrollY'] ?? payload['scrollTop'] ?? payload['y'] ?? 0) || 0;
+    } else if (rawStr) {
+      const parts = rawStr.split(',');
+      sx = Number(parts[0]) || 0;
+      sy = Number(parts[1]) || 0;
+    }
     if (view instanceof MasonScroll) {
       view._onNativeScrollOffset(sx, sy);
     } else {
@@ -662,11 +675,23 @@ function dispatchNativeBridgeEvent(
     return;
   }
 
-  if (eventType === 'layoutChanged') {
-    const x = Number(payload['x'] ?? 0) || 0;
-    const y = Number(payload['y'] ?? 0) || 0;
-    const width = Number(payload['width'] ?? 0) || 0;
-    const height = Number(payload['height'] ?? 0) || 0;
+  if (eventType === 'layoutChanged' || eventType === 'layout') {
+    let x = 0;
+    let y = 0;
+    let width = 0;
+    let height = 0;
+    if (payload) {
+      x = Number(payload['x'] ?? 0) || 0;
+      y = Number(payload['y'] ?? 0) || 0;
+      width = Number(payload['width'] ?? 0) || 0;
+      height = Number(payload['height'] ?? 0) || 0;
+    } else if (rawStr) {
+      const parts = rawStr.split(',');
+      x = Number(parts[0]) || 0;
+      y = Number(parts[1]) || 0;
+      width = Number(parts[2]) || 0;
+      height = Number(parts[3]) || 0;
+    }
     view.notify({
       eventName: 'layoutChanged',
       object: view,
@@ -680,13 +705,24 @@ function dispatchNativeBridgeEvent(
   }
 
   if (eventType === 'keydown' || eventType === 'keyup') {
-    dispatchMasonKeyboardEvent(view, eventType, payload);
+    const keyPayload = payload ?? { key: rawStr };
+    dispatchMasonKeyboardEvent(view, eventType, keyPayload);
     return;
   }
 
-  if (eventType === 'textChange' || eventType === 'input' || eventType === 'returnPress' || eventType === 'submit') {
-    const val = typeof payload['value'] === 'string' ? payload['value'] : String(payload['value'] ?? '');
-    view._onSabUiEvent(eventType, val);
+  if (
+    eventType === 'textChange' ||
+    eventType === 'input' ||
+    eventType === 'change' ||
+    eventType === 'returnPress' ||
+    eventType === 'submit'
+  ) {
+    const val = payload
+      ? typeof payload['value'] === 'string'
+        ? payload['value']
+        : String(payload['value'] ?? '')
+      : rawStr;
+    view._onSabUiEvent(eventType === 'change' ? 'textChange' : eventType, val);
     return;
   }
 
@@ -698,7 +734,20 @@ function dispatchNativeBridgeEvent(
     return;
   }
 
-  dispatchMasonPointerEvent(view, eventType, payload as MasonPointerEventPayload);
+  let pointerPayload: MasonPointerEventPayload;
+  if (payload) {
+    pointerPayload = payload as MasonPointerEventPayload;
+  } else if (rawStr) {
+    const parts = rawStr.split(',');
+    pointerPayload = {
+      clientX: Number(parts[0]) || 0,
+      clientY: Number(parts[1]) || 0,
+      pointerId: Number(parts[2]) || 1,
+    };
+  } else {
+    pointerPayload = {};
+  }
+  dispatchMasonPointerEvent(view, eventType, pointerPayload);
 }
 
 /* ---- Built-in Cross-Platform Adapters ---- */
@@ -1099,19 +1148,37 @@ function createAndroidBatchMasonAdapter(): MasonV2HostAdapter & { resetState(): 
   const nodes = new Map<number, View>();
   let wiredBridge: MasonBatchAndroidBridge | null = null;
 
+  const toDirectSlice = (u8: Uint8Array): Uint8Array =>
+    u8.byteOffset === 0 && u8.byteLength === u8.buffer.byteLength ? u8 : u8.slice();
+
   const queue = new MasonBatchFrameQueue((commands, strings) => {
     const b = resolveAndroidBatchBridge();
     if (!b) return 0;
     const ctx = b.context ?? resolveAndroidContext();
-    if (ctx && typeof b.execBytes === 'function') {
-      return b.execBytes(ctx, commands, commands.byteLength, strings, strings.byteLength);
+    // NativeScript Android V8 marshals JS Uint8Array directly to java.nio.ByteBuffer (zero-copy)
+    // for NsMasonBatchAndroid.exec(ctx, ByteBuffer, Int, ByteBuffer?, Int), whereas Java byte[]
+    // overloads (execBytes) do not marshal Uint8Array views. Note Java method proxies have .length === 0,
+    // so presence of `execBytes` alongside `exec` identifies the 5-arg Kotlin bridge.
+    const useNativeByteBufferExec =
+      Boolean(ctx) &&
+      typeof b.exec === 'function' &&
+      (typeof b.execBytes === 'function' || b.exec.length >= 3);
+    let res = 0;
+    if (useNativeByteBufferExec) {
+      const cmdBuf = toDirectSlice(commands);
+      const strBuf = strings.byteLength > 0 ? toDirectSlice(strings) : null;
+      res = b.exec!(ctx, cmdBuf, cmdBuf.byteLength, strBuf, strBuf ? strBuf.byteLength : 0);
+    } else if (typeof b.exec === 'function') {
+      res = b.exec(commands, strings);
+    } else if (ctx && typeof b.execBytes === 'function') {
+      res = b.execBytes(ctx, commands, commands.byteLength, strings, strings.byteLength);
     }
-    if (typeof b.exec === 'function') {
-      return ctx && b.exec.length >= 3
-        ? b.exec(ctx, commands, commands.byteLength, strings, strings.byteLength)
-        : b.exec(commands, strings);
+    if (res < 0) {
+      console.error(
+        `[NsMasonBatchAndroid] Batch execution failed with status ${res} (cmdBytes=${commands.byteLength}, strBytes=${strings.byteLength})`,
+      );
     }
-    return 0;
+    return res;
   });
 
   const ensureWired = (b: MasonBatchAndroidBridge): void => {
@@ -2534,7 +2601,7 @@ function mountViaAdapter(
       } else {
         adapter.appendChild(parentBinding.view, parentBinding.binding.nodeId, view, binding.nodeId);
       }
-    } else if (view.nativeViewProtected !== undefined) {
+    } else if (view.nativeViewProtected != null) {
       const nonProxyParent = findNearestNonProxyParent(view.parent);
       const parentNative = nonProxyParent?.nativeViewProtected;
       if (isWinUIPanel(parentNative)) {
@@ -2634,7 +2701,7 @@ function attachForeignChildToAdapter(
   child: View,
   atIndex?: number,
 ): void {
-  if (parentBinding.nodeId === 0 || child.nativeViewProtected === undefined) return;
+  if (parentBinding.nodeId === 0 || child.nativeViewProtected == null) return;
   const adapter = parentBinding.adapter;
   if (typeof adapter.adoptForeignView !== 'function') return;
   let childBinding = masonNodeBindings.get(child);

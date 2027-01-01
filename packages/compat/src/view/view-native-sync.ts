@@ -178,8 +178,8 @@ export function endAndroidResumeBatch(this: View): void {
         this._sabSession.markDirty(this._sabNodeId);
       }
     } else {
-      const native = this._nativeView as { requestLayout?: () => void } | undefined;
-      if (native !== undefined && typeof native.requestLayout === 'function') {
+      const native = this._nativeView as { requestLayout?: () => void } | null | undefined;
+      if (native != null && typeof native.requestLayout === 'function') {
         native.requestLayout();
       }
     }
@@ -374,8 +374,8 @@ export function flushDeferredInternals(this: View, syncAll: boolean): void {
   if ((this._androidBatchFlags & ANDROID_BATCH_REQUEST_LAYOUT) !== 0) {
     this._androidBatchFlags &= ~ANDROID_BATCH_REQUEST_LAYOUT;
     if (!syncAll && this.kernelHost === null && this._sabNodeId === 0 && !isWindowsWinUIRuntime()) {
-      const native = this._nativeView as { requestLayout?: () => void } | undefined;
-      if (native !== undefined && typeof native.requestLayout === 'function') {
+      const native = this._nativeView as { requestLayout?: () => void } | null | undefined;
+      if (native != null && typeof native.requestLayout === 'function') {
         native.requestLayout();
       }
     }
