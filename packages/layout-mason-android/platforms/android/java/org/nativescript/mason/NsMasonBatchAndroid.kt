@@ -26,6 +26,7 @@ class NsMasonBatchAndroid(
      * Returns the number of commands executed (`>= 0`) or a negative `MasonBatchExecutor.ERR_*`
      * status code on protocol error.
      */
+    @JvmName("execInstance")
     fun exec(
         context: Context,
         cmdBuf: ByteBuffer,
@@ -43,6 +44,7 @@ class NsMasonBatchAndroid(
      * Convenience overload accepting `ByteArray` command/string payloads (for JNI / JS TypedArray
      * callers that do not hold direct `ByteBuffer`s).
      */
+    @JvmName("execBytesInstance")
     fun execBytes(
         context: Context,
         cmdBytes: ByteArray,
@@ -56,12 +58,15 @@ class NsMasonBatchAndroid(
     }
 
     /** Returns the Android [View] registered for [nodeId], or `null` if absent or non-View. */
+    @JvmName("getViewInstance")
     fun getView(nodeId: Int): View? = executor.getView(nodeId)
 
     /** Returns the underlying Mason [Node] for [nodeId], if present. */
+    @JvmName("getNodeInstance")
     fun getNode(nodeId: Int): Node? = executor.getNode(nodeId)
 
     /** Registers an externally created native Android [View] (foreign widget) at [nodeId]. */
+    @JvmName("registerForeignViewInstance")
     fun registerForeignView(nodeId: Int, view: View) {
         executor.registerForeignView(nodeId, view)
     }
@@ -70,15 +75,18 @@ class NsMasonBatchAndroid(
      * Copies `[x, y, width, height]` for [nodeId] into [out] (length >= 4).
      * Returns `true` if the node exists and [out] was populated.
      */
+    @JvmName("getRectInstance")
     fun getRect(nodeId: Int, out: FloatArray): Boolean = executor.getRect(nodeId, out)
 
     /** Returns a fresh `[x, y, width, height]` array for [nodeId], or `null` if missing. */
+    @JvmName("getRectArrayInstance")
     fun getRectArray(nodeId: Int): FloatArray? {
         val rect = FloatArray(4)
         return if (executor.getRect(nodeId, rect)) rect else null
     }
 
     /** Sets or clears the unified event callback for events gated by `OP_SET_EVENT_MASK`. */
+    @JvmName("setEventListenerInstance")
     fun setEventListener(listener: BatchEventListener?) {
         executor.setEventListener(listener)
     }
@@ -87,19 +95,23 @@ class NsMasonBatchAndroid(
      * Installs a pluggable [MasonImageLoader] (e.g. Coil, Fresco, Picasso, or custom pipeline).
      * Passing `null` restores MasonKit's default [GlideMasonImageLoader].
      */
+    @JvmName("setImageLoaderInstance")
     fun setImageLoader(loader: MasonImageLoader?) {
         Mason.imageLoader = loader ?: GlideMasonImageLoader
     }
 
     /** Returns the currently active [MasonImageLoader]. */
+    @JvmName("getImageLoaderInstance")
     fun getImageLoader(): MasonImageLoader = Mason.imageLoader
 
     /** Configures the app root folder used for resolving `~/` asset URLs. */
+    @JvmName("setAppFolderInstance")
     fun setAppFolder(path: String?) {
         mason.appFolder = path
     }
 
     /** Updates the device display density scale on the backing [Mason] instance. */
+    @JvmName("setDeviceScaleInstance")
     fun setDeviceScale(scale: Float) {
         if (scale > 0f && scale.isFinite()) {
             mason.setDeviceScale(scale)
@@ -107,6 +119,7 @@ class NsMasonBatchAndroid(
     }
 
     /** Detaches event listeners and empties the executor's node table. */
+    @JvmName("clearInstance")
     fun clear() {
         executor.clear()
     }

@@ -4,10 +4,12 @@ if (!nsMasonKitAar.exists()) {
     nsMasonKitAar = new File(nsRepoRoot, "node_modules/@ns-experiment/layout-mason-android/platforms/android/libs/masonkit-release.aar")
 }
 
-// Default image loader runtime dependency for modular masonkit-release.aar
+// Runtime dependencies for modular masonkit-release.aar
 // (the AAR itself is auto-staged from platforms/android/libs/ by build-android-app.mjs).
 if (nsMasonKitAar.exists()) {
     dependencies {
         implementation 'com.github.bumptech.glide:glide:4.16.0'
+        implementation 'org.nativescript:fontmanager:1.0.20'
+        implementation 'com.google.code.gson:gson:2.10'
     }
 }

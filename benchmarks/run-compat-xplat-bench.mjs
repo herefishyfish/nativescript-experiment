@@ -26,8 +26,8 @@ const MANIFEST_PATH = path.join(XPLAT_ROOT, 'scenarios', 'fixtures', 'manifest.j
 const APP_DEFS = {
   'bench-mason-xplat': {
     id: 'bench-mason-xplat',
-    title: 'Rust ns-mason-core v2.1.0 (SAB NsMasonBackend, zero-AAR)',
-    shortTitle: 'mason-v2',
+    title: 'NativeScript Next + Modular MasonKit (MASON_BATCH_PROTOCOL v1, 1-crossing)',
+    shortTitle: 'next-mason',
     pkg: 'org.nativescript.benchmasonxplat',
     activity: 'org.nativescript.experiment.NsExperimentMainActivity',
     apk: path.join(
@@ -43,6 +43,14 @@ const APP_DEFS = {
       'release',
       'app-release.apk',
     ),
+  },
+  'ns-core-mason': {
+    id: 'ns-core-mason',
+    title: '@nativescript/core + @triniwiz/nativescript-masonkit (xplat-benchmarks)',
+    shortTitle: 'ns-core-mason',
+    pkg: 'org.xplatbench.nscoremason',
+    activity: 'com.tns.NativeScriptActivity',
+    apk: path.join(XPLAT_ROOT, 'build', 'android', 'ns-core-mason.apk'),
   },
   'bench-compat-legacy': {
     id: 'bench-compat-legacy',
@@ -397,21 +405,27 @@ async function verifySabApp(serial, appId, manifest) {
   const allHashesMatch = scenarioChecks.every((c) => c.hashMatch);
   const allGeometryOk = scenarioChecks.every((c) => c.ok && c.collapsedViews === 0);
   const zeroMasonKit = !verifyDone.masonInitDetected;
+  const masonBatchActive = Boolean(verifyDone.masonBatchActive);
   const masonV2Active = Boolean(verifyDone.masonV2InitDetected);
   const sabActive = Boolean(verifyDone.sabActive);
-  const sabFlushes = Number(verifyDone.sabFlushes ?? 0);
-  const sabOps = Number(verifyDone.sabOps ?? 0);
+  const sabFlushes = Number(verifyDone.sabFlushes ?? verifyDone.batchFlushes ?? 0);
+  const sabOps = Number(verifyDone.sabOps ?? verifyDone.batchCommands ?? 0);
   const backends = Array.isArray(verifyDone.backends) ? verifyDone.backends : [];
 
+  const isModularMasonApp = appId === 'bench-mason-xplat';
+  const backendCheckOk = isModularMasonApp ? masonBatchActive : zeroMasonKit;
+
   log(
-    `Verification summary [${appId}]: scenarios=${scenarioChecks.length} allGeometryOk=${allGeometryOk} allHashesMatch=${allHashesMatch} zeroMasonKit=${zeroMasonKit} masonV2Active=${masonV2Active} sabActive=${sabActive} sabFlushes=${sabFlushes} sabOps=${sabOps} backends=[${backends.join(',')}]`,
+    `Verification summary [${appId}]: scenarios=${scenarioChecks.length} allGeometryOk=${allGeometryOk} allHashesMatch=${allHashesMatch} ${isModularMasonApp ? `masonBatchActive=${masonBatchActive} zeroCopy=${Boolean(verifyDone.zeroCopyDirectBuffer)}` : `zeroMasonKit=${zeroMasonKit}`} flushes=${sabFlushes} cmds=${sabOps}`,
   );
   return {
     app: appId,
-    ok: Boolean(verifyDone.ok && allHashesMatch && allGeometryOk && zeroMasonKit),
+    ok: Boolean(verifyDone.ok && allHashesMatch && allGeometryOk && backendCheckOk),
     allHashesMatch,
     allGeometryOk,
     zeroMasonKit,
+    masonBatchActive,
+    zeroCopyDirectBuffer: Boolean(verifyDone.zeroCopyDirectBuffer),
     masonV2Active,
     sabActive,
     sabFlushes,
@@ -517,11 +531,15 @@ function buildMarkdownReport(report) {
     : (report.verification ? [report.verification] : []);
   for (const v of verList) {
     const tag = v.app ? `\`${v.app}\`` : 'app';
-    const backendLabel = v.masonV2Active ? 'Mason v2 SAB (`BACKEND_MASON = 2`)' : 'Standard SAB (`BACKEND_STANDARD = 1`)';
     lines.push(`- **${tag} on-device geometry check (size S, all ${v.scenarios.length} scenarios):** ${v.allGeometryOk ? 'PASS (0 collapsed views, all mutations verified)' : 'FAIL'}`);
-    lines.push(`- **${tag} Zero-MasonKit check:** ${v.zeroMasonKit ? 'PASS (`[MASON_NATIVE]` never initialized; MasonKit completely absent from APK)' : 'FAIL'}`);
-    if (v.sabActive !== undefined) {
-      lines.push(`- **${tag} ${backendLabel}:** ${v.sabActive ? `ACTIVE (\`${v.sabFlushes}\` flushes, \`${v.sabOps}\` SAB ops, SPI backends=\`[${(v.backends || []).join(', ')}]\`)` : 'INACTIVE (fallback JNI)'}`);
+    if (v.masonBatchActive) {
+      lines.push(`- **${tag} Modular MasonKit Batch Protocol:** ACTIVE (\`${v.sabFlushes}\` flushes, \`${v.sabOps}\` batch cmds, zeroCopyDirectBuffer=\`${Boolean(v.zeroCopyDirectBuffer)}\`)`);
+    } else {
+      const backendLabel = v.masonV2Active ? 'Mason v2 SAB (`BACKEND_MASON = 2`)' : 'Standard SAB (`BACKEND_STANDARD = 1`)';
+      lines.push(`- **${tag} Zero-MasonKit check:** ${v.zeroMasonKit ? 'PASS (`[MASON_NATIVE]` never initialized; MasonKit completely absent from APK)' : 'FAIL'}`);
+      if (v.sabActive !== undefined) {
+        lines.push(`- **${tag} ${backendLabel}:** ${v.sabActive ? `ACTIVE (\`${v.sabFlushes}\` flushes, \`${v.sabOps}\` SAB ops, SPI backends=\`[${(v.backends || []).join(', ')}]\`)` : 'INACTIVE (fallback JNI)'}`);
+      }
     }
   }
   lines.push('');
@@ -539,9 +557,13 @@ function buildMarkdownReport(report) {
   }
 
   const ratioPairs = [
-    ['bench-mason-xplat', 'native-android', '`mason-v2` vs `native`'],
-    ['bench-mason-xplat', 'bench-compat-legacy', '`mason-v2` vs `compat`'],
-    ['bench-mason-xplat', 'native-android-mason', '`mason-v2` vs `native-mason`'],
+    ['bench-mason-xplat', 'ns-core-mason', '`next-mason` vs `ns-core-mason`'],
+    ['bench-mason-xplat', 'native-android-mason', '`next-mason` vs `native-mason`'],
+    ['bench-mason-xplat', 'native-android', '`next-mason` vs `native`'],
+    ['bench-mason-xplat', 'ns-core', '`next-mason` vs `ns-core`'],
+    ['bench-mason-xplat', 'bench-compat-legacy', '`next-mason` vs `compat`'],
+    ['ns-core-mason', 'native-android-mason', '`ns-core-mason` vs `native-mason`'],
+    ['ns-core-mason', 'native-android', '`ns-core-mason` vs `native`'],
     ['bench-compat-legacy', 'bench-aot-xplat', '`compat` vs `aot`'],
     ['bench-compat-legacy', 'ns-core', '`compat` vs `ns-core`'],
     ['bench-aot-xplat', 'native-android', '`aot` vs `native`'],
@@ -619,6 +641,27 @@ function buildMarkdownReport(report) {
   }
   lines.push('');
 
+  const hasDeltaPhases = apps.some((a) =>
+    mountScenarios.some((sc) => report.aggregated[a]?.[`${sc}/${phaseSize}`]?.phases?.['mount.encodeMs']),
+  );
+  if (hasDeltaPhases) {
+    lines.push(`## Batch Sub-Phase Breakdown (Size ${phaseSize} Mount Median ms)`);
+    lines.push('');
+    lines.push('| Scenario | App | `encodeMs` | `execMs` | `layoutMs` | `drawMs` | Painted Total |');
+    lines.push('|---|---|---:|---:|---:|---:|---:|');
+    for (const sc of mountScenarios) {
+      for (const a of apps) {
+        const agg = report.aggregated[a]?.[`${sc}/${phaseSize}`];
+        if (!agg?.phases?.['mount.encodeMs']) continue;
+        const fmt = (s) => (s ? s.median.toFixed(2) : '-');
+        lines.push(
+          `| \`${sc}\` | \`${APP_DEFS[a].shortTitle}\` | ${fmt(agg.phases['mount.encodeMs'])} | ${fmt(agg.phases['mount.execMs'])} | ${fmt(agg.phases['mount.layoutMs'])} | ${fmt(agg.phases['mount.drawMs'])} | ${fmt(agg.samples?.mount)} |`,
+        );
+      }
+    }
+    lines.push('');
+  }
+
   lines.push('## Notes & Methodology');
   lines.push('');
   lines.push(`- All ${apps.length} apps are release builds compiled ahead-of-time on device via \`adb shell cmd package compile -m speed -f <pkg>\` prior to measurement.`);
@@ -626,7 +669,10 @@ function buildMarkdownReport(report) {
     lines.push('- **`bench-aot-xplat`:** Pure Kotlin/DEX release APK built with `@nstudio/nativescript-compiler@9.2.0-alpha.57` + `@nativescript/core@9.2.0-next.20` (`release.narrowKitKeeps: true`, `0` native `.so` libraries, `0` JS bundles). Runs the exact `xplat-benchmarks` `ns-core-compiled` TypeScript source compiled to Kotlin.');
   }
   if (apps.includes('bench-mason-xplat')) {
-    lines.push('- **`bench-mason-xplat`:** Stripped single-ABI (`arm64-v8a`) APK with headless Rust `ns-mason-core` v2.1.0 (`libns_mason_v2.so`, zero `masonkit-release.aar`). Drives real Android platform views via `NsMasonBackend` (`BACKEND_MASON = 2`) with view flattening over the 1-N-API + 1-JNI-call SharedArrayBuffer (`ns_kernel_flush` -> `executeBatch`) pipeline.');
+    lines.push('- **`bench-mason-xplat`:** Stripped single-ABI (`arm64-v8a`) release APK driving NativeScript Next modular `masonkit-release.aar` (`libmasonnative.so`) + `NsMasonBatchAndroid` via `MASON_BATCH_PROTOCOL v1` (`MasonBatchEncoder`, 1-crossing zero-copy `DirectByteBuffer` + binary 920B `OP_WRITE_STYLE_BYTES`/`OP_COMMIT_STYLE`).');
+  }
+  if (apps.includes('ns-core-mason')) {
+    lines.push('- **`ns-core-mason`:** `@nativescript/core` + `@triniwiz/nativescript-masonkit` release APK from `xplat-benchmarks`.');
   }
   if (apps.includes('bench-compat-legacy')) {
     lines.push('- **`bench-compat-legacy`:** Stripped single-ABI (`arm64-v8a`) APK with zero MasonKit (`0 libmasonnative.so`, `0 masonkit`, `0 NsMasonBackend`). Boots via `mountAndroidStandardRoot()` into the modular `NsStandardBackend` (`BACKEND_STANDARD = 1`, discovered via `META-INF/services/org.nativescript.experiment.NsLayoutBackend`) over the 1-N-API + 1-JNI-call SharedArrayBuffer (`ns_kernel_flush` -> `executeBatch`) pipeline with lazy `nativeView` proxy materialization.');
@@ -902,9 +948,13 @@ async function main() {
 
   const geomeans = {};
   const geomeanPairs = [
-    ['mason-v2 / native-android', 'bench-mason-xplat', 'native-android'],
-    ['mason-v2 / compat-standard', 'bench-mason-xplat', 'bench-compat-legacy'],
-    ['mason-v2 / native-mason', 'bench-mason-xplat', 'native-android-mason'],
+    ['next-mason / ns-core-mason', 'bench-mason-xplat', 'ns-core-mason'],
+    ['next-mason / native-mason', 'bench-mason-xplat', 'native-android-mason'],
+    ['next-mason / native-android', 'bench-mason-xplat', 'native-android'],
+    ['next-mason / ns-core', 'bench-mason-xplat', 'ns-core'],
+    ['next-mason / compat-standard', 'bench-mason-xplat', 'bench-compat-legacy'],
+    ['ns-core-mason / native-mason', 'ns-core-mason', 'native-android-mason'],
+    ['ns-core-mason / native-android', 'ns-core-mason', 'native-android'],
     ['compat-standard / native-android', 'bench-compat-legacy', 'native-android'],
     ['native-mason / native-android', 'native-android-mason', 'native-android'],
     ['compat-standard / aot-alpha57', 'bench-compat-legacy', 'bench-aot-xplat'],

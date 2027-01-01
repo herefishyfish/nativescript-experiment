@@ -123,6 +123,9 @@ describe('@ns-experiment/layout-mason-android modular companion package', () => 
     expect(fs.existsSync(includeGradlePath)).toBe(true);
     const includeGradle = fs.readFileSync(includeGradlePath, 'utf8');
     expect(includeGradle).toContain('masonkit-release.aar');
+    expect(includeGradle).toContain('com.github.bumptech.glide:glide:4.16.0');
+    expect(includeGradle).toContain('org.nativescript:fontmanager:1.0.20');
+    expect(includeGradle).toContain('com.google.code.gson:gson:2.10');
     expect(includeGradle).not.toContain('src/main/jniLibs');
     expect(includeGradle).not.toContain('libns_mason_v2.so');
   });
@@ -236,6 +239,27 @@ describe('@ns-experiment/layout-mason-android modular companion package', () => 
     expect(kt).toContain('fun getRect(nodeId: Int, out: FloatArray): Boolean');
     expect(kt).toContain('fun setEventListener(listener: BatchEventListener?)');
     expect(kt).toContain('fun clear()');
+    // Guard against Kotlin 2.x JVM signature clashes between instance methods and @JvmStatic companion methods
+    const [instanceSection, companionSection] = kt.split('companion object');
+    expect(companionSection).toBeDefined();
+    for (const jvmName of [
+      'execInstance',
+      'execBytesInstance',
+      'getViewInstance',
+      'getNodeInstance',
+      'registerForeignViewInstance',
+      'getRectInstance',
+      'getRectArrayInstance',
+      'setEventListenerInstance',
+      'setImageLoaderInstance',
+      'getImageLoaderInstance',
+      'setAppFolderInstance',
+      'setDeviceScaleInstance',
+      'clearInstance',
+    ]) {
+      expect(instanceSection).toContain(`@JvmName("${jvmName}")`);
+    }
+    expect(companionSection).not.toContain('@JvmName(');
     expect(kt).not.toContain('NsMasonBackend');
     expect(kt).not.toContain('NsMasonViews');
 

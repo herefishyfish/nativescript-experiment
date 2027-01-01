@@ -886,9 +886,10 @@ const localMainDir = path.join(localAppResDir, 'src', 'main');
 const hasDistinctLocalMain =
   existsSync(localMainDir) && path.resolve(localMainDir) !== path.resolve(templateMainDir);
 
-// Clear previously staged experiment sources, SPI service files, and AAR libs so removed
+// Clear previously staged experiment & mason sources, SPI service files, and AAR libs so removed
 // dependencies never linger across incremental builds.
 rmSync(path.join(appMainDir, 'java', 'org', 'nativescript', 'experiment'), { recursive: true, force: true });
+rmSync(path.join(appMainDir, 'java', 'org', 'nativescript', 'mason'), { recursive: true, force: true });
 rmSync(path.join(appMainDir, 'res', 'animator'), { recursive: true, force: true });
 rmSync(path.join(appMainDir, 'resources', 'META-INF', 'services'), { recursive: true, force: true });
 rmSync(path.join(stagedResourcesAndroidDir, 'libs'), { recursive: true, force: true });
