@@ -7,13 +7,14 @@
   "scripts": {
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "android:build": "node ../../scripts/build-android-app.mjs . --app-id=org.nativescript.experiment.blueskyreact --app-name=\"Bluesky React\" --backend=standard --abis=arm64-v8a --release"
+    "android:build": "node ../../scripts/build-android-app.mjs . --app-id=org.nativescript.experiment.blueskyreact --app-name=\"Bluesky React\" --abis=arm64-v8a --release",
+    "android:build:standard": "node ../../scripts/build-android-app.mjs . --app-id=org.nativescript.experiment.blueskyreact --app-name=\"Bluesky React\" --backend=standard --abis=arm64-v8a --release"
   },
   "dependencies": {
-    "@ns-experiment/compat": "workspace:*",
     "@ns-experiment/core": "workspace:*",
     "@ns-experiment/image-cache": "workspace:*",
     "@ns-experiment/kernel": "workspace:*",
+    "@ns-experiment/layout-mason": "workspace:*",
     "@ns-experiment/react": "workspace:*",
     "@ns-experiment/widget-animations": "workspace:*",
     "@ns-experiment/widget-collection-view": "workspace:*",

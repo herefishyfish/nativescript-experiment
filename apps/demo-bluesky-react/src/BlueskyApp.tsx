@@ -1624,7 +1624,7 @@ function BlueskyTabsScreen({
               >
                 <Text text="React 19 Direct-to-SAB" style={{ fontSize: 15, fontWeight: 'bold', color: palette.textPrimary }} />
                 <Text
-                  text={`Renderer: @ns-experiment/react (React 19 + C11 SAB)\nBackend: NsStandardBackend (pure Kotlin views, 0 compat layer)\nNavigation: ${nav.isFragmentBacked ? 'ns/FragmentHost (AndroidX Fragments)' : 'NSA1 Stack'}\nWidgets: ns/CollectionView · ns/TextView · ns/ActivityIndicator · FormattedString · 0xA8 Gestures\nImage cache: @ns-experiment/image-cache (${ImageCacheIt.getActiveEngine()})\nN-API UI: ${host?.isNativeNapiBackend ? 'active' : 'fallback'} · Active nodes: ${host?.activeNodeCount ?? 0}`}
+                  text={`Renderer: @ns-experiment/react (React 19 + C11 SAB)\nBackend: NsMasonKitBackend (Modular MasonKit + Rust Taffy)\nNavigation: ${nav.isFragmentBacked ? 'ns/FragmentHost (AndroidX Fragments)' : 'NSA1 Stack'}\nWidgets: ns/CollectionView · ns/TextView · ns/ActivityIndicator · FormattedString · 0xA8 Gestures\nImage cache: @ns-experiment/image-cache (${ImageCacheIt.getActiveEngine()})\nN-API UI: ${host?.isNativeNapiBackend ? 'active' : 'fallback'} · Active nodes: ${host?.activeNodeCount ?? 0}`}
                   style={{ fontSize: 12, color: palette.textSecondary, textWrap: true }}
                 />
               </View>

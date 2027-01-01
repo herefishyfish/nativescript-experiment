@@ -131,11 +131,24 @@ function buildAndroidAar(abis, { withMason }) {
     }
   }
 
-  // Stage compileOnly runtime AAR (remove any legacy masonkit-release.aar from older builds).
+  // Stage compileOnly runtime AAR (and modular masonkit-release.aar when --with-mason).
   const libsDir = path.join(aarProjectDir, 'library', 'libs');
   mkdirSync(libsDir, { recursive: true });
   cpSync(runtimeAarSrc, path.join(libsDir, 'nativescript-optimized.aar'));
-  rmSync(path.join(libsDir, 'masonkit-release.aar'), { force: true });
+  if (withMason) {
+    const masonKitAarSrc = path.join(
+      repoRoot,
+      'packages',
+      'layout-mason-android',
+      'platforms',
+      'android',
+      'libs',
+      'masonkit-release.aar',
+    );
+    cpSync(masonKitAarSrc, path.join(libsDir, 'masonkit-release.aar'));
+  } else {
+    rmSync(path.join(libsDir, 'masonkit-release.aar'), { force: true });
+  }
 
   const gradlew = path.join(aarProjectDir, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew');
   const env = { ...process.env };
@@ -600,50 +613,22 @@ function stagePackageFiles(pkgDir, { version, builtAar, withMason }) {
   if (withMason) {
     const androidMasonRoot = path.join(repoRoot, 'packages', 'layout-mason-android', 'platforms', 'android');
     const masonKitAarSrc = path.join(androidMasonRoot, 'libs', 'masonkit-release.aar');
-    const masonBatchKtSrc = path.join(
-      androidMasonRoot,
-      'java',
-      'org',
-      'nativescript',
-      'mason',
-      'NsMasonBatchAndroid.kt',
-    );
     if (!existsSync(masonKitAarSrc)) {
       throw new Error(
         `Modular Android masonkit-release.aar missing at ${masonKitAarSrc}. Ensure @ns-experiment/layout-mason-android modular prebuilts are staged.`,
       );
     }
-    if (!existsSync(masonBatchKtSrc)) {
-      throw new Error(
-        `Modular Android NsMasonBatchAndroid.kt missing at ${masonBatchKtSrc}.`,
-      );
-    }
+    // `NsMasonBatchAndroid` + `NsMasonKitBackend` are pre-compiled inside `ns-experiment-android-release.aar`,
+    // so only the runtime `masonkit-release.aar` needs to be staged alongside it (zero tempPlugin Kotlin build).
     cpSync(masonKitAarSrc, path.join(androidPlatformDir, 'masonkit-release.aar'));
-    const masonBatchKtDst = path.join(
-      androidPlatformDir,
-      'java',
-      'org',
-      'nativescript',
-      'mason',
-      'NsMasonBatchAndroid.kt',
-    );
-    mkdirSync(path.dirname(masonBatchKtDst), { recursive: true });
-    cpSync(masonBatchKtSrc, masonBatchKtDst);
   }
 
-  const masonBatchAndroidGradleSnippet = withMason
-    ? `
-def nsMasonBatchJavaDir = buildscript?.sourceFile?.parentFile ? new File(buildscript.sourceFile.parentFile, 'java') : null
-if (nsMasonBatchJavaDir != null && nsMasonBatchJavaDir.exists()) {
-    android.sourceSets.main.java.srcDirs += nsMasonBatchJavaDir
-}
-`
-    : '';
+  const masonBatchAndroidGradleSnippet = '';
 
   const includeGradle = `dependencies {
     implementation 'com.google.code.gson:gson:2.10'
     implementation 'com.github.bumptech.glide:glide:4.16.0'
-    implementation 'org.nativescript:fontmanager:1.0.8'
+    implementation 'org.nativescript:fontmanager:1.0.20'
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
     implementation 'androidx.fragment:fragment-ktx:1.8.5'
 }

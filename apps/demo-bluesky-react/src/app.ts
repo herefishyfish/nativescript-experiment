@@ -7,4 +7,4 @@ installGlobals();
 export { App };
 export { VERIFY_TAG, type AndroidRuntimeBridge } from '@ns-experiment/react';
 
-runNativeScriptReactApp(App, { backend: 'standard' });
+runNativeScriptReactApp(App);
