@@ -2113,9 +2113,41 @@ function syncMasonPseudoState(view: View): void {
 
 const lastSyncedEventMask = new WeakMap<View, number>();
 
-function computeMasonEventMask(view: View): number {
+function hasAndroidTouchGesture(view: View): boolean {
+  if (
+    view.hasListeners('pan') ||
+    view.hasListeners('swipe') ||
+    view.hasListeners('doubleTap') ||
+    view.hasListeners('longPress') ||
+    view.hasListeners('touch')
+  ) {
+    return true;
+  }
+  const getObs = (view as unknown as { getGestureObservers?: (t: number) => unknown[] | undefined })
+    .getGestureObservers;
+  if (typeof getObs === 'function') {
+    // GestureTypes bitmask: doubleTap=2, pan=8, swipe=16, longPress=64, touch=128
+    return (
+      (getObs.call(view, 2)?.length ?? 0) > 0 ||
+      (getObs.call(view, 8)?.length ?? 0) > 0 ||
+      (getObs.call(view, 16)?.length ?? 0) > 0 ||
+      (getObs.call(view, 64)?.length ?? 0) > 0 ||
+      (getObs.call(view, 128)?.length ?? 0) > 0
+    );
+  }
+  return false;
+}
+
+function computeMasonEventMask(view: View, adapterKind?: MasonV2HostAdapter['kind']): number {
   let mask = MasonEventMask.NONE;
-  if (view.hasListeners('tap') || view.hasListeners('click')) mask |= MasonEventMask.TAP;
+  if (view.hasListeners('tap') || view.hasListeners('click')) {
+    // On android-batch, when touch gestures (pan/swipe/doubleTap/longPress/touch) are active,
+    // gestures.ts's unified OnTouchListener exclusively owns `tap` with touch-slop mutual exclusion
+    // so drags never fire `tap`, taps never double-fire, and child TextViews don't hijack DOWN.
+    if (adapterKind !== 'android-batch' || !hasAndroidTouchGesture(view)) {
+      mask |= MasonEventMask.TAP;
+    }
+  }
   if (
     view.hasListeners('pointerdown') ||
     view.hasListeners('pointerup') ||
@@ -2159,7 +2191,7 @@ function computeMasonEventMask(view: View): number {
 function syncMasonAdapterEventMask(view: View): void {
   const b = getMasonBinding(view);
   if (!b || b.nodeId === 0) return;
-  const mask = computeMasonEventMask(view);
+  const mask = computeMasonEventMask(view, b.adapter.kind);
   const prev = lastSyncedEventMask.get(view) ?? 0;
   if (prev === mask) return;
   lastSyncedEventMask.set(view, mask);
@@ -2628,6 +2660,12 @@ function mountViaAdapter(
     ) {
       attachForeignChildToAdapter(view, binding, child, i);
     }
+  }
+
+  // Attach Android touch gesture listeners (pan/swipe/doubleTap/longPress/touch) registered
+  // before `_setupUI`. Tap-only Mason views stay zero-proxy via MasonBatchExecutor EVENT_TAP.
+  if (binding.nodeId !== 0 && adapter.kind === 'android-batch') {
+    (view as unknown as { _syncSabGestures?: () => void })._syncSabGestures?.();
   }
 }
 

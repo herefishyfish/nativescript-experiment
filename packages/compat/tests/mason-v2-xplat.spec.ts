@@ -2226,4 +2226,183 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     flushMasonBatchQueue();
     installNativeViewBridge(null);
   });
+
+  it('wires Android touch gestures on android-batch MasonViews while keeping tap-only views zero-proxy and preventing double-fire', () => {
+    const g = globalThis as Record<string, any>;
+    const prevAndroid = g['android'];
+    const prevBatch = g['__nsMasonAndroidBatch'];
+
+    const eventMasks = new Map<number, number>();
+    const nativeViews = new Map<
+      number,
+      {
+        id: number;
+        touchListener: { onTouch(v: unknown, ev: unknown): boolean } | null;
+        clickListener: unknown;
+        setOnTouchListener: (l: any) => void;
+        setOnClickListener: (l: any) => void;
+        setClickable: (v: boolean) => void;
+        getResources: () => { getDisplayMetrics: () => { density: number } };
+        getParent: () => { requestDisallowInterceptTouchEvent: (b: boolean) => void };
+      }
+    >();
+    const getViewCalls: number[] = [];
+
+    const makeFakeAndroidView = (id: number) => {
+      const v = {
+        id,
+        touchListener: null as { onTouch(v: unknown, ev: unknown): boolean } | null,
+        clickListener: null as unknown,
+        setOnTouchListener(l: any) {
+          v.touchListener = l;
+        },
+        setOnClickListener(l: any) {
+          v.clickListener = l;
+        },
+        setClickable() {},
+        getResources: () => ({ getDisplayMetrics: () => ({ density: 1 }) }),
+        getParent: () => ({ requestDisallowInterceptTouchEvent() {} }),
+      };
+      return v;
+    };
+
+    const makeMotionEvent = (action: number, x: number, y: number) => ({
+      getActionMasked: () => action,
+      getAction: () => action,
+      getRawX: () => x,
+      getRawY: () => y,
+      getX: () => x,
+      getY: () => y,
+      getPointerCount: () => 1,
+      getActionIndex: () => 0,
+    });
+
+    g['android'] = {
+      view: {
+        View: {
+          OnTouchListener: class {
+            onTouch: (v: unknown, ev: unknown) => boolean;
+            constructor(impl: { onTouch(v: unknown, ev: unknown): boolean }) {
+              this.onTouch = impl.onTouch;
+            }
+          },
+          OnClickListener: class {
+            onClick: () => void;
+            constructor(impl: { onClick(): void }) {
+              this.onClick = impl.onClick;
+            }
+          },
+        },
+      },
+    };
+
+    const batchBridge: MasonBatchAndroidBridge = {
+      exec: (_ctx: unknown, cmdBuf: Uint8Array, _cmdLen: number, strBuf: Uint8Array | null) => {
+        const decoded = decodeMasonBatch(cmdBuf, strBuf ?? new Uint8Array(0));
+        for (const cmd of decoded.commands) {
+          if (cmd.opcode === MasonBatchOpcode.OP_CREATE_NODE) {
+            nativeViews.set(cmd.nodeId, makeFakeAndroidView(cmd.nodeId));
+          } else if (cmd.opcode === MasonBatchOpcode.OP_SET_EVENT_MASK) {
+            eventMasks.set(cmd.nodeId, cmd.eventMask);
+          }
+        }
+        return decoded.commands.length;
+      },
+      execBytes: () => -1,
+      getView: (id: number) => {
+        getViewCalls.push(id);
+        return nativeViews.get(id) ?? null;
+      },
+      setEventListener: () => {},
+    };
+
+    try {
+      installNativeViewBridge({
+        platform: 'android',
+        context: { androidContext: true },
+        registerNativeView: () => 0,
+      });
+      g['__nsMasonAndroidBatch'] = batchBridge;
+
+      const root = new MasonView();
+      const tapOnly = new MasonView();
+      const panOnly = new MasonView();
+      const miniPlayer = new MasonView();
+
+      const tapOnlyEvents: string[] = [];
+      const panOnlyEvents: Array<{ state: number; dx: number; dy: number }> = [];
+      const miniEvents: string[] = [];
+
+      tapOnly.on('tap', () => tapOnlyEvents.push('tap'));
+      panOnly.on('pan', (ev: any) => panOnlyEvents.push({ state: ev.state, dx: ev.deltaX, dy: ev.deltaY }));
+      miniPlayer.on('tap', () => miniEvents.push('tap'));
+      miniPlayer.on('pan', (ev: any) => miniEvents.push(`pan:${ev.state}:${ev.deltaX}`));
+
+      root.addChild(tapOnly);
+      root.addChild(panOnly);
+      root.addChild(miniPlayer);
+      root._setupUI(null);
+      flushMasonBatchQueue();
+
+      // Node IDs: root=1, tapOnly=2, panOnly=3, miniPlayer=4
+      // 1. Tap-only view stays zero-proxy (getView NOT called) and uses EVENT_TAP
+      expect(getViewCalls).not.toContain(2);
+      expect(eventMasks.get(2)! & MasonBatchEventMask.TapClick).toBe(MasonBatchEventMask.TapClick);
+      // Even after nativeView is lazily read (e.g. by animations) and another tap listener added,
+      // no duplicate OnClickListener is installed.
+      const tapOnlyNative = tapOnly.nativeView as ReturnType<typeof makeFakeAndroidView>;
+      expect(tapOnlyNative.id).toBe(2);
+      tapOnly.on('tap', () => tapOnlyEvents.push('tap2'));
+      expect(tapOnlyNative.clickListener).toBeNull();
+      expect(tapOnlyNative.touchListener).toBeNull();
+
+      // 2. Pan-only view materializes on mount, installs OnTouchListener, and dispatches pan
+      const panNative = nativeViews.get(3)!;
+      expect(panNative.touchListener).not.toBeNull();
+      expect(panNative.touchListener!.onTouch(panNative, makeMotionEvent(0, 100, 100))).toBe(true);
+      expect(panNative.touchListener!.onTouch(panNative, makeMotionEvent(2, 100, 160))).toBe(true);
+      expect(panNative.touchListener!.onTouch(panNative, makeMotionEvent(1, 100, 180))).toBe(true);
+      expect(panOnlyEvents).toEqual([
+        { state: 1, dx: 0, dy: 0 },
+        { state: 2, dx: 0, dy: 60 },
+        { state: 3, dx: 0, dy: 80 },
+      ]);
+
+      // 3. Combined tap + pan (mini-player) omits EVENT_TAP so tap never double-fires and pan suppresses tap
+      expect((eventMasks.get(4) ?? 0) & MasonBatchEventMask.TapClick).toBe(0);
+      const miniNative = nativeViews.get(4)!;
+      expect(miniNative.touchListener).not.toBeNull();
+      // Short touch -> single tap
+      miniNative.touchListener!.onTouch(miniNative, makeMotionEvent(0, 50, 50));
+      miniNative.touchListener!.onTouch(miniNative, makeMotionEvent(1, 52, 51));
+      expect(miniEvents).toEqual(['tap']);
+      // Horizontal drag -> pan only, no tap
+      miniEvents.length = 0;
+      miniNative.touchListener!.onTouch(miniNative, makeMotionEvent(0, 200, 50));
+      miniNative.touchListener!.onTouch(miniNative, makeMotionEvent(2, 120, 50));
+      miniNative.touchListener!.onTouch(miniNative, makeMotionEvent(1, 100, 50));
+      expect(miniEvents).toEqual(['pan:1:0', 'pan:2:-80', 'pan:3:-100']);
+
+      // 4. Dynamic upgrade & downgrade on tapOnly view toggles EVENT_TAP and OnTouchListener cleanly
+      const dynPan = () => {};
+      tapOnly.on('pan', dynPan);
+      flushMasonBatchQueue();
+      expect(tapOnlyNative.touchListener).not.toBeNull();
+      expect((eventMasks.get(2) ?? 0) & MasonBatchEventMask.TapClick).toBe(0);
+
+      tapOnly.off('pan', dynPan);
+      flushMasonBatchQueue();
+      expect(tapOnlyNative.touchListener).toBeNull();
+      expect((eventMasks.get(2) ?? 0) & MasonBatchEventMask.TapClick).toBe(MasonBatchEventMask.TapClick);
+
+      root._tearDownUI(true);
+      flushMasonBatchQueue();
+    } finally {
+      installNativeViewBridge(null);
+      if (prevAndroid === undefined) delete g['android'];
+      else g['android'] = prevAndroid;
+      if (prevBatch === undefined) delete g['__nsMasonAndroidBatch'];
+      else g['__nsMasonAndroidBatch'] = prevBatch;
+    }
+  });
 });

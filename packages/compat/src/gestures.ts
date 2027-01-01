@@ -331,6 +331,28 @@ function syncAndroidGestureListeners(target: View): void {
     return;
   }
 
+  const isMasonAdapterView =
+    (target as unknown as { isMasonV2?: boolean }).isMasonV2 === true &&
+    target._sabNodeId === 0;
+
+  // Adapter-backed Mason v2 views (e.g. Android NsMasonBatchAndroid) handle tap-only
+  // views via MasonBatchExecutor EVENT_TAP with zero V8 proxy overhead. Avoid
+  // materializing nativeViewProtected or installing a duplicate OnClickListener here.
+  if (isMasonAdapterView && !hasTouchGestures) {
+    if (host[ANDROID_TOUCH_ACTIVE_SYMBOL] === true) {
+      (host[ANDROID_TOUCH_CLEANUP_SYMBOL] as (() => void) | undefined)?.();
+      host[ANDROID_TOUCH_CLEANUP_SYMBOL] = undefined;
+      const existingNative = target._nativeView as
+        | { setOnTouchListener?: (l: unknown) => void }
+        | undefined;
+      existingNative?.setOnTouchListener?.(null);
+      host[ANDROID_TOUCH_LISTENER_SYMBOL] = undefined;
+      host[ANDROID_TOUCH_ACTIVE_SYMBOL] = false;
+      (target as unknown as { _onMasonCssStateChanged?: () => void })._onMasonCssStateChanged?.();
+    }
+    return;
+  }
+
   // If upgrading from SAB tap-only to unified OnTouchListener (e.g. tap + pan on same view),
   // disable SAB click listener so tap does not double-fire alongside OnTouchListener.
   if (
@@ -348,10 +370,12 @@ function syncAndroidGestureListeners(target: View): void {
     );
   }
 
+  const canMaterializeLazy =
+    (target._sabNodeId !== 0 && target._sabSession !== null) ||
+    (isMasonAdapterView && target._hasNativeView === true);
+
   const native = (target._nativeView ??
-    (hasTouchGestures && target._sabNodeId !== 0 && target._sabSession !== null
-      ? target.nativeViewProtected
-      : undefined)) as
+    (hasTouchGestures && canMaterializeLazy ? target.nativeViewProtected : undefined)) as
     | {
         setOnClickListener?: (l: unknown) => void;
         setOnTouchListener?: (l: unknown) => void;
@@ -765,6 +789,9 @@ function syncAndroidGestureListeners(target: View): void {
       host[ANDROID_TOUCH_LISTENER_SYMBOL] = listener;
       host[ANDROID_TOUCH_ACTIVE_SYMBOL] = true;
       native.setOnTouchListener(listener);
+      if (isMasonAdapterView) {
+        (target as unknown as { _onMasonCssStateChanged?: () => void })._onMasonCssStateChanged?.();
+      }
     }
     return;
   }
