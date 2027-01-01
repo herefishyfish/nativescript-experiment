@@ -316,6 +316,12 @@ describe('@ns-experiment/layout-mason-android modular companion package', () => 
     // OP_WIDGET_TEXT defaults to flex-row + align-items:center so explicit-height text boxes vertically
     // center like NsTextHost without overriding horizontal textAlign.
     expect(backendKt).toMatch(/OP_WIDGET_TEXT\s*->[\s\S]*?s\.display\s*=\s*Display\.Flex[\s\S]*?s\.flexDirection\s*=\s*FlexDirection\.Row[\s\S]*?s\.alignItems\s*=\s*AlignItems\.Center/);
+    // SwitchCompat and SeekBar must emit canonical checkedChange / valueChange events expected by
+    // packages/host and all 5 framework adapters (Angular, Vue, React, Solid, XML).
+    expect(backendKt).toContain('emitNodeValueEvent(rec.nodeId, "checkedChange"');
+    expect(backendKt).toContain('emitNodeValueEvent(rec.nodeId, "valueChange"');
+    expect(backendKt).not.toContain('"switchChange"');
+    expect(backendKt).not.toContain('"sliderChange"');
 
     // Compat Standard backend OP_LABEL defaults to Gravity.START or Gravity.CENTER_VERTICAL.
     const standardBackendPath = path.join(

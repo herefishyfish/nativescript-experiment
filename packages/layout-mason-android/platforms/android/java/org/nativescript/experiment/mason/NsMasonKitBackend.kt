@@ -447,7 +447,7 @@ class NsMasonKitBackend :
             is SwitchCompat -> {
                 v.setOnCheckedChangeListener { _, isChecked ->
                     if (!rec.suppressEvents) {
-                        host.emitNodeValueEvent(rec.nodeId, "switchChange", if (isChecked) "true" else "false")
+                        host.emitNodeValueEvent(rec.nodeId, "checkedChange", if (isChecked) "true" else "false")
                     }
                 }
             }
@@ -463,11 +463,15 @@ class NsMasonKitBackend :
                                 raw
                             }.coerceIn(rec.sliderMin, rec.sliderMax)
                             rec.sliderValue = snapped
-                            host.emitNodeValueEvent(rec.nodeId, "sliderChange", snapped.toString())
+                            host.emitNodeValueEvent(rec.nodeId, "valueChange", snapped.toString())
                         }
                     }
-                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                        seekBar?.parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                        seekBar?.parent?.requestDisallowInterceptTouchEvent(false)
+                    }
                 })
             }
         }
@@ -970,9 +974,16 @@ class NsMasonKitBackend :
         val sw = rec.view as? SwitchCompat ?: return
         when (propId) {
             1 -> {
-                rec.suppressEvents = true
-                sw.isChecked = arg0 != 0
-                rec.suppressEvents = false
+                val checked = arg0 != 0
+                if (sw.isChecked != checked) {
+                    val prevSuppress = rec.suppressEvents
+                    rec.suppressEvents = true
+                    try {
+                        sw.isChecked = checked
+                    } finally {
+                        rec.suppressEvents = prevSuppress
+                    }
+                }
             }
             2 -> sw.isEnabled = arg0 != 0
             3 -> {
@@ -1020,10 +1031,15 @@ class NsMasonKitBackend :
     private fun syncSeekBarProgress(sb: SeekBar, rec: MasonNodeRecord) {
         val span = (rec.sliderMax - rec.sliderMin).coerceAtLeast(0.0001f)
         val frac = ((rec.sliderValue - rec.sliderMin) / span).coerceIn(0f, 1f)
+        val targetProgress = (frac * 1000f).roundToInt()
+        val prevSuppress = rec.suppressEvents
         rec.suppressEvents = true
-        sb.max = 1000
-        sb.progress = (frac * 1000f).roundToInt()
-        rec.suppressEvents = false
+        try {
+            if (sb.max != 1000) sb.max = 1000
+            if (sb.progress != targetProgress) sb.progress = targetProgress
+        } finally {
+            rec.suppressEvents = prevSuppress
+        }
     }
 
     override fun dispatchWidgetStr(
