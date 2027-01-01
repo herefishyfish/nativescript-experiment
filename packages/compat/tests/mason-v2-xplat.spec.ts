@@ -2395,6 +2395,42 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
       expect(tapOnlyNative.touchListener).toBeNull();
       expect((eventMasks.get(2) ?? 0) & MasonBatchEventMask.TapClick).toBe(MasonBatchEventMask.TapClick);
 
+      // 5. getBoundingClientRect returns window-relative CSS DIPs (matching PointerDispatch clientX/clientY)
+      // and setPointerCapture/releasePointerCapture forward to the native Mason Element.
+      const capturedIds: number[] = [];
+      const releasedIds: number[] = [];
+      const sliderView = new MasonView();
+      root.addChild(sliderView);
+      sliderView._setupUI(null);
+      flushMasonBatchQueue();
+      const sliderNodeId = 5;
+      nativeViews.set(sliderNodeId, {
+        ...makeFakeAndroidView(sliderNodeId),
+        getResources: () => ({ getDisplayMetrics: () => ({ density: 2.5 }) }),
+        getWidth: () => 70, // 28 dp * 2.5
+        getHeight: () => 350, // 140 dp * 2.5
+        getLocationInWindow: (out: number[]) => {
+          out[0] = 100; // 40 dp * 2.5
+          out[1] = 1500; // 600 dp * 2.5
+        },
+        setPointerCapture: (id: number) => {
+          capturedIds.push(id);
+          return true;
+        },
+        releasePointerCapture: (id: number) => {
+          releasedIds.push(id);
+        },
+      } as any);
+      const rect = sliderView.getBoundingClientRect();
+      expect(rect.left).toBeCloseTo(40, 4);
+      expect(rect.top).toBeCloseTo(600, 4);
+      expect(rect.width).toBeCloseTo(28, 4);
+      expect(rect.height).toBeCloseTo(140, 4);
+      expect(sliderView.setPointerCapture(7)).toBe(true);
+      sliderView.releasePointerCapture(7);
+      expect(capturedIds).toEqual([7]);
+      expect(releasedIds).toEqual([7]);
+
       root._tearDownUI(true);
       flushMasonBatchQueue();
     } finally {

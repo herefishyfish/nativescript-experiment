@@ -1336,14 +1336,53 @@ function createAndroidBatchMasonAdapter(): MasonV2HostAdapter & { resetState(): 
       const b = resolveAndroidBatchBridge();
       if (!b) return null;
       queue.flush();
+      const native = b.getView?.(nodeId) as
+        | {
+            getLocationInWindow?: (out: unknown) => void;
+            getWidth?: () => number;
+            getHeight?: () => number;
+            getResources?: () => { getDisplayMetrics?: () => { density?: number } };
+          }
+        | null
+        | undefined;
+      const g = globalThis as Record<string, any>;
+      let density = Number(native?.getResources?.()?.getDisplayMetrics?.()?.density);
+      if (!Number.isFinite(density) || density <= 0) {
+        density = Number(
+          g['android']?.content?.res?.Resources?.getSystem?.()?.getDisplayMetrics?.()?.density,
+        );
+      }
+      if (!Number.isFinite(density) || density <= 0) {
+        density = 1;
+      }
+      if (
+        native &&
+        typeof native.getLocationInWindow === 'function' &&
+        typeof native.getWidth === 'function' &&
+        typeof native.getHeight === 'function'
+      ) {
+        const w = Number(native.getWidth()) || 0;
+        const h = Number(native.getHeight()) || 0;
+        if (w > 0 || h > 0) {
+          const loc =
+            typeof (Array as unknown as { create?: (t: string, n: number) => unknown }).create ===
+            'function'
+              ? (Array as unknown as { create: (t: string, n: number) => number[] }).create('int', 2)
+              : [0, 0];
+          native.getLocationInWindow(loc);
+          const leftPx = Number((loc as Record<number, unknown>)[0]) || 0;
+          const topPx = Number((loc as Record<number, unknown>)[1]) || 0;
+          return new MasonDOMRect(leftPx / density, topPx / density, w / density, h / density);
+        }
+      }
       if (typeof b.getRectArray === 'function') {
         const arr = b.getRectArray(nodeId);
         if (arr && arr.length >= 4) {
           return new MasonDOMRect(
-            Number(arr[0]) || 0,
-            Number(arr[1]) || 0,
-            Number(arr[2]) || 0,
-            Number(arr[3]) || 0,
+            (Number(arr[0]) || 0) / density,
+            (Number(arr[1]) || 0) / density,
+            (Number(arr[2]) || 0) / density,
+            (Number(arr[3]) || 0) / density,
           );
         }
       }
@@ -1351,16 +1390,47 @@ function createAndroidBatchMasonAdapter(): MasonV2HostAdapter & { resetState(): 
         const out = new Float32Array(4);
         const r = b.getRect(nodeId, out);
         if (r === true) {
-          return new MasonDOMRect(out[0]!, out[1]!, out[2]!, out[3]!);
+          return new MasonDOMRect(
+            out[0]! / density,
+            out[1]! / density,
+            out[2]! / density,
+            out[3]! / density,
+          );
         }
         if (r && typeof r === 'object') {
-          return MasonDOMRect.fromRect(r);
+          const rect = MasonDOMRect.fromRect(r);
+          return new MasonDOMRect(
+            rect.x / density,
+            rect.y / density,
+            rect.width / density,
+            rect.height / density,
+          );
         }
       }
       return null;
     },
-    setPointerCapture: () => true,
-    releasePointerCapture() {},
+    setPointerCapture(_v, nodeId, pointerId) {
+      const b = resolveAndroidBatchBridge();
+      if (!b) return false;
+      queue.flush();
+      const native = b.getView?.(nodeId) as
+        | { setPointerCapture?: (id: number) => boolean }
+        | null
+        | undefined;
+      if (native && typeof native.setPointerCapture === 'function') {
+        return Boolean(native.setPointerCapture(pointerId));
+      }
+      return true;
+    },
+    releasePointerCapture(_v, nodeId, pointerId) {
+      const b = resolveAndroidBatchBridge();
+      if (!b) return;
+      const native = b.getView?.(nodeId) as
+        | { releasePointerCapture?: (id: number) => void }
+        | null
+        | undefined;
+      native?.releasePointerCapture?.(pointerId);
+    },
     enableEvents(_v, nodeId, mask) {
       queue.encoder.setEventMask(nodeId, translateMasonV2EventMaskToBatch(mask));
       queue.schedule();
