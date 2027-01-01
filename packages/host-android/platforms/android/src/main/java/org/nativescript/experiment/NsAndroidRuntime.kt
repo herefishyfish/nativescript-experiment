@@ -1184,11 +1184,19 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     override fun takeHostedView(handle: Int): View? = unregisterHostedView(handle)
 
     override fun emitNodeEvent(nodeId: Int, eventName: String) {
-        uiEventListener?.onNodeEvent(nodeId, eventName)
+        if (inFlushBatch) {
+            mainHandler.post { uiEventListener?.onNodeEvent(nodeId, eventName) }
+        } else {
+            uiEventListener?.onNodeEvent(nodeId, eventName)
+        }
     }
 
     override fun emitNodeValueEvent(nodeId: Int, eventName: String, value: String) {
-        uiEventListener?.onNodeValueEvent(nodeId, eventName, value)
+        if (inFlushBatch) {
+            mainHandler.post { uiEventListener?.onNodeValueEvent(nodeId, eventName, value) }
+        } else {
+            uiEventListener?.onNodeValueEvent(nodeId, eventName, value)
+        }
     }
 
     override fun getSharedAccessibilityDelegate(): View.AccessibilityDelegate = sharedA11yDelegate

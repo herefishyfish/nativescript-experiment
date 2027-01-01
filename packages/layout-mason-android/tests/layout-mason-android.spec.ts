@@ -281,4 +281,54 @@ describe('@ns-experiment/layout-mason-android modular companion package', () => 
     expect(lineCount).toBeGreaterThanOrEqual(100);
     expect(lineCount).toBeLessThanOrEqual(200);
   });
+
+  it('enforces NsMasonKitBackend and NsAndroidRuntime Android UI/UX invariants', () => {
+    const backendPath = path.join(
+      getMasonAndroidPlatformDir(),
+      'java',
+      'org',
+      'nativescript',
+      'experiment',
+      'mason',
+      'NsMasonKitBackend.kt',
+    );
+    const backendKt = fs.readFileSync(backendPath, 'utf8');
+
+    // Mason preflight drops UA button chrome; all Mason elements default to Position.Relative for correct stacking.
+    expect(backendKt).toContain('mason.preflight = true');
+    expect(backendKt).toContain('s.position = Position.Relative');
+    // CSS TRBL Rect(top, right, bottom, left) for margins, padding, borders, inset.
+    expect(backendKt).toMatch(/Rect\(\s*top\s*=.*right\s*=.*bottom\s*=.*left\s*=/s);
+    // SwitchCompat uses AppCompat ContextThemeWrapper so ?attr/switchStyle resolves even from Application context.
+    expect(backendKt).toContain('ContextThemeWrapper(ctx, androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)');
+    // Horizontal Scroll children opt into MaxContent width and flexShrink=0f to avoid mid-word wrapping.
+    expect(backendKt).toContain('applyHorizontalScrollChildSizing');
+    expect(backendKt).toContain('Dimension.MaxContent');
+    // Solid backgroundColor goes through style.setBackgroundColor(hex) so MasonKit sets BACKGROUND_COLOR_TYPE=1.
+    expect(backendKt).toContain('style.setBackgroundColor(hex)');
+    // Reactive TextView/Button color and weight updates resync MasonKit child TextNode attributes.
+    expect(backendKt).toContain('refreshTextContainerVisuals');
+    // Programmatic EditText inputType/transformationMethod changes suppress TextWatcher echoes.
+    expect(backendKt).toContain('val prevSuppress = rec.suppressEvents');
+
+    // NsAndroidRuntime defers widget event emission while inFlushBatch is true so callbacks cannot
+    // re-entrantly reset the shared DirectByteBuffer mid-executeBatch.
+    const runtimePath = path.join(
+      REPO_ROOT,
+      'packages',
+      'host-android',
+      'platforms',
+      'android',
+      'src',
+      'main',
+      'java',
+      'org',
+      'nativescript',
+      'experiment',
+      'NsAndroidRuntime.kt',
+    );
+    const runtimeKt = fs.readFileSync(runtimePath, 'utf8');
+    expect(runtimeKt).toContain('if (inFlushBatch)');
+    expect(runtimeKt).toContain('mainHandler.post { uiEventListener?.onNodeValueEvent(nodeId, eventName, value) }');
+  });
 });

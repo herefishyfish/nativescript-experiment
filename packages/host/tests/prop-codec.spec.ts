@@ -433,6 +433,27 @@ describe('@ns-experiment/host prop-codec', () => {
     expect(cmds[0]!.opcode).toBe(MASON_RING_OP_APPLY_CSS_BLOCK);
     expect(decodeSlabUtf8(cmds[0]!.slabBytes!)).toBe('background-color: cornflowerblue');
 
+    // Numeric lineHeight >= 6 emits px (dip); small ratios remain unitless multipliers.
+    // Numeric letterSpacing / wordSpacing / textIndent always emit px.
+    expect(
+      applyPropToKernel(kernel, viewId, WidgetOpcode.TEXT, 'style', {
+        lineHeight: 21,
+        letterSpacing: 1.5,
+        wordSpacing: 2,
+        textIndent: 12,
+      }),
+    ).toBe(true);
+    cmds = drainRaw(kernel);
+    const numCss = decodeSlabUtf8(cmds.find((c) => c.opcode === MASON_RING_OP_APPLY_CSS_BLOCK)!.slabBytes!);
+    expect(numCss).toContain('line-height: 21px');
+    expect(numCss).toContain('letter-spacing: 1.5px');
+    expect(numCss).toContain('word-spacing: 2px');
+    expect(numCss).toContain('text-indent: 12px');
+
+    expect(applyPropToKernel(kernel, viewId, WidgetOpcode.TEXT, 'lineHeight', 1.5)).toBe(true);
+    cmds = drainRaw(kernel);
+    expect(decodeSlabUtf8(cmds[0]!.slabBytes!)).toBe('line-height: 1.5');
+
     kernel.destroy();
   });
 });

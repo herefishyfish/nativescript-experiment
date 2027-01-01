@@ -610,7 +610,21 @@ export function applyPropToKernel(
     }
     default:
       if (CSS_BLOCK_STYLE_PROPS.has(norm)) {
-        const str = typeof value === 'number' ? String(value) : String(value).trim();
+        let str: string;
+        if (typeof value === 'number') {
+          if (
+            norm === 'letterSpacing' ||
+            norm === 'wordSpacing' ||
+            norm === 'textIndent' ||
+            (norm === 'lineHeight' && value >= 6)
+          ) {
+            str = `${value}px`;
+          } else {
+            str = String(value);
+          }
+        } else {
+          str = String(value).trim();
+        }
         if (!str) return false;
         pushCssDecl(kernel, nodeId, camelToKebab(norm), str, options);
         return true;

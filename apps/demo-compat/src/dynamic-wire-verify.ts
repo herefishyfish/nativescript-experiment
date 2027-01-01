@@ -338,6 +338,7 @@ export function runDynamicWireVerify(
       const listId = LIST_PICKER_WIDGET.create(kernel);
       LIST_PICKER_WIDGET.set(kernel, listId, 'itemsJson', JSON.stringify(['Alpha', 'Beta', 'Gamma', 'Delta']));
       LIST_PICKER_WIDGET.set(kernel, listId, 'selectedIndex', 2);
+      LIST_PICKER_WIDGET.set(kernel, listId, 'color', 0xfff8fafc | 0);
       LIST_PICKER_WIDGET.set(kernel, listId, 'wrapSelectorWheel', 0);
       LIST_PICKER_WIDGET.set(kernel, listId, 'enabled', 1);
 
@@ -601,6 +602,7 @@ export function runDynamicWireVerify(
         }
       }
 
+      let cvAutoFlushed = 0;
       cvController = new CollectionViewController<DemoCollectionItem>(kernel, {
         templateKeyField: '_template',
         orientation: 'vertical',
@@ -609,13 +611,16 @@ export function runDynamicWireVerify(
         backgroundColor: '#0f172a',
         templates: [headerTemplate, cardTemplate],
         items: initialItems,
+        flushChunk: () => {
+          cvAutoFlushed += kernel.flush();
+        },
       });
 
       cvController.onItemTap((ev) => {
         tappedEvent = ev;
       });
 
-      const cvFlushed1 = kernel.flush();
+      const cvFlushed1 = cvAutoFlushed + kernel.flush();
       checkCv('cv.initialFlush', cvFlushed1 >= 6, `flushed=${cvFlushed1}`);
 
       rvView = runtime.getNativeView(Number(cvController.nodeId));

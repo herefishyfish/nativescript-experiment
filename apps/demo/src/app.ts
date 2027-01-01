@@ -39,7 +39,6 @@ import {
   createImage,
   setImageSrc,
   setImageStretch,
-  setImageTintColor,
 } from '@ns-experiment/widget-image';
 import { runCoreVerificationSuite, type CoreSuiteReport } from './core-suite-runner.js';
 
@@ -224,10 +223,10 @@ export function mountDemoScene(options: {
   const titleText = createText(kernel);
   setHeight(kernel, titleText, 32, StyleUnit.POINTS);
   setTextContent(kernel, titleText, 'NativeScript Experiment — Android');
-  setTextFontSize(kernel, titleText, 20);
+  setTextFontSize(kernel, titleText, 17);
   setTextColor(kernel, titleText, 0xf8fafcff);
   setTextAlign(kernel, titleText, TextAlign.LEFT);
-  setTextMaxLines(kernel, titleText, 2);
+  setTextMaxLines(kernel, titleText, 1);
 
   const subtitleText = createText(kernel);
   setHeight(kernel, subtitleText, 24, StyleUnit.POINTS);
@@ -242,7 +241,6 @@ export function mountDemoScene(options: {
   setHeight(kernel, heroImage, 128, StyleUnit.POINTS);
   setImageSrc(kernel, heroImage, 'res://ns_experiment_logo');
   setImageStretch(kernel, heroImage, ImageStretch.ASPECT_FIT);
-  setImageTintColor(kernel, heroImage, 0x38bdf8ff);
 
   // 5. Status Text widget
   const statusText = createText(kernel);
