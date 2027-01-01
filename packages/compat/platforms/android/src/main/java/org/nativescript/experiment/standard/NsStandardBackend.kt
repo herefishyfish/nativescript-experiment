@@ -479,7 +479,7 @@ class NsStandardBackend :
             OP_LABEL -> TextView(ctx).apply {
                 isSingleLine = true
                 ellipsize = null
-                gravity = Gravity.START or Gravity.TOP
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 includeFontPadding = true
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             }

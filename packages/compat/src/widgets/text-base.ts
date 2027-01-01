@@ -717,9 +717,13 @@ export class Label extends TextBase {
 
   override createNativeView(): unknown {
     if (this.kernelHost === null && this._context != null) {
-      const Ctor = getAndroidNamespace()?.widget?.TextView;
+      const androidNs = getAndroidNamespace();
+      const Ctor = androidNs?.widget?.TextView;
       if (typeof Ctor === 'function') {
-        return new Ctor(this._context);
+        const tv = new Ctor(this._context) as { setGravity?: (g: number) => void };
+        const Gravity = androidNs?.view?.Gravity;
+        tv.setGravity?.((Gravity?.START ?? 0x00800003) | (Gravity?.CENTER_VERTICAL ?? 16));
+        return tv;
       }
     }
     return super.createNativeView();

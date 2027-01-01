@@ -215,6 +215,7 @@ export interface AndroidGlobalsNamespace {
     Gravity?: {
       LEFT?: number;
       CENTER_HORIZONTAL?: number;
+      CENTER_VERTICAL?: number;
       RIGHT?: number;
       START?: number;
       END?: number;

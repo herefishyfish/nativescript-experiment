@@ -293,6 +293,12 @@ class NsMasonKitBackend :
                 tv.style.configure { s ->
                     s.boxSizing = BoxSizing.BorderBox
                     s.position = Position.Relative
+                    // Vertically center text inside explicit-height boxes (matching NsTextHost's
+                    // Gravity.CENTER_VERTICAL) without affecting horizontal textAlign (flexDirection=Row
+                    // with default justifyContent keeps containerAlignmentFactor == 0f).
+                    s.display = Display.Flex
+                    s.flexDirection = FlexDirection.Row
+                    s.alignItems = AlignItems.Center
                     s.fontSize = 14f
                     s.color = 0xFF000000.toInt()
                 }

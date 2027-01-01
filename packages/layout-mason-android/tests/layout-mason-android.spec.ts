@@ -313,6 +313,28 @@ describe('@ns-experiment/layout-mason-android modular companion package', () => 
     // Canonical OVERFLOW_MAP wire enum: 1=Clip, 2=Hidden, 3=Scroll, 4=Auto (never invert Scroll to Clip).
     expect(backendKt).toMatch(/1\s*->\s*Overflow\.Clip[\s\S]*2\s*->\s*Overflow\.Hidden[\s\S]*3\s*->\s*Overflow\.Scroll/);
     expect(backendKt).toContain('syncScrollAxesFromOverflow');
+    // OP_WIDGET_TEXT defaults to flex-row + align-items:center so explicit-height text boxes vertically
+    // center like NsTextHost without overriding horizontal textAlign.
+    expect(backendKt).toMatch(/OP_WIDGET_TEXT\s*->[\s\S]*?s\.display\s*=\s*Display\.Flex[\s\S]*?s\.flexDirection\s*=\s*FlexDirection\.Row[\s\S]*?s\.alignItems\s*=\s*AlignItems\.Center/);
+
+    // Compat Standard backend OP_LABEL defaults to Gravity.START or Gravity.CENTER_VERTICAL.
+    const standardBackendPath = path.join(
+      REPO_ROOT,
+      'packages',
+      'compat',
+      'platforms',
+      'android',
+      'src',
+      'main',
+      'java',
+      'org',
+      'nativescript',
+      'experiment',
+      'standard',
+      'NsStandardBackend.kt',
+    );
+    const standardBackendKt = fs.readFileSync(standardBackendPath, 'utf8');
+    expect(standardBackendKt).toMatch(/OP_LABEL\s*->[\s\S]*?gravity\s*=\s*Gravity\.START or Gravity\.CENTER_VERTICAL/);
 
     // NsAndroidRuntime defers widget event emission while inFlushBatch is true so callbacks cannot
     // re-entrantly reset the shared DirectByteBuffer mid-executeBatch.
