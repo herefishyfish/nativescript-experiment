@@ -80,6 +80,7 @@ export class AndroidE2EDriver {
     this.screenWidth = 1080;
     this.screenHeight = 2400;
     this.shotCounter = 0;
+    this.preferZeroAnimForDump = false;
   }
 
   adb(args, { allowFail = false, timeoutMs = 15000, maxBuffer = 16 * 1024 * 1024 } = {}) {
@@ -124,6 +125,7 @@ export class AndroidE2EDriver {
   }
 
   async launchApp(pkg, { activity = null, settleMs = 2200 } = {}) {
+    this.preferZeroAnimForDump = false;
     this.adb(['shell', 'am', 'force-stop', pkg], { allowFail: true });
     this.adb(['logcat', '-c'], { allowFail: true });
     if (activity) {
@@ -166,14 +168,19 @@ export class AndroidE2EDriver {
     const remotePath = '/sdcard/e2e_ui.xml';
     const localPath = path.join(this.artifactDir, 'last_ui.xml');
     this.adb(['shell', 'rm', '-f', remotePath], { allowFail: true });
+    let disabledAnim = false;
+    if (allowDisableAnim && this.preferZeroAnimForDump) {
+      this.setAnimatorScale(0);
+      disabledAnim = true;
+    }
     let res = this.adb(['shell', 'uiautomator', 'dump', remotePath], {
       allowFail: true,
       timeoutMs: 12000,
     });
-    let disabledAnim = false;
-    if ((res.status !== 0 || !res.stdout.includes('dumped')) && allowDisableAnim) {
+    if ((res.status !== 0 || !res.stdout.includes('dumped')) && allowDisableAnim && !disabledAnim) {
       this.setAnimatorScale(0);
       disabledAnim = true;
+      this.preferZeroAnimForDump = true;
       res = this.adb(['shell', 'uiautomator', 'dump', remotePath], {
         allowFail: true,
         timeoutMs: 12000,

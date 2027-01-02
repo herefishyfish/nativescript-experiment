@@ -287,12 +287,17 @@ async function runBlueskyReactSuite(d) {
     return { skipped: true, reason: `${pkg} not installed on ${d.serial}` };
   }
   const checks = [];
-  await d.launchApp(pkg, { settleMs: 3000 });
+  await d.launchApp(pkg, { settleMs: 1800 });
 
+  // With NsAnimationEngine respecting animator_duration_scale=0, uiautomator settles cleanly
+  // and exposes real feed tabs and posts for accessibility assertions.
+  const { nodes: homeNodes } = await d.waitForNode('Discover', { maxY: 500, timeoutMs: 8000 });
   const shotHome = d.screencap('bsky_home');
   const stats = d.analyzeScreenshot(shotHome);
   assert(stats.stdDev > 20 && stats.nonDarkRatio > 0.12, `Bluesky React start looks blank (stdDev=${stats.stdDev.toFixed(1)})`);
-  checks.push(`feed rendered (stdDev=${stats.stdDev.toFixed(1)})`);
+  assert(d.findNode(homeNodes, 'Following', { maxY: 500 }), 'Following feed tab missing on Bluesky React');
+  assert(d.findNode(homeNodes, 'Tech & Dev', { maxY: 500 }), 'Tech & Dev feed tab missing on Bluesky React');
+  checks.push(`feed rendered with real a11y nodes (stdDev=${stats.stdDev.toFixed(1)})`);
 
   // Scroll feed vertically and verify visible movement
   await d.swipe(540, 1700, 540, 700, 300, 600);
@@ -301,14 +306,18 @@ async function runBlueskyReactSuite(d) {
   assert(scrollDiff > 5, `Bluesky feed did not scroll (diff=${scrollDiff.toFixed(2)})`);
   checks.push(`feed scroll responsive (diff=${scrollDiff.toFixed(1)})`);
 
-  // Tap Search tab (x=324, y=2240) and Settings tab (x=972, y=2240)
+  // Switch feed pill ("Tech & Dev") via accessibility text, then bottom tabs (Search & Settings)
+  await d.tapText('Tech & Dev', { maxY: 500, waitMs: 1800 });
+  const shotTech = d.screencap('bsky_tech');
+  assert(d.diffScreenshots(shotScrolled, shotTech) > 3, 'Bluesky Tech & Dev feed pill did not update feed');
+
   await d.tap(324, 2240, 700);
   const shotSearch = d.screencap('bsky_search');
-  assert(d.diffScreenshots(shotScrolled, shotSearch) > 5, 'Bluesky Search tab did not change screen');
+  assert(d.diffScreenshots(shotTech, shotSearch) > 5, 'Bluesky Search tab did not change screen');
   await d.tap(972, 2240, 700);
   const shotSettings = d.screencap('bsky_settings');
   assert(d.diffScreenshots(shotSearch, shotSettings) > 4, 'Bluesky Settings tab did not change screen');
-  checks.push('Search and Settings tabs switch cleanly');
+  checks.push('Tech & Dev pill + Search and Settings tabs switch cleanly');
 
   d.assertCleanLogcat(pkg);
   d.stopApp(pkg);
@@ -321,14 +330,19 @@ async function runPodcastVueSuite(d) {
     return { skipped: true, reason: `${pkg} not installed on ${d.serial}` };
   }
   const checks = [];
-  await d.launchApp(pkg, { settleMs: 2800 });
+  await d.launchApp(pkg, { settleMs: 1800 });
 
+  // With NsAnimationEngine respecting animator_duration_scale=0, uiautomator settles cleanly
+  // and exposes PulseCast Discover content directly.
+  const { nodes: podNodes } = await d.waitForNode('PulseCast', { maxY: 400, timeoutMs: 8000 });
   const shotHome = d.screencap('pod_home');
   const stats = d.analyzeScreenshot(shotHome);
   assert(stats.stdDev > 20 && stats.nonDarkRatio > 0.12, `Podcast Vue start looks blank (stdDev=${stats.stdDev.toFixed(1)})`);
-  checks.push(`Discover rendered (stdDev=${stats.stdDev.toFixed(1)})`);
+  assert(d.findNode(podNodes, 'Play Latest'), 'Play Latest CTA missing on Podcast Vue Discover');
+  assert(d.findNode(podNodes, /FEATURED PODCASTS/i), 'FEATURED PODCASTS section missing on Podcast Vue');
+  checks.push(`Discover rendered with real a11y nodes (stdDev=${stats.stdDev.toFixed(1)})`);
 
-  // Switch bottom tabs: Library (x=405, y=2240), Queue (x=675, y=2240), Settings (x=945, y=2240)
+  // Switch bottom tabs: Library (x=405, y=2240), Settings (x=945, y=2240)
   await d.tap(405, 2240, 700);
   const shotLib = d.screencap('pod_library');
   assert(d.diffScreenshots(shotHome, shotLib) > 5, 'Podcast Library tab did not change screen');

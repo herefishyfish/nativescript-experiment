@@ -2,11 +2,13 @@ package org.nativescript.experiment
 
 import android.app.Activity
 import android.content.Context
+import android.database.ContentObserver
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.Layout
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -797,6 +799,9 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     @Volatile
     private var uiEventListener: NsUiEventListener? = null
 
+    @Volatile
+    private var cachedAnimatorDurationScale: Float = readSystemAnimatorDurationScale()
+
     private val animationEngine = NsAnimationEngine(
         host = object : NsAnimationHost {
             override fun getNativeView(nodeId: Int): View? = this@NsAndroidRuntime.getNativeView(nodeId)
@@ -804,6 +809,7 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
             override fun emitAnimationEvent(nodeId: Int, eventName: String, animId: String) {
                 uiEventListener?.onNodeValueEvent(nodeId, eventName, animId)
             }
+            override fun getAnimatorDurationScale(): Float = cachedAnimatorDurationScale
         },
     )
 
@@ -838,9 +844,42 @@ class NsAndroidRuntime(private val appContext: Context) : NsBackendHost {
     private var cachedWireRegistryJson: String? = null
 
     init {
+        registerAnimatorScaleObserver()
         discoverCompiledBackends()
         registerBackend(dynamicBackend)
         discoverCompiledWidgetPlugins()
+    }
+
+    private fun readSystemAnimatorDurationScale(): Float {
+        return try {
+            val raw = Settings.Global.getFloat(
+                appContext.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            )
+            if (raw.isFinite() && raw >= 0f) raw else 1f
+        } catch (_: Throwable) {
+            1f
+        }
+    }
+
+    private fun registerAnimatorScaleObserver() {
+        try {
+            val uri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE) ?: return
+            appContext.contentResolver.registerContentObserver(
+                uri,
+                false,
+                object : ContentObserver(mainHandler) {
+                    override fun onChange(selfChange: Boolean) {
+                        val next = readSystemAnimatorDurationScale()
+                        cachedAnimatorDurationScale = next
+                        animationEngine.onAnimatorDurationScaleChanged(next)
+                    }
+                },
+            )
+        } catch (_: Throwable) {
+            // Ignore on environments without a Settings ContentProvider.
+        }
     }
 
     /* ============================================================================

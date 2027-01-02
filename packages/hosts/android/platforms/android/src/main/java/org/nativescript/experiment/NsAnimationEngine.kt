@@ -10,6 +10,8 @@ internal interface NsAnimationHost {
     fun getNativeView(nodeId: Int): View?
     fun getDisplayDensity(): Float
     fun emitAnimationEvent(nodeId: Int, eventName: String, animId: String)
+    /** System animator duration scale (`0f` = Remove animations / Accessibility reduced motion). */
+    fun getAnimatorDurationScale(): Float = 1f
 }
 
 /**
@@ -161,9 +163,23 @@ internal class NsAnimationEngine(
             tracks.add(track)
         }
 
+        val scale = resolveDurationScale()
         val anim = ActiveAnim(nodeId, program, tracks)
         addActive(anim)
-        if (program.delayMs <= 0f) {
+        if (scale <= 0f) {
+            if (isInfiniteAnim(anim)) {
+                // Park infinite loops at rest while system animations are disabled;
+                // onAnimatorDurationScaleChanged() resumes them automatically if re-enabled.
+                if (program.delayMs <= 0f || program.fillBackwards) {
+                    applyTimedTracks(view, anim, if (program.reverse) 1f else 0f, density)
+                }
+            } else {
+                // Snap finite springs/timed animations directly to their end state and emit
+                // anim:finish so NavigationStack transitions and JS callers never hang.
+                removeActiveAt(active.size - 1)
+                finalizeAnim(view, anim, density)
+            }
+        } else if (program.delayMs <= 0f) {
             when {
                 program.isSpring -> applySpringFrame(view, anim, 0f, density)
                 program.durationMs <= 0f -> {
@@ -249,6 +265,38 @@ internal class NsAnimationEngine(
 
     fun getActiveCount(): Int = active.size
 
+    /**
+     * Reacts live to changes in Android `Settings.Global.ANIMATOR_DURATION_SCALE`:
+     * - When scaled to `0f` ("Remove animations"), immediately settles finite animations
+     *   and parks infinite animations without scheduling Choreographer frames.
+     * - When restored above `0f`, resets frame timing and resumes parked animations.
+     */
+    fun onAnimatorDurationScaleChanged(scale: Float) {
+        val resolved = if (scale.isFinite() && scale >= 0f) scale else 1f
+        if (resolved <= 0f) {
+            val density = host.getDisplayDensity().coerceAtLeast(1f)
+            for (i in active.size - 1 downTo 0) {
+                val anim = active[i]
+                if (isInfiniteAnim(anim)) continue
+                removeActiveAt(i)
+                finalizeAnim(host.getNativeView(anim.nodeId), anim, density)
+            }
+            syncFrameCallback()
+            flushPendingEvents()
+        } else {
+            lastFrameNanos = 0L
+            syncFrameCallback()
+        }
+    }
+
+    private fun resolveDurationScale(): Float {
+        val raw = host.getAnimatorDurationScale()
+        return if (raw.isFinite() && raw >= 0f) raw else 1f
+    }
+
+    private fun isInfiniteAnim(anim: ActiveAnim): Boolean =
+        !anim.isSpring && anim.program.iterations == Float.POSITIVE_INFINITY
+
     private fun matchesControl(anim: ActiveAnim, nodeId: Int, animId: Int): Boolean =
         anim.animId == animId && (nodeId == 0 || anim.nodeId == nodeId)
 
@@ -294,6 +342,7 @@ internal class NsAnimationEngine(
     }
 
     private fun hasRunnableAnimation(): Boolean {
+        if (resolveDurationScale() <= 0f) return false
         for (i in 0 until active.size) {
             if (!active[i].paused) return true
         }
@@ -317,7 +366,13 @@ internal class NsAnimationEngine(
 
     private fun onFrame(frameTimeNanos: Long) {
         callbackScheduled = false
-        val dtSec = NsAnimMath.computeFrameDtSec(lastFrameNanos, frameTimeNanos, MAX_FRAME_DT_SEC)
+        val scale = resolveDurationScale()
+        if (scale <= 0f) {
+            onAnimatorDurationScaleChanged(0f)
+            return
+        }
+        val effectiveScale = scale.coerceAtLeast(0.05f)
+        val dtSec = NsAnimMath.computeFrameDtSec(lastFrameNanos, frameTimeNanos, MAX_FRAME_DT_SEC) / effectiveScale
         lastFrameNanos = frameTimeNanos
         val dtMs = dtSec * 1000f
         val density = host.getDisplayDensity().coerceAtLeast(1f)

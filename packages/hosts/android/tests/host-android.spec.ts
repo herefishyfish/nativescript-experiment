@@ -273,6 +273,15 @@ describe('@ns-experiment/host-android', () => {
     );
     expect(runtimeKt).toContain('OP_LAYOUT_SET_STR = 0x24');
     expect(runtimeKt).toContain('OP_APPLY_CSS_BLOCK = 0x25');
+    expect(runtimeKt).toContain('Settings.Global.ANIMATOR_DURATION_SCALE');
+    expect(runtimeKt).toContain('onAnimatorDurationScaleChanged');
+
+    const animEngineKt = readFileSync(
+      path.join(javaBase, 'NsAnimationEngine.kt'),
+      'utf8',
+    );
+    expect(animEngineKt).toContain('getAnimatorDurationScale');
+    expect(animEngineKt).toContain('onAnimatorDurationScaleChanged');
     expect(runtimeKt).toContain('BATCH_LAYOUT_STR');
     expect(runtimeKt).toContain('BATCH_APPLY_CSS_BLOCK');
   });

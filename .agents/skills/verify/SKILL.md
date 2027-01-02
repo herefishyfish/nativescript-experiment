@@ -20,10 +20,10 @@ Ensure an Android emulator is running and the target APKs are installed.
    Wait until `emulator-5554` reports `device` (not `offline` or `unauthorized`).
 2. Build and install any demo APK you modified from the repo root:
    ```bash
-   node scripts/build-android-app.mjs --app=demo-markets-solid --abi=x86_64
+   node scripts/build-android-app.mjs apps/demo-markets-solid --app-id=org.nativescript.experiment.marketssolid --app-name="Pulse Markets" --abis=x86_64
    adb -s emulator-5554 install -r apps/demo-markets-solid/platforms/android/app/build/outputs/apk/debug/app-debug.apk
    ```
-   Swap `--app` for `demo-github-angular`, `demo-bluesky-react`, or `demo-podcast-vue` as needed. For Dyad Mobile (`app.dyad.mobile`), build and install its Android debug APK from the Dyad checkout after repacking `@nativescript/core`.
+   Swap the app dir and `--app-id` for `apps/demo-github-angular` (`org.nativescript.experiment.githubangular`), `apps/demo-bluesky-react` (`org.nativescript.experiment.blueskyreact`), or `apps/demo-podcast-vue` (`org.nativescript.experiment.podcastvue`) as needed. For Dyad Mobile (`app.dyad.mobile`), build and install its Android debug APK from the Dyad checkout after repacking `@nativescript/core`.
 3. Each suite cold-starts its own package (`am force-stop <pkg>` -> `logcat -c` -> launch) and waits past the Android splash screen before asserting UI state.
 4. Isolation: do not run two verification runs against the same emulator serial at the same time. Only one foreground activity owns input and screenshots on a single Android serial. Pass `--serial=<other-emulator>` if running in parallel on a second AVD.
 

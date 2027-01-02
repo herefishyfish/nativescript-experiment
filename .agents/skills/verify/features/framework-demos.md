@@ -22,10 +22,10 @@ Preconditions:
 - `node scripts/e2e-android.mjs --doctor --serial=emulator-5554` reports `"ok": true` and `true` for each demo package you run.
 
 - **GitHub Angular.** Execute `node scripts/e2e-android.mjs --suite=github-angular --serial=emulator-5554`. Passes 2 checks: startup non-blank + `GitHub` and `Pinned Repositories` nodes present, and tapping a repo card visibly navigates (`diff > 4`) with clean logcat.
-- **Bluesky React.** Execute `node scripts/e2e-android.mjs --suite=bluesky-react --serial=emulator-5554`. Passes 3 checks: non-blank feed (`stdDev > 20`), vertical scroll diff (`> 5`), Search and Settings tab diffs (`> 5` and `> 4`), and clean logcat.
-- **Podcast Vue.** Execute `node scripts/e2e-android.mjs --suite=podcast-vue --serial=emulator-5554`. Passes 2 checks: non-blank Discover screen (`stdDev > 20`), Library and Settings tab diffs (`> 5`), and clean logcat.
+- **Bluesky React.** Execute `node scripts/e2e-android.mjs --suite=bluesky-react --serial=emulator-5554`. Passes 3 checks: non-blank feed with real accessibility nodes (`Discover`, `Following`, `Tech & Dev`), vertical scroll diff (`> 5`), `Tech & Dev` feed pill tap + Search and Settings tab diffs, and clean logcat.
+- **Podcast Vue.** Execute `node scripts/e2e-android.mjs --suite=podcast-vue --serial=emulator-5554`. Passes 2 checks: non-blank Discover screen with real accessibility nodes (`PulseCast`, `Play Latest`, `FEATURED PODCASTS`), Library and Settings tab diffs (`> 5`), and clean logcat.
 
 ## Gotchas
 
-- Bluesky React and Podcast Vue run continuous animations/timers that block `uiautomator dump` idle waits; both suites rely on screenshot variance, pixel diffs, and logcat checks rather than XML tree polling.
+- `NsAnimationEngine` respects `Settings.Global.ANIMATOR_DURATION_SCALE=0`, so `dumpUi()`'s automatic scale-0 fallback lets `uiautomator` settle cleanly on Bluesky React and Podcast Vue even while infinite shimmer/EQ animations are mounted.
 - Demo apps use `org.nativescript.experiment.NsExperimentMainActivity` (launched via `monkey -p <pkg> -c android.intent.category.LAUNCHER 1`), not `com.tns.NativeScriptActivity`.
