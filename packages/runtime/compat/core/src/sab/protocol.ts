@@ -261,6 +261,8 @@ export const MasonInputProp = {
   FONT_SIZE: 8,
   COLOR: 9,
   HINT_COLOR: 10,
+  MULTILINE: 11,
+  ROWS: 12,
 } as const;
 
 /** Standard built-in widget opcodes (`0xB0..0xC2`) dispatched to `NsStandardBackend`. */
@@ -477,15 +479,17 @@ export function packWord0(opcode: number, flags: number, propId: number): number
 
 const SAB_BUILTIN_KEY = '_sabBuiltin' as const;
 
+type SabBuiltinTagged = { [SAB_BUILTIN_KEY]?: boolean };
+
 /** Mark a built-in `createNativeView` / `initNativeView` method so subclasses overriding it are detected in O(1). */
-export function markSabBuiltin<T extends (...args: any[]) => any>(fn: T): T {
-  (fn as unknown as Record<string, boolean>)[SAB_BUILTIN_KEY] = true;
+export function markSabBuiltin<T extends (...args: never[]) => unknown>(fn: T): T {
+  (fn as T & SabBuiltinTagged)[SAB_BUILTIN_KEY] = true;
   return fn;
 }
 
 /** Check whether a method is an un-overridden built-in compat lifecycle hook. */
 export function isSabBuiltin(fn: unknown): boolean {
-  return typeof fn === 'function' && (fn as unknown as Record<string, boolean>)[SAB_BUILTIN_KEY] === true;
+  return typeof fn === 'function' && (fn as SabBuiltinTagged)[SAB_BUILTIN_KEY] === true;
 }
 
 /* ============================================================================

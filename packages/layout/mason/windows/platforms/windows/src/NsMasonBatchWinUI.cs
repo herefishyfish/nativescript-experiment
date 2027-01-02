@@ -10,6 +10,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -181,17 +182,6 @@ namespace NativeScript.Experiment.Mason
         public const int OpcodeButton = 0xAA;
         public const int OpcodeForeign = 0xFE;
 
-        public const int EventTap = 1;
-        public const int EventPointer = 2;
-        public const int EventHover = 4;
-        public const int EventWheel = 8;
-        public const int EventContextMenu = 16;
-        public const int EventScroll = 32;
-        public const int EventInput = 64;
-        public const int EventFocus = 128;
-        public const int EventLayout = 256;
-        public const int EventPointerMove = 512;
-
         private static NsMasonBatchWinUIBackend _instance;
         private static readonly object _instanceLock = new object();
 
@@ -240,16 +230,12 @@ namespace NativeScript.Experiment.Mason
         private readonly HashSet<uint> _pointerReleaseHookedNodes = new HashSet<uint>();
         private readonly HashSet<uint> _pendingPointerReleaseHooks = new HashSet<uint>();
         private readonly PointerEventHandler _onPointerCaptureTrackPressed;
-        private readonly PointerEventHandler _onPointerCaptureTrackReleased;
-        private readonly PointerEventHandler _onPointerCaptureTrackCanceled;
-        private readonly PointerEventHandler _onPointerCaptureTrackLost;
+        private readonly PointerEventHandler _onPointerCaptureTrackEnded;
 
         public NsMasonBatchWinUIBackend()
         {
             _onPointerCaptureTrackPressed = OnTrackedPointerPressed;
-            _onPointerCaptureTrackReleased = OnTrackedPointerReleased;
-            _onPointerCaptureTrackCanceled = OnTrackedPointerCanceled;
-            _onPointerCaptureTrackLost = OnTrackedPointerCaptureLost;
+            _onPointerCaptureTrackEnded = OnTrackedPointerEnded;
             _uiDispatcherQueue = DispatcherQueue.GetForCurrentThread();
             _fontResolver = new NsMasonFontResolver(_nodes);
             _nodeController = new NsMasonNodeController(this, _writer, _nodes, _fontResolver);
@@ -266,6 +252,9 @@ namespace NativeScript.Experiment.Mason
         internal void ResetFlushScheduled()
             => Interlocked.Exchange(ref _flushScheduled, 0);
 
+        private static bool IsExpectedWinUIException(Exception ex)
+            => ex is COMException || ex is InvalidOperationException || ex is ArgumentException || ex is UnauthorizedAccessException;
+
         internal void EmitEvent(int nodeId, string eventType, string payloadJson)
         {
             string normalizedType = string.Equals(eventType, "layout", StringComparison.Ordinal)
@@ -275,12 +264,18 @@ namespace NativeScript.Experiment.Mason
             {
                 _eventCallback?.Invoke(nodeId, normalizedType, payloadJson ?? "{}");
             }
-            catch { }
+            catch (Exception ex) when (IsExpectedWinUIException(ex))
+            {
+                Debug.WriteLine($"[NsMasonBatchWinUI] Event callback failed (node={nodeId}, type={normalizedType}): {ex.Message}");
+            }
             try
             {
                 NodeEvent?.Invoke(this, $"{nodeId}|{normalizedType}|{payloadJson ?? "{}"}");
             }
-            catch { }
+            catch (Exception ex) when (IsExpectedWinUIException(ex))
+            {
+                Debug.WriteLine($"[NsMasonBatchWinUI] NodeEvent handler failed (node={nodeId}, type={normalizedType}): {ex.Message}");
+            }
         }
 
         internal void ScheduleOrFlush()
@@ -349,102 +344,9 @@ namespace NativeScript.Experiment.Mason
 
         public static void Reset() => Instance._nodeController.Reset();
 
-        public static int CreateView() => Instance._nodeController.CreateTypedNode(NsMasonBatchNative.KindView, 0, 0);
-
-        public static int CreateText(int subkind = 0, bool isAnonymous = false)
-            => Instance._nodeController.CreateTypedNode(
-                NsMasonBatchNative.KindText,
-                (byte)subkind,
-                isAnonymous ? NsMasonBatchNative.NodeFlagIsAnonymous : NsMasonBatchNative.NodeFlagNone);
-
-        public static int CreateImage() => Instance._nodeController.CreateTypedNode(NsMasonBatchNative.KindImage, 0, 0);
-
-        public static int CreateScroll() => Instance._nodeController.CreateTypedNode(NsMasonBatchNative.KindScroll, 0, 0);
-
-        public static int CreateButton() => Instance._nodeController.CreateTypedNode(NsMasonBatchNative.KindButton, 0, 0);
-
-        public static int CreateInput(int subkind = 0)
-            => Instance._nodeController.CreateTypedNode(NsMasonBatchNative.KindInput, (byte)subkind, 0);
-
-        public static int CreateTextArea() => Instance._nodeController.CreateTypedNode(NsMasonBatchNative.KindTextArea, 0, 0);
-
-        public static int CreateForeign(object nativeElement = null)
-            => Instance._nodeController.CreateForeign(nativeElement);
-
-        public static int CreateNode(int opcode) => Instance._nodeController.CreateNodeByOpcode(opcode);
-
         public static int AdoptForeignElement(object nativeElement) => Instance._nodeController.CreateForeign(nativeElement);
 
-        public static void DestroyNode(int nodeId) => Instance._nodeController.DestroyNode(nodeId);
-
-        public static void AppendChild(int parentId, int childId) => Instance._nodeController.InsertChild(parentId, childId, -1);
-
-        public static void InsertChild(int parentId, int childId, int index = -1)
-            => Instance._nodeController.InsertChild(parentId, childId, index);
-
-        public static void RemoveChild(int parentId, int childId) => Instance._nodeController.RemoveChild(parentId, childId);
-
         public static void SetRoot(int nodeId) => Instance._nodeController.SetRoot(nodeId);
-
-        public static void MarkDirty(int nodeId)
-        {
-            if (nodeId <= 0) return;
-            Instance._nodeController.FlushBatch();
-            if (Instance._nodeController.GetNativeElement(nodeId) is UIElement el)
-            {
-                el.InvalidateMeasure();
-                el.InvalidateArrange();
-            }
-        }
-
-        public static void LayoutRoot(int nodeId, float availWidth = -1f, float availHeight = -1f, float dpiScale = 1f)
-            => Instance._nodeController.LayoutRoot(nodeId, availWidth, availHeight, dpiScale);
-
-        public static void ApplyCssBlock(int nodeId, string cssBlock)
-            => Instance._nodeController.ApplyCssBlock(nodeId, cssBlock);
-
-        public static void SetOpacity(int nodeId, double opacity)
-        {
-            if (!double.IsFinite(opacity)) return;
-            Instance._nodeController.ApplyCssBlock(
-                nodeId,
-                string.Create(CultureInfo.InvariantCulture, $"opacity:{opacity:G};"));
-        }
-
-        public static void SetClip(int nodeId, bool clip)
-            => Instance._nodeController.ApplyCssBlock(nodeId, clip ? "overflow:hidden;" : "overflow:visible;");
-
-        public static void SetTransform(int nodeId, double tx, double ty, double sx, double sy, double rotateDeg)
-        {
-            if (!double.IsFinite(tx) || !double.IsFinite(ty) || !double.IsFinite(sx) ||
-                !double.IsFinite(sy) || !double.IsFinite(rotateDeg))
-            {
-                return;
-            }
-            string css = string.Create(
-                CultureInfo.InvariantCulture,
-                $"transform:translate({tx:G}px, {ty:G}px) rotate({rotateDeg:G}deg) scale({sx:G}, {sy:G});");
-            Instance._nodeController.ApplyCssBlock(nodeId, css);
-        }
-
-        public static void SetText(int nodeId, string text) => Instance._nodeController.SetText(nodeId, text);
-
-        public static void SetFontFamily(int nodeId, string fontFamily)
-            => Instance._nodeController.SetFontFamily(nodeId, fontFamily);
-
-        public static void SetImageSrc(int nodeId, string src) => Instance._nodeController.SetImageSrc(nodeId, src);
-
-        public static void SetImageStretch(int nodeId, string stretch)
-            => Instance._nodeController.SetImageStretch(nodeId, stretch);
-
-        public static void SetScrollOptionsRaw(int nodeId, int scrollFlags, float scrollX = 0f, float scrollY = 0f, bool applyScrollTo = false)
-            => Instance._nodeController.SetScrollOptions((uint)Math.Max(0, nodeId), unchecked((uint)scrollFlags), scrollX, scrollY, applyScrollTo, false);
-
-        public static void SetScrollOptions(int nodeId, string orientation, bool showIndicator)
-            => Instance._nodeController.SetScrollOptionsString(nodeId, orientation, showIndicator);
-
-        public static void ScrollTo(int nodeId, double x, double y, bool animated = false)
-            => Instance._nodeController.ScrollTo(nodeId, (float)x, (float)y, animated);
 
         public static void SetInputProp(int nodeId, int propId, int intVal = 0, string strVal = null)
         {
@@ -465,36 +367,18 @@ namespace NativeScript.Experiment.Mason
             Instance._nodeController.SetInputProp(nodeId, (ushort)propId, (ushort)intVal, strVal);
         }
 
-        public static void SetInputProps(int nodeId, string text, string hint, bool editable, bool secure, bool multiline, int rows)
-            => Instance._nodeController.SetInputProps(nodeId, text, hint, editable, secure, multiline, rows);
-
-        public static void SetInputText(int nodeId, string text)
-            => Instance._nodeController.SetInputProp(nodeId, NsMasonBatchNative.InputPropValue, 0, text ?? string.Empty);
-
-        public static void SetInputHint(int nodeId, string hint)
-            => Instance._nodeController.SetInputProp(nodeId, NsMasonBatchNative.InputPropPlaceholder, 0, hint ?? string.Empty);
-
-        public static void FocusNode(int nodeId)
-            => Instance._nodeController.SetInputProp(nodeId, NsMasonBatchNative.InputPropFocus, 1, null);
-
-        public static void BlurNode(int nodeId)
-            => Instance._nodeController.SetInputProp(nodeId, NsMasonBatchNative.InputPropFocus, 0, null);
-
-        public static void SetEventMask(int nodeId, int eventMask)
-            => Instance.SetEventMaskInternal(nodeId, unchecked((uint)eventMask));
-
-        public static void EnableEvents(int nodeId, int v2EventMask)
-            => Instance.EnableV2EventsInternal(nodeId, v2EventMask);
-
         public static void SetEventCallback(Action<int, string, string> callback)
             => Instance._eventCallback = callback;
 
-        public static void SetPseudoState(int nodeId, int pseudoMask)
-            => Instance._nodeController.SetPseudoState(nodeId, unchecked((ushort)pseudoMask));
-
         public static void SetAria(int nodeId, int propId, string value)
         {
-            if (propId < NsMasonBatchNative.AriaLabel || propId > NsMasonBatchNative.AriaValueText) return;
+            if (propId < NsMasonBatchNative.AriaLabel || propId > NsMasonBatchNative.AriaValueText)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(propId),
+                    propId,
+                    $"MasonBatch OP_SET_ARIA propId {propId} out of valid range [{NsMasonBatchNative.AriaLabel}..{NsMasonBatchNative.AriaValueText}].");
+            }
             Instance._nodeController.SetAria(nodeId, (ushort)propId, value ?? string.Empty);
         }
 
@@ -559,58 +443,13 @@ namespace NativeScript.Experiment.Mason
         internal void QueuePointerReleaseHook(uint nodeId)
             => _pendingPointerReleaseHooks.Add(nodeId);
 
-        private void EnableV2EventsInternal(int nodeId, int v2EventMask)
-        {
-            if (nodeId <= 0) return;
-            uint id = (uint)nodeId;
-            if (_nodes.TryGetValue(id, out var meta)) meta.V2EventMask = v2EventMask;
-            SetEventMaskInternal(nodeId, NsMasonBatchWire.TranslateV2EventMaskToBatch(v2EventMask));
-        }
-
-        private void SetEventMaskInternal(int nodeId, uint eventMask)
-        {
-            if (nodeId <= 0) return;
-            uint id = (uint)nodeId;
-            if (_nodes.TryGetValue(id, out var meta)) meta.EventMask = eventMask;
-            if ((eventMask & NsMasonBatchNative.BatchEventPointer) != 0)
-            {
-                if (!_pointerPressedHookedNodes.Contains(id))
-                {
-                    // Flush node creation first so C# attaches its handledEventsToo PointerPressed
-                    // handler BEFORE C++ OpSetEventMask attaches its own PointerPressed handler.
-                    // WinUI runs same-element handlers in registration order, guaranteeing
-                    // _activePointers[pointerId] is populated before C++ emits pointerdown into JS.
-                    _nodeController.FlushBatch();
-                    AttachPointerPressedTracking(id);
-                }
-                if (!_pointerReleaseHookedNodes.Contains(id))
-                {
-                    _pendingPointerReleaseHooks.Add(id);
-                }
-            }
-            _writer.SetEventMask(id, eventMask);
-            ScheduleOrFlush();
-        }
-
         private void OnTrackedPointerPressed(object sender, PointerRoutedEventArgs e)
         {
             if (e?.Pointer == null) return;
             _activePointers[(int)e.Pointer.PointerId] = e.Pointer;
         }
 
-        private void OnTrackedPointerReleased(object sender, PointerRoutedEventArgs e)
-        {
-            if (e?.Pointer == null) return;
-            _activePointers.Remove((int)e.Pointer.PointerId);
-        }
-
-        private void OnTrackedPointerCanceled(object sender, PointerRoutedEventArgs e)
-        {
-            if (e?.Pointer == null) return;
-            _activePointers.Remove((int)e.Pointer.PointerId);
-        }
-
-        private void OnTrackedPointerCaptureLost(object sender, PointerRoutedEventArgs e)
+        private void OnTrackedPointerEnded(object sender, PointerRoutedEventArgs e)
         {
             if (e?.Pointer == null) return;
             _activePointers.Remove((int)e.Pointer.PointerId);
@@ -627,7 +466,10 @@ namespace NativeScript.Experiment.Mason
                 _pointerPressedHookedNodes.Add(id);
                 _pointerHookedElements[id] = el;
             }
-            catch { }
+            catch (Exception ex) when (IsExpectedWinUIException(ex))
+            {
+                Debug.WriteLine($"[NsMasonBatchWinUI] AttachPointerPressedTracking failed (node={id}): {ex.Message}");
+            }
         }
 
         internal void SyncPendingPointerCaptureHooks()
@@ -655,21 +497,49 @@ namespace NativeScript.Experiment.Mason
                         _pointerPressedHookedNodes.Add(id);
                         _pointerHookedElements[id] = el;
                     }
-                    catch { }
+                    catch (Exception ex) when (IsExpectedWinUIException(ex))
+                    {
+                        Debug.WriteLine($"[NsMasonBatchWinUI] SyncPendingPointerCaptureHooks press handler failed (node={id}): {ex.Message}");
+                    }
                 }
 
                 if (!_pointerReleaseHookedNodes.Contains(id))
                 {
                     try
                     {
-                        el.AddHandler(UIElement.PointerReleasedEvent, _onPointerCaptureTrackReleased, true);
-                        el.AddHandler(UIElement.PointerCanceledEvent, _onPointerCaptureTrackCanceled, true);
-                        el.AddHandler(UIElement.PointerCaptureLostEvent, _onPointerCaptureTrackLost, true);
+                        el.AddHandler(UIElement.PointerReleasedEvent, _onPointerCaptureTrackEnded, true);
+                        el.AddHandler(UIElement.PointerCanceledEvent, _onPointerCaptureTrackEnded, true);
+                        el.AddHandler(UIElement.PointerCaptureLostEvent, _onPointerCaptureTrackEnded, true);
                         _pointerReleaseHookedNodes.Add(id);
                         _pointerHookedElements[id] = el;
                     }
-                    catch { }
+                    catch (Exception ex) when (IsExpectedWinUIException(ex))
+                    {
+                        Debug.WriteLine($"[NsMasonBatchWinUI] SyncPendingPointerCaptureHooks release handlers failed (node={id}): {ex.Message}");
+                    }
                 }
+            }
+        }
+
+        private void RemovePointerCaptureHandlers(uint id, UIElement el, bool removePressed, bool removeRelease)
+        {
+            if (el == null) return;
+            try
+            {
+                if (removePressed)
+                {
+                    el.RemoveHandler(UIElement.PointerPressedEvent, _onPointerCaptureTrackPressed);
+                }
+                if (removeRelease)
+                {
+                    el.RemoveHandler(UIElement.PointerReleasedEvent, _onPointerCaptureTrackEnded);
+                    el.RemoveHandler(UIElement.PointerCanceledEvent, _onPointerCaptureTrackEnded);
+                    el.RemoveHandler(UIElement.PointerCaptureLostEvent, _onPointerCaptureTrackEnded);
+                }
+            }
+            catch (Exception ex) when (IsExpectedWinUIException(ex))
+            {
+                Debug.WriteLine($"[NsMasonBatchWinUI] RemovePointerCaptureHandlers failed (node={id}): {ex.Message}");
             }
         }
 
@@ -681,20 +551,7 @@ namespace NativeScript.Experiment.Mason
             if (_pointerHookedElements.TryGetValue(id, out var el))
             {
                 _pointerHookedElements.Remove(id);
-                if (el != null)
-                {
-                    try
-                    {
-                        if (hadPressed) el.RemoveHandler(UIElement.PointerPressedEvent, _onPointerCaptureTrackPressed);
-                        if (hadRelease)
-                        {
-                            el.RemoveHandler(UIElement.PointerReleasedEvent, _onPointerCaptureTrackReleased);
-                            el.RemoveHandler(UIElement.PointerCanceledEvent, _onPointerCaptureTrackCanceled);
-                            el.RemoveHandler(UIElement.PointerCaptureLostEvent, _onPointerCaptureTrackLost);
-                        }
-                    }
-                    catch { }
-                }
+                RemovePointerCaptureHandlers(id, el, hadPressed, hadRelease);
             }
         }
 
@@ -702,22 +559,11 @@ namespace NativeScript.Experiment.Mason
         {
             foreach (var kvp in _pointerHookedElements)
             {
-                UIElement el = kvp.Value;
-                if (el == null) continue;
-                try
-                {
-                    if (_pointerPressedHookedNodes.Contains(kvp.Key))
-                    {
-                        el.RemoveHandler(UIElement.PointerPressedEvent, _onPointerCaptureTrackPressed);
-                    }
-                    if (_pointerReleaseHookedNodes.Contains(kvp.Key))
-                    {
-                        el.RemoveHandler(UIElement.PointerReleasedEvent, _onPointerCaptureTrackReleased);
-                        el.RemoveHandler(UIElement.PointerCanceledEvent, _onPointerCaptureTrackCanceled);
-                        el.RemoveHandler(UIElement.PointerCaptureLostEvent, _onPointerCaptureTrackLost);
-                    }
-                }
-                catch { }
+                RemovePointerCaptureHandlers(
+                    kvp.Key,
+                    kvp.Value,
+                    _pointerPressedHookedNodes.Contains(kvp.Key),
+                    _pointerReleaseHookedNodes.Contains(kvp.Key));
             }
             _pointerHookedElements.Clear();
             _pointerPressedHookedNodes.Clear();
@@ -736,8 +582,9 @@ namespace NativeScript.Experiment.Mason
             {
                 return el.CapturePointer(pointer);
             }
-            catch
+            catch (Exception ex) when (IsExpectedWinUIException(ex))
             {
+                Debug.WriteLine($"[NsMasonBatchWinUI] SetPointerCapture failed (node={nodeId}, pointer={pointerId}): {ex.Message}");
                 return false;
             }
         }
@@ -753,7 +600,10 @@ namespace NativeScript.Experiment.Mason
                 {
                     el.ReleasePointerCapture(pointer);
                 }
-                catch { }
+                catch (Exception ex) when (IsExpectedWinUIException(ex))
+                {
+                    Debug.WriteLine($"[NsMasonBatchWinUI] ReleasePointerCapture failed (node={nodeId}, pointer={pointerId}): {ex.Message}");
+                }
             }
             else
             {
@@ -761,7 +611,10 @@ namespace NativeScript.Experiment.Mason
                 {
                     el.ReleasePointerCaptures();
                 }
-                catch { }
+                catch (Exception ex) when (IsExpectedWinUIException(ex))
+                {
+                    Debug.WriteLine($"[NsMasonBatchWinUI] ReleasePointerCaptures failed (node={nodeId}): {ex.Message}");
+                }
             }
         }
     }

@@ -27,34 +27,17 @@ import {
   type ExternalColorConstructor,
 } from '@ns-experiment/compat';
 import { NsCollectionView } from './collection-view-view.js';
+import { setActivityCallbacks, type AndroidActivityCallbacks } from './platform/android.js';
 import {
-  canResetAndroidRootView,
-  initAndroidPlatform,
-  isAndroidRuntime,
-  resetAndroidRootView,
-  runAndroidApplication,
-  setActivityCallbacks,
-  type AndroidActivityCallbacks,
-} from './platform/android.js';
+  initActivePlatformDriver,
+  registerPlatformDriver,
+  resolveActivePlatformDriver,
+  resolveResetPlatformDriver,
+  type DropinPlatformDriver,
+} from './platform/driver.js';
 import { normalizeRunEntry } from './platform/entry-resolver.js';
-import { resetHeadlessRootView, runHeadlessApplication } from './platform/headless.js';
-import {
-  initApplePlatform,
-  isAppleRuntime,
-  resetAppleRootView,
-  runAppleApplication,
-} from './platform/ios.js';
-import {
-  isLinuxGtkRuntime,
-  resetLinuxRootView,
-  runLinuxApplication,
-} from './platform/linux.js';
-import {
-  initWindowsPlatform,
-  isWindowsRuntime,
-  resetWindowsRootView,
-  runWindowsApplication,
-} from './platform/windows.js';
+import { isLinuxGtkRuntime } from './platform/linux.js';
+import './platform/register.js';
 
 export * from '@ns-experiment/core';
 export * from '@ns-experiment/compat';
@@ -75,7 +58,14 @@ export {
   getRegisteredModules,
   registerModule,
 } from '@ns-experiment/compat';
-export { isLinuxGtkRuntime, setActivityCallbacks, type AndroidActivityCallbacks };
+export {
+  isLinuxGtkRuntime,
+  registerPlatformDriver,
+  resolveActivePlatformDriver,
+  setActivityCallbacks,
+  type AndroidActivityCallbacks,
+  type DropinPlatformDriver,
+};
 
 // Register built-in zero-opcode `NsCollectionView` so XML pages can declare
 // `<nscv:NsCollectionView xmlns:nscv="ui/collection-view" ... />`.
@@ -145,51 +135,17 @@ Application.on(Application.cssChangedEvent, (args) => {
   }
 });
 
-// 3. Initialize detected host platform slot & wire `Application.run` / `Application.resetRootView`.
-initAndroidPlatform();
-initWindowsPlatform();
-initApplePlatform();
-
-const originalRun = Application.run.bind(Application);
-const originalResetRootView = Application.resetRootView.bind(Application);
+// 3. Initialize active platform driver via Open/Closed registry & wire `Application.run` / `Application.resetRootView`.
+initActivePlatformDriver();
 
 Application.run = function dropinApplicationRun(entry?: string | ApplicationRunEntry): void {
-  const normalized = normalizeRunEntry(entry);
-  if (isAndroidRuntime()) {
-    runAndroidApplication(normalized);
-    return;
-  }
-  if (isWindowsRuntime()) {
-    runWindowsApplication(normalized);
-    return;
-  }
-  if (isLinuxGtkRuntime()) {
-    runLinuxApplication(normalized);
-    return;
-  }
-  if (isAppleRuntime()) {
-    runAppleApplication(normalized);
-    return;
-  }
-  runHeadlessApplication(originalRun, normalized);
+  resolveActivePlatformDriver().run(normalizeRunEntry(entry));
 };
 
 Application.resetRootView = function dropinResetRootView(
   entry?: string | ApplicationRunEntry,
 ): unknown {
-  if (canResetAndroidRootView()) {
-    return resetAndroidRootView(entry);
-  }
-  if (isWindowsRuntime()) {
-    return resetWindowsRootView(entry);
-  }
-  if (isLinuxGtkRuntime()) {
-    return resetLinuxRootView(entry);
-  }
-  if (isAppleRuntime()) {
-    return resetAppleRootView(entry);
-  }
-  return resetHeadlessRootView(originalResetRootView, entry);
+  return resolveResetPlatformDriver().resetRootView(entry);
 };
 
 export function isEmbedded(): boolean {

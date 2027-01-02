@@ -88,10 +88,11 @@ describe('@ns-experiment/layout-mason-windows companion package', () => {
     expect(targets).not.toContain('NativeScript.Widgets');
   });
 
-  it('ships modular NativeScript.Mason.dll, NativeScript.Mason.winmd, and standalone NsMasonBatchWinUI.cs with direct P/Invoke batch ABI', () => {
+  it('ships modular NativeScript.Mason.dll, NativeScript.Mason.winmd, and standalone NsMasonBatchWinUI*.cs with direct P/Invoke batch ABI', () => {
     const masonDllPath = getMasonWindowsMasonDllPath();
     const masonWinmdPath = getMasonWindowsMasonWinmdPath();
     const batchCsPath = getMasonWindowsBatchWinUISourcePath();
+    const srcDir = path.dirname(batchCsPath);
 
     expect(isMasonWindowsMasonDllAvailable()).toBe(true);
     expect(isMasonWindowsMasonWinmdAvailable()).toBe(true);
@@ -99,9 +100,15 @@ describe('@ns-experiment/layout-mason-windows companion package', () => {
     expect(fs.statSync(masonWinmdPath).size).toBeGreaterThan(1_000);
     expect(fs.existsSync(batchCsPath)).toBe(true);
 
-    const cs = fs.readFileSync(batchCsPath, 'utf8');
+    const csFiles = fs
+      .readdirSync(srcDir)
+      .filter((f) => /^NsMasonBatchWinUI.*\.cs$/.test(f))
+      .sort();
+    expect(csFiles.length).toBeGreaterThanOrEqual(1);
+    const cs = csFiles.map((f) => fs.readFileSync(path.join(srcDir, f), 'utf8')).join('\n');
+
     expect(cs).toContain('namespace NativeScript.Experiment.Mason');
-    expect(cs).toContain('public sealed class NsMasonBatchWinUIBackend');
+    expect(cs).toMatch(/public sealed (?:partial )?class NsMasonBatchWinUIBackend/);
     expect(cs).toContain('0x4D424154u');
     expect(cs).toContain('"NativeScript.Mason.dll"');
     // Must be 100% standalone with zero references to retired NsMasonWinUIBackend
@@ -127,42 +134,11 @@ describe('@ns-experiment/layout-mason-windows companion package', () => {
       'ExecBatch(byte[] cmdBytes, int cmdLen, byte[] strBytes, int strLen)',
       'ExecBatchSlice(',
       'FlushBatch(',
-      'CreateView(',
-      'CreateText(',
-      'CreateImage(',
-      'CreateScroll(',
-      'CreateButton(',
-      'CreateInput(',
-      'CreateTextArea(',
-      'CreateForeign(',
-      'CreateNode(',
+      'Reset(',
       'AdoptForeignElement(',
-      'DestroyNode(',
-      'AppendChild(',
-      'InsertChild(',
-      'RemoveChild(',
       'SetRoot(',
-      'MarkDirty(',
-      'ApplyCssBlock(',
-      'SetOpacity(',
-      'SetClip(',
-      'SetTransform(',
-      'SetText(',
-      'SetFontFamily(',
-      'SetImageSrc(',
-      'SetImageStretch(',
-      'SetScrollOptions(',
-      'ScrollTo(',
       'SetInputProp(',
-      'SetInputProps(',
-      'SetInputText(',
-      'SetInputHint(',
-      'FocusNode(',
-      'BlurNode(',
-      'SetEventMask(',
-      'EnableEvents(',
       'SetEventCallback(',
-      'SetPseudoState(',
       'SetAria(',
       'GetRect(',
       'GetBoundingRectJson(',
@@ -176,14 +152,20 @@ describe('@ns-experiment/layout-mason-windows companion package', () => {
       'DumpTreeJson(',
       'SimulateEvent(',
       'SetFontDir(',
+      'GetFontDir(',
     ];
     for (const method of hostMethods) {
       expect(cs).toContain(method);
     }
   });
 
-  it('implements real WinUI 3 pointer capture in NsMasonBatchWinUI.cs instead of stubs', () => {
-    const cs = fs.readFileSync(getMasonWindowsBatchWinUISourcePath(), 'utf8');
+  it('implements real WinUI 3 pointer capture and single-pass MBAT pointer hook ordering in NsMasonBatchWinUI*.cs', () => {
+    const srcDir = path.dirname(getMasonWindowsBatchWinUISourcePath());
+    const csFiles = fs
+      .readdirSync(srcDir)
+      .filter((f) => /^NsMasonBatchWinUI.*\.cs$/.test(f))
+      .sort();
+    const cs = csFiles.map((f) => fs.readFileSync(path.join(srcDir, f), 'utf8')).join('\n');
 
     // Regression guard: never stub SetPointerCapture / ReleasePointerCapture as no-ops.
     expect(cs).not.toMatch(/SetPointerCapture\s*\([^)]*\)\s*=>\s*false\s*;/);
@@ -199,7 +181,7 @@ describe('@ns-experiment/layout-mason-windows companion package', () => {
     expect(cs).toContain('el.ReleasePointerCapture(pointer)');
     expect(cs).toContain('el.ReleasePointerCaptures()');
 
-    // PointerPressed capture + cleanup on PointerReleased, PointerCanceled, and PointerCaptureLost.
+    // PointerPressed capture + unified cleanup on PointerReleased, PointerCanceled, and PointerCaptureLost.
     expect(cs).toContain('UIElement.PointerPressedEvent');
     expect(cs).toContain('UIElement.PointerReleasedEvent');
     expect(cs).toContain('UIElement.PointerCanceledEvent');
@@ -207,15 +189,17 @@ describe('@ns-experiment/layout-mason-windows companion package', () => {
     expect(cs).toContain('_activePointers[(int)e.Pointer.PointerId] = e.Pointer;');
     expect(cs).toContain('_activePointers.Remove((int)e.Pointer.PointerId);');
 
-    // PointerPressed tracking attaches before C++ OpSetEventMask so _activePointers is populated before JS pointerdown.
-    const setMaskStart = cs.indexOf('private void SetEventMaskInternal(');
-    const setMaskEnd = cs.indexOf('private void OnTrackedPointerPressed(', setMaskStart);
-    expect(setMaskStart).toBeGreaterThan(-1);
-    expect(setMaskEnd).toBeGreaterThan(setMaskStart);
-    const setMaskBody = cs.slice(setMaskStart, setMaskEnd);
-    const attachIdx = setMaskBody.indexOf('AttachPointerPressedTracking(id)');
-    const writeMaskIdx = setMaskBody.indexOf('_writer.SetEventMask(id, eventMask)');
-    expect(attachIdx).toBeGreaterThan(-1);
-    expect(writeMaskIdx).toBeGreaterThan(attachIdx);
+    // Single-pass MBAT preprocessing flushes prior commands and attaches PointerPressed tracking BEFORE OpSetEventMask is appended.
+    const singlePassStart = cs.indexOf('internal int ExecuteBatchSinglePass(');
+    const setEventMaskCase = cs.indexOf('case NsMasonBatchNative.OpSetEventMask:', singlePassStart);
+    expect(singlePassStart).toBeGreaterThan(-1);
+    expect(setEventMaskCase).toBeGreaterThan(singlePassStart);
+    const tail = cs.slice(setEventMaskCase, setEventMaskCase + 1500);
+    const flushIdx = tail.indexOf('FlushRewriteBuf(reseedStrings: true)');
+    const attachIdx = tail.indexOf('attachPointerPressedHook(nodeId)');
+    const appendIdx = tail.indexOf('rewriteBuf.AppendRawRecord(cmdBytes, pos, recLen)');
+    expect(flushIdx).toBeGreaterThan(-1);
+    expect(attachIdx).toBeGreaterThan(flushIdx);
+    expect(appendIdx).toBeGreaterThan(attachIdx);
   });
 });

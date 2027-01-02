@@ -51,6 +51,11 @@ import kotlin.math.roundToInt
 internal class NsMasonWidgetProps(
     private val backend: NsMasonKitBackend,
 ) {
+    companion object {
+        // Canonical MasonInputProp numeric IDs matching `packages/runtime/compat/core/src/sab/protocol.ts`
+        internal const val INPUT_MULTILINE = 11
+        internal const val INPUT_ROWS = 12
+    }
     fun createNodeRecord(nodeId: Int, op: Int, ctx: Context, density: Float): MasonNodeRecord {
         val mason = backend.mason
         return when (op) {
@@ -450,6 +455,22 @@ internal class NsMasonWidgetProps(
             }
             9 -> et.setTextColor(NsAndroidRuntime.rgbaToAndroidColor(arg0))
             10 -> et.setHintTextColor(NsAndroidRuntime.rgbaToAndroidColor(arg0))
+            INPUT_MULTILINE -> {
+                rec.inputMultiline = arg0 != 0
+                updateEditTextInputType(et, rec)
+                backend.markDirty()
+            }
+            INPUT_ROWS -> {
+                val rows = arg0.coerceIn(1, 50)
+                rec.inputRows = rows
+                if (rows > 1 && !rec.inputMultiline) {
+                    rec.inputMultiline = true
+                    updateEditTextInputType(et, rec)
+                } else {
+                    applyEditTextLines(et, rec)
+                }
+                backend.markDirty()
+            }
         }
     }
 
@@ -461,17 +482,39 @@ internal class NsMasonWidgetProps(
             4 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
+        var finalType = if (rec.inputSecure) {
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        } else {
+            base
+        }
+        val multiline = rec.inputMultiline && !rec.inputSecure
+        if (multiline && (finalType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT) {
+            finalType = finalType or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
         val prevSuppress = rec.suppressEvents
         rec.suppressEvents = true
         try {
-            et.inputType = if (rec.inputSecure) {
-                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            } else {
-                base
-            }
+            et.isSingleLine = !multiline
+            et.inputType = finalType
             et.transformationMethod = if (rec.inputSecure) PasswordTransformationMethod.getInstance() else null
+            applyEditTextLines(et, rec)
         } finally {
             rec.suppressEvents = prevSuppress
+        }
+    }
+
+    private fun applyEditTextLines(et: EditText, rec: MasonNodeRecord) {
+        if (rec.inputMultiline && !rec.inputSecure) {
+            val rows = rec.inputRows.coerceAtLeast(2)
+            et.minLines = rows
+            et.maxLines = Int.MAX_VALUE
+            et.gravity = Gravity.TOP or Gravity.START
+            et.imeOptions = EditorInfo.IME_FLAG_NO_ENTER_ACTION
+        } else {
+            et.minLines = 1
+            et.maxLines = 1
+            et.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            et.imeOptions = EditorInfo.IME_ACTION_DONE
         }
     }
 

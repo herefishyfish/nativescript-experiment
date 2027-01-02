@@ -1,7 +1,8 @@
 /**
  * Shared base classes (`MasonElementBase`, `MasonContainerBase`, `MasonTextInputBase`)
- * consolidating geometry, pointer capture, focus/blur, event-mask sync, and native
- * lifecycle hooks across all Mason view classes.
+ * backed by ONE canonical `installMasonElementPrototype` installer + `MasonElementBehavior`
+ * interface consolidating geometry, pointer capture, focus/blur, event-mask sync,
+ * ARIA properties, and native lifecycle hooks.
  */
 
 import type { CompatKernelHost } from '../kernel-host.js';
@@ -42,212 +43,230 @@ import {
   type MasonPointerEventPayload,
 } from './types.js';
 
+/** Shared W3C ARIA, geometry, pointer-capture, and event surface for all Mason views. */
+export interface MasonElementBehavior {
+  readonly isMason: true;
+  role: string | null;
+  ariaLabel: string | null;
+  ariaLabelledBy: string | null;
+  ariaHidden: string | null;
+  ariaDisabled: string | null;
+  ariaChecked: string | null;
+  ariaSelected: string | null;
+  ariaExpanded: string | null;
+  ariaLive: string | null;
+  ariaValueNow: string | null;
+  ariaValueMin: string | null;
+  ariaValueMax: string | null;
+  ariaValueText: string | null;
+  ariaPressed: string | null;
+  ariaDescription: string | null;
+  ariaDescribedBy: string | null;
+  tabIndex: number | null;
+  readonly clientWidth: number;
+  readonly clientHeight: number;
+  getBoundingClientRect(): MasonDOMRect;
+  setPointerCapture(pointerId: number): boolean;
+  releasePointerCapture(pointerId: number): void;
+  hasPointerCapture(pointerId: number): boolean;
+  focus(): void;
+  blur(): void;
+  dispatchPointerEvent(eventName: string, payload?: MasonPointerEventPayload): MasonPointerEvent;
+}
+
+interface MasonOpcodeProvider {
+  _getMasonSetupOpcode?: () => number;
+}
+
+/**
+ * Install all shared Mason element getters, lifecycle overrides, CSS state hooks,
+ * SAB built-in markers, and W3C ARIA properties onto a Mason base class prototype.
+ */
+function installMasonElementPrototype(
+  targetProto: View & MasonElementBehavior,
+  superProto: View,
+): void {
+  Object.defineProperties(targetProto, {
+    clientWidth: {
+      configurable: true,
+      get(this: MasonElementBehavior): number {
+        return this.getBoundingClientRect().width;
+      },
+    },
+    clientHeight: {
+      configurable: true,
+      get(this: MasonElementBehavior): number {
+        return this.getBoundingClientRect().height;
+      },
+    },
+    getBoundingClientRect: {
+      configurable: true,
+      writable: true,
+      value(this: View): MasonDOMRect {
+        return measureMasonBoundingRect(this);
+      },
+    },
+    setPointerCapture: {
+      configurable: true,
+      writable: true,
+      value(this: View, pointerId: number): boolean {
+        return masonSetPointerCapture(this, pointerId);
+      },
+    },
+    releasePointerCapture: {
+      configurable: true,
+      writable: true,
+      value(this: View, pointerId: number): void {
+        masonReleasePointerCapture(this, pointerId);
+      },
+    },
+    hasPointerCapture: {
+      configurable: true,
+      writable: true,
+      value(this: View, pointerId: number): boolean {
+        return masonHasPointerCapture(this, pointerId);
+      },
+    },
+    focus: {
+      configurable: true,
+      writable: true,
+      value(this: View): void {
+        masonFocusView(this);
+      },
+    },
+    blur: {
+      configurable: true,
+      writable: true,
+      value(this: View): void {
+        masonBlurView(this);
+      },
+    },
+    dispatchPointerEvent: {
+      configurable: true,
+      writable: true,
+      value(
+        this: View,
+        eventName: string,
+        payload?: MasonPointerEventPayload,
+      ): MasonPointerEvent {
+        return dispatchMasonPointerEvent(this, eventName, payload);
+      },
+    },
+    addEventListener: {
+      configurable: true,
+      writable: true,
+      value<T extends EventData = EventData>(
+        this: View,
+        arg: string,
+        callback: EventHandler<T>,
+        thisArg?: unknown,
+        once?: boolean,
+      ): void {
+        const normalized = arg === 'click' ? 'tap' : arg;
+        superProto.addEventListener.call(
+          this,
+          normalized,
+          callback as EventHandler<EventData>,
+          thisArg,
+          once,
+        );
+        syncMasonAdapterEventMask(this);
+      },
+    },
+    removeEventListener: {
+      configurable: true,
+      writable: true,
+      value<T extends EventData = EventData>(
+        this: View,
+        arg: string,
+        callback?: EventHandler<T>,
+        thisArg?: unknown,
+      ): void {
+        const normalized = arg === 'click' ? 'tap' : arg;
+        superProto.removeEventListener.call(
+          this,
+          normalized,
+          callback as EventHandler<EventData> | undefined,
+          thisArg,
+        );
+        syncMasonAdapterEventMask(this);
+      },
+    },
+    _setupUI: {
+      configurable: true,
+      writable: true,
+      value(this: View, context?: CompatKernelHost<number> | null, atIndex?: number): void {
+        const provider = this as View & MasonOpcodeProvider;
+        const opcode =
+          typeof provider._getMasonSetupOpcode === 'function'
+            ? provider._getMasonSetupOpcode()
+            : this._standardSabOpcode;
+        setupMasonViewUI(this, opcode, context, atIndex, (ctx, idx) =>
+          superProto._setupUI.call(this, ctx, idx),
+        );
+      },
+    },
+    _tearDownUI: {
+      configurable: true,
+      writable: true,
+      value(this: View, force?: boolean): void {
+        tearDownMasonAdapter(this);
+        superProto._tearDownUI.call(this, force);
+      },
+    },
+    _resolveLazyNativeView: {
+      configurable: true,
+      writable: true,
+      value(this: View): unknown {
+        return resolveLazyMasonNativeView(this);
+      },
+    },
+    getActualSize: {
+      configurable: true,
+      writable: true,
+      value(this: View): { width: number; height: number } {
+        return getMasonActualSize(this, () => superProto.getActualSize.call(this));
+      },
+    },
+    _onCssStateChanged: {
+      configurable: true,
+      writable: true,
+      value(this: View): void {
+        syncMasonAdapterEventMask(this);
+      },
+    },
+  });
+
+  markSabBuiltin(targetProto.createNativeView);
+  markSabBuiltin(targetProto.initNativeView);
+  defineAriaProperties(targetProto);
+}
+
 /** Shared base for all leaf Mason elements (`MasonText`, `MasonImage`, `MasonInput`, `MasonTextArea`, `MasonBr`). */
+export interface MasonElementBase extends MasonElementBehavior {}
 export class MasonElementBase extends View {
-  override readonly isMason = true;
+  override readonly isMason = true as const;
   override _sabBackendId = BACKEND_MASON;
 
-  // W3C ARIA & tabIndex properties installed via `defineAriaProperties(MasonElementBase.prototype)`
-  declare role: string | null;
-  declare ariaLabel: string | null;
-  declare ariaLabelledBy: string | null;
-  declare ariaHidden: string | null;
-  declare ariaDisabled: string | null;
-  declare ariaChecked: string | null;
-  declare ariaSelected: string | null;
-  declare ariaExpanded: string | null;
-  declare ariaLive: string | null;
-  declare ariaValueNow: string | null;
-  declare ariaValueMin: string | null;
-  declare ariaValueMax: string | null;
-  declare ariaValueText: string | null;
-  declare ariaPressed: string | null;
-  declare ariaDescription: string | null;
-  declare ariaDescribedBy: string | null;
-  declare tabIndex: number | null;
-
-  override _onMasonStylePropChanged = (propName: string): void => {
+  override _onStylePropChanged = (propName: string): void => {
     queueMasonCssSync(this, propName);
   };
-
-  get clientWidth(): number {
-    return this.getBoundingClientRect().width;
-  }
-
-  get clientHeight(): number {
-    return this.getBoundingClientRect().height;
-  }
-
-  getBoundingClientRect(): MasonDOMRect {
-    return measureMasonBoundingRect(this);
-  }
-
-  setPointerCapture(pointerId: number): boolean {
-    return masonSetPointerCapture(this, pointerId);
-  }
-
-  releasePointerCapture(pointerId: number): void {
-    masonReleasePointerCapture(this, pointerId);
-  }
-
-  hasPointerCapture(pointerId: number): boolean {
-    return masonHasPointerCapture(this, pointerId);
-  }
-
-  focus(): void {
-    masonFocusView(this);
-  }
-
-  blur(): void {
-    masonBlurView(this);
-  }
-
-  dispatchPointerEvent(eventName: string, payload?: MasonPointerEventPayload): MasonPointerEvent {
-    return dispatchMasonPointerEvent(this, eventName, payload);
-  }
-
-  override addEventListener<T extends EventData = EventData>(
-    arg: string,
-    callback: EventHandler<T>,
-    thisArg?: unknown,
-    once?: boolean,
-  ): void {
-    const normalized = arg === 'click' ? 'tap' : arg;
-    super.addEventListener(normalized, callback, thisArg, once);
-    syncMasonAdapterEventMask(this);
-  }
-
-  override removeEventListener<T extends EventData = EventData>(
-    arg: string,
-    callback?: EventHandler<T>,
-    thisArg?: unknown,
-  ): void {
-    const normalized = arg === 'click' ? 'tap' : arg;
-    super.removeEventListener(normalized, callback as EventHandler<EventData> | undefined, thisArg);
-    syncMasonAdapterEventMask(this);
-  }
 
   protected _getMasonSetupOpcode(): number {
     return this._standardSabOpcode;
   }
-
-  override _setupUI(context?: CompatKernelHost<number> | null, atIndex?: number): void {
-    setupMasonViewUI(this, this._getMasonSetupOpcode(), context, atIndex, (ctx, idx) =>
-      super._setupUI(ctx, idx),
-    );
-  }
-
-  override _tearDownUI(force?: boolean): void {
-    tearDownMasonAdapter(this);
-    super._tearDownUI(force);
-  }
-
-  protected override _resolveLazyNativeView(): unknown {
-    return resolveLazyMasonNativeView(this);
-  }
-
-  override getActualSize(): { width: number; height: number } {
-    return getMasonActualSize(this, () => super.getActualSize());
-  }
 }
-
-MasonElementBase.prototype._onMasonCssStateChanged = function (this: View): void {
-  syncMasonAdapterEventMask(this);
-};
-markSabBuiltin(MasonElementBase.prototype.createNativeView);
-markSabBuiltin(MasonElementBase.prototype.initNativeView);
-defineAriaProperties(MasonElementBase.prototype);
+installMasonElementPrototype(MasonElementBase.prototype, View.prototype);
 
 /** Shared base for all container Mason elements (`MasonView`, `MasonScroll`). */
+export interface MasonContainerBase extends MasonElementBehavior {}
 export class MasonContainerBase extends LayoutBase {
-  override readonly isMason = true;
+  override readonly isMason = true as const;
   override _sabBackendId = BACKEND_MASON;
 
-  // W3C ARIA & tabIndex properties installed via `defineAriaProperties(MasonContainerBase.prototype)`
-  declare role: string | null;
-  declare ariaLabel: string | null;
-  declare ariaLabelledBy: string | null;
-  declare ariaHidden: string | null;
-  declare ariaDisabled: string | null;
-  declare ariaChecked: string | null;
-  declare ariaSelected: string | null;
-  declare ariaExpanded: string | null;
-  declare ariaLive: string | null;
-  declare ariaValueNow: string | null;
-  declare ariaValueMin: string | null;
-  declare ariaValueMax: string | null;
-  declare ariaValueText: string | null;
-  declare ariaPressed: string | null;
-  declare ariaDescription: string | null;
-  declare ariaDescribedBy: string | null;
-  declare tabIndex: number | null;
-
-  override _onMasonStylePropChanged = (propName: string): void => {
+  override _onStylePropChanged = (propName: string): void => {
     queueMasonCssSync(this, propName);
   };
-
-  get clientWidth(): number {
-    return this.getBoundingClientRect().width;
-  }
-
-  get clientHeight(): number {
-    return this.getBoundingClientRect().height;
-  }
-
-  getBoundingClientRect(): MasonDOMRect {
-    return measureMasonBoundingRect(this);
-  }
-
-  setPointerCapture(pointerId: number): boolean {
-    return masonSetPointerCapture(this, pointerId);
-  }
-
-  releasePointerCapture(pointerId: number): void {
-    masonReleasePointerCapture(this, pointerId);
-  }
-
-  hasPointerCapture(pointerId: number): boolean {
-    return masonHasPointerCapture(this, pointerId);
-  }
-
-  focus(): void {
-    masonFocusView(this);
-  }
-
-  blur(): void {
-    masonBlurView(this);
-  }
-
-  dispatchPointerEvent(eventName: string, payload?: MasonPointerEventPayload): MasonPointerEvent {
-    return dispatchMasonPointerEvent(this, eventName, payload);
-  }
-
-  override addEventListener<T extends EventData = EventData>(
-    arg: string,
-    callback: EventHandler<T>,
-    thisArg?: unknown,
-    once?: boolean,
-  ): void {
-    const normalized = arg === 'click' ? 'tap' : arg;
-    super.addEventListener(normalized, callback, thisArg, once);
-    syncMasonAdapterEventMask(this);
-  }
-
-  override removeEventListener<T extends EventData = EventData>(
-    arg: string,
-    callback?: EventHandler<T>,
-    thisArg?: unknown,
-  ): void {
-    const normalized = arg === 'click' ? 'tap' : arg;
-    super.removeEventListener(normalized, callback as EventHandler<EventData> | undefined, thisArg);
-    syncMasonAdapterEventMask(this);
-  }
-
-  override _setupUI(context?: CompatKernelHost<number> | null, atIndex?: number): void {
-    setupMasonViewUI(this, this._standardSabOpcode, context, atIndex, (ctx, idx) =>
-      super._setupUI(ctx, idx),
-    );
-  }
 
   override _addViewToNativeVisualTree(child: ViewBase, atIndex?: number): boolean {
     if (attachMasonChildToNativeTree(this, child, atIndex)) {
@@ -265,27 +284,8 @@ export class MasonContainerBase extends LayoutBase {
     super._syncSabOwnProps(session, nodeId);
     syncMasonViewCssNow(this);
   }
-
-  override _tearDownUI(force?: boolean): void {
-    tearDownMasonAdapter(this);
-    super._tearDownUI(force);
-  }
-
-  protected override _resolveLazyNativeView(): unknown {
-    return resolveLazyMasonNativeView(this);
-  }
-
-  override getActualSize(): { width: number; height: number } {
-    return getMasonActualSize(this, () => super.getActualSize());
-  }
 }
-
-MasonContainerBase.prototype._onMasonCssStateChanged = function (this: View): void {
-  syncMasonAdapterEventMask(this);
-};
-markSabBuiltin(MasonContainerBase.prototype.createNativeView);
-markSabBuiltin(MasonContainerBase.prototype.initNativeView);
-defineAriaProperties(MasonContainerBase.prototype);
+installMasonElementPrototype(MasonContainerBase.prototype, LayoutBase.prototype);
 
 /** Shared base for `MasonInput` and `MasonTextArea`. */
 export abstract class MasonTextInputBase extends MasonElementBase {

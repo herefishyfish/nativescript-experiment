@@ -541,7 +541,7 @@ export class ProxyViewContainer extends LayoutBase {
                 child._hasNativeView = true;
                 if (ancestorIsMason) {
                   child._sabBackendId = BACKEND_MASON;
-                  child._onMasonStylePropChanged = (propName: string) =>
+                  child._onStylePropChanged = (propName: string) =>
                     queueMasonCssSync(child as unknown as View, propName);
                   sabSession.createNode(nodeId, MasonSabOpcode.VIEW, 0, BACKEND_MASON);
                 } else {

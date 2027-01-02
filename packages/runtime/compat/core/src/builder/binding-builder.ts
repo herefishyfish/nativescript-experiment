@@ -47,10 +47,10 @@ ensureViewBaseBindingSupport();
 
 declare module '../view.js' {
   interface ViewBase {
-    bindingContext: any;
+    bindingContext: unknown;
     _moduleName?: string | undefined;
-    exports?: any;
-    readonly page: any;
+    exports?: Record<string, unknown> | undefined;
+    readonly page: ViewBase | undefined;
     bind(options: BindingOptions, source?: unknown): void;
     unbind(property: string): void;
     getViewById<T extends ViewBase = ViewBase>(id: string): T | undefined;

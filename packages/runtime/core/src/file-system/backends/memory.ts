@@ -45,12 +45,17 @@ export function createMemoryFileSystemBackend(
     return norm === hostAppRoot || norm.startsWith(`${hostAppRoot}/`);
   };
 
+  const stripTrailingSlash = (p: string): string =>
+    p.length > 1 && p.endsWith('/') ? p.replace(/\/+$/, '') || '/' : p;
+
   const isDeletedHostPath = (norm: string): boolean => {
-    if (deletedHostPaths.has(norm)) {
+    const clean = stripTrailingSlash(norm);
+    if (deletedHostPaths.has(clean)) {
       return true;
     }
-    for (const deleted of deletedHostPaths) {
-      if (deleted === '/' || norm.startsWith(`${deleted}/`)) {
+    for (const rawDeleted of deletedHostPaths) {
+      const deleted = stripTrailingSlash(rawDeleted);
+      if (deleted === '/' || clean === deleted || clean.startsWith(`${deleted}/`)) {
         return true;
       }
     }
@@ -236,6 +241,20 @@ export function createMemoryFileSystemBackend(
         throw new Error(`Entity not found: ${from}`);
       }
       if (from === to) return;
+
+      if (existing.kind === 'folder' && to.startsWith(`${from}/`)) {
+        throw new Error(`Cannot rename folder into its own subtree: ${from} -> ${to}`);
+      }
+
+      const destNode = nodes.get(to);
+      const destStat = destNode ? null : hostStat(to);
+      if (existing.kind === 'file') {
+        if (destNode?.kind === 'folder' || destStat?.isDirectory()) {
+          throw new Error(`Cannot overwrite folder with file: ${to}`);
+        }
+      } else if (destNode?.kind === 'file' || destStat?.isFile()) {
+        throw new Error(`Cannot overwrite file with folder: ${to}`);
+      }
 
       const toParent = getParentPath(to);
       if (toParent) {

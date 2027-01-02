@@ -13,6 +13,7 @@ import { unsetValue, type UnsetValue } from '../../properties.js';
 import { expandMasonShorthand } from '../css-shorthands.js';
 import { dispatchApplyCssPropertyValue } from '../css-assignable.js';
 import {
+  camelToKebab,
   expandFourShorthand,
   formatFourFixedLengths,
   formatFourLengths,
@@ -324,25 +325,20 @@ function defineFourFixedLengthShorthand(
           const tokens = value.trim().split(/[\s,]+/).filter(Boolean);
           const parsed = tokens.map((t) => Length.parse(t));
           const [v0, v1, v2, v3] = expandFourShorthand(parsed);
-          this._writeLengthEdge(e0, toKebabEdge(e0), v0);
-          this._writeLengthEdge(e1, toKebabEdge(e1), v1);
-          this._writeLengthEdge(e2, toKebabEdge(e2), v2);
-          this._writeLengthEdge(e3, toKebabEdge(e3), v3);
+          this._writeLengthEdge(e0, camelToKebab(e0), v0);
+          this._writeLengthEdge(e1, camelToKebab(e1), v1);
+          this._writeLengthEdge(e2, camelToKebab(e2), v2);
+          this._writeLengthEdge(e3, camelToKebab(e3), v3);
         } else {
-          this._writeLengthEdge(e0, toKebabEdge(e0), value);
-          this._writeLengthEdge(e1, toKebabEdge(e1), value);
-          this._writeLengthEdge(e2, toKebabEdge(e2), value);
-          this._writeLengthEdge(e3, toKebabEdge(e3), value);
+          this._writeLengthEdge(e0, camelToKebab(e0), value);
+          this._writeLengthEdge(e1, camelToKebab(e1), value);
+          this._writeLengthEdge(e2, camelToKebab(e2), value);
+          this._writeLengthEdge(e3, camelToKebab(e3), value);
         }
       });
       this._notifyChange(propName, read(this), oldVal);
     },
   );
-}
-
-const EDGE_KEBAB_RE = /([A-Z])/g;
-function toKebabEdge(name: string): string {
-  return name.replace(EDGE_KEBAB_RE, '-$1').toLowerCase();
 }
 
 function defineSimpleLayoutProp<T>(

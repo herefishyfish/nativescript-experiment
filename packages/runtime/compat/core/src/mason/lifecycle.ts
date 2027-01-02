@@ -1,9 +1,10 @@
 /**
- * Mason host adapter registry, coalesced CSS/ARIA sink registration, read-barrier
- * debug helpers, and cross-platform view mount/child-attach/teardown lifecycle.
+ * Mason host adapter registry (lazy platform instantiation, DIP/ISP/LSP clean),
+ * coalesced CSS/ARIA sink registration, read-barrier debug helpers, and
+ * cross-platform view mount/child-attach/teardown lifecycle.
  *
- * Zero hardcoded `adapter.kind === '...'` switches — all platform behavior is
- * driven by `MasonHostAdapterCapabilities` and segregated capability interfaces.
+ * Zero hardcoded `adapter.kind === '...'` switches, zero eager platform adapter
+ * instantiation at module load time, and explicit `null` for headless mode.
  */
 
 import type { CompatKernelHost } from '../kernel-host.js';
@@ -18,9 +19,16 @@ import { BACKEND_MASON, getActiveStandardSabSession } from '../sab-android.js';
 import { View, type ViewBase } from '../view.js';
 import { registerMasonAriaBatchSink } from '../web/aria.js';
 import { attachWinUIChild, detachWinUIChild, isWinUIPanel } from '../windows-winui.js';
+import type { ResettableMasonHostAdapter } from './batch-adapter.js';
 import { syncMasonAdapterEventMask } from './events.js';
+import {
+  resolveAndroidBatchBridge,
+  resolveIOSBatchBridge,
+  resolveLinuxBatchBridge,
+  resolveWinUIBridge,
+} from './platform-globals.js';
 import { createAndroidBatchMasonAdapter } from './transports/android-batch.js';
-import { ANDROID_SAB_PROXY_ADAPTER, HEADLESS_MASON_ADAPTER } from './transports/android-sab.js';
+import { ANDROID_SAB_PROXY_ADAPTER } from './transports/android-sab.js';
 import { createDesktopKernelMasonAdapter } from './transports/desktop-kernel.js';
 import { createIOSBatchMasonAdapter } from './transports/ios-batch.js';
 import { createLinuxGtk4MasonAdapter } from './transports/linux-gtk4.js';
@@ -36,81 +44,75 @@ import {
   type MasonNodeBinding,
 } from './types.js';
 
-const winuiAdapterSingleton = createWinUIMasonAdapter();
-const androidBatchAdapterSingleton = createAndroidBatchMasonAdapter();
-const linuxAdapterSingleton = createLinuxGtk4MasonAdapter();
-const iosBatchAdapterSingleton = createIOSBatchMasonAdapter();
-const desktopKernelAdapterSingleton = createDesktopKernelMasonAdapter();
+interface LazyBatchAdapterSlot {
+  readonly isBridgePresent: () => boolean;
+  readonly create: () => ResettableMasonHostAdapter;
+  instance: ResettableMasonHostAdapter | null;
+}
 
+const androidBatchSlot: LazyBatchAdapterSlot = {
+  isBridgePresent: () => resolveAndroidBatchBridge() !== null,
+  create: createAndroidBatchMasonAdapter,
+  instance: null,
+};
+
+const winuiSlot: LazyBatchAdapterSlot = {
+  isBridgePresent: () => resolveWinUIBridge() !== null,
+  create: createWinUIMasonAdapter,
+  instance: null,
+};
+
+const linuxSlot: LazyBatchAdapterSlot = {
+  isBridgePresent: () => resolveLinuxBatchBridge() !== null,
+  create: createLinuxGtk4MasonAdapter,
+  instance: null,
+};
+
+const iosBatchSlot: LazyBatchAdapterSlot = {
+  isBridgePresent: () => resolveIOSBatchBridge() !== null,
+  create: createIOSBatchMasonAdapter,
+  instance: null,
+};
+
+const lazyBatchSlots: readonly LazyBatchAdapterSlot[] = [
+  androidBatchSlot,
+  winuiSlot,
+  linuxSlot,
+  iosBatchSlot,
+];
+
+const postSabBatchSlots: readonly LazyBatchAdapterSlot[] = [winuiSlot, linuxSlot, iosBatchSlot];
+
+let desktopKernelAdapterInstance: MasonHostAdapter | null = null;
 let customHostAdapter: MasonHostAdapter | null = null;
 
-/* ---- Segregated Capability Dispatch Helpers (ISP + Backwards Compat) ---- */
-
-function adapterDestroyNode(adapter: MasonHostAdapter, view: View, nodeId: number): void {
-  if (adapter.tree) adapter.tree.destroyNode(view, nodeId);
-  else adapter.destroyNode?.(view, nodeId);
-}
-
-function adapterAppendChild(
-  adapter: MasonHostAdapter,
-  parent: View,
-  parentId: number,
-  child: View,
-  childId: number,
-): void {
-  if (adapter.tree) adapter.tree.appendChild(parent, parentId, child, childId);
-  else adapter.appendChild?.(parent, parentId, child, childId);
-}
-
-function adapterInsertChild(
-  adapter: MasonHostAdapter,
-  parent: View,
-  parentId: number,
-  child: View,
-  childId: number,
-  index: number,
-): void {
-  if (adapter.tree) adapter.tree.insertChild(parent, parentId, child, childId, index);
-  else adapter.insertChild?.(parent, parentId, child, childId, index);
-}
-
-function adapterRemoveChild(
-  adapter: MasonHostAdapter,
-  parent: View,
-  parentId: number,
-  child: View,
-  childId: number,
-): void {
-  if (adapter.tree) adapter.tree.removeChild(parent, parentId, child, childId);
-  else adapter.removeChild?.(parent, parentId, child, childId);
-}
-
-function adapterSetRoot(adapter: MasonHostAdapter, view: View, nodeId: number): void {
-  if (adapter.tree?.setRoot) adapter.tree.setRoot(view, nodeId);
-  else adapter.setRoot?.(view, nodeId);
-}
-
-function adapterAdoptForeignView(
-  adapter: MasonHostAdapter,
-  view: View,
-  nativeElement: unknown,
-): number {
-  if (adapter.foreignView) return adapter.foreignView.adoptForeignView(view, nativeElement);
-  if (typeof adapter.adoptForeignView === 'function') {
-    return adapter.adoptForeignView(view, nativeElement);
+function getOrCreateBatchAdapter(slot: LazyBatchAdapterSlot): ResettableMasonHostAdapter {
+  if (slot.instance === null) {
+    slot.instance = slot.create();
   }
-  return 0;
+  return slot.instance;
 }
 
-/* ---- Adapter Selection, Flush & Debug Read Barriers ---- */
+function getDesktopKernelAdapter(): MasonHostAdapter {
+  if (desktopKernelAdapterInstance === null) {
+    desktopKernelAdapterInstance = createDesktopKernelMasonAdapter();
+  }
+  return desktopKernelAdapterInstance;
+}
+
+/* ---- Adapter Selection, Reset, Flush & Debug Read Barriers ---- */
+
+/** Reset state on any lazily instantiated platform batch adapters without instantiating inactive ones. */
+export function resetMasonAdapters(): void {
+  for (let i = 0; i < lazyBatchSlots.length; i++) {
+    lazyBatchSlots[i]!.instance?.resetState();
+  }
+}
 
 /** Explicitly override the active Mason host adapter (primarily for tests or custom hosts). */
 export function setMasonHostAdapter(adapter: MasonHostAdapter | null): void {
   customHostAdapter = adapter;
-  winuiAdapterSingleton.resetState();
-  androidBatchAdapterSingleton.resetState();
-  linuxAdapterSingleton.resetState();
-  iosBatchAdapterSingleton.resetState();
+  resetMasonAdapters();
 }
 
 /** Flush any queued JS `MASON_BATCH_PROTOCOL v1` mutations synchronously across active native batch bridges. */
@@ -119,49 +121,52 @@ export function flushMasonBatchQueue(): number {
   if (customHostAdapter?.flushBatch) {
     executed += customHostAdapter.flushBatch() || 0;
   }
-  executed += winuiAdapterSingleton.flushBatch?.() || 0;
-  executed += androidBatchAdapterSingleton.flushBatch?.() || 0;
-  executed += linuxAdapterSingleton.flushBatch?.() || 0;
-  executed += iosBatchAdapterSingleton.flushBatch?.() || 0;
+  for (let i = 0; i < lazyBatchSlots.length; i++) {
+    const inst = lazyBatchSlots[i]!.instance;
+    if (inst !== null) {
+      executed += inst.flushBatch?.() || 0;
+    }
+  }
   return executed;
 }
 
-/** Auto-detect the active Mason host adapter (Custom -> Android Batch -> Android SAB -> WinUI 3 -> Linux GTK4 -> iOS Batch -> Headless). */
-export function getMasonHostAdapter(): MasonHostAdapter {
+/**
+ * Auto-detect and lazily instantiate the active Mason host adapter
+ * (Custom -> Android Batch -> Android SAB -> WinUI 3 -> Linux GTK4 -> iOS Batch),
+ * or return `null` when running in headless mode with no native Mason host available.
+ */
+export function getMasonHostAdapter(): MasonHostAdapter | null {
   if (customHostAdapter !== null) {
     return customHostAdapter;
   }
-  if (androidBatchAdapterSingleton.isAvailable()) {
-    return androidBatchAdapterSingleton;
+  if (androidBatchSlot.isBridgePresent()) {
+    return getOrCreateBatchAdapter(androidBatchSlot);
   }
   const sab = getActiveStandardSabSession();
   if (sab !== null && sab.hasMasonBackend()) {
     return ANDROID_SAB_PROXY_ADAPTER;
   }
-  if (winuiAdapterSingleton.isAvailable()) {
-    return winuiAdapterSingleton;
+  for (let i = 0; i < postSabBatchSlots.length; i++) {
+    const slot = postSabBatchSlots[i]!;
+    if (slot.isBridgePresent()) {
+      return getOrCreateBatchAdapter(slot);
+    }
   }
-  if (linuxAdapterSingleton.isAvailable()) {
-    return linuxAdapterSingleton;
-  }
-  if (iosBatchAdapterSingleton.isAvailable()) {
-    return iosBatchAdapterSingleton;
-  }
-  return HEADLESS_MASON_ADAPTER;
+  return null;
 }
 
 /** Synchronous read-barrier wrapper for `captureRootPng` — routes through the active adapter's `debug` capability. */
 export function captureMasonRootPng(pngPath: string): string {
   flushPendingMasonCssSyncs();
   flushMasonBatchQueue();
-  return getMasonHostAdapter().debug?.captureRootPng?.(pngPath) ?? '';
+  return getMasonHostAdapter()?.debug?.captureRootPng?.(pngPath) ?? '';
 }
 
 /** Synchronous read-barrier wrapper for `dumpTreeJson` — routes through the active adapter's `debug` capability. */
 export function dumpMasonTreeJson(): string {
   flushPendingMasonCssSyncs();
   flushMasonBatchQueue();
-  return getMasonHostAdapter().debug?.dumpTreeJson?.() ?? '[]';
+  return getMasonHostAdapter()?.debug?.dumpTreeJson?.() ?? '[]';
 }
 
 /** Synchronous read-barrier wrapper for `simulateEvent` — routes through the active adapter's `debug` capability. */
@@ -172,7 +177,7 @@ export function simulateMasonEvent(
 ): boolean {
   flushPendingMasonCssSyncs();
   flushMasonBatchQueue();
-  return Boolean(getMasonHostAdapter().debug?.simulateEvent?.(nodeId, eventType, payloadJson));
+  return Boolean(getMasonHostAdapter()?.debug?.simulateEvent?.(nodeId, eventType, payloadJson));
 }
 
 /* ---- Register CSS & ARIA Sinks ---- */
@@ -318,10 +323,10 @@ export function attachForeignChildToAdapter(
 ): void {
   if (parentBinding.nodeId === 0 || child.nativeViewProtected == null) return;
   const adapter = parentBinding.adapter;
-  if (!adapter.foreignView && typeof adapter.adoptForeignView !== 'function') return;
+  if (!adapter.foreignView) return;
   let childBinding = masonNodeBindings.get(child);
   if (!childBinding) {
-    const adoptedId = adapterAdoptForeignView(adapter, child, child.nativeViewProtected);
+    const adoptedId = adapter.foreignView.adoptForeignView(child, child.nativeViewProtected);
     if (adoptedId === 0) return;
     childBinding = { adapter, nodeId: adoptedId, foreign: true };
     masonNodeBindings.set(child, childBinding);
@@ -329,9 +334,9 @@ export function attachForeignChildToAdapter(
     if (css) adapter.applyCssBlock(child, adoptedId, css);
   }
   if (atIndex !== undefined && atIndex >= 0) {
-    adapterInsertChild(adapter, parent, parentBinding.nodeId, child, childBinding.nodeId, atIndex);
+    adapter.tree?.insertChild(parent, parentBinding.nodeId, child, childBinding.nodeId, atIndex);
   } else {
-    adapterAppendChild(adapter, parent, parentBinding.nodeId, child, childBinding.nodeId);
+    adapter.tree?.appendChild(parent, parentBinding.nodeId, child, childBinding.nodeId);
   }
 }
 
@@ -346,11 +351,11 @@ export function attachMasonChildToNativeTree(
     if (childB && childB.adapter === parentB.adapter && childB.nodeId !== 0) {
       const flatIdx = computeFlattenedMasonIndex(parent, child);
       if (flatIdx >= 0) {
-        adapterInsertChild(parentB.adapter, parent, parentB.nodeId, child as View, childB.nodeId, flatIdx);
+        parentB.adapter.tree?.insertChild(parent, parentB.nodeId, child as View, childB.nodeId, flatIdx);
       } else if (atIndex !== undefined && atIndex >= 0) {
-        adapterInsertChild(parentB.adapter, parent, parentB.nodeId, child as View, childB.nodeId, atIndex);
+        parentB.adapter.tree?.insertChild(parent, parentB.nodeId, child as View, childB.nodeId, atIndex);
       } else {
-        adapterAppendChild(parentB.adapter, parent, parentB.nodeId, child as View, childB.nodeId);
+        parentB.adapter.tree?.appendChild(parent, parentB.nodeId, child as View, childB.nodeId);
       }
       return true;
     }
@@ -377,7 +382,7 @@ export function removeMasonChildFromNativeTree(parent: View, child: ViewBase): v
     parentB.nodeId !== 0 &&
     childB.nodeId !== 0
   ) {
-    adapterRemoveChild(parentB.adapter, parent, parentB.nodeId, child as View, childB.nodeId);
+    parentB.adapter.tree?.removeChild(parent, parentB.nodeId, child as View, childB.nodeId);
   }
 }
 
@@ -437,11 +442,11 @@ function mountViaAdapter(
     ) {
       const flatIdx = computeFlattenedMasonIndex(parentBinding.view, view);
       if (flatIdx >= 0) {
-        adapterInsertChild(adapter, parentBinding.view, parentBinding.binding.nodeId, view, binding.nodeId, flatIdx);
+        adapter.tree?.insertChild(parentBinding.view, parentBinding.binding.nodeId, view, binding.nodeId, flatIdx);
       } else if (atIndex !== undefined && atIndex >= 0) {
-        adapterInsertChild(adapter, parentBinding.view, parentBinding.binding.nodeId, view, binding.nodeId, atIndex);
+        adapter.tree?.insertChild(parentBinding.view, parentBinding.binding.nodeId, view, binding.nodeId, atIndex);
       } else {
-        adapterAppendChild(adapter, parentBinding.view, parentBinding.binding.nodeId, view, binding.nodeId);
+        adapter.tree?.appendChild(parentBinding.view, parentBinding.binding.nodeId, view, binding.nodeId);
       }
     } else if (view.nativeViewProtected != null) {
       const nonProxyParent = findNearestNonProxyParent(view.parent);
@@ -453,7 +458,7 @@ function mountViaAdapter(
       }
     }
   } else if (view.parent == null && binding.nodeId !== 0) {
-    adapterSetRoot(adapter, view, binding.nodeId);
+    adapter.tree?.setRoot?.(view, binding.nodeId);
   }
 
   view._isAddedToNativeVisualTree = true;
@@ -497,8 +502,8 @@ export function setupMasonViewUI(
   }
 
   // 2. Modular Android MasonKit batch bridge takes priority over legacy SAB
-  if (host === null && androidBatchAdapterSingleton.isAvailable()) {
-    mountViaAdapter(view, androidBatchAdapterSingleton, opcode, atIndex);
+  if (host === null && androidBatchSlot.isBridgePresent()) {
+    mountViaAdapter(view, getOrCreateBatchAdapter(androidBatchSlot), opcode, atIndex);
     return;
   }
 
@@ -519,16 +524,17 @@ export function setupMasonViewUI(
     view._widgetOpcode = opcode;
     superSetup(host, atIndex);
     if (view.nodeId !== 0) {
-      masonNodeBindings.set(view, { adapter: desktopKernelAdapterSingleton, nodeId: view.nodeId });
+      const desktopAdapter = getDesktopKernelAdapter();
+      masonNodeBindings.set(view, { adapter: desktopAdapter, nodeId: view.nodeId });
       syncMasonViewCssNow(view);
-      getCompatViewHooks(view)._syncMasonAdapterProps?.(desktopKernelAdapterSingleton, view.nodeId);
+      getCompatViewHooks(view)._syncMasonAdapterProps?.(desktopAdapter, view.nodeId);
     }
     return;
   }
 
   // 5. Capability-driven auto-detection for any batch-protocol adapter (WinUI, Android, Linux, iOS)
   const adapter = getMasonHostAdapter();
-  if (adapter.capabilities?.isBatchProtocol === true) {
+  if (adapter?.capabilities?.isBatchProtocol === true) {
     mountViaAdapter(view, adapter, opcode, atIndex);
     return;
   }
@@ -552,6 +558,6 @@ export function tearDownMasonAdapter(view: View): void {
     }
   }
   if (b.nodeId !== 0) {
-    adapterDestroyNode(b.adapter, view, b.nodeId);
+    b.adapter.tree?.destroyNode(view, b.nodeId);
   }
 }

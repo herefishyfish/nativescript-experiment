@@ -13,6 +13,7 @@ import { ViewBase } from '../../view.js';
 import { evaluateBindingExpression } from './evaluator.js';
 import { rewriteTwoWayExpression } from './parser.js';
 import {
+  isBlockedPropertyName,
   parsePropertyPath,
   readPathFromSegments,
   readPropertyValue,
@@ -188,11 +189,10 @@ function attachTargetTwoWayListeners(target: ViewBase, entry: ActiveBinding): vo
             bindingConstants.newPropertyValueKey,
           )
         : entry.options.expression;
-      const changedModel: Record<string, unknown> = {
-        [bindingConstants.bindingValueKey]: nextValue,
-        [bindingConstants.newPropertyValueKey]: nextValue,
-      };
-      if (srcProp && !srcProp.includes('.')) {
+      const changedModel = Object.create(null) as Record<string, unknown>;
+      changedModel[bindingConstants.bindingValueKey] = nextValue;
+      changedModel[bindingConstants.newPropertyValueKey] = nextValue;
+      if (srcProp && !srcProp.includes('.') && !isBlockedPropertyName(srcProp)) {
         changedModel[srcProp] = nextValue;
       }
       nextValue = evaluateBindingExpression(

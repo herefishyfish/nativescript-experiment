@@ -12,6 +12,9 @@
 //
 
 import Foundation
+#if canImport(ImageIO)
+import ImageIO
+#endif
 #if canImport(UIKit)
 import UIKit
 
@@ -38,11 +41,19 @@ public protocol NsIOSHostContext: AnyObject {
     func emitValueEvent(_ nodeId: Int32, eventName: String, value: String)
     func enableTapEvent(_ nodeId: Int32)
     func disableTapEvent(_ nodeId: Int32)
+    func applyTransform(_ view: UIView, propId: Int32, value: Float, unit: Int32)
+    func resetTransform(_ view: UIView)
 }
 
 public extension NsIOSHostContext {
     func enableTapEvent(_ nodeId: Int32) {}
     func disableTapEvent(_ nodeId: Int32) {}
+    func applyTransform(_ view: UIView, propId: Int32, value: Float, unit: Int32) {
+        NsIOSAnimationEngine.applyTransform(view, propId: propId, value: value, unit: unit)
+    }
+    func resetTransform(_ view: UIView) {
+        NsIOSAnimationEngine.resetTransform(view)
+    }
 }
 
 /// Pluggable iOS layout/view backend protocol (implemented by `@ns-experiment/compat-ios`
@@ -231,17 +242,26 @@ public final class NsIOSRuntime: NSObject, NsIOSHostContext, NsIOSAnimationHost 
     }
 
     public func unregisterNativeView(_ nodeId: Int32) {
-        viewsByNodeId.removeValue(forKey: nodeId)
+        let removedView = viewsByNodeId.removeValue(forKey: nodeId)
         backendByNodeId.removeValue(forKey: nodeId)
         adoptedPlaceholders.removeValue(forKey: nodeId)
         if let plugin = pluginByNodeId.removeValue(forKey: nodeId) {
             plugin.destroyView(nodeId: nodeId)
         }
+        removedView?.removeFromSuperview()
         animationEngine.onNodeDestroyed(nodeId)
         gestureCoordinator.removeGestures(forNode: nodeId)
         if rootNodeId == nodeId {
             rootNodeId = 0
         }
+    }
+
+    public func applyTransform(_ view: UIView, propId: Int32, value: Float, unit: Int32) {
+        animationEngine.applyTransform(view, propId: propId, value: value, unit: unit)
+    }
+
+    public func resetTransform(_ view: UIView) {
+        animationEngine.applyTransform(view, propId: NsIOSAnimationEngine.transformReset, value: 0, unit: 0)
     }
 
     public func adoptView(_ nodeId: Int32, view: UIView) {
@@ -709,5 +729,122 @@ public final class NsIOSRuntime: NSObject, NsIOSHostContext, NsIOSAnimationHost 
         adoptedPlaceholders.removeAll()
         rootNodeId = 0
     }
+}
+
+/// Cancellable handle carrying a per-request `UUID` token for bounded remote image fetches.
+public final class NsIOSImageFetchHandle: NSObject {
+    public let token: UUID
+    private weak var task: URLSessionDataTask?
+    private let onCancel: () -> Void
+    fileprivate init(token: UUID, task: URLSessionDataTask, onCancel: @escaping () -> Void) {
+        self.token = token; self.task = task; self.onCancel = onCancel; super.init()
+    }
+    public func cancel() { onCancel(); task?.cancel() }
+}
+
+/// Streaming `URLSessionDataDelegate` image fetcher with hard accumulated-byte limits
+/// (enforced on chunked transfers with no `Content-Length`), pre-decode ImageIO pixel
+/// dimension bounds (`<= 8192x8192`, `<= 64MP`), and overflow-safe cache byte-cost math.
+public final class NsIOSBoundedImageFetcher: NSObject {
+    public static let defaultMaxResponseBytes: Int = 25 * 1024 * 1024
+    public static let maxPixelDimension: Int = 8192
+    public static let maxPixelCount: Int = 64 * 1024 * 1024
+    public static let shared = NsIOSBoundedImageFetcher()
+
+    private final class TaskEntry {
+        let token: UUID; let maxBytes: Int; var data = Data(); var exceeded = false
+        let completion: (UIImage?, UUID) -> Void
+        init(token: UUID, maxBytes: Int, completion: @escaping (UIImage?, UUID) -> Void) {
+            self.token = token; self.maxBytes = maxBytes; self.completion = completion
+        }
+    }
+
+    private final class StreamingDelegate: NSObject, URLSessionDataDelegate {
+        private let lock = NSLock()
+        private var entries: [Int: TaskEntry] = [:]
+        func register(taskId: Int, token: UUID, maxBytes: Int, completion: @escaping (UIImage?, UUID) -> Void) {
+            lock.lock(); entries[taskId] = TaskEntry(token: token, maxBytes: maxBytes, completion: completion); lock.unlock()
+        }
+        func remove(taskId: Int) { lock.lock(); entries.removeValue(forKey: taskId); lock.unlock() }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+            lock.lock(); let entry = entries[dataTask.taskIdentifier]; lock.unlock()
+            guard let entry = entry, let http = response as? HTTPURLResponse,
+                  (200...299).contains(http.statusCode),
+                  http.expectedContentLength < 0 || http.expectedContentLength <= Int64(entry.maxBytes) else {
+                remove(taskId: dataTask.taskIdentifier); completionHandler(.cancel); return
+            }
+            completionHandler(.allow)
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            var shouldCancel = false
+            lock.lock()
+            if let entry = entries[dataTask.taskIdentifier] {
+                if entry.exceeded || data.count > entry.maxBytes || entry.data.count > entry.maxBytes - data.count {
+                    entry.exceeded = true; entry.data.removeAll(keepingCapacity: false)
+                    entries.removeValue(forKey: dataTask.taskIdentifier); shouldCancel = true
+                } else {
+                    entry.data.append(data)
+                }
+            }
+            lock.unlock()
+            if shouldCancel { dataTask.cancel() }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            lock.lock(); let entry = entries.removeValue(forKey: task.taskIdentifier); lock.unlock()
+            guard let entry = entry else { return }
+            let image = (error == nil && !entry.exceeded)
+                ? NsIOSBoundedImageFetcher.decodeValidatedImage(entry.data, maxBytes: entry.maxBytes)
+                : nil
+            entry.completion(image, entry.token)
+        }
+    }
+
+    private let defaultMaxBytes: Int
+    private let delegate = StreamingDelegate()
+    private let session: URLSession
+
+    public init(configuration: URLSessionConfiguration = .default, maxBytes: Int = NsIOSBoundedImageFetcher.defaultMaxResponseBytes) {
+        self.defaultMaxBytes = max(1, maxBytes)
+        self.session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+        super.init()
+    }
+    deinit { session.invalidateAndCancel() }
+
+    public static func decodeValidatedImage(_ data: Data, maxBytes: Int = defaultMaxResponseBytes, maxDimension: Int = maxPixelDimension, maxPixels: Int = maxPixelCount) -> UIImage? {
+        guard !data.isEmpty, data.count <= maxBytes else { return nil }
+        #if canImport(ImageIO)
+        let opts = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let src = CGImageSourceCreateWithData(data as CFData, opts),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, opts) as? [CFString: Any],
+              let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+              let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+              w > 0, h > 0, w <= maxDimension, h <= maxDimension else { return nil }
+        let (pixels, overflow) = w.multipliedReportingOverflow(by: h)
+        guard !overflow, pixels <= maxPixels else { return nil }
+        #endif
+        return UIImage(data: data)
+    }
+
+    public static func safeImageCost(_ image: UIImage) -> Int {
+        let w = Double(image.size.width), h = Double(image.size.height), s = Double(image.scale)
+        guard w.isFinite, h.isFinite, s.isFinite, w > 0, h > 0, s > 0 else { return 0 }
+        let raw = w * h * s * s * 4.0
+        return (!raw.isFinite || raw >= Double(Int.max)) ? Int.max : max(0, Int(raw))
+    }
+
+    public func fetchImage(url: URL, maxBytes: Int? = nil, token: UUID = UUID(), completion: @escaping (UIImage?, UUID) -> Void) -> NsIOSImageFetchHandle {
+        let limit = max(1, maxBytes ?? defaultMaxBytes)
+        let task = session.dataTask(with: url)
+        let taskId = task.taskIdentifier
+        delegate.register(taskId: taskId, token: token, maxBytes: limit, completion: completion)
+        let handle = NsIOSImageFetchHandle(token: token, task: task) { [weak delegate] in delegate?.remove(taskId: taskId) }
+        task.resume()
+        return handle
+    }
+
+    public func clearCache() { session.configuration.urlCache?.removeAllCachedResponses() }
 }
 #endif

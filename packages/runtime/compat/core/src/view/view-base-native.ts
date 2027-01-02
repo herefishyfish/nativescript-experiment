@@ -274,6 +274,7 @@ export function installViewBasePrototypeDefaults(ViewBaseCtor: { prototype: View
   proto['_closeModalCallback'] = undefined;
   proto['_hostedNativeView'] = undefined;
   proto['_nativeWindow'] = undefined;
+  proto['_onCssStateChanged'] = undefined;
   proto['_onMasonCssStateChanged'] = undefined;
   proto['_standardSabOpcode'] = 0;
   (ViewBaseCtor.prototype.eachChild as { _usesChildrenArray?: boolean })._usesChildrenArray = true;

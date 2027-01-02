@@ -191,7 +191,8 @@ public final class NsFlexboxLayoutIOS: NsLegacyLayoutView {
 
             let lineCross = singleLine ? containerCross : (line.map { $0.cross }.max() ?? 0)
             for item in line {
-                let effAlignRaw = item.lp.alignSelf >= 0 ? item.lp.alignSelf : alignItems.rawValue
+                // Wire AlignSelf: 0=auto, 1=stretch, 2=flex-start, 3=flex-end, 4=center, 5=baseline
+                let effAlignRaw = item.lp.alignSelf > 0 ? (item.lp.alignSelf - 1) : alignItems.rawValue
                 let crossAlign: NsLegacyAlign
                 switch effAlignRaw {
                 case NsAlignItems.flexStart.rawValue: crossAlign = .start

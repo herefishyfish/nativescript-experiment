@@ -136,7 +136,7 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
     installStandardSabSession(session);
 
     expect(session.hasMasonBackend()).toBe(false);
-    expect(getMasonHostAdapter().kind).toBe('headless');
+    expect(getMasonHostAdapter()).toBeNull();
 
     const root = new MasonView();
     const child = new MasonText();
@@ -195,7 +195,7 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
       Experiment: { Mason: { NsMasonBatchWinUIBackend: mockWinUI } },
     };
 
-    expect(getMasonHostAdapter().kind).toBe('windows-winui');
+    expect(getMasonHostAdapter()?.kind).toBe('windows-winui');
 
     const root = new MasonView();
     root.style.display = 'flex';
@@ -415,7 +415,7 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
       Experiment: { Mason: { NsMasonBatchWinUIBackend: DotNetBridgeNsMasonBatchWinUIBackend } },
     };
 
-    expect(getMasonHostAdapter().kind).toBe('windows-winui');
+    expect(getMasonHostAdapter()?.kind).toBe('windows-winui');
 
     const root = new MasonView();
     const child = new MasonView();
@@ -599,7 +599,7 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
     };
     (globalThis as Record<string, unknown>)['__nsMasonLinuxBatch'] = linuxBridge;
 
-    expect(getMasonHostAdapter().kind).toBe('linux-gtk4');
+    expect(getMasonHostAdapter()?.kind).toBe('linux-gtk4');
 
     const box = new MasonView();
     const txt = new MasonText();
@@ -665,7 +665,7 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
     };
     (globalThis as Record<string, unknown>)['MasonLinuxBatchBridge'] = globalBridge;
 
-    expect(getMasonHostAdapter().kind).toBe('linux-gtk4');
+    expect(getMasonHostAdapter()?.kind).toBe('linux-gtk4');
     const view2 = new MasonView();
     view2.style.width = 100;
     view2._setupUI(null);
@@ -673,9 +673,9 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
     expect(globalBatches.length).toBe(1);
     expect(globalBatches[0]).toBeGreaterThanOrEqual(2);
 
-    // Destroyed Linux batch bridge falls back cleanly to headless
+    // Destroyed Linux batch bridge falls back cleanly to headless (`null`)
     globalBridge.isDestroyed = true;
-    expect(getMasonHostAdapter().kind).toBe('headless');
+    expect(getMasonHostAdapter()).toBeNull();
     expect(adopted).toEqual([]);
   });
 
@@ -1813,7 +1813,7 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
     };
 
     expect(getResolvedWinUIMasonBackendName()).toBe('modular');
-    expect(getMasonHostAdapter().kind).toBe('windows-winui');
+    expect(getMasonHostAdapter()?.kind).toBe('windows-winui');
 
     const root = new MasonView();
     root.style.display = 'flex';
@@ -1945,8 +1945,8 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
   });
 
   it('wires Android (NsMasonBatchAndroid), Linux (MasonLinuxBatchBridge), and iOS (NsMasonBatchIOS) 1-crossing batch hooks with graceful fallback', async () => {
-    // 0. When no native batch bridge is loaded, falls back gracefully to headless
-    expect(getMasonHostAdapter().kind).toBe('headless');
+    // 0. When no native batch bridge is loaded, falls back gracefully to headless (`null`)
+    expect(getMasonHostAdapter()).toBeNull();
 
     // 1. Android NsMasonBatchAndroid
     const androidBatches: Array<{ cmds: Uint8Array; strs: Uint8Array }> = [];
@@ -1961,7 +1961,7 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
       getRectArray: () => [2, 4, 320, 64],
     };
     (globalThis as Record<string, unknown>)['__nsMasonAndroidBatch'] = mockAndroidBatch;
-    expect(getMasonHostAdapter().kind).toBe('android-batch');
+    expect(getMasonHostAdapter()?.kind).toBe('android-batch');
 
     const aRoot = new MasonView();
     const aText = new MasonText();
@@ -1993,7 +1993,7 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
       provider: { hasBackend: (id: number) => id !== BACKEND_MASON },
     });
     installStandardSabSession(sabSession);
-    expect(getMasonHostAdapter().kind).toBe('android-batch');
+    expect(getMasonHostAdapter()?.kind).toBe('android-batch');
     const aSabCoexist = new MasonView();
     const aSabText = new MasonText();
     aSabText.text = 'Coexist With Standard SAB';
@@ -2017,7 +2017,7 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
       getRect: () => ({ x: 1, y: 2, width: 256, height: 128 }),
     };
     (globalThis as Record<string, unknown>)['__nsMasonLinuxBatch'] = mockLinuxBatch;
-    expect(getMasonHostAdapter().kind).toBe('linux-gtk4');
+    expect(getMasonHostAdapter()?.kind).toBe('linux-gtk4');
 
     const lRoot = new MasonView();
     const lText = new MasonText();
@@ -2046,7 +2046,7 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
       getRectForNodeId: () => ({ origin: { x: 0, y: 12 }, size: { width: 390, height: 84 } }),
     };
     (globalThis as Record<string, unknown>)['NsMasonBatchIOS'] = mockIOSBatch;
-    expect(getMasonHostAdapter().kind).toBe('ios-batch');
+    expect(getMasonHostAdapter()?.kind).toBe('ios-batch');
 
     const iRoot = new MasonView();
     const iText = new MasonText();
@@ -2133,7 +2133,7 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
     });
     g['__nsMasonAndroidBatch'] = kotlinProxy;
     expect(kotlinProxy.exec!.length).toBe(0);
-    expect(getMasonHostAdapter().kind).toBe('android-batch');
+    expect(getMasonHostAdapter()?.kind).toBe('android-batch');
 
     const root = new MasonView();
     const scroll = new MasonScroll();

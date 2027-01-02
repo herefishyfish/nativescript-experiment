@@ -83,7 +83,8 @@ export class InheritedProperty<T extends PropertyHost, U> extends Property<T, U>
  * with automatic inheritance down the view tree (`local > css > inherited > defaultValue`).
  */
 export class InheritedCssProperty<T extends PropertyHost, U> extends CssProperty<T, U> {
-  protected readonly _inheritedKey: symbol;
+  /** @internal */
+  readonly _inheritedKey: symbol;
 
   constructor(options: InheritedCssPropertyOptions<T, U>) {
     super(options);

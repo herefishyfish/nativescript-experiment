@@ -39,6 +39,7 @@ export interface PropertyHostInternal extends PropertyHost {
   _sabBackendId?: number | undefined;
   _sabHosted?: boolean | undefined;
   _sabNodeId?: number | undefined;
+  _onStylePropChanged?: ((propName: string) => void) | undefined;
   _onMasonStylePropChanged?: ((propName: string) => void) | undefined;
   _suspendNativeUpdates?: (() => void) | undefined;
   _resumeNativeUpdates?: ((syncAll?: boolean) => void) | undefined;

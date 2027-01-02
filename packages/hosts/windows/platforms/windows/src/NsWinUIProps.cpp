@@ -91,7 +91,11 @@ void NsWinUIPlatformBackend::setHostProp(
       default:
         break;
     }
-  } catch (...) {}
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("setHostProp", e);
+  } catch (const std::exception& e) {
+    logWinUIStdException("setHostProp", e);
+  }
 }
 
 void NsWinUIPlatformBackend::setWidgetProp(
@@ -409,7 +413,13 @@ void NsWinUIPlatformBackend::setWidgetProp(
         }
       }
     }
-  } catch (...) {}
+  } catch (const winrt::hresult_error& e) {
+    rec->suppressEvents = false;
+    logWinUIException("setWidgetProp", e);
+  } catch (const std::exception& e) {
+    rec->suppressEvents = false;
+    logWinUIStdException("setWidgetProp", e);
+  }
 }
 
 void NsWinUIPlatformBackend::setWidgetStringProp(
@@ -475,7 +485,13 @@ void NsWinUIPlatformBackend::setWidgetStringProp(
       loadImageSource(*rec, value);
       return;
     }
-  } catch (...) {}
+  } catch (const winrt::hresult_error& e) {
+    rec->suppressEvents = false;
+    logWinUIException("setWidgetStringProp", e);
+  } catch (const std::exception& e) {
+    rec->suppressEvents = false;
+    logWinUIStdException("setWidgetStringProp", e);
+  }
 }
 
 void NsWinUIPlatformBackend::setDynamicWidgetProp(

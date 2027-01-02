@@ -8,7 +8,7 @@
 
 import type { CoreTypes } from '../core-types.js';
 import { splitTopLevel } from './parser.js';
-import { parseCssColorValue } from './style.js';
+import { parseCssColorValue } from './style/color.js';
 
 export interface ColorStop {
   color: any;

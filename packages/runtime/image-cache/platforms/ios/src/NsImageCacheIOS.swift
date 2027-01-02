@@ -3,14 +3,16 @@
 //  @ns-experiment/image-cache
 //
 //  Two-tier iOS image cache (in-memory `NSCache` + persistent `URLCache`) with
-//  URL scheme allowlist (`http`/`https`), HTTP status & size guards, stale task
-//  cancellation / URL-match checks on reused `UIImageView`s, main-thread delivery,
-//  prefetching, and memory-warning eviction.
+//  URL scheme allowlist (`http`/`https`), streaming accumulated-byte guards
+//  (`NsIOSBoundedImageFetcher`), pre-decode ImageIO pixel dimension checks,
+//  overflow-safe byte-cost accounting, per-request `UUID` token matching on
+//  reused `UIImageView`s, main-thread delivery, prefetching, and memory-warning eviction.
 //
 
 import Foundation
 #if canImport(UIKit)
 import UIKit
+import NsHostIOS
 
 @objc(NsImageCacheIOS)
 @objcMembers
@@ -21,17 +23,17 @@ public final class NsImageCacheIOS: NSObject {
     private static let maxResponseBytes: Int = 25 * 1024 * 1024
 
     private let memoryCache = NSCache<NSString, UIImage>()
-    private let session: URLSession
+    private let fetcher: NsIOSBoundedImageFetcher
     private let lock = NSLock()
-    private let activeTasks = NSMapTable<UIImageView, URLSessionDataTask>.weakToStrongObjects()
-    private let activeUrls = NSMapTable<UIImageView, NSString>.weakToStrongObjects()
+    private let activeHandles = NSMapTable<UIImageView, NsIOSImageFetchHandle>.weakToStrongObjects()
+    private let activeTokens = NSMapTable<UIImageView, NSUUID>.weakToStrongObjects()
 
     public override init() {
         memoryCache.totalCostLimit = 64 * 1024 * 1024
         let config = URLSessionConfiguration.default
         config.urlCache = URLCache(memoryCapacity: 16 * 1024 * 1024, diskCapacity: 128 * 1024 * 1024, diskPath: "ns_image_cache")
         config.requestCachePolicy = .returnCacheDataElseLoad
-        session = URLSession(configuration: config)
+        fetcher = NsIOSBoundedImageFetcher(configuration: config, maxBytes: Self.maxResponseBytes)
         super.init()
         NotificationCenter.default.addObserver(
             self,
@@ -56,26 +58,13 @@ public final class NsImageCacheIOS: NSObject {
         return url
     }
 
-    private func decodeValidatedImage(data: Data?, response: URLResponse?, error: Error?) -> UIImage? {
-        guard error == nil,
-              let http = response as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
-              http.expectedContentLength < 0 || http.expectedContentLength <= Int64(Self.maxResponseBytes),
-              let data = data,
-              !data.isEmpty,
-              data.count <= Self.maxResponseBytes else {
-            return nil
-        }
-        return UIImage(data: data)
-    }
-
     public func cancelLoad(for imageView: UIImageView) {
         lock.lock()
-        let prevTask = activeTasks.object(forKey: imageView)
-        activeTasks.removeObject(forKey: imageView)
-        activeUrls.removeObject(forKey: imageView)
+        let prevHandle = activeHandles.object(forKey: imageView)
+        activeHandles.removeObject(forKey: imageView)
+        activeTokens.removeObject(forKey: imageView)
         lock.unlock()
-        prevTask?.cancel()
+        prevHandle?.cancel()
     }
 
     public func loadImage(urlString: String, into imageView: UIImageView) {
@@ -84,19 +73,21 @@ public final class NsImageCacheIOS: NSObject {
             return
         }
         let normalizedKey = url.absoluteString as NSString
+        let requestToken = UUID()
+        let tokenObj = requestToken as NSUUID
 
         lock.lock()
-        let prevTask = activeTasks.object(forKey: imageView)
-        activeTasks.removeObject(forKey: imageView)
-        activeUrls.setObject(normalizedKey, forKey: imageView)
+        let prevHandle = activeHandles.object(forKey: imageView)
+        activeHandles.removeObject(forKey: imageView)
+        activeTokens.setObject(tokenObj, forKey: imageView)
         lock.unlock()
-        prevTask?.cancel()
+        prevHandle?.cancel()
 
         if let cached = memoryCache.object(forKey: normalizedKey) {
             let assign = { [weak self, weak imageView] in
                 guard let self = self, let iv = imageView else { return }
                 self.lock.lock()
-                let stillMatches = (self.activeUrls.object(forKey: iv) == normalizedKey)
+                let stillMatches = (self.activeTokens.object(forKey: iv) == tokenObj)
                 self.lock.unlock()
                 if stillMatches {
                     iv.image = cached
@@ -110,50 +101,46 @@ public final class NsImageCacheIOS: NSObject {
             return
         }
 
-        let task = session.dataTask(with: url) { [weak self, weak imageView] data, response, error in
-            guard let self = self,
-                  let img = self.decodeValidatedImage(data: data, response: response, error: error) else {
-                return
+        let handle = fetcher.fetchImage(url: url, maxBytes: Self.maxResponseBytes, token: requestToken) { [weak self, weak imageView] img, completedToken in
+            guard let self = self else { return }
+            let completedObj = completedToken as NSUUID
+            if let img = img {
+                let cost = NsIOSBoundedImageFetcher.safeImageCost(img)
+                self.memoryCache.setObject(img, forKey: normalizedKey, cost: cost)
             }
-            let cost = Int(img.size.width * img.size.height * img.scale * img.scale * 4)
-            self.memoryCache.setObject(img, forKey: normalizedKey, cost: cost)
             DispatchQueue.main.async { [weak self, weak imageView] in
                 guard let self = self, let iv = imageView else { return }
                 self.lock.lock()
-                let stillMatches = (self.activeUrls.object(forKey: iv) == normalizedKey)
+                let stillMatches = (self.activeTokens.object(forKey: iv) == completedObj)
                 if stillMatches {
-                    self.activeTasks.removeObject(forKey: iv)
+                    self.activeHandles.removeObject(forKey: iv)
                 }
                 self.lock.unlock()
-                if stillMatches {
+                if stillMatches, let img = img {
                     iv.image = img
                 }
             }
         }
 
         lock.lock()
-        if activeUrls.object(forKey: imageView) == normalizedKey {
-            activeTasks.setObject(task, forKey: imageView)
+        if activeTokens.object(forKey: imageView) == tokenObj {
+            activeHandles.setObject(handle, forKey: imageView)
+            lock.unlock()
         } else {
             lock.unlock()
-            return
+            handle.cancel()
         }
-        lock.unlock()
-        task.resume()
     }
 
     public func prefetch(urlString: String) {
         guard let url = validatedRemoteURL(urlString) else { return }
         let key = url.absoluteString as NSString
         if memoryCache.object(forKey: key) != nil { return }
-        session.dataTask(with: url) { [weak self] data, response, error in
-            guard let self = self,
-                  let img = self.decodeValidatedImage(data: data, response: response, error: error) else {
-                return
-            }
-            let cost = Int(img.size.width * img.size.height * img.scale * img.scale * 4)
+        _ = fetcher.fetchImage(url: url, maxBytes: Self.maxResponseBytes) { [weak self] img, _ in
+            guard let self = self, let img = img else { return }
+            let cost = NsIOSBoundedImageFetcher.safeImageCost(img)
             self.memoryCache.setObject(img, forKey: key, cost: cost)
-        }.resume()
+        }
     }
 
     @objc public func clearMemory() {
@@ -162,7 +149,7 @@ public final class NsImageCacheIOS: NSObject {
 
     public func clearAll() {
         memoryCache.removeAllObjects()
-        session.configuration.urlCache?.removeAllCachedResponses()
+        fetcher.clearCache()
     }
 }
 #endif

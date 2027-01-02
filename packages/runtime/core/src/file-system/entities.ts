@@ -32,45 +32,12 @@ import {
   type FileSystemBackend,
 } from './types.js';
 
-function createUnavailableFileSystemBackend(platformLabel: string): FileSystemBackend {
-  const message =
+function createUnavailableFileSystemError(platformLabel: string): Error {
+  return new Error(
     `No persistent file-system backend is available on platform "${platformLabel}". ` +
-    'Register a native bridge (e.g. globalThis.__nsPosixFs / globalThis.__nsWinFs) or explicitly call ' +
-    'setFileSystemBackend(createMemoryFileSystemBackend()) for ephemeral in-memory storage.';
-
-  const fail = (): never => {
-    throw new Error(message);
-  };
-
-  return {
-    get documentsPath(): string {
-      return fail();
-    },
-    get externalDocumentsPath(): string {
-      return fail();
-    },
-    get tempPath(): string {
-      return fail();
-    },
-    get currentAppPath(): string {
-      return fail();
-    },
-    exists: fail,
-    isFolder: fail,
-    isFile: fail,
-    ensureFolder: fail,
-    ensureFile: fail,
-    readBytes: fail,
-    writeBytes: fail,
-    appendBytes: fail,
-    copyFile: fail,
-    rename: fail,
-    remove: fail,
-    clearFolder: fail,
-    listEntries: fail,
-    getSize: fail,
-    getLastModified: fail,
-  };
+      'Register a native bridge (e.g. globalThis.__nsPosixFs / globalThis.__nsWinFs) or explicitly call ' +
+      'setFileSystemBackend(createMemoryFileSystemBackend()) for ephemeral in-memory storage.',
+  );
 }
 
 export function createDefaultFileSystemBackend(
@@ -105,18 +72,21 @@ export function createDefaultFileSystemBackend(
     }
   }
 
-  return createUnavailableFileSystemBackend(Device.os || 'unknown');
+  throw createUnavailableFileSystemError(Device.os || 'unknown');
 }
 
-let activeBackend: FileSystemBackend = createDefaultFileSystemBackend();
+let activeBackend: FileSystemBackend | null = null;
 const folderCache = new Map<string, Folder>();
 
 export function setFileSystemBackend(backend: FileSystemBackend | undefined): void {
   folderCache.clear();
-  activeBackend = backend ?? createDefaultFileSystemBackend();
+  activeBackend = backend ?? null;
 }
 
 export function getFileSystemBackend(): FileSystemBackend {
+  if (activeBackend === null) {
+    activeBackend = createDefaultFileSystemBackend();
+  }
   return activeBackend;
 }
 
@@ -134,7 +104,7 @@ function getOrCreateCachedFolder(folderPath: string, isKnown = false): Folder {
     }
     return cached;
   }
-  activeBackend.ensureFolder(norm);
+  getFileSystemBackend().ensureFolder(norm);
   cached = new Folder(norm, isKnown);
   folderCache.set(norm, cached);
   return cached;
@@ -157,7 +127,7 @@ export abstract class FileSystemEntity {
   }
 
   get lastModified(): Date {
-    return activeBackend.getLastModified(this._path);
+    return getFileSystemBackend().getLastModified(this._path);
   }
 
   get parent(): Folder | null {
@@ -176,7 +146,7 @@ export abstract class FileSystemEntity {
       if (this._isKnown) {
         throw new Error('Cannot remove a known folder.');
       }
-      activeBackend.remove(this._path);
+      getFileSystemBackend().remove(this._path);
       folderCache.delete(this._path);
     } catch (err) {
       if (onError) {
@@ -191,7 +161,7 @@ export abstract class FileSystemEntity {
     if (this._isKnown) {
       throw new Error('Cannot remove a known folder.');
     }
-    activeBackend.remove(this._path);
+    getFileSystemBackend().remove(this._path);
     folderCache.delete(this._path);
   }
 
@@ -200,11 +170,13 @@ export abstract class FileSystemEntity {
       if (this._isKnown) {
         throw new Error('Cannot rename a known folder.');
       }
-      const trimmed = String(newName).trim();
+      const rawName = String(newName);
+      const trimmed = rawName.trim();
       if (
         !trimmed ||
         trimmed === '.' ||
         trimmed === '..' ||
+        rawName.includes('\0') ||
         trimmed.includes('/') ||
         trimmed.includes('\\')
       ) {
@@ -213,7 +185,7 @@ export abstract class FileSystemEntity {
       const parentPath = getParentPath(this._path);
       const nextPath = parentPath ? path.join(parentPath, trimmed) : trimmed;
       const prevPath = this._path;
-      activeBackend.rename(prevPath, nextPath);
+      getFileSystemBackend().rename(prevPath, nextPath);
       this._path = nextPath;
       if (folderCache.has(prevPath)) {
         const entry = folderCache.get(prevPath)!;
@@ -284,7 +256,7 @@ export class File extends FileSystemEntity {
   }
 
   get size(): number {
-    return activeBackend.getSize(this._path);
+    return getFileSystemBackend().getSize(this._path);
   }
 
   get isLocked(): boolean {
@@ -292,21 +264,22 @@ export class File extends FileSystemEntity {
   }
 
   static exists(filePath: string): boolean {
-    return activeBackend.exists(filePath);
+    return getFileSystemBackend().exists(filePath);
   }
 
   static fromPath(filePath: string): File {
     const norm = normalizeHostPath(filePath);
-    activeBackend.ensureFile(norm);
+    getFileSystemBackend().ensureFile(norm);
     return new File(norm);
   }
 
   readTextSync(onError?: (error: unknown) => void): string {
     try {
-      if (typeof activeBackend.readText === 'function') {
-        return activeBackend.readText(this._path, 'utf-8');
+      const backend = getFileSystemBackend();
+      if (typeof backend.readText === 'function') {
+        return backend.readText(this._path, 'utf-8');
       }
-      return decodeUtf8(activeBackend.readBytes(this._path));
+      return decodeUtf8(backend.readBytes(this._path));
     } catch (err) {
       if (onError) {
         onError(err);
@@ -319,10 +292,11 @@ export class File extends FileSystemEntity {
   async readText(): Promise<string> {
     this._isLocked = true;
     try {
-      if (typeof activeBackend.readText === 'function') {
-        return activeBackend.readText(this._path, 'utf-8');
+      const backend = getFileSystemBackend();
+      if (typeof backend.readText === 'function') {
+        return backend.readText(this._path, 'utf-8');
       }
-      return decodeUtf8(activeBackend.readBytes(this._path));
+      return decodeUtf8(backend.readBytes(this._path));
     } finally {
       this._isLocked = false;
     }
@@ -330,11 +304,12 @@ export class File extends FileSystemEntity {
 
   writeTextSync(content: string, onError?: (error: unknown) => void): void {
     try {
-      if (typeof activeBackend.writeText === 'function') {
-        activeBackend.writeText(this._path, content, 'utf-8');
+      const backend = getFileSystemBackend();
+      if (typeof backend.writeText === 'function') {
+        backend.writeText(this._path, content, 'utf-8');
         return;
       }
-      activeBackend.writeBytes(this._path, encodeUtf8(content));
+      backend.writeBytes(this._path, encodeUtf8(content));
     } catch (err) {
       if (onError) {
         onError(err);
@@ -347,11 +322,12 @@ export class File extends FileSystemEntity {
   async writeText(content: string): Promise<void> {
     this._isLocked = true;
     try {
-      if (typeof activeBackend.writeText === 'function') {
-        activeBackend.writeText(this._path, content, 'utf-8');
+      const backend = getFileSystemBackend();
+      if (typeof backend.writeText === 'function') {
+        backend.writeText(this._path, content, 'utf-8');
         return;
       }
-      activeBackend.writeBytes(this._path, encodeUtf8(content));
+      backend.writeBytes(this._path, encodeUtf8(content));
     } finally {
       this._isLocked = false;
     }
@@ -359,11 +335,12 @@ export class File extends FileSystemEntity {
 
   appendTextSync(content: string, onError?: (error: unknown) => void): void {
     try {
-      if (typeof activeBackend.appendText === 'function') {
-        activeBackend.appendText(this._path, content, 'utf-8');
+      const backend = getFileSystemBackend();
+      if (typeof backend.appendText === 'function') {
+        backend.appendText(this._path, content, 'utf-8');
         return;
       }
-      activeBackend.appendBytes(this._path, encodeUtf8(content));
+      backend.appendBytes(this._path, encodeUtf8(content));
     } catch (err) {
       if (onError) {
         onError(err);
@@ -376,11 +353,12 @@ export class File extends FileSystemEntity {
   async appendText(content: string): Promise<void> {
     this._isLocked = true;
     try {
-      if (typeof activeBackend.appendText === 'function') {
-        activeBackend.appendText(this._path, content, 'utf-8');
+      const backend = getFileSystemBackend();
+      if (typeof backend.appendText === 'function') {
+        backend.appendText(this._path, content, 'utf-8');
         return;
       }
-      activeBackend.appendBytes(this._path, encodeUtf8(content));
+      backend.appendBytes(this._path, encodeUtf8(content));
     } finally {
       this._isLocked = false;
     }
@@ -388,7 +366,7 @@ export class File extends FileSystemEntity {
 
   readSync(onError?: (error: unknown) => unknown): Uint8Array {
     try {
-      return activeBackend.readBytes(this._path);
+      return getFileSystemBackend().readBytes(this._path);
     } catch (err) {
       if (onError) {
         onError(err);
@@ -401,7 +379,7 @@ export class File extends FileSystemEntity {
   async read(): Promise<Uint8Array> {
     this._isLocked = true;
     try {
-      return activeBackend.readBytes(this._path);
+      return getFileSystemBackend().readBytes(this._path);
     } finally {
       this._isLocked = false;
     }
@@ -409,7 +387,7 @@ export class File extends FileSystemEntity {
 
   writeSync(content: unknown, onError?: (error: unknown) => unknown): void {
     try {
-      activeBackend.writeBytes(this._path, toBytes(content));
+      getFileSystemBackend().writeBytes(this._path, toBytes(content));
     } catch (err) {
       if (onError) {
         onError(err);
@@ -422,7 +400,7 @@ export class File extends FileSystemEntity {
   async write(content: unknown): Promise<void> {
     this._isLocked = true;
     try {
-      activeBackend.writeBytes(this._path, toBytes(content));
+      getFileSystemBackend().writeBytes(this._path, toBytes(content));
     } finally {
       this._isLocked = false;
     }
@@ -430,7 +408,7 @@ export class File extends FileSystemEntity {
 
   appendSync(content: unknown, onError?: (error: unknown) => unknown): void {
     try {
-      activeBackend.appendBytes(this._path, toBytes(content));
+      getFileSystemBackend().appendBytes(this._path, toBytes(content));
     } catch (err) {
       if (onError) {
         onError(err);
@@ -443,7 +421,7 @@ export class File extends FileSystemEntity {
   async append(content: unknown): Promise<void> {
     this._isLocked = true;
     try {
-      activeBackend.appendBytes(this._path, toBytes(content));
+      getFileSystemBackend().appendBytes(this._path, toBytes(content));
     } finally {
       this._isLocked = false;
     }
@@ -451,7 +429,7 @@ export class File extends FileSystemEntity {
 
   copySync(dest: string, onError?: (error: unknown) => void): boolean {
     try {
-      activeBackend.copyFile(this._path, normalizeHostPath(dest));
+      getFileSystemBackend().copyFile(this._path, normalizeHostPath(dest));
       return true;
     } catch (err) {
       if (onError) {
@@ -465,7 +443,7 @@ export class File extends FileSystemEntity {
   async copy(dest: string): Promise<boolean> {
     this._isLocked = true;
     try {
-      activeBackend.copyFile(this._path, normalizeHostPath(dest));
+      getFileSystemBackend().copyFile(this._path, normalizeHostPath(dest));
       return true;
     } finally {
       this._isLocked = false;
@@ -489,7 +467,7 @@ export class Folder extends FileSystemEntity {
   }
 
   static exists(folderPath: string): boolean {
-    return activeBackend.isFolder(folderPath);
+    return getFileSystemBackend().isFolder(folderPath);
   }
 
   static fromPath(folderPath: string): Folder {
@@ -506,7 +484,7 @@ export class Folder extends FileSystemEntity {
     if (!isSubPath(this._path, targetPath, true)) {
       return false;
     }
-    return activeBackend.exists(targetPath);
+    return getFileSystemBackend().exists(targetPath);
   }
 
   getFile(name: string): File {
@@ -521,7 +499,7 @@ export class Folder extends FileSystemEntity {
 
   clearSync(onError?: (error: unknown) => void): void {
     try {
-      activeBackend.clearFolder(this._path);
+      getFileSystemBackend().clearFolder(this._path);
       const prefix = this._path === '/' ? '/' : `${this._path}/`;
       for (const key of Array.from(folderCache.keys())) {
         if (key.startsWith(prefix)) {
@@ -543,7 +521,7 @@ export class Folder extends FileSystemEntity {
 
   getEntitiesSync(onError?: (error: unknown) => void): FileSystemEntity[] {
     try {
-      return activeBackend
+      return getFileSystemBackend()
         .listEntries(this._path)
         .map((entry) =>
           entry.isFolder
@@ -577,21 +555,21 @@ function getIosKnownFolder(name: string): Folder {
   if (!isIOS) {
     throw new Error(`The "${name}" known folder is available on iOS only!`);
   }
-  return getOrCreateCachedFolder(path.join(activeBackend.documentsPath, '..', name), true);
+  return getOrCreateCachedFolder(path.join(getFileSystemBackend().documentsPath, '..', name), true);
 }
 
 export const knownFolders = {
   documents(): Folder {
-    return getOrCreateCachedFolder(activeBackend.documentsPath, true);
+    return getOrCreateCachedFolder(getFileSystemBackend().documentsPath, true);
   },
   externalDocuments(): Folder {
-    return getOrCreateCachedFolder(activeBackend.externalDocumentsPath, true);
+    return getOrCreateCachedFolder(getFileSystemBackend().externalDocumentsPath, true);
   },
   temp(): Folder {
-    return getOrCreateCachedFolder(activeBackend.tempPath, true);
+    return getOrCreateCachedFolder(getFileSystemBackend().tempPath, true);
   },
   currentApp(): Folder {
-    return getOrCreateCachedFolder(activeBackend.currentAppPath, true);
+    return getOrCreateCachedFolder(getFileSystemBackend().currentAppPath, true);
   },
   ios: {
     library(): Folder {

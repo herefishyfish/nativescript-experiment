@@ -3,8 +3,10 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Security;
 using System.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -61,6 +63,12 @@ namespace NativeScript.Experiment.Mason
                 if (c == '/' && i + 1 < cssBlock.Length && cssBlock[i + 1] == '*')
                 {
                     inComment = true;
+                    i++;
+                    continue;
+                }
+
+                if (c == '\\' && i + 1 < cssBlock.Length)
+                {
                     i++;
                     continue;
                 }
@@ -125,6 +133,12 @@ namespace NativeScript.Experiment.Mason
                     continue;
                 }
 
+                if (c == '\\' && i + 1 < value.Length)
+                {
+                    i++;
+                    continue;
+                }
+
                 if (c == '"' || c == '\'')
                 {
                     quote = c;
@@ -154,8 +168,9 @@ namespace NativeScript.Experiment.Mason
 
         /// <summary>
         /// Validates that an interpolated CSS declaration value contains no unescaped `;`, `{`, `}`,
-        /// control newlines/NULs outside balanced quotes/parentheses, and has balanced quotes,
-        /// parentheses, and comments. Returns false on unsafe input.
+        /// control newlines/NULs outside balanced quotes/parentheses, no dangling trailing backslash
+        /// escape (odd trailing backslash run), and has balanced quotes, parentheses, and comments.
+        /// Returns false on unsafe input.
         /// </summary>
         internal static bool TrySanitizeCssValue(string value, out string sanitized)
         {
@@ -199,6 +214,15 @@ namespace NativeScript.Experiment.Mason
                     {
                         quote = '\0';
                     }
+                    continue;
+                }
+
+                if (c == '\\')
+                {
+                    if (i + 1 >= trimmed.Length) return false;
+                    i++;
+                    char next = trimmed[i];
+                    if (next == '\0' || next == '\r' || next == '\n') return false;
                     continue;
                 }
 
@@ -456,7 +480,10 @@ namespace NativeScript.Experiment.Mason
                     Environment.SetEnvironmentVariable("MASON_FONT_DIR", _fontDir);
                 }
             }
-            catch { }
+            catch (Exception ex) when (ex is ArgumentException || ex is UnauthorizedAccessException || ex is SecurityException)
+            {
+                Debug.WriteLine($"[NsMasonFontResolver] Failed to set MASON_FONT_DIR: {ex.Message}");
+            }
         }
 
         public string RewriteCssFontFamilyIfBundled(uint nodeId, string cssBlock)
@@ -690,7 +717,11 @@ namespace NativeScript.Experiment.Mason
                 if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
                 string[] files;
                 try { files = Directory.GetFiles(dir, "*.*", SearchOption.TopDirectoryOnly); }
-                catch { continue; }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+                {
+                    Debug.WriteLine($"[NsMasonFontResolver] Failed to enumerate font dir '{dir}': {ex.Message}");
+                    continue;
+                }
 
                 foreach (string file in files)
                 {
@@ -805,7 +836,10 @@ namespace NativeScript.Experiment.Mason
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is IndexOutOfRangeException)
+            {
+                Debug.WriteLine($"[NsMasonFontResolver] Failed to inspect font '{path}': {ex.Message}");
+            }
 
             if (weight == 0)
             {

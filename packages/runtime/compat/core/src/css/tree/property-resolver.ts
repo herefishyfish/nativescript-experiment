@@ -23,7 +23,8 @@ import {
   type UnsetValue,
 } from '../../properties.js';
 import type { ViewBase } from '../../view.js';
-import { CssAnimationProperty, transformConverter } from '../keyframe-animation.js';
+import { transformConverter } from '../animation-core.js';
+import { CssAnimationProperty } from '../css-animation-property.js';
 import { CssTransitionManager } from '../transition.js';
 import {
   isCssCalcExpression,
@@ -41,6 +42,7 @@ import {
 } from '../media-container-queries.js';
 import { clearGeneratedContent } from '../generated-content.js';
 import { hasExternalColorConstructor, parseCssColorValue } from '../style/color.js';
+import { expandFourShorthand } from '../style/converters.js';
 import {
   asCssViewHooks,
   assignCssValue,
@@ -283,14 +285,7 @@ export function syncPercentMarginEdges(view: ViewBase, cssName: string, rawValue
     const parts = rawValue.trim().split(/[\s,]+/).filter(Boolean);
     if (parts.length === 0) return;
     const parsed = parts.map((p) => PercentLength.parse(p));
-    const [t, r, b, l] =
-      parsed.length === 1
-        ? [parsed[0]!, parsed[0]!, parsed[0]!, parsed[0]!]
-        : parsed.length === 2
-          ? [parsed[0]!, parsed[1]!, parsed[0]!, parsed[1]!]
-          : parsed.length === 3
-            ? [parsed[0]!, parsed[1]!, parsed[2]!, parsed[1]!]
-            : [parsed[0]!, parsed[1]!, parsed[2]!, parsed[3]!];
+    const [t, r, b, l] = expandFourShorthand(parsed);
     const applyEdge = (name: string, val: PercentLengthType) => {
       setPercentEdge(name, isObjectPercentLength(val) ? val : undefined);
     };

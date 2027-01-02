@@ -14,9 +14,11 @@ import {
   dumpMasonTreeJson,
   flushMasonBatchQueue,
   getMasonHostAdapter,
+  resetMasonAdapters,
   sanitizeCssDeclValue,
   setMasonHostAdapter,
   simulateMasonEvent,
+  syncMasonViewCssNow,
   type MasonBatchAndroidBridge,
   type MasonBatchIOSBridge,
   type MasonBatchLinuxBridge,
@@ -131,16 +133,18 @@ describe('Mason Wave 2 Code-Judo Correctness, Security, LSP & ISP Invariants', (
     });
   });
 
-  describe('LSP compliance: setPointerCapture returns false on unsupported adapters', () => {
-    it('returns false on headless and unmounted views without recording capture', () => {
+  describe('LSP compliance: explicit null headless mode & setPointerCapture returns false on unsupported adapters', () => {
+    it('returns null from getMasonHostAdapter() in headless mode and returns false for pointer capture', () => {
       const unmounted = new MasonView();
       expect(unmounted.setPointerCapture(1)).toBe(false);
       expect(unmounted.hasPointerCapture(1)).toBe(false);
 
       unmounted._setupUI(null);
-      expect(getMasonHostAdapter().kind).toBe('headless');
+      expect(getMasonHostAdapter()).toBeNull();
       expect(unmounted.setPointerCapture(2)).toBe(false);
       expect(unmounted.hasPointerCapture(2)).toBe(false);
+      // resetMasonAdapters() is safe when no platform batch adapters have been lazily instantiated
+      expect(() => resetMasonAdapters()).not.toThrow();
     });
 
     it('returns false on ios-batch when native view lacks setPointerCapture', () => {
@@ -149,7 +153,7 @@ describe('Mason Wave 2 Code-Judo Correctness, Security, LSP & ISP Invariants', (
         getView: () => ({ uiviewOnly: true }),
       };
       (globalThis as Record<string, unknown>)['NsMasonBatchIOS'] = mockIOS;
-      expect(getMasonHostAdapter().kind).toBe('ios-batch');
+      expect(getMasonHostAdapter()?.kind).toBe('ios-batch');
 
       const v = new MasonView();
       v._setupUI(null);
@@ -165,7 +169,7 @@ describe('Mason Wave 2 Code-Judo Correctness, Security, LSP & ISP Invariants', (
         getView: () => ({ plainViewWithoutCapture: true }),
       };
       (globalThis as Record<string, unknown>)['__nsMasonAndroidBatch'] = mockAndroid;
-      expect(getMasonHostAdapter().kind).toBe('android-batch');
+      expect(getMasonHostAdapter()?.kind).toBe('android-batch');
 
       const v = new MasonView();
       v._setupUI(null);
@@ -230,13 +234,14 @@ describe('Mason Wave 2 Code-Judo Correctness, Security, LSP & ISP Invariants', (
       });
       installStandardSabSession(session);
       const sabAdapter = getMasonHostAdapter();
-      expect(sabAdapter.kind).toBe('android-sab');
-      expect(sabAdapter.pointerCapture).toBeUndefined();
+      expect(sabAdapter).not.toBeNull();
+      expect(sabAdapter!.kind).toBe('android-sab');
+      expect(sabAdapter!.pointerCapture).toBeUndefined();
       // Verify ANDROID_SAB_PROXY_ADAPTER.getBoundingRect is wired to StandardSabSession.getRect
       const sabView = new MasonView();
       sabView._sabSession = session;
       sabView._sabNodeId = 7;
-      const rect = sabAdapter.getBoundingRect?.(sabView, 7);
+      const rect = sabAdapter!.getBoundingRect?.(sabView, 7);
       expect(rect?.toJSON()).toEqual({
         x: 10,
         y: 20,
@@ -275,6 +280,54 @@ describe('Mason Wave 2 Code-Judo Correctness, Security, LSP & ISP Invariants', (
         '"Font;Name", \'Other;Font\', sans-serif',
       );
       expect(sanitizeCssDeclValue('clamp(12px, 5vw, 48px)')).toBe('clamp(12px, 5vw, 48px)');
+
+      // MEDIUM-4: tracks backslash escapes outside quotes and strips odd trailing backslash runs
+      // so `"Arial\\"` can never escape the `;` declaration terminator
+      expect(sanitizeCssDeclValue('Arial\\')).toBe('Arial');
+      expect(sanitizeCssDeclValue('Arial\\   ')).toBe('Arial');
+      expect(sanitizeCssDeclValue('Arial\\ \\ ')).toBe('Arial');
+      expect(sanitizeCssDeclValue('Arial\\\\')).toBe('Arial\\\\');
+      expect(sanitizeCssDeclValue('Arial\\\\\\')).toBe('Arial\\\\');
+      expect(sanitizeCssDeclValue('Arial\\; color: red')).toBe('Arial');
+      expect(sanitizeCssDeclValue('\\')).toBe('');
+      expect(sanitizeCssDeclValue('foo\\"bar')).toBe('foo\\"bar');
+    });
+
+    it('preserves multi-font quoted stacks without corrupting outer quotes (MEDIUM-9)', () => {
+      const emittedFonts: string[] = [];
+      const customAdapter: MasonHostAdapter = {
+        kind: 'custom',
+        isAvailable: () => true,
+        createNode: () => 1,
+        getNativeView: () => undefined,
+        applyCssBlock() {},
+        setOpacity() {},
+        setClip() {},
+        setText() {},
+        setFontFamily(_v, _id, family) {
+          emittedFonts.push(family);
+        },
+        setImageSrc() {},
+        setInputProps() {},
+        setInputText() {},
+        setInputHint() {},
+      };
+      setMasonHostAdapter(customAdapter);
+
+      const multiFont = new MasonText();
+      multiFont.style.fontFamily = "'Roboto', 'Arial'";
+      multiFont._setupUI(null);
+      syncMasonViewCssNow(multiFont);
+      expect(emittedFonts).toEqual(["'Roboto', 'Arial'"]);
+
+      const singleQuoted = new MasonText();
+      singleQuoted.style.fontFamily = '"Line Awesome Free"';
+      singleQuoted._setupUI(null);
+      syncMasonViewCssNow(singleQuoted);
+      expect(emittedFonts).toEqual(["'Roboto', 'Arial'", 'Line Awesome Free']);
+
+      multiFont._tearDownUI(true);
+      singleQuoted._tearDownUI(true);
     });
 
     it('sanitizes interpolated values in buildMasonCssBlock and batch setFontFamily', () => {
@@ -318,7 +371,7 @@ describe('Mason Wave 2 Code-Judo Correctness, Security, LSP & ISP Invariants', (
 
       const log: string[] = [];
       const customAdapter: MasonHostAdapter = {
-        kind: 'headless',
+        kind: 'custom',
         isAvailable: () => true,
         createNode: () => 1,
         getNativeView: () => undefined,
@@ -434,15 +487,85 @@ describe('Mason Wave 2 Code-Judo Correctness, Security, LSP & ISP Invariants', (
           (p) => p.op === MasonSabOpcode.INPUT && p.prop === MasonInputProp.SECURE && p.val === 1,
         ),
       ).toBe(true);
-      // TextArea forwards multiline=1 and rows=5
-      expect(numericProps.some((p) => p.op === MasonSabOpcode.INPUT && p.prop === 11 && p.val === 1)).toBe(
-        true,
-      );
-      expect(numericProps.some((p) => p.op === MasonSabOpcode.INPUT && p.prop === 12 && p.val === 5)).toBe(
-        true,
-      );
+      // TextArea forwards canonical MasonInputProp.MULTILINE (11) and MasonInputProp.ROWS (12)
+      expect(MasonInputProp.MULTILINE).toBe(11);
+      expect(MasonInputProp.ROWS).toBe(12);
+      expect(
+        numericProps.some(
+          (p) => p.op === MasonSabOpcode.INPUT && p.prop === MasonInputProp.MULTILINE && p.val === 1,
+        ),
+      ).toBe(true);
+      expect(
+        numericProps.some(
+          (p) => p.op === MasonSabOpcode.INPUT && p.prop === MasonInputProp.ROWS && p.val === 5,
+        ),
+      ).toBe(true);
 
       root._tearDownUI(true);
+    });
+
+    it('forwards MasonInputProp.MULTILINE and MasonInputProp.ROWS on android-sab and rows min-height on batch adapters (MEDIUM-8)', () => {
+      const pushedProps: Array<{ op: number; id: number; prop: number; val: number }> = [];
+      const session = new StandardSabSession({
+        ring: {
+          push(op: number, id: number, a0 = 0, _a1 = 0, prop = 0) {
+            pushedProps.push({ op, id, prop, val: a0 });
+            return true;
+          },
+          pushString: () => true,
+          getCount: () => pushedProps.length,
+          reset() {},
+        } as unknown as ConstructorParameters<typeof StandardSabSession>[0]['ring'],
+        transport: { flush: () => 0 },
+        provider: { hasBackend: (id: number) => id === BACKEND_MASON },
+      });
+      installStandardSabSession(session);
+
+      const sabAdapter = getMasonHostAdapter();
+      expect(sabAdapter?.kind).toBe('android-sab');
+      const area = new MasonTextArea();
+      area._sabSession = session;
+      area._sabNodeId = 9;
+      sabAdapter!.setInputProps(area, 9, {
+        text: 'hello',
+        hint: 'notes',
+        editable: true,
+        secure: false,
+        multiline: true,
+        rows: 6,
+      });
+      expect(
+        pushedProps.some(
+          (p) => p.op === MasonSabOpcode.INPUT && p.prop === MasonInputProp.MULTILINE && p.val === 1,
+        ),
+      ).toBe(true);
+      expect(
+        pushedProps.some(
+          (p) => p.op === MasonSabOpcode.INPUT && p.prop === MasonInputProp.ROWS && p.val === 6,
+        ),
+      ).toBe(true);
+
+      // Batch adapter forwards rows via min-height em CSS when minHeight is not explicitly set
+      cleanupGlobals();
+      const batchCss: string[] = [];
+      const mockLinux: MasonBatchLinuxBridge = {
+        exec: (cmds, strs = new Uint8Array(0)) => {
+          const decoded = decodeMasonBatch(cmds, strs);
+          for (const c of decoded.commands) {
+            if (c.opcode === MasonBatchOpcode.OP_APPLY_CSS_DECLS) {
+              batchCss.push(c.value);
+            }
+          }
+          return decoded.commands.length;
+        },
+      };
+      (globalThis as Record<string, unknown>)['__nsMasonLinuxBatch'] = mockLinux;
+      const batchArea = new MasonTextArea();
+      batchArea.rows = 4;
+      batchArea._setupUI(null);
+      flushMasonBatchQueue();
+      expect(batchCss.some((css) => css.includes('min-height:5.6em;'))).toBe(true);
+      batchArea._tearDownUI(true);
     });
 
     it('passes direct zero-offset Uint8Array slices to Android execBytes fallback', () => {

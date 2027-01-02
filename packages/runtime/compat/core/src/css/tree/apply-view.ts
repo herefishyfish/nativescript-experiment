@@ -90,8 +90,8 @@ export function applyMatchedSelectorsToView(
   viewActiveScope.set(view, scope);
   viewInternal._activeCssScope = scope;
   const { cacheKey, selectors } = scope._matchSelectorsForView(view);
-  if (scopeChanged && typeof viewInternal._onMasonCssStateChanged === 'function') {
-    viewInternal._onMasonCssStateChanged();
+  if (scopeChanged && typeof viewInternal._onCssStateChanged === 'function') {
+    viewInternal._onCssStateChanged();
   }
 
   const prevState = viewLastApplied.get(view);

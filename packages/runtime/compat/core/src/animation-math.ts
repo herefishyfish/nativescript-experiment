@@ -22,7 +22,7 @@ import {
   readMonotonicNowMs,
   scheduleRafFallback,
 } from './css/animation-core.js';
-import { parseCssColorValue, type CssColorLike } from './css/style.js';
+import { parseCssColorValue, type CssColorLike } from './css/style/color.js';
 import {
   ANIM_PROGRAM_MAGIC,
   ANIM_PROGRAM_VERSION,

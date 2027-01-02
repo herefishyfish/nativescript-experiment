@@ -126,9 +126,13 @@ export class ViewBase extends Observable implements PropertyHost {
   _sabHosted = false;
   /** Target SAB layout backend ID (`0` = session default `BACKEND_STANDARD`, `2` = `BACKEND_MASON`). */
   _sabBackendId = 0;
-  /** Optional hook invoked when any CSS/style property changes on a Mason node or foreign child. */
+  /** Optional hook invoked when any CSS/style property changes on an externally synced node. */
+  _onStylePropChanged?: ((propName: string) => void) | undefined;
+  /** Optional hook invoked after CSS class/id/scope state changes on an externally synced node. */
+  declare _onCssStateChanged: (() => void) | undefined;
+  /** @deprecated Alias for `_onStylePropChanged` kept for legacy callers. */
   _onMasonStylePropChanged?: ((propName: string) => void) | undefined;
-  /** Optional hook invoked on Mason views after CSS class/id/scope state changes to re-sync event masks. */
+  /** @deprecated Alias for `_onCssStateChanged` kept for legacy callers. */
   declare _onMasonCssStateChanged: (() => void) | undefined;
   /** Standard SAB widget opcode (`0xB0..0xBB`) defaulted on each built-in class prototype. */
   declare _standardSabOpcode: number;

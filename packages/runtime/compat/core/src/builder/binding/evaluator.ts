@@ -48,17 +48,22 @@ const SAFE_OBJECT_HELPERS = Object.freeze({
   is: Object.is,
   hasOwn: (obj: object, prop: PropertyKey): boolean =>
     Object.prototype.hasOwnProperty.call(obj, prop),
-  assign: (target: Record<string, unknown>, ...sources: unknown[]): Record<string, unknown> => {
-    for (const src of sources) {
+  assign: (target: unknown, ...sources: unknown[]): Record<string, unknown> => {
+    const out: Record<string, unknown> = {};
+    const mergeSource = (src: unknown): void => {
       if (src !== null && src !== undefined && typeof src === 'object') {
         for (const [k, v] of Object.entries(src as Record<string, unknown>)) {
           if (!isBlockedPropertyName(k)) {
-            target[k] = v;
+            out[k] = v;
           }
         }
       }
+    };
+    mergeSource(target);
+    for (const src of sources) {
+      mergeSource(src);
     }
-    return target;
+    return out;
   },
 });
 

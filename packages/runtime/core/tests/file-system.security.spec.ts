@@ -290,18 +290,12 @@ describe('file-system security, deadlock elimination, memory invariants, and bac
     it('refuses silent ephemeral RAM fallback on iOS/macOS/Linux when not in explicit headless/test mode and no native bridge exists', () => {
       setPlatformInfo({ device: { os: platformNames.ios } });
 
-      const backend = createDefaultFileSystemBackend({
-        allowMemoryFallback: false,
-        allowNodePosixFallback: false,
-      });
-
-      expect(() => backend.documentsPath).toThrow(/No persistent file-system backend/);
-      expect(() => backend.writeBytes('/docs/a.txt', new Uint8Array([1]))).toThrow(
-        /No persistent file-system backend/,
-      );
-      expect(() => backend.readBytes('/docs/a.txt')).toThrow(
-        /No persistent file-system backend/,
-      );
+      expect(() =>
+        createDefaultFileSystemBackend({
+          allowMemoryFallback: false,
+          allowNodePosixFallback: false,
+        }),
+      ).toThrow(/No persistent file-system backend/);
     });
 
     it('selects native POSIX bridge (__nsPosixFs) when available on iOS/macOS/Linux', () => {
@@ -520,6 +514,22 @@ describe('file-system security, deadlock elimination, memory invariants, and bac
       // Ensure setFileSystemBackend restores cleanly
       setFileSystemBackend(mem);
       expect(knownFolders.documents().path).toBe(mem.documentsPath);
+    });
+
+    it('rejects null bytes in renameSync, folder-into-subtree renames, and folder<->file overwrites in memory backend', () => {
+      const mem = createMemoryFileSystemBackend();
+      setFileSystemBackend(mem);
+
+      const docs = knownFolders.documents();
+      const file = docs.getFile('hello.txt');
+      file.writeTextSync('hi');
+      expect(() => file.renameSync('bad\0name.txt')).toThrow(/Invalid entity name/);
+
+      const dir = docs.getFolder('parent');
+      dir.getFile('inner.txt').writeTextSync('inside');
+      expect(() => mem.rename(dir.path, fsPath.join(dir.path, 'nested'))).toThrow(/subtree/i);
+      expect(() => mem.rename(file.path, dir.path)).toThrow(/overwrite folder with file/i);
+      expect(() => mem.rename(dir.path, file.path)).toThrow(/overwrite file with folder/i);
     });
   });
 });

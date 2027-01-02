@@ -15,6 +15,7 @@ import {
 } from '@ns-experiment/layout-mason/batch-protocol';
 import { sanitizeCssDeclValue } from '../mason-css.js';
 import type { View } from '../view.js';
+import { minHeightProperty } from '../view/view-box-properties.js';
 import { MasonDOMRect } from './dom-geometry.js';
 import { dispatchNativeBridgeEvent } from './events.js';
 import type {
@@ -380,12 +381,21 @@ export function createMasonBatchAdapter(
       queue.encoder.applyCssDecls(nodeId, `object-fit:${mapStretchToObjectFit(stretch)};`);
       queue.schedule();
     },
-    setInputProps(_v, nodeId, props) {
+    setInputProps(view, nodeId, props) {
       queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Value, 0, props.text ?? '');
       queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Placeholder, 0, props.hint ?? '');
       queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Readonly, props.editable ? 0 : 1);
       queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Secure, props.secure ? 1 : 0);
       queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Multiline, props.multiline ? 1 : 0);
+      if (
+        props.multiline &&
+        Number.isFinite(props.rows) &&
+        props.rows > 0 &&
+        !minHeightProperty.isSet(view)
+      ) {
+        const rows = Math.max(1, Math.trunc(props.rows));
+        queue.encoder.applyCssDecls(nodeId, `min-height:${+(rows * 1.4).toFixed(2)}em;`);
+      }
       queue.schedule();
     },
     setInputText(_v, nodeId, text) {

@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -58,7 +59,7 @@ namespace NativeScript.Experiment.Mason
                     }
                 }
 
-                int reportedMask = meta.V2EventMask != 0 ? meta.V2EventMask : (int)meta.EventMask;
+                int reportedMask = (int)meta.EventMask;
                 sb.AppendFormat(
                     CultureInfo.InvariantCulture,
                     "{{\"nodeId\":{0},\"opcode\":{1},\"kind\":{2},\"parentId\":{3},\"x\":{4:G},\"y\":{5:G},\"width\":{6:G},\"height\":{7:G},\"actualWidth\":{8:G},\"actualHeight\":{9:G},\"clipW\":{10:G},\"clipH\":{11:G},\"text\":\"{12}\",\"fontFamily\":\"{13}\",\"opacity\":{14:G},\"visible\":{15},\"eventMask\":{16}}}",
@@ -140,8 +141,9 @@ namespace NativeScript.Experiment.Mason
                         }
                         tcs.TrySetResult(string.Empty);
                     }
-                    catch
+                    catch (Exception ex) when (ex is COMException || ex is InvalidOperationException || ex is ArgumentException || ex is UnauthorizedAccessException || ex is IOException)
                     {
+                        Debug.WriteLine($"[NsMasonDiagnostics] CaptureRootPng UI capture failed: {ex.Message}");
                         tcs.TrySetResult(string.Empty);
                     }
                 }))
@@ -314,8 +316,9 @@ namespace NativeScript.Experiment.Mason
                 WriteBgraToPngFile(fullPath, bgra, width, height);
                 return true;
             }
-            catch
+            catch (Exception ex) when (ex is COMException || ex is InvalidOperationException || ex is ArgumentException || ex is UnauthorizedAccessException || ex is IOException)
             {
+                Debug.WriteLine($"[NsMasonDiagnostics] TryCaptureCurrentThreadWindowPng failed: {ex.Message}");
                 return false;
             }
             finally

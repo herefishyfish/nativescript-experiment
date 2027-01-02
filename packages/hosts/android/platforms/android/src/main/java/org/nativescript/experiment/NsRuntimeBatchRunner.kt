@@ -76,15 +76,16 @@ internal class NsRuntimeBatchRunner(
     ) {
         if (opCount <= 0) return
         val requiredBytes = opCount.toLong() * 24L
-        if (requiredBytes > opsBuf.capacity().toLong()) {
+        if (requiredBytes > opsBuf.limit().toLong()) {
             throw IndexOutOfBoundsException(
-                "executeBatch out of bounds: opCount=$opCount ($requiredBytes bytes) exceeds opsBuf capacity=${opsBuf.capacity()}",
+                "executeBatch out of bounds: opCount=$opCount ($requiredBytes bytes) exceeds opsBuf limit=${opsBuf.limit()}",
             )
         }
         opsBuf.order(ByteOrder.nativeOrder())
         val slabView = slabBuf.duplicate()
-        if (slabLen in 0..slabView.capacity() && slabLen < slabView.limit()) {
-            slabView.limit(slabLen)
+        val boundedSlabLen = slabLen.coerceIn(0, slabView.limit())
+        if (boundedSlabLen < slabView.limit()) {
+            slabView.limit(boundedSlabLen)
         }
 
         runtime.runOnUiThreadSync {
@@ -97,21 +98,23 @@ internal class NsRuntimeBatchRunner(
             val batchStart = if (prof) System.nanoTime() else 0L
             val reg = runtime.registry
             val active = reg.activeBackends
-            var batchStarted = false
+            var startedBackends = 0
+            var animBatchStarted = false
             try {
                 for (k in active.indices) {
                     active[k].onBatchBegin()
+                    startedBackends = k + 1
                 }
                 runtime.animationEngine.beginBatch()
-                batchStarted = true
+                animBatchStarted = true
 
                 val delegate = runtime.customLayoutDelegate
                 val drainBackend = if (delegate == null) reg.batchDrainBackend else null
                 val drainedBid = if (drainBackend != null && drainBackend.drainAndroidBatch(
                         opsBuf,
                         opCount,
-                        slabBuf,
-                        slabLen,
+                        slabView,
+                        boundedSlabLen,
                         reg.resolveBackendIdForCreate(0),
                     )
                 ) {
@@ -416,19 +419,19 @@ internal class NsRuntimeBatchRunner(
                 }
             } finally {
                 try {
-                    if (batchStarted) {
-                        val tTailFlush = if (prof) System.nanoTime() else 0L
-                        for (k in active.indices) {
-                            try {
-                                active[k].onBatchEnd(isUiRoot, runtime.rootNodeId)
-                            } catch (err: Throwable) {
-                                Log.e(
-                                    NsAndroidRuntime.VERIFY_TAG,
-                                    "[BATCH] onBatchEnd failed for ${active[k].backendName}: ${err.message}",
-                                    err,
-                                )
-                            }
+                    val tTailFlush = if (prof) System.nanoTime() else 0L
+                    for (k in 0 until startedBackends) {
+                        try {
+                            active[k].onBatchEnd(isUiRoot, runtime.rootNodeId)
+                        } catch (err: Throwable) {
+                            Log.e(
+                                NsAndroidRuntime.VERIFY_TAG,
+                                "[BATCH] onBatchEnd failed for ${active[k].backendName}: ${err.message}",
+                                err,
+                            )
                         }
+                    }
+                    if (animBatchStarted) {
                         try {
                             runtime.animationEngine.endBatch()
                         } catch (err: Throwable) {
@@ -438,12 +441,12 @@ internal class NsRuntimeBatchRunner(
                                 err,
                             )
                         }
-                        if (prof) {
-                            val end = System.nanoTime()
-                            phaseNs[18] += end - tTailFlush
-                            if (opCount >= 100) {
-                                NsRuntimeDiagnostics.logPhases(opCount, end - batchStart, phaseNs, phaseCount)
-                            }
+                    }
+                    if (prof && animBatchStarted) {
+                        val end = System.nanoTime()
+                        phaseNs[18] += end - tTailFlush
+                        if (opCount >= 100) {
+                            NsRuntimeDiagnostics.logPhases(opCount, end - batchStart, phaseNs, phaseCount)
                         }
                     }
                 } finally {
@@ -455,9 +458,28 @@ internal class NsRuntimeBatchRunner(
     }
 
     fun beginFlush() {
+        val active = runtime.registry.activeBackends
         runtime.inFlushBatch = true
-        for (backend in runtime.registry.activeBackends) {
-            backend.onBatchBegin()
+        var startedCount = 0
+        try {
+            for (i in active.indices) {
+                active[i].onBatchBegin()
+                startedCount = i + 1
+            }
+        } catch (err: Throwable) {
+            for (j in startedCount - 1 downTo 0) {
+                try {
+                    active[j].onBatchEnd(false, runtime.rootNodeId)
+                } catch (unwindErr: Throwable) {
+                    Log.e(
+                        NsAndroidRuntime.VERIFY_TAG,
+                        "[FLUSH] unwind onBatchEnd failed for ${active[j].backendName}: ${unwindErr.message}",
+                        unwindErr,
+                    )
+                }
+            }
+            runtime.inFlushBatch = false
+            throw err
         }
     }
 

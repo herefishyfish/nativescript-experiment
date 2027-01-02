@@ -142,7 +142,11 @@ void NsWinUIPlatformBackend::destroyWindow() {
       }
       animTimer_ = nullptr;
     }
-  } catch (...) {
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("destroyWindow.animTimer", e);
+    animTimer_ = nullptr;
+  } catch (const std::exception& e) {
+    logWinUIStdException("destroyWindow.animTimer", e);
     animTimer_ = nullptr;
   }
 
@@ -168,7 +172,11 @@ void NsWinUIPlatformBackend::destroyWindow() {
       rootHostCanvas_.Children().Clear();
       rootHostCanvas_ = nullptr;
     }
-  } catch (...) {
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("destroyWindow.rootHostCanvas", e);
+    rootHostCanvas_ = nullptr;
+  } catch (const std::exception& e) {
+    logWinUIStdException("destroyWindow.rootHostCanvas", e);
     rootHostCanvas_ = nullptr;
   }
 
@@ -187,7 +195,11 @@ void NsWinUIPlatformBackend::destroyWindow() {
       xamlSource_.Close();
       xamlSource_ = nullptr;
     }
-  } catch (...) {
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("destroyWindow.xamlSource", e);
+    xamlSource_ = nullptr;
+  } catch (const std::exception& e) {
+    logWinUIStdException("destroyWindow.xamlSource", e);
     xamlSource_ = nullptr;
   }
 
@@ -258,7 +270,11 @@ void NsWinUIPlatformBackend::setDarkMode(bool dark) {
         rec.plugin->onDarkModeChanged(rec.nodeId, rec.pluginHandle, dark);
       }
     }
-  } catch (...) {}
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("setDarkMode", e);
+  } catch (const std::exception& e) {
+    logWinUIStdException("setDarkMode", e);
+  }
 }
 
 void NsWinUIPlatformBackend::resize(int width, int height) {
@@ -321,7 +337,11 @@ bool NsWinUIPlatformBackend::captureScreenshot(const std::string& pngPath, std::
     if (rootHostCanvas_) {
       rootHostCanvas_.UpdateLayout();
     }
-  } catch (...) {}
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("captureScreenshot.UpdateLayout", e);
+  } catch (const std::exception& e) {
+    logWinUIStdException("captureScreenshot.UpdateLayout", e);
+  }
 
   bool temporarilyUncloaked = false;
   if (hidden_) {
@@ -443,7 +463,11 @@ void NsWinUIPlatformBackend::setAnimationTickActive(bool active) {
         animTimer_.Stop();
       }
     }
-  } catch (...) {}
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("setAnimationTickActive", e);
+  } catch (const std::exception& e) {
+    logWinUIStdException("setAnimationTickActive", e);
+  }
 }
 
 NsDialogResult NsWinUIPlatformBackend::showDialog(const NsDialogOptions& opts) {
@@ -479,7 +503,11 @@ NsDialogResult NsWinUIPlatformBackend::showDialog(const NsDialogOptions& opts) {
     if (op.Status() == winrt::Windows::Foundation::AsyncStatus::Completed) {
       confirmed = (op.GetResults() == muxc::ContentDialogResult::Primary);
     }
-  } catch (...) {
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("showDialog", e);
+    return NsDialogResult{ true, false, "winui3-contentdialog" };
+  } catch (const std::exception& e) {
+    logWinUIStdException("showDialog", e);
     return NsDialogResult{ true, false, "winui3-contentdialog" };
   }
 
@@ -522,7 +550,11 @@ bool NsWinUIPlatformBackend::applyNodeA11y(uint32_t nodeId, const NsNodeA11y& a1
 
     rec->a11yApplied = true;
     return true;
-  } catch (...) {
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("applyNodeA11y", e);
+    return false;
+  } catch (const std::exception& e) {
+    logWinUIStdException("applyNodeA11y", e);
     return false;
   }
 }
@@ -552,7 +584,11 @@ void NsWinUIPlatformBackend::syncSiteBridgeSize() {
         rootHostCanvas_.Width(clientWidthDip_);
         rootHostCanvas_.Height(clientHeightDip_);
       }
-    } catch (...) {}
+    } catch (const winrt::hresult_error& e) {
+      logWinUIException("syncSiteBridgeSize", e);
+    } catch (const std::exception& e) {
+      logWinUIStdException("syncSiteBridgeSize", e);
+    }
   }
 }
 

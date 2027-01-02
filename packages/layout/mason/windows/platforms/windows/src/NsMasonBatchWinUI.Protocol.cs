@@ -16,7 +16,6 @@ namespace NativeScript.Experiment.Mason
         public uint ParentId;
         public uint ScrollFlags = NsMasonBatchNative.ScrollFlagY | NsMasonBatchNative.ScrollFlagShowIndicator;
         public uint EventMask;
-        public int V2EventMask;
         public int FontWeight = 400;
         public bool FontItalic;
         public bool HasTextColor;
@@ -248,6 +247,23 @@ namespace NativeScript.Experiment.Mason
             _cmdPos += 12;
         }
 
+        public void SeedStrings(byte[] strBytes, int safeStrLen)
+        {
+            if (strBytes == null || safeStrLen <= 0) return;
+            EnsureStr(safeStrLen);
+            Buffer.BlockCopy(strBytes, 0, _strBuf, 0, safeStrLen);
+            _strPos = safeStrLen;
+        }
+
+        public void AppendRawSlice(byte[] src, int offset, int length, int recordCount)
+        {
+            if (length <= 0) return;
+            EnsureCmd(length);
+            Buffer.BlockCopy(src, offset, _cmdBuf, _cmdPos, length);
+            _cmdPos += length;
+            _count += recordCount;
+        }
+
         public void AppendRawRecord(byte[] src, int offset, int length)
         {
             EnsureCmd(length);
@@ -318,37 +334,6 @@ namespace NativeScript.Experiment.Mason
                 NsMasonBatchNative.KindForeign => NsMasonBatchWinUIBackend.OpcodeForeign,
                 _ => NsMasonBatchWinUIBackend.OpcodeView,
             };
-        }
-
-        internal static byte MapV2OpcodeToKind(int opcode)
-        {
-            return opcode switch
-            {
-                NsMasonBatchWinUIBackend.OpcodeView => NsMasonBatchNative.KindView,
-                NsMasonBatchWinUIBackend.OpcodeText => NsMasonBatchNative.KindText,
-                NsMasonBatchWinUIBackend.OpcodeImage => NsMasonBatchNative.KindImage,
-                NsMasonBatchWinUIBackend.OpcodeScroll => NsMasonBatchNative.KindScroll,
-                NsMasonBatchWinUIBackend.OpcodeInput => NsMasonBatchNative.KindInput,
-                NsMasonBatchWinUIBackend.OpcodeTextArea => NsMasonBatchNative.KindTextArea,
-                NsMasonBatchWinUIBackend.OpcodeButton => NsMasonBatchNative.KindButton,
-                NsMasonBatchWinUIBackend.OpcodeForeign => NsMasonBatchNative.KindForeign,
-                _ => NsMasonBatchNative.KindView,
-            };
-        }
-
-        internal static uint TranslateV2EventMaskToBatch(int v2Mask)
-        {
-            uint m = 0;
-            if ((v2Mask & NsMasonBatchWinUIBackend.EventTap) != 0) m |= NsMasonBatchNative.BatchEventTapClick;
-            if ((v2Mask & (NsMasonBatchWinUIBackend.EventPointer | NsMasonBatchWinUIBackend.EventPointerMove | NsMasonBatchWinUIBackend.EventContextMenu)) != 0)
-                m |= NsMasonBatchNative.BatchEventPointer;
-            if ((v2Mask & NsMasonBatchWinUIBackend.EventHover) != 0) m |= NsMasonBatchNative.BatchEventHover;
-            if ((v2Mask & NsMasonBatchWinUIBackend.EventInput) != 0) m |= NsMasonBatchNative.BatchEventInputChange | NsMasonBatchNative.BatchEventKey;
-            if ((v2Mask & NsMasonBatchWinUIBackend.EventFocus) != 0) m |= NsMasonBatchNative.BatchEventFocusBlur;
-            if ((v2Mask & (NsMasonBatchWinUIBackend.EventScroll | NsMasonBatchWinUIBackend.EventWheel)) != 0)
-                m |= NsMasonBatchNative.BatchEventScroll;
-            if ((v2Mask & NsMasonBatchWinUIBackend.EventLayout) != 0) m |= NsMasonBatchNative.BatchEventLayout;
-            return m;
         }
     }
 }

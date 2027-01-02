@@ -159,7 +159,7 @@ function splitTopLevelCommas(input: string): string[] {
   return parts;
 }
 
-function splitTopLevelSpaces(raw: string): string[] {
+export function splitTopLevelSpaces(raw: string): string[] {
   const tokens: string[] = [];
   let current = '';
   let depth = 0;

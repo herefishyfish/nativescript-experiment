@@ -24,6 +24,7 @@ import {
   setPrimaryWindow,
   setWindowTitleBarAppearance,
 } from '@ns-experiment/compat/windows-winui';
+import type { DropinPlatformDriver } from './driver.js';
 import {
   loadAppCssFromBundle,
   normalizeRunEntry,
@@ -31,6 +32,50 @@ import {
   resolveRootFromEntry,
   teardownReplacedRootView,
 } from './entry-resolver.js';
+
+interface WinUIAppSlot {
+  platform: 'windows';
+  nativeApp?: unknown;
+  getNativeApplication?: () => unknown;
+  orientation?: () => string;
+  systemAppearance?: () => string;
+  layoutDirection?: () => string;
+}
+
+interface WindowsHostGlobals {
+  Microsoft?: {
+    UI?: {
+      Xaml?: {
+        Application?: { Current?: { Exit?(): void } };
+        WindowActivationState?: { Deactivated?: unknown };
+      };
+    };
+  };
+  NativeScript?: {
+    Experiment?: {
+      Mason?: {
+        NsMasonBatchWinUIBackend?: {
+          SetViewportBasis?(width: number, height: number, fontSize: number, scale: number): void;
+        };
+      };
+    };
+  };
+  NSWinRT?: {
+    asDelegate?<T extends (...args: any[]) => void>(fn: T): T;
+  };
+  Windows?: {
+    UI?: {
+      ViewManagement?: {
+        UISettings?: new () => { ColorValuesChanged?: unknown };
+      };
+    };
+  };
+  __nsOnAppEvent?: (kind: number, message?: string) => void;
+}
+
+function getWindowsGlobals(): WindowsHostGlobals {
+  return globalThis as WindowsHostGlobals;
+}
 
 let winUIPrimaryWindow: any = null;
 let winUINativeWindow: WindowsNativeWindow | null = null;
@@ -46,20 +91,20 @@ export function isWindowsRuntime(): boolean {
   return isWindowsWinUIRuntime();
 }
 
-export function ensureWindowsSlot(): Record<string, any> {
-  let slot = Application.windows as Record<string, any> | undefined;
-  const gWin = globalThis as Record<string, any>;
+export function ensureWindowsSlot(): WinUIAppSlot {
+  let slot = Application.windows as WinUIAppSlot | undefined;
+  const gWin = getWindowsGlobals();
   if (!slot) {
     slot = {
       platform: 'windows',
-      nativeApp: gWin['Microsoft']?.UI?.Xaml?.Application?.Current,
-      getNativeApplication: () => gWin['Microsoft']?.UI?.Xaml?.Application?.Current,
+      nativeApp: gWin.Microsoft?.UI?.Xaml?.Application?.Current,
+      getNativeApplication: () => gWin.Microsoft?.UI?.Xaml?.Application?.Current,
       orientation: () => getWindowOrientation(findCurrentWindow()),
       systemAppearance: () => getWindowSystemAppearance(findCurrentWindow()) ?? 'light',
       layoutDirection: () => getWindowLayoutDirection(findCurrentWindow()) ?? 'ltr',
     };
     Application.setPlatformHost('windows', slot as any);
-    slot = Application.windows as Record<string, any>;
+    slot = Application.windows as WinUIAppSlot;
   }
   return slot;
 }
@@ -76,7 +121,7 @@ export function syncWindowsPlatformMetrics(win?: any, preferredElement?: any): v
       screenUpdate['widthPixels'] = Math.round(bounds.Width * scale);
       screenUpdate['heightPixels'] = Math.round(bounds.Height * scale);
       try {
-        const masonWinUI = (globalThis as Record<string, any>)['NativeScript']?.Experiment?.Mason
+        const masonWinUI = getWindowsGlobals().NativeScript?.Experiment?.Mason
           ?.NsMasonBatchWinUIBackend;
         if (typeof masonWinUI?.SetViewportBasis === 'function') {
           masonWinUI.SetViewportBasis(bounds.Width, bounds.Height, 16, scale);
@@ -100,9 +145,9 @@ export function syncWindowsPlatformMetrics(win?: any, preferredElement?: any): v
 export function ensureWinUILifecycle(win: any, nativeWin: WindowsNativeWindow): void {
   if (winUILifecycleWired) return;
   winUILifecycleWired = true;
-  const gWin = globalThis as Record<string, any>;
+  const gWin = getWindowsGlobals();
 
-  gWin['__nsOnAppEvent'] = (kind: number, message?: string) => {
+  gWin.__nsOnAppEvent = (kind: number, message?: string) => {
     switch (kind) {
       case 6: // Exit
         Application.notifyExit({ windows: Application.windows });
@@ -121,13 +166,13 @@ export function ensureWinUILifecycle(win: any, nativeWin: WindowsNativeWindow): 
     }
   };
 
-  const NSWinRT = gWin['NSWinRT'];
-  const asDel = (fn: (...args: any[]) => void): any =>
+  const NSWinRT = gWin.NSWinRT;
+  const asDel = <T extends (...args: any[]) => void>(fn: T): T =>
     NSWinRT && typeof NSWinRT.asDelegate === 'function' ? NSWinRT.asDelegate(fn) : fn;
 
   try {
     const activatedDel = asDel((_sender: any, args: any) => {
-      const deactivatedVal = gWin['Microsoft']?.UI?.Xaml?.WindowActivationState?.Deactivated;
+      const deactivatedVal = gWin.Microsoft?.UI?.Xaml?.WindowActivationState?.Deactivated;
       const active = args?.WindowActivationState !== deactivatedVal;
       Application.setInBackground(!active, { windows: Application.windows });
     });
@@ -191,7 +236,7 @@ export function ensureWinUILifecycle(win: any, nativeWin: WindowsNativeWindow): 
       Application.notifyExit({ windows: Application.windows });
       if (winUIHostCanExit) {
         try {
-          gWin['Microsoft']?.UI?.Xaml?.Application?.Current?.Exit?.();
+          gWin.Microsoft?.UI?.Xaml?.Application?.Current?.Exit?.();
         } catch {
           // ignore
         }
@@ -204,7 +249,7 @@ export function ensureWinUILifecycle(win: any, nativeWin: WindowsNativeWindow): 
   }
 
   try {
-    const UISettings = gWin['Windows']?.UI?.ViewManagement?.UISettings;
+    const UISettings = gWin.Windows?.UI?.ViewManagement?.UISettings;
     if (typeof UISettings === 'function') {
       const ui = new UISettings();
       if (ui && ui.ColorValuesChanged !== undefined) {
@@ -364,3 +409,11 @@ export function initWindowsPlatform(): void {
     syncWindowsPlatformMetrics();
   }
 }
+
+export const windowsPlatformDriver: DropinPlatformDriver = {
+  id: 'windows',
+  isActive: isWindowsRuntime,
+  init: initWindowsPlatform,
+  run: runWindowsApplication,
+  resetRootView: resetWindowsRootView,
+};

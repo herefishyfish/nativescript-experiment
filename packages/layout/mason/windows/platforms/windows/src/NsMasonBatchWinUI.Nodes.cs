@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
@@ -111,6 +112,33 @@ namespace NativeScript.Experiment.Mason
                 FlushBatch();
             }
 
+            int res = ExecuteBatchSinglePass(
+                cmdBytes,
+                cmdLen,
+                strBytes,
+                strLen,
+                (cBytes, cLen, sBytes, sLen) => NsMasonBatchNative.mason_win_batch_exec(_ctx, cBytes, cLen, sBytes, sLen),
+                id => _backend.NeedsPointerPressedHook(id),
+                id => _backend.AttachPointerPressedTracking(id),
+                id => _backend.QueuePointerReleaseHookIfNeeded(id),
+                id => _backend.UnhookPointerCaptureTracking(id));
+
+            SyncPendingInputPlaceholders();
+            _backend.SyncPendingPointerCaptureHooks();
+            return res;
+        }
+
+        internal int ExecuteBatchSinglePass(
+            byte[] cmdBytes,
+            int cmdLen,
+            byte[] strBytes,
+            int strLen,
+            Func<byte[], uint, byte[], uint, int> execNative,
+            Func<uint, bool> needsPointerPressedHook,
+            Action<uint> attachPointerPressedHook,
+            Action<uint> queuePointerReleaseHook,
+            Action<uint> unhookPointerTracking)
+        {
             int safeCmdLen = Math.Min(cmdLen, cmdBytes.Length);
             int safeStrLen = strBytes != null ? Math.Min(Math.Max(0, strLen), strBytes.Length) : 0;
 
@@ -118,8 +146,42 @@ namespace NativeScript.Experiment.Mason
                                NsMasonBatchWire.ReadU32LE(cmdBytes, 0) == NsMasonBatchNative.ProtocolMagic &&
                                NsMasonBatchWire.ReadU16LE(cmdBytes, 4) == NsMasonBatchNative.ProtocolVersion;
 
-            bool needsRewriteOrSplit = false;
-            Dictionary<int, string> rewrittenCssByPos = null;
+            BatchBufferWriter rewriteBuf = null;
+            int rawRecordsBeforeRewrite = 0;
+            int totalExecuted = 0;
+
+            void EnsureRewriteBuf(int currentPos)
+            {
+                if (rewriteBuf != null) return;
+                rewriteBuf = new BatchBufferWriter(Math.Max(safeCmdLen, 256), Math.Max(safeStrLen + 128, 256));
+                rewriteBuf.SeedStrings(strBytes, safeStrLen);
+                if (currentPos > 8)
+                {
+                    rewriteBuf.AppendRawSlice(cmdBytes, 8, currentPos - 8, rawRecordsBeforeRewrite);
+                }
+            }
+
+            int FlushRewriteBuf(bool reseedStrings)
+            {
+                if (rewriteBuf == null || rewriteBuf.CommandCount == 0) return 0;
+                int chunkRes = execNative(
+                    rewriteBuf.CommandBytes,
+                    (uint)rewriteBuf.CommandLength,
+                    rewriteBuf.StringLength > 0 ? rewriteBuf.StringBytes : null,
+                    (uint)rewriteBuf.StringLength);
+                _batchExecCalls++;
+                if (chunkRes > 0)
+                {
+                    _batchCommandsExecuted += chunkRes;
+                    totalExecuted += chunkRes;
+                }
+                rewriteBuf.Reset();
+                if (reseedStrings && safeStrLen > 0)
+                {
+                    rewriteBuf.SeedStrings(strBytes, safeStrLen);
+                }
+                return chunkRes;
+            }
 
             if (validHeader)
             {
@@ -131,6 +193,7 @@ namespace NativeScript.Experiment.Mason
 
                     byte op = cmdBytes[pos];
                     uint nodeId = NsMasonBatchWire.ReadU32LE(cmdBytes, pos + 4);
+                    bool recordEmitted = false;
 
                     switch (op)
                     {
@@ -148,7 +211,7 @@ namespace NativeScript.Experiment.Mason
                         }
                         case NsMasonBatchNative.OpDestroyNode:
                         {
-                            _backend.UnhookPointerCaptureTracking(nodeId);
+                            unhookPointerTracking(nodeId);
                             _nodes.Remove(nodeId);
                             if (_rootNodeId == nodeId) _rootNodeId = 0;
                             break;
@@ -183,9 +246,9 @@ namespace NativeScript.Experiment.Mason
                                     string processed = _fontResolver.RewriteCssFontFamilyIfBundled(nodeId, css);
                                     if (!string.Equals(processed, css, StringComparison.Ordinal))
                                     {
-                                        needsRewriteOrSplit = true;
-                                        rewrittenCssByPos ??= new Dictionary<int, string>();
-                                        rewrittenCssByPos[pos] = processed;
+                                        EnsureRewriteBuf(pos);
+                                        rewriteBuf.ApplyCssDecls(nodeId, processed);
+                                        recordEmitted = true;
                                     }
                                     TrackInputColorIfNeeded(nodeId, css);
                                 }
@@ -235,13 +298,27 @@ namespace NativeScript.Experiment.Mason
                             }
                             if ((eventMask & NsMasonBatchNative.BatchEventPointer) != 0)
                             {
-                                if (_backend.NeedsPointerPressedHook(nodeId))
+                                if (needsPointerPressedHook(nodeId))
                                 {
-                                    needsRewriteOrSplit = true;
+                                    EnsureRewriteBuf(pos);
+                                    FlushRewriteBuf(reseedStrings: true);
+                                    attachPointerPressedHook(nodeId);
                                 }
-                                _backend.QueuePointerReleaseHookIfNeeded(nodeId);
+                                queuePointerReleaseHook(nodeId);
                             }
                             break;
+                        }
+                    }
+
+                    if (!recordEmitted)
+                    {
+                        if (rewriteBuf != null)
+                        {
+                            rewriteBuf.AppendRawRecord(cmdBytes, pos, recLen);
+                        }
+                        else
+                        {
+                            rawRecordsBeforeRewrite++;
                         }
                     }
 
@@ -249,139 +326,19 @@ namespace NativeScript.Experiment.Mason
                 }
             }
 
-            int res;
-            if (!needsRewriteOrSplit)
+            if (rewriteBuf == null)
             {
-                res = NsMasonBatchNative.mason_win_batch_exec(
-                    _ctx,
+                int directRes = execNative(
                     cmdBytes,
                     (uint)safeCmdLen,
                     safeStrLen > 0 ? strBytes : null,
                     (uint)safeStrLen);
                 _batchExecCalls++;
-                if (res > 0) _batchCommandsExecuted += res;
-            }
-            else
-            {
-                res = ExecBatchRewrittenOrSplit(cmdBytes, safeCmdLen, strBytes, safeStrLen, rewrittenCssByPos);
+                if (directRes > 0) _batchCommandsExecuted += directRes;
+                return directRes;
             }
 
-            SyncPendingInputPlaceholders();
-            _backend.SyncPendingPointerCaptureHooks();
-            return res;
-        }
-
-        private int ExecBatchRewrittenOrSplit(
-            byte[] cmdBytes,
-            int safeCmdLen,
-            byte[] strBytes,
-            int safeStrLen,
-            Dictionary<int, string> rewrittenCssByPos)
-        {
-            var tmp = new BatchBufferWriter(Math.Max(safeCmdLen, 256), Math.Max(safeStrLen + 128, 256));
-            int totalExecuted = 0;
-
-            int FlushTmp()
-            {
-                if (tmp.CommandCount == 0) return 0;
-                int chunkRes = NsMasonBatchNative.mason_win_batch_exec(
-                    _ctx,
-                    tmp.CommandBytes,
-                    (uint)tmp.CommandLength,
-                    tmp.StringLength > 0 ? tmp.StringBytes : null,
-                    (uint)tmp.StringLength);
-                _batchExecCalls++;
-                if (chunkRes > 0)
-                {
-                    _batchCommandsExecuted += chunkRes;
-                    totalExecuted += chunkRes;
-                }
-                tmp.Reset();
-                return chunkRes;
-            }
-
-            int pos = 8;
-            while (pos < safeCmdLen)
-            {
-                int recLen = NsMasonBatchWire.GetBatchRecordLength(cmdBytes, pos, safeCmdLen);
-                if (recLen < 8 || pos + recLen > safeCmdLen) break;
-
-                byte op = cmdBytes[pos];
-                uint nodeId = NsMasonBatchWire.ReadU32LE(cmdBytes, pos + 4);
-
-                switch (op)
-                {
-                    case NsMasonBatchNative.OpApplyCssDecls:
-                    {
-                        string css = rewrittenCssByPos != null && rewrittenCssByPos.TryGetValue(pos, out string rw)
-                            ? rw
-                            : NsMasonBatchWire.DecodeBatchString(
-                                strBytes, safeStrLen,
-                                NsMasonBatchWire.ReadU32LE(cmdBytes, pos + 8),
-                                NsMasonBatchWire.ReadU32LE(cmdBytes, pos + 12));
-                        tmp.ApplyCssDecls(nodeId, css);
-                        break;
-                    }
-                    case NsMasonBatchNative.OpSetText:
-                    {
-                        string text = NsMasonBatchWire.DecodeBatchString(
-                            strBytes, safeStrLen,
-                            NsMasonBatchWire.ReadU32LE(cmdBytes, pos + 8),
-                            NsMasonBatchWire.ReadU32LE(cmdBytes, pos + 12));
-                        tmp.SetText(nodeId, text);
-                        break;
-                    }
-                    case NsMasonBatchNative.OpSetImageSrc:
-                    {
-                        string src = NsMasonBatchWire.DecodeBatchString(
-                            strBytes, safeStrLen,
-                            NsMasonBatchWire.ReadU32LE(cmdBytes, pos + 8),
-                            NsMasonBatchWire.ReadU32LE(cmdBytes, pos + 12));
-                        tmp.SetImageSrc(nodeId, src);
-                        break;
-                    }
-                    case NsMasonBatchNative.OpSetInputProp:
-                    {
-                        ushort propId = NsMasonBatchWire.ReadU16LE(cmdBytes, pos + 8);
-                        ushort intVal = NsMasonBatchWire.ReadU16LE(cmdBytes, pos + 10);
-                        uint off = NsMasonBatchWire.ReadU32LE(cmdBytes, pos + 12);
-                        uint len = NsMasonBatchWire.ReadU32LE(cmdBytes, pos + 16);
-                        string val = len > 0 ? NsMasonBatchWire.DecodeBatchString(strBytes, safeStrLen, off, len) : null;
-                        tmp.SetInputProp(nodeId, propId, intVal, val);
-                        break;
-                    }
-                    case NsMasonBatchNative.OpSetAria:
-                    {
-                        ushort propId = NsMasonBatchWire.ReadU16LE(cmdBytes, pos + 8);
-                        string val = NsMasonBatchWire.DecodeBatchString(
-                            strBytes, safeStrLen,
-                            NsMasonBatchWire.ReadU32LE(cmdBytes, pos + 12),
-                            NsMasonBatchWire.ReadU32LE(cmdBytes, pos + 16));
-                        tmp.SetAria(nodeId, propId, val);
-                        break;
-                    }
-                    case NsMasonBatchNative.OpSetEventMask:
-                    {
-                        uint eventMask = NsMasonBatchWire.ReadU32LE(cmdBytes, pos + 8);
-                        if ((eventMask & NsMasonBatchNative.BatchEventPointer) != 0 && _backend.NeedsPointerPressedHook(nodeId))
-                        {
-                            FlushTmp();
-                            _backend.AttachPointerPressedTracking(nodeId);
-                        }
-                        tmp.SetEventMask(nodeId, eventMask);
-                        break;
-                    }
-                    default:
-                    {
-                        tmp.AppendRawRecord(cmdBytes, pos, recLen);
-                        break;
-                    }
-                }
-
-                pos += recLen;
-            }
-
-            int last = FlushTmp();
+            int last = FlushRewriteBuf(reseedStrings: false);
             return totalExecuted > 0 ? totalExecuted : last;
         }
 
@@ -452,20 +409,6 @@ namespace NativeScript.Experiment.Mason
             }
         }
 
-        public int CreateTypedNode(byte kind, byte subkind, ushort nodeFlags, int opcode = -1)
-        {
-            _backend.CaptureUiDispatcher();
-            uint id = _nextNodeId++;
-            int resolvedOpcode = opcode >= 0 ? opcode : NsMasonBatchWire.MapKindToV2Opcode(kind);
-            _nodes[id] = new BatchNodeMeta { Id = id, Kind = kind, Opcode = resolvedOpcode };
-            _writer.CreateNode(id, kind, subkind, nodeFlags);
-            _backend.ScheduleOrFlush();
-            return (int)id;
-        }
-
-        public int CreateNodeByOpcode(int opcode)
-            => CreateTypedNode(NsMasonBatchWire.MapV2OpcodeToKind(opcode), 0, 0, opcode);
-
         public int CreateForeign(object nativeElement)
         {
             _backend.CaptureUiDispatcher();
@@ -498,43 +441,6 @@ namespace NativeScript.Experiment.Mason
             return (int)id;
         }
 
-        public void DestroyNode(int nodeId)
-        {
-            if (nodeId <= 0) return;
-            uint id = (uint)nodeId;
-            _backend.UnhookPointerCaptureTracking(id);
-            _nodes.Remove(id);
-            if (_rootNodeId == id) _rootNodeId = 0;
-            _writer.DestroyNode(id);
-            _backend.ScheduleOrFlush();
-        }
-
-        public void InsertChild(int parentId, int childId, int index)
-        {
-            if (parentId <= 0 || childId <= 0) return;
-            uint pid = (uint)parentId;
-            uint cid = (uint)childId;
-            if (_nodes.TryGetValue(cid, out var childMeta))
-            {
-                childMeta.ParentId = pid;
-            }
-            _writer.InsertChild(pid, cid, index);
-            _backend.ScheduleOrFlush();
-        }
-
-        public void RemoveChild(int parentId, int childId)
-        {
-            if (parentId <= 0 || childId <= 0) return;
-            uint pid = (uint)parentId;
-            uint cid = (uint)childId;
-            if (_nodes.TryGetValue(cid, out var childMeta) && childMeta.ParentId == pid)
-            {
-                childMeta.ParentId = 0;
-            }
-            _writer.RemoveChild(pid, cid);
-            _backend.ScheduleOrFlush();
-        }
-
         public void SetRoot(int nodeId)
         {
             if (nodeId <= 0) return;
@@ -545,116 +451,6 @@ namespace NativeScript.Experiment.Mason
             {
                 _backend.SyncPendingPointerCaptureHooks();
             }
-        }
-
-        public void LayoutRoot(int nodeId, float availWidth, float availHeight, float dpiScale)
-        {
-            if (nodeId <= 0) return;
-            _writer.LayoutRoot((uint)nodeId, availWidth, availHeight, dpiScale);
-            FlushBatch();
-        }
-
-        public void ApplyCssBlock(int nodeId, string cssBlock)
-        {
-            if (nodeId <= 0 || string.IsNullOrEmpty(cssBlock)) return;
-            uint id = (uint)nodeId;
-            string processed = _fontResolver.RewriteCssFontFamilyIfBundled(id, cssBlock);
-            _writer.ApplyCssDecls(id, processed);
-            TrackInputColorIfNeeded(id, cssBlock);
-            _backend.ScheduleOrFlush();
-        }
-
-        public void SetText(int nodeId, string text)
-        {
-            if (nodeId <= 0) return;
-            uint id = (uint)nodeId;
-            string safe = text ?? string.Empty;
-            if (_nodes.TryGetValue(id, out var meta)) meta.Text = safe;
-            _writer.SetText(id, safe);
-            _backend.ScheduleOrFlush();
-        }
-
-        public void SetFontFamily(int nodeId, string fontFamily)
-        {
-            if (nodeId <= 0) return;
-            uint id = (uint)nodeId;
-            if (string.IsNullOrWhiteSpace(fontFamily))
-            {
-                if (_nodes.TryGetValue(id, out var clearMeta)) clearMeta.FontFamily = string.Empty;
-                return;
-            }
-            if (!NsMasonCssHelper.TrySanitizeCssValue(fontFamily, out string safeFamily))
-            {
-                return;
-            }
-
-            int weight = 400;
-            bool italic = false;
-            if (_nodes.TryGetValue(id, out var meta))
-            {
-                meta.FontFamily = safeFamily;
-                weight = meta.FontWeight;
-                italic = meta.FontItalic;
-            }
-
-            string resolved = _fontResolver.ResolveBundledFontSource(safeFamily, weight, italic);
-            string decl = NsMasonCssHelper.BuildCssDeclaration("font-family", resolved);
-            if (!string.IsNullOrEmpty(decl))
-            {
-                _writer.ApplyCssDecls(id, decl);
-                _backend.ScheduleOrFlush();
-            }
-        }
-
-        public void SetImageSrc(int nodeId, string src)
-        {
-            if (nodeId <= 0) return;
-            _writer.SetImageSrc((uint)nodeId, src ?? string.Empty);
-            _backend.ScheduleOrFlush();
-        }
-
-        public void SetImageStretch(int nodeId, string stretch)
-        {
-            if (nodeId <= 0 || string.IsNullOrWhiteSpace(stretch)) return;
-            string fit = stretch.Trim().ToLowerInvariant() switch
-            {
-                "aspectfill" or "cover" => "cover",
-                "aspectfit" or "contain" => "contain",
-                "none" => "none",
-                _ => "fill",
-            };
-            _writer.ApplyCssDecls((uint)nodeId, "object-fit:" + fit + ";");
-            _backend.ScheduleOrFlush();
-        }
-
-        public void SetScrollOptions(uint nodeId, uint scrollFlags, float scrollX, float scrollY, bool applyScrollTo, bool animated)
-        {
-            if (nodeId == 0) return;
-            if (_nodes.TryGetValue(nodeId, out var meta)) meta.ScrollFlags = scrollFlags;
-            _writer.SetScrollOptions(nodeId, scrollFlags, scrollX, scrollY, applyScrollTo, animated);
-            _backend.ScheduleOrFlush();
-        }
-
-        public void SetScrollOptionsString(int nodeId, string orientation, bool showIndicator)
-        {
-            if (nodeId <= 0) return;
-            string o = (orientation ?? "vertical").Trim().ToLowerInvariant();
-            uint flags = 0;
-            if (o == "horizontal" || o == "both") flags |= NsMasonBatchNative.ScrollFlagX;
-            if (o != "horizontal") flags |= NsMasonBatchNative.ScrollFlagY;
-            if (showIndicator) flags |= NsMasonBatchNative.ScrollFlagShowIndicator;
-            SetScrollOptions((uint)nodeId, flags, 0f, 0f, false, false);
-        }
-
-        public void ScrollTo(int nodeId, float x, float y, bool animated)
-        {
-            if (nodeId <= 0) return;
-            uint id = (uint)nodeId;
-            uint flags = _nodes.TryGetValue(id, out var meta)
-                ? meta.ScrollFlags
-                : (NsMasonBatchNative.ScrollFlagY | NsMasonBatchNative.ScrollFlagShowIndicator);
-            _writer.SetScrollOptions(id, flags, x, y, true, animated);
-            _backend.ScheduleOrFlush();
         }
 
         public void SetInputProp(int nodeId, ushort propId, ushort intVal, string strVal)
@@ -673,36 +469,9 @@ namespace NativeScript.Experiment.Mason
             _backend.ScheduleOrFlush();
         }
 
-        public void SetInputProps(int nodeId, string text, string hint, bool editable, bool secure, bool multiline, int rows)
-        {
-            if (nodeId <= 0) return;
-            uint id = (uint)nodeId;
-            if (text != null)
-            {
-                if (_nodes.TryGetValue(id, out var meta)) meta.Text = text;
-                _writer.SetInputProp(id, NsMasonBatchNative.InputPropValue, 0, text);
-            }
-            if (hint != null)
-            {
-                _writer.SetInputProp(id, NsMasonBatchNative.InputPropPlaceholder, 0, hint);
-                _pendingInputPlaceholderSync.Add(id);
-            }
-            _writer.SetInputProp(id, NsMasonBatchNative.InputPropReadonly, (ushort)(editable ? 0 : 1), null);
-            _writer.SetInputProp(id, NsMasonBatchNative.InputPropSecure, (ushort)(secure ? 1 : 0), null);
-            _writer.SetInputProp(id, NsMasonBatchNative.InputPropMultiline, (ushort)(multiline ? 1 : 0), null);
-            _backend.ScheduleOrFlush();
-        }
-
-        public void SetPseudoState(int nodeId, ushort pseudoMask)
-        {
-            if (nodeId <= 0) return;
-            _writer.SetPseudoState((uint)nodeId, pseudoMask);
-            _backend.ScheduleOrFlush();
-        }
-
         public void SetAria(int nodeId, ushort propId, string value)
         {
-            if (nodeId <= 0 || propId < NsMasonBatchNative.AriaLabel || propId > NsMasonBatchNative.AriaValueText) return;
+            if (nodeId <= 0) return;
             _writer.SetAria((uint)nodeId, propId, value ?? string.Empty);
             _backend.ScheduleOrFlush();
         }
@@ -731,7 +500,10 @@ namespace NativeScript.Experiment.Mason
                     height = double.IsFinite(fe.ActualHeight) && fe.ActualHeight > 0 ? fe.ActualHeight : 0;
                     gotLive = true;
                 }
-                catch { }
+                catch (Exception ex) when (ex is COMException || ex is InvalidOperationException || ex is ArgumentException || ex is UnauthorizedAccessException)
+                {
+                    Debug.WriteLine($"[NsMasonNodeController] GetBoundingRectJson live transform fallback (node={nodeId}): {ex.Message}");
+                }
             }
 
             if (!gotLive)

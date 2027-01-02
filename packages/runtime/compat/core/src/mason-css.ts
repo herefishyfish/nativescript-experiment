@@ -542,7 +542,9 @@ export function syncMasonViewCssNow(view: View): void {
   }
   if ((mode === 'text' || mode === 'button' || mode === 'input' || mode === 'textarea') && fontFamilyProperty.isSet(view)) {
     const rawFamily = typeof view.fontFamily === 'string' ? sanitizeCssDeclValue(view.fontFamily) : '';
-    const family = rawFamily.replace(/^['"]|['"]$/g, '').trim();
+    const trimmedFamily = rawFamily.trim();
+    const quotedMatch = /^(['"])([^'"]*)\1$/.exec(trimmedFamily);
+    const family = quotedMatch ? quotedMatch[2]!.trim() : trimmedFamily;
     if (lastEmittedMasonFont.get(view) !== family) {
       lastEmittedMasonFont.set(view, family);
       if (isSab) session.setWidgetStr(nodeId, view._standardSabOpcode, MasonTextProp.FONT_FAMILY, family);

@@ -130,7 +130,11 @@ export function syncAndroidGestureListeners(
       existingNative?.setOnTouchListener?.(null);
       state.touchListener = undefined;
       state.touchActive = false;
-      target._onMasonCssStateChanged?.();
+      if (typeof target._onCssStateChanged === 'function') {
+        target._onCssStateChanged();
+      } else {
+        target._onMasonCssStateChanged?.();
+      }
     }
     return;
   }
@@ -187,7 +191,11 @@ export function syncAndroidGestureListeners(
       state.touchActive = true;
       native.setOnTouchListener(handle.listener);
       if (isMasonAdapterView) {
+        if (typeof target._onCssStateChanged === 'function') {
+        target._onCssStateChanged();
+      } else {
         target._onMasonCssStateChanged?.();
+      }
       }
     }
     return;

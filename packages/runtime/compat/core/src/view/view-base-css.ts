@@ -271,7 +271,11 @@ export function onViewBaseCssStateChange(
       scope.apply(view, opts);
     }
   }
-  view._onMasonCssStateChanged?.();
+  if (typeof view._onCssStateChanged === 'function') {
+    view._onCssStateChanged();
+  } else {
+    view._onMasonCssStateChanged?.();
+  }
 }
 
 export function getViewBasePseudoClasses(view: ViewBase): Set<string> {

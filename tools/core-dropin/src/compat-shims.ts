@@ -101,6 +101,18 @@ export const testIDProperty = new Property<ViewBase, string | undefined>({
 });
 testIDProperty.register(ViewBase);
 
+interface AndroidAccessibilityGlobals {
+  org?: {
+    nativescript?: {
+      experiment?: {
+        NsAndroidRuntime?: {
+          applyAccessibilityRole?(nativeView: unknown, role: string | null, id: string | null): void;
+        };
+      };
+    };
+  };
+}
+
 // Route Android `testID` / `accessibilityIdentifier` through `NsAndroidRuntime.applyAccessibilityRole`
 // so `info.viewIdResourceName` is populated without clobbering TalkBack's spoken `contentDescription`.
 export function applyAccessibilityIdentifier(
@@ -109,8 +121,8 @@ export function applyAccessibilityIdentifier(
   value: string | undefined,
 ): void {
   if (!nativeView) return;
-  const gAny = globalThis as Record<string, any>;
-  const runtimeCls = gAny['org']?.nativescript?.experiment?.NsAndroidRuntime;
+  const runtimeCls = (globalThis as AndroidAccessibilityGlobals).org?.nativescript?.experiment
+    ?.NsAndroidRuntime;
   if (runtimeCls && typeof runtimeCls.applyAccessibilityRole === 'function') {
     try {
       const role = typeof owner?.accessibilityRole === 'string' ? owner.accessibilityRole : null;

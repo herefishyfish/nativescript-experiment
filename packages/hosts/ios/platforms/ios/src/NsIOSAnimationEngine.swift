@@ -206,8 +206,9 @@ public final class NsIOSAnimationEngine: NSObject {
 
     public var activeCount: Int { active.count }
 
-    /// Applies an immediate transform property (`OP_HOST_SET_TRANSFORM = 0x67`) to `view`.
-    public func applyTransform(_ view: UIView, propId: Int32, value: Float, unit: Int32) {
+    /// Applies an immediate transform property (`OP_HOST_SET_TRANSFORM = 0x67`) to `view`
+    /// using the shared per-view `NsIOSTransformState` so layout and animation transforms compose.
+    public static func applyTransform(_ view: UIView, propId: Int32, value: Float, unit: Int32) {
         if propId != Self.transformReset && !value.isFinite {
             return
         }
@@ -249,6 +250,15 @@ public final class NsIOSAnimationEngine: NSObject {
             return
         }
         applyTransformState(view, state: state)
+    }
+
+    public static func resetTransform(_ view: UIView) {
+        applyTransform(view, propId: Self.transformReset, value: 0, unit: 0)
+    }
+
+    /// Instance convenience forwarding to the shared `NsIOSTransformState` mutator.
+    public func applyTransform(_ view: UIView, propId: Int32, value: Float, unit: Int32) {
+        Self.applyTransform(view, propId: propId, value: value, unit: unit)
     }
 
     /// Decodes and submits a little-endian `"NSA1"` binary animation program (`0x68`).
@@ -329,7 +339,7 @@ public final class NsIOSAnimationEngine: NSObject {
             )
 
             let end = start + len
-            let state = transformState(for: view)
+            let state = Self.transformState(for: view)
             var cursor = start + Self.animHeaderBytes
             for _ in 0..<trackCount {
                 guard cursor <= end - Self.animTrackHeaderBytes else { return }
@@ -546,9 +556,28 @@ public final class NsIOSAnimationEngine: NSObject {
         }
     }
 
+    /// Computes final directed progress matching Android's `NsAnimMath.computeFinalDirectedT`.
+    internal static func computeFinalDirectedT(iterations: Float, reverse: Bool, alternate: Bool) -> Float {
+        if iterations.isInfinite {
+            return reverse ? 0 : 1
+        }
+        let clampedIter: Float = (iterations.isFinite && iterations > 0) ? iterations : 1
+        let iterIndex = max(0, Int(ceil(clampedIter)) - 1)
+        let frac = clampedIter - floor(clampedIter)
+        let rawEnd: Float = frac > 0 ? frac : 1
+        let isRev = reverse != (alternate && (iterIndex & 1) == 1)
+        return isRev ? (1 - rawEnd) : rawEnd
+    }
+
     private func finalize(_ view: UIView, anim: ActiveAnim) {
         if anim.spec.fillForwards {
-            let finalT: Float = anim.spec.reverse ? 0 : 1
+            let finalT: Float = anim.spec.isSpring
+                ? 1.0
+                : Self.computeFinalDirectedT(
+                    iterations: anim.spec.iterations,
+                    reverse: anim.spec.reverse,
+                    alternate: anim.spec.alternate
+                )
             applyProgress(view, spec: anim.spec, t: finalT)
         }
         host?.emitAnimationEvent(anim.spec.nodeId, eventName: Self.eventFinish, animId: String(anim.spec.animId))
@@ -556,7 +585,7 @@ public final class NsIOSAnimationEngine: NSObject {
 
     private func hasRunnableAnimation() -> Bool {
         if host?.reduceMotionEnabled == true { return false }
-        return active.contains { !$0.paused }
+        return active.contains { !$0.paused && $0.playbackRate > 0 }
     }
 
     private func syncDisplayLink() {
@@ -663,34 +692,42 @@ public final class NsIOSAnimationEngine: NSObject {
             spec.fromScaleY != nil || spec.toScaleY != nil ||
             spec.fromRotateDeg != nil || spec.toRotateDeg != nil
         if hasTransform {
-            let fromTx = spec.fromTranslateX ?? 0
-            let toTx = spec.toTranslateX ?? fromTx
-            let fromTy = spec.fromTranslateY ?? 0
-            let toTy = spec.toTranslateY ?? fromTy
-            let fromSx = spec.fromScaleX ?? 1
-            let toSx = spec.toScaleX ?? fromSx
-            let fromSy = spec.fromScaleY ?? 1
-            let toSy = spec.toScaleY ?? fromSy
-            let fromDeg = spec.fromRotateDeg ?? 0
-            let toDeg = spec.toRotateDeg ?? fromDeg
-
-            let tx = CGFloat(fromTx + (toTx - fromTx) * t)
-            let ty = CGFloat(fromTy + (toTy - fromTy) * t)
-            let sx = CGFloat(fromSx + (toSx - fromSx) * t)
-            let sy = CGFloat(fromSy + (toSy - fromSy) * t)
-            let deg = CGFloat(fromDeg + (toDeg - fromDeg) * t)
-
-            let state = transformState(for: view)
-            state.translateX = tx.isFinite ? tx : 0
-            state.translateY = ty.isFinite ? ty : 0
-            state.scaleX = sx.isFinite ? sx : 1
-            state.scaleY = sy.isFinite ? sy : 1
-            state.rotateDeg = deg.isFinite ? deg : 0
-            applyTransformState(view, state: state)
+            let state = Self.transformState(for: view)
+            if spec.fromTranslateX != nil || spec.toTranslateX != nil {
+                let fromTx = spec.fromTranslateX ?? Float(state.translateX)
+                let toTx = spec.toTranslateX ?? fromTx
+                let tx = CGFloat(fromTx + (toTx - fromTx) * t)
+                state.translateX = tx.isFinite ? tx : 0
+            }
+            if spec.fromTranslateY != nil || spec.toTranslateY != nil {
+                let fromTy = spec.fromTranslateY ?? Float(state.translateY)
+                let toTy = spec.toTranslateY ?? fromTy
+                let ty = CGFloat(fromTy + (toTy - fromTy) * t)
+                state.translateY = ty.isFinite ? ty : 0
+            }
+            if spec.fromScaleX != nil || spec.toScaleX != nil {
+                let fromSx = spec.fromScaleX ?? Float(state.scaleX)
+                let toSx = spec.toScaleX ?? fromSx
+                let sx = CGFloat(fromSx + (toSx - fromSx) * t)
+                state.scaleX = sx.isFinite ? sx : 1
+            }
+            if spec.fromScaleY != nil || spec.toScaleY != nil {
+                let fromSy = spec.fromScaleY ?? Float(state.scaleY)
+                let toSy = spec.toScaleY ?? fromSy
+                let sy = CGFloat(fromSy + (toSy - fromSy) * t)
+                state.scaleY = sy.isFinite ? sy : 1
+            }
+            if spec.fromRotateDeg != nil || spec.toRotateDeg != nil {
+                let fromDeg = spec.fromRotateDeg ?? Float(state.rotateDeg)
+                let toDeg = spec.toRotateDeg ?? fromDeg
+                let deg = CGFloat(fromDeg + (toDeg - fromDeg) * t)
+                state.rotateDeg = deg.isFinite ? deg : 0
+            }
+            Self.applyTransformState(view, state: state)
         }
     }
 
-    private func transformState(for view: UIView) -> NsIOSTransformState {
+    private static func transformState(for view: UIView) -> NsIOSTransformState {
         if let existing = objc_getAssociatedObject(view, &nsTransformStateKey) as? NsIOSTransformState {
             return existing
         }
@@ -699,7 +736,7 @@ public final class NsIOSAnimationEngine: NSObject {
         return created
     }
 
-    private func applyTransformState(_ view: UIView, state: NsIOSTransformState) {
+    private static func applyTransformState(_ view: UIView, state: NsIOSTransformState) {
         if state.rotateXDeg == 0 && state.rotateYDeg == 0 {
             var tr = CGAffineTransform.identity
             if state.translateX != 0 || state.translateY != 0 {
@@ -732,7 +769,7 @@ public final class NsIOSAnimationEngine: NSObject {
         }
     }
 
-    private func updateAnchorPoint(view: UIView, x: CGFloat, y: CGFloat) {
+    private static func updateAnchorPoint(view: UIView, x: CGFloat, y: CGFloat) {
         let newPoint = CGPoint(x: x, y: y)
         let oldPoint = view.layer.anchorPoint
         guard newPoint != oldPoint else { return }

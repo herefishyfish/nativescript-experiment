@@ -3,8 +3,12 @@
  * helpers used across the decomposed `ViewBase` / `View` modules.
  */
 
-import { CssAnimationProperty } from '../css/keyframe-animation.js';
-import type { CssColorLike, Style } from '../css/style.js';
+import {
+  CssAnimationProperty,
+  type CssAnimationPropertyDescriptor,
+} from '../css/css-animation-property.js';
+import type { CssColorLike } from '../css/style/color.js';
+import type { Style } from '../css/style.js';
 import type { CompatNativeViewBridge } from '../kernel-host.js';
 import type { EventData } from '../observable.js';
 import {
@@ -52,18 +56,18 @@ export interface MountOptions {
 }
 
 export interface ShowModalOptions {
-  context?: any;
+  context?: unknown;
   closeCallback?: (...args: any[]) => void;
   fullscreen?: boolean | undefined;
   animated?: boolean | undefined;
   stretched?: boolean | undefined;
   cancelable?: boolean | undefined;
-  ios?: any;
-  android?: any;
+  ios?: unknown;
+  android?: unknown;
 }
 
 export interface ShownModallyData extends EventData {
-  context?: any;
+  context?: unknown;
   closeCallback?: (...args: any[]) => void;
 }
 
@@ -352,7 +356,7 @@ export function mirrorCustomStyleNativeHooks(view: ViewBase, style: Style): void
     }
 
     if (animNames && animNames.length > 0) {
-      const seenAnim = new Set<CssAnimationProperty<any, any>>();
+      const seenAnim = new Set<CssAnimationPropertyDescriptor>();
       for (let i = 0; i < animNames.length; i++) {
         const animProp = CssAnimationProperty._getByCssName(animNames[i]!);
         if (!animProp || seenAnim.has(animProp)) continue;
@@ -395,6 +399,18 @@ export function mirrorCustomStyleNativeHooks(view: ViewBase, style: Style): void
   styleRecord[STYLE_MIRRORED_VERSION_KEY] = combinedVersion;
 }
 
+type NativeViewConstructor = abstract new (...args: never[]) => unknown;
+
+interface AndroidViewTypeGlobals {
+  android?: {
+    view?: { View?: NativeViewConstructor };
+    widget?: { AdapterView?: NativeViewConstructor };
+  };
+  androidx?: {
+    recyclerview?: { widget?: { RecyclerView?: NativeViewConstructor } };
+  };
+}
+
 export function isHostableNativeView(value: unknown, parentNative?: unknown): boolean {
   if (value === null || value === undefined) {
     return false;
@@ -402,7 +418,7 @@ export function isHostableNativeView(value: unknown, parentNative?: unknown): bo
   if (typeof value === 'object' && placeholders.has(value)) {
     return false;
   }
-  const AndroidView = (globalThis as Record<string, any>).android?.view?.View;
+  const AndroidView = (globalThis as AndroidViewTypeGlobals).android?.view?.View;
   if (
     typeof AndroidView === 'function' &&
     (parentNative === undefined || parentNative instanceof AndroidView) &&
@@ -417,7 +433,7 @@ export function isAdapterContainerNativeView(value: unknown): boolean {
   if (value === null || value === undefined) {
     return false;
   }
-  const g = globalThis as Record<string, any>;
+  const g = globalThis as AndroidViewTypeGlobals;
   const RecyclerView = g.androidx?.recyclerview?.widget?.RecyclerView;
   if (typeof RecyclerView === 'function' && value instanceof RecyclerView) {
     return true;

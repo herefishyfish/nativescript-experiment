@@ -8,6 +8,7 @@ import { Application, type ApplicationRunEntry } from '@ns-experiment/core/appli
 import { setPlatformInfo } from '@ns-experiment/core/platform';
 import { flushPendingMasonCssSyncs } from '@ns-experiment/compat/mason-css';
 import { ViewBase, installNativeViewBridge } from '@ns-experiment/compat/view';
+import type { DropinPlatformDriver } from './driver.js';
 import {
   loadAppCssFromBundle,
   normalizeRunEntry,
@@ -16,6 +17,29 @@ import {
   teardownReplacedRootView,
 } from './entry-resolver.js';
 import { isIOSRuntimeHost, isMacOSRuntimeHost } from './runtime-detect.js';
+
+interface AppleScreenSizeLike {
+  size?: { width?: number; height?: number };
+}
+
+interface AppleHostGlobals {
+  NSScreen?: { mainScreen?: { frame?: AppleScreenSizeLike; backingScaleFactor?: number } };
+  UIScreen?: { mainScreen?: { bounds?: AppleScreenSizeLike; scale?: number } };
+  NSApplication?: { sharedApplication?: unknown };
+  UIApplication?: { sharedApplication?: unknown };
+  __nsIOSMountRoot?: (nativeView: unknown) => void;
+  __nsMacOSMountRoot?: (nativeView: unknown) => void;
+}
+
+export interface AppleAppSlot {
+  platform: 'ios' | 'macos';
+  nativeApp?: unknown;
+  getNativeApplication?: () => unknown;
+}
+
+function getAppleGlobals(): AppleHostGlobals {
+  return globalThis as AppleHostGlobals;
+}
 
 export function isIOSRuntime(): boolean {
   return isIOSRuntimeHost();
@@ -31,9 +55,9 @@ export function isAppleRuntime(): boolean {
 
 export function syncApplePlatformMetrics(): void {
   try {
-    const g = globalThis as Record<string, any>;
+    const g = getAppleGlobals();
     if (isMacOSRuntimeHost()) {
-      const screen = g['NSScreen']?.mainScreen;
+      const screen = g.NSScreen?.mainScreen;
       const frame = screen?.frame;
       const scale = Number(screen?.backingScaleFactor ?? 1);
       setPlatformInfo({
@@ -50,7 +74,7 @@ export function syncApplePlatformMetrics(): void {
       });
       return;
     }
-    const uiScreen = g['UIScreen']?.mainScreen;
+    const uiScreen = g.UIScreen?.mainScreen;
     const bounds = uiScreen?.bounds;
     const scale = Number(uiScreen?.scale ?? 1);
     setPlatformInfo({
@@ -70,24 +94,25 @@ export function syncApplePlatformMetrics(): void {
   }
 }
 
-export function ensureAppleSlot(): Record<string, any> {
-  const key = isMacOSRuntimeHost() ? 'macos' : 'ios';
-  const g = globalThis as Record<string, any>;
-  let slot = (Application as unknown as Record<string, any>)[key] as Record<string, any> | undefined;
+export function ensureAppleSlot(): AppleAppSlot {
+  const key: 'ios' | 'macos' = isMacOSRuntimeHost() ? 'macos' : 'ios';
+  const g = getAppleGlobals();
+  const appSlots = Application as { ios?: AppleAppSlot; macos?: AppleAppSlot };
+  let slot = appSlots[key];
   if (!slot) {
     slot = {
       platform: key,
       nativeApp:
         key === 'macos'
-          ? g['NSApplication']?.sharedApplication
-          : g['UIApplication']?.sharedApplication,
+          ? g.NSApplication?.sharedApplication
+          : g.UIApplication?.sharedApplication,
       getNativeApplication: () =>
         key === 'macos'
-          ? g['NSApplication']?.sharedApplication
-          : g['UIApplication']?.sharedApplication,
+          ? g.NSApplication?.sharedApplication
+          : g.UIApplication?.sharedApplication,
     };
     Application.setPlatformHost(key, slot as any);
-    slot = (Application as unknown as Record<string, any>)[key] as Record<string, any>;
+    slot = appSlots[key] ?? slot;
   }
   return slot;
 }
@@ -121,11 +146,11 @@ export function mountAppleRootView(rootView: unknown): void {
     }
     flushPendingMasonCssSyncs();
     const nativeView = resolveNativeContent(rootView);
-    const g = globalThis as Record<string, any>;
-    if (nativeView != null && typeof g['__nsIOSMountRoot'] === 'function') {
-      g['__nsIOSMountRoot'](nativeView);
-    } else if (nativeView != null && typeof g['__nsMacOSMountRoot'] === 'function') {
-      g['__nsMacOSMountRoot'](nativeView);
+    const g = getAppleGlobals();
+    if (nativeView != null && typeof g.__nsIOSMountRoot === 'function') {
+      g.__nsIOSMountRoot(nativeView);
+    } else if (nativeView != null && typeof g.__nsMacOSMountRoot === 'function') {
+      g.__nsMacOSMountRoot(nativeView);
     }
   }
 
@@ -178,3 +203,11 @@ export function resetAppleRootView(entry?: string | ApplicationRunEntry): unknow
   }
   return Application.getRootView();
 }
+
+export const applePlatformDriver: DropinPlatformDriver = {
+  id: 'apple',
+  isActive: isAppleRuntime,
+  init: initApplePlatform,
+  run: runAppleApplication,
+  resetRootView: resetAppleRootView,
+};

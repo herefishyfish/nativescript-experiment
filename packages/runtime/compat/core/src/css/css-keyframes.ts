@@ -7,6 +7,7 @@
  * Zero import side effects.
  */
 
+import { getAnimationClock, scheduleAnimationTask } from '../animation-math.js';
 import type { ViewBase } from '../view.js';
 import {
   DIRECTION_SET,
@@ -23,13 +24,17 @@ import {
   parseTimeMs,
   readMonotonicNowMs,
   sampleInterpolatedCssValue,
-  scheduleRafFallback,
   type CssAnimationDirection,
   type CssAnimationFillMode,
   type CssAnimationPlayState,
   type EasingFn,
 } from './animation-core.js';
-import { applyCssPropertyValue } from './css-tree.js';
+import {
+  asCssViewHooks,
+  getStylePropertyHost,
+  readHostProperty,
+} from './css-assignable.js';
+import { applyCssPropertyValue, kebabToCamel } from './tree/property-resolver.js';
 import { parseDeclarations, splitTopLevel, stripCssComments } from './parser.js';
 
 export type CssKeyframeDirection = CssAnimationDirection;
@@ -346,33 +351,61 @@ interface InternalKeyframeRun extends ActiveMasonKeyframeAnimation {
 
 const activeKeyframeRuns = new Set<InternalKeyframeRun>();
 const keyframeRunsByView = new WeakMap<ViewBase, Set<InternalKeyframeRun>>();
-let keyframeFrameScheduled = false;
+let cancelKeyframePump: (() => void) | null = null;
 let customKeyframeClock: (() => number) | null = null;
 
 function getClockNow(): number {
-  return customKeyframeClock ? customKeyframeClock() : readMonotonicNowMs();
+  if (customKeyframeClock !== null) return customKeyframeClock();
+  const sharedClock = getAnimationClock();
+  return sharedClock !== null ? sharedClock.now() : readMonotonicNowMs();
+}
+
+function stopKeyframePumpIfIdle(): void {
+  if (activeKeyframeRuns.size === 0 && cancelKeyframePump !== null) {
+    const cancel = cancelKeyframePump;
+    cancelKeyframePump = null;
+    cancel();
+  }
 }
 
 export function setMasonKeyframeClock(clockFn: (() => number) | null): void {
   customKeyframeClock = clockFn;
+  if (clockFn !== null && cancelKeyframePump !== null) {
+    const cancel = cancelKeyframePump;
+    cancelKeyframePump = null;
+    cancel();
+  }
 }
 
-function scheduleKeyframeFrame(): void {
-  if (keyframeFrameScheduled || activeKeyframeRuns.size === 0 || customKeyframeClock !== null) return;
-  keyframeFrameScheduled = true;
-  scheduleRafFallback(() => {
-    keyframeFrameScheduled = false;
+function ensureKeyframePump(): void {
+  if (cancelKeyframePump !== null || activeKeyframeRuns.size === 0 || customKeyframeClock !== null) {
+    return;
+  }
+  cancelKeyframePump = scheduleAnimationTask(() => {
+    if (activeKeyframeRuns.size === 0 || customKeyframeClock !== null) {
+      cancelKeyframePump = null;
+      return false;
+    }
     stepMasonKeyframeAnimations(getClockNow());
-    if (activeKeyframeRuns.size > 0) scheduleKeyframeFrame();
+    if (activeKeyframeRuns.size === 0) {
+      cancelKeyframePump = null;
+      return false;
+    }
+    return true;
   });
 }
 
 function readViewBaseProperty(view: ViewBase, cssProp: string): unknown {
-  const camel = cssProp.replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
-  const v = view as unknown as Record<string, unknown>;
-  if (camel in v && v[camel] !== undefined) return v[camel];
-  const style = v['style'] as Record<string, unknown> | undefined;
-  if (style && camel in style && style[camel] !== undefined) return style[camel];
+  const camel = kebabToCamel(cssProp);
+  if (camel in view) {
+    const val = readHostProperty(view, camel);
+    if (val !== undefined) return val;
+  }
+  const style = getStylePropertyHost(view);
+  if (style && camel in style) {
+    const val = readHostProperty(style, camel);
+    if (val !== undefined) return val;
+  }
   if (cssProp === 'opacity') return 1;
   if (cssProp === 'transform') return 'none';
   return 0;
@@ -384,9 +417,7 @@ function writeAnimatedValue(view: ViewBase, cssProp: string, value: unknown): vo
   } catch {
     // Ignore invalid intermediate write
   }
-  const onChange = (view as unknown as { _onMasonStylePropChanged?: (p: string) => void })
-    ._onMasonStylePropChanged;
-  if (typeof onChange === 'function') onChange(cssProp);
+  asCssViewHooks(view)._onStylePropChanged?.(cssProp);
 }
 
 function dispatchAnimationEvent(
@@ -420,6 +451,7 @@ function detachRun(run: InternalKeyframeRun): void {
     viewSet.delete(run);
     if (viewSet.size === 0) keyframeRunsByView.delete(run.view);
   }
+  stopKeyframePumpIfIdle();
 }
 
 function evaluateRunAt(run: InternalKeyframeRun, nowMs: number): void {
@@ -537,7 +569,7 @@ export function startMasonKeyframeAnimation(
   evaluateRunAt(run, startMs);
 
   const shouldSchedule = options?.autoSchedule ?? startTimeMs === undefined;
-  if (shouldSchedule && !run.finished) scheduleKeyframeFrame();
+  if (shouldSchedule && !run.finished) ensureKeyframePump();
 
   return run;
 }

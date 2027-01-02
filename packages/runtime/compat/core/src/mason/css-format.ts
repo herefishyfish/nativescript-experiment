@@ -58,6 +58,29 @@ export function sanitizeCssDeclValue(raw: string): string {
       continue;
     }
 
+    if (ch === '\\') {
+      if (i + 1 >= raw.length) {
+        // Strip dangling trailing backslash so it can never escape a `;` terminator.
+        break;
+      }
+      const next = raw[i + 1]!;
+      if (next === '\0') {
+        i++;
+        continue;
+      }
+      if (next === '\r' || next === '\n') {
+        out += ' ';
+        i++;
+        continue;
+      }
+      if (parenDepth === 0 && (next === ';' || next === '{' || next === '}')) {
+        break;
+      }
+      out += ch + next;
+      i++;
+      continue;
+    }
+
     if (ch === '"' || ch === "'") {
       inQuote = ch;
       out += ch;
@@ -92,7 +115,21 @@ export function sanitizeCssDeclValue(raw: string): string {
   if (inQuote !== null || parenDepth !== 0) {
     return '';
   }
-  return out.trim();
+
+  // Strip any odd trailing backslash run (e.g., `"Arial\\ "` after trim) so the
+  // output can never escape the `;` declaration separator when interpolated.
+  let trimmed = out.trim();
+  while (trimmed.length > 0) {
+    let trailingBackslashes = 0;
+    for (let j = trimmed.length - 1; j >= 0 && trimmed[j] === '\\'; j--) {
+      trailingBackslashes++;
+    }
+    if ((trailingBackslashes & 1) === 0) {
+      break;
+    }
+    trimmed = trimmed.slice(0, -1).trimEnd();
+  }
+  return trimmed;
 }
 
 export function sanitizeCssPropName(prop: string): string {

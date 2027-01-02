@@ -12,6 +12,7 @@ import {
 } from '@ns-experiment/compat/android-bridge';
 import { Frame } from '@ns-experiment/compat/navigation';
 import { ViewBase, installNativeViewBridge } from '@ns-experiment/compat/view';
+import type { DropinPlatformDriver } from './driver.js';
 import {
   loadAppCssFromBundle,
   normalizeRunEntry,
@@ -20,14 +21,46 @@ import {
 } from './entry-resolver.js';
 import { isAndroidRuntimeHost } from './runtime-detect.js';
 
+interface AndroidDisplayMetricsLike {
+  density?: number;
+  widthPixels?: number;
+  heightPixels?: number;
+}
+
 interface AndroidRuntimeGlobals {
-  android?: any;
-  androidx?: any;
-  org?: any;
+  android?: {
+    os?: {
+      Build?: {
+        MANUFACTURER?: unknown;
+        MODEL?: unknown;
+        VERSION?: { RELEASE?: unknown; SDK_INT?: unknown };
+      };
+    };
+    content?: {
+      res?: { Resources?: { getSystem?(): { getDisplayMetrics?(): AndroidDisplayMetricsLike } } };
+      pm?: { PackageManager?: { GET_META_DATA?: number } };
+    };
+  };
+  androidx?: {
+    core?: { view?: { ViewCompat?: unknown; WindowInsetsCompat?: unknown } };
+  };
+  org?: {
+    nativescript?: {
+      experiment?: {
+        NsAndroidRuntime?: {
+          getInstance(ctx: unknown): AndroidHostedViewRuntime & {
+            attachRootContainer(act: unknown): { setFitsSystemWindows?(v: boolean): void } | null;
+            registerBackPressedHandler?(act: unknown, handler: unknown): void;
+          };
+        };
+        NsBackPressedHandler?: new (impl: { onBackPressed(): boolean }) => unknown;
+      };
+    };
+  };
 }
 
 function getAndroidGlobals(): AndroidRuntimeGlobals {
-  return globalThis as unknown as AndroidRuntimeGlobals;
+  return globalThis as AndroidRuntimeGlobals;
 }
 
 export interface AndroidAppSlot {
@@ -528,3 +561,12 @@ export function setActivityCallbacks(activity: any): void {
 
   activity._callbacks = callbacks;
 }
+
+export const androidPlatformDriver: DropinPlatformDriver = {
+  id: 'android',
+  isActive: isAndroidRuntime,
+  canResetRootView: canResetAndroidRootView,
+  init: initAndroidPlatform,
+  run: runAndroidApplication,
+  resetRootView: resetAndroidRootView,
+};

@@ -63,7 +63,7 @@ import {
   type KeyframeFillMode,
   type Keyframes,
 } from './keyframe-parser.js';
-import { hasExternalColorConstructor, parseCssColorValue } from './style.js';
+import { hasExternalColorConstructor, parseCssColorValue } from './style/color.js';
 
 export {
   CssAnimationParser,

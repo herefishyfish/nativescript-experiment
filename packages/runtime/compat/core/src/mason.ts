@@ -100,6 +100,7 @@ export {
   dumpMasonTreeJson,
   flushMasonBatchQueue,
   getMasonHostAdapter,
+  resetMasonAdapters,
   setMasonHostAdapter,
   simulateMasonEvent,
 } from './mason/lifecycle.js';

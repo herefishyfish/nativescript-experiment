@@ -344,7 +344,8 @@ internal class NsAnimationEngine(
     private fun hasRunnableAnimation(): Boolean {
         if (resolveDurationScale() <= 0f) return false
         for (i in 0 until active.size) {
-            if (!active[i].paused) return true
+            val anim = active[i]
+            if (!anim.paused && anim.playbackRate > 0f) return true
         }
         return false
     }

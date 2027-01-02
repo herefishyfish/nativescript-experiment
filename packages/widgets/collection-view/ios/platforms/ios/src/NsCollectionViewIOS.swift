@@ -30,7 +30,7 @@ public final class NsCollectionViewPluginIOS: NSObject, NsIOSWidgetPlugin {
     }
 
     public func destroyView(nodeId: Int32) {
-        views.removeValue(forKey: nodeId)
+        views.removeValue(forKey: nodeId)?.removeFromSuperview()
     }
 
     public func setPropI32(nodeId: Int32, propId: Int32, value: Int32) {
@@ -247,6 +247,7 @@ public final class NsCollectionViewHostIOS: UIView, UICollectionViewDataSource, 
     private var refreshControl: UIRefreshControl?
     private var items: [[String: Any]] = []
     private var templates: [String: NsCvTemplate] = [:]
+    private var templatesVersion: Int = 0
     private var defaultTemplateName: String?
     private var templateKeyField: String = "template"
     private var spanCount: Int = 1
@@ -391,6 +392,7 @@ public final class NsCollectionViewHostIOS: UIView, UICollectionViewDataSource, 
         }
 
         templates = compiled
+        templatesVersion += 1
         defaultTemplateName = compiled["default"] != nil ? "default" : firstName
         collectionView.reloadData()
     }
@@ -420,7 +422,7 @@ public final class NsCollectionViewHostIOS: UIView, UICollectionViewDataSource, 
         let idx = indexPath.item
 
         if let tpl = templateForItem(item) {
-            cell.bind(template: tpl, item: item) { [weak self] action in
+            cell.bind(template: tpl, templateVersion: templatesVersion, item: item) { [weak self] action in
                 guard let self = self else { return }
                 self.host?.emitValueEvent(self.nodeId, eventName: "itemAction", value: "\(idx):\(action)")
             }
@@ -486,10 +488,11 @@ private final class NsCollectionCellIOS: UICollectionViewCell {
     private let subtitleLabel = UILabel()
     private var templateRootView: UIView?
     private var boundTemplateName: String?
+    private var boundTemplateVersion: Int = -1
     private var slots: [BoundSlot] = []
     private var actionHandler: ((String) -> Void)?
-    private var imageTasks: [ObjectIdentifier: URLSessionDataTask] = [:]
-    private var imageUrls: [ObjectIdentifier: String] = [:]
+    private var imageHandles: [ObjectIdentifier: NsIOSImageFetchHandle] = [:]
+    private var imageTokens: [ObjectIdentifier: UUID] = [:]
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -509,11 +512,11 @@ private final class NsCollectionCellIOS: UICollectionViewCell {
     }
 
     private func cancelImageTasks() {
-        for task in imageTasks.values {
-            task.cancel()
+        for handle in imageHandles.values {
+            handle.cancel()
         }
-        imageTasks.removeAll()
-        imageUrls.removeAll()
+        imageHandles.removeAll()
+        imageTokens.removeAll()
     }
 
     func bindFallback(title: String, subtitle: String) {
@@ -526,13 +529,13 @@ private final class NsCollectionCellIOS: UICollectionViewCell {
         setNeedsLayout()
     }
 
-    func bind(template: NsCvTemplate, item: [String: Any], onAction: @escaping (String) -> Void) {
+    func bind(template: NsCvTemplate, templateVersion: Int, item: [String: Any], onAction: @escaping (String) -> Void) {
         cancelImageTasks()
         actionHandler = onAction
         titleLabel.isHidden = true
         subtitleLabel.isHidden = true
 
-        if boundTemplateName != template.name || templateRootView == nil {
+        if boundTemplateName != template.name || boundTemplateVersion != templateVersion || templateRootView == nil {
             templateRootView?.removeFromSuperview()
             slots.removeAll()
             let built = buildView(for: template.root)
@@ -546,6 +549,7 @@ private final class NsCollectionCellIOS: UICollectionViewCell {
             ])
             templateRootView = built
             boundTemplateName = template.name
+            boundTemplateVersion = templateVersion
         }
         templateRootView?.isHidden = false
 
@@ -625,7 +629,7 @@ private final class NsCollectionCellIOS: UICollectionViewCell {
         }
         if let action = spec.tapAction, !action.isEmpty {
             view.isUserInteractionEnabled = true
-            let tap = NsCvActionTapRecognizer(action: action, target: self, action: #selector(handleSlotTap(_:)))
+            let tap = NsCvActionTapRecognizer(actionName: action, target: self, action: #selector(handleSlotTap(_:)))
             view.addGestureRecognizer(tap)
         }
 
@@ -694,8 +698,9 @@ private final class NsCollectionCellIOS: UICollectionViewCell {
 
     private func loadImage(_ src: String, into imageView: UIImageView) {
         let key = ObjectIdentifier(imageView)
-        imageTasks.removeValue(forKey: key)?.cancel()
-        imageUrls[key] = src
+        imageHandles.removeValue(forKey: key)?.cancel()
+        let token = UUID()
+        imageTokens[key] = token
 
         let trimmed = src.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
@@ -714,25 +719,20 @@ private final class NsCollectionCellIOS: UICollectionViewCell {
             return
         }
         imageView.image = nil
-        let task = URLSession.shared.dataTask(with: url) { [weak self, weak imageView] data, response, error in
-            guard error == nil,
-                  let http = response as? HTTPURLResponse,
-                  (200...299).contains(http.statusCode),
-                  http.expectedContentLength < 0 || http.expectedContentLength <= Int64(Self.maxImageBytes),
-                  let data = data,
-                  !data.isEmpty,
-                  data.count <= Self.maxImageBytes,
-                  let img = UIImage(data: data) else {
-                return
-            }
+        let handle = NsIOSBoundedImageFetcher.shared.fetchImage(
+            url: url,
+            maxBytes: Self.maxImageBytes,
+            token: token
+        ) { [weak self, weak imageView] img, completedToken in
             DispatchQueue.main.async { [weak self, weak imageView] in
-                guard let self = self, let iv = imageView, self.imageUrls[key] == src else { return }
-                self.imageTasks.removeValue(forKey: key)
-                iv.image = img
+                guard let self = self, let iv = imageView, self.imageTokens[key] == completedToken else { return }
+                self.imageHandles.removeValue(forKey: key)
+                if let img = img {
+                    iv.image = img
+                }
             }
         }
-        imageTasks[key] = task
-        task.resume()
+        imageHandles[key] = handle
     }
 
     private func makeFont(size: CGFloat, bold: Bool, italic: Bool) -> UIFont {
@@ -765,8 +765,8 @@ private final class NsCollectionCellIOS: UICollectionViewCell {
 
 private final class NsCvActionTapRecognizer: UITapGestureRecognizer {
     let actionName: String
-    init(action: String, target: Any?, action sel: Selector?) {
-        self.actionName = action
+    init(actionName: String, target: Any?, action sel: Selector?) {
+        self.actionName = actionName
         super.init(target: target, action: sel)
     }
 }

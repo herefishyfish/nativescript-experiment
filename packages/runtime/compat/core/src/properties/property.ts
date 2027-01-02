@@ -270,9 +270,9 @@ export class Property<T extends PropertyHost, U> {
     this._applyToNative(target, value, reset);
 
     if (hostInternal) {
-      const masonHook = hostInternal._onMasonStylePropChanged;
-      if (masonHook !== undefined) {
-        masonHook.call(target, this.name);
+      const styleHook = hostInternal._onStylePropChanged ?? hostInternal._onMasonStylePropChanged;
+      if (styleHook !== undefined) {
+        styleHook.call(target, this.name);
       }
     }
 

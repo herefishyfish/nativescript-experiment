@@ -28,7 +28,7 @@ public final class NsFragmentHostPluginIOS: NSObject, NsIOSWidgetPlugin {
     }
 
     public func destroyView(nodeId: Int32) {
-        hosts.removeValue(forKey: nodeId)
+        hosts.removeValue(forKey: nodeId)?.removeFromSuperview()
     }
 
     public func setPropStr(nodeId: Int32, propId: Int32, value: String) {
@@ -194,9 +194,10 @@ public final class NsFragmentHostViewIOS: UIView {
         let transition = (obj["transition"] as? String) ?? "slide"
         if op == "push" {
             let cid: Int32?
-            if let rawInt = obj["contentNodeId"] as? Int {
-                cid = Int32(exactly: rawInt)
-            } else if let rawNum = obj["contentNodeId"] as? NSNumber {
+            if let rawNum = obj["contentNodeId"] as? NSNumber,
+               CFGetTypeID(rawNum) != CFBooleanGetTypeID(),
+               rawNum.doubleValue.isFinite,
+               Double(rawNum.int64Value) == rawNum.doubleValue {
                 cid = Int32(exactly: rawNum.int64Value)
             } else {
                 cid = nil
@@ -235,7 +236,7 @@ public final class NsActionBarPluginIOS: NSObject, NsIOSWidgetPlugin {
     }
 
     public func destroyView(nodeId: Int32) {
-        bars.removeValue(forKey: nodeId)
+        bars.removeValue(forKey: nodeId)?.removeFromSuperview()
     }
 
     public func setPropStr(nodeId: Int32, propId: Int32, value: String) {

@@ -5,7 +5,7 @@
 
 import { CoreTypes } from '../../core-types.js';
 import { unsetValue, type UnsetValue } from '../../properties.js';
-import { transformConverter } from '../keyframe-animation.js';
+import { transformConverter } from '../animation-core.js';
 import { LinearGradient } from '../linear-gradient.js';
 import { splitColorShorthand, type CssColorLike } from './color.js';
 import { isCssWideKeyword, toNumericDip, valuesEqual } from './converters.js';

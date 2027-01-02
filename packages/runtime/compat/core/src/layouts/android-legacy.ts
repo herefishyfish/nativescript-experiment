@@ -9,19 +9,19 @@
  */
 
 import { parseColorToRgba } from '../kernel-host.js';
-import {
-  resolveDimensionPx,
-  type AlignContentValue,
-  type AlignItemsValue,
-  type AlignSelfValue,
-  type DockValue,
-  type FlexDirectionValue,
-  type FlexWrapValue,
-  type HorizontalAlignmentValue,
-  type LengthValue,
-  type VerticalAlignmentValue,
-  type VisibilityValue,
-} from '../view.js';
+import { resolveDimensionPx } from '../view/view-parsers.js';
+import type {
+  AlignContentValue,
+  AlignItemsValue,
+  AlignSelfValue,
+  DockValue,
+  FlexDirectionValue,
+  FlexWrapValue,
+  HorizontalAlignmentValue,
+  LengthValue,
+  VerticalAlignmentValue,
+  VisibilityValue,
+} from '../view/view-types.js';
 
 export const ANDROID_MATCH_PARENT = -1;
 export const ANDROID_WRAP_CONTENT = -2;

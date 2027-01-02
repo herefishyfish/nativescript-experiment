@@ -193,15 +193,38 @@ export class MasonTextArea extends MasonTextInputBase {
   }
 
   protected override _syncInputNativeState(): void {
+    const effEditable = this.editable && !this._readonly && this.isEnabled;
+    const rows = Math.max(1, Math.trunc(this.rows || 2));
+    if (this._sabNodeId !== 0 && this._sabSession !== null) {
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        MasonSabOpcode.INPUT,
+        MasonInputProp.EDITABLE,
+        effEditable ? 1 : 0,
+      );
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        MasonSabOpcode.INPUT,
+        MasonInputProp.MULTILINE,
+        1,
+      );
+      this._sabSession.setWidgetProp(
+        this._sabNodeId,
+        MasonSabOpcode.INPUT,
+        MasonInputProp.ROWS,
+        rows,
+      );
+      return;
+    }
     const b = getMasonBinding(this);
     if (b && b.nodeId !== 0) {
       b.adapter.setInputProps(this, b.nodeId, {
         text: this.text ?? '',
         hint: this.hint ?? '',
-        editable: this.editable && !this._readonly && this.isEnabled,
+        editable: effEditable,
         secure: false,
         multiline: true,
-        rows: this.rows || 2,
+        rows,
       });
     }
   }
@@ -248,6 +271,16 @@ export class MasonTextArea extends MasonTextInputBase {
     if (masonTextAreaHintProperty.isSet(this) && this.hint) {
       session.setWidgetStr(nodeId, MasonSabOpcode.INPUT, MasonInputProp.HINT, this.hint);
     }
+    if (!this.editable || this._readonly || !this.isEnabled) {
+      session.setWidgetProp(nodeId, MasonSabOpcode.INPUT, MasonInputProp.EDITABLE, 0);
+    }
+    session.setWidgetProp(nodeId, MasonSabOpcode.INPUT, MasonInputProp.MULTILINE, 1);
+    session.setWidgetProp(
+      nodeId,
+      MasonSabOpcode.INPUT,
+      MasonInputProp.ROWS,
+      Math.max(1, Math.trunc(this.rows || 2)),
+    );
   }
 }
 

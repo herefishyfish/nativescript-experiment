@@ -14,7 +14,11 @@ std::string NsWinUIPlatformBackend::getNativeViewClass(uint32_t nodeId) const {
   if (it == views_.end() || !it->second->primaryElement) return {};
   try {
     return winuiHstringToUtf8(winrt::get_class_name(it->second->primaryElement));
-  } catch (...) {
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("getNativeViewClass", e);
+    return {};
+  } catch (const std::exception& e) {
+    logWinUIStdException("getNativeViewClass", e);
     return {};
   }
 }
@@ -30,7 +34,11 @@ void NsWinUIPlatformBackend::flushPresentation() {
     if (rootHostCanvas_) {
       rootHostCanvas_.UpdateLayout();
     }
-  } catch (...) {}
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("flushPresentation", e);
+  } catch (const std::exception& e) {
+    logWinUIStdException("flushPresentation", e);
+  }
 }
 
 void NsWinUIPlatformBackend::simulateClick(float x, float y) {
@@ -97,7 +105,13 @@ void NsWinUIPlatformBackend::simulateClick(float x, float y) {
         }
         break;
     }
-  } catch (...) {}
+  } catch (const winrt::hresult_error& e) {
+    rec->suppressEvents = false;
+    logWinUIException("simulateClick", e);
+  } catch (const std::exception& e) {
+    rec->suppressEvents = false;
+    logWinUIStdException("simulateClick", e);
+  }
 }
 
 void NsWinUIPlatformBackend::simulateMove(float x, float y) {
@@ -127,7 +141,13 @@ void NsWinUIPlatformBackend::simulateScroll(float x, float y, float deltaY, floa
       sv.ChangeView(static_cast<double>(rec->scrollX), static_cast<double>(rec->scrollY), nullptr, true);
       rec->suppressEvents = false;
     }
-  } catch (...) {}
+  } catch (const winrt::hresult_error& e) {
+    rec->suppressEvents = false;
+    logWinUIException("simulateScroll", e);
+  } catch (const std::exception& e) {
+    rec->suppressEvents = false;
+    logWinUIStdException("simulateScroll", e);
+  }
 
   if (std::fabs(rec->scrollX - prevX) > 0.01f || std::fabs(rec->scrollY - prevY) > 0.01f) {
     if (engine_) engine_->onNativeScroll(svId, rec->scrollX, rec->scrollY);
@@ -152,7 +172,13 @@ void NsWinUIPlatformBackend::simulateText(const std::string& utf8Text) {
       pb.Password(winuiUtf8ToHstring(next));
     }
     rec->suppressEvents = false;
-  } catch (...) {}
+  } catch (const winrt::hresult_error& e) {
+    rec->suppressEvents = false;
+    logWinUIException("simulateText", e);
+  } catch (const std::exception& e) {
+    rec->suppressEvents = false;
+    logWinUIStdException("simulateText", e);
+  }
   if (engine_) engine_->onNativeTextChange(rec->nodeId, rec->text);
 }
 
@@ -176,7 +202,13 @@ void NsWinUIPlatformBackend::simulateKey(uint32_t keyCode) {
         pb.Password(winuiUtf8ToHstring(rec->text));
       }
       rec->suppressEvents = false;
-    } catch (...) {}
+    } catch (const winrt::hresult_error& e) {
+      rec->suppressEvents = false;
+      logWinUIException("simulateKey", e);
+    } catch (const std::exception& e) {
+      rec->suppressEvents = false;
+      logWinUIStdException("simulateKey", e);
+    }
     if (engine_) engine_->onNativeTextChange(rec->nodeId, rec->text);
   }
 }
@@ -281,7 +313,11 @@ void NsWinUIPlatformBackend::revokeControlEvents(WinUIViewRecord& rec) {
       if (rec.boxBorder) rec.boxBorder.PointerReleased(rec.pointerReleasedToken);
       rec.pointerReleasedToken = {};
     }
-  } catch (...) {}
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("revokeControlEvents", e);
+  } catch (const std::exception& e) {
+    logWinUIStdException("revokeControlEvents", e);
+  }
 }
 
 uint32_t NsWinUIPlatformBackend::findInteractiveViewAt(float x, float y) const {

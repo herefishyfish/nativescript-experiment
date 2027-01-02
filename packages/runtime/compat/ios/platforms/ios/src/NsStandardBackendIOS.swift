@@ -134,18 +134,14 @@ public final class NsStandardBackendIOS: NSObject, NsIOSLayoutBackend {
 
     private static let maxRemoteImageBytes: Int = 25 * 1024 * 1024
 
-    private struct NodeTransformState {
-        var rotateDeg: CGFloat = 0
-        var scaleX: CGFloat = 1
-        var scaleY: CGFloat = 1
-        var translateX: CGFloat = 0
-        var translateY: CGFloat = 0
-    }
-
     private struct NodeVisualState {
         var cornerRadius: CGFloat = 0
         var elevation: CGFloat = 0
         var explicitClip: Bool = false
+        var borderColorTop: UIColor?
+        var borderColorRight: UIColor?
+        var borderColorBottom: UIColor?
+        var borderColorLeft: UIColor?
     }
 
     public let backendId: Int32 = NsIOSBackendIds.backendLegacy
@@ -155,11 +151,10 @@ public final class NsStandardBackendIOS: NSObject, NsIOSLayoutBackend {
     private weak var host: NsIOSHostContext?
     private var views: [Int32: UIView] = [:]
     private var dirtyLayoutIds = Set<Int32>()
-    private var transforms: [Int32: NodeTransformState] = [:]
     private var visualStates: [Int32: NodeVisualState] = [:]
     private var progressMaxByNode: [Int32: Float] = [:]
-    private var imageUrlByNode: [Int32: String] = [:]
-    private var imageTaskByNode: [Int32: URLSessionDataTask] = [:]
+    private var imageTokenByNode: [Int32: UUID] = [:]
+    private var imageHandleByNode: [Int32: NsIOSImageFetchHandle] = [:]
 
     /// Convenience registration hook for app bootstrap on iOS.
     public static func registerShared() {
@@ -240,12 +235,16 @@ public final class NsStandardBackendIOS: NSObject, NsIOSLayoutBackend {
     }
 
     public func destroyNode(_ nodeId: Int32) {
-        imageTaskByNode.removeValue(forKey: nodeId)?.cancel()
-        imageUrlByNode.removeValue(forKey: nodeId)
-        transforms.removeValue(forKey: nodeId)
+        imageHandleByNode.removeValue(forKey: nodeId)?.cancel()
+        imageTokenByNode.removeValue(forKey: nodeId)
         visualStates.removeValue(forKey: nodeId)
         progressMaxByNode.removeValue(forKey: nodeId)
         if let v = views.removeValue(forKey: nodeId) {
+            #if canImport(NsImageCacheIOS)
+            if let iv = v as? UIImageView {
+                NsImageCacheIOS.shared.cancelLoad(for: iv)
+            }
+            #endif
             if let sv = v.superview as? NsScrollViewIOS, sv.contentView === v {
                 sv.contentView = nil
             }
@@ -296,6 +295,21 @@ public final class NsStandardBackendIOS: NSObject, NsIOSLayoutBackend {
         case Self.wpropFontSize, Self.wpropSliderValue, Self.wpropSliderMin, Self.wpropSliderMax:
             let fVal = Float(bitPattern: UInt32(bitPattern: arg0))
             setPropF32(nodeId, propId: propId, value: fVal, unit: arg1)
+        case Self.propBorderColor:
+            guard let view = views[nodeId] else { return }
+            applyBorderColor(nodeId: nodeId, view: view, colorArgb: arg0, edgeMask: arg1)
+        case Self.propGridRowColPacked:
+            guard let view = views[nodeId] else { return }
+            let lp = view.nsLayoutParams
+            let packedPos = UInt32(bitPattern: arg0)
+            let packedSpan = UInt32(bitPattern: arg1)
+            lp.row = Int(packedPos & 0xFFFF)
+            lp.col = Int((packedPos >> 16) & 0xFFFF)
+            let rowSpan = Int(packedSpan & 0xFFFF)
+            let colSpan = Int((packedSpan >> 16) & 0xFFFF)
+            lp.rowSpan = rowSpan > 0 ? rowSpan : 1
+            lp.colSpan = colSpan > 0 ? colSpan : 1
+            dirtyLayoutIds.insert(nodeId)
         default:
             setPropI32(nodeId, propId: propId, value: arg0)
         }
@@ -393,11 +407,12 @@ public final class NsStandardBackendIOS: NSObject, NsIOSLayoutBackend {
             else if let pr = view as? UIProgressView { pr.progressTintColor = c }
             else if let act = view as? UIActivityIndicatorView { act.color = c }
         case Self.propBorderColor:
-            view.layer.borderColor = colorFromArgb(value).cgColor
+            applyBorderColor(nodeId: nodeId, view: view, colorArgb: value, edgeMask: 0x0F)
         case Self.propGridRowColPacked:
             let lp = view.nsLayoutParams
-            lp.row = Int(value & 0xFFFF)
-            lp.col = Int((UInt32(bitPattern: value) >> 16) & 0xFFFF)
+            let packedPos = UInt32(bitPattern: value)
+            lp.row = Int(packedPos & 0xFFFF)
+            lp.col = Int((packedPos >> 16) & 0xFFFF)
             dirtyLayoutIds.insert(nodeId)
         default:
             break
@@ -509,34 +524,19 @@ public final class NsStandardBackendIOS: NSObject, NsIOSLayoutBackend {
             visualStates[nodeId] = state
             syncVisualState(view: view, state: state)
         case Self.propRotate:
-            var t = transforms[nodeId] ?? NodeTransformState()
-            t.rotateDeg = value.isFinite ? CGFloat(value) : 0
-            transforms[nodeId] = t
-            applyTransform(t, to: view)
+            applyHostTransform(view, propId: NsIOSAnimationEngine.transformRotate, value: value.isFinite ? value : 0, unit: 0)
             return
         case Self.propScaleX:
-            var t = transforms[nodeId] ?? NodeTransformState()
-            t.scaleX = value.isFinite ? CGFloat(value) : 1
-            transforms[nodeId] = t
-            applyTransform(t, to: view)
+            applyHostTransform(view, propId: NsIOSAnimationEngine.transformScaleX, value: value.isFinite ? value : 1, unit: 0)
             return
         case Self.propScaleY:
-            var t = transforms[nodeId] ?? NodeTransformState()
-            t.scaleY = value.isFinite ? CGFloat(value) : 1
-            transforms[nodeId] = t
-            applyTransform(t, to: view)
+            applyHostTransform(view, propId: NsIOSAnimationEngine.transformScaleY, value: value.isFinite ? value : 1, unit: 0)
             return
         case Self.propTranslateX:
-            var t = transforms[nodeId] ?? NodeTransformState()
-            t.translateX = value.isFinite ? toPoints(value: CGFloat(value), unit: u) : 0
-            transforms[nodeId] = t
-            applyTransform(t, to: view)
+            applyHostTransform(view, propId: NsIOSAnimationEngine.transformTranslateX, value: value.isFinite ? value : 0, unit: unit)
             return
         case Self.propTranslateY:
-            var t = transforms[nodeId] ?? NodeTransformState()
-            t.translateY = value.isFinite ? toPoints(value: CGFloat(value), unit: u) : 0
-            transforms[nodeId] = t
-            applyTransform(t, to: view)
+            applyHostTransform(view, propId: NsIOSAnimationEngine.transformTranslateY, value: value.isFinite ? value : 0, unit: unit)
             return
         case Self.propElevation:
             var state = visualStates[nodeId] ?? NodeVisualState()
@@ -589,8 +589,16 @@ public final class NsStandardBackendIOS: NSObject, NsIOSLayoutBackend {
             lp.order = Int(value)
         case Self.propFlexWrapBefore:
             lp.flexWrapBefore = (value != 0)
-        case Self.propBorderColor, Self.propBorderColorLeft, Self.propBorderColorTop, Self.propBorderColorRight, Self.propBorderColorBottom:
-            view.layer.borderColor = colorFromArgb(value).cgColor
+        case Self.propBorderColor:
+            applyBorderColor(nodeId: nodeId, view: view, colorArgb: value, edgeMask: 0x0F)
+        case Self.propBorderColorTop:
+            applyBorderColor(nodeId: nodeId, view: view, colorArgb: value, edgeMask: Self.edgeTop)
+        case Self.propBorderColorRight:
+            applyBorderColor(nodeId: nodeId, view: view, colorArgb: value, edgeMask: Self.edgeRight)
+        case Self.propBorderColorBottom:
+            applyBorderColor(nodeId: nodeId, view: view, colorArgb: value, edgeMask: Self.edgeBottom)
+        case Self.propBorderColorLeft:
+            applyBorderColor(nodeId: nodeId, view: view, colorArgb: value, edgeMask: Self.edgeLeft)
         case Self.propIsEnabled:
             let enabled = (value != 0)
             view.isUserInteractionEnabled = enabled
@@ -658,10 +666,14 @@ public final class NsStandardBackendIOS: NSObject, NsIOSLayoutBackend {
     public func resetStyle(_ nodeId: Int32) {
         guard let view = views[nodeId] else { return }
         view.nsLayoutParams.reset()
-        transforms.removeValue(forKey: nodeId)
         visualStates.removeValue(forKey: nodeId)
-        view.transform = .identity
+        if let h = host {
+            h.resetTransform(view)
+        } else {
+            NsIOSAnimationEngine.resetTransform(view)
+        }
         view.layer.borderWidth = 0
+        view.layer.borderColor = nil
         view.layer.cornerRadius = 0
         view.layer.shadowOpacity = 0
         view.layer.masksToBounds = (view is UIImageView)
@@ -745,18 +757,29 @@ public final class NsStandardBackendIOS: NSObject, NsIOSLayoutBackend {
         }
     }
 
-    private func applyTransform(_ t: NodeTransformState, to view: UIView) {
-        var tr = CGAffineTransform.identity
-        if t.translateX != 0 || t.translateY != 0 {
-            tr = tr.translatedBy(x: t.translateX, y: t.translateY)
+    private func applyBorderColor(nodeId: Int32, view: UIView, colorArgb: Int32, edgeMask: Int32) {
+        let color = colorFromArgb(colorArgb)
+        let mask = (edgeMask == 0) ? 0x0F : edgeMask
+        var state = visualStates[nodeId] ?? NodeVisualState()
+        if (mask & Self.edgeTop) != 0 { state.borderColorTop = color }
+        if (mask & Self.edgeRight) != 0 { state.borderColorRight = color }
+        if (mask & Self.edgeBottom) != 0 { state.borderColorBottom = color }
+        if (mask & Self.edgeLeft) != 0 { state.borderColorLeft = color }
+        visualStates[nodeId] = state
+        if mask == 0x0F {
+            view.layer.borderColor = color.cgColor
+        } else {
+            let resolved = state.borderColorTop ?? state.borderColorRight ?? state.borderColorBottom ?? state.borderColorLeft ?? color
+            view.layer.borderColor = resolved.cgColor
         }
-        if t.rotateDeg != 0 {
-            tr = tr.rotated(by: t.rotateDeg * .pi / 180.0)
+    }
+
+    private func applyHostTransform(_ view: UIView, propId: Int32, value: Float, unit: Int32) {
+        if let h = host {
+            h.applyTransform(view, propId: propId, value: value, unit: unit)
+        } else {
+            NsIOSAnimationEngine.applyTransform(view, propId: propId, value: value, unit: unit)
         }
-        if t.scaleX != 1 || t.scaleY != 1 {
-            tr = tr.scaledBy(x: t.scaleX, y: t.scaleY)
-        }
-        view.transform = tr
     }
 
     private func applyFontWeight(to view: UIView, bold: Bool) {
@@ -796,15 +819,22 @@ public final class NsStandardBackendIOS: NSObject, NsIOSLayoutBackend {
     }
 
     private func loadImageSrc(_ src: String, nodeId: Int32, into imageView: UIImageView) {
-        imageTaskByNode.removeValue(forKey: nodeId)?.cancel()
-        imageUrlByNode[nodeId] = src
+        imageHandleByNode.removeValue(forKey: nodeId)?.cancel()
+        let token = UUID()
+        imageTokenByNode[nodeId] = token
 
         let trimmed = src.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
+            #if canImport(NsImageCacheIOS)
+            NsImageCacheIOS.shared.cancelLoad(for: imageView)
+            #endif
             imageView.image = nil
             return
         }
         if trimmed.hasPrefix("res://") {
+            #if canImport(NsImageCacheIOS)
+            NsImageCacheIOS.shared.cancelLoad(for: imageView)
+            #endif
             let name = String(trimmed.dropFirst("res://".count))
             imageView.image = UIImage(named: name)
             return
@@ -818,25 +848,20 @@ public final class NsStandardBackendIOS: NSObject, NsIOSLayoutBackend {
               let host = url.host, !host.isEmpty else {
             return
         }
-        let task = URLSession.shared.dataTask(with: url) { [weak self, weak imageView] data, response, error in
-            guard error == nil,
-                  let http = response as? HTTPURLResponse,
-                  (200...299).contains(http.statusCode),
-                  http.expectedContentLength < 0 || http.expectedContentLength <= Int64(Self.maxRemoteImageBytes),
-                  let data = data,
-                  !data.isEmpty,
-                  data.count <= Self.maxRemoteImageBytes,
-                  let img = UIImage(data: data) else {
-                return
-            }
+        let handle = NsIOSBoundedImageFetcher.shared.fetchImage(
+            url: url,
+            maxBytes: Self.maxRemoteImageBytes,
+            token: token
+        ) { [weak self, weak imageView] img, completedToken in
             DispatchQueue.main.async {
-                guard let self = self, self.imageUrlByNode[nodeId] == src else { return }
-                self.imageTaskByNode.removeValue(forKey: nodeId)
-                imageView?.image = img
+                guard let self = self, self.imageTokenByNode[nodeId] == completedToken else { return }
+                self.imageHandleByNode.removeValue(forKey: nodeId)
+                if let img = img {
+                    imageView?.image = img
+                }
             }
         }
-        imageTaskByNode[nodeId] = task
-        task.resume()
+        imageHandleByNode[nodeId] = handle
         #endif
     }
 

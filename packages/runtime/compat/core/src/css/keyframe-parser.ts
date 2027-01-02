@@ -38,7 +38,7 @@ export class UnparsedKeyframe {
 
 export class KeyframeDeclaration {
   property = '';
-  value: any = undefined;
+  value: unknown = undefined;
 }
 
 export class KeyframeInfo {

@@ -279,7 +279,11 @@ void NsWinUIPlatformBackend::applyCssVisualStyle(uint32_t nodeId, const ns_visua
         }
       }
     }
-  } catch (...) {}
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("applyCssVisualStyle", e);
+  } catch (const std::exception& e) {
+    logWinUIStdException("applyCssVisualStyle", e);
+  }
 }
 
 void NsWinUIPlatformBackend::applyBackgroundBrush(WinUIViewRecord& rec, muxm::Brush const& brush) {

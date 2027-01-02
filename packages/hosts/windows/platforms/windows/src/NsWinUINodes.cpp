@@ -272,7 +272,11 @@ bool NsWinUIPlatformBackend::createNativeView(
     if (rec->attachElement) {
       rec->attachElement.RequestedTheme(darkMode_ ? mux::ElementTheme::Dark : mux::ElementTheme::Light);
     }
-  } catch (...) {
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("createNativeView", e);
+    return false;
+  } catch (const std::exception& e) {
+    logWinUIStdException("createNativeView", e);
     return false;
   }
 
@@ -314,7 +318,12 @@ bool NsWinUIPlatformBackend::createDynamicNativeView(
 
     views_[nodeId] = std::move(rec);
     return true;
-  } catch (...) {
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("createDynamicNativeView", e);
+    plugin->destroyView(nodeId, rawHandle);
+    return false;
+  } catch (const std::exception& e) {
+    logWinUIStdException("createDynamicNativeView", e);
     plugin->destroyView(nodeId, rawHandle);
     return false;
   }
@@ -343,7 +352,11 @@ bool NsWinUIPlatformBackend::adoptNativeView(uint32_t nodeId, NsNativeViewHandle
     rec->primaryElement = fe;
     views_[nodeId] = std::move(rec);
     return true;
-  } catch (...) {
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("adoptNativeView", e);
+    return false;
+  } catch (const std::exception& e) {
+    logWinUIStdException("adoptNativeView", e);
     return false;
   }
 }
@@ -383,7 +396,11 @@ void NsWinUIPlatformBackend::destroyNativeView(uint32_t nodeId) {
     if (rec->isDynamicPlugin && rec->plugin && rec->pluginHandle != 0) {
       rec->plugin->destroyView(nodeId, rec->pluginHandle);
     }
-  } catch (...) {}
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("destroyNativeView", e);
+  } catch (const std::exception& e) {
+    logWinUIStdException("destroyNativeView", e);
+  }
 }
 
 void NsWinUIPlatformBackend::attachChild(uint32_t parentId, uint32_t childId, int32_t index) {
@@ -413,7 +430,11 @@ void NsWinUIPlatformBackend::attachChild(uint32_t parentId, uint32_t childId, in
     if (child->zIndex != 0) {
       muxc::Canvas::SetZIndex(child->attachElement, child->zIndex);
     }
-  } catch (...) {}
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("attachChild", e);
+  } catch (const std::exception& e) {
+    logWinUIStdException("attachChild", e);
+  }
 }
 
 void NsWinUIPlatformBackend::detachChild(uint32_t parentId, uint32_t childId) {
@@ -438,7 +459,11 @@ void NsWinUIPlatformBackend::detachElementFromCurrentParent(WinUIViewRecord& rec
       if (prevCanvas.Children().IndexOf(rec.attachElement, idx)) {
         prevCanvas.Children().RemoveAt(idx);
       }
-    } catch (...) {}
+    } catch (const winrt::hresult_error& e) {
+      logWinUIException("detachElementFromCurrentParent", e);
+    } catch (const std::exception& e) {
+      logWinUIStdException("detachElementFromCurrentParent", e);
+    }
   }
   rec.attachedParentId = UINT32_MAX;
 }
@@ -507,7 +532,11 @@ void NsWinUIPlatformBackend::applyFrame(
     if (rec->isDynamicPlugin && rec->plugin) {
       rec->plugin->onFrameApplied(nodeId, rec->pluginHandle, fw, fh);
     }
-  } catch (...) {}
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("applyFrame", e);
+  } catch (const std::exception& e) {
+    logWinUIStdException("applyFrame", e);
+  }
 }
 
 void NsWinUIPlatformBackend::setInputSecure(WinUIViewRecord& rec, bool secure) {
@@ -519,7 +548,11 @@ void NsWinUIPlatformBackend::setInputSecure(WinUIViewRecord& rec, bool secure) {
   try {
     left = muxc::Canvas::GetLeft(rec.attachElement);
     top = muxc::Canvas::GetTop(rec.attachElement);
-  } catch (...) {}
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("setInputSecure", e);
+  } catch (const std::exception& e) {
+    logWinUIStdException("setInputSecure", e);
+  }
 
   revokeControlEvents(rec);
   detachElementFromCurrentParent(rec);

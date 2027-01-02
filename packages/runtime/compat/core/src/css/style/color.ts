@@ -6,7 +6,8 @@
  */
 
 import { unsetValue } from '../../properties.js';
-import { CSS_NAMED_COLORS, parseCssColorRaw } from '../css-colors.js';
+import { CSS_NAMED_COLORS, parseCssColorRaw, splitTopLevelSpaces } from '../css-colors.js';
+import { expandFourShorthand } from './converters.js';
 
 export interface CssColorLike {
   readonly a: number;
@@ -232,53 +233,7 @@ export function parseCssColorValue(value: unknown): CssColorLike | undefined {
 }
 
 /** Split space-separated CSS color tokens while keeping `rgb(...)`, `hsl(...)`, `color-mix(...)` intact. */
-export function splitCssTokens(raw: string): string[] {
-  const tokens: string[] = [];
-  let current = '';
-  let depth = 0;
-  let quote: string | null = null;
-
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw[i]!;
-    if (quote !== null) {
-      current += ch;
-      if (ch === '\\' && i + 1 < raw.length) {
-        current += raw[++i]!;
-        continue;
-      }
-      if (ch === quote) quote = null;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      current += ch;
-      continue;
-    }
-    if (ch === '(') {
-      depth++;
-      current += ch;
-      continue;
-    }
-    if (ch === ')' && depth > 0) {
-      depth--;
-      current += ch;
-      continue;
-    }
-    if (depth === 0 && /\s/.test(ch)) {
-      if (current.length > 0) {
-        tokens.push(current);
-        current = '';
-      }
-      continue;
-    }
-    current += ch;
-  }
-
-  if (current.length > 0) {
-    tokens.push(current);
-  }
-  return tokens;
-}
+export const splitCssTokens = splitTopLevelSpaces;
 
 export function splitColorShorthand(
   value: unknown,
@@ -299,19 +254,10 @@ export function splitColorShorthand(
   if (!trimmed) {
     return [undefined, undefined, undefined, undefined];
   }
-  const tokens = splitCssTokens(trimmed);
+  const tokens = splitTopLevelSpaces(trimmed);
   if (tokens.length === 0) {
     return [undefined, undefined, undefined, undefined];
   }
   const parsed = tokens.map((t) => parseCssColorValue(t)!);
-  if (parsed.length === 1) {
-    return [parsed[0], parsed[0], parsed[0], parsed[0]];
-  }
-  if (parsed.length === 2) {
-    return [parsed[0], parsed[1], parsed[0], parsed[1]];
-  }
-  if (parsed.length === 3) {
-    return [parsed[0], parsed[1], parsed[2], parsed[1]];
-  }
-  return [parsed[0], parsed[1], parsed[2], parsed[3]];
+  return expandFourShorthand(parsed);
 }

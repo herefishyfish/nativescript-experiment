@@ -10,6 +10,7 @@ import {
   interpolateCssColor,
   parseCssColor,
   parseCssColorRaw,
+  type CssRgbaColor,
 } from './css-colors.js';
 
 export type ValueInterpolator<T = unknown> = (t: number) => T;
@@ -194,7 +195,17 @@ export function interpolateArgb(fromArgb: number, toArgb: number, t: number): nu
   return ((a << 24) | (r << 16) | (gr << 8) | b) >>> 0;
 }
 
-/** Premultiplied-alpha RGBA color interpolator returning CSS `#rrggbb` / `rgba(...)`. */
+function argbToCssRgba(argb: number): CssRgbaColor {
+  const u = argb >>> 0;
+  return {
+    r: (u >>> 16) & 0xff,
+    g: (u >>> 8) & 0xff,
+    b: u & 0xff,
+    a: ((u >>> 24) & 0xff) / 255,
+  };
+}
+
+/** CSS color interpolator delegating directly to canonical `interpolateCssColor`. */
 export function interpolateColorString(
   from: unknown,
   to: unknown,
@@ -202,29 +213,9 @@ export function interpolateColorString(
   const u1 = parseColorToArgbRaw(from);
   const u2 = parseColorToArgbRaw(to);
   if (u1 === null || u2 === null) return null;
-
-  const a1 = (u1 >>> 24) & 0xff;
-  const r1 = (u1 >>> 16) & 0xff;
-  const g1 = (u1 >>> 8) & 0xff;
-  const b1 = u1 & 0xff;
-
-  const a2 = (u2 >>> 24) & 0xff;
-  const r2 = (u2 >>> 16) & 0xff;
-  const g2 = (u2 >>> 8) & 0xff;
-  const b2 = u2 & 0xff;
-
-  return (t: number): string => {
-    const a = Math.max(0, Math.min(255, lerp(a1, a2, t)));
-    if (a <= 0.001) return 'rgba(0,0,0,0)';
-    const r = clampByte(lerp(r1 * a1, r2 * a2, t) / a);
-    const g = clampByte(lerp(g1 * a1, g2 * a2, t) / a);
-    const b = clampByte(lerp(b1 * a1, b2 * a2, t) / a);
-    const alphaByte = clampByte(a);
-    if (alphaByte === 255) {
-      return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
-    }
-    return `rgba(${r},${g},${b},${round4(alphaByte / 255)})`;
-  };
+  const c1 = argbToCssRgba(u1);
+  const c2 = argbToCssRgba(u2);
+  return (t: number): string => interpolateCssColor(c1, c2, t, 'srgb') ?? 'rgba(0, 0, 0, 0)';
 }
 
 /** Interpolate CSS length/number values (e.g. `10px` -> `40px`, `0` -> `50%`, `0.2` -> `1`). */

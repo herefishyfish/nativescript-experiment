@@ -21,6 +21,7 @@ export {
   parseCssColorRaw,
   parseCssColorToArgb,
   resolveCssColors,
+  splitTopLevelSpaces,
   srgbToLab,
   srgbToLinear,
   srgbToOklab,

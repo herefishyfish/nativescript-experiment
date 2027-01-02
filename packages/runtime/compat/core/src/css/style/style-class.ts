@@ -41,7 +41,7 @@ import {
   resetScopedCssVariables,
   setCssVariable,
 } from '../tree/variables.js';
-import { CssAnimationProperty } from '../keyframe-animation.js';
+import { CssAnimationProperty } from '../css-animation-property.js';
 import { parseCssColorValue, type CssColorLike } from './color.js';
 import {
   camelToKebab,
@@ -281,7 +281,7 @@ export class Style extends Observable implements PropertyHost, StyleInternalHost
         }
       }
       if (hasExtVars && this.view) {
-        const notify = asCssViewHooks(this.view)._onMasonStylePropChanged;
+        const notify = asCssViewHooks(this.view)._onStylePropChanged;
         if (typeof notify === 'function') {
           for (const propName of this._externalVarProps!) {
             notify(propName);
@@ -593,7 +593,7 @@ export class Style extends Observable implements PropertyHost, StyleInternalHost
     }
     this._setViewProp(propName, cssName, parsed);
     if (this._isReapplyingCssVars && this.view) {
-      asCssViewHooks(this.view)._onMasonStylePropChanged?.(propName);
+      asCssViewHooks(this.view)._onStylePropChanged?.(propName);
     }
     this._notifyChange(propName, this._readColor(propName, cssName), oldVal);
   }

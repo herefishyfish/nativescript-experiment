@@ -3,7 +3,7 @@
  * mutation, and modal presentation helpers backing `ViewBase`.
  */
 
-import { CssAnimationProperty } from '../css/keyframe-animation.js';
+import { CssAnimationProperty } from '../css/css-animation-property.js';
 import {
   CompatFlexDirection,
   CompatStyleProp,
@@ -11,7 +11,11 @@ import {
 } from '../kernel-host.js';
 import { getInheritedProperties, getRegisteredProperties } from '../properties.js';
 import type { StandardSabSession } from '../sab-android.js';
-import { ViewPlatformRegistry, isViewSabBuiltin } from './platform-registry.js';
+import {
+  ViewPlatformRegistry,
+  isViewSabBuiltin,
+  type ViewAndroidSabHooks,
+} from './platform-registry.js';
 import type { ViewBase } from './view-base.js';
 import {
   EMPTY_INHERIT_SOURCE,
@@ -24,6 +28,20 @@ import {
   type ShowModalOptions,
   type ShownModallyData,
 } from './view-types.js';
+
+const DEFAULT_HOST_OPCODES = Object.freeze({
+  BACKEND_MASON: 2,
+  MASON_SAB_OPCODE_VIEW: 0x01,
+  STANDARD_SAB_OPCODE_VIEW_HOST: 0xbb,
+} as const);
+
+function resolveHostOpcodes(sabHooks: ViewAndroidSabHooks | null): {
+  readonly BACKEND_MASON: number;
+  readonly MASON_SAB_OPCODE_VIEW: number;
+  readonly STANDARD_SAB_OPCODE_VIEW_HOST: number;
+} {
+  return sabHooks ?? DEFAULT_HOST_OPCODES;
+}
 
 export function resumeViewBaseNativeUpdates(this: ViewBase, syncAllSetProperties = false): void {
   if (this._suspendNativeUpdatesCount > 0) {
@@ -197,7 +215,8 @@ export function setupViewBaseUI(this: ViewBase, context?: CompatKernelHost<any> 
               this.parent != null && this.parent._sabNodeId !== 0 && !this.parent._sabHosted;
             if (parentNeedsSabHost && isHostableNativeView(this._nativeView)) {
               const nodeId = sabSession.allocateNodeId();
-              const backendMasonId = sabHooks?.BACKEND_MASON ?? 2;
+              const opcodes = resolveHostOpcodes(sabHooks);
+              const backendMasonId = opcodes.BACKEND_MASON;
               const parentIsMason = this.parent!._sabBackendId === backendMasonId;
               this._sabSession = sabSession;
               this._sabNodeId = nodeId;
@@ -205,18 +224,18 @@ export function setupViewBaseUI(this: ViewBase, context?: CompatKernelHost<any> 
               this._hasNativeView = true;
               if (parentIsMason) {
                 this._sabBackendId = backendMasonId;
-                this._onMasonStylePropChanged = (propName: string) =>
+                this._onStylePropChanged = (propName: string) =>
                   ViewPlatformRegistry.getMasonCssHooks()?.queueMasonCssSync(this, propName);
                 sabSession.createNode(
                   nodeId,
-                  sabHooks?.MASON_SAB_OPCODE_VIEW ?? 0x01,
+                  opcodes.MASON_SAB_OPCODE_VIEW,
                   0,
                   backendMasonId,
                 );
               } else {
                 sabSession.createNode(
                   nodeId,
-                  sabHooks?.STANDARD_SAB_OPCODE_VIEW_HOST ?? 0xbb,
+                  opcodes.STANDARD_SAB_OPCODE_VIEW_HOST,
                   0,
                 );
               }
@@ -305,7 +324,7 @@ export function setupViewBaseUI(this: ViewBase, context?: CompatKernelHost<any> 
     }
 
     if (this._sabSession !== null && this._sabNodeId !== 0) {
-      const backendMasonId = sabHooks?.BACKEND_MASON ?? 2;
+      const backendMasonId = resolveHostOpcodes(sabHooks).BACKEND_MASON;
       if (this._sabHosted && this._sabBackendId === backendMasonId) {
         ViewPlatformRegistry.getMasonCssHooks()?.syncMasonViewCssNow(this);
       }
@@ -470,10 +489,11 @@ export function tearDownViewBaseUI(this: ViewBase, _force?: boolean): void {
   this.nodeId = 0;
   this._sabNodeId = 0;
   this._sabSession = null;
-  const backendMasonId = ViewPlatformRegistry.getAndroidSabHooks()?.BACKEND_MASON ?? 2;
+  const backendMasonId = resolveHostOpcodes(ViewPlatformRegistry.getAndroidSabHooks()).BACKEND_MASON;
   if (this._sabHosted && this._sabBackendId === backendMasonId) {
     ViewPlatformRegistry.getMasonCssHooks()?.clearMasonCssCache(this);
     this._sabBackendId = 0;
+    this._onStylePropChanged = undefined;
     this._onMasonStylePropChanged = undefined;
   }
   this._sabHosted = false;

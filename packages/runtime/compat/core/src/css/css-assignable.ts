@@ -112,9 +112,9 @@ export interface CompatCssViewHooks {
   /** Generic opt-in flag for views backed by an external CSS/layout math engine. */
   readonly _hasExternalCssSync?: boolean | undefined;
   /** Optional callback invoked when any CSS/style property changes on an externally synced node. */
-  readonly _onMasonStylePropChanged?: ((propName: string) => void) | undefined;
+  readonly _onStylePropChanged?: ((propName: string) => void) | undefined;
   /** Optional callback invoked when CSS class/id/scope state changes on an externally synced node. */
-  readonly _onMasonCssStateChanged?: (() => void) | undefined;
+  readonly _onCssStateChanged?: (() => void) | undefined;
   /** Optional fast-path scope propagation setter on `ViewBase`. */
   _setPropagatedCssScope?(scope: CssScopeLike | undefined): void;
   /** Cached active `CssScope` reference on `ViewBase`. */
@@ -151,24 +151,38 @@ export function hasExternalCssSync(view: ViewBase): boolean {
   const hooks = asCssViewHooks(view);
   return (
     hooks._hasExternalCssSync === true ||
-    typeof hooks._onMasonCssStateChanged === 'function'
+    typeof hooks._onCssStateChanged === 'function'
   );
 }
 
-/** Read a dynamic named property from a `PropertyHost` / object without `as unknown as` casts. */
-export function readHostProperty(host: object, key: string): unknown {
-  return Reflect.get(host, key);
+/** Typed internal descriptor shape for inspecting value-source symbol slots without `Reflect.get`. */
+export interface InternalPropertyDescriptor {
+  readonly _keyframeKey?: symbol | undefined;
+  readonly _localKey?: symbol | undefined;
+  readonly _cssKey?: symbol | undefined;
+  readonly _inheritedKey?: symbol | undefined;
 }
 
-/** Write a dynamic named property onto a `PropertyHost` / object without `as unknown as` casts. */
-export function writeHostProperty(host: object, key: string, value: unknown): void {
-  Reflect.set(host, key, value);
+export type InternalSymbolKeyName = keyof InternalPropertyDescriptor;
+
+type NamedPropertyHost = PropertyHost & Record<string, unknown>;
+
+/** Read a dynamic named property from a `PropertyHost` without `Reflect.get` or `as unknown as`. */
+export function readHostProperty(host: PropertyHost, key: string): unknown {
+  return (host as NamedPropertyHost)[key];
 }
 
-/** Read a private/internal symbol field (e.g. `_keyframeKey`, `_inheritedKey`) from a property descriptor. */
-export function readInternalSymbolKey(descriptor: object, fieldName: string): symbol | undefined {
-  const value = Reflect.get(descriptor, fieldName);
-  return typeof value === 'symbol' ? value : undefined;
+/** Write a dynamic named property onto a `PropertyHost` without `Reflect.set` or `as unknown as`. */
+export function writeHostProperty(host: PropertyHost, key: string, value: unknown): void {
+  (host as NamedPropertyHost)[key] = value;
+}
+
+/** Read a typed internal symbol field (`_keyframeKey`, `_localKey`, `_cssKey`, `_inheritedKey`) from a property descriptor. */
+export function readInternalSymbolKey(
+  descriptor: InternalPropertyDescriptor,
+  fieldName: InternalSymbolKeyName,
+): symbol | undefined {
+  return descriptor[fieldName];
 }
 
 /**

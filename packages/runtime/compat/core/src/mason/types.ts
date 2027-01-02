@@ -144,7 +144,7 @@ export type MasonHostKind =
   | 'linux-gtk4'
   | 'ios-batch'
   | 'desktop-kernel'
-  | 'headless';
+  | 'custom';
 
 export interface MasonInputNativeProps {
   text: string;
@@ -202,7 +202,8 @@ export interface MasonDebugCapability {
  * Core cross-platform Mason host adapter contract.
  * Optional subsystems are segregated into capability objects (`tree`, `scroll`,
  * `pointerCapture`, `foreignView`, `debug`) so lightweight adapters (`android-sab`,
- * `desktop-kernel`, `headless`) never implement silent no-ops.
+ * `desktop-kernel`) never implement silent no-ops. Headless mode is represented
+ * explicitly as `null` from `getMasonHostAdapter()`.
  */
 export interface MasonHostAdapter {
   readonly kind: MasonHostKind;
@@ -243,19 +244,6 @@ export interface MasonHostAdapter {
   readonly pointerCapture?: MasonPointerCaptureCapability;
   readonly foreignView?: MasonForeignViewCapability;
   readonly debug?: MasonDebugCapability;
-
-  // Optional flat methods retained for custom third-party/test adapter ergonomics
-  destroyNode?(view: View, nodeId: number): void;
-  appendChild?(parent: View, parentId: number, child: View, childId: number): void;
-  insertChild?(parent: View, parentId: number, child: View, childId: number, index: number): void;
-  removeChild?(parent: View, parentId: number, child: View, childId: number): void;
-  setRoot?(view: View, nodeId: number): void;
-  adoptForeignView?(view: View, nativeElement: unknown): number;
-  setScrollOptions?(view: View, nodeId: number, orientation: string, showIndicator: boolean): void;
-  scrollTo?(view: View, nodeId: number, x: number, y: number, animated: boolean): void;
-  getScrollOffset?(view: View, nodeId: number): { x: number; y: number } | null;
-  setPointerCapture?(view: View, nodeId: number, pointerId: number): boolean;
-  releasePointerCapture?(view: View, nodeId: number, pointerId: number): void;
 }
 
 /** Narrowed WinUI 3 batch + read-barrier bridge (`NsMasonBatchWinUIBackend` via DotNetBridge). */

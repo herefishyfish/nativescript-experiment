@@ -7,6 +7,7 @@ import { Application, type ApplicationRunEntry } from '@ns-experiment/core/appli
 import { setPlatformInfo } from '@ns-experiment/core/platform';
 import { flushPendingMasonCssSyncs } from '@ns-experiment/compat/mason-css';
 import { ViewBase } from '@ns-experiment/compat/view';
+import type { DropinPlatformDriver } from './driver.js';
 import {
   loadAppCssFromBundle,
   normalizeRunEntry,
@@ -15,6 +16,10 @@ import {
   teardownReplacedRootView,
 } from './entry-resolver.js';
 import { isLinuxGtkRuntime } from './runtime-detect.js';
+
+interface LinuxHostGlobals {
+  __nsLinuxMountRoot?: (widget: unknown) => void;
+}
 
 export { isLinuxGtkRuntime };
 
@@ -34,9 +39,9 @@ export function mountLinuxGtkRootView(rootView: unknown): void {
     }
     flushPendingMasonCssSyncs();
     const nativeWidget = resolveNativeContent(rootView);
-    const gLinux = globalThis as Record<string, any>;
-    if (nativeWidget != null && typeof gLinux['__nsLinuxMountRoot'] === 'function') {
-      gLinux['__nsLinuxMountRoot'](nativeWidget);
+    const mountRoot = (globalThis as LinuxHostGlobals).__nsLinuxMountRoot;
+    if (nativeWidget != null && typeof mountRoot === 'function') {
+      mountRoot(nativeWidget);
     }
   }
 
@@ -89,3 +94,13 @@ export function resetLinuxRootView(entry?: string | ApplicationRunEntry): unknow
   }
   return Application.getRootView();
 }
+
+export const linuxPlatformDriver: DropinPlatformDriver = {
+  id: 'linux',
+  isActive: isLinuxGtkRuntime,
+  init(): void {
+    // Linux platform metrics are configured on run.
+  },
+  run: runLinuxApplication,
+  resetRootView: resetLinuxRootView,
+};

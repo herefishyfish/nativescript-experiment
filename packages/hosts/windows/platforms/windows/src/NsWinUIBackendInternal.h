@@ -48,6 +48,8 @@
 #include "NsDesktopEngine.h"
 
 #include <cstdint>
+#include <cstdio>
+#include <exception>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -147,6 +149,44 @@ muxm::SolidColorBrush makeSolidBrush(uint32_t rgba);
 std::wstring applyTextTransformW(const std::wstring& src, uint8_t mode);
 winrt::Windows::UI::Text::FontStretch mapFontStretch(uint8_t pct);
 DWRITE_FONT_STRETCH mapDWriteFontStretch(uint8_t pct);
+
+inline void logWinUIException(const char* context, const winrt::hresult_error& e) noexcept {
+#if defined(_DEBUG) || !defined(NDEBUG)
+  char msgBuf[256] = {};
+  auto wmsg = e.message();
+  if (!wmsg.empty()) {
+    WideCharToMultiByte(
+      CP_UTF8, 0, wmsg.c_str(), static_cast<int>(wmsg.size()),
+      msgBuf, static_cast<int>(sizeof(msgBuf) - 1), nullptr, nullptr);
+  }
+  char line[512];
+  std::snprintf(
+    line, sizeof(line),
+    "[NsWinUIBackend] %s winrt::hresult_error (0x%08X): %s\n",
+    context ? context : "(unknown)",
+    static_cast<unsigned int>(e.code().value),
+    msgBuf);
+  OutputDebugStringA(line);
+#else
+  (void)context;
+  (void)e;
+#endif
+}
+
+inline void logWinUIStdException(const char* context, const std::exception& e) noexcept {
+#if defined(_DEBUG) || !defined(NDEBUG)
+  char line[512];
+  std::snprintf(
+    line, sizeof(line),
+    "[NsWinUIBackend] %s std::exception: %s\n",
+    context ? context : "(unknown)",
+    e.what() ? e.what() : "(unknown)");
+  OutputDebugStringA(line);
+#else
+  (void)context;
+  (void)e;
+#endif
+}
 
 /* ============================================================================
  * Per-Node Real WinUI 3 Control Record

@@ -225,7 +225,7 @@ function emitAppleSwiftRegistry(
       return [call];
     }
     const condition = guards.map((g) => `canImport(${g})`).join(' && ');
-    return [`    #if ${condition}`, `  ${call}`, '    #endif'];
+    return [`    #if ${condition}`, call, '    #endif'];
   };
 
   const swiftLines: string[] = [

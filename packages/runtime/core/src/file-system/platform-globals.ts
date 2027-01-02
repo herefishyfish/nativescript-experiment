@@ -178,18 +178,50 @@ function isNativeSyncFsBridge(value: unknown): value is NativeSyncFsBridge {
   );
 }
 
+function isNodeFsModule(value: unknown): value is NodeFsModuleLike {
+  return (
+    isObjectRecord(value) &&
+    typeof value['statSync'] === 'function' &&
+    typeof value['readFileSync'] === 'function' &&
+    typeof value['readdirSync'] === 'function'
+  );
+}
+
+function isNodeOsModule(value: unknown): value is NodeOsModuleLike {
+  return (
+    isObjectRecord(value) &&
+    (value['homedir'] === undefined || typeof value['homedir'] === 'function') &&
+    (value['tmpdir'] === undefined || typeof value['tmpdir'] === 'function')
+  );
+}
+
+function isAndroidFsHelperBridge(value: unknown): value is AndroidFsHelperBridge {
+  return isObjectRecord(value) && typeof value['readBytesDirect'] === 'function';
+}
+
+function isAndroidContextLike(value: unknown): value is AndroidContextLike {
+  return isObjectRecord(value);
+}
+
+function isAndroidJavaFileCtor(value: unknown): value is AndroidJavaFileCtor {
+  return typeof value === 'function';
+}
+
+function isAndroidFileInputStreamCtor(value: unknown): value is AndroidFileInputStreamCtor {
+  return typeof value === 'function';
+}
+
+function isAndroidFileOutputStreamCtor(value: unknown): value is AndroidFileOutputStreamCtor {
+  return typeof value === 'function';
+}
+
 export function getNodeFs(): NodeFsModuleLike | null {
   const proc = getProp(globalThis, 'process');
   const getBuiltinModule = getProp(proc, 'getBuiltinModule');
   if (typeof getBuiltinModule === 'function') {
     const mod = (getBuiltinModule as (id: string) => unknown).call(proc, 'node:fs');
-    if (
-      isObjectRecord(mod) &&
-      typeof mod['statSync'] === 'function' &&
-      typeof mod['readFileSync'] === 'function' &&
-      typeof mod['readdirSync'] === 'function'
-    ) {
-      return mod as unknown as NodeFsModuleLike;
+    if (isNodeFsModule(mod)) {
+      return mod;
     }
   }
   return null;
@@ -200,8 +232,8 @@ export function getNodeOs(): NodeOsModuleLike | null {
   const getBuiltinModule = getProp(proc, 'getBuiltinModule');
   if (typeof getBuiltinModule === 'function') {
     const mod = (getBuiltinModule as (id: string) => unknown).call(proc, 'node:os');
-    if (isObjectRecord(mod)) {
-      return mod as unknown as NodeOsModuleLike;
+    if (isNodeOsModule(mod)) {
+      return mod;
     }
   }
   return null;
@@ -261,10 +293,7 @@ export function getAndroidFsGlobals(): AndroidFsGlobals {
   const ns = getProp(org, 'nativescript');
   const exp = getProp(ns, 'experiment');
   const rawHelper = getProp(exp, 'NsFileSystemHelper');
-  const fsHelper =
-    isObjectRecord(rawHelper) && typeof rawHelper['readBytesDirect'] === 'function'
-      ? (rawHelper as unknown as AndroidFsHelperBridge)
-      : null;
+  const fsHelper = isAndroidFsHelperBridge(rawHelper) ? rawHelper : null;
 
   const com = getProp(globalThis, 'com');
   const tns = getProp(com, 'tns');
@@ -276,8 +305,8 @@ export function getAndroidFsGlobals(): AndroidFsGlobals {
     if (isObjectRecord(app)) {
       const getAppCtx = getProp(app, 'getApplicationContext');
       const ctx = typeof getAppCtx === 'function' ? (getAppCtx as () => unknown).call(app) : app;
-      if (isObjectRecord(ctx)) {
-        appContext = ctx as unknown as AndroidContextLike;
+      if (isAndroidContextLike(ctx)) {
+        appContext = ctx;
       }
     }
   }
@@ -292,12 +321,9 @@ export function getAndroidFsGlobals(): AndroidFsGlobals {
   return {
     fsHelper,
     appContext,
-    javaFileCtor:
-      typeof rawJavaFile === 'function' ? (rawJavaFile as unknown as AndroidJavaFileCtor) : null,
-    fileInputStreamCtor:
-      typeof rawFis === 'function' ? (rawFis as unknown as AndroidFileInputStreamCtor) : null,
-    fileOutputStreamCtor:
-      typeof rawFos === 'function' ? (rawFos as unknown as AndroidFileOutputStreamCtor) : null,
+    javaFileCtor: isAndroidJavaFileCtor(rawJavaFile) ? rawJavaFile : null,
+    fileInputStreamCtor: isAndroidFileInputStreamCtor(rawFis) ? rawFis : null,
+    fileOutputStreamCtor: isAndroidFileOutputStreamCtor(rawFos) ? rawFos : null,
     hasAndroidNamespace,
   };
 }

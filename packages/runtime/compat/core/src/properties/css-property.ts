@@ -22,9 +22,9 @@ export class CssProperty<T extends PropertyHost, U> extends Property<T, U> {
   readonly keyframe: string;
   override readonly isStyleProperty: boolean = true;
 
-  protected readonly _cssKey: symbol;
-  protected readonly _localKey: symbol;
-  protected readonly _keyframeKey: symbol;
+  /** @internal */ readonly _cssKey: symbol;
+  /** @internal */ readonly _localKey: symbol;
+  /** @internal */ readonly _keyframeKey: symbol;
 
   constructor(options: CssPropertyOptions<T, U>) {
     super(options);

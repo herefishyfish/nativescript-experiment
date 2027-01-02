@@ -35,6 +35,8 @@ internal class MasonNodeRecord(
     var suppressEvents: Boolean = false
     var inputKeyboardType: Int = 0
     var inputSecure: Boolean = false
+    var inputMultiline: Boolean = false
+    var inputRows: Int = 1
     var switchOnColor: Int = 0xFF00B894.toInt()
     var switchOffColor: Int = 0xFF475569.toInt()
     var sliderMin: Float = 0f
@@ -222,7 +224,17 @@ internal fun sanitizeCssValue(raw: String): String {
             i++
             continue
         }
+        if (escaped) {
+            out.append(c)
+            escaped = false
+            i++
+            continue
+        }
         when (c) {
+            '\\' -> {
+                escaped = true
+                out.append(c)
+            }
             '\'', '"' -> {
                 quote = c
                 out.append(c)
@@ -256,6 +268,14 @@ internal fun sanitizeCssValue(raw: String): String {
         }
         i++
     }
-    if (quote != '\u0000' || parenDepth != 0) return ""
-    return out.toString().trim()
+    if (quote != '\u0000' || parenDepth != 0 || escaped) return ""
+    val trimmed = out.toString().trim()
+    var trailingBackslashes = 0
+    var idx = trimmed.length - 1
+    while (idx >= 0 && trimmed[idx] == '\\') {
+        trailingBackslashes++
+        idx--
+    }
+    if ((trailingBackslashes and 1) != 0) return ""
+    return trimmed
 }

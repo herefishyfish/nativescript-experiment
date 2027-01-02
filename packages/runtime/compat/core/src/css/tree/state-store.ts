@@ -97,7 +97,7 @@ export function setMasonRawCssMathValue(
     }
     map.set(cssName, value);
   }
-  const onChange = asCssViewHooks(view)._onMasonStylePropChanged;
+  const onChange = asCssViewHooks(view)._onStylePropChanged;
   if (typeof onChange === 'function') {
     onChange(cssName);
   }

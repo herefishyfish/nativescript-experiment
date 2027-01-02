@@ -42,12 +42,32 @@ function deleteSymbolSlot(target: PropertyHost, key: symbol): void {
   delete target[key];
 }
 
+export interface CssAnimationPropertyDescriptor extends PropertyDescriptorLike {
+  readonly cssName: string;
+  readonly cssLocalName: string;
+  readonly keyframe: string;
+  readonly getDefault: symbol;
+  readonly setNative: symbol;
+  readonly defaultValueKey: symbol;
+  readonly defaultValue: unknown;
+  readonly isStyleProperty: true;
+  /** @internal */ readonly _cssKey: symbol;
+  /** @internal */ readonly _localKey: symbol;
+  /** @internal */ readonly _keyframeKey: symbol;
+  readonly _valueConverter?: ((value: string) => unknown) | undefined;
+  setCssValue(target: PropertyHost, value: unknown): void;
+  setLocalValue(target: PropertyHost, value: unknown): void;
+  setKeyframeValue(target: PropertyHost, value: unknown): void;
+}
+
 /**
  * Legacy `@nativescript/core` `CssAnimationProperty`: tracks `default < css < local < keyframe`
  * value sources so active `@keyframes` playback overrides local/CSS values and cleanly
  * restores the highest remaining source on completion or cancellation.
  */
-export class CssAnimationProperty<T extends PropertyHost, U> implements PropertyDescriptorLike {
+export class CssAnimationProperty<T extends PropertyHost, U>
+  implements CssAnimationPropertyDescriptor
+{
   readonly name: string;
   readonly cssName: string;
   readonly cssLocalName: string;
@@ -60,9 +80,9 @@ export class CssAnimationProperty<T extends PropertyHost, U> implements Property
   readonly isStyleProperty = true;
 
   private readonly _sourceKey: symbol;
-  private readonly _cssKey: symbol;
-  private readonly _localKey: symbol;
-  private readonly _keyframeKey: symbol;
+  /** @internal */ readonly _cssKey: symbol;
+  /** @internal */ readonly _localKey: symbol;
+  /** @internal */ readonly _keyframeKey: symbol;
   private readonly _affectsLayout: boolean;
   private readonly _equalityComparer?: ((x: U, y: U) => boolean) | undefined;
   private readonly _valueChanged?: ((target: T, oldValue: U, newValue: U) => void) | undefined;
@@ -70,9 +90,8 @@ export class CssAnimationProperty<T extends PropertyHost, U> implements Property
 
   private registered = false;
 
-  private static readonly _properties: Record<string, CssAnimationProperty<any, any>> = Object.create(
-    null,
-  );
+  private static readonly _properties: Record<string, CssAnimationPropertyDescriptor> =
+    Object.create(null);
   private static _hasAnySet = false;
 
   constructor(options: CssAnimationPropertyOptions<T, U>) {
@@ -101,7 +120,7 @@ export class CssAnimationProperty<T extends PropertyHost, U> implements Property
     }
   }
 
-  static _getByCssName(name: string): CssAnimationProperty<any, any> | undefined {
+  static _getByCssName(name: string): CssAnimationPropertyDescriptor | undefined {
     return CssAnimationProperty._properties[name];
   }
 

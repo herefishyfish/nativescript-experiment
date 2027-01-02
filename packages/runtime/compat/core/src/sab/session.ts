@@ -36,6 +36,25 @@ import {
 
 export { NapiStandardSabTransport, StandardSabRing, getNativeStandardKernelAddon };
 
+interface AndroidSabUiEventListenerImpl {
+  onNodeEvent(nodeId: number, eventName: string): void;
+  onNodeValueEvent(nodeId: number, eventName: string, value: string): void;
+}
+
+interface AndroidSabUiEventListenerCtor {
+  new (impl: AndroidSabUiEventListenerImpl): unknown;
+}
+
+interface AndroidSabGlobalEnv {
+  org?: {
+    nativescript?: {
+      experiment?: {
+        NsUiEventListener?: AndroidSabUiEventListenerCtor;
+      };
+    };
+  };
+}
+
 export interface StandardSabSessionOptions {
   transport: StandardSabFlushTransport;
   provider?: StandardSabNativeViewProvider | null | undefined;
@@ -91,9 +110,7 @@ export class StandardSabSession {
   allocateNodeId(): number {
     const id = this._nextNodeId;
     this._nextNodeId = (id + 1) >>> 0;
-    if (this._nextNodeId === 0) {
-      this._nextNodeId = 1;
-    }
+    if (this._nextNodeId === 0) this._nextNodeId = 1;
     return id;
   }
 
@@ -104,13 +121,9 @@ export class StandardSabSession {
 
   /** End an explicit batch block; optionally flushes synchronously at depth 0. */
   endBatch(flushOnEnd = false): number {
-    if (this._batchDepth > 0) {
-      this._batchDepth--;
-    }
+    if (this._batchDepth > 0) this._batchDepth--;
     if (this._batchDepth === 0) {
-      if (flushOnEnd) {
-        return this.flush();
-      }
+      if (flushOnEnd) return this.flush();
       if (this.ring.available > 0) {
         this.scheduleFlush();
       } else if (this._pendingLayoutRequests !== null && this._pendingLayoutRequests.size > 0) {
@@ -122,14 +135,10 @@ export class StandardSabSession {
 
   /** Schedule a single coalesced microtask flush if commands are pending. */
   scheduleFlush(): void {
-    if (this._destroyed || this._batchDepth > 0 || this._flushScheduled) {
-      return;
-    }
+    if (this._destroyed || this._batchDepth > 0 || this._flushScheduled) return;
     const hasPendingLayout =
       this._pendingLayoutRequests !== null && this._pendingLayoutRequests.size > 0;
-    if (this.ring.available === 0 && !hasPendingLayout) {
-      return;
-    }
+    if (this.ring.available === 0 && !hasPendingLayout) return;
     this._flushScheduled = true;
     Promise.resolve().then(() => {
       this._flushScheduled = false;
@@ -145,14 +154,8 @@ export class StandardSabSession {
 
   private _flushPendingLayoutRequests(): void {
     const pending = this._pendingLayoutRequests;
-    if (pending === null || pending.size === 0) {
-      return;
-    }
-    if (
-      this._destroyed ||
-      !this.provider ||
-      typeof this.provider.requestNodeLayout !== 'function'
-    ) {
+    if (pending === null || pending.size === 0) return;
+    if (this._destroyed || typeof this.provider?.requestNodeLayout !== 'function') {
       pending.clear();
       return;
     }
@@ -165,9 +168,7 @@ export class StandardSabSession {
 
   /** Drain all queued SAB commands via 1 N-API + 1 JNI `executeBatch` call. */
   flush(): number {
-    if (this._destroyed || this._flushing) {
-      return 0;
-    }
+    if (this._destroyed || this._flushing) return 0;
     if (this.ring.available === 0) {
       this._flushPendingLayoutRequests();
       return 0;
@@ -189,9 +190,7 @@ export class StandardSabSession {
 
   /** O(1) read barrier: flushes only when at least one command or layout request is pending. */
   flushIfPending(): number {
-    if (this.ring.available > 0) {
-      return this.flush();
-    }
+    if (this.ring.available > 0) return this.flush();
     this._flushPendingLayoutRequests();
     return 0;
   }
@@ -201,11 +200,9 @@ export class StandardSabSession {
    * in `NsStandardBackend`, then fetches the real `android.view.View` via `getNativeView(nodeId)`.
    */
   materializeNativeView(nodeId: number): unknown {
-    if (nodeId === 0 || this._destroyed) {
-      return undefined;
-    }
+    if (nodeId === 0 || this._destroyed) return undefined;
     this.flushIfPending();
-    if (this.provider && typeof this.provider.getNativeView === 'function') {
+    if (typeof this.provider?.getNativeView === 'function') {
       return this.provider.getNativeView(nodeId) ?? undefined;
     }
     return undefined;
@@ -213,16 +210,12 @@ export class StandardSabSession {
 
   /** Register a plugin-created native `View` and emit `HOST_ADOPT_VIEW (0x66)`. */
   adoptNativeView(nodeId: number, nativeView: unknown): number {
-    if (nodeId === 0 || this._destroyed) {
-      return 0;
-    }
+    if (nodeId === 0 || this._destroyed) return 0;
     if (nativeView === null || nativeView === undefined) {
       this._push(StandardKernelOpcode.HOST_ADOPT_VIEW, nodeId, 0, 0, 0);
       return 0;
     }
-    if (!this.provider || typeof this.provider.registerHostedView !== 'function') {
-      return 0;
-    }
+    if (typeof this.provider?.registerHostedView !== 'function') return 0;
     const handle = this.provider.registerHostedView(nativeView);
     this._push(StandardKernelOpcode.HOST_ADOPT_VIEW, nodeId, handle >>> 0, 0, 0);
     return handle;
@@ -239,12 +232,7 @@ export class StandardSabSession {
 
   /** Query layout validity on the native runtime without allocating a V8 Java proxy. */
   isLayoutValid(nodeId: number): boolean | null {
-    if (
-      nodeId === 0 ||
-      this._destroyed ||
-      !this.provider ||
-      typeof this.provider.isLayoutValid !== 'function'
-    ) {
+    if (nodeId === 0 || this._destroyed || typeof this.provider?.isLayoutValid !== 'function') {
       return null;
     }
     this.flushIfPending();
@@ -259,22 +247,13 @@ export class StandardSabSession {
    * synchronous flush mid-batch.
    */
   requestNodeLayout(nodeId: number): boolean {
-    if (
-      nodeId === 0 ||
-      this._destroyed ||
-      !this.provider ||
-      typeof this.provider.requestNodeLayout !== 'function'
-    ) {
+    if (nodeId === 0 || this._destroyed || typeof this.provider?.requestNodeLayout !== 'function') {
       return false;
     }
     if (this._batchDepth > 0 || this.ring.available > 0) {
-      if (this._pendingLayoutRequests === null) {
-        this._pendingLayoutRequests = new Set<number>();
-      }
+      this._pendingLayoutRequests ??= new Set<number>();
       this._pendingLayoutRequests.add(nodeId);
-      if (this._batchDepth === 0 && !this._flushScheduled) {
-        this.scheduleFlush();
-      }
+      if (this._batchDepth === 0 && !this._flushScheduled) this.scheduleFlush();
       return true;
     }
     this.provider.requestNodeLayout(nodeId);
@@ -283,12 +262,8 @@ export class StandardSabSession {
 
   /** Register a JS target to receive `NsUiEventListener` events (`"tap"`, etc.) for `nodeId`. */
   registerEventTarget(nodeId: number, target: StandardSabEventTarget): void {
-    if (nodeId === 0 || this._destroyed) {
-      return;
-    }
-    if (this._eventTargets === null) {
-      this._eventTargets = new Map<number, StandardSabEventTarget>();
-    }
+    if (nodeId === 0 || this._destroyed) return;
+    this._eventTargets ??= new Map<number, StandardSabEventTarget>();
     this._eventTargets.set(nodeId, target);
     this._ensureUiEventListenerInstalled();
   }
@@ -299,12 +274,8 @@ export class StandardSabSession {
 
   /** Register a lifecycle listener for native animation events (`anim:start`, `anim:finish`, `anim:cancel`). */
   registerAnimationListener(animId: number, listener: StandardSabAnimListener): void {
-    if (animId === 0 || this._destroyed) {
-      return;
-    }
-    if (this._animListeners === null) {
-      this._animListeners = new Map<number, StandardSabAnimListener>();
-    }
+    if (animId === 0 || this._destroyed) return;
+    this._animListeners ??= new Map<number, StandardSabAnimListener>();
     this._animListeners.set(animId >>> 0, listener);
     this._ensureUiEventListenerInstalled();
   }
@@ -355,18 +326,14 @@ export class StandardSabSession {
   }
 
   private _ensureUiEventListenerInstalled(): void {
-    if (this._uiListenerInstalled) {
-      return;
-    }
+    if (this._uiListenerInstalled) return;
     this._uiListenerInstalled = true;
     const provider = this.provider;
-    if (!provider || typeof provider.setUiEventListener !== 'function') {
-      return;
-    }
-    const g = globalThis as Record<string, any>;
-    const ListenerCtor = g['org']?.nativescript?.experiment?.NsUiEventListener;
+    if (!provider || typeof provider.setUiEventListener !== 'function') return;
+    const ListenerCtor = (globalThis as AndroidSabGlobalEnv).org?.nativescript?.experiment
+      ?.NsUiEventListener;
     const session = this;
-    const impl = {
+    const impl: AndroidSabUiEventListenerImpl = {
       onNodeEvent(nodeId: number, eventName: string) {
         session.dispatchUiEvent(Number(nodeId), String(eventName));
       },
@@ -720,9 +687,7 @@ export class StandardSabSession {
   }
 
   destroy(): void {
-    if (this._destroyed) {
-      return;
-    }
+    if (this._destroyed) return;
     this._destroyed = true;
     this._eventTargets?.clear();
     this._animListeners?.clear();

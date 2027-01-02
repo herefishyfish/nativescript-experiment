@@ -195,4 +195,23 @@ describe('binding-builder security, AST parser/evaluator, and two-way rewriter',
     obs.set('alpha', 'hello');
     expect(evaluateBindingExpression('$value.alpha.toUpperCase()', obs, undefined, obs)).toBe('HELLO');
   });
+
+  it('prevents Object.assign from mutating targets or built-ins and guards two-way changedModel keys', () => {
+    const original = { a: 1 };
+    const merged = evaluateBindingExpression('Object.assign(base, { b: 2 })', { base: original }) as Record<
+      string,
+      unknown
+    >;
+    expect(merged).toEqual({ a: 1, b: 2 });
+    expect(original).toEqual({ a: 1 });
+    expect('b' in original).toBe(false);
+
+    // Attempting to mutate SAFE_BUILTINS (e.g. Math) via Object.assign returns a fresh object and leaves Math untouched
+    const fakeMath = evaluateBindingExpression('Object.assign(Math, { hacked: 1 })', {}) as Record<
+      string,
+      unknown
+    >;
+    expect(fakeMath?.['hacked']).toBe(1);
+    expect((Math as unknown as Record<string, unknown>)['hacked']).toBeUndefined();
+  });
 });

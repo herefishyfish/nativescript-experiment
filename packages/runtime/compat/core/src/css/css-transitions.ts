@@ -7,6 +7,7 @@
  * (`stepMasonTransitions`).
  */
 
+import { scheduleAnimationTask } from '../animation-math.js';
 import type { ViewBase } from '../view/view-base.js';
 import {
   NAMED_EASINGS,
@@ -17,14 +18,13 @@ import {
   interpolateTransformString,
   parseEasing,
   parseTimeMs,
-  readMonotonicNowMs,
-  scheduleRafFallback,
   splitCssCommaList,
   splitCssTransitionShorthand,
   type EasingFn,
   type ValueInterpolator,
 } from './animation-core.js';
-import { applyCssPropertyValue } from './css-tree.js';
+import { asCssViewHooks } from './css-assignable.js';
+import { applyCssPropertyValue } from './tree/property-resolver.js';
 
 export type MasonEasingFn = EasingFn;
 export type MasonValueInterpolator<T = unknown> = ValueInterpolator<T>;
@@ -111,22 +111,29 @@ interface ActiveMasonTransition {
 
 const activeRuns = new Set<ActiveMasonTransition>();
 const runsByView = new WeakMap<ViewBase, Map<string, ActiveMasonTransition>>();
-let frameScheduled = false;
-let lastFrameTime = 0;
+let cancelTransitionPump: (() => void) | null = null;
 
-function scheduleNextFrame(): void {
-  if (frameScheduled || activeRuns.size === 0) return;
-  frameScheduled = true;
-  lastFrameTime = readMonotonicNowMs();
-  scheduleRafFallback(() => {
-    frameScheduled = false;
-    const now = readMonotonicNowMs();
-    const dt = Math.max(0, Math.min(100, now - lastFrameTime));
-    lastFrameTime = now;
-    stepMasonTransitions(dt);
-    if (activeRuns.size > 0) {
-      scheduleNextFrame();
+function stopTransitionPumpIfIdle(): void {
+  if (activeRuns.size === 0 && cancelTransitionPump !== null) {
+    const cancel = cancelTransitionPump;
+    cancelTransitionPump = null;
+    cancel();
+  }
+}
+
+function ensureTransitionPump(): void {
+  if (cancelTransitionPump !== null || activeRuns.size === 0) return;
+  cancelTransitionPump = scheduleAnimationTask((deltaMs) => {
+    if (activeRuns.size === 0) {
+      cancelTransitionPump = null;
+      return false;
     }
+    stepMasonTransitions(Math.min(100, deltaMs));
+    if (activeRuns.size === 0) {
+      cancelTransitionPump = null;
+      return false;
+    }
+    return true;
   });
 }
 
@@ -151,11 +158,7 @@ function applyInterpolatedValue(view: ViewBase, cssProperty: string, value: unkn
   } catch {
     // ignore invalid intermediate write
   }
-  const onChange = (view as unknown as { _onMasonStylePropChanged?: (p: string) => void })
-    ._onMasonStylePropChanged;
-  if (typeof onChange === 'function') {
-    onChange(cssProperty);
-  }
+  asCssViewHooks(view)._onStylePropChanged?.(cssProperty);
 }
 
 /**
@@ -210,7 +213,7 @@ export function startMasonTransition(
   activeRuns.add(run);
   applyInterpolatedValue(view, prop, initialVal);
   dispatchTransitionEvent(run, 'transitionrun', 0);
-  scheduleNextFrame();
+  ensureTransitionPump();
   return true;
 }
 
@@ -245,6 +248,7 @@ export function stepMasonTransitions(deltaMs: number): number {
     run.currentValue = val;
     applyInterpolatedValue(run.view, run.property, val);
   }
+  stopTransitionPumpIfIdle();
   return activeRuns.size;
 }
 
@@ -264,6 +268,7 @@ export function cancelMasonTransitions(view: ViewBase, commitFinal = false): voi
     }
     dispatchTransitionEvent(run, 'transitioncancel', run.elapsedMs - run.delayMs);
   }
+  stopTransitionPumpIfIdle();
 }
 
 export function getActiveMasonTransitionCount(view?: ViewBase): number {

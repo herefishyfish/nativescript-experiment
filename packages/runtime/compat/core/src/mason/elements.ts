@@ -207,7 +207,7 @@ export class MasonImage extends MasonElementBase {
   declare objectFit: string | undefined;
   loadMode: 'sync' | 'async' = 'async';
 
-  override _onMasonStylePropChanged = (propName: string): void => {
+  override _onStylePropChanged = (propName: string): void => {
     queueMasonCssSync(this, propName);
     if (propName === 'objectFit') {
       const b = getMasonBinding(this);
@@ -292,8 +292,7 @@ export class MasonScroll extends MasonContainerBase {
   private _readAdapterScrollOffset(): { x: number; y: number } | null {
     const b = getMasonBinding(this);
     if (!b || b.nodeId === 0) return null;
-    if (b.adapter.scroll) return b.adapter.scroll.getScrollOffset(this, b.nodeId);
-    return b.adapter.getScrollOffset?.(this, b.nodeId) ?? null;
+    return b.adapter.scroll?.getScrollOffset(this, b.nodeId) ?? null;
   }
 
   get verticalOffset(): number {
@@ -364,11 +363,13 @@ export class MasonScroll extends MasonContainerBase {
 
     const b = getMasonBinding(this);
     if (b && b.nodeId !== 0) {
-      if (b.adapter.scroll) {
-        b.adapter.scroll.scrollTo(this, b.nodeId, this._horizontalOffset, this._verticalOffset, isAnimated);
-      } else {
-        b.adapter.scrollTo?.(this, b.nodeId, this._horizontalOffset, this._verticalOffset, isAnimated);
-      }
+      b.adapter.scroll?.scrollTo(
+        this,
+        b.nodeId,
+        this._horizontalOffset,
+        this._verticalOffset,
+        isAnimated,
+      );
       return;
     }
 
@@ -409,11 +410,7 @@ export class MasonScroll extends MasonContainerBase {
   private _applyScrollOptions(orientation: string, showIndicator: boolean): void {
     const b = getMasonBinding(this);
     if (!b || b.nodeId === 0) return;
-    if (b.adapter.scroll) {
-      b.adapter.scroll.setScrollOptions(this, b.nodeId, orientation, showIndicator);
-    } else {
-      b.adapter.setScrollOptions?.(this, b.nodeId, orientation, showIndicator);
-    }
+    b.adapter.scroll?.setScrollOptions(this, b.nodeId, orientation, showIndicator);
   }
 
   [masonScrollOrientationProperty.setNative](value: 'vertical' | 'horizontal' | 'both'): void {
@@ -430,11 +427,6 @@ export class MasonScroll extends MasonContainerBase {
       adapter.scroll.setScrollOptions(this, nodeId, this.orientation, this.scrollBarIndicatorVisible);
       if (this._horizontalOffset > 0 || this._verticalOffset > 0) {
         adapter.scroll.scrollTo(this, nodeId, this._horizontalOffset, this._verticalOffset, false);
-      }
-    } else {
-      adapter.setScrollOptions?.(this, nodeId, this.orientation, this.scrollBarIndicatorVisible);
-      if (this._horizontalOffset > 0 || this._verticalOffset > 0) {
-        adapter.scrollTo?.(this, nodeId, this._horizontalOffset, this._verticalOffset, false);
       }
     }
   }

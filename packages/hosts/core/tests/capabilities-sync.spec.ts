@@ -489,11 +489,13 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
     ).toBe(true);
   });
 
-  it('Windows HOST_CAPABILITIES aligns with WINDOWS_MASON_CAPABILITIES and NsMasonBatchWinUI.cs', () => {
-    const winBatchSource = readFileSync(
-      path.join(REPO_ROOT, 'packages/layout/mason/windows/platforms/windows/src/NsMasonBatchWinUI.cs'),
-      'utf8',
-    );
+  it('Windows HOST_CAPABILITIES aligns with WINDOWS_MASON_CAPABILITIES and NsMasonBatchWinUI*.cs', () => {
+    const winBatchDir = path.join(REPO_ROOT, 'packages/layout/mason/windows/platforms/windows/src');
+    const winBatchSource = readdirSync(winBatchDir)
+      .filter((f) => /^NsMasonBatchWinUI.*\.cs$/.test(f))
+      .sort()
+      .map((f) => readFileSync(path.join(winBatchDir, f), 'utf8'))
+      .join('\n');
     expect(WINDOWS_HOST_CAPABILITIES.platform).toBe('windows');
     expect(WINDOWS_HOST_CAPABILITIES.tier1).toBe(WINDOWS_MASON_CAPABILITIES.tier1);
     expect(WINDOWS_HOST_CAPABILITIES.css).toEqual(WINDOWS_MASON_CAPABILITIES.css);
@@ -501,8 +503,8 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
     expect(WINDOWS_HOST_CAPABILITIES.extensions.masonBatchProtocolV1).toBe(true);
     expect(WINDOWS_HOST_CAPABILITIES.extensions.winui3NativeScriptMason).toBe(true);
 
-    // Verify NsMasonBatchWinUI.cs implements MASON_BATCH_PROTOCOL v1 over NativeScript.Mason.dll
-    expect(winBatchSource).toContain('public sealed class NsMasonBatchWinUIBackend');
+    // Verify NsMasonBatchWinUI*.cs implements MASON_BATCH_PROTOCOL v1 over NativeScript.Mason.dll
+    expect(winBatchSource).toMatch(/public sealed (?:partial )?class NsMasonBatchWinUIBackend/);
     expect(winBatchSource).toContain('"NativeScript.Mason.dll"');
     expect(winBatchSource).toContain('0x4D424154u');
     expect(winBatchSource).toContain('mason_win_batch_exec');

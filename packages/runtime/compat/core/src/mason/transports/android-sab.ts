@@ -1,10 +1,10 @@
 /**
- * Android legacy SAB (`StandardSabSession` with `BACKEND_MASON`) proxy adapter
- * and Headless fallback adapter.
+ * Android legacy SAB (`StandardSabSession` with `BACKEND_MASON`) proxy adapter.
  *
- * Both adhere strictly to ISP & LSP: unsupported optional capabilities (`tree`,
+ * Adheres strictly to ISP & LSP: unsupported optional capabilities (`tree`,
  * `scroll`, `pointerCapture`, `enableEvents`, `foreignView`, `debug`) are omitted
- * rather than silently faking success or no-oping.
+ * rather than silently faking success or no-oping. Headless mode is represented
+ * explicitly as `null` from `getMasonHostAdapter()`.
  */
 
 import {
@@ -64,6 +64,18 @@ export const ANDROID_SAB_PROXY_ADAPTER: MasonHostAdapter = {
       MasonInputProp.SECURE,
       props.secure ? 1 : 0,
     );
+    v._sabSession?.setWidgetProp(
+      id,
+      MasonSabOpcode.INPUT,
+      MasonInputProp.MULTILINE,
+      props.multiline ? 1 : 0,
+    );
+    v._sabSession?.setWidgetProp(
+      id,
+      MasonSabOpcode.INPUT,
+      MasonInputProp.ROWS,
+      Math.max(1, Math.trunc(props.rows || 1)),
+    );
   },
   setInputText(v, id, text) {
     v._sabSession?.setWidgetStr(id, MasonSabOpcode.INPUT, MasonInputProp.TEXT, text);
@@ -76,26 +88,4 @@ export const ANDROID_SAB_PROXY_ADAPTER: MasonHostAdapter = {
     const rect = session?.getRect(id);
     return rect ? MasonDOMRect.fromRect(rect) : null;
   },
-};
-
-export const HEADLESS_MASON_ADAPTER: MasonHostAdapter = {
-  kind: 'headless',
-  capabilities: {
-    isBatchProtocol: false,
-    lazyNativeView: false,
-    handlesInlineClipAndFont: false,
-    defersTapToTouchGestures: false,
-  },
-  isAvailable: () => true,
-  createNode: () => 0,
-  getNativeView: () => undefined,
-  applyCssBlock() {},
-  setOpacity() {},
-  setClip() {},
-  setText() {},
-  setFontFamily() {},
-  setImageSrc() {},
-  setInputProps() {},
-  setInputText() {},
-  setInputHint() {},
 };

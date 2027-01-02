@@ -126,8 +126,8 @@ export function byteBufferToUint8Array(buf: unknown): Uint8Array {
   if (buf instanceof ArrayBuffer) {
     return new Uint8Array(buf).slice();
   }
-  const abFrom = (ArrayBuffer as unknown as { from?: (src: unknown) => ArrayBuffer }).from;
-  if (typeof abFrom === 'function') {
+  if ('from' in ArrayBuffer && typeof (ArrayBuffer as { from?: unknown }).from === 'function') {
+    const abFrom = (ArrayBuffer as { from: (src: unknown) => unknown }).from;
     try {
       const ab = abFrom(buf);
       if (ab instanceof ArrayBuffer) {

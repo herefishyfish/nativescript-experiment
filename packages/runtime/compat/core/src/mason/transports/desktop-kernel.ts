@@ -17,10 +17,6 @@ import type { View } from '../../view.js';
 import { MasonDOMRect } from '../dom-geometry.js';
 import { getMasonBinding, type MasonHostAdapter, type MasonTreeCapability } from '../types.js';
 
-/** Extended numeric input prop IDs for desktop kernel hosts (`1..10` live in `MasonInputProp`). */
-const DESKTOP_INPUT_PROP_MULTILINE = 11;
-const DESKTOP_INPUT_PROP_ROWS = 12;
-
 interface DesktopKernelHostLike extends Partial<CompatKernelHost<number>> {
   getNativeView?(nodeId: number): unknown;
   applyCssBlock?(nodeId: number, cssBlock: string): void;
@@ -174,13 +170,13 @@ export function createDesktopKernelMasonAdapter(): MasonHostAdapter {
       h.setWidgetProp?.(
         nodeId,
         MasonSabOpcode.INPUT,
-        DESKTOP_INPUT_PROP_MULTILINE,
+        MasonInputProp.MULTILINE,
         props.multiline ? 1 : 0,
       );
       h.setWidgetProp?.(
         nodeId,
         MasonSabOpcode.INPUT,
-        DESKTOP_INPUT_PROP_ROWS,
+        MasonInputProp.ROWS,
         Math.max(1, Math.trunc(props.rows || 1)),
       );
     },

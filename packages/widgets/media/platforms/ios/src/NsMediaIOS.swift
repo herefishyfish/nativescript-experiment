@@ -32,6 +32,7 @@ public final class NsVideoPlayerPluginIOS: NSObject, NsIOSWidgetPlugin {
     public func destroyView(nodeId: Int32) {
         if let playerView = players.removeValue(forKey: nodeId) {
             playerView.teardown()
+            playerView.removeFromSuperview()
         }
     }
 
@@ -82,6 +83,7 @@ public final class NsImageViewerPluginIOS: NSObject, NsIOSWidgetPlugin {
     public func destroyView(nodeId: Int32) {
         if let viewer = viewers.removeValue(forKey: nodeId) {
             viewer.cancelLoad()
+            viewer.removeFromSuperview()
         }
     }
 
@@ -189,8 +191,8 @@ public final class NsImageViewerIOS: UIScrollView, UIScrollViewDelegate {
     private static let maxResponseBytes: Int = 25 * 1024 * 1024
 
     private let imageView = UIImageView()
-    private var activeTask: URLSessionDataTask?
-    private var activeUrl: String?
+    private var activeHandle: NsIOSImageFetchHandle?
+    private var activeToken: UUID?
 
     public override init(frame: CGRect) {
         super.init(frame: frame)
@@ -215,9 +217,9 @@ public final class NsImageViewerIOS: UIScrollView, UIScrollViewDelegate {
     }
 
     public func cancelLoad() {
-        activeTask?.cancel()
-        activeTask = nil
-        activeUrl = nil
+        activeHandle?.cancel()
+        activeHandle = nil
+        activeToken = nil
     }
 
     public func setImage(_ image: UIImage?) {
@@ -237,29 +239,24 @@ public final class NsImageViewerIOS: UIScrollView, UIScrollViewDelegate {
             imageView.image = nil
             return
         }
-        let targetUrl = url.absoluteString
-        activeUrl = targetUrl
-        let task = URLSession.shared.dataTask(with: url) { [weak self] data, response, error in
-            guard error == nil,
-                  let http = response as? HTTPURLResponse,
-                  (200...299).contains(http.statusCode),
-                  http.expectedContentLength < 0 || http.expectedContentLength <= Int64(Self.maxResponseBytes),
-                  let data = data,
-                  !data.isEmpty,
-                  data.count <= Self.maxResponseBytes,
-                  let img = UIImage(data: data) else {
-                return
-            }
+        let token = UUID()
+        activeToken = token
+        let handle = NsIOSBoundedImageFetcher.shared.fetchImage(
+            url: url,
+            maxBytes: Self.maxResponseBytes,
+            token: token
+        ) { [weak self] img, completedToken in
             DispatchQueue.main.async { [weak self] in
-                guard let self = self, self.activeUrl == targetUrl else { return }
-                self.activeTask = nil
-                self.imageView.image = img
-                self.zoomScale = 1.0
-                self.setNeedsLayout()
+                guard let self = self, self.activeToken == completedToken else { return }
+                self.activeHandle = nil
+                if let img = img {
+                    self.imageView.image = img
+                    self.zoomScale = 1.0
+                    self.setNeedsLayout()
+                }
             }
         }
-        activeTask = task
-        task.resume()
+        activeHandle = handle
     }
 
     public func viewForZooming(in scrollView: UIScrollView) -> UIView? {

@@ -488,11 +488,8 @@ export function masonSetPointerCapture(view: View, pointerId: number): boolean {
   if (!b || b.nodeId === 0) {
     return false;
   }
-  const captured = b.adapter.pointerCapture
-    ? b.adapter.pointerCapture.setPointerCapture(view, b.nodeId, pointerId)
-    : typeof b.adapter.setPointerCapture === 'function'
-      ? b.adapter.setPointerCapture(view, b.nodeId, pointerId)
-      : false;
+  const captured =
+    b.adapter.pointerCapture?.setPointerCapture(view, b.nodeId, pointerId) ?? false;
   if (!captured) {
     return false;
   }
@@ -509,11 +506,7 @@ export function masonReleasePointerCapture(view: View, pointerId: number): void 
   activePointerCaptures.get(view)?.delete(pointerId);
   const b = getMasonBinding(view);
   if (b && b.nodeId !== 0) {
-    if (b.adapter.pointerCapture) {
-      b.adapter.pointerCapture.releasePointerCapture(view, b.nodeId, pointerId);
-    } else {
-      b.adapter.releasePointerCapture?.(view, b.nodeId, pointerId);
-    }
+    b.adapter.pointerCapture?.releasePointerCapture(view, b.nodeId, pointerId);
   }
 }
 
