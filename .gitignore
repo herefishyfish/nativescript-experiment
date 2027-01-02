@@ -25,7 +25,7 @@ tools/android-dropin-aar/gradlew
 tools/android-dropin-aar/gradlew.bat
 tools/android-dropin-aar/library/.cxx/
 tools/android-dropin-aar/library/libs/
-packages/layout/mason/native/prebuilt/
-packages/layout/mason/crates/**/target/
+packages/layout/mason/core/native/prebuilt/
+packages/layout/mason/core/crates/**/target/
 packages/hosts/*/build/
 *.apk

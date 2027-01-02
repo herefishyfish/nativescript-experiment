@@ -77,8 +77,8 @@ function ensureCoreDropinTypes(outDir) {
   for (const pkgRel of [
     'runtime/kernel',
     'runtime/core',
-    'runtime/compat',
-    'widgets/collection-view',
+    'runtime/compat/core',
+    'widgets/collection-view/core',
   ]) {
     const pkgRoot = path.join(repoRoot, 'packages', ...pkgRel.split('/'));
     execFileSync(process.execPath, [tscBin, '-p', path.join(pkgRoot, 'tsconfig.json')], {
@@ -99,8 +99,8 @@ function ensureCoreDropinTypes(outDir) {
     coreIndexDts,
     [
       `export * from '${path.join(repoRoot, 'packages', 'runtime', 'core', 'dist', 'index.js').replace(/\\/g, '/')}';`,
-      `export * from '${path.join(repoRoot, 'packages', 'runtime', 'compat', 'dist', 'index.js').replace(/\\/g, '/')}';`,
-      `export * from '${path.join(repoRoot, 'packages', 'widgets', 'collection-view', 'dist', 'index.js').replace(/\\/g, '/')}';`,
+      `export * from '${path.join(repoRoot, 'packages', 'runtime', 'compat', 'core', 'dist', 'index.js').replace(/\\/g, '/')}';`,
+      `export * from '${path.join(repoRoot, 'packages', 'widgets', 'collection-view', 'core', 'dist', 'index.js').replace(/\\/g, '/')}';`,
       `export * from '${path.join(repoRoot, 'tools', 'core-dropin', 'src', 'collection-view-view.js').replace(/\\/g, '/')}';`,
       '',
     ].join('\n'),
@@ -123,7 +123,7 @@ function buildDtsDeclarations(pkgDir, outDir) {
     tmpTsconfig,
     JSON.stringify(
       {
-        extends: path.join(repoRoot, 'packages', 'runtime', 'compat', 'tsconfig.json'),
+        extends: path.join(repoRoot, 'packages', 'runtime', 'compat', 'core', 'tsconfig.json'),
         compilerOptions: {
           outDir: dropinDist,
           rootDir: path.join(dropinDir, 'src'),

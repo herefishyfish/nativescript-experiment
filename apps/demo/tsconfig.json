@@ -6,7 +6,7 @@
     "types": ["node"],
     "paths": {
       "@ns-experiment/kernel": ["../../packages/runtime/kernel/src/index.ts"],
-      "@ns-experiment/layout-mason": ["../../packages/layout/mason/src/index.ts"],
+      "@ns-experiment/layout-mason": ["../../packages/layout/mason/core/src/index.ts"],
       "@ns-experiment/widget-view": ["../../packages/widgets/view/src/index.ts"],
       "@ns-experiment/widget-text": ["../../packages/widgets/text/src/index.ts"],
       "@ns-experiment/widget-image": ["../../packages/widgets/image/src/index.ts"],

@@ -478,7 +478,7 @@ export function boot() {
       'react-nativescript': reactPkgEntry,
       '@ns-experiment/kernel': '@nativescript/core/ns-kernel',
       '@ns-experiment/core': '@nativescript/core',
-      '@ns-experiment/host': join(repoRoot, 'packages', 'hosts', 'host', 'src', 'index.ts'),
+      '@ns-experiment/host': join(repoRoot, 'packages', 'hosts', 'core', 'src', 'index.ts'),
       '@ns-experiment/widget-navigation': join(
         repoRoot,
         'packages',
@@ -610,10 +610,10 @@ export function evaluateCascade() {
       },
       resolve: {
         alias: {
-          '@nativescript/core': join(repoRoot, 'packages', 'runtime', 'compat', 'src', 'index.ts'),
+          '@nativescript/core': join(repoRoot, 'packages', 'runtime', 'compat', 'core', 'src', 'index.ts'),
           '@ns-experiment/core': join(repoRoot, 'packages', 'runtime', 'core', 'src', 'index.ts'),
           '@ns-experiment/kernel': join(repoRoot, 'packages', 'runtime', 'kernel', 'src', 'index.ts'),
-          '@ns-experiment/host': join(repoRoot, 'packages', 'hosts', 'host', 'src', 'index.ts'),
+          '@ns-experiment/host': join(repoRoot, 'packages', 'hosts', 'core', 'src', 'index.ts'),
         },
       },
       plugins: [cssHmrPlugin],

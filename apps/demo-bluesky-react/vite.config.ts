@@ -33,8 +33,8 @@ export default defineConfig({
     dedupe: ['react', 'react-reconciler'],
     alias: {
       '@ns-experiment/core': path.resolve(__dirname, '../../packages/runtime/core/src/index.ts'),
-      '@ns-experiment/compat': path.resolve(__dirname, '../../packages/runtime/compat/src/index.ts'),
-      '@ns-experiment/host': path.resolve(__dirname, '../../packages/hosts/host/src/index.ts'),
+      '@ns-experiment/compat': path.resolve(__dirname, '../../packages/runtime/compat/core/src/index.ts'),
+      '@ns-experiment/host': path.resolve(__dirname, '../../packages/hosts/core/src/index.ts'),
       '@ns-experiment/image-cache': path.resolve(__dirname, '../../packages/runtime/image-cache/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/runtime/kernel/src/index.ts'),
       '@ns-experiment/react': path.resolve(__dirname, '../../packages/frameworks/react/src/index.ts'),
@@ -44,7 +44,7 @@ export default defineConfig({
       ),
       '@ns-experiment/widget-collection-view': path.resolve(
         __dirname,
-        '../../packages/widgets/collection-view/src/index.ts',
+        '../../packages/widgets/collection-view/core/src/index.ts',
       ),
       '@ns-experiment/widget-gestures': path.resolve(
         __dirname,

@@ -255,31 +255,24 @@ function indexPackagesDir(packagesDir, workspaceCache) {
     }
   };
 
-  let entries = [];
-  try {
-    entries = readdirSync(packagesDir, { withFileTypes: true });
-  } catch {
-    workspaceCache.set(packagesDir, map);
-    return map;
-  }
-  entries.sort((a, b) => compareAscii(a.name, b.name));
-  for (const entry of entries) {
-    if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
-    const entryDir = path.join(packagesDir, entry.name);
-    if (registerPkgDir(entryDir)) continue;
-    // Support grouped workspaces under `packages/<group>/<pkg>`.
-    let nested = [];
+  const walkPackages = (dir, depth) => {
+    if (depth > 3) return;
+    let entries = [];
     try {
-      nested = readdirSync(entryDir, { withFileTypes: true });
+      entries = readdirSync(dir, { withFileTypes: true });
     } catch {
-      continue;
+      return;
     }
-    nested.sort((a, b) => compareAscii(a.name, b.name));
-    for (const sub of nested) {
-      if (!sub.isDirectory() && !sub.isSymbolicLink()) continue;
-      registerPkgDir(path.join(entryDir, sub.name));
+    entries.sort((a, b) => compareAscii(a.name, b.name));
+    for (const entry of entries) {
+      if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+      if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === 'platforms') continue;
+      const entryDir = path.join(dir, entry.name);
+      if (registerPkgDir(entryDir)) continue;
+      walkPackages(entryDir, depth + 1);
     }
-  }
+  };
+  walkPackages(packagesDir, 1);
   workspaceCache.set(packagesDir, map);
   return map;
 }

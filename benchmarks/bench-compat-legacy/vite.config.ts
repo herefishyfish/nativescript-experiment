@@ -29,7 +29,7 @@ export default defineConfig({
   plugins: [androidNodeBuiltinShim()],
   resolve: {
     alias: {
-      '@ns-experiment/compat': path.resolve(repoRoot, 'packages/runtime/compat/src/index.ts'),
+      '@ns-experiment/compat': path.resolve(repoRoot, 'packages/runtime/compat/core/src/index.ts'),
     },
   },
   build: {

@@ -173,7 +173,7 @@ if (!fs.existsSync(addonPath)) {
 
 // 2. Ensure runtime host descriptors are compiled to dist/
 const kernelMtime = ensureBuilt('@ns-experiment/kernel', path.join(repoRoot, 'packages', 'runtime', 'kernel'), 'dist/index.js');
-const hostMtime = ensureBuilt('@ns-experiment/host', path.join(repoRoot, 'packages', 'hosts', 'host'), 'dist/desktop/index.js');
+const hostMtime = ensureBuilt('@ns-experiment/host', path.join(repoRoot, 'packages', 'hosts', 'core'), 'dist/desktop/index.js');
 const osHostMtime = ensureBuilt(
   isLinuxTarget ? '@ns-experiment/host-linux' : '@ns-experiment/host-windows',
   hostPkgDir,

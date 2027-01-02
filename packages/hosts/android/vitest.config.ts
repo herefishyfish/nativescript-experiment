@@ -8,7 +8,7 @@ const jsonOutputFile = process.env['NS_VITEST_JSON_OUT'];
 export default defineConfig({
   resolve: {
     alias: {
-      '@ns-experiment/host': path.resolve(__dirname, '../host/src/index.ts'),
+      '@ns-experiment/host': path.resolve(__dirname, '../core/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../../runtime/kernel/src/index.ts'),
       '@ns-experiment/vite-plugin': path.resolve(__dirname, '../../tooling/vite-plugin/src/index.ts'),
     },

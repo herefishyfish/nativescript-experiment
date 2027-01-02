@@ -9,7 +9,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@ns-experiment/kernel': path.resolve(__dirname, '../../runtime/kernel/src/index.ts'),
-      '@ns-experiment/layout-mason': path.resolve(__dirname, '../../layout/mason/src/index.ts'),
+      '@ns-experiment/layout-mason': path.resolve(__dirname, '../../layout/mason/core/src/index.ts'),
     },
   },
   test: {

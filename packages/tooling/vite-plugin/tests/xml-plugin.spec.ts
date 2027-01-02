@@ -444,7 +444,7 @@ export {
           '@ns-experiment/kernel': resolve(repoRoot, 'packages/runtime/kernel/src/index.ts'),
           '@ns-experiment/layout-mason': resolve(
             repoRoot,
-            'packages/layout/mason/src/index.ts',
+            'packages/layout/mason/core/src/index.ts',
           ),
         },
       },

@@ -217,7 +217,7 @@ function compileWorkspaceDependencies(tscBin, flavors) {
   const pkgsToCompile = [
     'runtime/kernel',
     'runtime/core',
-    'hosts/host',
+    'hosts/core',
     'widgets/animations',
     'widgets/navigation',
     ...flavors.map((f) => FLAVOR_CONFIGS[f].sourcePkgRel),
@@ -256,8 +256,8 @@ function buildFlavorDts(tscBin, cfg, pkgDir, flavorWorkDir, coreTypes) {
             '@nativescript/core': [coreTypes.coreIndexDts],
             '@nativescript/core/ns-kernel': [coreTypes.coreKernelDts],
             [`@ns-experiment/${cfg.sourcePkg}`]: [path.join(sourcePkgRoot, 'dist', 'index.d.ts')],
-            '@ns-experiment/host': [path.join(repoRoot, 'packages', 'hosts', 'host', 'dist', 'index.d.ts')],
-            '@ns-experiment/host/*': [path.join(repoRoot, 'packages', 'hosts', 'host', 'dist', '*.d.ts')],
+            '@ns-experiment/host': [path.join(repoRoot, 'packages', 'hosts', 'core', 'dist', 'index.d.ts')],
+            '@ns-experiment/host/*': [path.join(repoRoot, 'packages', 'hosts', 'core', 'dist', '*.d.ts')],
             '@ns-experiment/kernel': [coreTypes.coreKernelDts],
             '@ns-experiment/core': [coreTypes.coreIndexDts],
             '@ns-experiment/widget-animations': [
@@ -286,7 +286,7 @@ function buildFlavorDts(tscBin, cfg, pkgDir, flavorWorkDir, coreTypes) {
   rmSync(tmpTsconfig, { force: true });
 
   const typesDir = path.join(pkgDir, 'types');
-  copyDtsTree(path.join(repoRoot, 'packages', 'hosts', 'host', 'dist'), path.join(typesDir, 'host'), [
+  copyDtsTree(path.join(repoRoot, 'packages', 'hosts', 'core', 'dist'), path.join(typesDir, 'host'), [
     [/from ['"]@ns-experiment\/kernel['"]/g, "from '@nativescript/core/ns-kernel'"],
     [/import\(['"]@ns-experiment\/kernel['"]\)/g, "import('@nativescript/core/ns-kernel')"],
   ]);

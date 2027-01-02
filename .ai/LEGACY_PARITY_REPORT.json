@@ -154,8 +154,8 @@
         "label": "CSS @layer cascade layers + !important reversal",
         "implemented": true,
         "suites": [
-          "packages/runtime/compat/tests/ns-9-2-parity.spec.ts",
-          "packages/hosts/host/tests/css-layer-parity.spec.ts",
+          "packages/runtime/compat/core/tests/ns-9-2-parity.spec.ts",
+          "packages/hosts/core/tests/css-layer-parity.spec.ts",
           "apps/automated/tests/ns-9-2-parity-tests.ts"
         ]
       },
@@ -164,8 +164,8 @@
         "label": "CSS :root pseudo-class & memoized media-query / selector caching",
         "implemented": true,
         "suites": [
-          "packages/runtime/compat/tests/ns-9-2-parity.spec.ts",
-          "packages/hosts/host/tests/css-layer-parity.spec.ts",
+          "packages/runtime/compat/core/tests/ns-9-2-parity.spec.ts",
+          "packages/hosts/core/tests/css-layer-parity.spec.ts",
           "apps/automated/tests/ns-9-2-parity-tests.ts"
         ]
       },
@@ -174,7 +174,7 @@
         "label": "Animation.rejectOnCancel",
         "implemented": true,
         "suites": [
-          "packages/runtime/compat/tests/ns-9-2-parity.spec.ts",
+          "packages/runtime/compat/core/tests/ns-9-2-parity.spec.ts",
           "apps/automated/tests/ns-9-2-parity-tests.ts"
         ]
       },
@@ -183,7 +183,7 @@
         "label": "Spec-correct corner-shape & -ios-corner-shape: continuous",
         "implemented": true,
         "suites": [
-          "packages/runtime/compat/tests/ns-9-2-parity.spec.ts",
+          "packages/runtime/compat/core/tests/ns-9-2-parity.spec.ts",
           "apps/automated/tests/ns-9-2-parity-tests.ts"
         ]
       }

@@ -7,11 +7,11 @@ import {
 /**
  * Declared visual CSS and platform capabilities for `@ns-experiment/host-windows`
  * backed by the modular MasonKit WinUI 3 batch backend
- * (`packages/layout/mason-windows/platforms/windows/src/NsMasonBatchWinUI.cs` +
+ * (`packages/layout/mason/windows/platforms/windows/src/NsMasonBatchWinUI.cs` +
  * `NativeScript.Mason.dll` C++/WinRT + Direct2D / DirectWrite / Composition).
  *
  * Aligned 1:1 with `WINDOWS_MASON_CAPABILITIES` and verified by
- * `packages/hosts/host/tests/capabilities-sync.spec.ts`.
+ * `packages/hosts/core/tests/capabilities-sync.spec.ts`.
  *
  * For the C++ XAML Islands desktop addon (`NsWinUIBackend.cpp`), use
  * `WINDOWS_DESKTOP_HOST_CAPABILITIES`.
@@ -35,7 +35,7 @@ export const WINDOWS_HOST_CAPABILITIES: HostCapabilities = defineHostCapabilitie
 /**
  * C++20 WinUI 3 XAML Islands desktop host addon capability profile (`NsWinUIBackend.cpp`).
  * Verified bidirectionally against `NsWinUIBackend.cpp` by
- * `packages/hosts/host/tests/capabilities-sync.spec.ts`.
+ * `packages/hosts/core/tests/capabilities-sync.spec.ts`.
  */
 export const WINDOWS_DESKTOP_HOST_CAPABILITIES: HostCapabilities = defineHostCapabilities({
   platform: 'windows',

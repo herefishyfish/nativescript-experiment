@@ -23,10 +23,10 @@
 
 | Feature | Status | Test Suites |
 | --- | --- | --- |
-| CSS @layer cascade layers + !important reversal | **implemented & tested** | `packages/runtime/compat/tests/ns-9-2-parity.spec.ts`, `packages/hosts/host/tests/css-layer-parity.spec.ts`, `apps/automated/tests/ns-9-2-parity-tests.ts` |
-| CSS :root pseudo-class & memoized media-query / selector caching | **implemented & tested** | `packages/runtime/compat/tests/ns-9-2-parity.spec.ts`, `packages/hosts/host/tests/css-layer-parity.spec.ts`, `apps/automated/tests/ns-9-2-parity-tests.ts` |
-| Animation.rejectOnCancel | **implemented & tested** | `packages/runtime/compat/tests/ns-9-2-parity.spec.ts`, `apps/automated/tests/ns-9-2-parity-tests.ts` |
-| Spec-correct corner-shape & -ios-corner-shape: continuous | **implemented & tested** | `packages/runtime/compat/tests/ns-9-2-parity.spec.ts`, `apps/automated/tests/ns-9-2-parity-tests.ts` |
+| CSS @layer cascade layers + !important reversal | **implemented & tested** | `packages/runtime/compat/core/tests/ns-9-2-parity.spec.ts`, `packages/hosts/core/tests/css-layer-parity.spec.ts`, `apps/automated/tests/ns-9-2-parity-tests.ts` |
+| CSS :root pseudo-class & memoized media-query / selector caching | **implemented & tested** | `packages/runtime/compat/core/tests/ns-9-2-parity.spec.ts`, `packages/hosts/core/tests/css-layer-parity.spec.ts`, `apps/automated/tests/ns-9-2-parity-tests.ts` |
+| Animation.rejectOnCancel | **implemented & tested** | `packages/runtime/compat/core/tests/ns-9-2-parity.spec.ts`, `apps/automated/tests/ns-9-2-parity-tests.ts` |
+| Spec-correct corner-shape & -ios-corner-shape: continuous | **implemented & tested** | `packages/runtime/compat/core/tests/ns-9-2-parity.spec.ts`, `apps/automated/tests/ns-9-2-parity-tests.ts` |
 
 ### Failure Breakdown
 

@@ -6,7 +6,7 @@
     "types": ["node"],
     "paths": {
       "@ns-experiment/kernel": ["../../runtime/kernel/dist/index.d.ts"],
-      "@ns-experiment/layout-mason": ["../../layout/mason/dist/index.d.ts"],
+      "@ns-experiment/layout-mason": ["../../layout/mason/core/dist/index.d.ts"],
       "@ns-experiment/widget-view": ["../../widgets/view/dist/index.d.ts"],
       "@ns-experiment/widget-text": ["../../widgets/text/dist/index.d.ts"],
       "@ns-experiment/widget-image": ["../../widgets/image/dist/index.d.ts"]

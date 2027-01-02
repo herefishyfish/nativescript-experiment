@@ -152,7 +152,7 @@ function collectBarrelExports(filePath) {
  */
 function inspectImplementedApi() {
   const coreIndex = path.resolve(REPO_ROOT, 'packages/runtime/core/src/index.ts');
-  const compatIndex = path.resolve(REPO_ROOT, 'packages/runtime/compat/src/index.ts');
+  const compatIndex = path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/index.ts');
   const coreExports = collectBarrelExports(coreIndex);
   const compatExports = collectBarrelExports(compatIndex);
   const rootExports = new Set([...coreExports, ...compatExports]);
@@ -183,36 +183,36 @@ function inspectImplementedApi() {
     ['@nativescript/core/xhr', path.resolve(REPO_ROOT, 'packages/runtime/core/src/xhr.ts')],
     ['@nativescript/core/ui/dialogs', path.resolve(REPO_ROOT, 'packages/runtime/core/src/dialogs.ts')],
     ['@nativescript/core/ui/image-cache', path.resolve(REPO_ROOT, 'packages/runtime/core/src/image-cache.ts')],
-    ['@nativescript/core/core-types', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/core-types.ts')],
-    ['@nativescript/core/data/observable', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/observable.ts')],
-    ['@nativescript/core/data/observable-array', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/observable.ts')],
-    ['@nativescript/core/data/virtual-array', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/virtual-array.ts')],
-    ['@nativescript/core/debugger/devtools-elements', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/debugger/devtools-elements.ts')],
-    ['@nativescript/core/debugger/dom-types', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/debugger/devtools-elements.ts')],
-    ['@nativescript/core/css/cascade-layer', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/css/index.ts')],
-    ['@nativescript/core/ui/animation', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/animation.ts')],
-    ['@nativescript/core/ui/animation/animation-shared', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/animation.ts')],
-    ['@nativescript/core/ui/animation/keyframe-animation', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/css/keyframe-animation.ts')],
-    ['@nativescript/core/ui/core/view', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/view.ts')],
-    ['@nativescript/core/ui/core/view-base', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/view.ts')],
+    ['@nativescript/core/core-types', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/core-types.ts')],
+    ['@nativescript/core/data/observable', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/observable.ts')],
+    ['@nativescript/core/data/observable-array', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/observable.ts')],
+    ['@nativescript/core/data/virtual-array', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/virtual-array.ts')],
+    ['@nativescript/core/debugger/devtools-elements', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/debugger/devtools-elements.ts')],
+    ['@nativescript/core/debugger/dom-types', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/debugger/devtools-elements.ts')],
+    ['@nativescript/core/css/cascade-layer', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/css/index.ts')],
+    ['@nativescript/core/ui/animation', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/animation.ts')],
+    ['@nativescript/core/ui/animation/animation-shared', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/animation.ts')],
+    ['@nativescript/core/ui/animation/keyframe-animation', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/css/keyframe-animation.ts')],
+    ['@nativescript/core/ui/core/view', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/view.ts')],
+    ['@nativescript/core/ui/core/view-base', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/view.ts')],
     ['@nativescript/core/ui/core/properties', compatIndex],
-    ['@nativescript/core/ui/core/weak-event-listener', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/weak-event-listener.ts')],
-    ['@nativescript/core/ui/styling/css-selector', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/css/selector.ts')],
-    ['@nativescript/core/ui/styling/style-scope', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/css/css-tree.ts')],
-    ['@nativescript/core/ui/frame', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/navigation/frame.ts')],
-    ['@nativescript/core/ui/page', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/navigation/page.ts')],
-    ['@nativescript/core/ui/action-bar', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/navigation/action-bar.ts')],
-    ['@nativescript/core/ui/tab-view', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/navigation/tab-view.ts')],
-    ['@nativescript/core/ui/transition', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/navigation/transition.ts')],
-    ['@nativescript/core/ui/proxy-view-container', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/navigation/proxy-view-container.ts')],
-    ['@nativescript/core/ui/placeholder', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/navigation/placeholder.ts')],
-    ['@nativescript/core/ui/builder', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/builder/index.ts')],
-    ['@nativescript/core/ui/builder/binding-builder', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/builder/binding-builder.ts')],
-    ['@nativescript/core/module-name-resolver', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/builder/module-name-resolver.ts')],
-    ['@nativescript/core/module-name-resolver/qualifier-matcher', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/builder/module-name-resolver.ts')],
-    ['@nativescript/core/xml', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/builder/xml-parser.ts')],
-    ['@nativescript/core/ui/layouts/root-layout', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/layouts/root-layout.ts')],
-    ['@nativescript/core/ui/gestures/touch-manager', path.resolve(REPO_ROOT, 'packages/runtime/compat/src/touch-manager.ts')],
+    ['@nativescript/core/ui/core/weak-event-listener', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/weak-event-listener.ts')],
+    ['@nativescript/core/ui/styling/css-selector', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/css/selector.ts')],
+    ['@nativescript/core/ui/styling/style-scope', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/css/css-tree.ts')],
+    ['@nativescript/core/ui/frame', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/navigation/frame.ts')],
+    ['@nativescript/core/ui/page', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/navigation/page.ts')],
+    ['@nativescript/core/ui/action-bar', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/navigation/action-bar.ts')],
+    ['@nativescript/core/ui/tab-view', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/navigation/tab-view.ts')],
+    ['@nativescript/core/ui/transition', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/navigation/transition.ts')],
+    ['@nativescript/core/ui/proxy-view-container', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/navigation/proxy-view-container.ts')],
+    ['@nativescript/core/ui/placeholder', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/navigation/placeholder.ts')],
+    ['@nativescript/core/ui/builder', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/builder/index.ts')],
+    ['@nativescript/core/ui/builder/binding-builder', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/builder/binding-builder.ts')],
+    ['@nativescript/core/module-name-resolver', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/builder/module-name-resolver.ts')],
+    ['@nativescript/core/module-name-resolver/qualifier-matcher', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/builder/module-name-resolver.ts')],
+    ['@nativescript/core/xml', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/builder/xml-parser.ts')],
+    ['@nativescript/core/ui/layouts/root-layout', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/layouts/root-layout.ts')],
+    ['@nativescript/core/ui/gestures/touch-manager', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/touch-manager.ts')],
     ['@nativescript/core/ui', compatIndex],
   ]);
 
@@ -254,33 +254,33 @@ function inspectImplementedApi() {
   // Ready-to-wire subpath aliases for Wave 4 modules once exported by @ns-experiment
   const coreAppIndex = path.resolve(REPO_ROOT, 'packages/runtime/core/src/application/index.ts');
   const coreAppExports = existsSync(coreAppIndex) ? collectBarrelExports(coreAppIndex) : new Set();
-  const compatViewPath = path.resolve(REPO_ROOT, 'packages/runtime/compat/src/view.ts');
+  const compatViewPath = path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/view.ts');
   const compatViewExports = existsSync(compatViewPath) ? collectBarrelExports(compatViewPath) : new Set();
   const readyToWireSubpaths = [
     {
       spec: '@nativescript/core/ui/styling/font',
-      files: [path.resolve(REPO_ROOT, 'packages/runtime/compat/src/css/font.ts')],
+      files: [path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/css/font.ts')],
       fallback: compatIndex,
       symbols: ['Font'],
       exportSets: [compatExports],
     },
     {
       spec: '@nativescript/core/ui/styling/linear-gradient',
-      files: [path.resolve(REPO_ROOT, 'packages/runtime/compat/src/css/linear-gradient.ts')],
+      files: [path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/css/linear-gradient.ts')],
       fallback: compatIndex,
       symbols: ['LinearGradient'],
       exportSets: [compatExports],
     },
     {
       spec: '@nativescript/core/ui/styling/style',
-      files: [path.resolve(REPO_ROOT, 'packages/runtime/compat/src/css/style.ts')],
+      files: [path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/css/style.ts')],
       fallback: compatIndex,
       symbols: ['Style'],
       exportSets: [compatExports],
     },
     {
       spec: '@nativescript/core/ui/core/view/view-common',
-      files: [path.resolve(REPO_ROOT, 'packages/runtime/compat/src/view-common.ts')],
+      files: [path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/view-common.ts')],
       fallback: compatViewPath,
       symbols: ['_rootModalViews'],
       exportSets: [compatViewExports, compatExports],
@@ -304,14 +304,14 @@ function inspectImplementedApi() {
     },
     {
       spec: '@nativescript/core/ui/repeater',
-      files: [path.resolve(REPO_ROOT, 'packages/runtime/compat/src/repeater.ts')],
+      files: [path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/repeater.ts')],
       fallback: compatIndex,
       symbols: ['Repeater'],
       exportSets: [compatExports],
     },
     {
       spec: '@nativescript/core/ui/gestures',
-      files: [path.resolve(REPO_ROOT, 'packages/runtime/compat/src/gestures.ts')],
+      files: [path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/gestures.ts')],
       fallback: compatIndex,
       symbols: ['GestureTypes'],
       exportSets: [compatExports],
@@ -668,7 +668,7 @@ function runSuitesInVitest(suitesToRun, legacyRoot, api, timeoutMs, keepTemp) {
   try {
     // 1. Combined @nativescript/core shim (strictly re-exporting real @ns-experiment/core + @ns-experiment/compat)
     const coreEntry = toPosix(path.resolve(REPO_ROOT, 'packages/runtime/core/src/index.ts'));
-    const compatEntry = toPosix(path.resolve(REPO_ROOT, 'packages/runtime/compat/src/index.ts'));
+    const compatEntry = toPosix(path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/index.ts'));
     const coreShimPath = path.join(tmpDir, 'nativescript-core-shim.ts');
     writeFileSync(
       coreShimPath,
@@ -1280,7 +1280,7 @@ export async function registerUnmodifiedLegacySuite(
       { find: '@ns-experiment/core', replacement: coreEntry },
       { find: '@ns-experiment/compat', replacement: compatEntry },
       { find: '@ns-experiment/kernel', replacement: toPosix(path.resolve(REPO_ROOT, 'packages/runtime/kernel/src/index.ts')) },
-      { find: '@ns-experiment/layout-mason', replacement: toPosix(path.resolve(REPO_ROOT, 'packages/layout/mason/src/index.ts')) },
+      { find: '@ns-experiment/layout-mason', replacement: toPosix(path.resolve(REPO_ROOT, 'packages/layout/mason/core/src/index.ts')) },
       { find: '@ns-experiment/test-harness', replacement: toPosix(path.resolve(REPO_ROOT, 'packages/tooling/test-harness/src/index.ts')) },
     ];
 
@@ -1597,14 +1597,14 @@ function inspectPortedSuites() {
 
 /**
  * Inspect NativeScript 9.2 core/CSS parity features and dedicated test suites across
- * `packages/runtime/compat`, `packages/hosts/host`, and `apps/automated`.
+ * `packages/runtime/compat/core`, `packages/hosts/core`, and `apps/automated`.
  */
 function inspectNs92Parity(api) {
-  const compatCssParser = path.resolve(REPO_ROOT, 'packages/runtime/compat/src/css/parser.ts');
-  const compatCssTree = path.resolve(REPO_ROOT, 'packages/runtime/compat/src/css/css-tree.ts');
-  const compatAnimation = path.resolve(REPO_ROOT, 'packages/runtime/compat/src/animation.ts');
-  const compatStyle = path.resolve(REPO_ROOT, 'packages/runtime/compat/src/css/style.ts');
-  const hostCssParser = path.resolve(REPO_ROOT, 'packages/hosts/host/src/css-parser.ts');
+  const compatCssParser = path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/css/parser.ts');
+  const compatCssTree = path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/css/css-tree.ts');
+  const compatAnimation = path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/animation.ts');
+  const compatStyle = path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/css/style.ts');
+  const hostCssParser = path.resolve(REPO_ROOT, 'packages/hosts/core/src/css-parser.ts');
 
   const hasText = (file, re) => existsSync(file) && re.test(readFileSync(file, 'utf8'));
 
@@ -1618,8 +1618,8 @@ function inspectNs92Parity(api) {
         hasText(compatCssParser, /atName === 'layer'/) &&
         hasText(hostCssParser, /computeHostLayerRanks/),
       suites: [
-        'packages/runtime/compat/tests/ns-9-2-parity.spec.ts',
-        'packages/hosts/host/tests/css-layer-parity.spec.ts',
+        'packages/runtime/compat/core/tests/ns-9-2-parity.spec.ts',
+        'packages/hosts/core/tests/css-layer-parity.spec.ts',
         'apps/automated/tests/ns-9-2-parity-tests.ts',
       ].filter((rel) => existsSync(path.resolve(REPO_ROOT, rel))),
     },
@@ -1631,8 +1631,8 @@ function inspectNs92Parity(api) {
         hasText(compatCssTree, /getSelectorCacheStats/) &&
         hasText(hostCssParser, /getHostMediaQueryCacheStats/),
       suites: [
-        'packages/runtime/compat/tests/ns-9-2-parity.spec.ts',
-        'packages/hosts/host/tests/css-layer-parity.spec.ts',
+        'packages/runtime/compat/core/tests/ns-9-2-parity.spec.ts',
+        'packages/hosts/core/tests/css-layer-parity.spec.ts',
         'apps/automated/tests/ns-9-2-parity-tests.ts',
       ].filter((rel) => existsSync(path.resolve(REPO_ROOT, rel))),
     },
@@ -1641,7 +1641,7 @@ function inspectNs92Parity(api) {
       label: 'Animation.rejectOnCancel',
       implemented: hasText(compatAnimation, /rejectOnCancel/),
       suites: [
-        'packages/runtime/compat/tests/ns-9-2-parity.spec.ts',
+        'packages/runtime/compat/core/tests/ns-9-2-parity.spec.ts',
         'apps/automated/tests/ns-9-2-parity-tests.ts',
       ].filter((rel) => existsSync(path.resolve(REPO_ROOT, rel))),
     },
@@ -1653,7 +1653,7 @@ function inspectNs92Parity(api) {
         api.compatExports.has('parseCornerShape') &&
         hasText(compatStyle, /iosCornerShape/),
       suites: [
-        'packages/runtime/compat/tests/ns-9-2-parity.spec.ts',
+        'packages/runtime/compat/core/tests/ns-9-2-parity.spec.ts',
         'apps/automated/tests/ns-9-2-parity-tests.ts',
       ].filter((rel) => existsSync(path.resolve(REPO_ROOT, rel))),
     },

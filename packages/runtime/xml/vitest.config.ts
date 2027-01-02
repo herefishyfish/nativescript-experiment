@@ -9,9 +9,9 @@ export default defineConfig({
   resolve: {
     alias: {
       '@ns-experiment/core': path.resolve(__dirname, '../core/src/index.ts'),
-      '@ns-experiment/host': path.resolve(__dirname, '../../hosts/host/src/index.ts'),
+      '@ns-experiment/host': path.resolve(__dirname, '../../hosts/core/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../kernel/src/index.ts'),
-      '@ns-experiment/layout-mason': path.resolve(__dirname, '../../layout/mason/src/index.ts'),
+      '@ns-experiment/layout-mason': path.resolve(__dirname, '../../layout/mason/core/src/index.ts'),
     },
   },
   test: {

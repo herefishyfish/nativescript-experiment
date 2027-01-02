@@ -61,7 +61,7 @@ function buildDtsDeclarations(pkgDir, outDir) {
   const tscBin = path.join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
 
   for (const depPkg of [
-    'hosts/host',
+    'hosts/core',
     'widgets/animations',
     'widgets/navigation',
     'frameworks/react',
@@ -125,7 +125,7 @@ function buildDtsDeclarations(pkgDir, outDir) {
   rmSync(tmpTsconfig, { force: true });
 
   const typesDir = path.join(pkgDir, 'types');
-  copyDtsTree(path.join(repoRoot, 'packages', 'hosts', 'host', 'dist'), path.join(typesDir, 'host'), [
+  copyDtsTree(path.join(repoRoot, 'packages', 'hosts', 'core', 'dist'), path.join(typesDir, 'host'), [
     [/from ['"]@ns-experiment\/kernel['"]/g, "from '@nativescript/core/ns-kernel'"],
     [/import\(['"]@ns-experiment\/kernel['"]\)/g, "import('@nativescript/core/ns-kernel')"],
   ]);

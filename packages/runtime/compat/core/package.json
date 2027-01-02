@@ -1,0 +1,135 @@
+{
+  "name": "@ns-experiment/compat",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "android": "./dist/index.js",
+      "ios": "./dist/index.js",
+      "macos": "./dist/index.js",
+      "windows": "./dist/index.js",
+      "linux": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./observable": {
+      "types": "./dist/observable.d.ts",
+      "default": "./dist/observable.js"
+    },
+    "./properties": {
+      "types": "./dist/properties.d.ts",
+      "default": "./dist/properties.js"
+    },
+    "./view": {
+      "types": "./dist/view.d.ts",
+      "default": "./dist/view.js"
+    },
+    "./registry": {
+      "types": "./dist/registry.d.ts",
+      "default": "./dist/registry.js"
+    },
+    "./layouts": {
+      "types": "./dist/layouts/index.d.ts",
+      "default": "./dist/layouts/index.js"
+    },
+    "./layouts/root-layout": {
+      "types": "./dist/layouts/root-layout.d.ts",
+      "default": "./dist/layouts/root-layout.js"
+    },
+    "./widgets": {
+      "types": "./dist/widgets.d.ts",
+      "default": "./dist/widgets.js"
+    },
+    "./core-types": {
+      "types": "./dist/core-types.d.ts",
+      "default": "./dist/core-types.js"
+    },
+    "./virtual-array": {
+      "types": "./dist/virtual-array.d.ts",
+      "default": "./dist/virtual-array.js"
+    },
+    "./weak-event-listener": {
+      "types": "./dist/weak-event-listener.d.ts",
+      "default": "./dist/weak-event-listener.js"
+    },
+    "./navigation": {
+      "types": "./dist/navigation/index.d.ts",
+      "default": "./dist/navigation/index.js"
+    },
+    "./navigation/transition": {
+      "types": "./dist/navigation/transition.d.ts",
+      "default": "./dist/navigation/transition.js"
+    },
+    "./builder": {
+      "types": "./dist/builder/index.d.ts",
+      "default": "./dist/builder/index.js"
+    },
+    "./builder/binding-builder": {
+      "types": "./dist/builder/binding-builder.d.ts",
+      "default": "./dist/builder/binding-builder.js"
+    },
+    "./builder/xml-parser": {
+      "types": "./dist/builder/xml-parser.d.ts",
+      "default": "./dist/builder/xml-parser.js"
+    },
+    "./builder/module-name-resolver": {
+      "types": "./dist/builder/module-name-resolver.d.ts",
+      "default": "./dist/builder/module-name-resolver.js"
+    },
+    "./css": {
+      "types": "./dist/css/index.d.ts",
+      "default": "./dist/css/index.js"
+    },
+    "./css/font": {
+      "types": "./dist/css/font.d.ts",
+      "default": "./dist/css/font.js"
+    },
+    "./css/linear-gradient": {
+      "types": "./dist/css/linear-gradient.d.ts",
+      "default": "./dist/css/linear-gradient.js"
+    },
+    "./css/style": {
+      "types": "./dist/css/style.d.ts",
+      "default": "./dist/css/style.js"
+    },
+    "./repeater": {
+      "types": "./dist/repeater.d.ts",
+      "default": "./dist/repeater.js"
+    },
+    "./gestures": {
+      "types": "./dist/gestures.d.ts",
+      "default": "./dist/gestures.js"
+    },
+    "./touch-manager": {
+      "types": "./dist/touch-manager.d.ts",
+      "default": "./dist/touch-manager.js"
+    },
+    "./animation": {
+      "types": "./dist/animation.d.ts",
+      "default": "./dist/animation.js"
+    },
+    "./debugger/devtools-elements": {
+      "types": "./dist/debugger/devtools-elements.d.ts",
+      "default": "./dist/debugger/devtools-elements.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "optionalDependencies": {
+    "@ns-experiment/compat-android": "workspace:*",
+    "@ns-experiment/compat-ios": "workspace:*"
+  },
+  "peerDependencies": {
+    "@ns-experiment/kernel": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@ns-experiment/kernel": {
+      "optional": true
+    }
+  }
+}

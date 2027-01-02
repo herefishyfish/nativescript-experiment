@@ -30,12 +30,12 @@ export default defineConfig({
   resolve: {
     alias: {
       '@ns-experiment/core': path.resolve(repoRoot, 'packages/runtime/core/src/index.ts'),
-      '@ns-experiment/compat/mason-v2-web': path.resolve(repoRoot, 'packages/runtime/compat/src/mason-v2-web.ts'),
-      '@ns-experiment/compat': path.resolve(repoRoot, 'packages/runtime/compat/src/index.ts'),
+      '@ns-experiment/compat/mason-v2-web': path.resolve(repoRoot, 'packages/runtime/compat/core/src/mason-v2-web.ts'),
+      '@ns-experiment/compat': path.resolve(repoRoot, 'packages/runtime/compat/core/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(repoRoot, 'packages/runtime/kernel/src/index.ts'),
       '@ns-experiment/widget-collection-view': path.resolve(
         repoRoot,
-        'packages/widgets/collection-view/src/index.ts',
+        'packages/widgets/collection-view/core/src/index.ts',
       ),
       '@ns-experiment/image-cache': path.resolve(repoRoot, 'packages/runtime/image-cache/src/index.ts'),
     },

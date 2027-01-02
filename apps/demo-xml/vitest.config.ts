@@ -11,13 +11,13 @@ export default defineConfig({
   resolve: {
     alias: {
       '@ns-experiment/core': path.resolve(__dirname, '../../packages/runtime/core/src/index.ts'),
-      '@ns-experiment/host': path.resolve(__dirname, '../../packages/hosts/host/src/index.ts'),
+      '@ns-experiment/host': path.resolve(__dirname, '../../packages/hosts/core/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/runtime/kernel/src/index.ts'),
-      '@ns-experiment/layout-mason': path.resolve(__dirname, '../../packages/layout/mason/src/index.ts'),
+      '@ns-experiment/layout-mason': path.resolve(__dirname, '../../packages/layout/mason/core/src/index.ts'),
       '@ns-experiment/xml': path.resolve(__dirname, '../../packages/runtime/xml/src/index.ts'),
       '@ns-experiment/widget-collection-view': path.resolve(
         __dirname,
-        '../../packages/widgets/collection-view/src/index.ts',
+        '../../packages/widgets/collection-view/core/src/index.ts',
       ),
       '@ns-experiment/widget-animations': path.resolve(
         __dirname,

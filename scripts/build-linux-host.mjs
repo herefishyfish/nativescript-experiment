@@ -20,13 +20,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   getMasonNativeIncludeDir,
   resolveMasonPrebuiltLib,
-} from '../packages/layout/mason/native/resolve-prebuilt.mjs';
+} from '../packages/layout/mason/core/native/resolve-prebuilt.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 const hostPackageName = '@ns-experiment/host-linux';
 const hostPkgDir = path.join(repoRoot, 'packages', 'hosts', 'linux');
-const sharedDesktopDir = path.join(repoRoot, 'packages', 'hosts', 'host', 'native', 'desktop');
+const sharedDesktopDir = path.join(repoRoot, 'packages', 'hosts', 'core', 'native', 'desktop');
 const masonNativeIncludeDir = getMasonNativeIncludeDir();
 const srcDir = path.join(hostPkgDir, 'platforms', 'linux', 'src');
 const napiIncludeDir = path.join(repoRoot, 'native', 'kernel-napi', 'include');

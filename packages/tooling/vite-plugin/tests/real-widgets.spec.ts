@@ -56,12 +56,14 @@ describe('zero-manifest inspection of real workspace widget packages', () => {
     ).toThrow(PlatformMismatchError);
   });
 
-  it('honestly reports Android-only support for widget-collection-view, widget-media, and widget-navigation', () => {
-    const collectionPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'collection-view'));
+  it('honestly reports Android-only support for widget-collection-view-android, widget-media, and widget-navigation', () => {
+    const collectionAndroidPkg = inspectPackage(
+      resolve(packagesRoot, 'widgets', 'collection-view', 'android'),
+    );
     const mediaPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'media'));
     const navPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'navigation'));
 
-    for (const pkg of [collectionPkg, mediaPkg, navPkg]) {
+    for (const pkg of [collectionAndroidPkg, mediaPkg, navPkg]) {
       expect(pkg.isUniversal).toBe(false);
       expect(pkg.signals.platformDirs).toEqual(['android']);
       expect(pkg.platforms).toEqual(['android']);
@@ -75,32 +77,42 @@ describe('zero-manifest inspection of real workspace widget packages', () => {
     }
   });
 
-  it('validates real workspace @ns-experiment/core and @ns-experiment/compat cleanly on android, windows, and linux', () => {
+  it('validates real workspace @ns-experiment/core and @ns-experiment/compat cleanly on android, ios, windows, and linux', () => {
     const corePkg = inspectPackage(resolve(packagesRoot, 'runtime', 'core'));
-    const compatPkg = inspectPackage(resolve(packagesRoot, 'runtime', 'compat'));
+    const compatPkg = inspectPackage(resolve(packagesRoot, 'runtime', 'compat', 'core'));
+    const compatAndroidPkg = inspectPackage(resolve(packagesRoot, 'runtime', 'compat', 'android'));
+    const compatIosPkg = inspectPackage(resolve(packagesRoot, 'runtime', 'compat', 'ios'));
     const hostWinPkg = inspectPackage(resolve(packagesRoot, 'hosts', 'windows'));
     const hostLinuxPkg = inspectPackage(resolve(packagesRoot, 'hosts', 'linux'));
     const hostAndroidPkg = inspectPackage(resolve(packagesRoot, 'hosts', 'android'));
+    const hostIosPkg = inspectPackage(resolve(packagesRoot, 'hosts', 'ios'));
 
     // @ns-experiment/core is pure cross-platform TS (Android widget plugins live in host-android)
     expect(corePkg.isUniversal).toBe(true);
     expect(corePkg.signals.platformDirs).toEqual([]);
     expect(corePkg.platforms).toEqual(['android', 'ios', 'linux', 'macos', 'windows']);
 
-    // @ns-experiment/compat supports Android, Windows, and Linux cleanly
+    // @ns-experiment/compat is pure TS with per-OS native companions (compat-android, compat-ios)
     expect(compatPkg.kind).toBe('compat');
     expect(compatPkg.platforms).toContain('android');
+    expect(compatPkg.platforms).toContain('ios');
     expect(compatPkg.platforms).toContain('windows');
     expect(compatPkg.platforms).toContain('linux');
+    expect(compatAndroidPkg.platforms).toEqual(['android']);
+    expect(compatIosPkg.platforms).toEqual(['ios']);
+    expect(hostIosPkg.platforms).toEqual(['ios']);
 
-    // Standalone [core, compat] passes on android, windows, and linux
-    for (const plat of ['android', 'windows', 'linux'] as const) {
+    // Standalone [core, compat] passes on android, ios, windows, and linux
+    for (const plat of ['android', 'ios', 'windows', 'linux'] as const) {
       expect(() => validatePlatformSupport([corePkg, compatPkg], plat)).not.toThrow();
     }
 
-    // With platform host packages
+    // With platform host + compat companion packages
     expect(() =>
-      validatePlatformSupport([corePkg, compatPkg, hostAndroidPkg], 'android'),
+      validatePlatformSupport([corePkg, compatPkg, compatAndroidPkg, hostAndroidPkg], 'android'),
+    ).not.toThrow();
+    expect(() =>
+      validatePlatformSupport([corePkg, compatPkg, compatIosPkg, hostIosPkg], 'ios'),
     ).not.toThrow();
     expect(() =>
       validatePlatformSupport([corePkg, compatPkg, hostWinPkg], 'windows'),
@@ -110,18 +122,18 @@ describe('zero-manifest inspection of real workspace widget packages', () => {
     ).not.toThrow();
   });
 
-  it('auto-discovers real Windows/Linux CollectionView companion plugins and validates apps/demo-desktop on both desktop OSes', () => {
+  it('auto-discovers real Android/Windows/Linux CollectionView companion plugins and validates apps/demo-desktop on both desktop OSes', () => {
     const repoRoot = resolve(packagesRoot, '..');
     const demoDesktopRoot = resolve(repoRoot, 'apps', 'demo-desktop');
 
     const winCompanion = inspectPackage(
-      resolve(packagesRoot, 'widgets', 'collection-view-windows'),
+      resolve(packagesRoot, 'widgets', 'collection-view', 'windows'),
     );
     const linuxCompanion = inspectPackage(
-      resolve(packagesRoot, 'widgets', 'collection-view-linux'),
+      resolve(packagesRoot, 'widgets', 'collection-view', 'linux'),
     );
     const baseCollection = inspectPackage(
-      resolve(packagesRoot, 'widgets', 'collection-view'),
+      resolve(packagesRoot, 'widgets', 'collection-view', 'core'),
     );
 
     expect(winCompanion.platforms).toEqual(['windows']);

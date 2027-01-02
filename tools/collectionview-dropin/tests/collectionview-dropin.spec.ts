@@ -7,8 +7,8 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@nativescript/core', async () => {
   const [compat, collectionViewWidget, nsCvModule] = await Promise.all([
-    import('../../../packages/runtime/compat/src/index.js'),
-    import('../../../packages/widgets/collection-view/src/index.js'),
+    import('../../../packages/runtime/compat/core/src/index.js'),
+    import('../../../packages/widgets/collection-view/core/src/index.js'),
     import('../../core-dropin/src/collection-view-view.js'),
   ]);
   return {
@@ -52,12 +52,12 @@ import {
   View,
   getElementRegistration,
   getRegisteredModules,
-} from '../../../packages/runtime/compat/src/index.js';
+} from '../../../packages/runtime/compat/core/src/index.js';
 import {
   cvRow,
   cvText,
   defineCollectionTemplate,
-} from '../../../packages/widgets/collection-view/src/index.js';
+} from '../../../packages/widgets/collection-view/core/src/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../../..');

@@ -7,7 +7,7 @@
     "paths": {
       "@ns-experiment/kernel": ["../kernel/dist/index.d.ts"],
       "@ns-experiment/aot": ["../../tooling/aot/dist/index.d.ts"],
-      "@ns-experiment/layout-mason": ["../../layout/mason/dist/index.d.ts"]
+      "@ns-experiment/layout-mason": ["../../layout/mason/core/dist/index.d.ts"]
     }
   },
   "include": ["src/**/*.ts"]

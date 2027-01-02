@@ -6,11 +6,11 @@
  * exact opcode, style-prop, host-prop, widget-opcode, and ring-header parity across:
  *   1. native/kernel/include/ns_kernel.h
  *   2. packages/runtime/kernel/src/abi.ts
- *   3. packages/runtime/compat/src/sab-android.ts
- *   4. packages/hosts/host/src/protocol.ts (+ desktop/protocol.ts, prop-tables.ts)
- *   5. packages/hosts/host/native/desktop/NsDesktopTypes.h
- *   6. packages/layout/mason/native/ns_mason_v2.h
- *   7. Android Mason & Runtime Kotlin/C files (packages/layout/mason-android & host-android/demo)
+ *   3. packages/runtime/compat/core/src/sab-android.ts
+ *   4. packages/hosts/core/src/protocol.ts (+ desktop/protocol.ts, prop-tables.ts)
+ *   5. packages/hosts/core/native/desktop/NsDesktopTypes.h
+ *   6. packages/layout/mason/core/native/ns_mason_v2.h
+ *   7. Android Mason & Runtime Kotlin/C files (packages/layout/mason/android & host-android/demo)
  */
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -294,10 +294,10 @@ if (abiTs) {
 }
 
 /* ============================================================================
- * 3. Verify packages/runtime/compat/src/sab-android.ts
+ * 3. Verify packages/runtime/compat/core/src/sab-android.ts
  * ============================================================================ */
 
-const sabAndroidTs = readRepoFile('packages/runtime/compat/src/sab-android.ts');
+const sabAndroidTs = readRepoFile('packages/runtime/compat/core/src/sab-android.ts');
 let standardWidgetOpcodes = null;
 if (sabAndroidTs) {
   const sabTop = parseTsTopConsts(sabAndroidTs);
@@ -329,10 +329,10 @@ if (sabAndroidTs) {
 }
 
 /* ============================================================================
- * 4. Verify packages/hosts/host/src/protocol.ts, desktop/protocol.ts, prop-tables.ts
+ * 4. Verify packages/hosts/core/src/protocol.ts, desktop/protocol.ts, prop-tables.ts
  * ============================================================================ */
 
-const hostProtocolTs = readRepoFile('packages/hosts/host/src/protocol.ts');
+const hostProtocolTs = readRepoFile('packages/hosts/core/src/protocol.ts');
 if (hostProtocolTs) {
   const hostTop = parseTsTopConsts(hostProtocolTs, abiSymbols);
   for (const [k, v] of cWidgetOpcodes) {
@@ -351,7 +351,7 @@ if (hostProtocolTs) {
 const hostTextProps = hostProtocolTs ? parseTsConstObject(hostProtocolTs, 'TEXT_WIDGET_PROPS', abiSymbols) : null;
 const sabMasonTextProps = sabAndroidTs ? parseTsConstObject(sabAndroidTs, 'MasonTextProp') : null;
 
-const desktopProtocolTs = readRepoFile('packages/hosts/host/src/desktop/protocol.ts');
+const desktopProtocolTs = readRepoFile('packages/hosts/core/src/desktop/protocol.ts');
 let dtTextProps = null;
 let dtViewProps = null;
 if (desktopProtocolTs) {
@@ -382,17 +382,17 @@ if (desktopProtocolTs) {
   }
 }
 
-const propTablesTs = readRepoFile('packages/hosts/host/src/prop-tables.ts');
+const propTablesTs = readRepoFile('packages/hosts/core/src/prop-tables.ts');
 if (propTablesTs) {
   const masonExt = parseTsConstObject(propTablesTs, 'MASON_EXT_STYLE_PROPS', abiSymbols);
   checkAllMatching('host/prop-tables.ts MASON_EXT_STYLE_PROPS', cStyleProps, masonExt, (k) => k.replace(/^NS_STYLE_PROP_/, ''), false, false);
 }
 
 /* ============================================================================
- * 5. Verify packages/hosts/host/native/desktop/NsDesktopTypes.h
+ * 5. Verify packages/hosts/core/native/desktop/NsDesktopTypes.h
  * ============================================================================ */
 
-const desktopTypesH = readRepoFile('packages/hosts/host/native/desktop/NsDesktopTypes.h');
+const desktopTypesH = readRepoFile('packages/hosts/core/native/desktop/NsDesktopTypes.h');
 if (desktopTypesH) {
   const dtConst = parseCppConstexprs(desktopTypesH);
   checkValue('NsDesktopTypes.h kRingMagic', dtConst.get('kRingMagic'), cDefines.get('NS_CMD_RING_MAGIC'), true);
@@ -447,10 +447,10 @@ if (desktopTypesH) {
 }
 
 /* ============================================================================
- * 6. Verify packages/layout/mason/native/ns_mason_v2.h
+ * 6. Verify packages/layout/mason/core/native/ns_mason_v2.h
  * ============================================================================ */
 
-const masonH = readRepoFile('packages/layout/mason/native/ns_mason_v2.h');
+const masonH = readRepoFile('packages/layout/mason/core/native/ns_mason_v2.h');
 if (masonH) {
   const mDefines = parseCDefines(masonH);
   const mProps = parseCEnum(masonH, 'ns_mason_prop');
@@ -464,7 +464,7 @@ if (masonH) {
  * ============================================================================ */
 
 const masonBatchAndroidKt = readRepoFile(
-  'packages/layout/mason-android/platforms/android/java/org/nativescript/mason/NsMasonBatchAndroid.kt',
+  'packages/layout/mason/android/platforms/android/java/org/nativescript/mason/NsMasonBatchAndroid.kt',
 );
 if (masonBatchAndroidKt) {
   if (!masonBatchAndroidKt.includes('const val PROTOCOL_VERSION: Int = MasonBatchExecutor.VERSION')) {

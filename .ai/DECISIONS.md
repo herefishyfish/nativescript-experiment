@@ -66,7 +66,7 @@ Status: Accepted (Phase 1).
 
 Context: Most UI apps benefit from CSS Flexbox/Grid via MasonKit (`mason-core`), while minimal GPU/canvas/game apps should pay zero bytes and zero CPU for layout engines or standard widgets they never import.
 
-Decision: Keep `ns_layout_vtable_t`, `ns_host_vtable_t`, and widget handlers (`0xA0..0xFF`) nullable and hot-swappable in `ns_kernel_t`. Implement `@ns-experiment/layout-mason` (`packages/layout/mason`) aligned byte-for-byte with MasonKit's CoW style buffer offsets (`style-keys.schema`) and C ABI (`ns_layout_mason.h/.c`), while proving zero-layout/zero-host/zero-widget boot in both CTest and Vitest.
+Decision: Keep `ns_layout_vtable_t`, `ns_host_vtable_t`, and widget handlers (`0xA0..0xFF`) nullable and hot-swappable in `ns_kernel_t`. Implement `@ns-experiment/layout-mason` (`packages/layout/mason/core`) aligned byte-for-byte with MasonKit's CoW style buffer offsets (`style-keys.schema`) and C ABI (`ns_layout_mason.h/.c`), while proving zero-layout/zero-host/zero-widget boot in both CTest and Vitest.
 
 Consequence: Layout engines (MasonKit, Yoga, or custom) and widgets remain decoupled plugins; canvas-only apps boot cleanly with `layout_vtable == NULL` and an empty widget registry.
 

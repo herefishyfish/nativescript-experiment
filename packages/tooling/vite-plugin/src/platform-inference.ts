@@ -275,30 +275,27 @@ function findWorkspacePackageInDir(
         return false;
       }
     };
-    try {
-      const entries = readdirSync(workspacePackagesDir, {
-        withFileTypes: true,
-      }).sort((a, b) => compareAscii(a.name, b.name));
+    const walkWorkspace = (dir: string, depth: number): void => {
+      if (depth > 3) return;
+      let entries;
+      try {
+        entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+          compareAscii(a.name, b.name),
+        );
+      } catch {
+        return;
+      }
       for (const entry of entries) {
         if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
-        const wsCandidate = join(workspacePackagesDir, entry.name);
-        if (registerWorkspacePkg(wsCandidate)) continue;
-        // Support grouped workspaces under `packages/<group>/<pkg>`.
-        try {
-          const nested = readdirSync(wsCandidate, {
-            withFileTypes: true,
-          }).sort((a, b) => compareAscii(a.name, b.name));
-          for (const sub of nested) {
-            if (!sub.isDirectory() && !sub.isSymbolicLink()) continue;
-            registerWorkspacePkg(join(wsCandidate, sub.name));
-          }
-        } catch {
-          // Ignore unreadable group directory
+        if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === 'platforms') {
+          continue;
         }
+        const candidate = join(dir, entry.name);
+        if (registerWorkspacePkg(candidate)) continue;
+        walkWorkspace(candidate, depth + 1);
       }
-    } catch {
-      // Ignore unreadable workspace directory
-    }
+    };
+    walkWorkspace(workspacePackagesDir, 1);
     cache?.set(workspacePackagesDir, index);
   }
 
@@ -1102,29 +1099,27 @@ export function discoverNativePlatformPackages(
           return false;
         }
       };
-      try {
-        const entries = readdirSync(workspacePackagesDir, {
-          withFileTypes: true,
-        }).sort((a, b) => compareAscii(a.name, b.name));
+      const walkEnqueue = (dir: string, depth: number): void => {
+        if (depth > 3) return;
+        let entries;
+        try {
+          entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+            compareAscii(a.name, b.name),
+          );
+        } catch {
+          return;
+        }
         for (const entry of entries) {
           if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
-          const entryDir = join(workspacePackagesDir, entry.name);
-          if (enqueueWorkspacePkg(entryDir)) continue;
-          try {
-            const nested = readdirSync(entryDir, {
-              withFileTypes: true,
-            }).sort((a, b) => compareAscii(a.name, b.name));
-            for (const sub of nested) {
-              if (!sub.isDirectory() && !sub.isSymbolicLink()) continue;
-              enqueueWorkspacePkg(join(entryDir, sub.name));
-            }
-          } catch {
-            // Ignore unreadable group directory
+          if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === 'platforms') {
+            continue;
           }
+          const entryDir = join(dir, entry.name);
+          if (enqueueWorkspacePkg(entryDir)) continue;
+          walkEnqueue(entryDir, depth + 1);
         }
-      } catch {
-        // Ignore unreadable workspace directory
-      }
+      };
+      walkEnqueue(workspacePackagesDir, 1);
     }
   }
 

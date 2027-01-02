@@ -1,5 +1,5 @@
 {
-  "extends": "../../packages/runtime/compat/tsconfig.json",
+  "extends": "../../packages/runtime/compat/core/tsconfig.json",
   "compilerOptions": {
     "outDir": "./dist",
     "rootDir": "./src",

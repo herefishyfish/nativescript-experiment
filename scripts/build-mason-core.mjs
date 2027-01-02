@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Cross-platform release builder for `ns-mason-core` (`packages/layout/mason/crates/ns-mason-core`).
+ * Cross-platform release builder for `ns-mason-core` (`packages/layout/mason/core/crates/ns-mason-core`).
  *
  * Usage:
  *   node scripts/build-mason-core.mjs --target=windows
@@ -9,22 +9,22 @@
  *   node scripts/build-mason-core.mjs --target=all
  *
  * Outputs into the per-OS companion packages' gitignored `native/prebuilt/` directories:
- *   - packages/layout/mason-windows/native/prebuilt/windows-x86_64/ns_mason_core.lib
- *   - packages/layout/mason-linux/native/prebuilt/linux-x86_64/libns_mason_core.a
- *   - packages/layout/mason-android/native/prebuilt/android-arm64-v8a/libns_mason_core.a
- *   - packages/layout/mason-android/native/prebuilt/android-x86_64/libns_mason_core.a
+ *   - packages/layout/mason/windows/native/prebuilt/windows-x86_64/ns_mason_core.lib
+ *   - packages/layout/mason/linux/native/prebuilt/linux-x86_64/libns_mason_core.a
+ *   - packages/layout/mason/android/native/prebuilt/android-arm64-v8a/libns_mason_core.a
+ *   - packages/layout/mason/android/native/prebuilt/android-x86_64/libns_mason_core.a
  */
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getMasonPrebuiltOutputPath } from '../packages/layout/mason/native/resolve-prebuilt.mjs';
+import { getMasonPrebuiltOutputPath } from '../packages/layout/mason/core/native/resolve-prebuilt.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
-const CRATE_DIR = path.join(REPO_ROOT, 'packages', 'layout', 'mason', 'crates', 'ns-mason-core');
+const CRATE_DIR = path.join(REPO_ROOT, 'packages', 'layout', 'mason', 'core', 'crates', 'ns-mason-core');
 const MANIFEST_PATH = path.join(CRATE_DIR, 'Cargo.toml');
 
 function parseArgs(argv) {
@@ -153,8 +153,7 @@ function buildWindows() {
   );
   const dllDst = path.join(
     REPO_ROOT,
-    'packages',
-    'layout', 'mason-windows',
+    'packages', 'layout', 'mason', 'windows',
     'platforms',
     'windows',
     'x64',

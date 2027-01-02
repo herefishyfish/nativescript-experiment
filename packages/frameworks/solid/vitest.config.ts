@@ -20,9 +20,9 @@ export default defineConfig({
     dedupe: ['solid-js'],
     alias: {
       '@ns-experiment/core': path.resolve(__dirname, '../../runtime/core/src/index.ts'),
-      '@ns-experiment/host': path.resolve(__dirname, '../../hosts/host/src/index.ts'),
+      '@ns-experiment/host': path.resolve(__dirname, '../../hosts/core/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../../runtime/kernel/src/index.ts'),
-      '@ns-experiment/layout-mason': path.resolve(__dirname, '../../layout/mason/src/index.ts'),
+      '@ns-experiment/layout-mason': path.resolve(__dirname, '../../layout/mason/core/src/index.ts'),
       '@ns-experiment/solid': path.resolve(__dirname, './src/index.ts'),
       '@ns-experiment/widget-animations': path.resolve(
         __dirname,

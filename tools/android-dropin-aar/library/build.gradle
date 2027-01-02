@@ -35,7 +35,7 @@ def nsWidgetKotlinDirs = [
     new File(nsRepoRoot, "packages/widgets/view/platforms/android/java"),
     new File(nsRepoRoot, "packages/widgets/text/platforms/android/java"),
     new File(nsRepoRoot, "packages/widgets/image/platforms/android/java"),
-    new File(nsRepoRoot, "packages/widgets/collection-view/platforms/android/src/main/java"),
+    new File(nsRepoRoot, "packages/widgets/collection-view/android/platforms/android/src/main/java"),
     new File(nsRepoRoot, "packages/runtime/image-cache/platforms/android/src/main/java"),
     new File(nsRepoRoot, "packages/widgets/navigation/platforms/android/src/main/java"),
 ].findAll { it.exists() }
@@ -80,9 +80,9 @@ android {
         main {
             java {
                 srcDirs += new File(nsRepoRoot, "packages/hosts/android/platforms/android/src/main/java")
-                srcDirs += new File(nsRepoRoot, "packages/runtime/compat/platforms/android/src/main/java")
+                srcDirs += new File(nsRepoRoot, "packages/runtime/compat/android/platforms/android/src/main/java")
                 if (nsWithMason) {
-                    srcDirs += new File(nsRepoRoot, "packages/layout/mason-android/platforms/android/java")
+                    srcDirs += new File(nsRepoRoot, "packages/layout/mason/android/platforms/android/java")
                 }
                 nsWidgetKotlinDirs.each { dir ->
                     srcDirs += dir

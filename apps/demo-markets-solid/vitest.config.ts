@@ -20,14 +20,14 @@ export default defineConfig({
     dedupe: ['solid-js'],
     alias: {
       '@ns-experiment/core': path.resolve(__dirname, '../../packages/runtime/core/src/index.ts'),
-      '@ns-experiment/host/desktop': path.resolve(__dirname, '../../packages/hosts/host/src/desktop/index.ts'),
-      '@ns-experiment/host': path.resolve(__dirname, '../../packages/hosts/host/src/index.ts'),
+      '@ns-experiment/host/desktop': path.resolve(__dirname, '../../packages/hosts/core/src/desktop/index.ts'),
+      '@ns-experiment/host': path.resolve(__dirname, '../../packages/hosts/core/src/index.ts'),
       '@ns-experiment/host-android': path.resolve(__dirname, '../../packages/hosts/android/src/index.ts'),
       '@ns-experiment/host-linux': path.resolve(__dirname, '../../packages/hosts/linux/src/index.ts'),
       '@ns-experiment/host-windows': path.resolve(__dirname, '../../packages/hosts/windows/src/index.ts'),
       '@ns-experiment/image-cache': path.resolve(__dirname, '../../packages/runtime/image-cache/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/runtime/kernel/src/index.ts'),
-      '@ns-experiment/layout-mason': path.resolve(__dirname, '../../packages/layout/mason/src/index.ts'),
+      '@ns-experiment/layout-mason': path.resolve(__dirname, '../../packages/layout/mason/core/src/index.ts'),
       '@ns-experiment/solid': path.resolve(__dirname, '../../packages/frameworks/solid/src/index.ts'),
       '@ns-experiment/widget-animations': path.resolve(
         __dirname,

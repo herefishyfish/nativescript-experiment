@@ -7,11 +7,11 @@ import {
 /**
  * Declared visual CSS and platform capabilities for `@ns-experiment/host-android`
  * backed by the modular MasonKit Android batch backend
- * (`packages/layout/mason-android/platforms/android/java/org/nativescript/mason/NsMasonBatchAndroid.kt`
+ * (`packages/layout/mason/android/platforms/android/java/org/nativescript/mason/NsMasonBatchAndroid.kt`
  * + `masonkit-release.aar` Canvas / RenderEffect / TextEngine).
  *
  * Aligned 1:1 with `ANDROID_MASON_CAPABILITIES` (39/40 capabilities) and verified by
- * `packages/hosts/host/tests/capabilities-sync.spec.ts`.
+ * `packages/hosts/core/tests/capabilities-sync.spec.ts`.
  */
 export const ANDROID_HOST_CAPABILITIES: HostCapabilities = defineHostCapabilities({
   platform: 'android',

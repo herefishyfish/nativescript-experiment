@@ -1349,7 +1349,7 @@
     "layout_mason": {
       "phase": 1,
       "status": "passing_aot",
-      "package": "packages/layout/mason"
+      "package": "packages/layout/mason/core"
     },
     "vite_plugin": {
       "phase": 1,
@@ -1364,7 +1364,7 @@
     "compat_view": {
       "phase": 3,
       "status": "passing_napi",
-      "package": "packages/runtime/compat"
+      "package": "packages/runtime/compat/core"
     },
     "aot_lowering": {
       "phase": 5,

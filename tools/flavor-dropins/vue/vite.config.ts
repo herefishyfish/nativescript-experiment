@@ -10,7 +10,7 @@ export default defineConfig({
     alias: {
       '@ns-experiment/kernel': '@nativescript/core/ns-kernel',
       '@ns-experiment/core': '@nativescript/core',
-      '@ns-experiment/host': path.resolve(repoRoot, 'packages/hosts/host/src/index.ts'),
+      '@ns-experiment/host': path.resolve(repoRoot, 'packages/hosts/core/src/index.ts'),
       '@ns-experiment/widget-navigation': path.resolve(repoRoot, 'packages/widgets/navigation/src/index.ts'),
       '@ns-experiment/widget-animations': path.resolve(repoRoot, 'packages/widgets/animations/src/index.ts'),
       '@ns-experiment/vue': path.resolve(repoRoot, 'packages/frameworks/vue/src/index.ts'),

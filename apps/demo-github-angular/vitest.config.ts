@@ -16,25 +16,25 @@ export default defineConfig({
       '@ns-experiment/angular/forms': path.resolve(__dirname, '../../packages/frameworks/angular/src/forms.ts'),
       '@ns-experiment/angular': path.resolve(__dirname, '../../packages/frameworks/angular/src/index.ts'),
       '@ns-experiment/core': path.resolve(__dirname, '../../packages/runtime/core/src/index.ts'),
-      '@ns-experiment/host': path.resolve(__dirname, '../../packages/hosts/host/src/index.ts'),
+      '@ns-experiment/host': path.resolve(__dirname, '../../packages/hosts/core/src/index.ts'),
       '@ns-experiment/image-cache': path.resolve(__dirname, '../../packages/runtime/image-cache/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/runtime/kernel/src/index.ts'),
       '@triniwiz/nativescript-masonkit/angular': path.resolve(
         __dirname,
-        '../../packages/layout/mason/src/angular.ts',
+        '../../packages/layout/mason/core/src/angular.ts',
       ),
       '@ns-experiment/layout-mason/angular': path.resolve(
         __dirname,
-        '../../packages/layout/mason/src/angular.ts',
+        '../../packages/layout/mason/core/src/angular.ts',
       ),
-      '@ns-experiment/layout-mason': path.resolve(__dirname, '../../packages/layout/mason/src/index.ts'),
+      '@ns-experiment/layout-mason': path.resolve(__dirname, '../../packages/layout/mason/core/src/index.ts'),
       '@ns-experiment/widget-animations': path.resolve(
         __dirname,
         '../../packages/widgets/animations/src/index.ts',
       ),
       '@ns-experiment/widget-collection-view': path.resolve(
         __dirname,
-        '../../packages/widgets/collection-view/src/index.ts',
+        '../../packages/widgets/collection-view/core/src/index.ts',
       ),
       '@ns-experiment/widget-gestures': path.resolve(
         __dirname,

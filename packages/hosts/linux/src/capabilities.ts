@@ -7,11 +7,11 @@ import {
 /**
  * Declared visual CSS and platform capabilities for `@ns-experiment/host-linux`
  * backed by the modular MasonKit GTK4 batch backend
- * (`packages/layout/mason-linux/platforms/linux/lib/x64/libmasonkit.so` — Rust
+ * (`packages/layout/mason/linux/platforms/linux/lib/x64/libmasonkit.so` — Rust
  * `crates/mason-linux` GTK4 / GSK / Pango renderer + `mason_linux_batch_*`).
  *
  * Aligned 1:1 with `LINUX_MASON_CAPABILITIES` (39/40 capabilities) and verified by
- * `packages/hosts/host/tests/capabilities-sync.spec.ts`.
+ * `packages/hosts/core/tests/capabilities-sync.spec.ts`.
  *
  * For the C++ GTK4 desktop host addon (`NsGtk4Backend.cpp`), use
  * `LINUX_DESKTOP_HOST_CAPABILITIES`.
