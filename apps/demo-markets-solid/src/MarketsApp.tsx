@@ -224,7 +224,7 @@ export function MarketsApp(props: MarketsAppProps = {}) {
         underline: true,
         link: `asset:${topSym}`,
       },
-      { text: ' leads 24h flow ', color: p.textSecondary },
+      { text: ' 24h ', color: p.textSecondary },
       {
         text: formatPct(pct),
         color: isUp ? p.bull : p.bear,
@@ -594,12 +594,12 @@ export function MarketsApp(props: MarketsAppProps = {}) {
                           flexDirection: 'row',
                           alignItems: 'center',
                           flexShrink: 0,
+                          height: 36,
+                          overflow: 'hidden',
                           backgroundColor: palette().surface,
                           borderRadius: 12,
                           borderWidth: 1,
                           borderColor: palette().borderSubtle,
-                          paddingTop: 8,
-                          paddingBottom: 8,
                           paddingLeft: 10,
                           paddingRight: 10,
                         }}

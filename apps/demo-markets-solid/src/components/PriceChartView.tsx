@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
 import { attachPan } from '@ns-experiment/widget-gestures';
 import {
   Button,
@@ -115,10 +115,11 @@ export function PriceChartView(props: PriceChartViewProps) {
   const isPositive = createMemo(() => activeDeltaPct() >= 0);
 
   // Staggered 90Hz Choreographer spring wave whenever timeframe or symbol changes
+  // (untrack chartData so live market price ticks don't collapse and re-animate all 40 bars)
   createEffect(() => {
     void props.timeframe;
     void props.symbol;
-    const count = chartData().bars.length;
+    const count = untrack(() => chartData().bars.length);
     if (!host || count === 0) return;
 
     const entries = [];

@@ -13,10 +13,12 @@ import {
   type Setter,
 } from 'solid-js';
 import {
+  HostVisibility,
   WidgetOpcode,
   appendChild,
   destroyNode,
   removeChild,
+  setHostVisibility,
 } from '@ns-experiment/kernel';
 import {
   ACTION_BAR_EVENTS,
@@ -429,9 +431,10 @@ export function NavigationStack<TParams = Record<string, unknown>>(
   });
 
   // When running with a native AndroidX FragmentHost, mount Solid's `<For>` screen
-  // layers inside a background staging container first and append the native
-  // `FragmentContainerView` strictly on top so newly mounted screens never flash
-  // above active Fragment transitions before `NsPageFragment.onCreateView` adopts them.
+  // layers inside a hidden staging container (`View.INVISIBLE`, `zIndex: -1`) first
+  // and append the native `FragmentContainerView` strictly on top (`zIndex: 1`) so
+  // newly mounted screens never flash full-screen before `NsPageFragment.onCreateView`
+  // detaches and adopts them into the Fragment transition.
   const screenMountTarget = fragmentHost ? createElement('view') : deck;
   if (fragmentHost) {
     spread(screenMountTarget, {
@@ -444,9 +447,13 @@ export function NavigationStack<TParams = Record<string, unknown>>(
         bottom: 0,
         width: '100%',
         height: '100%',
+        zIndex: -1,
         overflow: 'hidden',
       },
     });
+    if (host) {
+      setHostVisibility(host.kernel, screenMountTarget.id, HostVisibility.HIDDEN);
+    }
     insert(deck, screenMountTarget as unknown as never);
   }
 
@@ -540,6 +547,7 @@ export function NavigationStack<TParams = Record<string, unknown>>(
       bottom: 0,
       width: '100%',
       height: '100%',
+      zIndex: 1,
       overflow: 'hidden',
     });
     appendChild(host.kernel, deck.id, fragmentHost.nodeId);

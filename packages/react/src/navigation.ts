@@ -13,10 +13,12 @@ import {
 } from 'react';
 import { applyPropToKernel } from '@ns-experiment/host';
 import {
+  HostVisibility,
   WidgetOpcode,
   appendChild,
   destroyNode,
   removeChild,
+  setHostVisibility,
   type NodeId,
 } from '@ns-experiment/kernel';
 import {
@@ -461,6 +463,7 @@ export function NavigationStack<TParams = Record<string, unknown>>(
     };
   }
 
+  const stagingRef = useRef<NsReactInstance | null>(null);
   const {
     controller,
     backCoordinator,
@@ -512,13 +515,17 @@ export function NavigationStack<TParams = Record<string, unknown>>(
     const detachBackStack = backCoordinator.attachStack(controller);
 
     const deckNode = deckRef.current;
+    const stagingNode = stagingRef.current;
+    if (fragmentHost && host && stagingNode) {
+      setHostVisibility(host.kernel, stagingNode.id, HostVisibility.HIDDEN);
+    }
     if (fragmentHost && host && deckNode) {
       applyPropToKernel(
         host.kernel,
         fragmentHost.nodeId,
         WidgetOpcode.DYNAMIC,
         'style',
-        FULL_BOUNDS_STYLE,
+        { ...FULL_BOUNDS_STYLE, zIndex: 1 },
       );
       appendChild(host.kernel, deckNode.id, fragmentHost.nodeId);
       fragmentHostAttachedRef.current = true;
@@ -662,8 +669,9 @@ export function NavigationStack<TParams = Record<string, unknown>>(
     ? createElement(
         'view',
         {
+          ref: stagingRef,
           testID: `${testID}-staging`,
-          style: FULL_BOUNDS_STYLE,
+          style: { ...FULL_BOUNDS_STYLE, zIndex: -1 },
         },
         renderedLayers,
       )
