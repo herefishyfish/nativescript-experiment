@@ -78,7 +78,7 @@ const SAFE_BUILTINS: Readonly<Record<string, unknown>> = Object.freeze(
     JSON,
     Object: SAFE_OBJECT_HELPERS,
     RegExp,
-    Intl,
+    ...(typeof Intl !== 'undefined' ? { Intl } : {}),
     parseInt,
     parseFloat,
     isNaN,
