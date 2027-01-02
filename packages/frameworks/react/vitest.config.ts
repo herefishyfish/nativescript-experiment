@@ -8,8 +8,8 @@ const jsonOutputFile = process.env['NS_VITEST_JSON_OUT'];
 export default defineConfig({
   resolve: {
     alias: [
-      { find: /^@ns-experiment\/core\/(.+)$/, replacement: `${path.resolve(__dirname, '../../runtime/core/src')}/$1` },
-      { find: /^@ns-experiment\/core$/, replacement: path.resolve(__dirname, '../../runtime/core/src/index.ts') },
+      { find: /^@ns-experiment\/core\/(.+)$/, replacement: `${path.resolve(__dirname, '../../runtime/core/core/src')}/$1` },
+      { find: /^@ns-experiment\/core$/, replacement: path.resolve(__dirname, '../../runtime/core/core/src/index.ts') },
       { find: /^@ns-experiment\/compat\/(.+)$/, replacement: `${path.resolve(__dirname, '../../runtime/compat/core/src')}/$1` },
       { find: /^@ns-experiment\/compat$/, replacement: path.resolve(__dirname, '../../runtime/compat/core/src/index.ts') },
       { find: /^@ns-experiment\/host$/, replacement: path.resolve(__dirname, '../../hosts/core/src/index.ts') },

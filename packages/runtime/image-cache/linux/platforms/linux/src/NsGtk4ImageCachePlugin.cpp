@@ -4,7 +4,9 @@
 #include "NsDesktopEngine.h"
 #include "NsPlatformBackend.h"
 
+#include <dirent.h>
 #include <dlfcn.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -215,6 +217,9 @@ struct DynamicLibCurl {
   static constexpr int kOptUrl = 10002, kOptWriteData = 10001, kOptWriteFn = 20011;
   static constexpr int kOptFollow = 52, kOptMaxRedirs = 68, kOptTimeout = 13;
   static constexpr int kOptConnectTimeout = 78, kOptNoSignal = 99, kOptUserAgent = 10018;
+  static constexpr int kOptProtocols = 181, kOptRedirProtocols = 182;
+  static constexpr int kOptProtocolsStr = 10318, kOptRedirProtocolsStr = 10319;
+  static constexpr long kProtoHttpHttps = (1L << 0) | (1L << 1); // CURLPROTO_HTTP | CURLPROTO_HTTPS
   static constexpr int kInfoResponseCode = 0x200002;
 
   void* handle = nullptr;
@@ -268,7 +273,14 @@ bool fetchRemoteBytesCurl(const std::string& url, std::vector<uint8_t>& outBytes
   curl.easySetOpt(easy, DynamicLibCurl::kOptUrl, url.c_str());
   curl.easySetOpt(easy, DynamicLibCurl::kOptWriteFn, &curlWriteCallback);
   curl.easySetOpt(easy, DynamicLibCurl::kOptWriteData, &st);
-  curl.easySetOpt(easy, DynamicLibCurl::kOptFollow, 1L);
+  // Restrict both initial and redirected protocols to HTTP/HTTPS (blocks file://, gopher://, etc.)
+  const bool redirRestricted =
+    (curl.easySetOpt(easy, DynamicLibCurl::kOptRedirProtocolsStr, "http,https") == 0) ||
+    (curl.easySetOpt(easy, DynamicLibCurl::kOptRedirProtocols, DynamicLibCurl::kProtoHttpHttps) == 0);
+  if (curl.easySetOpt(easy, DynamicLibCurl::kOptProtocolsStr, "http,https") != 0) {
+    (void)curl.easySetOpt(easy, DynamicLibCurl::kOptProtocols, DynamicLibCurl::kProtoHttpHttps);
+  }
+  curl.easySetOpt(easy, DynamicLibCurl::kOptFollow, redirRestricted ? 1L : 0L);
   curl.easySetOpt(easy, DynamicLibCurl::kOptMaxRedirs, 5L);
   curl.easySetOpt(easy, DynamicLibCurl::kOptConnectTimeout, 5L);
   curl.easySetOpt(easy, DynamicLibCurl::kOptTimeout, 15L);
@@ -345,10 +357,11 @@ public:
   }
 
   bool getDiskBytes(const std::string& url, std::vector<uint8_t>& outBytes) {
+    const std::string diskKey = diskCacheFilename(url);
     std::filesystem::path fullPath;
     {
       std::lock_guard<std::mutex> lock(mu_);
-      auto it = diskMap_.find(url);
+      auto it = diskMap_.find(diskKey);
       if (it == diskMap_.end()) return false;
       listDetach(diskHead_, diskTail_, it->second);
       listAttachFront(diskHead_, diskTail_, it->second);
@@ -384,7 +397,7 @@ public:
       return false;
     }
     std::lock_guard<std::mutex> lock(mu_);
-    auto it = diskMap_.find(url);
+    auto it = diskMap_.find(filename);
     if (it != diskMap_.end()) {
       diskBytes_ = (it->second->sizeBytes <= diskBytes_) ? (diskBytes_ - it->second->sizeBytes) : 0u;
       it->second->filename = filename;
@@ -393,7 +406,7 @@ public:
       listDetach(diskHead_, diskTail_, it->second);
       listAttachFront(diskHead_, diskTail_, it->second);
     } else {
-      auto* n = new DiskNode{url, filename, bytes.size(), nullptr, nullptr};
+      auto* n = new DiskNode{filename, filename, bytes.size(), nullptr, nullptr};
       diskBytes_ += bytes.size();
       diskMap_.emplace(n->key, n);
       listAttachFront(diskHead_, diskTail_, n);
@@ -421,15 +434,17 @@ public:
   }
 
   bool hasItem(const std::string& url) {
+    const std::string diskKey = diskCacheFilename(url);
     std::lock_guard<std::mutex> lock(mu_);
     if (texMap_.find(url) != texMap_.end()) return true;
-    auto it = diskMap_.find(url);
+    auto it = diskMap_.find(diskKey);
     if (it == diskMap_.end()) return false;
     std::error_code ec;
     return std::filesystem::is_regular_file(cacheDir_ / it->second->filename, ec);
   }
 
   void deleteItem(const std::string& url) {
+    const std::string diskKey = diskCacheFilename(url);
     std::lock_guard<std::mutex> lock(mu_);
     if (auto tit = texMap_.find(url); tit != texMap_.end()) {
       TextureNode* n = tit->second;
@@ -439,7 +454,7 @@ public:
       if (n->texture) g_object_unref(n->texture);
       delete n;
     }
-    if (auto dit = diskMap_.find(url); dit != diskMap_.end()) {
+    if (auto dit = diskMap_.find(diskKey); dit != diskMap_.end()) {
       DiskNode* n = dit->second;
       listDetach(diskHead_, diskTail_, n);
       diskMap_.erase(dit);
@@ -495,7 +510,39 @@ public:
   }
 
 private:
-  GtkImageCacheManager() : cacheDir_(resolveXdgCacheDir()) {}
+  static std::string diskCacheFilename(const std::string& url) {
+    return fnv1a64Hex(url) + ".img";
+  }
+
+  GtkImageCacheManager() : cacheDir_(resolveXdgCacheDir()) {
+    scanExistingDiskCache();
+  }
+
+  void scanExistingDiskCache() {
+    DIR* dir = ::opendir(cacheDir_.c_str());
+    if (!dir) return;
+    struct DiskEntry { std::string name; size_t sizeBytes; time_t mtime; };
+    std::vector<DiskEntry> entries;
+    while (struct dirent* ent = ::readdir(dir)) {
+      std::string name(ent->d_name);
+      if (name.size() <= 4u || name.compare(name.size() - 4u, 4u, ".img") != 0) continue;
+      const auto fullPath = cacheDir_ / name;
+      struct stat st {};
+      if (::stat(fullPath.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) continue;
+      entries.push_back({std::move(name), static_cast<size_t>(st.st_size), st.st_mtime});
+    }
+    ::closedir(dir);
+    std::sort(entries.begin(), entries.end(), [](const DiskEntry& a, const DiskEntry& b) {
+      return a.mtime < b.mtime;
+    });
+    for (const auto& entry : entries) {
+      auto* n = new DiskNode{entry.name, entry.name, entry.sizeBytes, nullptr, nullptr};
+      diskBytes_ += entry.sizeBytes;
+      diskMap_.emplace(n->key, n);
+      listAttachFront(diskHead_, diskTail_, n);
+    }
+    while (diskBytes_ > diskBudget_ && diskTail_) evictDiskTailLocked();
+  }
 
   void evictTexTailLocked() noexcept {
     TextureNode* v = texTail_;

@@ -211,6 +211,8 @@ describe('@ns-experiment/web-fetch-android (OkHttp)', () => {
     expect(kotlinText).toContain('fun wsSendText');
     expect(kotlinText).toContain('fun wsSendBinary');
     expect(kotlinText).toContain('fun wsClose');
+    expect(kotlinText).toContain('res.body?.bytes() ?: ByteArray(0)');
+    expect(kotlinText).not.toContain('if (raw != null && raw.isNotEmpty()) raw else null');
   });
 
   it('falls back gracefully to undefined / host JS fetch when OkHttp bridge is absent', async () => {
@@ -623,5 +625,102 @@ describe('@ns-experiment/web-fetch-android (OkHttp)', () => {
     expect(errorCount).toBe(1);
     expect(closeCount).toBe(1);
     expect(failingWs.readyState).toBe(WebSocket.CLOSED);
+  });
+
+  it('preserves empty Uint8Array body for 200 OK while keeping 204 and HEAD bodies null', async () => {
+    const harness = createMockOkHttpBridge({
+      onFetch(call) {
+        queueMicrotask(() => {
+          if (call.url.endsWith('/empty-200-u8')) {
+            call.callback.onResponse(call.requestId, 200, 'OK', call.url, false, '[]', new Uint8Array(0));
+            return;
+          }
+          if (call.url.endsWith('/empty-200-java')) {
+            const emptyJavaBytes: ArrayLike<number> = { length: 0 };
+            call.callback.onResponse(call.requestId, 200, 'OK', call.url, false, '[]', emptyJavaBytes);
+            return;
+          }
+          if (call.url.endsWith('/no-content-204')) {
+            call.callback.onResponse(call.requestId, 204, 'No Content', call.url, false, '[]', null);
+            return;
+          }
+          call.callback.onResponse(call.requestId, 200, 'OK', call.url, false, '[]', new Uint8Array(0));
+        });
+      },
+    });
+
+    registerPlatformFetchTransport(createAndroidFetchTransport(harness.bridge));
+
+    const okEmptyU8 = await fetch('https://api.example.test/empty-200-u8');
+    expect(okEmptyU8.status).toBe(200);
+    expect(okEmptyU8.body).toBeInstanceOf(Uint8Array);
+    expect(okEmptyU8.body?.byteLength).toBe(0);
+    expect(await okEmptyU8.text()).toBe('');
+
+    const okEmptyJava = await fetch('https://api.example.test/empty-200-java');
+    expect(okEmptyJava.status).toBe(200);
+    expect(okEmptyJava.body).toBeInstanceOf(Uint8Array);
+    expect(okEmptyJava.body?.byteLength).toBe(0);
+    expect((await okEmptyJava.bytes()).byteLength).toBe(0);
+
+    const noContent = await fetch('https://api.example.test/no-content-204');
+    expect(noContent.status).toBe(204);
+    expect(noContent.body).toBeNull();
+
+    const headRes = await fetch('https://api.example.test/head', { method: 'HEAD' });
+    expect(headRes.status).toBe(200);
+    expect(headRes.body).toBeNull();
+  });
+
+  it('lazily auto-registers globalThis.org.nativescript.experiment.webfetch.NsOkHttpFetchBridge without manual setup', async () => {
+    const harness = createMockOkHttpBridge({
+      onFetch(call) {
+        queueMicrotask(() => {
+          call.callback.onResponse(
+            call.requestId,
+            200,
+            'OK',
+            call.url,
+            false,
+            JSON.stringify([['x-auto', 'okhttp-lazy']]),
+            new TextEncoder().encode('auto-okhttp-ok'),
+          );
+        });
+      },
+      onWsConnect(call) {
+        queueMicrotask(() => {
+          call.callback.onOpen(call.id, call.protocols?.[0] ?? '', '');
+        });
+      },
+    });
+
+    Object.defineProperty(globalThis, 'org', {
+      value: {
+        nativescript: {
+          experiment: {
+            webfetch: {
+              NsOkHttpFetchBridge: harness.bridge,
+            },
+          },
+        },
+      },
+      writable: true,
+      configurable: true,
+    });
+
+    const res = await fetch('https://auto.android.test/ping');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-auto')).toBe('okhttp-lazy');
+    expect(await res.text()).toBe('auto-okhttp-ok');
+
+    const ws = new WebSocket('wss://auto.android.test/ws', ['auto.v1']);
+    await new Promise<void>((resolve) => {
+      ws.onopen = () => {
+        expect(ws.protocol).toBe('auto.v1');
+        const wsRecord = harness.wsCalls[0]!;
+        wsRecord.callback.onClosed(wsRecord.id, 1000, 'done');
+      };
+      ws.onclose = () => resolve();
+    });
   });
 });

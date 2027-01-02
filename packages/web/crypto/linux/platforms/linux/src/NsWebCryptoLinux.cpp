@@ -1,5 +1,6 @@
 #include "NsWebCryptoLinux.h"
 
+#include <climits>
 #include <cstring>
 #include <mutex>
 
@@ -19,6 +20,10 @@ void secure_zero(void *ptr, size_t len) {
   while (len-- > 0u) {
     *p++ = 0u;
   }
+}
+
+constexpr bool fits_openssl_int(size_t size) noexcept {
+  return size <= static_cast<size_t>(INT_MAX);
 }
 
 /* OpenSSL opaque forward declarations (no compile-time OpenSSL header dependency) */
@@ -237,6 +242,7 @@ ns_crypto_status_t ns_linux_crypto_hmac(
   if (out == nullptr || (key_len > 0u && key == nullptr) || (data_len > 0u && data == nullptr)) {
     return NS_CRYPTO_ERR_INVALID_ARG;
   }
+  if (!fits_openssl_int(key_len)) return NS_CRYPTO_ERR_INVALID_ARG;
   if (out_cap < dsize) return NS_CRYPTO_ERR_BUFFER_TOO_SMALL;
 
   const OpenSslApi &api = openssl_api();
@@ -293,7 +299,14 @@ ns_crypto_status_t ns_linux_crypto_pbkdf2(
     size_t out_len) {
   size_t dsize = ns_crypto_hash_digest_size(alg);
   if (dsize == 0u) return NS_CRYPTO_ERR_UNSUPPORTED_ALG;
-  if (iterations == 0u || (out_len > 0u && out == nullptr)) return NS_CRYPTO_ERR_INVALID_ARG;
+  if (iterations == 0u || (out_len > 0u && out == nullptr) ||
+      (password_len > 0u && password == nullptr) || (salt_len > 0u && salt == nullptr)) {
+    return NS_CRYPTO_ERR_INVALID_ARG;
+  }
+  if (!fits_openssl_int(password_len) || !fits_openssl_int(salt_len) ||
+      !fits_openssl_int(out_len) || iterations > static_cast<uint32_t>(INT_MAX)) {
+    return NS_CRYPTO_ERR_INVALID_ARG;
+  }
   if (out_len == 0u) return NS_CRYPTO_OK;
 
   const OpenSslApi &api = openssl_api();
@@ -395,6 +408,14 @@ ns_crypto_status_t ns_linux_crypto_aes_gcm_encrypt(
     uint8_t *ciphertext,
     uint8_t *tag,
     size_t tag_len) {
+  if (!fits_openssl_int(iv_len) || !fits_openssl_int(aad_len) ||
+      !fits_openssl_int(plaintext_len) || !fits_openssl_int(tag_len)) {
+    return NS_CRYPTO_ERR_INVALID_ARG;
+  }
+  if ((aad_len > 0u && aad == nullptr) ||
+      (plaintext_len > 0u && (plaintext == nullptr || ciphertext == nullptr))) {
+    return NS_CRYPTO_ERR_INVALID_ARG;
+  }
   const OpenSslApi &api = openssl_api();
   if (api.loaded && key != nullptr && iv != nullptr && iv_len > 0u && tag != nullptr &&
       (tag_len == 4u || tag_len == 8u || (tag_len >= 12u && tag_len <= 16u))) {
@@ -437,6 +458,14 @@ ns_crypto_status_t ns_linux_crypto_aes_gcm_decrypt(
     const uint8_t *tag,
     size_t tag_len,
     uint8_t *plaintext) {
+  if (!fits_openssl_int(iv_len) || !fits_openssl_int(aad_len) ||
+      !fits_openssl_int(ciphertext_len) || !fits_openssl_int(tag_len)) {
+    return NS_CRYPTO_ERR_INVALID_ARG;
+  }
+  if ((aad_len > 0u && aad == nullptr) ||
+      (ciphertext_len > 0u && (ciphertext == nullptr || plaintext == nullptr))) {
+    return NS_CRYPTO_ERR_INVALID_ARG;
+  }
   const OpenSslApi &api = openssl_api();
   if (api.loaded && key != nullptr && iv != nullptr && iv_len > 0u && tag != nullptr &&
       (tag_len == 4u || tag_len == 8u || (tag_len >= 12u && tag_len <= 16u))) {

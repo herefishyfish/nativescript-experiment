@@ -8,7 +8,7 @@
     "types": ["node"],
     "exactOptionalPropertyTypes": false,
     "paths": {
-      "@ns-experiment/core": ["../../packages/runtime/core/src/index.ts"],
+      "@ns-experiment/core": ["../../packages/runtime/core/core/src/index.ts"],
       "@ns-experiment/host": ["../../packages/hosts/core/src/index.ts"],
       "@ns-experiment/host/desktop": ["../../packages/hosts/core/src/desktop/index.ts"],
       "@ns-experiment/host-android": ["../../packages/hosts/android/src/index.ts"],

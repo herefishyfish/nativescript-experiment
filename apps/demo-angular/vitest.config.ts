@@ -14,7 +14,7 @@ export default defineConfig({
       '@nativescript/angular': path.resolve(__dirname, '../../packages/frameworks/angular/src/index.ts'),
       '@ns-experiment/angular/forms': path.resolve(__dirname, '../../packages/frameworks/angular/src/forms.ts'),
       '@ns-experiment/angular': path.resolve(__dirname, '../../packages/frameworks/angular/src/index.ts'),
-      '@ns-experiment/core': path.resolve(__dirname, '../../packages/runtime/core/src/index.ts'),
+      '@ns-experiment/core': path.resolve(__dirname, '../../packages/runtime/core/core/src/index.ts'),
       '@ns-experiment/host': path.resolve(__dirname, '../../packages/hosts/core/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/runtime/kernel/src/index.ts'),
       '@triniwiz/nativescript-masonkit/angular': path.resolve(

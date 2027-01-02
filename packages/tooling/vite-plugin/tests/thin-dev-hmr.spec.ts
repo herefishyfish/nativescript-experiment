@@ -611,7 +611,7 @@ export function evaluateCascade() {
       resolve: {
         alias: {
           '@nativescript/core': join(repoRoot, 'packages', 'runtime', 'compat', 'core', 'src', 'index.ts'),
-          '@ns-experiment/core': join(repoRoot, 'packages', 'runtime', 'core', 'src', 'index.ts'),
+          '@ns-experiment/core': join(repoRoot, 'packages', 'runtime', 'core', 'core', 'src', 'index.ts'),
           '@ns-experiment/kernel': join(repoRoot, 'packages', 'runtime', 'kernel', 'src', 'index.ts'),
           '@ns-experiment/host': join(repoRoot, 'packages', 'hosts', 'core', 'src', 'index.ts'),
         },

@@ -183,7 +183,7 @@ function buildDtsDeclarations(pkgDir) {
   const tscBin = path.join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
   for (const pkgRel of [
     'runtime/kernel',
-    'runtime/core',
+    'runtime/core/core',
     'runtime/compat/core',
     'widgets/collection-view/core',
     'runtime/image-cache/core',
@@ -210,7 +210,7 @@ function buildDtsDeclarations(pkgDir) {
       [/from ['"]@ns-experiment\/core['"]/g, "from '../core/index.js'"],
     ],
   );
-  copyDtsTree(path.join(repoRoot, 'packages', 'runtime', 'core', 'dist'), path.join(typesDir, 'core'), [
+  copyDtsTree(path.join(repoRoot, 'packages', 'runtime', 'core', 'core', 'dist'), path.join(typesDir, 'core'), [
     [
       /export interface PlatformHostSlot \{[\s\S]*?\n\}/,
       [
@@ -638,6 +638,9 @@ function stagePackageFiles(pkgDir, { version, builtAar, withMason }) {
     implementation 'org.nativescript:fontmanager:1.0.20'
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
     implementation 'androidx.fragment:fragment-ktx:1.8.5'
+    implementation 'androidx.viewpager2:viewpager2:1.1.0'
+    implementation 'androidx.media3:media3-exoplayer:1.5.1'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.5.1'
 }
 
 android {
@@ -737,6 +740,7 @@ ${masonBatchAndroidGradleSnippet}`;
   mkdirSync(iosSrcDstDir, { recursive: true });
   const iosSourceDirs = [
     path.join(repoRoot, 'packages', 'hosts', 'ios', 'platforms', 'ios', 'src'),
+    path.join(repoRoot, 'packages', 'runtime', 'core', 'ios', 'platforms', 'ios', 'src'),
     path.join(repoRoot, 'packages', 'runtime', 'compat', 'ios', 'platforms', 'ios', 'src'),
     path.join(repoRoot, 'packages', 'runtime', 'image-cache', 'ios', 'platforms', 'ios', 'src'),
     path.join(repoRoot, 'packages', 'widgets', 'collection-view', 'ios', 'platforms', 'ios', 'src'),
@@ -780,7 +784,7 @@ ${masonBatchAndroidGradleSnippet}`;
     "  s.ios.deployment_target = '14.0'",
     "  s.swift_version         = '5.9'",
     "  s.source_files          = 'src/**/*.swift'",
-    "  s.frameworks            = 'UIKit', 'QuartzCore', 'Foundation', 'AVFoundation'",
+    "  s.frameworks            = 'UIKit', 'QuartzCore', 'Foundation', 'AVFoundation', 'Network'",
     ...(withMason ? ["  s.dependency            'Mason'"] : []),
     'end',
     '',

@@ -1,12 +1,18 @@
 LIBRARY node.exe
 EXPORTS
   napi_add_env_cleanup_hook
+  napi_call_function
+  napi_call_threadsafe_function
   napi_create_array_with_length
+  napi_create_arraybuffer
   napi_create_double
   napi_create_external
   napi_create_int32
   napi_create_object
+  napi_create_promise
   napi_create_string_utf8
+  napi_create_threadsafe_function
+  napi_create_typedarray
   napi_create_uint32
   napi_define_properties
   napi_get_array_length
@@ -15,6 +21,7 @@ EXPORTS
   napi_get_buffer_info
   napi_get_cb_info
   napi_get_element
+  napi_get_global
   napi_get_named_property
   napi_get_typedarray_info
   napi_get_undefined
@@ -29,8 +36,11 @@ EXPORTS
   napi_is_arraybuffer
   napi_is_buffer
   napi_is_typedarray
+  napi_release_threadsafe_function
+  napi_resolve_deferred
   napi_set_element
   napi_set_named_property
   napi_throw_error
   napi_throw_type_error
   napi_typeof
+  napi_unref_threadsafe_function

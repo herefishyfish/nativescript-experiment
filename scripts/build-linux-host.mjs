@@ -13,8 +13,9 @@
  *  - directly inside native Linux / WSL2 Ubuntu (`g++` + `pkg-config gtk4`)
  *  - from Windows PowerShell / cmd (delegates to `wsl -d Ubuntu` automatically)
  */
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -27,6 +28,7 @@ const repoRoot = path.resolve(__dirname, '..');
 const hostPackageName = '@ns-experiment/host-linux';
 const hostPkgDir = path.join(repoRoot, 'packages', 'hosts', 'linux');
 const sharedDesktopDir = path.join(repoRoot, 'packages', 'hosts', 'core', 'native', 'desktop');
+const linuxCoreSrcDir = path.join(repoRoot, 'packages', 'runtime', 'core', 'linux', 'platforms', 'linux', 'src');
 const masonNativeIncludeDir = getMasonNativeIncludeDir();
 const srcDir = path.join(hostPkgDir, 'platforms', 'linux', 'src');
 const napiIncludeDir = path.join(repoRoot, 'native', 'kernel-napi', 'include');
@@ -150,6 +152,10 @@ async function buildNativeLinux() {
     path.join(srcDir, 'NsGtk4Nodes.cpp'),
     path.join(srcDir, 'NsGtk4Props.cpp'),
     path.join(srcDir, 'NsGtk4Events.cpp'),
+    path.join(linuxCoreSrcDir, 'NsLinuxFileSystem.cpp'),
+    path.join(linuxCoreSrcDir, 'NsLinuxConnectivity.cpp'),
+    path.join(linuxCoreSrcDir, 'NsLinuxSettings.cpp'),
+    path.join(linuxCoreSrcDir, 'NsGtk4Dialogs.cpp'),
     ...pluginSources,
   ];
   for (const s of sources) {
@@ -172,10 +178,9 @@ async function buildNativeLinux() {
     .filter(Boolean);
 
   const cxx = process.env.CXX || 'g++';
-  const args = [
+  const commonFlags = [
     '-O2',
     '-std=c++17',
-    '-shared',
     '-fPIC',
     '-Wall',
     '-Wextra',
@@ -183,21 +188,17 @@ async function buildNativeLinux() {
     '-DBUILDING_NODE_EXTENSION',
     '-DNAPI_VERSION=8',
     '-DNS_HAS_GENERATED_PLUGINS',
+    '-DNS_HAS_LINUX_CORE_SERVICES',
+    // Put system pkg-config include dirs before workspace -I dirs so angle-bracket
+    // GTK4/GLib headers resolve immediately on local Linux fs instead of stat'ing 9P/WSL mounts.
+    ...pkgCflags,
     `-I${buildDir}`,
     `-I${napiIncludeDir}`,
     `-I${sharedDesktopDir}`,
     `-I${masonNativeIncludeDir}`,
     `-I${srcDir}`,
+    `-I${linuxCoreSrcDir}`,
     ...pluginIncludeDirs.map((dir) => `-I${dir}`),
-    ...pkgCflags,
-    ...sources,
-    '-o',
-    outAddon,
-    masonLinuxStaticLib,
-    ...pkgLibs,
-    '-lpthread',
-    '-ldl',
-    '-lm',
   ];
 
   console.log(`[build-linux-host] Mason static lib: ${masonLinuxStaticLib}`);
@@ -209,7 +210,45 @@ async function buildNativeLinux() {
   );
   console.log(`[build-linux-host] Compiling C++17 GTK4 native platform-view addon -> ${outAddon}`);
   const t0 = performance.now();
-  execFileSync(cxx, args, { cwd: repoRoot, stdio: 'inherit' });
+  const objDir = path.join(os.tmpdir(), `ns-linux-host-obj-${process.pid}`);
+  mkdirSync(objDir, { recursive: true });
+  const objFiles = sources.map((s, idx) =>
+    path.join(objDir, `${idx}_${path.basename(s)}.o`),
+  );
+  const concurrency = Math.max(1, Math.min(os.cpus().length || 4, sources.length));
+  try {
+    let nextIdx = 0;
+    const worker = async () => {
+      while (nextIdx < sources.length) {
+        const i = nextIdx++;
+        const compileArgs = [...commonFlags, '-c', sources[i], '-o', objFiles[i]];
+        await new Promise((resolve, reject) => {
+          const child = spawn(cxx, compileArgs, { cwd: repoRoot, stdio: 'inherit' });
+          child.on('error', reject);
+          child.on('exit', (code) => {
+            if (code === 0) resolve();
+            else reject(new Error(`${cxx} failed compiling ${sources[i]} (exit ${code})`));
+          });
+        });
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+    const linkArgs = [
+      '-shared',
+      '-o',
+      outAddon,
+      ...objFiles,
+      masonLinuxStaticLib,
+      ...pkgLibs,
+      '-lpthread',
+      '-ldl',
+      '-lm',
+    ];
+    execFileSync(cxx, linkArgs, { cwd: repoRoot, stdio: 'inherit' });
+  } finally {
+    rmSync(objDir, { recursive: true, force: true });
+  }
   const elapsedMs = (performance.now() - t0).toFixed(0);
 
   if (!existsSync(outAddon)) {

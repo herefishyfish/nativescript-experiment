@@ -33,7 +33,7 @@ function androidNodeBuiltinShim(): Plugin {
 export default defineConfig({
   resolve: {
     alias: {
-      '@ns-experiment/core': path.resolve(__dirname, '../../packages/runtime/core/src/index.ts'),
+      '@ns-experiment/core': path.resolve(__dirname, '../../packages/runtime/core/core/src/index.ts'),
       '@ns-experiment/host': path.resolve(__dirname, '../../packages/hosts/core/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/runtime/kernel/src/index.ts'),
       '@ns-experiment/layout-mason/batch-protocol': path.resolve(__dirname, '../../packages/layout/mason/core/src/batch-protocol.ts'),

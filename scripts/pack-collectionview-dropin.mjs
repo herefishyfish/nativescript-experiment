@@ -76,7 +76,7 @@ function ensureCoreDropinTypes(outDir) {
   const tscBin = path.join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
   for (const pkgRel of [
     'runtime/kernel',
-    'runtime/core',
+    'runtime/core/core',
     'runtime/compat/core',
     'widgets/collection-view/core',
   ]) {
@@ -98,7 +98,7 @@ function ensureCoreDropinTypes(outDir) {
   writeFileSync(
     coreIndexDts,
     [
-      `export * from '${path.join(repoRoot, 'packages', 'runtime', 'core', 'dist', 'index.js').replace(/\\/g, '/')}';`,
+      `export * from '${path.join(repoRoot, 'packages', 'runtime', 'core', 'core', 'dist', 'index.js').replace(/\\/g, '/')}';`,
       `export * from '${path.join(repoRoot, 'packages', 'runtime', 'compat', 'core', 'dist', 'index.js').replace(/\\/g, '/')}';`,
       `export * from '${path.join(repoRoot, 'packages', 'widgets', 'collection-view', 'core', 'dist', 'index.js').replace(/\\/g, '/')}';`,
       `export * from '${path.join(repoRoot, 'tools', 'core-dropin', 'src', 'collection-view-view.js').replace(/\\/g, '/')}';`,

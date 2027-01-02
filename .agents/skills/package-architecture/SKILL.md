@@ -57,7 +57,7 @@ packages/<group>/<feature>/
 | :--- | :--- | :--- | :--- | :--- |
 | **HTTP / WebSocket** | OkHttp (`okhttp3`) | `URLSession` / `URLSessionWebSocketTask` | WinHTTP (`winhttp.lib`) | `libcurl` |
 | **Crypto / Random** | `java.security` / `javax.crypto` (Conscrypt/BoringSSL) + `SecureRandom` | `CryptoKit` / `CommonCrypto` | Windows CNG (`bcrypt.lib`) | OpenSSL `libcrypto` (`EVP_*`) |
-| **Image Cache / Decode** | Glide (`NsGlideImageLoader.kt`) / `AImageDecoder` | `NSCache` / `URLCache` / `ImageIO` | WinHTTP + WIC (`windowscodecs.lib`) | `libcurl` + `GdkPixbuf` / `GdkTexture` |
+| **Image Cache / Decode** | Glide (`NsGlideImageLoader.kt`) | `NSCache` / `URLCache` / `ImageIO` | WinHTTP + WIC (`windowscodecs.lib`) | `libcurl` + `GdkPixbuf` / `GdkTexture` |
 | **Media / Video** | ExoPlayer / Media3 | `AVPlayer` | WinUI 3 `MediaPlayerElement` | GTK4 `GtkVideo` / `GtkPicture` |
 | **Navigation** | `ActionBar` / AndroidX `Fragment` | `UINavigationController` | WinUI 3 `CommandBar` + `Grid` stack | GTK4 `GtkHeaderBar` + `GtkStack` |
 | **File System** | NDK POSIX `<fcntl.h>` / `<sys/stat.h>` / `<dirent.h>` | `FileManager` / POSIX | Win32 `CreateFileW` / `ReadFile` / `WriteFile` | POSIX / XDG |
@@ -85,3 +85,4 @@ packages/<group>/<feature>/
    - Windows: `NS_NO_ACTIVATE=1 node scripts/e2e-windows.mjs --suite=all`
    - Linux (WSL2): `wsl -d Ubuntu -- bash -lc "cd /mnt/d/Code/NativeScript/next && node scripts/e2e-linux.mjs --suite=all"`
 6. **Hygiene audit:** Verify 0 hand-authored files `>= 1,000` lines, `0 any`, `0 as unknown as`, and no private paths or IP addresses.
+7. **Mobile native verification notes:** iOS Swift sources require macOS `xcodebuild` (cannot be compiled on Windows/Linux hosts), and Android native bridges (e.g. OkHttp fetch, Conscrypt/JCA crypto, Glide, Media3) should be smoke-tested on an Android emulator or physical device whenever modified.

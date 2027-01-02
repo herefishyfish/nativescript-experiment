@@ -862,8 +862,11 @@ describeWin('@ns-experiment/host-windows C++20 real WinUI 3 platform-view host',
       expect(dlgRes?.confirmed).toBe(true);
       expect(dlgRes?.nativeShown).toBe(false);
 
+      // Native Windows Core Services (`globalThis.__nsDialogs`) registered by `ns_windows_host.node`
+      // safely return non-blocking headless defaults (confirmed=false) without stealing OS focus.
+      expect(typeof (globalThis as Record<string, unknown>).__nsDialogs).toBe('object');
       await Dialogs.alert({ title: 'Core Alert', message: 'Non-blocking Win32' });
-      expect(await Dialogs.confirm({ title: 'Core Confirm', message: 'Proceed?' })).toBe(true);
+      expect(await Dialogs.confirm({ title: 'Core Confirm', message: 'Proceed?' })).toBe(false);
     } finally {
       unsubAnim();
       unregisterApp();

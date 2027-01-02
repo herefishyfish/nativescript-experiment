@@ -5,7 +5,7 @@
     "lib": ["ES2022"],
     "types": ["node"],
     "paths": {
-      "@ns-experiment/core": ["../../packages/runtime/core/src/index.ts"],
+      "@ns-experiment/core": ["../../packages/runtime/core/core/src/index.ts"],
       "@ns-experiment/host": ["../../packages/hosts/core/src/index.ts"],
       "@ns-experiment/kernel": ["../../packages/runtime/kernel/src/index.ts"],
       "@ns-experiment/layout-mason": ["../../packages/layout/mason/core/src/index.ts"],

@@ -1,4 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, pbkdf2Sync, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   crypto,
@@ -136,5 +139,17 @@ describe('@ns-experiment/web-crypto-linux (OpenSSL dlopen + C11 fallback bridge)
 
   it('throws NotSupportedError when bindings are missing', () => {
     expect(() => createLinuxCryptoBackend()).toThrow(/Linux OpenSSL\/POSIX crypto bindings/);
+  });
+
+  it('guards every OpenSSL EVP/HMAC/PBKDF2 int-length cast against INT_MAX overflow in NsWebCryptoLinux.cpp', () => {
+    const dir = path.dirname(fileURLToPath(import.meta.url));
+    const cppPath = path.resolve(dir, '../platforms/linux/src/NsWebCryptoLinux.cpp');
+    const cpp = readFileSync(cppPath, 'utf8');
+    expect(cpp).toContain('#include <climits>');
+    expect(cpp).toContain('size <= static_cast<size_t>(INT_MAX)');
+    expect(cpp).toContain('!fits_openssl_int(key_len)');
+    expect(cpp).toContain('!fits_openssl_int(password_len)');
+    expect(cpp).toContain('!fits_openssl_int(plaintext_len)');
+    expect(cpp).toContain('!fits_openssl_int(ciphertext_len)');
   });
 });

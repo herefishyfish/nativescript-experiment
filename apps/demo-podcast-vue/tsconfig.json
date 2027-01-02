@@ -6,7 +6,7 @@
     "types": ["node"],
     "exactOptionalPropertyTypes": false,
     "paths": {
-      "@ns-experiment/core": ["../../packages/runtime/core/src/index.ts"],
+      "@ns-experiment/core": ["../../packages/runtime/core/core/src/index.ts"],
       "@ns-experiment/host": ["../../packages/hosts/core/src/index.ts"],
       "@ns-experiment/image-cache": ["../../packages/runtime/image-cache/core/src/index.ts"],
       "@ns-experiment/kernel": ["../../packages/runtime/kernel/src/index.ts"],

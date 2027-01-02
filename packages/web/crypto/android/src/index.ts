@@ -91,7 +91,6 @@ export const ANDROID_CRYPTO_PROVIDERS = [
   'java.security.MessageDigest',
   'javax.crypto.Mac',
   'javax.crypto.Cipher',
-  'javax.crypto.SecretKeyFactory',
 ] as const;
 
 const WEB_CRYPTO_ERROR_NAMES = new Set<string>([
@@ -318,6 +317,13 @@ export function registerAndroidCryptoBackend(bridge?: AndroidCryptoBridge): void
     const resolved = bridge ?? resolveAndroidCryptoBridge();
     return resolved ? createAndroidCryptoBackend(resolved) : undefined;
   });
+}
+
+/**
+ * Platform-first installer matching sibling `@ns-experiment/web-*` packages.
+ */
+export function installAndroidWebCryptoPlatform(bridge?: AndroidCryptoBridge): void {
+  registerAndroidCryptoBackend(bridge);
 }
 
 /** Backwards-compatible alias for {@link registerAndroidCryptoBackend}. */

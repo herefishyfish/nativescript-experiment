@@ -4,7 +4,7 @@ import { defineConfig, type Plugin } from 'vite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
-const coreSrc = path.resolve(repoRoot, 'packages/runtime/core/src');
+const coreSrc = path.resolve(repoRoot, 'packages/runtime/core/core/src');
 const compatSrc = path.resolve(repoRoot, 'packages/runtime/compat/core/src');
 
 function androidNodeBuiltinShim(): Plugin {

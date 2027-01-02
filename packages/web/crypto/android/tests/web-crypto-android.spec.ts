@@ -23,6 +23,7 @@ import {
   ANDROID_CRYPTO_PROVIDERS,
   createAndroidCryptoBackend,
   installAndroidCryptoBackend,
+  installAndroidWebCryptoPlatform,
   isAndroidCryptoBridge,
   registerAndroidCryptoBackend,
   resolveAndroidCryptoBridge,
@@ -187,7 +188,10 @@ describe('@ns-experiment/web-crypto-android (Android platform JCA/Conscrypt brid
     expect(kotlinSource).toContain('java.security.MessageDigest');
     expect(kotlinSource).toContain('MessageDigest.isEqual');
     expect(kotlinSource).toContain('AES/GCM/NoPadding');
-    expect(kotlinSource).toContain('PBKDF2WithHmacSHA256');
+    expect(kotlinSource).toContain('javax.crypto.Mac');
+    expect(kotlinSource).toContain('SecretKeySpec(keyBytes, macAlg)');
+    expect(kotlinSource).not.toContain('Charsets.UTF_8');
+    expect(kotlinSource).not.toContain('PBEKeySpec');
     expect(kotlinSource.split('\n').length).toBeLessThan(850);
 
     const legacyCppDir = path.join(PACKAGE_ROOT, 'platforms', 'android', 'src', 'main', 'cpp');
@@ -444,5 +448,79 @@ describe('@ns-experiment/web-crypto-android (Android platform JCA/Conscrypt brid
       name: 'OperationError',
       message: expect.stringContaining('Conscrypt MessageDigest failure'),
     });
+  });
+
+  it('passes non-UTF-8 raw byte PBKDF2 passwords untouched without UTF-8 replacement corruption', async () => {
+    const rawPassword = new Uint8Array([0xff, 0xfe, 0x80, 0x00]);
+    const salt = new TextEncoder().encode('binary-salt');
+    const capturedPasswords: Uint8Array[] = [];
+
+    const bridge = createMockAndroidBridge();
+    const basePbkdf2 = bridge.pbkdf2DeriveBits.bind(bridge);
+    bridge.pbkdf2DeriveBits = (hashAlg, password, saltBytes, iterations, bitLength) => {
+      capturedPasswords.push(password.slice());
+      return basePbkdf2(hashAlg, password, saltBytes, iterations, bitLength);
+    };
+
+    installAndroidWebCryptoPlatform(bridge);
+
+    const key = await crypto.subtle.importKey('raw', rawPassword, { name: 'PBKDF2' }, false, [
+      'deriveBits',
+    ]);
+    const derived = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 10 },
+      key,
+      256,
+    );
+
+    expect(capturedPasswords).toHaveLength(1);
+    expect(Array.from(capturedPasswords[0]!)).toEqual([0xff, 0xfe, 0x80, 0x00]);
+
+    const expectedExact = pbkdf2Sync(rawPassword, salt, 10, 32, 'sha256');
+    expect(toHex(derived)).toBe(toHex(expectedExact));
+
+    // Must NOT match the corrupted UTF-8 replacement-char encoding (U+FFFD U+FFFD U+FFFD NUL)
+    const corruptedUtf8 = Buffer.from('\ufffd\ufffd\ufffd\u0000', 'utf8');
+    const corruptedDerived = pbkdf2Sync(corruptedUtf8, salt, 10, 32, 'sha256');
+    expect(toHex(derived)).not.toBe(toHex(corruptedDerived));
+  });
+
+  it('auto-detects globalThis.org.nativescript.experiment.webcrypto.NsAndroidCryptoBridge without manual registration', async () => {
+    const origOrg = Reflect.get(globalThis, 'org');
+    const bridge = createMockAndroidBridge();
+    const digestSpy = vi.spyOn(bridge, 'digest');
+
+    try {
+      Object.defineProperty(globalThis, 'org', {
+        value: {
+          nativescript: {
+            experiment: {
+              webcrypto: {
+                NsAndroidCryptoBridge: bridge,
+              },
+            },
+          },
+        },
+        writable: true,
+        configurable: true,
+      });
+
+      expect(getActiveCryptoBackendSource()).toBe('platform');
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('abc'));
+      expect(toHex(digest)).toBe(
+        'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+      );
+      expect(digestSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      if (origOrg === undefined) {
+        Reflect.deleteProperty(globalThis, 'org');
+      } else {
+        Object.defineProperty(globalThis, 'org', {
+          value: origOrg,
+          writable: true,
+          configurable: true,
+        });
+      }
+    }
   });
 });

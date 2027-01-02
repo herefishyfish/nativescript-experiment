@@ -5,10 +5,8 @@ import java.security.SecureRandom
 import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.Mac
-import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.IvParameterSpec
-import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
@@ -160,6 +158,11 @@ object NsAndroidCryptoBridge {
         return cipher.doFinal(ciphertext)
     }
 
+    /**
+     * RFC 2898 PBKDF2-HMAC composed directly over platform `javax.crypto.Mac`
+     * (BoringSSL/Conscrypt) using raw password bytes without UTF-8 transcoding,
+     * preserving arbitrary binary passwords losslessly.
+     */
     @JvmStatic
     fun pbkdf2DeriveBits(
         hashAlg: String,
@@ -168,22 +171,58 @@ object NsAndroidCryptoBridge {
         iterations: Int,
         bitLength: Int,
     ): ByteArray {
-        val pbkdf2Alg = normalizePbkdf2Algorithm(hashAlg)
+        val macAlg = normalizeHmacAlgorithm(hashAlg)
+        val hashLen = hashDigestLength(hashAlg)
         require(iterations >= 1) { "PBKDF2 iterations must be >= 1 (got $iterations)" }
         require(bitLength >= 0 && bitLength % 8 == 0) {
             "PBKDF2 bitLength must be a non-negative multiple of 8 (got $bitLength)"
         }
-        if (bitLength == 0) {
+        val lengthBytes = bitLength / 8
+        if (lengthBytes == 0) {
             return ByteArray(0)
         }
-        val passwordChars = String(password, Charsets.UTF_8).toCharArray()
-        val spec = PBEKeySpec(passwordChars, salt, iterations, bitLength)
-        return try {
-            SecretKeyFactory.getInstance(pbkdf2Alg).generateSecret(spec).encoded
-        } finally {
-            spec.clearPassword()
-            passwordChars.fill('\u0000')
+        // RFC 2104 treats a 0-byte key identically to a zero-padded key block;
+        // SecretKeySpec rejects 0-length arrays, so pass a single zero byte.
+        val keyBytes = if (password.isEmpty()) ByteArray(1) else password
+        val mac = Mac.getInstance(macAlg)
+        mac.init(SecretKeySpec(keyBytes, macAlg))
+
+        val blockCount = (lengthBytes + hashLen - 1) / hashLen
+        val dk = ByteArray(lengthBytes)
+        val intBlock = ByteArray(4)
+        var offset = 0
+        for (blockIndex in 1..blockCount) {
+            intBlock[0] = (blockIndex ushr 24).toByte()
+            intBlock[1] = (blockIndex ushr 16).toByte()
+            intBlock[2] = (blockIndex ushr 8).toByte()
+            intBlock[3] = blockIndex.toByte()
+
+            mac.reset()
+            if (salt.isNotEmpty()) {
+                mac.update(salt)
+            }
+            mac.update(intBlock)
+            var u = mac.doFinal()
+            val t = u.copyOf()
+            try {
+                for (iter in 2..iterations) {
+                    mac.reset()
+                    val nextU = mac.doFinal(u)
+                    u.fill(0)
+                    u = nextU
+                    for (j in 0 until hashLen) {
+                        t[j] = (t[j].toInt() xor u[j].toInt()).toByte()
+                    }
+                }
+                val toCopy = minOf(hashLen, lengthBytes - offset)
+                System.arraycopy(t, 0, dk, offset, toCopy)
+                offset += toCopy
+            } finally {
+                u.fill(0)
+                t.fill(0)
+            }
         }
+        return dk
     }
 
     /**
@@ -267,15 +306,6 @@ object NsAndroidCryptoBridge {
             "SHA-384" -> "HmacSHA384"
             "SHA-512" -> "HmacSHA512"
             else -> throw IllegalArgumentException("Unsupported HMAC hash algorithm: $algorithm")
-        }
-
-    private fun normalizePbkdf2Algorithm(algorithm: String): String =
-        when (canonicalHashKey(algorithm)) {
-            "SHA-1" -> "PBKDF2WithHmacSHA1"
-            "SHA-256" -> "PBKDF2WithHmacSHA256"
-            "SHA-384" -> "PBKDF2WithHmacSHA384"
-            "SHA-512" -> "PBKDF2WithHmacSHA512"
-            else -> throw IllegalArgumentException("Unsupported PBKDF2 hash algorithm: $algorithm")
         }
 
     private fun hashDigestLength(algorithm: String): Int =

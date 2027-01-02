@@ -146,6 +146,7 @@ typedef struct {
 NS_NAPI_EXTERN_C_START
 
 NAPI_EXTERN napi_status NAPI_CDECL napi_add_env_cleanup_hook(napi_env env, void (*fun)(void* arg), void* arg);
+NAPI_EXTERN napi_status NAPI_CDECL napi_get_global(napi_env env, napi_value* result);
 NAPI_EXTERN napi_status NAPI_CDECL napi_get_undefined(napi_env env, napi_value* result);
 NAPI_EXTERN napi_status NAPI_CDECL napi_get_boolean(napi_env env, bool value, napi_value* result);
 NAPI_EXTERN napi_status NAPI_CDECL napi_create_object(napi_env env, napi_value* result);

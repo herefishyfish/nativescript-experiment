@@ -1,7 +1,3 @@
-import { existsSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
 export type MasonAndroidAbi = 'arm64-v8a' | 'x86_64';
 
 export const MASON_ANDROID_PACKAGE_NAME = '@ns-experiment/layout-mason-android';
@@ -39,28 +35,69 @@ export const MASON_ANDROID_BATCH_METADATA: MasonAndroidBatchMetadata = Object.fr
   magic: MASON_ANDROID_BATCH_MAGIC,
 });
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const PACKAGE_ROOT = path.resolve(__dirname, '..');
+function resolvePackageRoot(): string {
+  try {
+    if (typeof import.meta.url === 'string' && import.meta.url.startsWith('file://')) {
+      let pathname = decodeURIComponent(import.meta.url.replace(/^file:\/\/(?:localhost)?/i, ''));
+      const isWinDrive = /^\/[A-Za-z]:\//.test(pathname);
+      if (isWinDrive) {
+        pathname = pathname.slice(1);
+      }
+      const normalized = pathname.replace(/\\/g, '/').replace(/\/+$/, '');
+      const srcIdx = normalized.lastIndexOf('/');
+      const rootIdx = srcIdx > 0 ? normalized.lastIndexOf('/', srcIdx - 1) : -1;
+      if (rootIdx > 0) {
+        const root = normalized.slice(0, rootIdx);
+        return isWinDrive ? root.replace(/\//g, '\\') : root;
+      }
+    }
+  } catch {
+    // Non-file bundle runtime (e.g. Android V8 bundle)
+  }
+  return '.';
+}
+
+function joinLocalPath(base: string, ...segments: string[]): string {
+  const sep = /^[A-Za-z]:\\/.test(base) ? '\\' : '/';
+  return [base.replace(/[\\/]+$/, ''), ...segments].join(sep);
+}
+
+interface NodeProcessWithBuiltin {
+  readonly versions?: { readonly node?: string };
+  getBuiltinModule?(id: string): unknown;
+}
+
+const PACKAGE_ROOT = resolvePackageRoot();
 
 export function getMasonAndroidPackageRoot(): string {
   return PACKAGE_ROOT;
 }
 
 export function getMasonAndroidPlatformDir(): string {
-  return path.join(PACKAGE_ROOT, 'platforms', 'android');
+  return joinLocalPath(PACKAGE_ROOT, 'platforms', 'android');
 }
 
 export function getModularMasonAarPath(): string {
-  return path.join(getMasonAndroidPlatformDir(), 'libs', MASON_ANDROID_MODULAR_AAR_NAME);
+  return joinLocalPath(getMasonAndroidPlatformDir(), 'libs', MASON_ANDROID_MODULAR_AAR_NAME);
 }
 
 export function isModularMasonAarAvailable(): boolean {
-  return existsSync(getModularMasonAarPath());
+  const proc = Reflect.get(globalThis, 'process') as NodeProcessWithBuiltin | undefined;
+  if (!proc?.versions?.node || typeof proc.getBuiltinModule !== 'function') {
+    return false;
+  }
+  const fsMod = proc.getBuiltinModule('node:fs');
+  if (typeof fsMod === 'object' && fsMod !== null) {
+    const existsSyncFn = Reflect.get(fsMod, 'existsSync');
+    if (typeof existsSyncFn === 'function') {
+      return Boolean(Reflect.apply(existsSyncFn, fsMod, [getModularMasonAarPath()]));
+    }
+  }
+  return false;
 }
 
 export function getMasonAndroidBatchAdapterPath(): string {
-  return path.join(
+  return joinLocalPath(
     getMasonAndroidPlatformDir(),
     'java',
     'org',
@@ -71,5 +108,5 @@ export function getMasonAndroidBatchAdapterPath(): string {
 }
 
 export function getMasonAndroidIncludeGradlePath(): string {
-  return path.join(getMasonAndroidPlatformDir(), 'include.gradle');
+  return joinLocalPath(getMasonAndroidPlatformDir(), 'include.gradle');
 }

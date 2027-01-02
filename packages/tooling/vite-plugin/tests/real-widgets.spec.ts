@@ -116,7 +116,7 @@ describe('zero-manifest inspection of real workspace widget packages', () => {
   });
 
   it('validates real workspace @ns-experiment/core and @ns-experiment/compat cleanly on android, ios, windows, and linux', () => {
-    const corePkg = inspectPackage(resolve(packagesRoot, 'runtime', 'core'));
+    const corePkg = inspectPackage(resolve(packagesRoot, 'runtime', 'core', 'core'));
     const compatPkg = inspectPackage(resolve(packagesRoot, 'runtime', 'compat', 'core'));
     const compatAndroidPkg = inspectPackage(resolve(packagesRoot, 'runtime', 'compat', 'android'));
     const compatIosPkg = inspectPackage(resolve(packagesRoot, 'runtime', 'compat', 'ios'));

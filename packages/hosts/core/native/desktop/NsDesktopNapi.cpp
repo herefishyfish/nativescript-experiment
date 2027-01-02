@@ -4,6 +4,12 @@
 #include <string>
 #include <vector>
 
+#if defined(NS_HAS_WINDOWS_CORE_SERVICES)
+extern "C" napi_status nsRegisterWindowsCoreServices(napi_env env, napi_value global);
+#elif defined(NS_HAS_LINUX_CORE_SERVICES)
+extern "C" bool nsRegisterLinuxCoreServices(napi_env env, napi_value global);
+#endif
+
 using namespace ns::desktop;
 using namespace ns::desktop::napi_helpers;
 
@@ -754,6 +760,21 @@ napi_value InitModule(napi_env env, napi_value exports) {
     { "simulateLongPress",       nullptr, NapiSimulateLongPress,       nullptr, nullptr, nullptr, napi_default, nullptr },
   };
   napi_define_properties(env, exports, sizeof(props) / sizeof(props[0]), props);
+#if defined(NS_HAS_WINDOWS_CORE_SERVICES)
+  {
+    napi_value global = nullptr;
+    if (napi_get_global(env, &global) == napi_ok && global != nullptr) {
+      nsRegisterWindowsCoreServices(env, global);
+    }
+  }
+#elif defined(NS_HAS_LINUX_CORE_SERVICES)
+  {
+    napi_value global = nullptr;
+    if (napi_get_global(env, &global) == napi_ok && global != nullptr) {
+      nsRegisterLinuxCoreServices(env, global);
+    }
+  }
+#endif
   napi_add_env_cleanup_hook(
     env,
     [](void*) {

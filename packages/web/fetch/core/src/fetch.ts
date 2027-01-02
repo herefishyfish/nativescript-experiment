@@ -15,6 +15,7 @@
  * cloning, and `bodyUsed` state remain strictly in JS so callers only cross the
  * native FFI boundary for actual network I/O (`transport.send`).
  */
+import { resolveAutoAndroidFetchTransport } from './android-auto.js';
 import { Headers, type HeadersInit } from './headers.js';
 
 export type BodyInit = string | Uint8Array | ArrayBuffer | ArrayBufferView | null;
@@ -404,6 +405,10 @@ function dispatchFetch(request: Request): Promise<FetchTransportResponse> {
   }
   if (platformFetchTransport !== undefined) {
     return platformFetchTransport.send(request);
+  }
+  const autoAndroid = resolveAutoAndroidFetchTransport();
+  if (autoAndroid !== undefined) {
+    return autoAndroid.send(request);
   }
   const hostFetch = resolveHostFetch();
   if (hostFetch !== undefined) {

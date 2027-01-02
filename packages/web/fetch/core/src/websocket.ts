@@ -12,6 +12,8 @@
  * URL/subprotocol validation, readyState transitions, bufferedAmount tracking,
  * and event dispatch stay in pure JS; FFI is crossed only for socket I/O frames.
  */
+import { resolveAutoAndroidWebSocketTransport } from './android-auto.js';
+
 export type WebSocketData = string | ArrayBuffer | ArrayBufferView;
 
 export interface WebSocketEvent {
@@ -250,13 +252,18 @@ export class WebSocket {
     } else if (platformWsTransportFactory !== undefined) {
       this._connection = platformWsTransportFactory(urlStr, protoList, callbacks);
     } else {
-      const hostWs = resolveHostWebSocket();
-      if (hostWs !== undefined) {
-        this._connection = createHostWebSocketConnection(hostWs, urlStr, protoList, callbacks);
+      const autoAndroidWs = resolveAutoAndroidWebSocketTransport();
+      if (autoAndroidWs !== undefined) {
+        this._connection = autoAndroidWs(urlStr, protoList, callbacks);
       } else {
-        throw new TypeError(
-          'No WebSocketTransport override, platform WebSocket transport, or host globalThis.WebSocket is available.',
-        );
+        const hostWs = resolveHostWebSocket();
+        if (hostWs !== undefined) {
+          this._connection = createHostWebSocketConnection(hostWs, urlStr, protoList, callbacks);
+        } else {
+          throw new TypeError(
+            'No WebSocketTransport override, platform WebSocket transport, or host globalThis.WebSocket is available.',
+          );
+        }
       }
     }
   }

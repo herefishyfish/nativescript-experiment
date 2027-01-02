@@ -1,0 +1,12 @@
+{
+  "extends": "../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "paths": {
+      "@ns-experiment/core": ["../core/dist/index.d.ts"],
+      "@ns-experiment/core/file-system": ["../core/dist/file-system/index.d.ts"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}

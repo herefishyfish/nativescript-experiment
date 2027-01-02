@@ -30,6 +30,13 @@ describe('@ns-experiment/image-cache-linux', () => {
     expect(cpp).toContain('size-prepared');
     expect(cpp).not.toContain('isJpegSofMarker');
     expect(cpp).toContain('dlopen("libcurl.so.4"');
+    expect(cpp).toContain('kOptRedirProtocolsStr');
+    expect(cpp).toContain('"http,https"');
+    expect(cpp).toContain('kOptRedirProtocols');
+    expect(cpp).toContain('scanExistingDiskCache');
+    expect(cpp).toContain('::opendir(');
+    expect(cpp).toContain('::readdir(');
+    expect(cpp).toContain('::stat(');
     expect(cpp).toContain('XDG_CACHE_HOME');
     expect(cpp).toContain('GdkTexture');
     expect(cpp).toContain('NsDesktopWidgetPlugin');

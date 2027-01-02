@@ -22,6 +22,7 @@
  *   backend swaps.
  * - Usage validation and key metadata checks run in pure JS before crossing FFI.
  */
+import { resolveAutoAndroidCryptoBackend } from './android-auto.js';
 import { createNamedError } from './native-adapter.js';
 import type {
   AlgorithmIdentifier,
@@ -198,7 +199,7 @@ export function getActiveCryptoBackendSource(): CryptoBackendSource {
   if (activeBackend !== undefined) {
     return 'override';
   }
-  if (resolvePlatformBackend() !== undefined) {
+  if (resolvePlatformBackend() !== undefined || resolveAutoAndroidCryptoBackend() !== undefined) {
     return 'platform';
   }
   if (detectHostCryptoBackend() !== undefined) {
@@ -211,7 +212,7 @@ function resolveBackend(): CryptoBackend {
   if (activeBackend !== undefined) {
     return activeBackend;
   }
-  const platformBackend = resolvePlatformBackend();
+  const platformBackend = resolvePlatformBackend() ?? resolveAutoAndroidCryptoBackend();
   if (platformBackend !== undefined) {
     return platformBackend;
   }

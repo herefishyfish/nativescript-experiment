@@ -440,7 +440,7 @@ export {
       resolve: {
         alias: {
           '@ns-experiment/xml': resolve(repoRoot, 'packages/runtime/xml/src/index.ts'),
-          '@ns-experiment/core': resolve(repoRoot, 'packages/runtime/core/src/index.ts'),
+          '@ns-experiment/core': resolve(repoRoot, 'packages/runtime/core/core/src/index.ts'),
           '@ns-experiment/kernel': resolve(repoRoot, 'packages/runtime/kernel/src/index.ts'),
           '@ns-experiment/layout-mason': resolve(
             repoRoot,

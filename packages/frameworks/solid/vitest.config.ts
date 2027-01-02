@@ -19,7 +19,7 @@ export default defineConfig({
   resolve: {
     dedupe: ['solid-js'],
     alias: {
-      '@ns-experiment/core': path.resolve(__dirname, '../../runtime/core/src/index.ts'),
+      '@ns-experiment/core': path.resolve(__dirname, '../../runtime/core/core/src/index.ts'),
       '@ns-experiment/host': path.resolve(__dirname, '../../hosts/core/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../../runtime/kernel/src/index.ts'),
       '@ns-experiment/layout-mason/batch-protocol': path.resolve(__dirname, '../../layout/mason/core/src/batch-protocol.ts'),

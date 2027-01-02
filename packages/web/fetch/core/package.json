@@ -47,6 +47,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
+  "optionalDependencies": {
+    "@ns-experiment/web-fetch-android": "workspace:*",
+    "@ns-experiment/web-fetch-ios": "workspace:*",
+    "@ns-experiment/web-fetch-windows": "workspace:*",
+    "@ns-experiment/web-fetch-linux": "workspace:*"
+  },
   "peerDependencies": {
     "vitest": "^5.0.0"
   },

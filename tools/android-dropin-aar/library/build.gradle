@@ -36,6 +36,7 @@ def nsWidgetKotlinDirs = [
     new File(nsRepoRoot, "packages/widgets/text/platforms/android/java"),
     new File(nsRepoRoot, "packages/widgets/image/platforms/android/java"),
     new File(nsRepoRoot, "packages/widgets/collection-view/android/platforms/android/src/main/java"),
+    new File(nsRepoRoot, "packages/runtime/core/android/platforms/android/src/main/java"),
     new File(nsRepoRoot, "packages/runtime/image-cache/android/platforms/android/src/main/java"),
     new File(nsRepoRoot, "packages/widgets/media/android/platforms/android/src/main/java"),
     new File(nsRepoRoot, "packages/widgets/navigation/android/platforms/android/src/main/java"),

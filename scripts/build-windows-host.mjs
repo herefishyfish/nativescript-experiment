@@ -34,6 +34,7 @@ const repoRoot = path.resolve(__dirname, '..');
 const hostPackageName = '@ns-experiment/host-windows';
 const hostPkgDir = path.join(repoRoot, 'packages', 'hosts', 'windows');
 const sharedDesktopNativeDir = path.join(repoRoot, 'packages', 'hosts', 'core', 'native', 'desktop');
+const windowsCoreSrcDir = path.join(repoRoot, 'packages', 'runtime', 'core', 'windows', 'platforms', 'windows', 'src');
 const masonNativeIncludeDir = getMasonNativeIncludeDir();
 const srcDir = path.join(hostPkgDir, 'platforms', 'windows', 'src');
 const defPath = path.join(hostPkgDir, 'platforms', 'windows', 'node_napi.def');
@@ -407,6 +408,10 @@ async function main() {
     path.join(srcDir, 'NsWinUIProps.cpp'),
     path.join(srcDir, 'NsWinUIBackend.cpp'),
     path.join(srcDir, 'NsWinUIEvents.cpp'),
+    path.join(windowsCoreSrcDir, 'NsWin32FileSystem.cpp'),
+    path.join(windowsCoreSrcDir, 'NsWin32Connectivity.cpp'),
+    path.join(windowsCoreSrcDir, 'NsWin32Settings.cpp'),
+    path.join(windowsCoreSrcDir, 'NsWinUIDialogs.cpp'),
     ...pluginSources,
   ];
   for (const s of sources) {
@@ -430,6 +435,8 @@ async function main() {
     'gdi32.lib',
     'ole32.lib',
     'oleaut32.lib',
+    'shell32.lib',
+    'iphlpapi.lib',
     'ws2_32.lib',
     'userenv.lib',
     'bcrypt.lib',
@@ -463,6 +470,7 @@ async function main() {
       '/DBUILDING_NODE_EXTENSION',
       '/DNAPI_VERSION=8',
       '/DNS_HAS_GENERATED_PLUGINS',
+      '/DNS_HAS_WINDOWS_CORE_SERVICES',
       '/DMICROSOFT_WINDOWSAPPSDK_SELFCONTAINED=1',
       `/I${q(buildDir)}`,
       `/I${q(winrtGenDir)}`,
@@ -471,6 +479,7 @@ async function main() {
       `/I${q(sharedDesktopNativeDir)}`,
       `/I${q(masonNativeIncludeDir)}`,
       `/I${q(srcDir)}`,
+      `/I${q(windowsCoreSrcDir)}`,
       ...pluginIncludeDirs.map((dir) => `/I${q(dir)}`),
       `/Fo${q(buildDir + '\\\\')}`,
       `/Fe${q(outAddon)}`,

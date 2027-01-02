@@ -37,7 +37,7 @@ export default defineConfig({
         __dirname,
         '../../packages/frameworks/angular/src/index.ts',
       ),
-      '@ns-experiment/core': path.resolve(__dirname, '../../packages/runtime/core/src/index.ts'),
+      '@ns-experiment/core': path.resolve(__dirname, '../../packages/runtime/core/core/src/index.ts'),
       '@ns-experiment/host': path.resolve(__dirname, '../../packages/hosts/core/src/index.ts'),
       '@ns-experiment/image-cache': path.resolve(
         __dirname,

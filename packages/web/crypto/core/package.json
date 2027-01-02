@@ -20,6 +20,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
+  "optionalDependencies": {
+    "@ns-experiment/web-crypto-android": "workspace:*",
+    "@ns-experiment/web-crypto-ios": "workspace:*",
+    "@ns-experiment/web-crypto-windows": "workspace:*",
+    "@ns-experiment/web-crypto-linux": "workspace:*"
+  },
   "peerDependencies": {
     "vitest": "^5.0.0"
   },

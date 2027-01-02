@@ -186,7 +186,7 @@ function resolveCoreTypePaths(tscBin, outDir) {
   ].find((p) => existsSync(p));
 
   if (!coreIndexDts) {
-    const corePkgRoot = path.join(repoRoot, 'packages', 'runtime', 'core');
+    const corePkgRoot = path.join(repoRoot, 'packages', 'runtime', 'core', 'core');
     const fallbackCoreDts = path.join(corePkgRoot, 'dist', 'index.d.ts');
     if (!existsSync(fallbackCoreDts)) {
       execFileSync(process.execPath, [tscBin, '-p', path.join(corePkgRoot, 'tsconfig.json')], {
@@ -216,7 +216,7 @@ function compileWorkspaceDependencies(tscBin, flavors) {
   console.log('[pack-flavor-dropins] 1. Compiling shared host/widget & flavor TypeScript declarations...');
   const pkgsToCompile = [
     'runtime/kernel',
-    'runtime/core',
+    'runtime/core/core',
     'hosts/core',
     'widgets/animations',
     'widgets/navigation/core',

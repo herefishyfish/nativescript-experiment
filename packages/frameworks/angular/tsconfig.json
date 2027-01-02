@@ -5,7 +5,7 @@
     "outDir": "dist",
     "types": ["node"],
     "paths": {
-      "@ns-experiment/core": ["../../runtime/core/dist/index.d.ts"],
+      "@ns-experiment/core": ["../../runtime/core/core/dist/index.d.ts"],
       "@ns-experiment/host": ["../../hosts/core/dist/index.d.ts"],
       "@ns-experiment/host/*": ["../../hosts/core/dist/*.d.ts"],
       "@ns-experiment/kernel": ["../../runtime/kernel/dist/index.d.ts"],

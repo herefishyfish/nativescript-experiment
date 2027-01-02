@@ -55,7 +55,7 @@ const legacyRoot = canonicalPath(locateLegacyAutomatedRoot());
 const legacyRootNormalized = path.resolve(legacyRoot).toLowerCase();
 const compatBarrel = canonicalPath(path.resolve(repoRoot, 'apps/automated/nativescript-core-compat.ts'));
 const compatIndex = canonicalPath(path.resolve(repoRoot, 'packages/runtime/compat/core/src/index.ts'));
-const coreAppIndex = canonicalPath(path.resolve(repoRoot, 'packages/runtime/core/src/application/index.ts'));
+const coreAppIndex = canonicalPath(path.resolve(repoRoot, 'packages/runtime/core/core/src/application/index.ts'));
 const tkUnitAndroid = canonicalPath(path.resolve(__dirname, 'src/tk-unit-android.ts'));
 const layoutHelperAndroid = canonicalPath(path.resolve(__dirname, 'src/layout-helper-android.ts'));
 
@@ -69,26 +69,26 @@ const STRICT_CORE_SUBPATHS = new Map<string, string>([
   ['@nativescript/core', compatBarrel],
   ['@nativescript/core/application', coreAppIndex],
   ['@nativescript/core/application/helpers-common', coreAppIndex],
-  ['@nativescript/core/application-settings', p('packages/runtime/core/src/application-settings.ts')],
-  ['@nativescript/core/color', p('packages/runtime/core/src/color/index.ts')],
-  ['@nativescript/core/connectivity', p('packages/runtime/core/src/connectivity/index.ts')],
-  ['@nativescript/core/file-system', p('packages/runtime/core/src/file-system/index.ts')],
-  ['@nativescript/core/fps-meter', p('packages/runtime/core/src/fps-meter.ts')],
-  ['@nativescript/core/globals', p('packages/runtime/core/src/globals.ts')],
-  ['@nativescript/core/http', p('packages/runtime/core/src/http.ts')],
-  ['@nativescript/core/http/http-request-internal', p('packages/runtime/core/src/http.ts')],
-  ['@nativescript/core/image-asset', p('packages/runtime/core/src/image-asset.ts')],
-  ['@nativescript/core/image-source', p('packages/runtime/core/src/image-source.ts')],
-  ['@nativescript/core/platform', p('packages/runtime/core/src/platform/index.ts')],
-  ['@nativescript/core/profiling', p('packages/runtime/core/src/profiling.ts')],
-  ['@nativescript/core/trace', p('packages/runtime/core/src/trace/index.ts')],
-  ['@nativescript/core/utils', p('packages/runtime/core/src/utils/index.ts')],
-  ['@nativescript/core/utils/lazy', p('packages/runtime/core/src/lazy.ts')],
-  ['@nativescript/core/utils/types', p('packages/runtime/core/src/utils/index.ts')],
-  ['@nativescript/core/timer', p('packages/runtime/core/src/timer.ts')],
-  ['@nativescript/core/xhr', p('packages/runtime/core/src/xhr.ts')],
-  ['@nativescript/core/ui/dialogs', p('packages/runtime/core/src/dialogs.ts')],
-  ['@nativescript/core/ui/image-cache', p('packages/runtime/core/src/image-cache.ts')],
+  ['@nativescript/core/application-settings', p('packages/runtime/core/core/src/application-settings.ts')],
+  ['@nativescript/core/color', p('packages/runtime/core/core/src/color/index.ts')],
+  ['@nativescript/core/connectivity', p('packages/runtime/core/core/src/connectivity/index.ts')],
+  ['@nativescript/core/file-system', p('packages/runtime/core/core/src/file-system/index.ts')],
+  ['@nativescript/core/fps-meter', p('packages/runtime/core/core/src/fps-meter.ts')],
+  ['@nativescript/core/globals', p('packages/runtime/core/core/src/globals.ts')],
+  ['@nativescript/core/http', p('packages/runtime/core/core/src/http.ts')],
+  ['@nativescript/core/http/http-request-internal', p('packages/runtime/core/core/src/http.ts')],
+  ['@nativescript/core/image-asset', p('packages/runtime/core/core/src/image-asset.ts')],
+  ['@nativescript/core/image-source', p('packages/runtime/core/core/src/image-source.ts')],
+  ['@nativescript/core/platform', p('packages/runtime/core/core/src/platform/index.ts')],
+  ['@nativescript/core/profiling', p('packages/runtime/core/core/src/profiling.ts')],
+  ['@nativescript/core/trace', p('packages/runtime/core/core/src/trace/index.ts')],
+  ['@nativescript/core/utils', p('packages/runtime/core/core/src/utils/index.ts')],
+  ['@nativescript/core/utils/lazy', p('packages/runtime/core/core/src/lazy.ts')],
+  ['@nativescript/core/utils/types', p('packages/runtime/core/core/src/utils/index.ts')],
+  ['@nativescript/core/timer', p('packages/runtime/core/core/src/timer.ts')],
+  ['@nativescript/core/xhr', p('packages/runtime/core/core/src/xhr.ts')],
+  ['@nativescript/core/ui/dialogs', p('packages/runtime/core/core/src/dialogs.ts')],
+  ['@nativescript/core/ui/image-cache', p('packages/runtime/core/core/src/image-cache.ts')],
   ['@nativescript/core/core-types', p('packages/runtime/compat/core/src/core-types.ts')],
   ['@nativescript/core/data/observable', p('packages/runtime/compat/core/src/observable.ts')],
   ['@nativescript/core/data/observable-array', p('packages/runtime/compat/core/src/observable.ts')],
@@ -385,7 +385,7 @@ export default defineConfig({
   resolve: {
     preserveSymlinks: false,
     alias: {
-      '@ns-experiment/core': p('packages/runtime/core/src/index.ts'),
+      '@ns-experiment/core': p('packages/runtime/core/core/src/index.ts'),
       '@ns-experiment/compat': p('packages/runtime/compat/core/src/index.ts'),
     },
   },

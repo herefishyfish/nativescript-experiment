@@ -151,38 +151,38 @@ function collectBarrelExports(filePath) {
  * Build the honest map of implemented `@nativescript/core` subpaths and exported symbols.
  */
 function inspectImplementedApi() {
-  const coreIndex = path.resolve(REPO_ROOT, 'packages/runtime/core/src/index.ts');
+  const coreIndex = path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/index.ts');
   const compatIndex = path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/index.ts');
   const coreExports = collectBarrelExports(coreIndex);
   const compatExports = collectBarrelExports(compatIndex);
   const rootExports = new Set([...coreExports, ...compatExports]);
 
   const subpathMap = new Map([
-    ['@nativescript/core/application', path.resolve(REPO_ROOT, 'packages/runtime/core/src/application/index.ts')],
-    ['@nativescript/core/application-settings', path.resolve(REPO_ROOT, 'packages/runtime/core/src/application-settings.ts')],
-    ['@nativescript/core/color', path.resolve(REPO_ROOT, 'packages/runtime/core/src/color/index.ts')],
-    ['@nativescript/core/connectivity', path.resolve(REPO_ROOT, 'packages/runtime/core/src/connectivity/index.ts')],
-    ['@nativescript/core/dev-api', path.resolve(REPO_ROOT, 'packages/runtime/core/src/dev-api.ts')],
-    ['@nativescript/core/file-system', path.resolve(REPO_ROOT, 'packages/runtime/core/src/file-system/index.ts')],
-    ['@nativescript/core/fps-meter', path.resolve(REPO_ROOT, 'packages/runtime/core/src/fps-meter.ts')],
-    ['@nativescript/core/globals', path.resolve(REPO_ROOT, 'packages/runtime/core/src/globals.ts')],
-    ['@nativescript/core/http', path.resolve(REPO_ROOT, 'packages/runtime/core/src/http.ts')],
-    ['@nativescript/core/http/http-request-internal', path.resolve(REPO_ROOT, 'packages/runtime/core/src/http.ts')],
-    ['@nativescript/core/image-asset', path.resolve(REPO_ROOT, 'packages/runtime/core/src/image-asset.ts')],
-    ['@nativescript/core/image-source', path.resolve(REPO_ROOT, 'packages/runtime/core/src/image-source.ts')],
-    ['@nativescript/core/platform', path.resolve(REPO_ROOT, 'packages/runtime/core/src/platform/index.ts')],
-    ['@nativescript/core/profiling', path.resolve(REPO_ROOT, 'packages/runtime/core/src/profiling.ts')],
-    ['@nativescript/core/trace', path.resolve(REPO_ROOT, 'packages/runtime/core/src/trace/index.ts')],
-    ['@nativescript/core/utils', path.resolve(REPO_ROOT, 'packages/runtime/core/src/utils/index.ts')],
-    ['@nativescript/core/utils/android-runtime-version', path.resolve(REPO_ROOT, 'packages/runtime/core/src/utils/index.ts')],
-    ['@nativescript/core/utils/file-path', path.resolve(REPO_ROOT, 'packages/runtime/core/src/utils/index.ts')],
-    ['@nativescript/core/utils/file-url', path.resolve(REPO_ROOT, 'packages/runtime/core/src/utils/index.ts')],
-    ['@nativescript/core/utils/lazy', path.resolve(REPO_ROOT, 'packages/runtime/core/src/lazy.ts')],
-    ['@nativescript/core/utils/types', path.resolve(REPO_ROOT, 'packages/runtime/core/src/utils/index.ts')],
-    ['@nativescript/core/timer', path.resolve(REPO_ROOT, 'packages/runtime/core/src/timer.ts')],
-    ['@nativescript/core/xhr', path.resolve(REPO_ROOT, 'packages/runtime/core/src/xhr.ts')],
-    ['@nativescript/core/ui/dialogs', path.resolve(REPO_ROOT, 'packages/runtime/core/src/dialogs.ts')],
-    ['@nativescript/core/ui/image-cache', path.resolve(REPO_ROOT, 'packages/runtime/core/src/image-cache.ts')],
+    ['@nativescript/core/application', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/application/index.ts')],
+    ['@nativescript/core/application-settings', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/application-settings.ts')],
+    ['@nativescript/core/color', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/color/index.ts')],
+    ['@nativescript/core/connectivity', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/connectivity/index.ts')],
+    ['@nativescript/core/dev-api', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/dev-api.ts')],
+    ['@nativescript/core/file-system', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/file-system/index.ts')],
+    ['@nativescript/core/fps-meter', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/fps-meter.ts')],
+    ['@nativescript/core/globals', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/globals.ts')],
+    ['@nativescript/core/http', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/http.ts')],
+    ['@nativescript/core/http/http-request-internal', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/http.ts')],
+    ['@nativescript/core/image-asset', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/image-asset.ts')],
+    ['@nativescript/core/image-source', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/image-source.ts')],
+    ['@nativescript/core/platform', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/platform/index.ts')],
+    ['@nativescript/core/profiling', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/profiling.ts')],
+    ['@nativescript/core/trace', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/trace/index.ts')],
+    ['@nativescript/core/utils', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/utils/index.ts')],
+    ['@nativescript/core/utils/android-runtime-version', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/utils/index.ts')],
+    ['@nativescript/core/utils/file-path', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/utils/index.ts')],
+    ['@nativescript/core/utils/file-url', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/utils/index.ts')],
+    ['@nativescript/core/utils/lazy', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/lazy.ts')],
+    ['@nativescript/core/utils/types', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/utils/index.ts')],
+    ['@nativescript/core/timer', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/timer.ts')],
+    ['@nativescript/core/xhr', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/xhr.ts')],
+    ['@nativescript/core/ui/dialogs', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/dialogs.ts')],
+    ['@nativescript/core/ui/image-cache', path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/image-cache.ts')],
     ['@nativescript/core/core-types', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/core-types.ts')],
     ['@nativescript/core/data/observable', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/observable.ts')],
     ['@nativescript/core/data/observable-array', path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/observable.ts')],
@@ -252,7 +252,7 @@ function inspectImplementedApi() {
   }
 
   // Ready-to-wire subpath aliases for Wave 4 modules once exported by @ns-experiment
-  const coreAppIndex = path.resolve(REPO_ROOT, 'packages/runtime/core/src/application/index.ts');
+  const coreAppIndex = path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/application/index.ts');
   const coreAppExports = existsSync(coreAppIndex) ? collectBarrelExports(coreAppIndex) : new Set();
   const compatViewPath = path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/view.ts');
   const compatViewExports = existsSync(compatViewPath) ? collectBarrelExports(compatViewPath) : new Set();
@@ -287,7 +287,7 @@ function inspectImplementedApi() {
     },
     {
       spec: '@nativescript/core/application/helpers-common',
-      files: [path.resolve(REPO_ROOT, 'packages/runtime/core/src/application/helpers-common.ts')],
+      files: [path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/application/helpers-common.ts')],
       fallback: coreAppIndex,
       symbols: ['getRootView', 'addCss'],
       exportSets: [coreAppExports, coreExports],
@@ -295,8 +295,8 @@ function inspectImplementedApi() {
     {
       spec: '@nativescript/core/globals',
       files: [
-        path.resolve(REPO_ROOT, 'packages/runtime/core/src/globals/index.ts'),
-        path.resolve(REPO_ROOT, 'packages/runtime/core/src/globals.ts'),
+        path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/globals/index.ts'),
+        path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/globals.ts'),
       ],
       fallback: compatIndex,
       symbols: ['registerModule'],
@@ -667,7 +667,7 @@ function runSuitesInVitest(suitesToRun, legacyRoot, api, timeoutMs, keepTemp) {
 
   try {
     // 1. Combined @nativescript/core shim (strictly re-exporting real @ns-experiment/core + @ns-experiment/compat)
-    const coreEntry = toPosix(path.resolve(REPO_ROOT, 'packages/runtime/core/src/index.ts'));
+    const coreEntry = toPosix(path.resolve(REPO_ROOT, 'packages/runtime/core/core/src/index.ts'));
     const compatEntry = toPosix(path.resolve(REPO_ROOT, 'packages/runtime/compat/core/src/index.ts'));
     const coreShimPath = path.join(tmpDir, 'nativescript-core-shim.ts');
     writeFileSync(

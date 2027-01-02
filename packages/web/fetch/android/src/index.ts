@@ -1,6 +1,3 @@
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
 export interface WebFetchAndroidMetadata {
   readonly packageName: '@ns-experiment/web-fetch-android';
   readonly platform: 'android';
@@ -21,13 +18,29 @@ export const WEB_FETCH_ANDROID_METADATA: WebFetchAndroidMetadata = Object.freeze
 
 function resolvePackageRoot(): string {
   try {
-    if (typeof import.meta.url === 'string' && import.meta.url.startsWith('file:')) {
-      return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    if (typeof import.meta.url === 'string' && import.meta.url.startsWith('file://')) {
+      let pathname = decodeURIComponent(import.meta.url.replace(/^file:\/\/(?:localhost)?/i, ''));
+      const isWinDrive = /^\/[A-Za-z]:\//.test(pathname);
+      if (isWinDrive) {
+        pathname = pathname.slice(1);
+      }
+      const normalized = pathname.replace(/\\/g, '/').replace(/\/+$/, '');
+      const srcIdx = normalized.lastIndexOf('/');
+      const rootIdx = srcIdx > 0 ? normalized.lastIndexOf('/', srcIdx - 1) : -1;
+      if (rootIdx > 0) {
+        const root = normalized.slice(0, rootIdx);
+        return isWinDrive ? root.replace(/\//g, '\\') : root;
+      }
     }
   } catch {
     // Non-file bundle runtime (e.g. Android V8 bundle)
   }
   return '.';
+}
+
+function joinLocalPath(base: string, ...segments: string[]): string {
+  const sep = /^[A-Za-z]:\\/.test(base) ? '\\' : '/';
+  return [base.replace(/[\\/]+$/, ''), ...segments].join(sep);
 }
 
 const PACKAGE_ROOT = resolvePackageRoot();
@@ -37,15 +50,15 @@ export function getWebFetchAndroidPackageRoot(): string {
 }
 
 export function getWebFetchAndroidPlatformDir(): string {
-  return path.join(PACKAGE_ROOT, 'platforms', 'android');
+  return joinLocalPath(PACKAGE_ROOT, 'platforms', 'android');
 }
 
 export function getWebFetchAndroidGradlePath(): string {
-  return path.join(getWebFetchAndroidPlatformDir(), 'include.gradle');
+  return joinLocalPath(getWebFetchAndroidPlatformDir(), 'include.gradle');
 }
 
 export function getWebFetchAndroidOkHttpBridgePath(): string {
-  return path.join(
+  return joinLocalPath(
     getWebFetchAndroidPlatformDir(),
     'src',
     'main',
@@ -338,18 +351,16 @@ function fromNativeByteArray(raw: NsOkHttpByteArrayLike | null | undefined): Uin
     return null;
   }
   if (raw instanceof Uint8Array) {
-    return raw.byteLength > 0 ? raw.slice() : null;
+    return raw.slice();
   }
   if (raw instanceof ArrayBuffer) {
-    return raw.byteLength > 0 ? new Uint8Array(raw.slice(0)) : null;
+    return new Uint8Array(raw.slice(0));
   }
   if (ArrayBuffer.isView(raw)) {
-    if (raw.byteLength === 0) return null;
     return new Uint8Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
   }
   if (isArrayLikeNumber(raw)) {
     const len = raw.length;
-    if (len === 0) return null;
     const out = new Uint8Array(len);
     for (let i = 0; i < len; i++) {
       out[i] = Number(raw[i]) & 0xff;

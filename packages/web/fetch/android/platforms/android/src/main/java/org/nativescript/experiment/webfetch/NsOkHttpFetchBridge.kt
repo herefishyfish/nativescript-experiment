@@ -302,8 +302,7 @@ object NsOkHttpFetchBridge {
                             if (upperMethod == "HEAD" || status in NULL_BODY_STATUSES) {
                                 null
                             } else {
-                                val raw = res.body?.bytes()
-                                if (raw != null && raw.isNotEmpty()) raw else null
+                                res.body?.bytes() ?: ByteArray(0)
                             }
 
                         dispatchToMain {
