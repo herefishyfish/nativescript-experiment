@@ -1,19 +1,19 @@
 /**
- * Pure browser & build-time Mason v2 Web Compat module.
+ * Pure browser & build-time Mason Web Compat module.
  *
  * Zero Node-only imports (`fs`, `path`, `postcss`, etc.) — safe to bundle directly in
  * Angular/Vite/Webpack browser builds OR invoke in Node build plugins/loaders.
  */
 
-export const MASON_V2_WEB_STYLE_ID = 'ns-mason-v2-web-base' as const;
+export const MASON_WEB_STYLE_ID = 'ns-mason-web-base' as const;
 
 /**
- * Browser UA stylesheet making NativeScript / Mason v2 custom element tags (`<scroll>`,
+ * Browser UA stylesheet making NativeScript / Mason custom element tags (`<scroll>`,
  * `<View>`, `<Text>`, `<Img>`, `<Input>`, `<TextArea>`, `<Button>`, `<GridLayout>`,
  * `<StackLayout>`, `<FlexboxLayout>`, `<DockLayout>`, `<AbsoluteLayout>`, `<ContentView>`)
  * behave like real CSS flex/block/scroll containers in web browsers.
  */
-export const MASON_V2_WEB_BASE_CSS = `
+export const MASON_WEB_BASE_CSS = `
 scroll, Scroll,
 view, View,
 text, Text,
@@ -704,7 +704,7 @@ export interface MasonWebPostcssDeclLike {
 export type MasonWebPostcssPluginOptions = MasonWebCssTransformOptions;
 
 export interface MasonWebPostcssPlugin {
-  postcssPlugin: 'ns-mason-v2-web';
+  postcssPlugin: 'ns-mason-web';
   Declaration(decl: MasonWebPostcssDeclLike): void;
 }
 
@@ -746,7 +746,7 @@ export function createMasonWebPostcssPlugin(
   const implicitBorderStyle = options.implicitBorderStyle ?? true;
 
   return {
-    postcssPlugin: 'ns-mason-v2-web',
+    postcssPlugin: 'ns-mason-web',
     Declaration(decl: MasonWebPostcssDeclLike): void {
       if (!decl || typeof decl.prop !== 'string' || typeof decl.value !== 'string') {
         return;
@@ -848,7 +848,7 @@ export interface MasonWebViteTransformResult {
 }
 
 export interface MasonWebVitePlugin {
-  name: 'ns-mason-v2-web';
+  name: 'ns-mason-web';
   enforce?: 'pre' | 'post' | undefined;
   transform(code: string, id: string): MasonWebViteTransformResult | null;
 }
@@ -887,7 +887,7 @@ export function masonWebVitePlugin(
   };
 
   return {
-    name: 'ns-mason-v2-web',
+    name: 'ns-mason-web',
     enforce: options.enforce ?? 'pre',
     transform(code: string, id: string): MasonWebViteTransformResult | null {
       if (!code || typeof code !== 'string' || !id || typeof id !== 'string') {
@@ -1115,12 +1115,12 @@ export interface MasonWebDocumentLike {
   removeEventListener?: (type: string, listener: (ev: any) => void, capture?: boolean) => void;
 }
 
-export interface InstallMasonV2WebOptions {
+export interface InstallMasonWebOptions {
   /** Inject a delegated browser `click` -> `tap` CustomEvent bridge (default: `true`). */
   normalizeTapEvents?: boolean | undefined;
   /** Also bridge keyboard `Enter`/`Space` activations on non-native interactive elements to `tap` (default: same as `normalizeTapEvents`, `true`). */
   normalizeKeyboardTap?: boolean | undefined;
-  /** Extra CSS appended after `MASON_V2_WEB_BASE_CSS` (normalized via `transformMasonCssForWeb`). */
+  /** Extra CSS appended after `MASON_WEB_BASE_CSS` (normalized via `transformMasonCssForWeb`). */
   extraCss?: string | undefined;
 }
 
@@ -1152,14 +1152,14 @@ function dispatchWebTapCustomEvent(target: any, detail: Record<string, unknown>)
 }
 
 /**
- * Install Mason v2 Web Compat into a browser `Document`:
- * - Injects `MASON_V2_WEB_BASE_CSS` as `<style id="ns-mason-v2-web-base">` once (idempotent)
+ * Install Mason Web Compat into a browser `Document`:
+ * - Injects `MASON_WEB_BASE_CSS` as `<style id="ns-mason-web-base">` once (idempotent)
  * - Optionally bridges browser `click` events AND keyboard `Enter`/`Space` accessibility
  *   activations to bubbling `tap` CustomEvents for shared templates
  */
-export function installMasonV2Web(
+export function installMasonWeb(
   doc?: MasonWebDocumentLike | null,
-  options: InstallMasonV2WebOptions = {},
+  options: InstallMasonWebOptions = {},
 ): MasonWebStyleElementLike | null {
   const targetDoc =
     doc ??
@@ -1168,14 +1168,14 @@ export function installMasonV2Web(
     return null;
   }
 
-  let styleEl = targetDoc.getElementById(MASON_V2_WEB_STYLE_ID);
+  let styleEl = targetDoc.getElementById(MASON_WEB_STYLE_ID);
   const fullCss = options.extraCss
-    ? `${MASON_V2_WEB_BASE_CSS}\n${transformMasonCssForWeb(options.extraCss)}`
-    : MASON_V2_WEB_BASE_CSS;
+    ? `${MASON_WEB_BASE_CSS}\n${transformMasonCssForWeb(options.extraCss)}`
+    : MASON_WEB_BASE_CSS;
 
   if (!styleEl) {
     styleEl = targetDoc.createElement('style');
-    styleEl.id = MASON_V2_WEB_STYLE_ID;
+    styleEl.id = MASON_WEB_STYLE_ID;
     styleEl.textContent = fullCss;
     const mountParent = targetDoc.head ?? targetDoc.documentElement;
     if (mountParent) {

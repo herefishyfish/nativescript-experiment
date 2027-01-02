@@ -14,7 +14,7 @@ import { hasAnyCssScopesOrAppCss } from '../css/css-tree.js';
 import { LayoutBase } from '../layouts/layout-base.js';
 import { Property, getInheritedProperties } from '../properties.js';
 import { BACKEND_MASON, MasonSabOpcode, StandardSabOpcode, isSabBuiltin } from '../sab-android.js';
-import { queueMasonCssSync, syncMasonViewCssNow } from '../mason-v2-css.js';
+import { queueMasonCssSync, syncMasonViewCssNow } from '../mason-css.js';
 import { View, type ViewBase } from '../view.js';
 import { resetPendingForeignStyleSync } from '../view/view-base-lifecycle.js';
 import { viewState } from '../view/view-types.js';
@@ -471,12 +471,12 @@ export class ProxyViewContainer extends LayoutBase {
     const target = this._findNonProxyAncestor();
     const sabSession = host === null ? (target?.ancestor._sabSession ?? this._sabSession) : null;
 
-    // Cross-platform Mason v2 views (Android NsMasonBatchAndroid, WinUI 3, Linux GTK4, iOS,
-    // custom MasonV2HostAdapter, or graceful fallback when SAB has no BACKEND_MASON) own
+    // Cross-platform Mason views (Android NsMasonBatchAndroid, WinUI 3, Linux GTK4, iOS,
+    // custom MasonHostAdapter, or graceful fallback when SAB has no BACKEND_MASON) own
     // their native node creation, CSS sync, and flattened ancestor attachment inside `_setupUI`.
     if (
       host === null &&
-      (child as unknown as { isMasonV2?: boolean }).isMasonV2 === true &&
+      (child as unknown as { isMason?: boolean }).isMason === true &&
       (sabSession === null || !sabSession.hasMasonBackend())
     ) {
       child._setupUI(null, nativeIndex);

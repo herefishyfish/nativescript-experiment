@@ -3,7 +3,7 @@
 #include "NsDesktopTypes.h"
 #include "NsDesktopAnimations.h"
 #include "NsPlatformBackend.h"
-#include "ns_mason_v2.h"
+#include "ns_mason.h"
 
 #include <memory>
 #include <string>
@@ -148,7 +148,7 @@ private:
   uint32_t findNearestNativeAncestor(uint32_t nodeId) const;
   void importGlobalPlugins();
 
-  // Rust + Taffy Mason v2 Layout Driver (NsDesktopLayout.cpp)
+  // Rust + Taffy Mason Layout Driver (NsDesktopLayout.cpp)
   void initMasonEngine();
   void resetMasonEngine();
   void syncViewportBasis(float viewportW, float viewportH);

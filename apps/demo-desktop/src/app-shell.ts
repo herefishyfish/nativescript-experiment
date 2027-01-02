@@ -273,7 +273,7 @@ export function buildDemoDesktopApp(options?: DemoShellOptions): DemoShellHandle
   });
   const railSubLbl = makeLabel(
     theme,
-    variant === 'adwaita' ? 'GTK4 • Mason v2 • Native' : 'WinUI 3 • Mason v2 • Native',
+    variant === 'adwaita' ? 'GTK4 • Mason • Native' : 'WinUI 3 • Mason • Native',
     {
       fontSize: 10,
       height: 16,
@@ -348,7 +348,7 @@ export function buildDemoDesktopApp(options?: DemoShellOptions): DemoShellHandle
 
   function refreshStatusBar(): void {
     const pageTitle = pageMap[activePageId].title;
-    const engine = lastTelemetry.layoutEngine ?? 'mason-v2';
+    const engine = lastTelemetry.layoutEngine ?? 'mason';
     statusLeft.text = `SAB Ring: ${lastTelemetry.ringCommands} cmds (total ${lastTelemetry.totalFlushed})   |   ${engine}: ${lastTelemetry.layoutMs.toFixed(2)} ms   |   Window: ${Math.round(lastTelemetry.width)} x ${Math.round(lastTelemetry.height)}`;
     statusRight.text = `${pageTitle}  •  ${theme.mode === 'dark' ? 'Dark' : 'Light'}`;
   }

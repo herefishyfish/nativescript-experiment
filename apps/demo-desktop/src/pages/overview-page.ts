@@ -132,7 +132,7 @@ export function createOverviewPage(
   const badges: Array<{ label: string; w: number; tone: 'accent' | 'success' | 'purple' }> = [
     { label: 'SAB Command Ring', w: 136, tone: 'accent' },
     { label: nativeControlsLabel, w: 152, tone: 'success' },
-    { label: 'Mason v2 (Rust)', w: 122, tone: 'purple' },
+    { label: 'Mason (Rust)', w: 122, tone: 'purple' },
     { label: 'Compat + React', w: 122, tone: 'accent' },
     { label: `${themeLabel} Theme`, w: 118, tone: 'success' },
   ];
@@ -194,7 +194,7 @@ export function createOverviewPage(
   }
 
   const statRing = makeStatCard(0, 'SAB RING COMMANDS', '0 cmds', 'Total flushed: 0', (p) => p.accent);
-  const statLayout = makeStatCard(1, 'LAYOUT PASS TIME', '0.00 ms', 'Rust Mason v2 Engine', (p) => p.success);
+  const statLayout = makeStatCard(1, 'LAYOUT PASS TIME', '0.00 ms', 'Rust Mason Engine', (p) => p.success);
   const statNodes = makeStatCard(2, 'ACTIVE VIEWS & WINDOW', '0 views', '1180 x 760 px', (p) => p.purple);
   body.addChild(telemetryGrid);
 

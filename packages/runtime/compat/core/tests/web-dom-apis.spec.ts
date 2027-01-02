@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   AccessibilityRole,
-  MASON_V2_ELEMENTS,
+  MASON_ELEMENTS,
   MasonA,
   MasonDOMRect,
   MasonDetails,
@@ -553,7 +553,7 @@ describe('textContent & safe innerHTML', () => {
     expect(container._children.length).toBe(1);
   });
 
-  it('parses HTML fragments safely and builds Mason v2 trees with attributes while stripping scripts & unsafe handlers', () => {
+  it('parses HTML fragments safely and builds Mason trees with attributes while stripping scripts & unsafe handlers', () => {
     const ast = parseSimpleHtmlFragment(
       '<!-- comment --><div id="card" class="box primary" onclick="alert(1)" style="padding: 12; color: #123456">' +
         '<a href="https://nativescript.org">NativeScript &amp; Mason</a>' +
@@ -619,9 +619,9 @@ describe('textContent & safe innerHTML', () => {
   });
 });
 
-describe('MASON_V2_ELEMENTS & buildMasonCssBlock wiring', () => {
-  it('registers all new HTML elements and PascalCase aliases in MASON_V2_ELEMENTS', () => {
-    const tags = new Set(MASON_V2_ELEMENTS.map((d) => d.tag));
+describe('MASON_ELEMENTS & buildMasonCssBlock wiring', () => {
+  it('registers all new HTML elements and PascalCase aliases in MASON_ELEMENTS', () => {
+    const tags = new Set(MASON_ELEMENTS.map((d) => d.tag));
     for (const expected of [
       'details',
       'summary',

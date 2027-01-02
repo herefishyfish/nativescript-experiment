@@ -120,7 +120,7 @@ export function resolveMasonWindowsLib(options?: {
 
   if (options?.required) {
     throw new Error(
-      `Missing Rust Mason v2 Windows static library (${MASON_WINDOWS_METADATA.packageName}).\n` +
+      `Missing Rust Mason Windows static library (${MASON_WINDOWS_METADATA.packageName}).\n` +
         `Checked:\n${candidates.map((c) => `  - ${c}`).join('\n')}\n` +
         `Run: ${MASON_WINDOWS_METADATA.buildCommand}`,
     );

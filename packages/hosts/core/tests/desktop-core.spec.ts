@@ -119,7 +119,7 @@ function createMockDesktopRuntime(platform: 'windows' | 'linux' = 'linux') {
         measureCalls: 0,
         measureCacheHits: 0,
         flattenedNodes: 0,
-        layoutEngine: 'mason-v2',
+        layoutEngine: 'mason',
       };
     },
     captureScreenshot: vi.fn(),

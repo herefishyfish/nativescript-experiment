@@ -1,5 +1,5 @@
 /**
- * W3C CSSOM `getComputedStyle(view, pseudoElt?)` for Mason v2 and NativeScript `View`s.
+ * W3C CSSOM `getComputedStyle(view, pseudoElt?)` for Mason and NativeScript `View`s.
  *
  * Returns a live read-only `MasonComputedStyle` supporting:
  * - `getPropertyValue(prop)` for kebab-case, camelCase, and CSS custom properties (`--*`)
@@ -14,7 +14,7 @@
 import { getCssVariable } from '../css/css-tree.js';
 import { getGeneratedContent } from '../css/generated-content.js';
 import { parseCssColorValue, type CssColorLike } from '../css/style.js';
-import { flushPendingMasonCssSyncs } from '../mason-v2-css.js';
+import { flushPendingMasonCssSyncs } from '../mason-css.js';
 import type { ViewBase } from '../view/view-base.js';
 import type { View } from '../view/view.js';
 import {

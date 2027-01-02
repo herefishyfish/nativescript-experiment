@@ -1376,7 +1376,7 @@ class NsMasonKitBackend :
         }
     }
 
-    // Canonical MasonV2Overflow / OVERFLOW_MAP wire enum: 0=visible, 1=clip, 2=hidden, 3=scroll, 4=auto.
+    // Canonical MasonOverflow / OVERFLOW_MAP wire enum: 0=visible, 1=clip, 2=hidden, 3=scroll, 4=auto.
     private fun mapOverflow(value: Int): Overflow = when (value) {
         1 -> Overflow.Clip
         2 -> Overflow.Hidden

@@ -1,64 +1,64 @@
 import {
-  MASON_V2_BORDER_SPEC_BYTES,
-  MASON_V2_CLIP_PATH_BYTES,
-  MASON_V2_FILTER_OP_BYTES,
-  MASON_V2_GRADIENT_BYTES,
-  MASON_V2_GRADIENT_STOP_BYTES,
-  MASON_V2_MAX_BACKDROP_FILTERS,
-  MASON_V2_MAX_BOX_SHADOWS,
-  MASON_V2_MAX_CLIP_POINTS,
-  MASON_V2_MAX_FILTERS,
-  MASON_V2_MAX_GRADIENT_LAYERS,
-  MASON_V2_MAX_GRADIENT_STOPS,
-  MASON_V2_MAX_TEXT_SHADOWS,
-  MASON_V2_NON_FLATTENABLE_MASK,
-  MASON_V2_RECT_BYTES,
-  MASON_V2_RECT_OFFSET,
-  MASON_V2_SHADOW_BYTES,
-  MASON_V2_STATS_BYTES,
-  MASON_V2_STATS_OFFSET,
-  MASON_V2_TRANSFORM_VISUAL_BYTES,
-  MASON_V2_VISUAL_STYLE_BYTES,
-  MasonV2NodeFlags,
-  MasonV2RectFlags,
-  type MasonV2BgClip,
-  type MasonV2BgSize,
-  type MasonV2BlendMode,
-  type MasonV2BorderSpec,
-  type MasonV2BorderStyle,
-  type MasonV2ClipPath,
-  type MasonV2ClipPathKind,
-  type MasonV2Cursor,
-  type MasonV2Direction,
-  type MasonV2FilterKind,
-  type MasonV2FilterOp,
-  type MasonV2FontStyle,
-  type MasonV2Gradient,
-  type MasonV2GradientKind,
-  type MasonV2GradientStop,
-  type MasonV2ListStylePos,
-  type MasonV2ListStyleType,
-  type MasonV2ObjectFit,
-  type MasonV2PointerEvents,
-  type MasonV2Rect,
-  type MasonV2Shadow,
-  type MasonV2Stats,
-  type MasonV2TextAlign,
-  type MasonV2TextDecoStyle,
-  type MasonV2TextOverflow,
-  type MasonV2TextTransform,
-  type MasonV2TextVisual,
-  type MasonV2TextWrap,
-  type MasonV2TransformVisual,
-  type MasonV2VerticalAlign,
-  type MasonV2Visibility,
-  type MasonV2VisualStyle,
-  type MasonV2WhiteSpace,
-  type MasonV2WritingMode,
-} from './mason-v2-protocol.js';
+  MASON_BORDER_SPEC_BYTES,
+  MASON_CLIP_PATH_BYTES,
+  MASON_FILTER_OP_BYTES,
+  MASON_GRADIENT_BYTES,
+  MASON_GRADIENT_STOP_BYTES,
+  MASON_MAX_BACKDROP_FILTERS,
+  MASON_MAX_BOX_SHADOWS,
+  MASON_MAX_CLIP_POINTS,
+  MASON_MAX_FILTERS,
+  MASON_MAX_GRADIENT_LAYERS,
+  MASON_MAX_GRADIENT_STOPS,
+  MASON_MAX_TEXT_SHADOWS,
+  MASON_NON_FLATTENABLE_MASK,
+  MASON_RECT_BYTES,
+  MASON_RECT_OFFSET,
+  MASON_SHADOW_BYTES,
+  MASON_STATS_BYTES,
+  MASON_STATS_OFFSET,
+  MASON_TRANSFORM_VISUAL_BYTES,
+  MASON_VISUAL_STYLE_BYTES,
+  MasonNodeFlags,
+  MasonRectFlags,
+  type MasonBgClip,
+  type MasonBgSize,
+  type MasonBlendMode,
+  type MasonBorderSpec,
+  type MasonBorderStyle,
+  type MasonClipPath,
+  type MasonClipPathKind,
+  type MasonCursor,
+  type MasonDirection,
+  type MasonFilterKind,
+  type MasonFilterOp,
+  type MasonFontStyle,
+  type MasonGradient,
+  type MasonGradientKind,
+  type MasonGradientStop,
+  type MasonListStylePos,
+  type MasonListStyleType,
+  type MasonObjectFit,
+  type MasonPointerEvents,
+  type MasonRect,
+  type MasonShadow,
+  type MasonStats,
+  type MasonTextAlign,
+  type MasonTextDecoStyle,
+  type MasonTextOverflow,
+  type MasonTextTransform,
+  type MasonTextVisual,
+  type MasonTextWrap,
+  type MasonTransformVisual,
+  type MasonVerticalAlign,
+  type MasonVisibility,
+  type MasonVisualStyle,
+  type MasonWhiteSpace,
+  type MasonWritingMode,
+} from './mason-protocol.js';
 
 /* ============================================================================
- * NativeScript Mason v2 — Binary Buffer Decoders, Stats & View-Flattening Tree
+ * NativeScript Mason — Binary Buffer Decoders, Stats & View-Flattening Tree
  * ============================================================================ */
 
 export type BinaryBufferSource = ArrayBufferLike | ArrayBufferView;
@@ -73,24 +73,24 @@ function toDataView(source: BinaryBufferSource, extraByteOffset = 0): DataView {
   return new DataView(source, extraByteOffset, length);
 }
 
-/** Check whether a `MasonV2Rect` is flattened away (layout-only; no native view required). */
-export function isFlattenedRect(rect: Pick<MasonV2Rect, 'flags'>): boolean {
-  return (rect.flags & MasonV2RectFlags.FLATTENED) !== 0;
+/** Check whether a `MasonRect` is flattened away (layout-only; no native view required). */
+export function isFlattenedRect(rect: Pick<MasonRect, 'flags'>): boolean {
+  return (rect.flags & MasonRectFlags.FLATTENED) !== 0;
 }
 
-/** Check whether a `MasonV2Rect` is collapsed (`display: none` or `visibility: collapsed`). */
-export function isCollapsedRect(rect: Pick<MasonV2Rect, 'flags'>): boolean {
-  return (rect.flags & MasonV2RectFlags.COLLAPSED) !== 0;
+/** Check whether a `MasonRect` is collapsed (`display: none` or `visibility: collapsed`). */
+export function isCollapsedRect(rect: Pick<MasonRect, 'flags'>): boolean {
+  return (rect.flags & MasonRectFlags.COLLAPSED) !== 0;
 }
 
-/** Check whether a `MasonV2Rect` carries the dirty bit from the latest layout pass. */
-export function isDirtyRect(rect: Pick<MasonV2Rect, 'flags'>): boolean {
-  return (rect.flags & MasonV2RectFlags.DIRTY) !== 0;
+/** Check whether a `MasonRect` carries the dirty bit from the latest layout pass. */
+export function isDirtyRect(rect: Pick<MasonRect, 'flags'>): boolean {
+  return (rect.flags & MasonRectFlags.DIRTY) !== 0;
 }
 
-/** Predict whether a node with the given `MasonV2NodeFlags` bitmask is eligible for flattening. */
+/** Predict whether a node with the given `MasonNodeFlags` bitmask is eligible for flattening. */
 export function canFlattenNodeFlags(flags: number): boolean {
-  return (flags & MasonV2NodeFlags.LAYOUT_ONLY) !== 0 && (flags & MASON_V2_NON_FLATTENABLE_MASK) === 0;
+  return (flags & MasonNodeFlags.LAYOUT_ONLY) !== 0 && (flags & MASON_NON_FLATTENABLE_MASK) === 0;
 }
 
 /* ============================================================================
@@ -121,22 +121,22 @@ export function forEachDirtyRect(
   byteOffset: number = 0,
 ): number {
   const view = toDataView(source, byteOffset);
-  const maxAvailable = Math.floor(view.byteLength / MASON_V2_RECT_BYTES);
+  const maxAvailable = Math.floor(view.byteLength / MASON_RECT_BYTES);
   const total =
     count === undefined ? maxAvailable : Math.max(0, Math.min(Math.trunc(count), maxAvailable));
 
   for (let i = 0; i < total; i++) {
-    const base = i * MASON_V2_RECT_BYTES;
+    const base = i * MASON_RECT_BYTES;
     visitor(
-      view.getUint32(base + MASON_V2_RECT_OFFSET.NODE_ID, true),
-      view.getUint32(base + MASON_V2_RECT_OFFSET.FLAT_PARENT_ID, true),
-      view.getFloat32(base + MASON_V2_RECT_OFFSET.X, true),
-      view.getFloat32(base + MASON_V2_RECT_OFFSET.Y, true),
-      view.getFloat32(base + MASON_V2_RECT_OFFSET.WIDTH, true),
-      view.getFloat32(base + MASON_V2_RECT_OFFSET.HEIGHT, true),
-      view.getFloat32(base + MASON_V2_RECT_OFFSET.FLAT_X, true),
-      view.getFloat32(base + MASON_V2_RECT_OFFSET.FLAT_Y, true),
-      view.getUint32(base + MASON_V2_RECT_OFFSET.FLAGS, true),
+      view.getUint32(base + MASON_RECT_OFFSET.NODE_ID, true),
+      view.getUint32(base + MASON_RECT_OFFSET.FLAT_PARENT_ID, true),
+      view.getFloat32(base + MASON_RECT_OFFSET.X, true),
+      view.getFloat32(base + MASON_RECT_OFFSET.Y, true),
+      view.getFloat32(base + MASON_RECT_OFFSET.WIDTH, true),
+      view.getFloat32(base + MASON_RECT_OFFSET.HEIGHT, true),
+      view.getFloat32(base + MASON_RECT_OFFSET.FLAT_X, true),
+      view.getFloat32(base + MASON_RECT_OFFSET.FLAT_Y, true),
+      view.getUint32(base + MASON_RECT_OFFSET.FLAGS, true),
       i,
     );
   }
@@ -151,8 +151,8 @@ export function decodeDirtyRects(
   source: BinaryBufferSource,
   count?: number,
   byteOffset: number = 0,
-): MasonV2Rect[] {
-  const result: MasonV2Rect[] = [];
+): MasonRect[] {
+  const result: MasonRect[] = [];
   forEachDirtyRect(
     source,
     (nodeId, flatParentId, x, y, width, height, flatX, flatY, flags) => {
@@ -165,15 +165,15 @@ export function decodeDirtyRects(
 }
 
 /**
- * Encode `MasonV2Rect[]` into a flat little-endian `ns_layout_rect_t[]` `ArrayBuffer`.
+ * Encode `MasonRect[]` into a flat little-endian `ns_layout_rect_t[]` `ArrayBuffer`.
  * Useful for interop tests and cross-thread transfer.
  */
 export function encodeDirtyRects(
-  rects: readonly MasonV2Rect[],
+  rects: readonly MasonRect[],
   target?: BinaryBufferSource,
   byteOffset: number = 0,
 ): ArrayBufferLike {
-  const neededBytes = rects.length * MASON_V2_RECT_BYTES;
+  const neededBytes = rects.length * MASON_RECT_BYTES;
   const buffer: ArrayBufferLike = target
     ? ArrayBuffer.isView(target)
       ? target.buffer
@@ -189,16 +189,16 @@ export function encodeDirtyRects(
 
   for (let i = 0; i < rects.length; i++) {
     const r = rects[i]!;
-    const base = i * MASON_V2_RECT_BYTES;
-    view.setUint32(base + MASON_V2_RECT_OFFSET.NODE_ID, r.nodeId >>> 0, true);
-    view.setUint32(base + MASON_V2_RECT_OFFSET.FLAT_PARENT_ID, r.flatParentId >>> 0, true);
-    view.setFloat32(base + MASON_V2_RECT_OFFSET.X, r.x, true);
-    view.setFloat32(base + MASON_V2_RECT_OFFSET.Y, r.y, true);
-    view.setFloat32(base + MASON_V2_RECT_OFFSET.WIDTH, r.width, true);
-    view.setFloat32(base + MASON_V2_RECT_OFFSET.HEIGHT, r.height, true);
-    view.setFloat32(base + MASON_V2_RECT_OFFSET.FLAT_X, r.flatX, true);
-    view.setFloat32(base + MASON_V2_RECT_OFFSET.FLAT_Y, r.flatY, true);
-    view.setUint32(base + MASON_V2_RECT_OFFSET.FLAGS, r.flags >>> 0, true);
+    const base = i * MASON_RECT_BYTES;
+    view.setUint32(base + MASON_RECT_OFFSET.NODE_ID, r.nodeId >>> 0, true);
+    view.setUint32(base + MASON_RECT_OFFSET.FLAT_PARENT_ID, r.flatParentId >>> 0, true);
+    view.setFloat32(base + MASON_RECT_OFFSET.X, r.x, true);
+    view.setFloat32(base + MASON_RECT_OFFSET.Y, r.y, true);
+    view.setFloat32(base + MASON_RECT_OFFSET.WIDTH, r.width, true);
+    view.setFloat32(base + MASON_RECT_OFFSET.HEIGHT, r.height, true);
+    view.setFloat32(base + MASON_RECT_OFFSET.FLAT_X, r.flatX, true);
+    view.setFloat32(base + MASON_RECT_OFFSET.FLAT_Y, r.flatY, true);
+    view.setUint32(base + MASON_RECT_OFFSET.FLAGS, r.flags >>> 0, true);
   }
   return buffer;
 }
@@ -230,26 +230,26 @@ function writeU64LE(view: DataView, byteOffset: number, value: number): void {
 export function decodeMasonStats(
   source: BinaryBufferSource,
   byteOffset: number = 0,
-): MasonV2Stats {
+): MasonStats {
   const view = toDataView(source, byteOffset);
-  if (view.byteLength < MASON_V2_STATS_BYTES) {
+  if (view.byteLength < MASON_STATS_BYTES) {
     throw new RangeError(
-      `Buffer too small for ns_mason_stats_t: need ${MASON_V2_STATS_BYTES} bytes, have ${view.byteLength}`,
+      `Buffer too small for ns_mason_stats_t: need ${MASON_STATS_BYTES} bytes, have ${view.byteLength}`,
     );
   }
   return {
-    nodeCount: view.getUint32(MASON_V2_STATS_OFFSET.NODE_COUNT, true),
-    dirtyRectCount: view.getUint32(MASON_V2_STATS_OFFSET.DIRTY_RECT_COUNT, true),
-    measureCalls: readU64LE(view, MASON_V2_STATS_OFFSET.MEASURE_CALLS),
-    measureCacheHits: readU64LE(view, MASON_V2_STATS_OFFSET.MEASURE_CACHE_HITS),
-    flattenedNodes: view.getUint32(MASON_V2_STATS_OFFSET.FLATTENED_NODES, true),
-    layoutUs: view.getUint32(MASON_V2_STATS_OFFSET.LAYOUT_US, true),
+    nodeCount: view.getUint32(MASON_STATS_OFFSET.NODE_COUNT, true),
+    dirtyRectCount: view.getUint32(MASON_STATS_OFFSET.DIRTY_RECT_COUNT, true),
+    measureCalls: readU64LE(view, MASON_STATS_OFFSET.MEASURE_CALLS),
+    measureCacheHits: readU64LE(view, MASON_STATS_OFFSET.MEASURE_CACHE_HITS),
+    flattenedNodes: view.getUint32(MASON_STATS_OFFSET.FLATTENED_NODES, true),
+    layoutUs: view.getUint32(MASON_STATS_OFFSET.LAYOUT_US, true),
   };
 }
 
-/** Encode a `MasonV2Stats` struct into a 32-byte little-endian `ns_mason_stats_t` buffer. */
+/** Encode a `MasonStats` struct into a 32-byte little-endian `ns_mason_stats_t` buffer. */
 export function encodeMasonStats(
-  stats: MasonV2Stats,
+  stats: MasonStats,
   target?: BinaryBufferSource,
   byteOffset: number = 0,
 ): ArrayBufferLike {
@@ -257,28 +257,28 @@ export function encodeMasonStats(
     ? ArrayBuffer.isView(target)
       ? target.buffer
       : target
-    : new ArrayBuffer(byteOffset + MASON_V2_STATS_BYTES);
+    : new ArrayBuffer(byteOffset + MASON_STATS_BYTES);
   const view = target
     ? toDataView(target, byteOffset)
-    : new DataView(buffer, byteOffset, MASON_V2_STATS_BYTES);
+    : new DataView(buffer, byteOffset, MASON_STATS_BYTES);
 
-  if (view.byteLength < MASON_V2_STATS_BYTES) {
+  if (view.byteLength < MASON_STATS_BYTES) {
     throw new RangeError(
-      `Target buffer too small for ns_mason_stats_t: need ${MASON_V2_STATS_BYTES} bytes, have ${view.byteLength}`,
+      `Target buffer too small for ns_mason_stats_t: need ${MASON_STATS_BYTES} bytes, have ${view.byteLength}`,
     );
   }
 
-  view.setUint32(MASON_V2_STATS_OFFSET.NODE_COUNT, stats.nodeCount >>> 0, true);
-  view.setUint32(MASON_V2_STATS_OFFSET.DIRTY_RECT_COUNT, stats.dirtyRectCount >>> 0, true);
-  writeU64LE(view, MASON_V2_STATS_OFFSET.MEASURE_CALLS, stats.measureCalls);
-  writeU64LE(view, MASON_V2_STATS_OFFSET.MEASURE_CACHE_HITS, stats.measureCacheHits);
-  view.setUint32(MASON_V2_STATS_OFFSET.FLATTENED_NODES, stats.flattenedNodes >>> 0, true);
-  view.setUint32(MASON_V2_STATS_OFFSET.LAYOUT_US, stats.layoutUs >>> 0, true);
+  view.setUint32(MASON_STATS_OFFSET.NODE_COUNT, stats.nodeCount >>> 0, true);
+  view.setUint32(MASON_STATS_OFFSET.DIRTY_RECT_COUNT, stats.dirtyRectCount >>> 0, true);
+  writeU64LE(view, MASON_STATS_OFFSET.MEASURE_CALLS, stats.measureCalls);
+  writeU64LE(view, MASON_STATS_OFFSET.MEASURE_CACHE_HITS, stats.measureCacheHits);
+  view.setUint32(MASON_STATS_OFFSET.FLATTENED_NODES, stats.flattenedNodes >>> 0, true);
+  view.setUint32(MASON_STATS_OFFSET.LAYOUT_US, stats.layoutUs >>> 0, true);
   return buffer;
 }
 
 /**
- * Parse Mason v2 stats from either a binary `ns_mason_stats_t` buffer (32 bytes),
+ * Parse Mason stats from either a binary `ns_mason_stats_t` buffer (32 bytes),
  * a JNI/N-API 6-element flat integer summary `[nodeCount, dirtyRectCount, measureCalls, measureCacheHits, flattenedNodes, layoutUs]`,
  * or a plain object with camelCase or snake_case fields.
  */
@@ -286,7 +286,7 @@ export function parseMasonStats(
   input:
     | BinaryBufferSource
     | readonly number[]
-    | Partial<MasonV2Stats>
+    | Partial<MasonStats>
     | {
         readonly node_count?: number;
         readonly dirty_rect_count?: number;
@@ -295,12 +295,12 @@ export function parseMasonStats(
         readonly flattened_nodes?: number;
         readonly layout_us?: number;
       },
-): MasonV2Stats {
+): MasonStats {
   if (input instanceof ArrayBuffer || (typeof SharedArrayBuffer !== 'undefined' && input instanceof SharedArrayBuffer)) {
     return decodeMasonStats(input);
   }
   if (ArrayBuffer.isView(input)) {
-    if (input.byteLength >= MASON_V2_STATS_BYTES) {
+    if (input.byteLength >= MASON_STATS_BYTES) {
       return decodeMasonStats(input);
     }
     if (
@@ -345,8 +345,8 @@ export function parseMasonStats(
   };
 }
 
-export interface MasonV2StatsMetrics {
-  readonly stats: MasonV2Stats;
+export interface MasonStatsMetrics {
+  readonly stats: MasonStats;
   /** Ratio in `[0, 1]` of measure lookups satisfied by the quantized cache. */
   readonly measureCacheHitRate: number;
   /** Ratio in `[0, 1]` of total nodes flattened away (zero native view allocation). */
@@ -357,8 +357,8 @@ export interface MasonV2StatsMetrics {
   readonly layoutMs: number;
 }
 
-/** Derive human- and telemetry-friendly ratios from a `MasonV2Stats` snapshot. */
-export function computeMasonStatsMetrics(stats: MasonV2Stats): MasonV2StatsMetrics {
+/** Derive human- and telemetry-friendly ratios from a `MasonStats` snapshot. */
+export function computeMasonStatsMetrics(stats: MasonStats): MasonStatsMetrics {
   const totalMeasureLookups = stats.measureCalls + stats.measureCacheHits;
   return {
     stats,
@@ -373,7 +373,7 @@ export function computeMasonStatsMetrics(stats: MasonV2Stats): MasonV2StatsMetri
  * View-Flattening Tree Helper
  * ============================================================================ */
 
-export interface MasonV2FlatFrameUpdate {
+export interface MasonFlatFrameUpdate {
   readonly nodeId: number;
   readonly flatParentId: number;
   readonly x: number;
@@ -383,17 +383,17 @@ export interface MasonV2FlatFrameUpdate {
   readonly collapsed: boolean;
 }
 
-export interface MasonV2FlatReparentOp {
+export interface MasonFlatReparentOp {
   readonly nodeId: number;
   readonly previousFlatParentId: number | null;
   readonly flatParentId: number;
 }
 
-export interface MasonV2FlatApplyResult {
+export interface MasonFlatApplyResult {
   /** Native (non-flattened) nodes whose flat parent changed or which newly became materialized. */
-  readonly reparented: readonly MasonV2FlatReparentOp[];
+  readonly reparented: readonly MasonFlatReparentOp[];
   /** Native (non-flattened) nodes whose frame should be applied relative to `flatParentId`. */
-  readonly frameUpdates: readonly MasonV2FlatFrameUpdate[];
+  readonly frameUpdates: readonly MasonFlatFrameUpdate[];
   /** Node IDs that transitioned from materialized native views to flattened layout-only nodes. */
   readonly newlyFlattened: readonly number[];
   /** All flattened node IDs seen in this batch (skipped from native view allocation). */
@@ -408,8 +408,8 @@ export interface MasonV2FlatApplyResult {
  * native views for pure layout containers and cleanly reparent children if a container dynamically
  * gains or loses paint/clip/interactive flags.
  */
-export class MasonV2FlatteningTree {
-  private readonly rects = new Map<number, MasonV2Rect>();
+export class MasonFlatteningTree {
+  private readonly rects = new Map<number, MasonRect>();
   private readonly flatParentByNode = new Map<number, number>();
   private readonly flatChildrenByParent = new Map<number, Set<number>>();
 
@@ -417,18 +417,18 @@ export class MasonV2FlatteningTree {
     return this.rects.size;
   }
 
-  getRect(nodeId: number): MasonV2Rect | undefined {
+  getRect(nodeId: number): MasonRect | undefined {
     return this.rects.get(nodeId);
   }
 
   /** Returns all currently tracked rects (both materialized native nodes and flattened nodes). */
-  getAllRects(): MasonV2Rect[] {
+  getAllRects(): MasonRect[] {
     return Array.from(this.rects.values());
   }
 
   /** Returns only non-flattened nodes that require a real native view. */
-  getNativeNodes(): MasonV2Rect[] {
-    const out: MasonV2Rect[] = [];
+  getNativeNodes(): MasonRect[] {
+    const out: MasonRect[] = [];
     for (const rect of this.rects.values()) {
       if (!isFlattenedRect(rect)) {
         out.push(rect);
@@ -438,8 +438,8 @@ export class MasonV2FlatteningTree {
   }
 
   /** Returns only flattened layout-only nodes that do NOT require a native view. */
-  getFlattenedNodes(): MasonV2Rect[] {
-    const out: MasonV2Rect[] = [];
+  getFlattenedNodes(): MasonRect[] {
+    const out: MasonRect[] = [];
     for (const rect of this.rects.values()) {
       if (isFlattenedRect(rect)) {
         out.push(rect);
@@ -481,9 +481,9 @@ export class MasonV2FlatteningTree {
   }
 
   /** Apply a decoded batch of dirty rects and return exact host reparent + frame mutations. */
-  applyDirtyRects(dirtyRects: readonly MasonV2Rect[]): MasonV2FlatApplyResult {
-    const reparented: MasonV2FlatReparentOp[] = [];
-    const frameUpdates: MasonV2FlatFrameUpdate[] = [];
+  applyDirtyRects(dirtyRects: readonly MasonRect[]): MasonFlatApplyResult {
+    const reparented: MasonFlatReparentOp[] = [];
+    const frameUpdates: MasonFlatFrameUpdate[] = [];
     const newlyFlattened: number[] = [];
     const skippedFlattened: number[] = [];
 
@@ -538,7 +538,7 @@ export class MasonV2FlatteningTree {
     source: BinaryBufferSource,
     count?: number,
     byteOffset: number = 0,
-  ): MasonV2FlatApplyResult {
+  ): MasonFlatApplyResult {
     return this.applyDirtyRects(decodeDirtyRects(source, count, byteOffset));
   }
 
@@ -588,9 +588,9 @@ export class MasonV2FlatteningTree {
   }
 }
 
-/** Convenience factory creating a `MasonV2FlatteningTree` populated from an initial rect batch. */
-export function buildFlattenedTree(rects: readonly MasonV2Rect[]): MasonV2FlatteningTree {
-  const tree = new MasonV2FlatteningTree();
+/** Convenience factory creating a `MasonFlatteningTree` populated from an initial rect batch. */
+export function buildFlattenedTree(rects: readonly MasonRect[]): MasonFlatteningTree {
+  const tree = new MasonFlatteningTree();
   tree.applyDirtyRects(rects);
   return tree;
 }
@@ -599,7 +599,7 @@ export function buildFlattenedTree(rects: readonly MasonV2Rect[]): MasonV2Flatte
  * Visual Style Binary Decoder (`ns_visual_style_t`, 952 bytes, v2.1.0)
  * ============================================================================ */
 
-function readShadowAt(view: DataView, base: number): MasonV2Shadow {
+function readShadowAt(view: DataView, base: number): MasonShadow {
   return {
     offsetX: view.getFloat32(base, true),
     offsetY: view.getFloat32(base + 4, true),
@@ -610,9 +610,9 @@ function readShadowAt(view: DataView, base: number): MasonV2Shadow {
   };
 }
 
-function readFilterOpAt(view: DataView, base: number): MasonV2FilterOp {
+function readFilterOpAt(view: DataView, base: number): MasonFilterOp {
   return {
-    kind: view.getUint8(base) as MasonV2FilterKind,
+    kind: view.getUint8(base) as MasonFilterKind,
     value: view.getFloat32(base + 4, true),
     auxX: view.getFloat32(base + 8, true),
     auxY: view.getFloat32(base + 12, true),
@@ -621,7 +621,7 @@ function readFilterOpAt(view: DataView, base: number): MasonV2FilterOp {
   };
 }
 
-function readBorderSpecAt(view: DataView, base: number): MasonV2BorderSpec {
+function readBorderSpecAt(view: DataView, base: number): MasonBorderSpec {
   return {
     width: [
       view.getFloat32(base, true),
@@ -648,10 +648,10 @@ function readBorderSpecAt(view: DataView, base: number): MasonV2BorderSpec {
       view.getFloat32(base + 60, true),
     ],
     style: [
-      view.getUint8(base + 64) as MasonV2BorderStyle,
-      view.getUint8(base + 65) as MasonV2BorderStyle,
-      view.getUint8(base + 66) as MasonV2BorderStyle,
-      view.getUint8(base + 67) as MasonV2BorderStyle,
+      view.getUint8(base + 64) as MasonBorderStyle,
+      view.getUint8(base + 65) as MasonBorderStyle,
+      view.getUint8(base + 66) as MasonBorderStyle,
+      view.getUint8(base + 67) as MasonBorderStyle,
     ],
     radiusIsPercent: [
       view.getUint8(base + 68) !== 0,
@@ -662,11 +662,11 @@ function readBorderSpecAt(view: DataView, base: number): MasonV2BorderSpec {
   };
 }
 
-function readGradientAt(view: DataView, base: number): MasonV2Gradient {
-  const stopCount = Math.min(view.getUint8(base + 3), MASON_V2_MAX_GRADIENT_STOPS);
-  const stops: MasonV2GradientStop[] = [];
+function readGradientAt(view: DataView, base: number): MasonGradient {
+  const stopCount = Math.min(view.getUint8(base + 3), MASON_MAX_GRADIENT_STOPS);
+  const stops: MasonGradientStop[] = [];
   for (let i = 0; i < stopCount; i++) {
-    const sb = base + 20 + i * MASON_V2_GRADIENT_STOP_BYTES;
+    const sb = base + 20 + i * MASON_GRADIENT_STOP_BYTES;
     stops.push({
       colorRgba: view.getUint32(sb, true),
       position: view.getFloat32(sb + 4, true),
@@ -675,7 +675,7 @@ function readGradientAt(view: DataView, base: number): MasonV2Gradient {
     });
   }
   return {
-    kind: view.getUint8(base) as MasonV2GradientKind,
+    kind: view.getUint8(base) as MasonGradientKind,
     repeating: view.getUint8(base + 1) !== 0,
     shape: view.getUint8(base + 2),
     angleDeg: view.getFloat32(base + 4, true),
@@ -686,8 +686,8 @@ function readGradientAt(view: DataView, base: number): MasonV2Gradient {
   };
 }
 
-function readClipPathAt(view: DataView, base: number): MasonV2ClipPath {
-  const pointCount = Math.min(view.getUint8(base + 1), MASON_V2_MAX_CLIP_POINTS);
+function readClipPathAt(view: DataView, base: number): MasonClipPath {
+  const pointCount = Math.min(view.getUint8(base + 1), MASON_MAX_CLIP_POINTS);
   const params: number[] = [];
   for (let i = 0; i < 8; i++) params.push(view.getFloat32(base + 4 + i * 4, true));
   const pointsX: number[] = [];
@@ -697,7 +697,7 @@ function readClipPathAt(view: DataView, base: number): MasonV2ClipPath {
     pointsY.push(view.getFloat32(base + 104 + i * 4, true));
   }
   return {
-    kind: view.getUint8(base) as MasonV2ClipPathKind,
+    kind: view.getUint8(base) as MasonClipPathKind,
     params,
     paramsIsPct: view.getUint8(base + 3),
     roundRadius: view.getFloat32(base + 36, true),
@@ -707,7 +707,7 @@ function readClipPathAt(view: DataView, base: number): MasonV2ClipPath {
   };
 }
 
-function readTransformVisualAt(view: DataView, base: number): MasonV2TransformVisual {
+function readTransformVisualAt(view: DataView, base: number): MasonTransformVisual {
   return {
     matrix: [
       view.getFloat32(base, true),
@@ -726,17 +726,17 @@ function readTransformVisualAt(view: DataView, base: number): MasonV2TransformVi
   };
 }
 
-function readTextVisualAt(view: DataView, base: number): MasonV2TextVisual {
-  const shadowCount = Math.min(view.getUint8(base + 52), MASON_V2_MAX_TEXT_SHADOWS);
-  const textShadows: MasonV2Shadow[] = [];
+function readTextVisualAt(view: DataView, base: number): MasonTextVisual {
+  const shadowCount = Math.min(view.getUint8(base + 52), MASON_MAX_TEXT_SHADOWS);
+  const textShadows: MasonShadow[] = [];
   for (let i = 0; i < shadowCount; i++) {
-    textShadows.push(readShadowAt(view, base + 56 + i * MASON_V2_SHADOW_BYTES));
+    textShadows.push(readShadowAt(view, base + 56 + i * MASON_SHADOW_BYTES));
   }
   return {
     color: view.getUint32(base, true),
     fontSize: view.getFloat32(base + 4, true),
     fontWeight: view.getUint16(base + 8, true),
-    fontStyle: view.getUint8(base + 10) as MasonV2FontStyle,
+    fontStyle: view.getUint8(base + 10) as MasonFontStyle,
     fontStretch: view.getUint8(base + 11),
     lineHeight: view.getFloat32(base + 12, true),
     letterSpacing: view.getFloat32(base + 16, true),
@@ -747,14 +747,14 @@ function readTextVisualAt(view: DataView, base: number): MasonV2TextVisual {
     caretColor: view.getUint32(base + 36, true),
     lineClamp: view.getUint16(base + 40, true),
     lineHeightIsPx: view.getUint8(base + 42) !== 0,
-    textAlign: view.getUint8(base + 43) as MasonV2TextAlign,
+    textAlign: view.getUint8(base + 43) as MasonTextAlign,
     decorationLine: view.getUint8(base + 44),
-    decorationStyle: view.getUint8(base + 45) as MasonV2TextDecoStyle,
-    textTransform: view.getUint8(base + 46) as MasonV2TextTransform,
-    textOverflow: view.getUint8(base + 47) as MasonV2TextOverflow,
-    whiteSpace: view.getUint8(base + 48) as MasonV2WhiteSpace,
-    textWrap: view.getUint8(base + 49) as MasonV2TextWrap,
-    verticalAlign: view.getUint8(base + 50) as MasonV2VerticalAlign,
+    decorationStyle: view.getUint8(base + 45) as MasonTextDecoStyle,
+    textTransform: view.getUint8(base + 46) as MasonTextTransform,
+    textOverflow: view.getUint8(base + 47) as MasonTextOverflow,
+    whiteSpace: view.getUint8(base + 48) as MasonWhiteSpace,
+    textWrap: view.getUint8(base + 49) as MasonTextWrap,
+    verticalAlign: view.getUint8(base + 50) as MasonVerticalAlign,
     fontVariantNumeric: view.getUint8(base + 51),
     textShadows,
   };
@@ -766,43 +766,43 @@ function readTextVisualAt(view: DataView, base: number): MasonV2TextVisual {
 export function decodeVisualStyle(
   source: BinaryBufferSource,
   byteOffset: number = 0,
-): MasonV2VisualStyle {
+): MasonVisualStyle {
   const view = toDataView(source, byteOffset);
-  if (view.byteLength < MASON_V2_VISUAL_STYLE_BYTES) {
+  if (view.byteLength < MASON_VISUAL_STYLE_BYTES) {
     throw new RangeError(
-      `Buffer too small for ns_visual_style_t: need ${MASON_V2_VISUAL_STYLE_BYTES} bytes, have ${view.byteLength}`,
+      `Buffer too small for ns_visual_style_t: need ${MASON_VISUAL_STYLE_BYTES} bytes, have ${view.byteLength}`,
     );
   }
 
-  const gradientCount = Math.min(view.getUint8(37), MASON_V2_MAX_GRADIENT_LAYERS);
-  const boxShadowCount = Math.min(view.getUint8(38), MASON_V2_MAX_BOX_SHADOWS);
-  const filterCount = Math.min(view.getUint8(39), MASON_V2_MAX_FILTERS);
-  const backdropFilterCount = Math.min(view.getUint8(40), MASON_V2_MAX_BACKDROP_FILTERS);
+  const gradientCount = Math.min(view.getUint8(37), MASON_MAX_GRADIENT_LAYERS);
+  const boxShadowCount = Math.min(view.getUint8(38), MASON_MAX_BOX_SHADOWS);
+  const filterCount = Math.min(view.getUint8(39), MASON_MAX_FILTERS);
+  const backdropFilterCount = Math.min(view.getUint8(40), MASON_MAX_BACKDROP_FILTERS);
 
   const borderOffset = 44;
-  const gradientsOffset = borderOffset + MASON_V2_BORDER_SPEC_BYTES;
-  const boxShadowsOffset = gradientsOffset + MASON_V2_MAX_GRADIENT_LAYERS * MASON_V2_GRADIENT_BYTES;
-  const filtersOffset = boxShadowsOffset + MASON_V2_MAX_BOX_SHADOWS * MASON_V2_SHADOW_BYTES;
-  const backdropOffset = filtersOffset + MASON_V2_MAX_FILTERS * MASON_V2_FILTER_OP_BYTES;
-  const clipPathOffset = backdropOffset + MASON_V2_MAX_BACKDROP_FILTERS * MASON_V2_FILTER_OP_BYTES;
-  const transformOffset = clipPathOffset + MASON_V2_CLIP_PATH_BYTES;
-  const textOffset = transformOffset + MASON_V2_TRANSFORM_VISUAL_BYTES;
+  const gradientsOffset = borderOffset + MASON_BORDER_SPEC_BYTES;
+  const boxShadowsOffset = gradientsOffset + MASON_MAX_GRADIENT_LAYERS * MASON_GRADIENT_BYTES;
+  const filtersOffset = boxShadowsOffset + MASON_MAX_BOX_SHADOWS * MASON_SHADOW_BYTES;
+  const backdropOffset = filtersOffset + MASON_MAX_FILTERS * MASON_FILTER_OP_BYTES;
+  const clipPathOffset = backdropOffset + MASON_MAX_BACKDROP_FILTERS * MASON_FILTER_OP_BYTES;
+  const transformOffset = clipPathOffset + MASON_CLIP_PATH_BYTES;
+  const textOffset = transformOffset + MASON_TRANSFORM_VISUAL_BYTES;
 
-  const gradients: MasonV2Gradient[] = [];
+  const gradients: MasonGradient[] = [];
   for (let i = 0; i < gradientCount; i++) {
-    gradients.push(readGradientAt(view, gradientsOffset + i * MASON_V2_GRADIENT_BYTES));
+    gradients.push(readGradientAt(view, gradientsOffset + i * MASON_GRADIENT_BYTES));
   }
-  const boxShadows: MasonV2Shadow[] = [];
+  const boxShadows: MasonShadow[] = [];
   for (let i = 0; i < boxShadowCount; i++) {
-    boxShadows.push(readShadowAt(view, boxShadowsOffset + i * MASON_V2_SHADOW_BYTES));
+    boxShadows.push(readShadowAt(view, boxShadowsOffset + i * MASON_SHADOW_BYTES));
   }
-  const filters: MasonV2FilterOp[] = [];
+  const filters: MasonFilterOp[] = [];
   for (let i = 0; i < filterCount; i++) {
-    filters.push(readFilterOpAt(view, filtersOffset + i * MASON_V2_FILTER_OP_BYTES));
+    filters.push(readFilterOpAt(view, filtersOffset + i * MASON_FILTER_OP_BYTES));
   }
-  const backdropFilters: MasonV2FilterOp[] = [];
+  const backdropFilters: MasonFilterOp[] = [];
   for (let i = 0; i < backdropFilterCount; i++) {
-    backdropFilters.push(readFilterOpAt(view, backdropOffset + i * MASON_V2_FILTER_OP_BYTES));
+    backdropFilters.push(readFilterOpAt(view, backdropOffset + i * MASON_FILTER_OP_BYTES));
   }
 
   return {
@@ -813,17 +813,17 @@ export function decodeVisualStyle(
     objectPosX: view.getFloat32(16, true),
     objectPosY: view.getFloat32(20, true),
     objectPosIsPct: [view.getUint8(24) !== 0, view.getUint8(25) !== 0],
-    backgroundClip: view.getUint8(26) as MasonV2BgClip,
-    backgroundSizeMode: view.getUint8(27) as MasonV2BgSize,
-    visibility: view.getUint8(28) as MasonV2Visibility,
-    objectFit: view.getUint8(29) as MasonV2ObjectFit,
-    pointerEvents: view.getUint8(30) as MasonV2PointerEvents,
-    cursor: view.getUint8(31) as MasonV2Cursor,
-    mixBlendMode: view.getUint8(32) as MasonV2BlendMode,
-    listStyleType: view.getUint8(33) as MasonV2ListStyleType,
-    listStylePosition: view.getUint8(34) as MasonV2ListStylePos,
-    direction: view.getUint8(35) as MasonV2Direction,
-    writingMode: view.getUint8(36) as MasonV2WritingMode,
+    backgroundClip: view.getUint8(26) as MasonBgClip,
+    backgroundSizeMode: view.getUint8(27) as MasonBgSize,
+    visibility: view.getUint8(28) as MasonVisibility,
+    objectFit: view.getUint8(29) as MasonObjectFit,
+    pointerEvents: view.getUint8(30) as MasonPointerEvents,
+    cursor: view.getUint8(31) as MasonCursor,
+    mixBlendMode: view.getUint8(32) as MasonBlendMode,
+    listStyleType: view.getUint8(33) as MasonListStyleType,
+    listStylePosition: view.getUint8(34) as MasonListStylePos,
+    direction: view.getUint8(35) as MasonDirection,
+    writingMode: view.getUint8(36) as MasonWritingMode,
     border: readBorderSpecAt(view, borderOffset),
     gradients,
     boxShadows,

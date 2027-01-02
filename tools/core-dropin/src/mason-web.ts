@@ -1,6 +1,6 @@
 export {
-  MASON_V2_WEB_BASE_CSS,
-  MASON_V2_WEB_STYLE_ID,
+  MASON_WEB_BASE_CSS,
+  MASON_WEB_STYLE_ID,
   MASON_WEB_BORDER_WIDTH_SIDE,
   MASON_WEB_LENGTH_PROPERTIES,
   MASON_WEB_UNITLESS_PROPERTIES,
@@ -8,13 +8,13 @@ export {
   createWebResizeObserver,
   getWebComputedStyle,
   getWebSystemAppearance,
-  installMasonV2Web,
+  installMasonWeb,
   masonWebVitePlugin,
   normalizeMasonCssValue,
   onWebSystemAppearanceChange,
   transformMasonCssForWeb,
   transformMasonInlineStyleForWeb,
-  type InstallMasonV2WebOptions,
+  type InstallMasonWebOptions,
   type MasonWebComputedStyleLike,
   type MasonWebCssTransformOptions,
   type MasonWebDocumentLike,
@@ -32,4 +32,4 @@ export {
   type MasonWebViteTransformResult,
   type MasonWebWindowLike,
   type WebSystemAppearance,
-} from '@ns-experiment/compat/mason-v2-web';
+} from '@ns-experiment/compat/mason-web';

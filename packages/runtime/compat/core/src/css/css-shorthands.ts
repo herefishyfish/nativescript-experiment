@@ -1,6 +1,6 @@
 /**
  * W3C CSS shorthand tokenizers and expanders ported from `@triniwiz/nativescript-masonkit`
- * for `@ns-experiment/compat` Mason v2 cross-platform styling.
+ * for `@ns-experiment/compat` Mason cross-platform styling.
  *
  * Pure zero-dependency TypeScript with zero import side effects.
  */

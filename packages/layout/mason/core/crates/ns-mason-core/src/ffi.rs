@@ -1,4 +1,4 @@
-//! Flat C ABI (`extern "C"`) matching `packages/layout-mason/native/ns_mason_v2.h` 1-to-1.
+//! Flat C ABI (`extern "C"`) matching `packages/layout-mason/native/ns_mason.h` 1-to-1.
 
 use core::ffi::c_void;
 

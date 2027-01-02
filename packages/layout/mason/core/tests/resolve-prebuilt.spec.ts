@@ -46,7 +46,7 @@ describe('@ns-experiment/layout-mason base package & prebuilt resolver', () => {
     // Native Android files now live in @ns-experiment/layout-mason-android
     expect(fs.existsSync(path.join(BASE_PKG_DIR, 'platforms'))).toBe(false);
     // Shared C ABI header & Rust crate stay in base package
-    expect(fs.existsSync(path.join(getMasonNativeIncludeDir(), 'ns_mason_v2.h'))).toBe(true);
+    expect(fs.existsSync(path.join(getMasonNativeIncludeDir(), 'ns_mason.h'))).toBe(true);
     expect(fs.existsSync(path.join(BASE_PKG_DIR, 'crates', 'ns-mason-core', 'Cargo.toml'))).toBe(true);
   });
 

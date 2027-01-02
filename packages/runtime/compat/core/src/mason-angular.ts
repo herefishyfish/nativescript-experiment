@@ -1,22 +1,22 @@
 /**
- * `@nativescript/angular` Mason v2 integration (`installMasonV2` + `enableMasonComponentHosts`),
+ * `@nativescript/angular` Mason integration (`installMason` + `enableMasonComponentHosts`),
  * ported from `@triniwiz/nativescript-masonkit/angular/src/{install,component-host,element-registry}.ts`
  * with ZERO hard import of `@nativescript/angular`.
  *
  * Accepts either:
  * 1. A plain `registerElement` function (backward compatible with Dyad Mobile's
- *    `registerMasonElements(registerElement)` / `installMasonV2(registerElement)`), OR
- * 2. Full `InstallMasonV2Options` (`{ angular: { registerElement, isKnownView, EmulatedRenderer,
+ *    `registerMasonElements(registerElement)` / `installMason(registerElement)`), OR
+ * 2. Full `InstallMasonOptions` (`{ angular: { registerElement, isKnownView, EmulatedRenderer,
  *    PageRouterOutlet, ɵViewUtil }, componentHosts: { passthrough: [...] }, mason, web }`).
  */
 
 import {
-  MASON_V2_ELEMENTS,
+  MASON_ELEMENTS,
   MasonView,
   masonContainerAngularMeta,
   registerMasonElements,
   type AngularRegisterElementFn,
-} from './mason-v2.js';
+} from './mason.js';
 import { ActionBar, Frame, Page, ProxyViewContainer } from './navigation/index.js';
 import { View, type ViewBase } from './view.js';
 
@@ -32,7 +32,7 @@ const DEFAULT_PASSTHROUGH_ELEMENTS: readonly string[] = [
 export type MasonPassthroughMatcher = string | RegExp | ((elementName: string) => boolean);
 
 /** Structural subset of `@nativescript/angular` exports accepted without hard-importing it. */
-export interface AngularMasonV2Adapter {
+export interface AngularMasonAdapter {
   registerElement: AngularRegisterElementFn;
   isKnownView?: (elementName: string) => boolean;
   EmulatedRenderer?: { prototype: object };
@@ -57,9 +57,9 @@ export interface MasonComponentHostOptions {
   rootAsPassthrough?: boolean;
 }
 
-export interface InstallMasonV2Options {
+export interface InstallMasonOptions {
   /** Adapter providing `@nativescript/angular` hooks (`registerElement`, `isKnownView`, `ɵViewUtil`, `EmulatedRenderer`, `PageRouterOutlet`). */
-  angular?: AngularMasonV2Adapter;
+  angular?: AngularMasonAdapter;
   /** Shorthand when only element registration is needed. */
   registerElement?: AngularRegisterElementFn;
   /** Include PascalCase Mason elements (`View`, `Text`, `Scroll`, `Img`, `Button`, `Input`, `TextArea`, `Br`, `Ul`, `Ol`, `Li`, ...). Default: `true`. */
@@ -92,7 +92,7 @@ let creatingPageRoot = false;
 let creatingAppRoot = false;
 
 /**
- * Real Mason v2 container backing Angular component host elements when
+ * Real Mason container backing Angular component host elements when
  * `enableMasonComponentHosts()` is active.
  */
 export class MasonComponentHost extends MasonView {
@@ -187,7 +187,7 @@ function applyComponentHostOptions(options: MasonComponentHostOptions): void {
   }
 }
 
-function patchPageRouterOutlet(adapter: AngularMasonV2Adapter): void {
+function patchPageRouterOutlet(adapter: AngularMasonAdapter): void {
   const proto = adapter.PageRouterOutlet?.prototype as Record<string, unknown> | undefined;
   if (!proto || patchedOutletProtos.has(proto)) return;
   const original = proto['activateOnGoForward'];
@@ -205,7 +205,7 @@ function patchPageRouterOutlet(adapter: AngularMasonV2Adapter): void {
 }
 
 /**
- * Enable Mason v2 component-host mode on `@nativescript/angular` without hard-importing it.
+ * Enable Mason component-host mode on `@nativescript/angular` without hard-importing it.
  *
  * Unregistered Angular component selectors become real `MasonComponentHost` (`MasonView`) boxes
  * while passthrough selectors, router outlets, the app root, and auto-detected `Frame`/`Page`/
@@ -213,7 +213,7 @@ function patchPageRouterOutlet(adapter: AngularMasonV2Adapter): void {
  */
 export function enableMasonComponentHosts(
   options: MasonComponentHostOptions = {},
-  angular?: AngularMasonV2Adapter,
+  angular?: AngularMasonAdapter,
 ): boolean {
   applyComponentHostOptions(options);
 
@@ -241,7 +241,7 @@ export function enableMasonComponentHosts(
     const lower = name.toLowerCase();
     return (
       lower === COMPONENT_HOST_TAG ||
-      MASON_V2_ELEMENTS.some((e) => e.tag.toLowerCase() === lower)
+      MASON_ELEMENTS.some((e) => e.tag.toLowerCase() === lower)
     );
   };
 
@@ -349,14 +349,14 @@ export function resetMasonComponentHostConfig(): void {
 }
 
 /**
- * Install Mason v2 into `@nativescript/angular` with full `installMasonKit` ergonomics.
+ * Install Mason into `@nativescript/angular` with full `installMasonKit` ergonomics.
  *
  * Accepts either:
- * - `installMasonV2(registerElement)` (backward compatible with Dyad Mobile)
- * - `installMasonV2({ angular: { registerElement, isKnownView, EmulatedRenderer, PageRouterOutlet, ɵViewUtil }, componentHosts: { passthrough: [...] }, mason, web })`
+ * - `installMason(registerElement)` (backward compatible with Dyad Mobile)
+ * - `installMason({ angular: { registerElement, isKnownView, EmulatedRenderer, PageRouterOutlet, ɵViewUtil }, componentHosts: { passthrough: [...] }, mason, web })`
  */
-export function installMasonV2(
-  arg: AngularRegisterElementFn | InstallMasonV2Options,
+export function installMason(
+  arg: AngularRegisterElementFn | InstallMasonOptions,
 ): void {
   if (typeof arg === 'function') {
     registerMasonElements(arg);

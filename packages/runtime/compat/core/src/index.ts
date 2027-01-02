@@ -1016,7 +1016,7 @@ export {
 
 export {
   MASON_OPCODE_TEXTAREA,
-  MASON_V2_ELEMENTS,
+  MASON_ELEMENTS,
   MasonA,
   MasonB,
   MasonBlockquote,
@@ -1085,7 +1085,7 @@ export {
   dumpMasonTreeJson,
   flushMasonBatchQueue,
   flushPendingMasonCssSyncs,
-  getMasonV2HostAdapter,
+  getMasonHostAdapter,
   getResolvedWinUIMasonBackendName,
   mapAriaAttrToBatchProp,
   mapMasonOpcodeToBatchKind,
@@ -1107,10 +1107,10 @@ export {
   measureMasonBoundingRect,
   queueMasonCssSync,
   registerMasonElements,
-  setMasonV2HostAdapter,
+  setMasonHostAdapter,
   simulateMasonEvent,
   syncMasonViewCssNow,
-  translateMasonV2EventMaskToBatch,
+  translateMasonEventMaskToBatch,
   type AngularRegisterElementFn,
   type AngularTextNodeLike,
   type DecodedBatchCommand,
@@ -1128,27 +1128,27 @@ export {
   type MasonPointerEvent,
   type MasonPointerEventPayload,
   type MasonRectInit,
-  type MasonV2ElementDescriptor,
-  type MasonV2HostAdapter,
-  type MasonV2HostKind,
-  type MasonV2WinUIBridge,
-} from './mason-v2.js';
+  type MasonElementDescriptor,
+  type MasonHostAdapter,
+  type MasonHostKind,
+  type MasonWinUIBridge,
+} from './mason.js';
 
 export {
   MasonComponentHost,
   enableMasonComponentHosts,
-  installMasonV2,
+  installMason,
   isMasonPassthroughElement,
   resetMasonComponentHostConfig,
-  type AngularMasonV2Adapter,
-  type InstallMasonV2Options,
+  type AngularMasonAdapter,
+  type InstallMasonOptions,
   type MasonComponentHostOptions,
   type MasonPassthroughMatcher,
-} from './mason-v2-angular.js';
+} from './mason-angular.js';
 
 export {
-  MASON_V2_WEB_BASE_CSS,
-  MASON_V2_WEB_STYLE_ID,
+  MASON_WEB_BASE_CSS,
+  MASON_WEB_STYLE_ID,
   MASON_WEB_BORDER_WIDTH_SIDE,
   MASON_WEB_LENGTH_PROPERTIES,
   MASON_WEB_UNITLESS_PROPERTIES,
@@ -1156,13 +1156,13 @@ export {
   createWebResizeObserver,
   getWebComputedStyle,
   getWebSystemAppearance,
-  installMasonV2Web,
+  installMasonWeb,
   masonWebVitePlugin,
   normalizeMasonCssValue,
   onWebSystemAppearanceChange,
   transformMasonCssForWeb,
   transformMasonInlineStyleForWeb,
-  type InstallMasonV2WebOptions,
+  type InstallMasonWebOptions,
   type MasonWebComputedStyleLike,
   type MasonWebCssTransformOptions,
   type MasonWebDocumentLike,
@@ -1180,7 +1180,7 @@ export {
   type MasonWebViteTransformResult,
   type MasonWebWindowLike,
   type WebSystemAppearance,
-} from './mason-v2-web.js';
+} from './mason-web.js';
 
 export {
   BORDER_STYLES,

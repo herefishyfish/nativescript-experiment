@@ -1,7 +1,7 @@
 #pragma once
 
 #include "NsDesktopTypes.h"
-#include "ns_mason_v2.h"
+#include "ns_mason.h"
 
 #include <cstdint>
 #include <functional>
@@ -394,7 +394,7 @@ public:
     const std::string& value
   ) = 0;
 
-  /** Apply parsed Rust Mason v2.1 CSS visual & typography style to the real native view. */
+  /** Apply parsed Rust Mason.1 CSS visual & typography style to the real native view. */
   virtual void applyCssVisualStyle(uint32_t nodeId, const ns_visual_style_t& vis) = 0;
 
   /** Dispatch dynamic widget property (`NS_OP_WIDGET_DYNAMIC = 0xFF`). */
@@ -421,7 +421,7 @@ public:
   /**
    * Measure the intrinsic content-box size of `nodeId`'s real native OS control
    * (e.g. `DrawTextW(DT_CALCRECT)` on Win32, `gtk_widget_measure` on GTK4).
-   * Sentinels match `ns_mason_v2.h`: `< 0` means indefinite / unconstrained.
+   * Sentinels match `ns_mason.h`: `< 0` means indefinite / unconstrained.
    */
   virtual ns_measure_size_t measureNativeView(
     uint32_t nodeId,

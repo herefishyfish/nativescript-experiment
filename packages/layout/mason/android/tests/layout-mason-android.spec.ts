@@ -108,7 +108,7 @@ describe('@ns-experiment/layout-mason-android modular companion package', () => 
       'src/main/java/org/nativescript/experiment/mason/NsMasonViews.kt',
       'src/main/java/org/nativescript/experiment/mason/NsMasonBackend.kt',
       'src/main/java/org/nativescript/experiment/mason/NsMasonContainers.kt',
-      'src/main/java/org/nativescript/experiment/mason/NsMasonV2Native.kt',
+      'src/main/java/org/nativescript/experiment/mason/NsMasonNative.kt',
       'src/main/jniLibs',
       'native/ns_mason_v2_jni.c',
       'native/build-jni.mjs',

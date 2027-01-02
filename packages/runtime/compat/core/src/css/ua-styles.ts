@@ -1,5 +1,5 @@
 /**
- * Browser User-Agent (UA) default styles for Mason v2 semantic HTML elements,
+ * Browser User-Agent (UA) default styles for Mason semantic HTML elements,
  * ported from `@triniwiz/nativescript-masonkit/ua-styles.ts`.
  *
  * Honors `preflight` (Tailwind-style reset) so apps can opt into zeroed browser

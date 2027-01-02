@@ -232,7 +232,7 @@ export const AnimFlag = {
   INTERRUPT_EXISTING: 0x20,
 } as const;
 
-/** Headless Rust Mason v2 widget opcodes (`0xA0..0xAA`) dispatched to `NsMasonBackend` (`BACKEND_MASON = 2`). */
+/** Headless Rust Mason widget opcodes (`0xA0..0xAA`) dispatched to `NsMasonBackend` (`BACKEND_MASON = 2`). */
 export const MasonSabOpcode = {
   VIEW: 0xa0,
   TEXT: 0xa1,
@@ -244,7 +244,7 @@ export const MasonSabOpcode = {
   SLIDER: 0xac,
 } as const;
 
-/** Widget prop IDs for Mason v2 `OP_WIDGET_TEXT` (`0xA1`) and `OP_WIDGET_BUTTON` (`0xAA`). */
+/** Widget prop IDs for Mason `OP_WIDGET_TEXT` (`0xA1`) and `OP_WIDGET_BUTTON` (`0xAA`). */
 export const MasonTextProp = {
   TEXT: 1,
   FONT_SIZE: 2,
@@ -258,14 +258,14 @@ export const MasonTextProp = {
   FORMATTED_SPANS: 120,
 } as const;
 
-/** Widget prop IDs for Mason v2 `OP_WIDGET_IMAGE` (`0xA2`). */
+/** Widget prop IDs for Mason `OP_WIDGET_IMAGE` (`0xA2`). */
 export const MasonImageProp = {
   SRC: 1,
   SCALE_TYPE: 2,
   TINT: 3,
 } as const;
 
-/** Widget prop IDs for Mason v2 `OP_WIDGET_INPUT` (`0xA4`). */
+/** Widget prop IDs for Mason `OP_WIDGET_INPUT` (`0xA4`). */
 export const MasonInputProp = {
   TEXT: 1,
   HINT: 2,

@@ -116,7 +116,7 @@ interface CompatViewNode {
   top?: unknown;
   right?: unknown;
   bottom?: unknown;
-  // Web / CSS Grid & Mason v2 layout props
+  // Web / CSS Grid & Mason layout props
   display?: string;
   position?: string;
   aspectRatio?: number;
@@ -134,7 +134,7 @@ interface CompatViewNode {
   alignContent?: string;
   justifyItems?: string;
   justifySelf?: string;
-  // Mason v2.1 full Web CSS props
+  // Mason.1 full Web CSS props
   cssText?: string;
   gridTemplateAreas?: string;
   gridArea?: string;
@@ -914,7 +914,7 @@ export function mountDesktopCompatRoot(
     setIfChanged(st, 'aL', aL, () => producer.setStyleF32(id, DesktopStyleProp.ABS_LEFT, aL), 0);
     setIfChanged(st, 'aT', aT, () => producer.setStyleF32(id, DesktopStyleProp.ABS_TOP, aT), 0);
 
-    // 3b. Web / CSS Grid & Mason v2 layout props
+    // 3b. Web / CSS Grid & Mason layout props
     const symProps = readCompatSymbolProps(view);
     const rawDisplay = readWebProp<string>(view, 'display');
     const dispVal = mapDisplay(rawDisplay);
@@ -1023,7 +1023,7 @@ export function mountDesktopCompatRoot(
       setIfChanged(st, 'js', js, () => producer.setStyleI32(id, DesktopStyleProp.JUSTIFY_SELF, js), -1);
     }
 
-    // 3c. Mason v2.1 full Web CSS declaration block (`NS_MASON_RING_OP_APPLY_CSS_BLOCK = 0x25`)
+    // 3c. Mason.1 full Web CSS declaration block (`NS_MASON_RING_OP_APPLY_CSS_BLOCK = 0x25`)
     const cssBlock = collectWebCssBlock(view, st.props.has('cssBlk'), symProps);
     if (cssBlock.length > 0 || st.props.has('cssBlk')) {
       setIfChanged(

@@ -2,12 +2,12 @@
 
 use core::ffi::c_void;
 
-pub const NS_MASON_V2_ABI_MAJOR: u32 = 2;
-pub const NS_MASON_V2_ABI_MINOR: u32 = 1;
-pub const NS_MASON_V2_ABI_PATCH: u32 = 0;
+pub const NS_MASON_ABI_MAJOR: u32 = 2;
+pub const NS_MASON_ABI_MINOR: u32 = 1;
+pub const NS_MASON_ABI_PATCH: u32 = 0;
 
 pub const NS_MASON_VERSION: u32 =
-    (NS_MASON_V2_ABI_MAJOR << 16) | (NS_MASON_V2_ABI_MINOR << 8) | NS_MASON_V2_ABI_PATCH;
+    (NS_MASON_ABI_MAJOR << 16) | (NS_MASON_ABI_MINOR << 8) | NS_MASON_ABI_PATCH;
 
 pub const NS_MASON_DIM_INDEFINITE: f32 = -1.0;
 pub const NS_MASON_AVAIL_MAX_CONTENT: f32 = -1.0;

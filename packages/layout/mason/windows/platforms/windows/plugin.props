@@ -7,6 +7,6 @@
 -->
 <Project>
   <PropertyGroup>
-    <NSMasonV2WindowsEnabled>true</NSMasonV2WindowsEnabled>
+    <NSMasonWindowsEnabled>true</NSMasonWindowsEnabled>
   </PropertyGroup>
 </Project>

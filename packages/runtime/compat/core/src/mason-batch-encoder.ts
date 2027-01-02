@@ -265,7 +265,7 @@ export function mapMasonOpcodeToBatchKind(opcode: number): MasonBatchNodeKindVal
 }
 
 /** Translate compat `MasonEventMask` bits onto `MASON_BATCH_PROTOCOL v1` `MasonBatchEventMask`. */
-export function translateMasonV2EventMaskToBatch(v2Mask: number): number {
+export function translateMasonEventMaskToBatch(v2Mask: number): number {
   let m = 0;
   if ((v2Mask & (1 << 0)) !== 0) m |= MasonBatchEventMask.TapClick;
   if ((v2Mask & ((1 << 1) | (1 << 9) | (1 << 4))) !== 0) m |= MasonBatchEventMask.Pointer;

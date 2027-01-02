@@ -332,11 +332,11 @@ function buildDtsDeclarations(pkgDir) {
     'utf8',
   );
 
-  // Mason v2 subpath `.d.ts` declarations (`@nativescript/core/mason-v2` and `@nativescript/core/mason-v2/web`)
-  const masonV2RootDts = [
-    "export * from './types/compat/mason-v2.js';",
-    "export * from './types/compat/mason-v2-angular.js';",
-    "export * from './types/compat/mason-v2-web.js';",
+  // Mason subpath `.d.ts` declarations (`@nativescript/core/mason` and `@nativescript/core/mason/web`)
+  const masonRootDts = [
+    "export * from './types/compat/mason.js';",
+    "export * from './types/compat/mason-angular.js';",
+    "export * from './types/compat/mason-web.js';",
     "export * from './types/compat/css/css-shorthands.js';",
     "export * from './types/compat/css/ua-styles.js';",
     "export * from './types/compat/css/css-transitions.js';",
@@ -351,20 +351,20 @@ function buildDtsDeclarations(pkgDir) {
     "export * from './types/compat/web/html-elements.js';",
     '',
   ].join('\n');
-  writeFileSync(path.join(pkgDir, 'mason-v2.d.ts'), masonV2RootDts, 'utf8');
-  mkdirSync(path.join(pkgDir, 'mason-v2', 'web'), { recursive: true });
+  writeFileSync(path.join(pkgDir, 'mason-v2.d.ts'), masonRootDts, 'utf8');
+  mkdirSync(path.join(pkgDir, 'mason', 'web'), { recursive: true });
   writeFileSync(
-    path.join(pkgDir, 'mason-v2', 'index.d.ts'),
-    "export * from '../mason-v2.js';\n",
+    path.join(pkgDir, 'mason', 'index.d.ts'),
+    "export * from '../mason.js';\n",
     'utf8',
   );
   writeFileSync(
-    path.join(pkgDir, 'mason-v2', 'web.d.ts'),
-    "export * from '../types/compat/mason-v2-web.js';\n",
+    path.join(pkgDir, 'mason', 'web.d.ts'),
+    "export * from '../types/compat/mason-web.js';\n",
     'utf8',
   );
   writeFileSync(
-    path.join(pkgDir, 'mason-v2', 'web', 'index.d.ts'),
+    path.join(pkgDir, 'mason', 'web', 'index.d.ts'),
     "export * from '../web.js';\n",
     'utf8',
   );
@@ -401,10 +401,10 @@ function stagePackageFiles(pkgDir, { version, builtAar, withMason }) {
   mkdirSync(path.join(pkgDir, 'ns-kernel'), { recursive: true });
   writeFileSync(path.join(pkgDir, 'ns-kernel', 'index.d.ts'), "export * from '../types/kernel/index.js';\n", 'utf8');
 
-  // Mason v2 subpath entries (`@nativescript/core/mason-v2` + pure browser-safe `@nativescript/core/mason-v2/web`)
-  writeForwarder(pkgDir, 'mason-v2.js');
-  writeForwarder(pkgDir, 'mason-v2/index.js');
-  writeForwarder(pkgDir, 'mason-v2/web/index.js', 'mason-v2/web.js');
+  // Mason subpath entries (`@nativescript/core/mason` + pure browser-safe `@nativescript/core/mason/web`)
+  writeForwarder(pkgDir, 'mason.js');
+  writeForwarder(pkgDir, 'mason/index.js');
+  writeForwarder(pkgDir, 'mason/web/index.js', 'mason/web.js');
   cpSync(path.join(srcDir, 'bundle-entry-points.js'), path.join(pkgDir, 'bundle-entry-points.js'));
   cpSync(path.join(srcDir, 'inspector_modules.js'), path.join(pkgDir, 'inspector_modules.js'));
 

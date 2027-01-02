@@ -108,7 +108,7 @@ export function resolveMasonLinuxLib(options?: {
 
   if (options?.required) {
     throw new Error(
-      `Missing Rust Mason v2 Linux static library (${MASON_LINUX_METADATA.packageName}).\n` +
+      `Missing Rust Mason Linux static library (${MASON_LINUX_METADATA.packageName}).\n` +
         `Checked:\n${candidates.map((c) => `  - ${c}`).join('\n')}\n` +
         `Run: ${MASON_LINUX_METADATA.buildCommand}`,
     );

@@ -1,5 +1,5 @@
-#ifndef NS_MASON_V2_H
-#define NS_MASON_V2_H
+#ifndef NS_MASON_H
+#define NS_MASON_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -16,9 +16,9 @@ extern "C" {
  * (Stack, Dock, Wrap, Absolute, MobileGrid) in the exact same tree.
  * ============================================================================ */
 
-#define NS_MASON_V2_ABI_MAJOR 2u
-#define NS_MASON_V2_ABI_MINOR 1u
-#define NS_MASON_V2_ABI_PATCH 0u
+#define NS_MASON_ABI_MAJOR 2u
+#define NS_MASON_ABI_MINOR 1u
+#define NS_MASON_ABI_PATCH 0u
 
 /* Sentinel values for measure callbacks & unconstrained dimensions */
 #define NS_MASON_DIM_INDEFINITE    (-1.0f)
@@ -941,4 +941,4 @@ uint32_t ns_mason_version(void);
 }
 #endif
 
-#endif /* NS_MASON_V2_H */
+#endif /* NS_MASON_H */

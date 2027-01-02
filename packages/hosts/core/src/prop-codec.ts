@@ -80,13 +80,13 @@ export {
   type ResetStylePropOptions,
 } from './prop-reset.js';
 
-/** Extended SAB ring opcodes aligned 1-to-1 with `ns_kernel.h` / `ns_mason_v2.h` v2.1.0. */
+/** Extended SAB ring opcodes aligned 1-to-1 with `ns_kernel.h` / `ns_mason.h` v2.1.0. */
 export const MASON_RING_OP_LAYOUT_SET_STR = Opcode.LAYOUT_SET_STR;
 export const MASON_RING_OP_APPLY_CSS_BLOCK = Opcode.APPLY_CSS_BLOCK;
 
 /**
  * Emit a UTF-8 CSS declaration block into the kernel SAB ring via
- * `Opcode.APPLY_CSS_BLOCK` (`0x25`) so native Mason v2 Rust parses
+ * `Opcode.APPLY_CSS_BLOCK` (`0x25`) so native Mason Rust parses
  * layout + visual + typography rules in one zero-overhead pass.
  */
 export function applyCssBlockToKernel(kernel: Kernel, nodeId: NodeId, css: string): boolean {

@@ -60,7 +60,7 @@ const INITIAL_FEED: readonly Omit<FeedItem, 'liked'>[] = [
     category: 'Layouts',
     author: 'Compat Layouts',
     time: '18m ago',
-    title: 'Full GridLayout Star & Auto Track Parity in Rust Mason v2',
+    title: 'Full GridLayout Star & Auto Track Parity in Rust Mason',
     summary:
       'Supports fixed pixel tracks, content-measured auto rows, proportional star sizing (1*, 2*), and rowSpan/colSpan across desktop.',
     likes: 29,

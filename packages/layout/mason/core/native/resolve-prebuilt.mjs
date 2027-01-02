@@ -95,7 +95,7 @@ function findInstalledCompanionDir(packageName, startDir) {
 }
 
 /**
- * Returns the directory containing the shared C ABI header `ns_mason_v2.h`.
+ * Returns the directory containing the shared C ABI header `ns_mason.h`.
  */
 export function getMasonNativeIncludeDir() {
   return __dirname;
@@ -206,7 +206,7 @@ export function resolveMasonPrebuiltLib(target, options = {}) {
   const info = resolveMasonPrebuiltInfo(target, options);
   if (!info.exists && options.required) {
     throw new Error(
-      `Missing Rust Mason v2 static library for "${info.target}" (${info.packageName}).\n` +
+      `Missing Rust Mason static library for "${info.target}" (${info.packageName}).\n` +
         `Checked:\n${info.candidates.map((p) => `  - ${p}`).join('\n')}\n` +
         `Run: ${info.buildCommand}`,
     );

@@ -299,7 +299,7 @@ export enum StyleProp {
   STRETCH_LAST_CHILD = 58,
   FLEX_ORDER = 59,
 
-  // Extended CSS Grid & Web layout properties (60..81, aligned 1-to-1 with ns_mason_v2.h)
+  // Extended CSS Grid & Web layout properties (60..81, aligned 1-to-1 with ns_mason.h)
   GRID_TEMPLATE_COLS = 60,
   GRID_TEMPLATE_ROWS = 61,
   GRID_AUTO_FLOW = 62,

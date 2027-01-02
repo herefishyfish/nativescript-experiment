@@ -2360,7 +2360,7 @@ export class Style extends Observable implements PropertyHost {
     this._writeLengthEdge('columnGap', 'column-gap', value);
   }
 
-  /* ---- Mason v2 W3C CSS Shorthands ---- */
+  /* ---- Mason W3C CSS Shorthands ---- */
 
   private _applyShorthandLocal(cssName: string, value: unknown): void {
     const v = this.view;

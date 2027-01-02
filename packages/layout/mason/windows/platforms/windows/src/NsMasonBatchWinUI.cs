@@ -6,7 +6,7 @@
 // overhead on hot paths.
 //
 // Exposed to JS via `@nativescript/windows` DotNetBridge as:
-//   globalThis.NativeScript.Experiment.MasonV2.NsMasonBatchWinUIBackend
+//   globalThis.NativeScript.Experiment.Mason.NsMasonBatchWinUIBackend
 
 using System;
 using System.Collections.Generic;
@@ -27,7 +27,7 @@ using Windows.Foundation;
 using Windows.UI;
 using WinRT;
 
-namespace NativeScript.Experiment.MasonV2
+namespace NativeScript.Experiment.Mason
 {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate void MasonWinBatchEventFn(

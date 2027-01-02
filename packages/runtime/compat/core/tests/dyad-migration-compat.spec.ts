@@ -1396,7 +1396,7 @@ describe('Dyad migration compatibility & WinUI 3 host support', () => {
     }
   });
 
-  it('registers Mason v2 HTML/Mason elements, emits BACKEND_MASON SAB ops + applyCssBlock + custom fontFamily, and hosts foreign views', () => {
+  it('registers Mason HTML/Mason elements, emits BACKEND_MASON SAB ops + applyCssBlock + custom fontFamily, and hosts foreign views', () => {
     const registered = new Map<string, { ctor: new () => any; meta: any }>();
     registerMasonElements((tag, resolver, meta) => {
       registered.set(tag, { ctor: resolver(), meta });

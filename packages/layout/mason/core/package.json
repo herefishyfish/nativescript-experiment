@@ -12,13 +12,13 @@
       "types": "./dist/mason-abi.d.ts",
       "default": "./dist/mason-abi.js"
     },
-    "./mason-v2-protocol": {
-      "types": "./dist/mason-v2-protocol.d.ts",
-      "default": "./dist/mason-v2-protocol.js"
+    "./mason-protocol": {
+      "types": "./dist/mason-protocol.d.ts",
+      "default": "./dist/mason-protocol.js"
     },
-    "./mason-v2-adapter": {
-      "types": "./dist/mason-v2-adapter.d.ts",
-      "default": "./dist/mason-v2-adapter.js"
+    "./mason-adapter": {
+      "types": "./dist/mason-adapter.d.ts",
+      "default": "./dist/mason-adapter.js"
     },
     "./batch-protocol": {
       "types": "./dist/batch-protocol.d.ts",

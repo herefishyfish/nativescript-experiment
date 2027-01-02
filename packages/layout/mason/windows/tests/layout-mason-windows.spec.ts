@@ -100,7 +100,7 @@ describe('@ns-experiment/layout-mason-windows companion package', () => {
     expect(fs.existsSync(batchCsPath)).toBe(true);
 
     const cs = fs.readFileSync(batchCsPath, 'utf8');
-    expect(cs).toContain('namespace NativeScript.Experiment.MasonV2');
+    expect(cs).toContain('namespace NativeScript.Experiment.Mason');
     expect(cs).toContain('public sealed class NsMasonBatchWinUIBackend');
     expect(cs).toContain('0x4D424154u');
     expect(cs).toContain('"NativeScript.Mason.dll"');

@@ -23,7 +23,7 @@ import {
   clearMasonCssCache,
   queueMasonCssSync,
   syncMasonViewCssNow,
-} from '../mason-v2-css.js';
+} from '../mason-css.js';
 import type { ViewBase } from './view-base.js';
 import {
   EMPTY_INHERIT_SOURCE,

@@ -1,6 +1,6 @@
 //! Compact fixed-size `#[repr(C)]` visual & typography structs and CSS value parsers.
 //!
-//! All structs match `packages/layout-mason/native/ns_mason_v2.h` v2.1.0 byte-for-byte with
+//! All structs match `packages/layout-mason/native/ns_mason.h` v2.1.0 byte-for-byte with
 //! 4-byte natural alignment and zero implicit padding.
 
 use crate::css::calc::{parse_css_angle_deg, parse_css_length, CssBasis, CssLengthValue};

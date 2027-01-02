@@ -25,14 +25,14 @@
   <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)src\NsMasonBatchWinUI.cs')">
     <Compile Remove="$(MSBuildThisFileDirectory)src\NsMasonBatchWinUI.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)src\NsMasonBatchWinUI.cs"
-             Link="Plugins\NsMasonV2\NsMasonBatchWinUI.cs" />
+             Link="Plugins\NsMason\NsMasonBatchWinUI.cs" />
   </ItemGroup>
 
   <!-- Include modular `NativeScript.Mason.dll` for MSIX packaging and `dotnet publish`.
        Note: `NativeScript.Mason.winmd` stays staged under `native/x64/` and is opt-in via
        `NSDeployMasonWinmd=true` because `@nativescript/windows` auto-scans `$(OutDir)\*.winmd`
        into WinRT `globalThis.NativeScript`, which would shadow DotNetBridge's
-       `globalThis.NativeScript.Experiment.MasonV2`. `NsMasonBatchWinUI.cs` uses direct C ABI P/Invoke. -->
+       `globalThis.NativeScript.Experiment.Mason`. `NsMasonBatchWinUI.cs` uses direct C ABI P/Invoke. -->
   <Target Name="AddNSMasonModularToPackage"
           BeforeTargets="AssignTargetPaths"
           Condition="'$(_NSMasonModularHasDll)'=='true'">

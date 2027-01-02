@@ -1,6 +1,6 @@
 /**
  * Lightweight cross-platform CSS transition & property interpolation engine for
- * Mason v2 hosts (Android SAB, Windows WinUI 3, Linux GTK4, Desktop, and Headless).
+ * Mason hosts (Android SAB, Windows WinUI 3, Linux GTK4, Desktop, and Headless).
  *
  * Ported from `@triniwiz/nativescript-masonkit/{css-transitions,css-interpolate,css-keyframes}.ts`
  * with zero circular dependencies and deterministic test stepping (`stepMasonTransitions`).

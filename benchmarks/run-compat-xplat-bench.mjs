@@ -392,9 +392,9 @@ async function verifySabApp(serial, appId, manifest) {
       const m = /XPLATBENCH_VERIFY_DONE\s+(\{.*\})/.exec(doneLine);
       verifyDone = m ? JSON.parse(m[1]) : { ok: false };
       const masonKitInitDetected = logs.includes('[MASON_NATIVE]');
-      const masonV2InitDetected = logs.includes('[MASON_V2]');
+      const masonInitDetected = logs.includes('[MASON_V2]');
       verifyDone.masonInitDetected = masonKitInitDetected;
-      verifyDone.masonV2InitDetected = masonV2InitDetected;
+      verifyDone.masonInitDetected = masonInitDetected;
       break;
     }
   }
@@ -406,7 +406,7 @@ async function verifySabApp(serial, appId, manifest) {
   const allGeometryOk = scenarioChecks.every((c) => c.ok && c.collapsedViews === 0);
   const zeroMasonKit = !verifyDone.masonInitDetected;
   const masonBatchActive = Boolean(verifyDone.masonBatchActive);
-  const masonV2Active = Boolean(verifyDone.masonV2InitDetected);
+  const masonActive = Boolean(verifyDone.masonInitDetected);
   const sabActive = Boolean(verifyDone.sabActive);
   const sabFlushes = Number(verifyDone.sabFlushes ?? verifyDone.batchFlushes ?? 0);
   const sabOps = Number(verifyDone.sabOps ?? verifyDone.batchCommands ?? 0);
@@ -426,7 +426,7 @@ async function verifySabApp(serial, appId, manifest) {
     zeroMasonKit,
     masonBatchActive,
     zeroCopyDirectBuffer: Boolean(verifyDone.zeroCopyDirectBuffer),
-    masonV2Active,
+    masonActive,
     sabActive,
     sabFlushes,
     sabOps,
@@ -535,7 +535,7 @@ function buildMarkdownReport(report) {
     if (v.masonBatchActive) {
       lines.push(`- **${tag} Modular MasonKit Batch Protocol:** ACTIVE (\`${v.sabFlushes}\` flushes, \`${v.sabOps}\` batch cmds, zeroCopyDirectBuffer=\`${Boolean(v.zeroCopyDirectBuffer)}\`)`);
     } else {
-      const backendLabel = v.masonV2Active ? 'Mason v2 SAB (`BACKEND_MASON = 2`)' : 'Standard SAB (`BACKEND_STANDARD = 1`)';
+      const backendLabel = v.masonActive ? 'Mason SAB (`BACKEND_MASON = 2`)' : 'Standard SAB (`BACKEND_STANDARD = 1`)';
       lines.push(`- **${tag} Zero-MasonKit check:** ${v.zeroMasonKit ? 'PASS (`[MASON_NATIVE]` never initialized; MasonKit completely absent from APK)' : 'FAIL'}`);
       if (v.sabActive !== undefined) {
         lines.push(`- **${tag} ${backendLabel}:** ${v.sabActive ? `ACTIVE (\`${v.sabFlushes}\` flushes, \`${v.sabOps}\` SAB ops, SPI backends=\`[${(v.backends || []).join(', ')}]\`)` : 'INACTIVE (fallback JNI)'}`);

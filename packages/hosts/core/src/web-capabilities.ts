@@ -2,7 +2,7 @@ import { defineHostCapabilities, type HostCapabilities } from './capabilities.js
 
 /**
  * Declared visual CSS and platform capabilities for modern browser Web targets
- * (`@nativescript/core/mason-v2/web` + standard DOM/CSSOM layout and painting).
+ * (`@nativescript/core/mason/web` + standard DOM/CSSOM layout and painting).
  *
  * Verified alongside Android, Windows, and Linux host capability matrices by
  * `packages/hosts/core/tests/capabilities-sync.spec.ts`.

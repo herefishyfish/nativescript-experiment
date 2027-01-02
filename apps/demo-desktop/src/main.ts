@@ -499,7 +499,7 @@ async function runCompatShowcase(
     nodeCount: motionStats.nodeCount,
   };
 
-  // 6. Web Grid (Mason v2) page
+  // 6. Web Grid (Mason) page
   shell.navigateTo('web-grid');
   shell.pages.webGrid.setPreset('asymmetric');
   const webStats = handle.syncNow();
@@ -511,14 +511,14 @@ async function runCompatShowcase(
   const dockRect = handle.getViewRect(shell.pages.webGrid.nestedDock);
   const stackRect = handle.getViewRect(shell.pages.webGrid.nestedStack);
   if (!heroRect || !tallRect || !dockRect || !stackRect) {
-    throw new Error('Smoke check failed: Web Grid (Mason v2) rects missing');
+    throw new Error('Smoke check failed: Web Grid (Mason) rects missing');
   }
   if (heroRect.width <= tallRect.width * 1.5) {
     throw new Error(
       `Smoke check failed: CSS Grid span 2 hero (${heroRect.width}) should exceed 1fr rail (${tallRect.width})`,
     );
   }
-  if (webStats.layoutEngine !== 'mason-v2') {
+  if (webStats.layoutEngine !== 'mason') {
     throw new Error(`Smoke check failed: expected layoutEngine=mason-v2, got ${webStats.layoutEngine}`);
   }
   shell.pages.webGrid.setPreset('2-col');
@@ -534,7 +534,7 @@ async function runCompatShowcase(
     stackWidth: Math.round(stackRect.width),
   };
 
-  // 7. Web CSS (Mason v2.1) page
+  // 7. Web CSS (Mason.1) page
   shell.navigateTo('web-css');
   shell.pages.webCss.setDirection('ltr');
   handle.syncNow();
@@ -545,7 +545,7 @@ async function runCompatShowcase(
   const calcRect = handle.getViewRect(shell.pages.webCss.calcBar);
   const ltrChildRect = handle.getViewRect(shell.pages.webCss.logicalChild);
   if (!hdrRect || !navRect || !mainRect || !calcRect || !ltrChildRect) {
-    throw new Error('Smoke check failed: Web CSS (Mason v2.1) rects missing');
+    throw new Error('Smoke check failed: Web CSS (Mason.1) rects missing');
   }
   if (hdrRect.width <= mainRect.width + 20) {
     throw new Error(
@@ -696,7 +696,7 @@ async function runCollectionViewPluginShowcase(
   const initialItems: CollectionDemoItem[] = [
     { id: 1, title: 'Zero-Manifest Auto-Discovery', subtitle: 'Compiled via vite-plugin -> ns_generated_plugins.h', badge: 'SPI' },
     { id: 2, title: 'Real Native Platform Controls', subtitle: host.osName === 'Linux' ? 'GTK4 GtkListView + GtkSignalListItemFactory' : 'WinUI 3 Microsoft.UI.Xaml.Controls.ListView', badge: 'OS' },
-    { id: 3, title: 'Rust Mason v2 Layout Engine', subtitle: 'Headless Taffy Flexbox & CSS Grid with View Flattening', badge: 'RUST' },
+    { id: 3, title: 'Rust Mason Layout Engine', subtitle: 'Headless Taffy Flexbox & CSS Grid with View Flattening', badge: 'RUST' },
     { id: 4, title: 'Lock-Free SAB Command Ring', subtitle: 'Zero-copy SharedArrayBuffer opcodes (0x09 / 0xFF)', badge: 'SAB' },
     { id: 5, title: 'Incremental Patch Diffing', subtitle: 'patchItemsJson append/insert/remove/update/move', badge: 'DIFF' },
     { id: 6, title: 'Dynamic Wire Registry', subtitle: 'Zero static opcodes — deterministic runtime prop IDs', badge: 'WIRE' },

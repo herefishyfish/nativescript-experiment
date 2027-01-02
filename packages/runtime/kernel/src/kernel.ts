@@ -304,7 +304,7 @@ export class CommandProducer implements CommandSink<NodeId> {
     this.pushString(Opcode.LAYOUT_SET_STR, nodeId, propId & 0xffff, value);
   }
 
-  /** Emit a UTF-8 CSS declaration block (`Opcode.APPLY_CSS_BLOCK = 0x25`) for native Mason v2 parsing. */
+  /** Emit a UTF-8 CSS declaration block (`Opcode.APPLY_CSS_BLOCK = 0x25`) for native Mason parsing. */
   applyCssBlock(nodeId: NodeId, css: string): void {
     this.pushString(Opcode.APPLY_CSS_BLOCK, nodeId, 0, css);
   }

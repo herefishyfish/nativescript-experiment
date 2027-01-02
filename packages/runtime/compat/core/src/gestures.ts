@@ -332,10 +332,10 @@ function syncAndroidGestureListeners(target: View): void {
   }
 
   const isMasonAdapterView =
-    (target as unknown as { isMasonV2?: boolean }).isMasonV2 === true &&
+    (target as unknown as { isMason?: boolean }).isMason === true &&
     target._sabNodeId === 0;
 
-  // Adapter-backed Mason v2 views (e.g. Android NsMasonBatchAndroid) handle tap-only
+  // Adapter-backed Mason views (e.g. Android NsMasonBatchAndroid) handle tap-only
   // views via MasonBatchExecutor EVENT_TAP with zero V8 proxy overhead. Avoid
   // materializing nativeViewProtected or installing a duplicate OnClickListener here.
   if (isMasonAdapterView && !hasTouchGestures) {

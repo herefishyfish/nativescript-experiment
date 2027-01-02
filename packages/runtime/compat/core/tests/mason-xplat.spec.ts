@@ -5,8 +5,8 @@ import {
   CssScope,
   Frame,
   MASON_OPCODE_TEXTAREA,
-  MASON_V2_WEB_BASE_CSS,
-  MASON_V2_WEB_STYLE_ID,
+  MASON_WEB_BASE_CSS,
+  MASON_WEB_STYLE_ID,
   MasonA,
   MasonB,
   MasonBatchAriaProp,
@@ -59,28 +59,28 @@ import {
   flushPendingMasonCssSyncs,
   getActiveMasonTransitionCount,
   installNativeViewBridge,
-  getMasonV2HostAdapter,
+  getMasonHostAdapter,
   getResolvedWinUIMasonBackendName,
-  installMasonV2,
-  installMasonV2Web,
+  installMason,
+  installMasonWeb,
   installStandardSabSession,
   isMasonPassthroughElement,
   normalizeMasonCssValue,
   parseMasonEasing,
   parseMasonTransitionSpecs,
   resetMasonComponentHostConfig,
-  setMasonV2HostAdapter,
+  setMasonHostAdapter,
   simulateMasonEvent,
   splitMasonTransition,
   startMasonTransition,
   stepMasonTransitions,
   transformMasonCssForWeb,
   transformMasonInlineStyleForWeb,
-  type AngularMasonV2Adapter,
+  type AngularMasonAdapter,
   type MasonBatchAndroidBridge,
   type MasonBatchIOSBridge,
   type MasonBatchLinuxBridge,
-  type MasonV2WinUIBridge,
+  type MasonWinUIBridge,
 } from '../src/index.js';
 import { getCssVariablesVersion } from '../src/css/css-tree.js';
 
@@ -103,13 +103,13 @@ function cleanupGlobals(): void {
       delete g[key];
     }
   }
-  setMasonV2HostAdapter(null);
+  setMasonHostAdapter(null);
   installStandardSabSession(null);
   MasonView.preflight = false;
   resetMasonComponentHostConfig();
 }
 
-describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compat', () => {
+describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compat', () => {
   afterEach(() => {
     cleanupGlobals();
   });
@@ -136,7 +136,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     installStandardSabSession(session);
 
     expect(session.hasMasonBackend()).toBe(false);
-    expect(getMasonV2HostAdapter().kind).toBe('headless');
+    expect(getMasonHostAdapter().kind).toBe('headless');
 
     const root = new MasonView();
     const child = new MasonText();
@@ -157,7 +157,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     const calls: Array<{ fn: string; args: unknown[] }> = [];
     let eventCallback: ((nodeId: number, evType: string, payloadJson: string) => void) | null = null;
 
-    const mockWinUI: MasonV2WinUIBridge = {
+    const mockWinUI: MasonWinUIBridge = {
       CreateNode(opcode: number) {
         const id = nextId++;
         calls.push({ fn: 'CreateNode', args: [opcode, id] });
@@ -247,10 +247,10 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     };
 
     (globalThis as Record<string, unknown>)['NativeScript'] = {
-      Experiment: { MasonV2: { NsMasonBatchWinUIBackend: mockWinUI } },
+      Experiment: { Mason: { NsMasonBatchWinUIBackend: mockWinUI } },
     };
 
-    expect(getMasonV2HostAdapter().kind).toBe('windows-winui');
+    expect(getMasonHostAdapter().kind).toBe('windows-winui');
 
     const root = new MasonView();
     root.style.display = 'flex';
@@ -382,7 +382,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
         get(_target, prop) {
           return () => {
             throw new Error(
-              `Method '${String(prop)}' not found on NativeScript.Experiment.MasonV2.NsMasonBatchWinUIBackend (isStatic: false)`,
+              `Method '${String(prop)}' not found on NativeScript.Experiment.Mason.NsMasonBatchWinUIBackend (isStatic: false)`,
             );
           };
         },
@@ -423,10 +423,10 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     }
 
     (globalThis as Record<string, unknown>)['NativeScript'] = {
-      Experiment: { MasonV2: { NsMasonBatchWinUIBackend: DotNetBridgeNsMasonBatchWinUIBackend } },
+      Experiment: { Mason: { NsMasonBatchWinUIBackend: DotNetBridgeNsMasonBatchWinUIBackend } },
     };
 
-    expect(getMasonV2HostAdapter().kind).toBe('windows-winui');
+    expect(getMasonHostAdapter().kind).toBe('windows-winui');
 
     const root = new MasonView();
     const child = new MasonView();
@@ -447,7 +447,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     const holderCalls: string[] = [];
     (globalThis as Record<string, unknown>)['NativeScript'] = {
       Experiment: {
-        MasonV2: {
+        Mason: {
           NsMasonBatchWinUIBackend: {
             Instance: {
               CreateNode: (op: number) => {
@@ -486,7 +486,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     (globalThis as Record<string, unknown>)['Microsoft'] = { UI: { Xaml: {} } };
     (globalThis as Record<string, unknown>)['NativeScript'] = {
       Experiment: {
-        MasonV2: {
+        Mason: {
           NsMasonBatchWinUIBackend: {
             SetEventCallback: () => {},
             CreateNode: () => nextId++,
@@ -527,13 +527,13 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     }).not.toThrow();
   });
 
-  it('mounts Mason v2 children through nested ProxyViewContainers on WinUI 3 (initial + dynamic router insert)', () => {
+  it('mounts Mason children through nested ProxyViewContainers on WinUI 3 (initial + dynamic router insert)', () => {
     let nextId = 300;
     const ops: string[] = [];
     (globalThis as Record<string, unknown>)['Microsoft'] = { UI: { Xaml: {} } };
     (globalThis as Record<string, unknown>)['NativeScript'] = {
       Experiment: {
-        MasonV2: {
+        Mason: {
           NsMasonBatchWinUIBackend: {
             SetEventCallback: () => {},
             CreateNode: (op: number) => {
@@ -608,7 +608,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     };
     (globalThis as Record<string, unknown>)['__nsMasonLinuxBatch'] = linuxBridge;
 
-    expect(getMasonV2HostAdapter().kind).toBe('linux-gtk4');
+    expect(getMasonHostAdapter().kind).toBe('linux-gtk4');
 
     const box = new MasonView();
     const txt = new MasonText();
@@ -674,7 +674,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     };
     (globalThis as Record<string, unknown>)['MasonLinuxBatchBridge'] = globalBridge;
 
-    expect(getMasonV2HostAdapter().kind).toBe('linux-gtk4');
+    expect(getMasonHostAdapter().kind).toBe('linux-gtk4');
     const view2 = new MasonView();
     view2.style.width = 100;
     view2._setupUI(null);
@@ -684,7 +684,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
 
     // Destroyed Linux batch bridge falls back cleanly to headless
     globalBridge.isDestroyed = true;
-    expect(getMasonV2HostAdapter().kind).toBe('headless');
+    expect(getMasonHostAdapter().kind).toBe('headless');
     expect(adopted).toEqual([]);
   });
 
@@ -797,10 +797,10 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     expect(inp.cssPseudoClasses.has('disabled')).toBe(true);
   });
 
-  it('installs Angular Mason v2 with componentHosts, passthrough matchers, app-root & auto-detected Frame/Page/ActionBar', () => {
+  it('installs Angular Mason with componentHosts, passthrough matchers, app-root & auto-detected Frame/Page/ActionBar', () => {
     // 1. Backward-compatible registerElement function form
     const legacyTags = new Map<string, new () => any>();
-    installMasonV2((tag, resolver) => {
+    installMason((tag, resolver) => {
       legacyTags.set(tag, resolver());
     });
     expect(legacyTags.get('button')).toBe(MasonButton);
@@ -844,7 +844,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
       }
     }
 
-    const angularAdapter: AngularMasonV2Adapter = {
+    const angularAdapter: AngularMasonAdapter = {
       registerElement(tag, resolver) {
         registry.set(tag.toLowerCase(), resolver);
       },
@@ -856,7 +856,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
       ɵViewUtil: { ViewUtil: MockViewUtil },
     };
 
-    installMasonV2({
+    installMason({
       angular: angularAdapter,
       componentHosts: {
         passthrough: ['dp-legacy-shell', /^custom-outlet-/, (n) => n.endsWith('-proxy')],
@@ -1123,10 +1123,10 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     expect(items[2]!.opacity).toBe(0.4);
   });
 
-  it('provides pure browser/build-time Mason v2 Web Compat utilities', () => {
-    expect(MASON_V2_WEB_BASE_CSS).toContain('scroll');
-    expect(MASON_V2_WEB_BASE_CSS).toContain('GridLayout');
-    expect(MASON_V2_WEB_BASE_CSS).toContain('box-sizing: border-box');
+  it('provides pure browser/build-time Mason Web Compat utilities', () => {
+    expect(MASON_WEB_BASE_CSS).toContain('scroll');
+    expect(MASON_WEB_BASE_CSS).toContain('GridLayout');
+    expect(MASON_WEB_BASE_CSS).toContain('box-sizing: border-box');
 
     // normalizeMasonCssValue
     expect(normalizeMasonCssValue('padding', '6 12')).toBe('6px 12px');
@@ -1164,7 +1164,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     expect(transformMasonInlineStyleForWeb('width: 48; border-width: 2;')).toContain('width: 48px');
     expect(transformMasonInlineStyleForWeb('width: 48; border-width: 2;')).toContain('border-style: solid');
 
-    // installMasonV2Web idempotency + click->tap bridge
+    // installMasonWeb idempotency + click->tap bridge
     const elements = new Map<string, any>();
     const appended: any[] = [];
     const docListeners = new Map<string, Array<(ev: any) => void>>();
@@ -1185,10 +1185,10 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
       },
     };
 
-    const s1 = installMasonV2Web(mockDoc);
-    const s2 = installMasonV2Web(mockDoc);
+    const s1 = installMasonWeb(mockDoc);
+    const s2 = installMasonWeb(mockDoc);
     expect(s1).toBe(s2);
-    expect(s1?.id).toBe(MASON_V2_WEB_STYLE_ID);
+    expect(s1?.id).toBe(MASON_WEB_STYLE_ID);
     expect(appended).toHaveLength(1);
     expect(s1?.textContent).toContain('box-sizing: border-box');
 
@@ -1282,7 +1282,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     const scrollCalls: Array<{ id: number; x: number; y: number; animated: boolean }> = [];
     let currentRect = { x: 0, y: 0, width: 400, height: 600 };
 
-    const mockWinUI: MasonV2WinUIBridge = {
+    const mockWinUI: MasonWinUIBridge = {
       CreateNode: () => nextId++,
       DestroyNode: () => {},
       GetNativeView: (id) => ({ id }),
@@ -1303,7 +1303,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
       },
     };
     (globalThis as Record<string, unknown>)['NativeScript'] = {
-      Experiment: { MasonV2: { NsMasonBatchWinUIBackend: mockWinUI } },
+      Experiment: { Mason: { NsMasonBatchWinUIBackend: mockWinUI } },
     };
 
     const hoverScope = new CssScope(`
@@ -1420,7 +1420,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     const enableCalls: Array<{ id: number; mask: number }> = [];
     const latestMask = new Map<number, number>();
 
-    const mockWinUI: MasonV2WinUIBridge = {
+    const mockWinUI: MasonWinUIBridge = {
       CreateNode: () => nextId++,
       DestroyNode: () => {},
       GetNativeView: (id) => ({ id }),
@@ -1436,7 +1436,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
       },
     };
     (globalThis as Record<string, unknown>)['NativeScript'] = {
-      Experiment: { MasonV2: { NsMasonBatchWinUIBackend: mockWinUI } },
+      Experiment: { Mason: { NsMasonBatchWinUIBackend: mockWinUI } },
     };
 
     const scope = new CssScope(`
@@ -1641,7 +1641,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
   it('splits MasonEventMask.POINTER_MOVE (512) from POINTER (2)', () => {
     let nextId = 1;
     const latestMask = new Map<number, number>();
-    const mockWinUI: MasonV2WinUIBridge = {
+    const mockWinUI: MasonWinUIBridge = {
       CreateNode: () => nextId++,
       DestroyNode: () => {},
       GetNativeView: (id) => ({ id }),
@@ -1656,7 +1656,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
       },
     };
     (globalThis as Record<string, unknown>)['NativeScript'] = {
-      Experiment: { MasonV2: { NsMasonBatchWinUIBackend: mockWinUI } },
+      Experiment: { Mason: { NsMasonBatchWinUIBackend: mockWinUI } },
     };
 
     expect(MasonEventMask.POINTER).toBe(2);
@@ -1689,7 +1689,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     let setFontFamilyCount = 0;
     const cssBlocks: string[] = [];
 
-    const mockWinUI: MasonV2WinUIBridge = {
+    const mockWinUI: MasonWinUIBridge = {
       CreateNode: () => nextId++,
       DestroyNode: () => {},
       GetNativeView: (id) => {
@@ -1717,7 +1717,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
       },
     };
     (globalThis as Record<string, unknown>)['NativeScript'] = {
-      Experiment: { MasonV2: { NsMasonBatchWinUIBackend: mockWinUI } },
+      Experiment: { Mason: { NsMasonBatchWinUIBackend: mockWinUI } },
     };
 
     const root = new MasonView();
@@ -1766,7 +1766,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     const barrierLog: string[] = [];
     let batchEventCb: ((nodeId: number, evType: string, json: string) => void) | null = null;
 
-    const mockBatch: MasonV2WinUIBridge = {
+    const mockBatch: MasonWinUIBridge = {
       SetEventCallback: (cb) => {
         batchEventCb = cb;
       },
@@ -1814,11 +1814,11 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     };
 
     (globalThis as Record<string, unknown>)['NativeScript'] = {
-      Experiment: { MasonV2: { NsMasonBatchWinUIBackend: mockBatch } },
+      Experiment: { Mason: { NsMasonBatchWinUIBackend: mockBatch } },
     };
 
     expect(getResolvedWinUIMasonBackendName()).toBe('modular');
-    expect(getMasonV2HostAdapter().kind).toBe('windows-winui');
+    expect(getMasonHostAdapter().kind).toBe('windows-winui');
 
     const root = new MasonView();
     root.style.display = 'flex';
@@ -1951,7 +1951,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
 
   it('wires Android (NsMasonBatchAndroid), Linux (MasonLinuxBatchBridge), and iOS (NsMasonBatchIOS) 1-crossing batch hooks with graceful fallback', async () => {
     // 0. When no native batch bridge is loaded, falls back gracefully to headless
-    expect(getMasonV2HostAdapter().kind).toBe('headless');
+    expect(getMasonHostAdapter().kind).toBe('headless');
 
     // 1. Android NsMasonBatchAndroid
     const androidBatches: Array<{ cmds: Uint8Array; strs: Uint8Array }> = [];
@@ -1966,7 +1966,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
       getRectArray: () => [2, 4, 320, 64],
     };
     (globalThis as Record<string, unknown>)['__nsMasonAndroidBatch'] = mockAndroidBatch;
-    expect(getMasonV2HostAdapter().kind).toBe('android-batch');
+    expect(getMasonHostAdapter().kind).toBe('android-batch');
 
     const aRoot = new MasonView();
     const aText = new MasonText();
@@ -1998,7 +1998,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
       provider: { hasBackend: (id: number) => id !== BACKEND_MASON },
     });
     installStandardSabSession(sabSession);
-    expect(getMasonV2HostAdapter().kind).toBe('android-batch');
+    expect(getMasonHostAdapter().kind).toBe('android-batch');
     const aSabCoexist = new MasonView();
     const aSabText = new MasonText();
     aSabText.text = 'Coexist With Standard SAB';
@@ -2022,7 +2022,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
       getRect: () => ({ x: 1, y: 2, width: 256, height: 128 }),
     };
     (globalThis as Record<string, unknown>)['__nsMasonLinuxBatch'] = mockLinuxBatch;
-    expect(getMasonV2HostAdapter().kind).toBe('linux-gtk4');
+    expect(getMasonHostAdapter().kind).toBe('linux-gtk4');
 
     const lRoot = new MasonView();
     const lText = new MasonText();
@@ -2051,7 +2051,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
       getRectForNodeId: () => ({ origin: { x: 0, y: 12 }, size: { width: 390, height: 84 } }),
     };
     (globalThis as Record<string, unknown>)['NsMasonBatchIOS'] = mockIOSBatch;
-    expect(getMasonV2HostAdapter().kind).toBe('ios-batch');
+    expect(getMasonHostAdapter().kind).toBe('ios-batch');
 
     const iRoot = new MasonView();
     const iText = new MasonText();
@@ -2138,7 +2138,7 @@ describe('Mason v2 Cross-Platform Host Adapters, Elements, CSS, Angular & Web Co
     });
     g['__nsMasonAndroidBatch'] = kotlinProxy;
     expect(kotlinProxy.exec!.length).toBe(0);
-    expect(getMasonV2HostAdapter().kind).toBe('android-batch');
+    expect(getMasonHostAdapter().kind).toBe('android-batch');
 
     const root = new MasonView();
     const scroll = new MasonScroll();

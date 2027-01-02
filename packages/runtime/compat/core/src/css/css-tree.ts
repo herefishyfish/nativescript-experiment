@@ -134,12 +134,12 @@ interface AppliedCssRecord {
 const masonRawCssMathValues = new WeakMap<ViewBase, Map<string, string>>();
 const CSS_MATH_FN_RE = /^\s*(?:calc|min|max|clamp)\s*\(/i;
 
-/** Read a raw CSS math expression (`min()`/`max()`/`clamp()`/`calc()`) stored for a Mason v2 view. */
+/** Read a raw CSS math expression (`min()`/`max()`/`clamp()`/`calc()`) stored for a Mason view. */
 export function getMasonRawCssMathValue(view: ViewBase, cssName: string): string | undefined {
   return masonRawCssMathValues.get(view)?.get(cssName);
 }
 
-/** Read all raw CSS math expressions stored for a Mason v2 view. */
+/** Read all raw CSS math expressions stored for a Mason view. */
 export function getMasonRawCssMathMap(view: ViewBase): ReadonlyMap<string, string> | undefined {
   return masonRawCssMathValues.get(view);
 }
@@ -1351,11 +1351,11 @@ export function applyCssPropertyValue(
     setMasonRawCssMathValue(view, cssName, null);
   }
 
-  // Preserve W3C CSS math functions (`min()`, `max()`, `clamp()`, mixed-unit `calc()`) on Mason v2 views
+  // Preserve W3C CSS math functions (`min()`, `max()`, `clamp()`, mixed-unit `calc()`) on Mason views
   if (
     typeof rawValue === 'string' &&
     CSS_MATH_FN_RE.test(rawValue) &&
-    (view as unknown as { isMasonV2?: boolean }).isMasonV2 === true
+    (view as unknown as { isMason?: boolean }).isMason === true
   ) {
     setMasonRawCssMathValue(view, cssName, rawValue.trim());
     return { cssName, descriptor: found?.descriptor ?? null, targetKey: cssName, rawMathProp: cssName };
@@ -2925,7 +2925,7 @@ export class CssScope {
 
   /**
    * Returns `true` iff `node` might match any compiled `:hover` rule in this scope
-   * (either as the subject or as an ancestor/compound trigger). Used by Mason v2
+   * (either as the subject or as an ancestor/compound trigger). Used by Mason
    * host adapters to enable `MasonEventMask.HOVER` only on nodes that actually need it.
    */
   mightMatchHover(node: CssNode): boolean {
@@ -3262,7 +3262,7 @@ export class CssScope {
         let finalEvaluated: string | UnsetValue = evaluated;
         if (
           finalEvaluated === unsetValue &&
-          (view as unknown as { isMasonV2?: boolean }).isMasonV2 === true &&
+          (view as unknown as { isMason?: boolean }).isMason === true &&
           CSS_MATH_FN_RE.test(rawValue)
         ) {
           // Mixed-unit `calc(100% - 20px)` or `min()`/`max()`/`clamp()` is evaluated natively by Mason Rust.

@@ -114,7 +114,7 @@ enum StylePropId : uint16_t {
   SP_STRETCH_LAST_CHILD = 58,
   SP_FLEX_ORDER = 59,
 
-  // Extended CSS Grid & Web Layout props (aligned with ns_mason_v2.h 60..81)
+  // Extended CSS Grid & Web Layout props (aligned with ns_mason.h 60..81)
   SP_GRID_TEMPLATE_COLS = 60,
   SP_GRID_TEMPLATE_ROWS = 61,
   SP_GRID_AUTO_FLOW = 62,
@@ -524,11 +524,11 @@ struct NsDesktopStats {
   uint64_t measureCalls = 0;
   uint64_t measureCacheHits = 0;
   uint32_t flattenedNodes = 0;
-  std::string layoutEngine = "mason-v2";
+  std::string layoutEngine = "mason";
 };
 
 /**
- * Lightweight metadata for a node in the Mason v2 layout + platform-view tree.
+ * Lightweight metadata for a node in the Mason layout + platform-view tree.
  * All rendering, hit-testing, caret editing, and scrollbars are owned by real OS platform views.
  */
 struct NsDesktopNode {
@@ -593,7 +593,7 @@ struct NsDesktopNode {
   float contentWidth = 0.0f;
   float contentHeight = 0.0f;
 
-  // Mason v2.1 CSS visual & pointer state
+  // Mason.1 CSS visual & pointer state
   bool hasCssVisual = false;
   bool pointerEventsNone = false;
   int32_t zIndex = 0;

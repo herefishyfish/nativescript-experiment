@@ -332,7 +332,7 @@ describe('@ns-experiment/host prop-codec', () => {
     expect(LAYOUT_AFFECTING_PROPS.has('zIndex')).toBe(true);
   });
 
-  it('routes Mason v2.1.0 layout props and rich CSS blocks via NS_MASON_RING_OP_APPLY_CSS_BLOCK (0x25)', () => {
+  it('routes Mason.1.0 layout props and rich CSS blocks via NS_MASON_RING_OP_APPLY_CSS_BLOCK (0x25)', () => {
     const kernel = createKernel();
     const viewId = kernel.createNode(WidgetOpcode.VIEW);
     const textId = kernel.createNode(WidgetOpcode.TEXT);

@@ -126,7 +126,7 @@ typedef enum ns_opcode {
  * Canonical layout style property IDs (word0.prop_id for 0x20..0x24):
  *    1..33 -> Core flexbox/box style props
  *   40..59 -> Extended mobile/desktop compat layout props
- *   60..88 -> Extended CSS Grid & Web layout props (aligned 1-to-1 with ns_mason_v2.h)
+ *   60..88 -> Extended CSS Grid & Web layout props (aligned 1-to-1 with ns_mason.h)
  */
 typedef enum ns_style_prop {
   /* Core enum / i32 properties (NS_OP_LAYOUT_SET_I32) */

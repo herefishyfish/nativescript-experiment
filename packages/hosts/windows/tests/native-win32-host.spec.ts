@@ -417,7 +417,7 @@ describeWin('@ns-experiment/host-windows C++20 real WinUI 3 platform-view host',
       const nativeEvents: WindowsHostEvent[] = [];
       app.runtime.onEvent((e) => nativeEvents.push(e));
 
-      // Verify Mason v2 GridLayout + DockLayout + FlexboxLayout rects
+      // Verify Mason GridLayout + DockLayout + FlexboxLayout rects
       const sbRect = app.getViewRect(sidebar);
       const scRect = app.getViewRect(scroll);
       expect(sbRect?.width).toBeCloseTo(200, 1);
@@ -473,7 +473,7 @@ describeWin('@ns-experiment/host-windows C++20 real WinUI 3 platform-view host',
     }
   });
 
-  it('runs Mason v2 CSS Grid (fr, repeat, span 2, aspectRatio, position absolute) + hybrid nested DockLayout/StackLayout', () => {
+  it('runs Mason CSS Grid (fr, repeat, span 2, aspectRatio, position absolute) + hybrid nested DockLayout/StackLayout', () => {
     const grid = new FlexboxLayout() as FlexboxLayout & Record<string, unknown>;
     grid.display = 'grid';
     grid.gridTemplateColumns = '1fr 2fr 1fr';
@@ -543,7 +543,7 @@ describeWin('@ns-experiment/host-windows C++20 real WinUI 3 platform-view host',
     grid.addChild(stack);
 
     const app = mountWindowsCompatRoot(grid, {
-      title: 'Mason v2 CSS Grid + Hybrid Test',
+      title: 'Mason CSS Grid + Hybrid Test',
       width: 856, // inner = 824, minus 2*12 gap = 800 -> 1fr=200, 2fr=400, 1fr=200
       height: 400,
       darkMode: true,
@@ -552,7 +552,7 @@ describeWin('@ns-experiment/host-windows C++20 real WinUI 3 platform-view host',
 
     try {
       const stats = app.getStats();
-      expect(stats.layoutEngine).toBe('mason-v2');
+      expect(stats.layoutEngine).toBe('mason');
       expect(stats.nodeCount).toBeGreaterThanOrEqual(9);
       expect(stats.measureCalls + stats.measureCacheHits).toBeGreaterThan(0);
 

@@ -1,5 +1,5 @@
 /**
- * W3C ARIA (`role`, `aria-*`) and `tabIndex` support for Mason v2 and NativeScript `View`s.
+ * W3C ARIA (`role`, `aria-*`) and `tabIndex` support for Mason and NativeScript `View`s.
  *
  * Maps standard W3C accessibility attributes cleanly onto NativeScript `View` properties
  * (`accessible`, `accessibilityRole`, `accessibilityLabel`, `accessibilityHint`,
@@ -16,7 +16,7 @@ import type { View } from '../view/view.js';
 export type MasonAriaBatchSink = (view: ViewBase, propId: number, value: string) => boolean;
 let masonAriaBatchSink: MasonAriaBatchSink | null = null;
 
-/** @internal Wire `mason-v2.ts` batch ARIA sink so `OP_SET_ARIA` coalesces into active frame batches. */
+/** @internal Wire `mason.ts` batch ARIA sink so `OP_SET_ARIA` coalesces into active frame batches. */
 export function registerMasonAriaBatchSink(sink: MasonAriaBatchSink | null): void {
   masonAriaBatchSink = sink;
 }
@@ -271,7 +271,7 @@ function forwardAriaToNativeBridges(view: ViewBase, attr: string, value: string)
   if (nodeId > 0) {
     if (propId !== 0) {
       try {
-        g['NativeScript']?.Experiment?.MasonV2?.NsMasonBatchWinUIBackend?.SetAria?.(nodeId, propId, value);
+        g['NativeScript']?.Experiment?.Mason?.NsMasonBatchWinUIBackend?.SetAria?.(nodeId, propId, value);
       } catch {
         // Optional native hook
       }

@@ -308,7 +308,7 @@ NsDesktopStats NsDesktopEngine::getStats() const {
   s.measureCalls = masonMeasureCalls_;
   s.measureCacheHits = masonMeasureCacheHits_;
   s.flattenedNodes = masonFlattenedNodes_;
-  s.layoutEngine = "mason-v2";
+  s.layoutEngine = "mason";
   return s;
 }
 

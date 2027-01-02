@@ -38,13 +38,13 @@ export const DesktopWidgetOpcode = {
   SEARCH_BAR: 0xc2,
 } as const;
 
-/** Extended desktop layout opcodes aligned with `ns_kernel.h` & `ns_mason_v2.h`. */
+/** Extended desktop layout opcodes aligned with `ns_kernel.h` & `ns_mason.h`. */
 export const DesktopLayoutOpcode = {
   LAYOUT_SET_STR: Opcode.LAYOUT_SET_STR,
   APPLY_CSS_BLOCK: Opcode.APPLY_CSS_BLOCK,
 } as const;
 
-/** Extended desktop layout style prop IDs aligned with `ns_kernel.h`, `NsDesktopTypes.h` & `ns_mason_v2.h`. */
+/** Extended desktop layout style prop IDs aligned with `ns_kernel.h`, `NsDesktopTypes.h` & `ns_mason.h`. */
 export const DesktopStyleProp = {
   ABS_LEFT: StyleProp.ABS_LEFT,
   ABS_TOP: StyleProp.ABS_TOP,

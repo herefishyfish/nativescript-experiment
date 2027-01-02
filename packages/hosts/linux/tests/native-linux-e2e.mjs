@@ -301,7 +301,7 @@ async function main() {
       itemHeight: 34,
     }),
   );
-  for (const tag of ['GTK 4.14', 'GtkButton', 'GtkEntry', 'GtkSwitch', 'Mason v2', 'WSLg Native']) {
+  for (const tag of ['GTK 4.14', 'GtkButton', 'GtkEntry', 'GtkSwitch', 'Mason', 'WSLg Native']) {
     wrap.addChild(
       new MockCompatNode('Label', LinuxWidgetOpcode.LABEL, {
         text: tag,

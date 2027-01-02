@@ -1,5 +1,5 @@
 /**
- * Page 7: Web CSS (Mason v2.1) — Live W3C CSS layout & native styling showcase:
+ * Page 7: Web CSS (Mason.1) — Live W3C CSS layout & native styling showcase:
  * - grid-template-areas ("header header" "nav main")
  * - calc()/clamp() sizing & live LTR/RTL logical props
  * - CSS visual styling applied to real native OS views (GtkCssProvider on Linux, Win32 theming on Windows)
@@ -102,7 +102,7 @@ export function createWebCssPage(
 
   const header = makePageHeader(
     theme,
-    'Web CSS — Mason v2.1 Native Engine',
+    'Web CSS — Mason.1 Native Engine',
     'Grid Areas, calc()/clamp(), RTL Logical Props, CSS Borders, Colors & Typography on real native OS views.',
   );
   header.marginBottom = 0;
@@ -301,7 +301,7 @@ export function createWebCssPage(
 
   return {
     id: 'web-css',
-    title: 'Web CSS (Mason v2.1)',
+    title: 'Web CSS (Mason.1)',
     navLabel: 'Web CSS',
     view: scroll,
     areasGrid,

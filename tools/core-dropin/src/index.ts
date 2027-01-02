@@ -522,13 +522,13 @@ function syncWindowsPlatformMetrics(win?: any, preferredElement?: any): void {
       screenUpdate['widthPixels'] = Math.round(bounds.Width * scale);
       screenUpdate['heightPixels'] = Math.round(bounds.Height * scale);
       try {
-        const masonWinUI = (globalThis as Record<string, any>)['NativeScript']?.Experiment?.MasonV2
+        const masonWinUI = (globalThis as Record<string, any>)['NativeScript']?.Experiment?.Mason
           ?.NsMasonBatchWinUIBackend;
         if (typeof masonWinUI?.SetViewportBasis === 'function') {
           masonWinUI.SetViewportBasis(bounds.Width, bounds.Height, 16, scale);
         }
       } catch {
-        // Ignore if Mason v2 WinUI backend is not loaded.
+        // Ignore if Mason WinUI backend is not loaded.
       }
     }
     setPlatformInfo({

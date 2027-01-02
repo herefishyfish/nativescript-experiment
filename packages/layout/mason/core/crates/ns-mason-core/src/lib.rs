@@ -1781,7 +1781,7 @@ mod tests {
     fn test_css_calc_everywhere_outline_bg_repeat_position_user_select_and_abi_offsets() {
         use crate::css::visual::*;
 
-        // Pin ABI size & every struct field offset to match ns_mason_v2.h / NsMasonV2WinUI.cs / ns_mason_v2_jni.c
+        // Pin ABI size & every struct field offset to match ns_mason.h / NsMasonV2WinUI.cs / ns_mason_v2_jni.c
         assert_eq!(core::mem::size_of::<NsVisualStyle>(), 952);
         assert_eq!(core::mem::offset_of!(NsVisualStyle, border), 44);
         assert_eq!(core::mem::offset_of!(NsVisualStyle, gradients), 116);

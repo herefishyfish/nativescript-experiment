@@ -3,15 +3,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  MASON_V2_WEB_BASE_CSS,
-  MASON_V2_WEB_STYLE_ID,
+  MASON_WEB_BASE_CSS,
+  MASON_WEB_STYLE_ID,
   MASON_WEB_LENGTH_PROPERTIES,
   MASON_WEB_UNITLESS_PROPERTIES,
   createMasonWebPostcssPlugin,
   createWebResizeObserver,
   getWebComputedStyle,
   getWebSystemAppearance,
-  installMasonV2Web,
+  installMasonWeb,
   masonWebVitePlugin,
   normalizeMasonCssValue,
   onWebSystemAppearanceChange,
@@ -20,7 +20,7 @@ import {
   type MasonWebDocumentLike,
   type MasonWebPostcssDeclLike,
   type MasonWebWindowLike,
-} from '../src/mason-v2-web.js';
+} from '../src/mason-web.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -82,14 +82,14 @@ function runPostcssRule(
   }));
 }
 
-describe('mason-v2-web: browser Web target, PostCSS & Vite plugins', () => {
+describe('mason-web: browser Web target, PostCSS & Vite plugins', () => {
   it('stays 100% browser-safe with zero Node-only or postcss imports', () => {
-    const src = readFileSync(path.resolve(__dirname, '../src/mason-v2-web.ts'), 'utf8');
+    const src = readFileSync(path.resolve(__dirname, '../src/mason-web.ts'), 'utf8');
     expect(src).not.toMatch(/\bfrom\s+['"](?:node:|fs|path|url|module|postcss|vite)['"]/);
     expect(src).not.toMatch(/\brequire\s*\(\s*['"](?:node:|fs|path|postcss|vite)['"]\s*\)/);
   });
 
-  describe('MASON_V2_WEB_BASE_CSS', () => {
+  describe('MASON_WEB_BASE_CSS', () => {
     it('covers all semantic HTML and NativeScript/Mason compat elements plus [hidden]', () => {
       for (const selector of [
         'scroll',
@@ -114,18 +114,18 @@ describe('mason-v2-web: browser Web target, PostCSS & Vite plugins', () => {
         'CollectionView',
         'NsCollectionView',
       ]) {
-        expect(MASON_V2_WEB_BASE_CSS).toContain(selector);
+        expect(MASON_WEB_BASE_CSS).toContain(selector);
       }
-      expect(MASON_V2_WEB_BASE_CSS).toMatch(/\[hidden\]\s*\{\s*display:\s*none\s*!important;/);
-      expect(MASON_V2_WEB_BASE_CSS).toContain('ListView[orientation="horizontal"]');
-      expect(MASON_V2_WEB_BASE_CSS).toContain('NsCollectionView[orientation="horizontal"]');
+      expect(MASON_WEB_BASE_CSS).toMatch(/\[hidden\]\s*\{\s*display:\s*none\s*!important;/);
+      expect(MASON_WEB_BASE_CSS).toContain('ListView[orientation="horizontal"]');
+      expect(MASON_WEB_BASE_CSS).toContain('NsCollectionView[orientation="horizontal"]');
     });
   });
 
   describe('createMasonWebPostcssPlugin()', () => {
     it('exposes a standard PostCSS 8 plugin object with .postcss = true', () => {
       const plugin = createMasonWebPostcssPlugin();
-      expect(plugin.postcssPlugin).toBe('ns-mason-v2-web');
+      expect(plugin.postcssPlugin).toBe('ns-mason-web');
       expect(typeof plugin.Declaration).toBe('function');
       expect((createMasonWebPostcssPlugin as { postcss?: boolean }).postcss).toBe(true);
     });
@@ -282,7 +282,7 @@ describe('mason-v2-web: browser Web target, PostCSS & Vite plugins', () => {
   describe('masonWebVitePlugin()', () => {
     it('transforms .css files (including query URLs) and skips unchanged / node_modules', () => {
       const plugin = masonWebVitePlugin();
-      expect(plugin.name).toBe('ns-mason-v2-web');
+      expect(plugin.name).toBe('ns-mason-web');
       expect(plugin.enforce).toBe('pre');
 
       const cssResult = plugin.transform(
@@ -354,7 +354,7 @@ describe('mason-v2-web: browser Web target, PostCSS & Vite plugins', () => {
     });
   });
 
-  describe('installMasonV2Web() & browser helpers', () => {
+  describe('installMasonWeb() & browser helpers', () => {
     function createMockDom(initialHeadChildren: Array<{ id: string; textContent: string | null }> = []) {
       const byId = new Map<string, { id: string; textContent: string | null }>();
       const appended: Array<{ id: string; textContent: string | null }> = [...initialHeadChildren];
@@ -396,41 +396,41 @@ describe('mason-v2-web: browser Web target, PostCSS & Vite plugins', () => {
       return { doc, appended, listeners };
     }
 
-    it('prepends MASON_V2_WEB_BASE_CSS as the first child of head so app stylesheets win the cascade', () => {
+    it('prepends MASON_WEB_BASE_CSS as the first child of head so app stylesheets win the cascade', () => {
       const appStyle = { id: 'app-styles', textContent: 'scroll { overflow-y: hidden; }' };
       const { doc, appended } = createMockDom([appStyle]);
 
-      const installed = installMasonV2Web(doc);
-      expect(installed?.id).toBe(MASON_V2_WEB_STYLE_ID);
+      const installed = installMasonWeb(doc);
+      expect(installed?.id).toBe(MASON_WEB_STYLE_ID);
       expect(appended).toHaveLength(2);
       expect(appended[0]).toBe(installed);
       expect(appended[1]).toBe(appStyle);
     });
 
-    it('injects MASON_V2_WEB_BASE_CSS idempotently and supports extraCss normalization', () => {
+    it('injects MASON_WEB_BASE_CSS idempotently and supports extraCss normalization', () => {
       const { doc, appended } = createMockDom();
 
-      const first = installMasonV2Web(doc);
-      const second = installMasonV2Web(doc);
+      const first = installMasonWeb(doc);
+      const second = installMasonWeb(doc);
       expect(first).toBe(second);
-      expect(first?.id).toBe(MASON_V2_WEB_STYLE_ID);
+      expect(first?.id).toBe(MASON_WEB_STYLE_ID);
       expect(appended).toHaveLength(1);
       expect(first?.textContent).toContain('[hidden]');
       expect(first?.textContent).toContain('NsCollectionView');
 
       // Updating with extraCss normalizes unitless DIPs without duplicating <style>
-      const third = installMasonV2Web(doc, { extraCss: '.app-shell { padding: 12 20; }' });
+      const third = installMasonWeb(doc, { extraCss: '.app-shell { padding: 12 20; }' });
       expect(third).toBe(first);
       expect(appended).toHaveLength(1);
       expect(third?.textContent).toContain('padding: 12px 20px');
 
       // Returns null cleanly when no document is available
-      expect(installMasonV2Web(null)).toBeNull();
+      expect(installMasonWeb(null)).toBeNull();
     });
 
     it('bridges click AND keyboard Enter/Space accessibility events to bubbling tap CustomEvents', () => {
       const { doc, listeners } = createMockDom();
-      installMasonV2Web(doc);
+      installMasonWeb(doc);
 
       const dispatched: Array<{ type: string; init: any }> = [];
       const prevCustomEvent = (globalThis as Record<string, unknown>)['CustomEvent'];

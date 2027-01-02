@@ -473,7 +473,7 @@ export class Property<T extends PropertyHost, U> {
   }
 
   protected _applyToNative(target: T, value: U, reset: boolean): void {
-    // Pure Mason v2 nodes (`_sabBackendId === 2 && !_sabHosted`) synchronize all CSS/style
+    // Pure Mason nodes (`_sabBackendId === 2 && !_sabHosted`) synchronize all CSS/style
     // properties through Rust `applyCssBlock` via `_onMasonStylePropChanged` instead of emitting
     // `BACKEND_STANDARD`-numbered `StandardLayoutF32Prop` / `StandardLayoutI32Prop` commands.
     if (this.isStyleProperty) {

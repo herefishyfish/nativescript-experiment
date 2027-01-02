@@ -19,89 +19,89 @@ import {
   type NodeId,
 } from '@ns-experiment/kernel';
 import {
-  MASON_V2_ABI_MAJOR,
-  MASON_V2_ABI_MINOR,
-  MASON_V2_ABI_PATCH,
-  MASON_V2_AVAIL_MAX_CONTENT,
-  MASON_V2_AVAIL_MIN_CONTENT,
-  MASON_V2_BORDER_SPEC_BYTES,
-  MASON_V2_CLIP_PATH_BYTES,
-  MASON_V2_DIM_INDEFINITE,
-  MASON_V2_FILTER_OP_BYTES,
-  MASON_V2_GRADIENT_BYTES,
-  MASON_V2_GRADIENT_STOP_BYTES,
-  MASON_V2_MAX_BACKDROP_FILTERS,
-  MASON_V2_MAX_BOX_SHADOWS,
-  MASON_V2_MAX_CLIP_POINTS,
-  MASON_V2_MAX_FILTERS,
-  MASON_V2_MAX_GRADIENT_LAYERS,
-  MASON_V2_MAX_GRADIENT_STOPS,
-  MASON_V2_MAX_TEXT_SHADOWS,
-  MASON_V2_MEASURE_SIZE_BYTES,
-  MASON_V2_NON_FLATTENABLE_MASK,
-  MASON_V2_RECT_BYTES,
-  MASON_V2_RECT_WORDS,
-  MASON_V2_RING_OP_APPLY_CSS_BLOCK,
-  MASON_V2_RING_OP_LAYOUT_SET_STR,
-  MASON_V2_SHADOW_BYTES,
-  MASON_V2_STATS_BYTES,
-  MASON_V2_STATS_WORDS,
-  MASON_V2_TEXT_VISUAL_BYTES,
-  MASON_V2_TRANSFORM_VISUAL_BYTES,
-  MASON_V2_VERSION,
-  MASON_V2_VIEW_PROP_GRID_COLS_SPEC,
-  MASON_V2_VIEW_PROP_GRID_ROWS_SPEC,
-  MASON_V2_VISUAL_STYLE_BYTES,
-  MasonV2AlignContent,
-  MasonV2AlignItems,
-  MasonV2AlignSelf,
-  MasonV2BgClip,
-  MasonV2BgSize,
-  MasonV2BlendMode,
-  MasonV2BorderStyle,
-  MasonV2BoxSizing,
-  MasonV2Clear,
-  MasonV2ClipPathKind,
-  MasonV2Cursor,
-  MasonV2Direction,
-  MasonV2Display,
-  MasonV2Dock,
-  MasonV2EdgeMask,
-  MasonV2FilterKind,
-  MasonV2FlatteningTree,
-  MasonV2FlexDirection,
-  MasonV2FlexWrap,
-  MasonV2Float,
-  MasonV2FontStyle,
-  MasonV2FontVariantNumeric,
-  MasonV2GradientKind,
-  MasonV2GridAutoFlow,
-  MasonV2JustifyContent,
-  MasonV2LayoutMode,
-  MasonV2ListStylePos,
-  MasonV2ListStyleType,
-  MasonV2MobileAlign,
-  MasonV2NodeFlags,
-  MasonV2ObjectFit,
-  MasonV2Orientation,
-  MasonV2Overflow,
-  MasonV2PointerEvents,
-  MasonV2PositionType,
-  MasonV2RectFlags,
-  MasonV2Status,
-  MasonV2StyleProp,
-  MasonV2TextAlign,
-  MasonV2TextDecoLine,
-  MasonV2TextDecoStyle,
-  MasonV2TextOverflow,
-  MasonV2TextTransform,
-  MasonV2TextWrap,
-  MasonV2Unit,
-  MasonV2VerticalAlign,
-  MasonV2Visibility,
-  MasonV2VisualFlags,
-  MasonV2WhiteSpace,
-  MasonV2WritingMode,
+  MASON_ABI_MAJOR,
+  MASON_ABI_MINOR,
+  MASON_ABI_PATCH,
+  MASON_AVAIL_MAX_CONTENT,
+  MASON_AVAIL_MIN_CONTENT,
+  MASON_BORDER_SPEC_BYTES,
+  MASON_CLIP_PATH_BYTES,
+  MASON_DIM_INDEFINITE,
+  MASON_FILTER_OP_BYTES,
+  MASON_GRADIENT_BYTES,
+  MASON_GRADIENT_STOP_BYTES,
+  MASON_MAX_BACKDROP_FILTERS,
+  MASON_MAX_BOX_SHADOWS,
+  MASON_MAX_CLIP_POINTS,
+  MASON_MAX_FILTERS,
+  MASON_MAX_GRADIENT_LAYERS,
+  MASON_MAX_GRADIENT_STOPS,
+  MASON_MAX_TEXT_SHADOWS,
+  MASON_MEASURE_SIZE_BYTES,
+  MASON_NON_FLATTENABLE_MASK,
+  MASON_RECT_BYTES,
+  MASON_RECT_WORDS,
+  MASON_RING_OP_APPLY_CSS_BLOCK,
+  MASON_RING_OP_LAYOUT_SET_STR,
+  MASON_SHADOW_BYTES,
+  MASON_STATS_BYTES,
+  MASON_STATS_WORDS,
+  MASON_TEXT_VISUAL_BYTES,
+  MASON_TRANSFORM_VISUAL_BYTES,
+  MASON_VERSION,
+  MASON_VIEW_PROP_GRID_COLS_SPEC,
+  MASON_VIEW_PROP_GRID_ROWS_SPEC,
+  MASON_VISUAL_STYLE_BYTES,
+  MasonAlignContent,
+  MasonWireAlignItems,
+  MasonAlignSelf,
+  MasonBgClip,
+  MasonBgSize,
+  MasonBlendMode,
+  MasonBorderStyle,
+  MasonBoxSizing,
+  MasonClear,
+  MasonClipPathKind,
+  MasonCursor,
+  MasonDirection,
+  MasonWireDisplay,
+  MasonDock,
+  MasonEdgeMask,
+  MasonFilterKind,
+  MasonFlatteningTree,
+  MasonWireFlexDirection,
+  MasonWireFlexWrap,
+  MasonFloat,
+  MasonFontStyle,
+  MasonFontVariantNumeric,
+  MasonGradientKind,
+  MasonGridAutoFlow,
+  MasonWireJustifyContent,
+  MasonLayoutMode,
+  MasonListStylePos,
+  MasonListStyleType,
+  MasonMobileAlign,
+  MasonNodeFlags,
+  MasonObjectFit,
+  MasonOrientation,
+  MasonOverflow,
+  MasonPointerEvents,
+  MasonPositionType,
+  MasonRectFlags,
+  MasonStatus,
+  MasonStyleProp,
+  MasonTextAlign,
+  MasonTextDecoLine,
+  MasonTextDecoStyle,
+  MasonTextOverflow,
+  MasonTextTransform,
+  MasonTextWrap,
+  MasonUnit,
+  MasonVerticalAlign,
+  MasonVisibility,
+  MasonVisualFlags,
+  MasonWhiteSpace,
+  MasonWritingMode,
   applyCssBlock,
   applyWebStyleToKernel,
   buildFlattenedTree,
@@ -143,16 +143,16 @@ import {
   setWebDisplay,
   setWritingMode,
   setZIndex,
-  type MasonV2CommandSink,
-  type MasonV2Rect,
-  type MasonV2Stats,
+  type MasonCommandSink,
+  type MasonRect,
+  type MasonStats,
 } from '../src/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const HEADER_PATH = path.resolve(__dirname, '../native/ns_mason_v2.h');
+const HEADER_PATH = path.resolve(__dirname, '../native/ns_mason.h');
 
 /* ============================================================================
- * Minimal C11 header parser for zero-drift verification against `ns_mason_v2.h`
+ * Minimal C11 header parser for zero-drift verification against `ns_mason.h`
  * ============================================================================ */
 
 function stripCComments(src: string): string {
@@ -166,7 +166,7 @@ function evalCExpr(raw: string): number {
     .replace(/(-?\d+(?:\.\d+)?)f\b/gi, '$1');
 
   if (!/^[0-9a-fA-FxX\s()+\-|<<>>.]+$/.test(cleaned)) {
-    throw new Error(`Unsupported C constant expression in ns_mason_v2.h: "${raw}"`);
+    throw new Error(`Unsupported C constant expression in ns_mason.h: "${raw}"`);
   }
   return Number(new Function(`return (${cleaned});`)());
 }
@@ -291,7 +291,7 @@ function assertEnumMatchesHeader(
   tsEnum: Record<string, string | number>,
 ): void {
   const cEntries = headerEnums.get(cTypedefName);
-  expect(cEntries, `Expected C enum ${cTypedefName} in ns_mason_v2.h`).toBeDefined();
+  expect(cEntries, `Expected C enum ${cTypedefName} in ns_mason.h`).toBeDefined();
   const tsEntries = extractTsNumericEnum(tsEnum);
 
   expect(tsEntries.size, `${cTypedefName} member count mismatch`).toBe(cEntries!.size);
@@ -307,109 +307,109 @@ function assertEnumMatchesHeader(
  * 1. Zero-Drift C Header vs TypeScript ABI Verification
  * ============================================================================ */
 
-describe('Mason v2 C header (ns_mason_v2.h) 1-to-1 ABI parity', () => {
+describe('Mason C header (ns_mason.h) 1-to-1 ABI parity', () => {
   const headerSrc = fs.readFileSync(HEADER_PATH, 'utf8');
   const defines = parseHeaderDefines(headerSrc);
   const enums = parseHeaderEnums(headerSrc);
   const structLayouts = parseAllStructLayouts(headerSrc, defines);
 
   it('matches every #define ABI version, sentinel, capacity, and ring opcode constant', () => {
-    expect(defines.get('NS_MASON_V2_ABI_MAJOR')).toBe(MASON_V2_ABI_MAJOR);
-    expect(defines.get('NS_MASON_V2_ABI_MINOR')).toBe(MASON_V2_ABI_MINOR);
-    expect(defines.get('NS_MASON_V2_ABI_PATCH')).toBe(MASON_V2_ABI_PATCH);
-    expect(MASON_V2_VERSION).toBe(0x00020100);
+    expect(defines.get('NS_MASON_ABI_MAJOR')).toBe(MASON_ABI_MAJOR);
+    expect(defines.get('NS_MASON_ABI_MINOR')).toBe(MASON_ABI_MINOR);
+    expect(defines.get('NS_MASON_ABI_PATCH')).toBe(MASON_ABI_PATCH);
+    expect(MASON_VERSION).toBe(0x00020100);
 
-    expect(defines.get('NS_MASON_DIM_INDEFINITE')).toBe(MASON_V2_DIM_INDEFINITE);
-    expect(defines.get('NS_MASON_AVAIL_MAX_CONTENT')).toBe(MASON_V2_AVAIL_MAX_CONTENT);
-    expect(defines.get('NS_MASON_AVAIL_MIN_CONTENT')).toBe(MASON_V2_AVAIL_MIN_CONTENT);
-    expect(defines.get('NS_MASON_RING_OP_LAYOUT_SET_STR')).toBe(MASON_V2_RING_OP_LAYOUT_SET_STR);
-    expect(defines.get('NS_MASON_RING_OP_APPLY_CSS_BLOCK')).toBe(MASON_V2_RING_OP_APPLY_CSS_BLOCK);
+    expect(defines.get('NS_MASON_DIM_INDEFINITE')).toBe(MASON_DIM_INDEFINITE);
+    expect(defines.get('NS_MASON_AVAIL_MAX_CONTENT')).toBe(MASON_AVAIL_MAX_CONTENT);
+    expect(defines.get('NS_MASON_AVAIL_MIN_CONTENT')).toBe(MASON_AVAIL_MIN_CONTENT);
+    expect(defines.get('NS_MASON_RING_OP_LAYOUT_SET_STR')).toBe(MASON_RING_OP_LAYOUT_SET_STR);
+    expect(defines.get('NS_MASON_RING_OP_APPLY_CSS_BLOCK')).toBe(MASON_RING_OP_APPLY_CSS_BLOCK);
 
-    expect(defines.get('NS_MASON_MAX_GRADIENT_LAYERS')).toBe(MASON_V2_MAX_GRADIENT_LAYERS);
-    expect(defines.get('NS_MASON_MAX_GRADIENT_STOPS')).toBe(MASON_V2_MAX_GRADIENT_STOPS);
-    expect(defines.get('NS_MASON_MAX_BOX_SHADOWS')).toBe(MASON_V2_MAX_BOX_SHADOWS);
-    expect(defines.get('NS_MASON_MAX_TEXT_SHADOWS')).toBe(MASON_V2_MAX_TEXT_SHADOWS);
-    expect(defines.get('NS_MASON_MAX_FILTERS')).toBe(MASON_V2_MAX_FILTERS);
-    expect(defines.get('NS_MASON_MAX_BACKDROP_FILTERS')).toBe(MASON_V2_MAX_BACKDROP_FILTERS);
-    expect(defines.get('NS_MASON_MAX_CLIP_POINTS')).toBe(MASON_V2_MAX_CLIP_POINTS);
+    expect(defines.get('NS_MASON_MAX_GRADIENT_LAYERS')).toBe(MASON_MAX_GRADIENT_LAYERS);
+    expect(defines.get('NS_MASON_MAX_GRADIENT_STOPS')).toBe(MASON_MAX_GRADIENT_STOPS);
+    expect(defines.get('NS_MASON_MAX_BOX_SHADOWS')).toBe(MASON_MAX_BOX_SHADOWS);
+    expect(defines.get('NS_MASON_MAX_TEXT_SHADOWS')).toBe(MASON_MAX_TEXT_SHADOWS);
+    expect(defines.get('NS_MASON_MAX_FILTERS')).toBe(MASON_MAX_FILTERS);
+    expect(defines.get('NS_MASON_MAX_BACKDROP_FILTERS')).toBe(MASON_MAX_BACKDROP_FILTERS);
+    expect(defines.get('NS_MASON_MAX_CLIP_POINTS')).toBe(MASON_MAX_CLIP_POINTS);
     expect(defines.size).toBe(15);
   });
 
-  it('bijectively matches every typedef enum in ns_mason_v2.h', () => {
-    assertEnumMatchesHeader(enums, 'ns_mason_status_t', 'NS_MASON_', MasonV2Status);
-    assertEnumMatchesHeader(enums, 'ns_mason_layout_mode_t', 'NS_MASON_LAYOUT_', MasonV2LayoutMode);
-    assertEnumMatchesHeader(enums, 'ns_mason_node_flags_t', 'NS_MASON_NODE_', MasonV2NodeFlags);
-    assertEnumMatchesHeader(enums, 'ns_mason_rect_flags_t', 'NS_MASON_RECT_', MasonV2RectFlags);
-    assertEnumMatchesHeader(enums, 'ns_mason_unit_t', 'NS_MASON_UNIT_', MasonV2Unit);
-    assertEnumMatchesHeader(enums, 'ns_mason_edge_mask_t', 'NS_MASON_EDGE_', MasonV2EdgeMask);
-    assertEnumMatchesHeader(enums, 'ns_mason_prop_t', 'NS_MASON_PROP_', MasonV2StyleProp);
-    assertEnumMatchesHeader(enums, 'ns_mason_display_t', 'NS_MASON_DISPLAY_', MasonV2Display);
-    assertEnumMatchesHeader(enums, 'ns_mason_flex_direction_t', 'NS_MASON_FLEX_', MasonV2FlexDirection);
-    assertEnumMatchesHeader(enums, 'ns_mason_flex_wrap_t', 'NS_MASON_FLEX_', MasonV2FlexWrap);
-    assertEnumMatchesHeader(enums, 'ns_mason_justify_content_t', 'NS_MASON_JUSTIFY_', MasonV2JustifyContent);
-    assertEnumMatchesHeader(enums, 'ns_mason_align_items_t', 'NS_MASON_ALIGN_ITEMS_', MasonV2AlignItems);
-    assertEnumMatchesHeader(enums, 'ns_mason_align_self_t', 'NS_MASON_ALIGN_SELF_', MasonV2AlignSelf);
-    assertEnumMatchesHeader(enums, 'ns_mason_align_content_t', 'NS_MASON_ALIGN_CONTENT_', MasonV2AlignContent);
-    assertEnumMatchesHeader(enums, 'ns_mason_position_type_t', 'NS_MASON_POSITION_', MasonV2PositionType);
-    assertEnumMatchesHeader(enums, 'ns_mason_grid_auto_flow_t', 'NS_MASON_GRID_FLOW_', MasonV2GridAutoFlow);
-    assertEnumMatchesHeader(enums, 'ns_mason_overflow_t', 'NS_MASON_OVERFLOW_', MasonV2Overflow);
-    assertEnumMatchesHeader(enums, 'ns_mason_box_sizing_t', 'NS_MASON_BOX_SIZING_', MasonV2BoxSizing);
-    assertEnumMatchesHeader(enums, 'ns_mason_dock_t', 'NS_MASON_DOCK_', MasonV2Dock);
-    assertEnumMatchesHeader(enums, 'ns_mason_orientation_t', 'NS_MASON_ORIENTATION_', MasonV2Orientation);
-    assertEnumMatchesHeader(enums, 'ns_mason_mobile_align_t', 'NS_MASON_MOBILE_ALIGN_', MasonV2MobileAlign);
+  it('bijectively matches every typedef enum in ns_mason.h', () => {
+    assertEnumMatchesHeader(enums, 'ns_mason_status_t', 'NS_MASON_', MasonStatus);
+    assertEnumMatchesHeader(enums, 'ns_mason_layout_mode_t', 'NS_MASON_LAYOUT_', MasonLayoutMode);
+    assertEnumMatchesHeader(enums, 'ns_mason_node_flags_t', 'NS_MASON_NODE_', MasonNodeFlags);
+    assertEnumMatchesHeader(enums, 'ns_mason_rect_flags_t', 'NS_MASON_RECT_', MasonRectFlags);
+    assertEnumMatchesHeader(enums, 'ns_mason_unit_t', 'NS_MASON_UNIT_', MasonUnit);
+    assertEnumMatchesHeader(enums, 'ns_mason_edge_mask_t', 'NS_MASON_EDGE_', MasonEdgeMask);
+    assertEnumMatchesHeader(enums, 'ns_mason_prop_t', 'NS_MASON_PROP_', MasonStyleProp);
+    assertEnumMatchesHeader(enums, 'ns_mason_display_t', 'NS_MASON_DISPLAY_', MasonWireDisplay);
+    assertEnumMatchesHeader(enums, 'ns_mason_flex_direction_t', 'NS_MASON_FLEX_', MasonWireFlexDirection);
+    assertEnumMatchesHeader(enums, 'ns_mason_flex_wrap_t', 'NS_MASON_FLEX_', MasonWireFlexWrap);
+    assertEnumMatchesHeader(enums, 'ns_mason_justify_content_t', 'NS_MASON_JUSTIFY_', MasonWireJustifyContent);
+    assertEnumMatchesHeader(enums, 'ns_mason_align_items_t', 'NS_MASON_ALIGN_ITEMS_', MasonWireAlignItems);
+    assertEnumMatchesHeader(enums, 'ns_mason_align_self_t', 'NS_MASON_ALIGN_SELF_', MasonAlignSelf);
+    assertEnumMatchesHeader(enums, 'ns_mason_align_content_t', 'NS_MASON_ALIGN_CONTENT_', MasonAlignContent);
+    assertEnumMatchesHeader(enums, 'ns_mason_position_type_t', 'NS_MASON_POSITION_', MasonPositionType);
+    assertEnumMatchesHeader(enums, 'ns_mason_grid_auto_flow_t', 'NS_MASON_GRID_FLOW_', MasonGridAutoFlow);
+    assertEnumMatchesHeader(enums, 'ns_mason_overflow_t', 'NS_MASON_OVERFLOW_', MasonOverflow);
+    assertEnumMatchesHeader(enums, 'ns_mason_box_sizing_t', 'NS_MASON_BOX_SIZING_', MasonBoxSizing);
+    assertEnumMatchesHeader(enums, 'ns_mason_dock_t', 'NS_MASON_DOCK_', MasonDock);
+    assertEnumMatchesHeader(enums, 'ns_mason_orientation_t', 'NS_MASON_ORIENTATION_', MasonOrientation);
+    assertEnumMatchesHeader(enums, 'ns_mason_mobile_align_t', 'NS_MASON_MOBILE_ALIGN_', MasonMobileAlign);
 
     // v2.1.0 CSS visual, layout & typography enums
-    assertEnumMatchesHeader(enums, 'ns_mason_direction_t', 'NS_MASON_DIR_', MasonV2Direction);
-    assertEnumMatchesHeader(enums, 'ns_mason_writing_mode_t', 'NS_MASON_WRITING_', MasonV2WritingMode);
-    assertEnumMatchesHeader(enums, 'ns_mason_float_t', 'NS_MASON_FLOAT_', MasonV2Float);
-    assertEnumMatchesHeader(enums, 'ns_mason_clear_t', 'NS_MASON_CLEAR_', MasonV2Clear);
-    assertEnumMatchesHeader(enums, 'ns_mason_border_style_t', 'NS_MASON_BORDER_', MasonV2BorderStyle);
-    assertEnumMatchesHeader(enums, 'ns_mason_gradient_kind_t', 'NS_MASON_GRADIENT_', MasonV2GradientKind);
-    assertEnumMatchesHeader(enums, 'ns_mason_bg_clip_t', 'NS_MASON_BG_CLIP_', MasonV2BgClip);
-    assertEnumMatchesHeader(enums, 'ns_mason_bg_size_t', 'NS_MASON_BG_SIZE_', MasonV2BgSize);
-    assertEnumMatchesHeader(enums, 'ns_mason_filter_kind_t', 'NS_MASON_FILTER_', MasonV2FilterKind);
-    assertEnumMatchesHeader(enums, 'ns_mason_clip_path_kind_t', 'NS_MASON_CLIP_', MasonV2ClipPathKind);
-    assertEnumMatchesHeader(enums, 'ns_mason_font_style_t', 'NS_MASON_FONT_STYLE_', MasonV2FontStyle);
-    assertEnumMatchesHeader(enums, 'ns_mason_text_align_t', 'NS_MASON_TEXT_ALIGN_', MasonV2TextAlign);
-    assertEnumMatchesHeader(enums, 'ns_mason_text_deco_line_t', 'NS_MASON_TEXT_DECO_', MasonV2TextDecoLine);
-    assertEnumMatchesHeader(enums, 'ns_mason_text_deco_style_t', 'NS_MASON_TEXT_DECO_', MasonV2TextDecoStyle);
-    assertEnumMatchesHeader(enums, 'ns_mason_text_transform_t', 'NS_MASON_TEXT_TRANSFORM_', MasonV2TextTransform);
-    assertEnumMatchesHeader(enums, 'ns_mason_text_overflow_t', 'NS_MASON_TEXT_OVERFLOW_', MasonV2TextOverflow);
-    assertEnumMatchesHeader(enums, 'ns_mason_white_space_t', 'NS_MASON_WHITE_SPACE_', MasonV2WhiteSpace);
-    assertEnumMatchesHeader(enums, 'ns_mason_text_wrap_t', 'NS_MASON_TEXT_WRAP_', MasonV2TextWrap);
-    assertEnumMatchesHeader(enums, 'ns_mason_vertical_align_t', 'NS_MASON_VERTICAL_ALIGN_', MasonV2VerticalAlign);
-    assertEnumMatchesHeader(enums, 'ns_mason_font_variant_numeric_t', 'NS_MASON_FVN_', MasonV2FontVariantNumeric);
-    assertEnumMatchesHeader(enums, 'ns_mason_visibility_t', 'NS_MASON_VISIBILITY_', MasonV2Visibility);
-    assertEnumMatchesHeader(enums, 'ns_mason_object_fit_t', 'NS_MASON_OBJECT_FIT_', MasonV2ObjectFit);
-    assertEnumMatchesHeader(enums, 'ns_mason_pointer_events_t', 'NS_MASON_POINTER_EVENTS_', MasonV2PointerEvents);
-    assertEnumMatchesHeader(enums, 'ns_mason_cursor_t', 'NS_MASON_CURSOR_', MasonV2Cursor);
-    assertEnumMatchesHeader(enums, 'ns_mason_blend_mode_t', 'NS_MASON_BLEND_', MasonV2BlendMode);
-    assertEnumMatchesHeader(enums, 'ns_mason_list_style_type_t', 'NS_MASON_LIST_', MasonV2ListStyleType);
-    assertEnumMatchesHeader(enums, 'ns_mason_list_style_pos_t', 'NS_MASON_LIST_POS_', MasonV2ListStylePos);
-    assertEnumMatchesHeader(enums, 'ns_mason_visual_flags_t', 'NS_MASON_VISUAL_', MasonV2VisualFlags);
+    assertEnumMatchesHeader(enums, 'ns_mason_direction_t', 'NS_MASON_DIR_', MasonDirection);
+    assertEnumMatchesHeader(enums, 'ns_mason_writing_mode_t', 'NS_MASON_WRITING_', MasonWritingMode);
+    assertEnumMatchesHeader(enums, 'ns_mason_float_t', 'NS_MASON_FLOAT_', MasonFloat);
+    assertEnumMatchesHeader(enums, 'ns_mason_clear_t', 'NS_MASON_CLEAR_', MasonClear);
+    assertEnumMatchesHeader(enums, 'ns_mason_border_style_t', 'NS_MASON_BORDER_', MasonBorderStyle);
+    assertEnumMatchesHeader(enums, 'ns_mason_gradient_kind_t', 'NS_MASON_GRADIENT_', MasonGradientKind);
+    assertEnumMatchesHeader(enums, 'ns_mason_bg_clip_t', 'NS_MASON_BG_CLIP_', MasonBgClip);
+    assertEnumMatchesHeader(enums, 'ns_mason_bg_size_t', 'NS_MASON_BG_SIZE_', MasonBgSize);
+    assertEnumMatchesHeader(enums, 'ns_mason_filter_kind_t', 'NS_MASON_FILTER_', MasonFilterKind);
+    assertEnumMatchesHeader(enums, 'ns_mason_clip_path_kind_t', 'NS_MASON_CLIP_', MasonClipPathKind);
+    assertEnumMatchesHeader(enums, 'ns_mason_font_style_t', 'NS_MASON_FONT_STYLE_', MasonFontStyle);
+    assertEnumMatchesHeader(enums, 'ns_mason_text_align_t', 'NS_MASON_TEXT_ALIGN_', MasonTextAlign);
+    assertEnumMatchesHeader(enums, 'ns_mason_text_deco_line_t', 'NS_MASON_TEXT_DECO_', MasonTextDecoLine);
+    assertEnumMatchesHeader(enums, 'ns_mason_text_deco_style_t', 'NS_MASON_TEXT_DECO_', MasonTextDecoStyle);
+    assertEnumMatchesHeader(enums, 'ns_mason_text_transform_t', 'NS_MASON_TEXT_TRANSFORM_', MasonTextTransform);
+    assertEnumMatchesHeader(enums, 'ns_mason_text_overflow_t', 'NS_MASON_TEXT_OVERFLOW_', MasonTextOverflow);
+    assertEnumMatchesHeader(enums, 'ns_mason_white_space_t', 'NS_MASON_WHITE_SPACE_', MasonWhiteSpace);
+    assertEnumMatchesHeader(enums, 'ns_mason_text_wrap_t', 'NS_MASON_TEXT_WRAP_', MasonTextWrap);
+    assertEnumMatchesHeader(enums, 'ns_mason_vertical_align_t', 'NS_MASON_VERTICAL_ALIGN_', MasonVerticalAlign);
+    assertEnumMatchesHeader(enums, 'ns_mason_font_variant_numeric_t', 'NS_MASON_FVN_', MasonFontVariantNumeric);
+    assertEnumMatchesHeader(enums, 'ns_mason_visibility_t', 'NS_MASON_VISIBILITY_', MasonVisibility);
+    assertEnumMatchesHeader(enums, 'ns_mason_object_fit_t', 'NS_MASON_OBJECT_FIT_', MasonObjectFit);
+    assertEnumMatchesHeader(enums, 'ns_mason_pointer_events_t', 'NS_MASON_POINTER_EVENTS_', MasonPointerEvents);
+    assertEnumMatchesHeader(enums, 'ns_mason_cursor_t', 'NS_MASON_CURSOR_', MasonCursor);
+    assertEnumMatchesHeader(enums, 'ns_mason_blend_mode_t', 'NS_MASON_BLEND_', MasonBlendMode);
+    assertEnumMatchesHeader(enums, 'ns_mason_list_style_type_t', 'NS_MASON_LIST_', MasonListStyleType);
+    assertEnumMatchesHeader(enums, 'ns_mason_list_style_pos_t', 'NS_MASON_LIST_POS_', MasonListStylePos);
+    assertEnumMatchesHeader(enums, 'ns_mason_visual_flags_t', 'NS_MASON_VISUAL_', MasonVisualFlags);
 
-    // Ensure every enum declared in ns_mason_v2.h is covered above!
+    // Ensure every enum declared in ns_mason.h is covered above!
     expect(enums.size).toBe(49);
   });
 
   it('matches exact C struct sizes for all v2.0 and v2.1.0 flat structs', () => {
-    expect(structLayouts.get('ns_layout_rect_t')?.size).toBe(MASON_V2_RECT_BYTES);
-    expect(MASON_V2_RECT_BYTES).toBe(MASON_V2_RECT_WORDS * 4);
+    expect(structLayouts.get('ns_layout_rect_t')?.size).toBe(MASON_RECT_BYTES);
+    expect(MASON_RECT_BYTES).toBe(MASON_RECT_WORDS * 4);
 
-    expect(structLayouts.get('ns_mason_stats_t')?.size).toBe(MASON_V2_STATS_BYTES);
-    expect(MASON_V2_STATS_BYTES).toBe(MASON_V2_STATS_WORDS * 4);
+    expect(structLayouts.get('ns_mason_stats_t')?.size).toBe(MASON_STATS_BYTES);
+    expect(MASON_STATS_BYTES).toBe(MASON_STATS_WORDS * 4);
 
-    expect(structLayouts.get('ns_measure_size_t')?.size).toBe(MASON_V2_MEASURE_SIZE_BYTES);
+    expect(structLayouts.get('ns_measure_size_t')?.size).toBe(MASON_MEASURE_SIZE_BYTES);
 
-    expect(structLayouts.get('ns_border_spec_t')?.size).toBe(MASON_V2_BORDER_SPEC_BYTES);
-    expect(structLayouts.get('ns_gradient_stop_t')?.size).toBe(MASON_V2_GRADIENT_STOP_BYTES);
-    expect(structLayouts.get('ns_gradient_t')?.size).toBe(MASON_V2_GRADIENT_BYTES);
-    expect(structLayouts.get('ns_shadow_t')?.size).toBe(MASON_V2_SHADOW_BYTES);
-    expect(structLayouts.get('ns_filter_op_t')?.size).toBe(MASON_V2_FILTER_OP_BYTES);
-    expect(structLayouts.get('ns_clip_path_t')?.size).toBe(MASON_V2_CLIP_PATH_BYTES);
-    expect(structLayouts.get('ns_transform_visual_t')?.size).toBe(MASON_V2_TRANSFORM_VISUAL_BYTES);
-    expect(structLayouts.get('ns_text_visual_t')?.size).toBe(MASON_V2_TEXT_VISUAL_BYTES);
-    expect(structLayouts.get('ns_visual_style_t')?.size).toBe(MASON_V2_VISUAL_STYLE_BYTES);
+    expect(structLayouts.get('ns_border_spec_t')?.size).toBe(MASON_BORDER_SPEC_BYTES);
+    expect(structLayouts.get('ns_gradient_stop_t')?.size).toBe(MASON_GRADIENT_STOP_BYTES);
+    expect(structLayouts.get('ns_gradient_t')?.size).toBe(MASON_GRADIENT_BYTES);
+    expect(structLayouts.get('ns_shadow_t')?.size).toBe(MASON_SHADOW_BYTES);
+    expect(structLayouts.get('ns_filter_op_t')?.size).toBe(MASON_FILTER_OP_BYTES);
+    expect(structLayouts.get('ns_clip_path_t')?.size).toBe(MASON_CLIP_PATH_BYTES);
+    expect(structLayouts.get('ns_transform_visual_t')?.size).toBe(MASON_TRANSFORM_VISUAL_BYTES);
+    expect(structLayouts.get('ns_text_visual_t')?.size).toBe(MASON_TEXT_VISUAL_BYTES);
+    expect(structLayouts.get('ns_visual_style_t')?.size).toBe(MASON_VISUAL_STYLE_BYTES);
     expect(structLayouts.size).toBe(12);
   });
 });
@@ -430,7 +430,7 @@ function drainAll(ring: CommandRingBuffer): Array<DecodedCommand & { slabText?: 
   return out;
 }
 
-describe('Mason v2 SAB command encoding (CSS Grid, Flexbox, Block, Hybrid Mobile, Flattening)', () => {
+describe('Mason SAB command encoding (CSS Grid, Flexbox, Block, Hybrid Mobile, Flattening)', () => {
   it('encodes CSS Grid templates, auto tracks, auto-flow, and placements into the SAB ring', () => {
     const ring = CommandRingBuffer.create({ capacity: 64, slabCapacity: 4096 });
     const producer = new CommandProducer(ring);
@@ -463,73 +463,73 @@ describe('Mason v2 SAB command encoding (CSS Grid, Flexbox, Block, Hybrid Mobile
     const byProp = (nodeId: NodeId, propId: number) =>
       cmds.filter((c) => c.nodeId === nodeId && c.propId === propId);
 
-    expect(byProp(grid, MasonV2StyleProp.DISPLAY)[0]).toMatchObject({
+    expect(byProp(grid, MasonStyleProp.DISPLAY)[0]).toMatchObject({
       opcode: Opcode.LAYOUT_SET_I32,
-      arg0: MasonV2Display.GRID,
+      arg0: MasonWireDisplay.GRID,
     });
-    expect(byProp(grid, MasonV2StyleProp.GRID_TEMPLATE_COLS)[0]).toMatchObject({
-      opcode: MASON_V2_RING_OP_LAYOUT_SET_STR,
+    expect(byProp(grid, MasonStyleProp.GRID_TEMPLATE_COLS)[0]).toMatchObject({
+      opcode: MASON_RING_OP_LAYOUT_SET_STR,
       slabText: 'repeat(3, minmax(120px, 1fr))',
     });
-    expect(byProp(grid, MasonV2StyleProp.GRID_TEMPLATE_ROWS)[0]).toMatchObject({
-      opcode: MASON_V2_RING_OP_LAYOUT_SET_STR,
+    expect(byProp(grid, MasonStyleProp.GRID_TEMPLATE_ROWS)[0]).toMatchObject({
+      opcode: MASON_RING_OP_LAYOUT_SET_STR,
       slabText: 'auto 1fr auto',
     });
-    expect(byProp(grid, MasonV2StyleProp.GRID_AUTO_COLS)[0]).toMatchObject({
-      opcode: MASON_V2_RING_OP_LAYOUT_SET_STR,
+    expect(byProp(grid, MasonStyleProp.GRID_AUTO_COLS)[0]).toMatchObject({
+      opcode: MASON_RING_OP_LAYOUT_SET_STR,
       slabText: '100px',
     });
-    expect(byProp(grid, MasonV2StyleProp.GRID_AUTO_ROWS)[0]).toMatchObject({
-      opcode: MASON_V2_RING_OP_LAYOUT_SET_STR,
+    expect(byProp(grid, MasonStyleProp.GRID_AUTO_ROWS)[0]).toMatchObject({
+      opcode: MASON_RING_OP_LAYOUT_SET_STR,
       slabText: 'minmax(64px, auto)',
     });
-    expect(byProp(grid, MasonV2StyleProp.GRID_AUTO_FLOW)[0]).toMatchObject({
+    expect(byProp(grid, MasonStyleProp.GRID_AUTO_FLOW)[0]).toMatchObject({
       opcode: Opcode.LAYOUT_SET_I32,
-      arg0: MasonV2GridAutoFlow.ROW_DENSE,
+      arg0: MasonGridAutoFlow.ROW_DENSE,
     });
-    expect(byProp(grid, MasonV2StyleProp.BOX_SIZING)[0]).toMatchObject({
+    expect(byProp(grid, MasonStyleProp.BOX_SIZING)[0]).toMatchObject({
       opcode: Opcode.LAYOUT_SET_I32,
-      arg0: MasonV2BoxSizing.CONTENT_BOX,
+      arg0: MasonBoxSizing.CONTENT_BOX,
     });
-    expect(byProp(grid, MasonV2StyleProp.OVERFLOW_X)[0]).toMatchObject({
+    expect(byProp(grid, MasonStyleProp.OVERFLOW_X)[0]).toMatchObject({
       opcode: Opcode.LAYOUT_SET_I32,
-      arg0: MasonV2Overflow.HIDDEN,
+      arg0: MasonOverflow.HIDDEN,
     });
-    expect(byProp(grid, MasonV2StyleProp.OVERFLOW_Y)[0]).toMatchObject({
+    expect(byProp(grid, MasonStyleProp.OVERFLOW_Y)[0]).toMatchObject({
       opcode: Opcode.LAYOUT_SET_I32,
-      arg0: MasonV2Overflow.SCROLL,
+      arg0: MasonOverflow.SCROLL,
     });
 
-    expect(byProp(card, MasonV2StyleProp.GRID_COLUMN)[0]).toMatchObject({
-      opcode: MASON_V2_RING_OP_LAYOUT_SET_STR,
+    expect(byProp(card, MasonStyleProp.GRID_COLUMN)[0]).toMatchObject({
+      opcode: MASON_RING_OP_LAYOUT_SET_STR,
       slabText: '1 / span 2',
     });
-    expect(byProp(card, MasonV2StyleProp.GRID_ROW_SHORTHAND)[0]).toMatchObject({
-      opcode: MASON_V2_RING_OP_LAYOUT_SET_STR,
+    expect(byProp(card, MasonStyleProp.GRID_ROW_SHORTHAND)[0]).toMatchObject({
+      opcode: MASON_RING_OP_LAYOUT_SET_STR,
       slabText: '2 / 4',
     });
-    expect(byProp(card, MasonV2StyleProp.GRID_COL_START)[0]).toMatchObject({
+    expect(byProp(card, MasonStyleProp.GRID_COL_START)[0]).toMatchObject({
       opcode: Opcode.LAYOUT_SET_I32,
       arg0: 1,
     });
-    expect(byProp(card, MasonV2StyleProp.GRID_COL_END)[0]!.arg0 | 0).toBe(-1);
-    expect(byProp(card, MasonV2StyleProp.GRID_COL_SPAN_EXACT)[0]).toMatchObject({
+    expect(byProp(card, MasonStyleProp.GRID_COL_END)[0]!.arg0 | 0).toBe(-1);
+    expect(byProp(card, MasonStyleProp.GRID_COL_SPAN_EXACT)[0]).toMatchObject({
       opcode: Opcode.LAYOUT_SET_I32,
       arg0: 2,
     });
-    expect(byProp(card, MasonV2StyleProp.GRID_ROW_START)[0]).toMatchObject({
-      opcode: MASON_V2_RING_OP_LAYOUT_SET_STR,
+    expect(byProp(card, MasonStyleProp.GRID_ROW_START)[0]).toMatchObject({
+      opcode: MASON_RING_OP_LAYOUT_SET_STR,
       slabText: 'span 2',
     });
-    expect(byProp(card, MasonV2StyleProp.GRID_ROW_END)[0]).toMatchObject({
+    expect(byProp(card, MasonStyleProp.GRID_ROW_END)[0]).toMatchObject({
       opcode: Opcode.LAYOUT_SET_I32,
       arg0: 4,
     });
-    expect(byProp(card, MasonV2StyleProp.GRID_ROW_SPAN_EXACT)[0]).toMatchObject({
+    expect(byProp(card, MasonStyleProp.GRID_ROW_SPAN_EXACT)[0]).toMatchObject({
       opcode: Opcode.LAYOUT_SET_I32,
       arg0: 3,
     });
-    expect(u32ToF32(byProp(card, MasonV2StyleProp.ASPECT_RATIO)[0]!.arg0)).toBeCloseTo(16 / 9, 4);
+    expect(u32ToF32(byProp(card, MasonStyleProp.ASPECT_RATIO)[0]!.arg0)).toBeCloseTo(16 / 9, 4);
   });
 
   it('encodes Hybrid Mobile modes, CSS Block, Flexbox, and View-Flattening hints via applyWebStyleToKernel', () => {
@@ -571,7 +571,7 @@ describe('Mason v2 SAB command encoding (CSS Grid, Flexbox, Block, Hybrid Mobile
 
     // Hybrid Mobile Dock item
     applyWebStyleToKernel(producer, dockItem, {
-      layoutMode: MasonV2LayoutMode.MOBILE_DOCK,
+      layoutMode: MasonLayoutMode.MOBILE_DOCK,
       dock: 'bottom',
       stretchLastChild: false,
       absLeft: 24,
@@ -598,17 +598,17 @@ describe('Mason v2 SAB command encoding (CSS Grid, Flexbox, Block, Hybrid Mobile
     const find = (nodeId: NodeId, propId: number) =>
       cmds.find((c) => c.nodeId === nodeId && c.propId === propId);
 
-    expect(find(wrapper, MasonV2StyleProp.LAYOUT_MODE)?.arg0).toBe(MasonV2LayoutMode.CSS_GRID);
-    expect(find(wrapper, MasonV2StyleProp.IS_LAYOUT_ONLY)?.arg0).toBe(1);
-    expect(find(wrapper, MasonV2StyleProp.GRID_TEMPLATE_COLS)?.slabText).toBe('1fr 2fr 1fr');
-    expect(u32ToF32(find(wrapper, MasonV2StyleProp.GAP)!.arg0)).toBe(12);
-    expect(u32ToF32(find(wrapper, MasonV2StyleProp.WIDTH)!.arg0)).toBe(100);
-    expect(find(wrapper, MasonV2StyleProp.WIDTH)?.arg1).toBe(StyleUnit.PERCENT);
-    expect(u32ToF32(find(wrapper, MasonV2StyleProp.MIN_HEIGHT)!.arg0)).toBe(240);
-    expect(find(wrapper, MasonV2StyleProp.MIN_HEIGHT)?.arg1).toBe(StyleUnit.POINTS);
+    expect(find(wrapper, MasonStyleProp.LAYOUT_MODE)?.arg0).toBe(MasonLayoutMode.CSS_GRID);
+    expect(find(wrapper, MasonStyleProp.IS_LAYOUT_ONLY)?.arg0).toBe(1);
+    expect(find(wrapper, MasonStyleProp.GRID_TEMPLATE_COLS)?.slabText).toBe('1fr 2fr 1fr');
+    expect(u32ToF32(find(wrapper, MasonStyleProp.GAP)!.arg0)).toBe(12);
+    expect(u32ToF32(find(wrapper, MasonStyleProp.WIDTH)!.arg0)).toBe(100);
+    expect(find(wrapper, MasonStyleProp.WIDTH)?.arg1).toBe(StyleUnit.PERCENT);
+    expect(u32ToF32(find(wrapper, MasonStyleProp.MIN_HEIGHT)!.arg0)).toBe(240);
+    expect(find(wrapper, MasonStyleProp.MIN_HEIGHT)?.arg1).toBe(StyleUnit.POINTS);
 
     const padCmds = cmds.filter(
-      (c) => c.nodeId === wrapper && c.propId === MasonV2StyleProp.PADDING,
+      (c) => c.nodeId === wrapper && c.propId === MasonStyleProp.PADDING,
     );
     expect(padCmds).toHaveLength(2);
     expect(padCmds[0]?.arg1).toBe(EdgeMask.HORIZONTAL);
@@ -616,47 +616,47 @@ describe('Mason v2 SAB command encoding (CSS Grid, Flexbox, Block, Hybrid Mobile
     expect(padCmds[1]?.arg1).toBe(EdgeMask.VERTICAL);
     expect(u32ToF32(padCmds[1]!.arg0)).toBe(8);
 
-    expect(find(mobileStack, MasonV2StyleProp.LAYOUT_MODE)?.arg0).toBe(
-      MasonV2LayoutMode.MOBILE_STACK,
+    expect(find(mobileStack, MasonStyleProp.LAYOUT_MODE)?.arg0).toBe(
+      MasonLayoutMode.MOBILE_STACK,
     );
-    expect(find(mobileStack, MasonV2StyleProp.IS_LAYOUT_ONLY)?.arg0).toBe(0);
-    expect(find(mobileStack, MasonV2StyleProp.ORIENTATION)?.arg0).toBe(
-      MasonV2Orientation.HORIZONTAL,
+    expect(find(mobileStack, MasonStyleProp.IS_LAYOUT_ONLY)?.arg0).toBe(0);
+    expect(find(mobileStack, MasonStyleProp.ORIENTATION)?.arg0).toBe(
+      MasonOrientation.HORIZONTAL,
     );
-    expect(find(mobileStack, MasonV2StyleProp.HORIZONTAL_ALIGNMENT)?.arg0).toBe(
-      MasonV2MobileAlign.CENTER,
+    expect(find(mobileStack, MasonStyleProp.HORIZONTAL_ALIGNMENT)?.arg0).toBe(
+      MasonMobileAlign.CENTER,
     );
-    expect(find(mobileStack, MasonV2StyleProp.VERTICAL_ALIGNMENT)?.arg0).toBe(
-      MasonV2MobileAlign.END,
+    expect(find(mobileStack, MasonStyleProp.VERTICAL_ALIGNMENT)?.arg0).toBe(
+      MasonMobileAlign.END,
     );
-    expect(u32ToF32(find(mobileStack, MasonV2StyleProp.WRAP_ITEM_WIDTH)!.arg0)).toBe(96);
-    expect(u32ToF32(find(mobileStack, MasonV2StyleProp.WRAP_ITEM_HEIGHT)!.arg0)).toBe(48);
-    expect(find(mobileStack, MasonV2StyleProp.FLEX_ORDER)?.arg0).toBe(2);
-    expect(find(mobileStack, MasonV2StyleProp.GRID_ROW)?.arg0).toBe(1);
-    expect(find(mobileStack, MasonV2StyleProp.GRID_COL)?.arg0).toBe(2);
-    expect(find(mobileStack, MasonV2StyleProp.GRID_ROW_SPAN)?.arg0).toBe(2);
-    expect(find(mobileStack, MasonV2StyleProp.GRID_COL_SPAN)?.arg0).toBe(3);
+    expect(u32ToF32(find(mobileStack, MasonStyleProp.WRAP_ITEM_WIDTH)!.arg0)).toBe(96);
+    expect(u32ToF32(find(mobileStack, MasonStyleProp.WRAP_ITEM_HEIGHT)!.arg0)).toBe(48);
+    expect(find(mobileStack, MasonStyleProp.FLEX_ORDER)?.arg0).toBe(2);
+    expect(find(mobileStack, MasonStyleProp.GRID_ROW)?.arg0).toBe(1);
+    expect(find(mobileStack, MasonStyleProp.GRID_COL)?.arg0).toBe(2);
+    expect(find(mobileStack, MasonStyleProp.GRID_ROW_SPAN)?.arg0).toBe(2);
+    expect(find(mobileStack, MasonStyleProp.GRID_COL_SPAN)?.arg0).toBe(3);
 
-    expect(find(dockItem, MasonV2StyleProp.LAYOUT_MODE)?.arg0).toBe(MasonV2LayoutMode.MOBILE_DOCK);
-    expect(find(dockItem, MasonV2StyleProp.DOCK)?.arg0).toBe(MasonV2Dock.BOTTOM);
-    expect(find(dockItem, MasonV2StyleProp.STRETCH_LAST_CHILD)?.arg0).toBe(0);
-    expect(u32ToF32(find(dockItem, MasonV2StyleProp.ABS_LEFT)!.arg0)).toBe(24);
-    expect(u32ToF32(find(dockItem, MasonV2StyleProp.ABS_TOP)!.arg0)).toBe(32);
+    expect(find(dockItem, MasonStyleProp.LAYOUT_MODE)?.arg0).toBe(MasonLayoutMode.MOBILE_DOCK);
+    expect(find(dockItem, MasonStyleProp.DOCK)?.arg0).toBe(MasonDock.BOTTOM);
+    expect(find(dockItem, MasonStyleProp.STRETCH_LAST_CHILD)?.arg0).toBe(0);
+    expect(u32ToF32(find(dockItem, MasonStyleProp.ABS_LEFT)!.arg0)).toBe(24);
+    expect(u32ToF32(find(dockItem, MasonStyleProp.ABS_TOP)!.arg0)).toBe(32);
 
-    expect(find(blockCard, MasonV2StyleProp.DISPLAY)?.arg0).toBe(MasonV2Display.BLOCK);
-    expect(find(blockCard, MasonV2StyleProp.POSITION_TYPE)?.arg0).toBe(
-      MasonV2PositionType.ABSOLUTE,
+    expect(find(blockCard, MasonStyleProp.DISPLAY)?.arg0).toBe(MasonWireDisplay.BLOCK);
+    expect(find(blockCard, MasonStyleProp.POSITION_TYPE)?.arg0).toBe(
+      MasonPositionType.ABSOLUTE,
     );
-    expect(find(blockCard, MasonV2StyleProp.HEIGHT)?.arg1).toBe(StyleUnit.AUTO);
-    expect(find(blockCard, MasonV2StyleProp.ALIGN_CONTENT)?.arg0).toBe(
-      MasonV2AlignContent.SPACE_BETWEEN,
+    expect(find(blockCard, MasonStyleProp.HEIGHT)?.arg1).toBe(StyleUnit.AUTO);
+    expect(find(blockCard, MasonStyleProp.ALIGN_CONTENT)?.arg0).toBe(
+      MasonAlignContent.SPACE_BETWEEN,
     );
-    expect(find(blockCard, MasonV2StyleProp.JUSTIFY_ITEMS)?.arg0).toBe(MasonV2AlignItems.CENTER);
-    expect(find(blockCard, MasonV2StyleProp.JUSTIFY_SELF)?.arg0).toBe(MasonV2AlignSelf.END);
-    expect(u32ToF32(find(blockCard, MasonV2StyleProp.SCROLLBAR_WIDTH)!.arg0)).toBe(6);
+    expect(find(blockCard, MasonStyleProp.JUSTIFY_ITEMS)?.arg0).toBe(MasonWireAlignItems.CENTER);
+    expect(find(blockCard, MasonStyleProp.JUSTIFY_SELF)?.arg0).toBe(MasonAlignSelf.END);
+    expect(u32ToF32(find(blockCard, MasonStyleProp.SCROLLBAR_WIDTH)!.arg0)).toBe(6);
 
     const insetCmds = cmds.filter(
-      (c) => c.nodeId === blockCard && c.propId === MasonV2StyleProp.INSET,
+      (c) => c.nodeId === blockCard && c.propId === MasonStyleProp.INSET,
     );
     expect(insetCmds).toHaveLength(2);
     expect(insetCmds[0]?.arg1).toBe(EdgeMask.TOP);
@@ -672,12 +672,12 @@ describe('Mason v2 SAB command encoding (CSS Grid, Flexbox, Block, Hybrid Mobile
         customCalls.push({ nodeId, propId, value });
       },
       setWidgetStringProp: vi.fn(),
-    } as unknown as MasonV2CommandSink<NodeId>;
+    } as unknown as MasonCommandSink<NodeId>;
 
     const id = toNodeId(7);
     setGridTemplateColumns(customSink, id, '200px 1fr');
     expect(customCalls).toEqual([
-      { nodeId: 7, propId: MasonV2StyleProp.GRID_TEMPLATE_COLS, value: '200px 1fr' },
+      { nodeId: 7, propId: MasonStyleProp.GRID_TEMPLATE_COLS, value: '200px 1fr' },
     ]);
     expect(customSink.setWidgetStringProp).not.toHaveBeenCalled();
 
@@ -691,24 +691,24 @@ describe('Mason v2 SAB command encoding (CSS Grid, Flexbox, Block, Hybrid Mobile
 
     setGridTemplateColumns(plainSink, id, '1fr 1fr');
     setGridTemplateRows(plainSink, id, '48px auto');
-    setStyleStr(plainSink, id, MasonV2StyleProp.GRID_COLUMN, '1 / 3');
+    setStyleStr(plainSink, id, MasonStyleProp.GRID_COLUMN, '1 / 3');
     expect(widgetCalls).toEqual([
       {
         nodeId: 7,
         op: WidgetOpcode.VIEW,
-        propId: MASON_V2_VIEW_PROP_GRID_COLS_SPEC,
+        propId: MASON_VIEW_PROP_GRID_COLS_SPEC,
         value: '1fr 1fr',
       },
       {
         nodeId: 7,
         op: WidgetOpcode.VIEW,
-        propId: MASON_V2_VIEW_PROP_GRID_ROWS_SPEC,
+        propId: MASON_VIEW_PROP_GRID_ROWS_SPEC,
         value: '48px auto',
       },
       {
         nodeId: 7,
         op: WidgetOpcode.VIEW,
-        propId: MasonV2StyleProp.GRID_COLUMN,
+        propId: MasonStyleProp.GRID_COLUMN,
         value: '1 / 3',
       },
     ]);
@@ -727,8 +727,8 @@ describe('Mason v2 SAB command encoding (CSS Grid, Flexbox, Block, Hybrid Mobile
  * 3. Flat Dirty-Rect Buffer Decoding, Stats Parsing & View-Flattening Tree
  * ============================================================================ */
 
-describe('Mason v2 binary dirty-rect decoder, stats parser, and view-flattening tree', () => {
-  const sampleRects: MasonV2Rect[] = [
+describe('Mason binary dirty-rect decoder, stats parser, and view-flattening tree', () => {
+  const sampleRects: MasonRect[] = [
     {
       nodeId: 1,
       flatParentId: 0,
@@ -738,7 +738,7 @@ describe('Mason v2 binary dirty-rect decoder, stats parser, and view-flattening 
       height: 800,
       flatX: 0,
       flatY: 0,
-      flags: MasonV2RectFlags.DIRTY,
+      flags: MasonRectFlags.DIRTY,
     },
     {
       nodeId: 2,
@@ -749,7 +749,7 @@ describe('Mason v2 binary dirty-rect decoder, stats parser, and view-flattening 
       height: 120,
       flatX: 16,
       flatY: 24,
-      flags: MasonV2RectFlags.FLATTENED | MasonV2RectFlags.DIRTY,
+      flags: MasonRectFlags.FLATTENED | MasonRectFlags.DIRTY,
     },
     {
       nodeId: 3,
@@ -760,7 +760,7 @@ describe('Mason v2 binary dirty-rect decoder, stats parser, and view-flattening 
       height: 44,
       flatX: 28,
       flatY: 32,
-      flags: MasonV2RectFlags.DIRTY,
+      flags: MasonRectFlags.DIRTY,
     },
     {
       nodeId: 4,
@@ -771,13 +771,13 @@ describe('Mason v2 binary dirty-rect decoder, stats parser, and view-flattening 
       height: 0,
       flatX: 16,
       flatY: 24,
-      flags: MasonV2RectFlags.COLLAPSED | MasonV2RectFlags.DIRTY,
+      flags: MasonRectFlags.COLLAPSED | MasonRectFlags.DIRTY,
     },
   ];
 
   it('decodes ns_layout_rect_t buffers from ArrayBuffer, Float32Array, Int32Array, SharedArrayBuffer, and byteOffset', () => {
     const ab = encodeDirtyRects(sampleRects);
-    expect(ab.byteLength).toBe(sampleRects.length * MASON_V2_RECT_BYTES);
+    expect(ab.byteLength).toBe(sampleRects.length * MASON_RECT_BYTES);
 
     // ArrayBuffer
     expect(decodeDirtyRects(ab)).toEqual(sampleRects);
@@ -789,12 +789,12 @@ describe('Mason v2 binary dirty-rect decoder, stats parser, and view-flattening 
     expect(decodeDirtyRects(new Int32Array(ab), 2)).toEqual(sampleRects.slice(0, 2));
 
     // SharedArrayBuffer with non-zero byteOffset (header prefix of 16 bytes)
-    const sab = new SharedArrayBuffer(16 + sampleRects.length * MASON_V2_RECT_BYTES);
+    const sab = new SharedArrayBuffer(16 + sampleRects.length * MASON_RECT_BYTES);
     encodeDirtyRects(sampleRects, sab, 16);
     expect(decodeDirtyRects(sab, undefined, 16)).toEqual(sampleRects);
 
     // Subarray Uint8Array slice starting at rect index 1
-    const subView = new Uint8Array(ab, MASON_V2_RECT_BYTES, MASON_V2_RECT_BYTES * 2);
+    const subView = new Uint8Array(ab, MASON_RECT_BYTES, MASON_RECT_BYTES * 2);
     expect(decodeDirtyRects(subView)).toEqual(sampleRects.slice(1, 3));
 
     // Zero-allocation visitor
@@ -813,7 +813,7 @@ describe('Mason v2 binary dirty-rect decoder, stats parser, and view-flattening 
   });
 
   it('decodes 32-byte ns_mason_stats_t including 64-bit counters and computes derived metrics', () => {
-    const stats: MasonV2Stats = {
+    const stats: MasonStats = {
       nodeCount: 1000,
       dirtyRectCount: 25,
       measureCalls: 0x1_0000_0005, // > 2^32 to verify 64-bit LE decoding
@@ -823,7 +823,7 @@ describe('Mason v2 binary dirty-rect decoder, stats parser, and view-flattening 
     };
 
     const buf = encodeMasonStats(stats);
-    expect(buf.byteLength).toBe(MASON_V2_STATS_BYTES);
+    expect(buf.byteLength).toBe(MASON_STATS_BYTES);
 
     expect(decodeMasonStats(buf)).toEqual(stats);
     expect(decodeMasonStats(new Uint32Array(buf))).toEqual(stats);
@@ -856,20 +856,20 @@ describe('Mason v2 binary dirty-rect decoder, stats parser, and view-flattening 
   });
 
   it('evaluates node flattening eligibility flags accurately', () => {
-    expect(canFlattenNodeFlags(MasonV2NodeFlags.LAYOUT_ONLY)).toBe(true);
-    expect(canFlattenNodeFlags(MasonV2NodeFlags.NONE)).toBe(false);
-    expect(canFlattenNodeFlags(MasonV2NodeFlags.LAYOUT_ONLY | MasonV2NodeFlags.HAS_PAINT)).toBe(
+    expect(canFlattenNodeFlags(MasonNodeFlags.LAYOUT_ONLY)).toBe(true);
+    expect(canFlattenNodeFlags(MasonNodeFlags.NONE)).toBe(false);
+    expect(canFlattenNodeFlags(MasonNodeFlags.LAYOUT_ONLY | MasonNodeFlags.HAS_PAINT)).toBe(
       false,
     );
-    expect(canFlattenNodeFlags(MasonV2NodeFlags.LAYOUT_ONLY | MasonV2NodeFlags.CLIPS)).toBe(false);
-    expect(canFlattenNodeFlags(MasonV2NodeFlags.LAYOUT_ONLY | MasonV2NodeFlags.INTERACTIVE)).toBe(
+    expect(canFlattenNodeFlags(MasonNodeFlags.LAYOUT_ONLY | MasonNodeFlags.CLIPS)).toBe(false);
+    expect(canFlattenNodeFlags(MasonNodeFlags.LAYOUT_ONLY | MasonNodeFlags.INTERACTIVE)).toBe(
       false,
     );
-    expect(canFlattenNodeFlags(MasonV2NodeFlags.LAYOUT_ONLY | MasonV2NodeFlags.IS_ROOT)).toBe(
+    expect(canFlattenNodeFlags(MasonNodeFlags.LAYOUT_ONLY | MasonNodeFlags.IS_ROOT)).toBe(
       false,
     );
-    expect(MASON_V2_NON_FLATTENABLE_MASK & MasonV2NodeFlags.HAS_TRANSFORM).not.toBe(0);
-    expect(MASON_V2_NON_FLATTENABLE_MASK & MasonV2NodeFlags.HAS_OPACITY).not.toBe(0);
+    expect(MASON_NON_FLATTENABLE_MASK & MasonNodeFlags.HAS_TRANSFORM).not.toBe(0);
+    expect(MASON_NON_FLATTENABLE_MASK & MasonNodeFlags.HAS_OPACITY).not.toBe(0);
   });
 
   it('tracks incremental view-flattening tree mutations, reparenting, and root-relative positions', () => {
@@ -894,7 +894,7 @@ describe('Mason v2 binary dirty-rect decoder, stats parser, and view-flattening 
         height: 120,
         flatX: 16,
         flatY: 24,
-        flags: MasonV2RectFlags.DIRTY,
+        flags: MasonRectFlags.DIRTY,
       },
       {
         nodeId: 3,
@@ -905,7 +905,7 @@ describe('Mason v2 binary dirty-rect decoder, stats parser, and view-flattening 
         height: 44,
         flatX: 12,
         flatY: 8,
-        flags: MasonV2RectFlags.DIRTY,
+        flags: MasonRectFlags.DIRTY,
       },
     ]);
 
@@ -933,7 +933,7 @@ describe('Mason v2 binary dirty-rect decoder, stats parser, and view-flattening 
         height: 120,
         flatX: 16,
         flatY: 24,
-        flags: MasonV2RectFlags.FLATTENED | MasonV2RectFlags.DIRTY,
+        flags: MasonRectFlags.FLATTENED | MasonRectFlags.DIRTY,
       },
       {
         nodeId: 3,
@@ -944,7 +944,7 @@ describe('Mason v2 binary dirty-rect decoder, stats parser, and view-flattening 
         height: 44,
         flatX: 28,
         flatY: 32,
-        flags: MasonV2RectFlags.DIRTY,
+        flags: MasonRectFlags.DIRTY,
       },
     ]);
     expect(diff3.newlyFlattened).toEqual([2]);
@@ -959,7 +959,7 @@ describe('Mason v2 binary dirty-rect decoder, stats parser, and view-flattening 
     expect(tree.size).toBe(3);
 
     // Fresh tree directly from class constructor
-    const fresh = new MasonV2FlatteningTree();
+    const fresh = new MasonFlatteningTree();
     expect(fresh.getRootRelativePosition(999)).toBeUndefined();
   });
 
@@ -1011,32 +1011,32 @@ describe('Mason v2 binary dirty-rect decoder, stats parser, and view-flattening 
     const cmds = drainAll(ring);
     const byNode = (id: NodeId) => cmds.filter((c) => c.nodeId === id);
 
-    expect(byNode(grid).find((c) => c.propId === MasonV2StyleProp.DISPLAY)?.arg0).toBe(
-      MasonV2Display.INLINE_GRID,
+    expect(byNode(grid).find((c) => c.propId === MasonStyleProp.DISPLAY)?.arg0).toBe(
+      MasonWireDisplay.INLINE_GRID,
     );
-    expect(byNode(grid).find((c) => c.propId === MasonV2StyleProp.GRID_TEMPLATE_AREAS)?.slabText).toBe(
+    expect(byNode(grid).find((c) => c.propId === MasonStyleProp.GRID_TEMPLATE_AREAS)?.slabText).toBe(
       '"header header" "nav main"',
     );
-    expect(byNode(grid).find((c) => c.propId === MasonV2StyleProp.DIRECTION)?.arg0).toBe(
-      MasonV2Direction.RTL,
+    expect(byNode(grid).find((c) => c.propId === MasonStyleProp.DIRECTION)?.arg0).toBe(
+      MasonDirection.RTL,
     );
-    expect(byNode(grid).find((c) => c.propId === MasonV2StyleProp.WRITING_MODE)?.arg0).toBe(
-      MasonV2WritingMode.VERTICAL_RL,
+    expect(byNode(grid).find((c) => c.propId === MasonStyleProp.WRITING_MODE)?.arg0).toBe(
+      MasonWritingMode.VERTICAL_RL,
     );
-    expect(byNode(grid).find((c) => c.propId === MasonV2StyleProp.POSITION_TYPE)?.arg0).toBe(
-      MasonV2PositionType.STATIC,
+    expect(byNode(grid).find((c) => c.propId === MasonStyleProp.POSITION_TYPE)?.arg0).toBe(
+      MasonPositionType.STATIC,
     );
 
-    expect(byNode(header).find((c) => c.propId === MasonV2StyleProp.GRID_AREA)?.slabText).toBe('header');
-    expect(byNode(header).find((c) => c.propId === MasonV2StyleProp.Z_INDEX)?.arg0).toBe(10);
-    expect(byNode(header).find((c) => c.propId === MasonV2StyleProp.FLOAT)?.arg0).toBe(
-      MasonV2Float.INLINE_START,
+    expect(byNode(header).find((c) => c.propId === MasonStyleProp.GRID_AREA)?.slabText).toBe('header');
+    expect(byNode(header).find((c) => c.propId === MasonStyleProp.Z_INDEX)?.arg0).toBe(10);
+    expect(byNode(header).find((c) => c.propId === MasonStyleProp.FLOAT)?.arg0).toBe(
+      MasonFloat.INLINE_START,
     );
-    expect(byNode(header).find((c) => c.propId === MasonV2StyleProp.CLEAR)?.arg0).toBe(
-      MasonV2Clear.BOTH,
+    expect(byNode(header).find((c) => c.propId === MasonStyleProp.CLEAR)?.arg0).toBe(
+      MasonClear.BOTH,
     );
     const headerCssBlocks = byNode(header).filter(
-      (c) => c.opcode === MASON_V2_RING_OP_APPLY_CSS_BLOCK,
+      (c) => c.opcode === MASON_RING_OP_APPLY_CSS_BLOCK,
     );
     expect(headerCssBlocks.map((c) => c.slabText)).toEqual([
       'margin-inline-start: 12px; margin-block: 1rem',
@@ -1044,19 +1044,19 @@ describe('Mason v2 binary dirty-rect decoder, stats parser, and view-flattening 
       'inset-inline-end: 4px',
     ]);
 
-    expect(byNode(fab).find((c) => c.propId === MasonV2StyleProp.POSITION_TYPE)?.arg0).toBe(
-      MasonV2PositionType.FIXED,
+    expect(byNode(fab).find((c) => c.propId === MasonStyleProp.POSITION_TYPE)?.arg0).toBe(
+      MasonPositionType.FIXED,
     );
-    expect(byNode(fab).find((c) => c.opcode === MASON_V2_RING_OP_APPLY_CSS_BLOCK)?.slabText).toContain(
+    expect(byNode(fab).find((c) => c.opcode === MASON_RING_OP_APPLY_CSS_BLOCK)?.slabText).toContain(
       'linear-gradient(135deg, oklch(0.7 0.2 260), #38bdf8)',
     );
-    expect(byNode(stickyBar).find((c) => c.propId === MasonV2StyleProp.POSITION_TYPE)?.arg0).toBe(
-      MasonV2PositionType.STICKY,
+    expect(byNode(stickyBar).find((c) => c.propId === MasonStyleProp.POSITION_TYPE)?.arg0).toBe(
+      MasonPositionType.STICKY,
     );
 
     // Rich card batches all dynamic/visual/logical props into a single 0x25 CSS block!
     const richCssBlocks = byNode(richCard).filter(
-      (c) => c.opcode === MASON_V2_RING_OP_APPLY_CSS_BLOCK,
+      (c) => c.opcode === MASON_RING_OP_APPLY_CSS_BLOCK,
     );
     expect(richCssBlocks).toHaveLength(1);
     expect(richCssBlocks[0]!.slabText).toContain('width: calc(100% - 32px)');
@@ -1067,13 +1067,13 @@ describe('Mason v2 binary dirty-rect decoder, stats parser, and view-flattening 
     expect(richCssBlocks[0]!.slabText).toContain('line-clamp: 2');
 
     // Decode a synthetic 952-byte ns_visual_style_t binary buffer
-    const visBuf = new ArrayBuffer(MASON_V2_VISUAL_STYLE_BYTES);
+    const visBuf = new ArrayBuffer(MASON_VISUAL_STYLE_BYTES);
     const dv = new DataView(visBuf);
-    dv.setUint32(0, MasonV2VisualFlags.HAS_BG_COLOR | MasonV2VisualFlags.HAS_Z_INDEX, true);
+    dv.setUint32(0, MasonVisualFlags.HAS_BG_COLOR | MasonVisualFlags.HAS_Z_INDEX, true);
     dv.setUint32(4, 0x336699ff, true);
     dv.setFloat32(8, 0.75, true);
     dv.setInt32(12, -3, true);
-    dv.setUint8(35, MasonV2Direction.RTL);
+    dv.setUint8(35, MasonDirection.RTL);
     dv.setUint8(38, 1); // 1 box shadow
     // box_shadows[0] at offset 348
     dv.setFloat32(348, 2, true);
@@ -1086,14 +1086,14 @@ describe('Mason v2 binary dirty-rect decoder, stats parser, and view-flattening 
     dv.setUint32(848, 0xffffffff, true);
     dv.setFloat32(852, 18, true);
     dv.setUint16(856, 700, true);
-    dv.setUint8(892, MasonV2TextDecoLine.UNDERLINE | MasonV2TextDecoLine.LINE_THROUGH);
+    dv.setUint8(892, MasonTextDecoLine.UNDERLINE | MasonTextDecoLine.LINE_THROUGH);
 
     const decoded = decodeVisualStyle(visBuf);
-    expect(decoded.visualFlags).toBe(MasonV2VisualFlags.HAS_BG_COLOR | MasonV2VisualFlags.HAS_Z_INDEX);
+    expect(decoded.visualFlags).toBe(MasonVisualFlags.HAS_BG_COLOR | MasonVisualFlags.HAS_Z_INDEX);
     expect(decoded.backgroundColor).toBe(0x336699ff);
     expect(decoded.opacity).toBeCloseTo(0.75);
     expect(decoded.zIndex).toBe(-3);
-    expect(decoded.direction).toBe(MasonV2Direction.RTL);
+    expect(decoded.direction).toBe(MasonDirection.RTL);
     expect(decoded.boxShadows).toEqual([
       { offsetX: 2, offsetY: 4, blur: 8, spread: 1, colorRgba: 0x00000080, inset: true },
     ]);
@@ -1101,7 +1101,7 @@ describe('Mason v2 binary dirty-rect decoder, stats parser, and view-flattening 
     expect(decoded.text.fontSize).toBe(18);
     expect(decoded.text.fontWeight).toBe(700);
     expect(decoded.text.decorationLine).toBe(
-      MasonV2TextDecoLine.UNDERLINE | MasonV2TextDecoLine.LINE_THROUGH,
+      MasonTextDecoLine.UNDERLINE | MasonTextDecoLine.LINE_THROUGH,
     );
   });
 });

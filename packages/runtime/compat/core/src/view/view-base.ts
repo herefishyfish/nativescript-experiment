@@ -116,9 +116,9 @@ export class ViewBase extends Observable implements PropertyHost {
   _sabHosted = false;
   /** Target SAB layout backend ID (`0` = session default `BACKEND_STANDARD`, `2` = `BACKEND_MASON`). */
   _sabBackendId = 0;
-  /** Optional hook invoked when any CSS/style property changes on a Mason v2 node or foreign child. */
+  /** Optional hook invoked when any CSS/style property changes on a Mason node or foreign child. */
   _onMasonStylePropChanged?: ((propName: string) => void) | undefined;
-  /** Optional hook invoked on Mason v2 views after CSS class/id/scope state changes to re-sync event masks. */
+  /** Optional hook invoked on Mason views after CSS class/id/scope state changes to re-sync event masks. */
   declare _onMasonCssStateChanged: (() => void) | undefined;
   /** Standard SAB widget opcode (`0xB0..0xBB`) defaulted on each built-in class prototype. */
   declare _standardSabOpcode: number;
@@ -618,7 +618,7 @@ export class ViewBase extends Observable implements PropertyHost {
     return found as T | undefined;
   }
 
-  /** Optional lazy native view materializer overridden by adapter-backed Mason v2 views. */
+  /** Optional lazy native view materializer overridden by adapter-backed Mason views. */
   protected _resolveLazyNativeView(): unknown {
     return undefined;
   }
@@ -627,7 +627,7 @@ export class ViewBase extends Observable implements PropertyHost {
    * Lazy native view handle: on Standard Android SAB nodes (`_sabNodeId !== 0`), reading
    * `nativeViewProtected` / `nativeView` / `android` automatically flushes any pending SAB
    * batch and materializes + caches the real Android `View` via `NsAndroidRuntime.getNativeView`.
-   * On WinUI 3 Mason v2 adapter-backed views, materializes `GetNativeView` lazily on first read.
+   * On WinUI 3 Mason adapter-backed views, materializes `GetNativeView` lazily on first read.
    */
   get nativeViewProtected(): unknown {
     if (this._sabNodeId !== 0 && this._sabSession !== null) {

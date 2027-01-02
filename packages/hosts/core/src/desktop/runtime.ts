@@ -95,7 +95,7 @@ export interface DesktopRuntimeStats {
   measureCalls: number;
   measureCacheHits: number;
   flattenedNodes: number;
-  layoutEngine: 'mason-v2' | string;
+  layoutEngine: 'mason' | string;
 }
 
 export interface DesktopTextMetrics {
@@ -347,7 +347,7 @@ export function createDesktopRuntime(
     measureCalls: 0,
     measureCacheHits: 0,
     flattenedNodes: 0,
-    layoutEngine: 'mason-v2',
+    layoutEngine: 'mason',
   };
 
   const listeners = new Set<(event: DesktopHostEvent) => void>();
@@ -609,7 +609,7 @@ export function createDesktopRuntime(
         measureCalls: lastNativeStats.measureCalls ?? 0,
         measureCacheHits: lastNativeStats.measureCacheHits ?? 0,
         flattenedNodes: lastNativeStats.flattenedNodes ?? 0,
-        layoutEngine: lastNativeStats.layoutEngine ?? 'mason-v2',
+        layoutEngine: lastNativeStats.layoutEngine ?? 'mason',
       };
     },
     captureScreenshot(pngPath: string) {
@@ -904,7 +904,7 @@ export function createDesktopPlatformDriver(
 
     getRegisteredBackendNames(): readonly string[] {
       const engine = runtime.getStats().layoutEngine;
-      return engine ? [engine] : ['mason-v2'];
+      return engine ? [engine] : ['mason'];
     },
 
     verifyRenderedTree(): boolean {

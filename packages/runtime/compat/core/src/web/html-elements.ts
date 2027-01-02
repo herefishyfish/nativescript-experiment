@@ -1,5 +1,5 @@
 /**
- * Interactive & structural HTML elements for Mason v2 (`<details>`/`<summary>`,
+ * Interactive & structural HTML elements for Mason (`<details>`/`<summary>`,
  * `<table>`/`<thead>`/`<tbody>`/`<tfoot>`/`<tr>`/`<th>`/`<td>`/`<caption>`,
  * `<select>`/`<option>`/`<optgroup>`), plus safe `textContent`, minimal dependency-free
  * HTML fragment parser (`parseSimpleHtmlFragment`), and safe `setInnerHtml` / `getInnerHtml`.
@@ -55,8 +55,8 @@ import {
   MasonView,
   registerMasonExtraElements,
   registerMasonHtmlHooks,
-  type MasonV2ElementDescriptor,
-} from '../mason-v2.js';
+  type MasonElementDescriptor,
+} from '../mason.js';
 import { unsetValue } from '../properties.js';
 import type { ViewBase } from '../view/view-base.js';
 import { setAriaAttribute, setTabIndex } from './aria.js';
@@ -1333,7 +1333,7 @@ export function setTextContent(view: ViewBase, value: string | null | undefined)
 }
 
 /**
- * Safely parse an HTML fragment string and replace `view`'s children with Mason v2 views.
+ * Safely parse an HTML fragment string and replace `view`'s children with Mason views.
  * Drops `<script>`, `<style>`, `<iframe>`, `on*` event attributes, and `javascript:` URLs.
  */
 export function setInnerHtml(view: ViewBase, html: string): void {
@@ -1391,7 +1391,7 @@ export function getInnerHtml(view: ViewBase): string {
  * Element Descriptors & Registration Wiring
  * ============================================================================ */
 
-export const MASON_HTML_ELEMENT_DESCRIPTORS: readonly MasonV2ElementDescriptor[] = [
+export const MASON_HTML_ELEMENT_DESCRIPTORS: readonly MasonElementDescriptor[] = [
   // Lowercase HTML tags
   { tag: 'details', ctor: MasonDetails, kind: 'container', group: 'web' },
   { tag: 'summary', ctor: MasonSummary, kind: 'container', group: 'web' },
@@ -1426,7 +1426,7 @@ let registeredHtmlElements = false;
 
 /**
  * Register all HTML elements (`details`, `summary`, `table`, `thead`, `tbody`, `tfoot`,
- * `tr`, `th`, `td`, `select`, `option`, `optgroup`, + PascalCase aliases) in `MASON_V2_ELEMENTS`
+ * `tr`, `th`, `td`, `select`, `option`, `optgroup`, + PascalCase aliases) in `MASON_ELEMENTS`
  * and install `innerHTML` / `textContent` hooks on `MasonView` / `MasonText`. Idempotent.
  */
 export function ensureMasonHtmlElementsRegistered(): void {

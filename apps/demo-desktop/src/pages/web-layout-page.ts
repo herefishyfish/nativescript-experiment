@@ -1,5 +1,5 @@
 /**
- * Page 6: Web Grid (Mason v2) — Live Rust + Taffy CSS Grid dashboard
+ * Page 6: Web Grid (Mason) — Live Rust + Taffy CSS Grid dashboard
  * (`1fr 2fr 1fr`, `repeat(3, 1fr)`, `grid-column: span 2`, `grid-row: span 2`,
  * `position: absolute`, `aspectRatio`, live `gap`) coexisting seamlessly with
  * nested NativeScript mobile layouts (`DockLayout` + `StackLayout`) in one unified tree.
@@ -89,12 +89,12 @@ export function createWebLayoutPage(
   body.addChild(
     makePageHeader(
       theme,
-      'Web Grid — Rust + Taffy Mason v2',
+      'Web Grid — Rust + Taffy Mason',
       'True CSS Grid, Flexbox, Position Absolute & AspectRatio positioning real native OS views alongside StackLayout & DockLayout.',
     ),
   );
 
-  // --- 1. Live Mason v2 Telemetry Strip (4-column CSS Grid!) ---
+  // --- 1. Live Mason Telemetry Strip (4-column CSS Grid!) ---
   const telemetryGrid = asWeb(new FlexboxLayout());
   telemetryGrid.display = 'grid';
   telemetryGrid.gridTemplateColumns = 'repeat(4, 1fr)';
@@ -132,7 +132,7 @@ export function createWebLayoutPage(
     return { card, valLbl, subLbl };
   }
 
-  const mEngine = makeMetricCard('LAYOUT ENGINE', 'mason-v2', 'Rust + Taffy 0.7', (p) => p.accent);
+  const mEngine = makeMetricCard('LAYOUT ENGINE', 'mason', 'Rust + Taffy 0.7', (p) => p.accent);
   const mTime = makeMetricCard('LAYOUT PASS', '0.00 ms', '0 us incremental', (p) => p.success);
   const mCache = makeMetricCard('MEASURE CACHE', '0.0% hit', '0 hits / 0 calls', (p) => p.purple);
   const mTree = makeMetricCard('UNIFIED TREE', '0 nodes', '0 flattened views', (p) => p.cyan);
@@ -445,7 +445,7 @@ export function createWebLayoutPage(
   footerCard.addChild(
     makeLabel(
       theme,
-      'CSS Grid, CSS Flexbox, CSS Block, Position Absolute, AspectRatio, StackLayout, GridLayout, DockLayout, WrapLayout & AbsoluteLayout all solve in ONE Rust + Taffy Mason v2 pass.',
+      'CSS Grid, CSS Flexbox, CSS Block, Position Absolute, AspectRatio, StackLayout, GridLayout, DockLayout, WrapLayout & AbsoluteLayout all solve in ONE Rust + Taffy Mason pass.',
       {
         fontSize: 12,
         textWrap: true,
@@ -496,7 +496,7 @@ export function createWebLayoutPage(
 
   return {
     id: 'web-grid',
-    title: 'Web Grid (Mason v2)',
+    title: 'Web Grid (Mason)',
     navLabel: 'Web Grid',
     view: scroll,
     dashboardGrid,
@@ -513,7 +513,7 @@ export function createWebLayoutPage(
     setPreset,
     setGap,
     updateTelemetry(snapshot: TelemetrySnapshot): void {
-      const engine = snapshot.layoutEngine ?? 'mason-v2';
+      const engine = snapshot.layoutEngine ?? 'mason';
       const calls = snapshot.measureCalls ?? 0;
       const hits = snapshot.measureCacheHits ?? 0;
       const totalMeasures = calls + hits;

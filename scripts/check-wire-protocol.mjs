@@ -9,7 +9,7 @@
  *   3. packages/runtime/compat/core/src/sab-android.ts
  *   4. packages/hosts/core/src/protocol.ts (+ desktop/protocol.ts, prop-tables.ts)
  *   5. packages/hosts/core/native/desktop/NsDesktopTypes.h
- *   6. packages/layout/mason/core/native/ns_mason_v2.h
+ *   6. packages/layout/mason/core/native/ns_mason.h
  *   7. Android Mason & Runtime Kotlin/C files (packages/layout/mason/android & host-android/demo)
  */
 
@@ -447,16 +447,16 @@ if (desktopTypesH) {
 }
 
 /* ============================================================================
- * 6. Verify packages/layout/mason/core/native/ns_mason_v2.h
+ * 6. Verify packages/layout/mason/core/native/ns_mason.h
  * ============================================================================ */
 
-const masonH = readRepoFile('packages/layout/mason/core/native/ns_mason_v2.h');
+const masonH = readRepoFile('packages/layout/mason/core/native/ns_mason.h');
 if (masonH) {
   const mDefines = parseCDefines(masonH);
   const mProps = parseCEnum(masonH, 'ns_mason_prop');
-  checkValue('ns_mason_v2.h NS_MASON_RING_OP_LAYOUT_SET_STR', mDefines.get('NS_MASON_RING_OP_LAYOUT_SET_STR'), cOpcodes.get('NS_OP_LAYOUT_SET_STR'), true);
-  checkValue('ns_mason_v2.h NS_MASON_RING_OP_APPLY_CSS_BLOCK', mDefines.get('NS_MASON_RING_OP_APPLY_CSS_BLOCK'), cOpcodes.get('NS_OP_APPLY_CSS_BLOCK'), true);
-  checkAllMatching('ns_mason_v2.h ns_mason_prop', cStyleProps, mProps, (k) => k.replace(/^NS_STYLE_PROP_/, 'NS_MASON_PROP_'), false);
+  checkValue('ns_mason.h NS_MASON_RING_OP_LAYOUT_SET_STR', mDefines.get('NS_MASON_RING_OP_LAYOUT_SET_STR'), cOpcodes.get('NS_OP_LAYOUT_SET_STR'), true);
+  checkValue('ns_mason.h NS_MASON_RING_OP_APPLY_CSS_BLOCK', mDefines.get('NS_MASON_RING_OP_APPLY_CSS_BLOCK'), cOpcodes.get('NS_OP_APPLY_CSS_BLOCK'), true);
+  checkAllMatching('ns_mason.h ns_mason_prop', cStyleProps, mProps, (k) => k.replace(/^NS_STYLE_PROP_/, 'NS_MASON_PROP_'), false);
 }
 
 /* ============================================================================

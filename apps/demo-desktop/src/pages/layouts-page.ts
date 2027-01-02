@@ -274,7 +274,7 @@ export function createLayoutsPage(theme: ThemeController): ShowcasePage {
     ['ScrollView', '#DB2777', 102],
     ['ContentView', '#4F46E5', 118],
     ['Native Views', '#0D9488', 112],
-    ['Mason v2', '#E11D48', 104],
+    ['Mason', '#E11D48', 104],
     ['SAB Ring', '#0284C7', 98],
   ];
   for (const [text, bg, width] of wrapChips) {

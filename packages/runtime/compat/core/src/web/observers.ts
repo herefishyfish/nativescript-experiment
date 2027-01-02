@@ -1,10 +1,10 @@
 /**
- * W3C-compatible `MasonResizeObserver` and `MasonIntersectionObserver` for Mason v2
+ * W3C-compatible `MasonResizeObserver` and `MasonIntersectionObserver` for Mason
  * and NativeScript `View` trees across Android, Windows WinUI 3, Linux GTK4, and headless hosts.
  */
 
 import { getDisplayDensity } from '../core-types.js';
-import { MasonDOMRect, measureMasonBoundingRect } from '../mason-v2.js';
+import { MasonDOMRect, measureMasonBoundingRect } from '../mason.js';
 import type { ViewBase } from '../view/view-base.js';
 import type { View } from '../view/view.js';
 
@@ -205,7 +205,7 @@ function measureResizeEntry(target: ObservableViewTarget): MasonResizeObserverEn
 }
 
 /**
- * W3C-compatible `ResizeObserver` for Mason v2 and NativeScript views.
+ * W3C-compatible `ResizeObserver` for Mason and NativeScript views.
  * Emits `MasonResizeObserverEntry` whenever layout bounds change via `layoutChanged`,
  * `notifyMasonLayoutChange(view)`, or `flushMasonObservers()`.
  */
@@ -425,7 +425,7 @@ function paddingBoxRect(view: ObservableViewTarget, rect: MasonDOMRect): MasonDO
 }
 
 /**
- * W3C-compatible `IntersectionObserver` for Mason v2 and NativeScript views.
+ * W3C-compatible `IntersectionObserver` for Mason and NativeScript views.
  * Computes exact intersection rectangles and ratios from `getBoundingClientRect()`,
  * supporting `root`, `rootMargin` (`px` and `%`), `threshold` arrays, and `takeRecords()`.
  */

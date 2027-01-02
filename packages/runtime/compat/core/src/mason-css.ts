@@ -1,9 +1,9 @@
 /**
  * Cross-platform CSS declaration block serializer and microtask-coalesced sync queue for
- * headless Rust Mason v2 (`BACKEND_MASON = 2`, `OP_APPLY_CSS_BLOCK = 0x25`, Windows WinUI 3,
+ * headless Rust Mason (`BACKEND_MASON = 2`, `OP_APPLY_CSS_BLOCK = 0x25`, Windows WinUI 3,
  * Linux GTK4, Desktop Node-API SAB, and Headless).
  *
- * Kept decoupled from `View` / `LayoutBase` / `mason-v2.ts` classes so `view-base-lifecycle.ts`
+ * Kept decoupled from `View` / `LayoutBase` / `mason.ts` classes so `view-base-lifecycle.ts`
  * and `proxy-view-container.ts` can invoke it with zero circular module imports.
  */
 
@@ -144,8 +144,8 @@ export type MasonCssSyncMode =
   | 'button'
   | 'foreign-layout';
 
-/** Non-SAB host sink registered by `mason-v2.ts` for WinUI 3, Linux GTK4, and Desktop KernelHost. */
-export interface MasonV2CssSyncSink {
+/** Non-SAB host sink registered by `mason.ts` for WinUI 3, Linux GTK4, and Desktop KernelHost. */
+export interface MasonCssSyncSink {
   canSync(view: View): boolean;
   applyCssBlock(view: View, cssBlock: string): void;
   setOpacity(view: View, opacity: number): void;
@@ -166,10 +166,10 @@ export interface MasonV2CssSyncSink {
   flushBatches?(): void;
 }
 
-let externalCssSyncSink: MasonV2CssSyncSink | null = null;
+let externalCssSyncSink: MasonCssSyncSink | null = null;
 
-/** @internal Register the cross-platform Mason v2 host adapter sink for CSS sync dispatch. */
-export function registerMasonV2CssSyncSink(sink: MasonV2CssSyncSink | null): void {
+/** @internal Register the cross-platform Mason host adapter sink for CSS sync dispatch. */
+export function registerMasonCssSyncSink(sink: MasonCssSyncSink | null): void {
   externalCssSyncSink = sink;
 }
 

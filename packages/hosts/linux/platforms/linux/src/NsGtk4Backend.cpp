@@ -1926,7 +1926,7 @@ private:
       rules << "background-image: none; background-color: " << rgbaToCss(st.cssVisual.background_color) << "; ";
     }
 
-    // CSS linear gradient from Mason v2.1
+    // CSS linear gradient from Mason.1
     if (st.hasCssVisual && (st.cssVisual.visual_flags & NS_MASON_VISUAL_HAS_GRADIENT) != 0u &&
         st.cssVisual.gradient_count > 0u) {
       const auto& g = st.cssVisual.gradients[0];
@@ -1969,7 +1969,7 @@ private:
             << b.radius_x[3] << (b.radius_is_percent[3] ? "%; " : "px; ");
     }
 
-    // Box shadow from Mason v2.1
+    // Box shadow from Mason.1
     if (st.hasCssVisual && (st.cssVisual.visual_flags & NS_MASON_VISUAL_HAS_BOX_SHADOW) != 0u &&
         st.cssVisual.box_shadow_count > 0u) {
       rules << "box-shadow: ";

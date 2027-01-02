@@ -362,7 +362,7 @@ export const MASON_VIEW_STRING_ATTRS: Readonly<Record<string, number>> = Object.
   boxShadow: MASON_VIEW_STYLE_PROPS.BOX_SHADOW,
 });
 
-/** Extended Mason v2.1.0 style property IDs aligned 1-to-1 with `ns_kernel.h` / `ns_mason_v2.h`. */
+/** Extended Mason.1.0 style property IDs aligned 1-to-1 with `ns_kernel.h` / `ns_mason.h`. */
 export const MASON_EXT_STYLE_PROPS = Object.freeze({
   FLEX_ORDER: StyleProp.FLEX_ORDER,
   GRID_TEMPLATE_COLS: StyleProp.GRID_TEMPLATE_COLS,

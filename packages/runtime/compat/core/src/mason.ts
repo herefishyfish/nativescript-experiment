@@ -1,5 +1,5 @@
 /**
- * Cross-platform modular MasonKit v2 compat views, `MasonV2HostAdapter`
+ * Cross-platform modular MasonKit v2 compat views, `MasonHostAdapter`
  * (Android `NsMasonBatchAndroid` / SAB compat, Windows WinUI 3 `NsMasonBatchWinUIBackend`,
  * Linux GTK4 `MasonLinuxBatchBridge`, iOS `NsMasonBatchIOS`, Desktop Node-API SAB, and Headless),
  * semantic HTML elements with UA defaults, and DOM-compat geometry & pointer APIs.
@@ -27,7 +27,7 @@ import {
   decodeMasonBatch,
   mapAriaAttrToBatchProp,
   mapMasonOpcodeToBatchKind,
-  translateMasonV2EventMaskToBatch,
+  translateMasonEventMaskToBatch,
   type DecodedBatchCommand,
   type DecodedMasonBatch,
   type MasonBatchAriaPropValue,
@@ -41,10 +41,10 @@ import {
   clearMasonCssCache,
   flushPendingMasonCssSyncs,
   queueMasonCssSync,
-  registerMasonV2CssSyncSink,
+  registerMasonCssSyncSink,
   syncMasonViewCssNow,
   type MasonCssSyncMode,
-} from './mason-v2-css.js';
+} from './mason-css.js';
 import {
   BUTTON_STYLE,
   MASON_UA_TAG_STYLES,
@@ -87,7 +87,7 @@ export {
   decodeMasonBatch,
   mapAriaAttrToBatchProp,
   mapMasonOpcodeToBatchKind,
-  translateMasonV2EventMaskToBatch,
+  translateMasonEventMaskToBatch,
   type DecodedBatchCommand,
   type DecodedMasonBatch,
   type MasonBatchAriaPropValue,
@@ -120,10 +120,10 @@ export {
   type MasonCssSyncMode,
 };
 
-/** Extended Mason v2 widget opcode for multiline `<textarea>` (`0xA5`). */
+/** Extended Mason widget opcode for multiline `<textarea>` (`0xA5`). */
 export const MASON_OPCODE_TEXTAREA = 0xa5 as const;
 
-/** Shared event subscription bitmask used by WinUI 3 and Linux GTK4 Mason v2 bridges. */
+/** Shared event subscription bitmask used by WinUI 3 and Linux GTK4 Mason bridges. */
 export const MasonEventMask = {
   NONE: 0,
   TAP: 1 << 0,
@@ -249,10 +249,10 @@ export interface MasonPointerEvent extends MasonPointerEventPayload {
 }
 
 /* ============================================================================
- * Cross-Platform `MasonV2HostAdapter` & Native Bridge Contracts
+ * Cross-Platform `MasonHostAdapter` & Native Bridge Contracts
  * ============================================================================ */
 
-export type MasonV2HostKind =
+export type MasonHostKind =
   | 'android-sab'
   | 'android-batch'
   | 'windows-winui'
@@ -270,8 +270,8 @@ export interface MasonInputNativeProps {
   rows: number;
 }
 
-export interface MasonV2HostAdapter {
-  readonly kind: MasonV2HostKind;
+export interface MasonHostAdapter {
+  readonly kind: MasonHostKind;
   isAvailable(): boolean;
   createNode(view: View, opcode: number): number;
   adoptForeignView?(view: View, nativeElement: unknown): number;
@@ -315,8 +315,8 @@ export interface MasonV2HostAdapter {
 }
 
 /** Exact C# WinUI 3 modular batch bridge (`NsMasonBatchWinUIBackend`) exposed via `@nativescript/windows` DotNetBridge. */
-export interface MasonV2WinUIBridge {
-  Instance?: MasonV2WinUIBridge;
+export interface MasonWinUIBridge {
+  Instance?: MasonWinUIBridge;
   ExecBatch?(cmdBytes: Uint8Array, strBytes: Uint8Array): number;
   ExecBatchSlice?(cmdBytes: Uint8Array, cmdLen: number, strBytes: Uint8Array, strLen: number): number;
   FlushBatch?(): number;
@@ -418,7 +418,7 @@ export interface MasonBatchIOSBridge {
 /* ---- Per-view adapter attachment state ---- */
 
 interface MasonNodeBinding {
-  adapter: MasonV2HostAdapter;
+  adapter: MasonHostAdapter;
   nodeId: number;
   foreign?: boolean;
 }
@@ -430,7 +430,7 @@ function getMasonBinding(view: ViewBase): MasonNodeBinding | undefined {
   return masonNodeBindings.get(view);
 }
 
-function isWinUIBridgeCandidate(raw: MasonV2WinUIBridge | undefined): boolean {
+function isWinUIBridgeCandidate(raw: MasonWinUIBridge | undefined): boolean {
   return Boolean(
     raw &&
       (typeof raw.ExecBatch === 'function' ||
@@ -439,7 +439,7 @@ function isWinUIBridgeCandidate(raw: MasonV2WinUIBridge | undefined): boolean {
   );
 }
 
-function unwrapWinUIBridgeCandidate(raw: MasonV2WinUIBridge | undefined): MasonV2WinUIBridge | null {
+function unwrapWinUIBridgeCandidate(raw: MasonWinUIBridge | undefined): MasonWinUIBridge | null {
   if (!raw) return null;
   // On @nativescript/windows DotNetBridge, NsMasonBatchWinUIBackend is a class/type proxy
   // whose bridge methods are `public static`, while `.Instance` is an instance proxy
@@ -458,10 +458,10 @@ export function getResolvedWinUIMasonBackendName(): 'modular' | null {
   return resolveWinUIBridge() !== null ? 'modular' : null;
 }
 
-function resolveWinUIBridge(): MasonV2WinUIBridge | null {
+function resolveWinUIBridge(): MasonWinUIBridge | null {
   const g = globalThis as Record<string, any>;
-  const batchRaw = g['NativeScript']?.Experiment?.MasonV2?.NsMasonBatchWinUIBackend as
-    | MasonV2WinUIBridge
+  const batchRaw = g['NativeScript']?.Experiment?.Mason?.NsMasonBatchWinUIBackend as
+    | MasonWinUIBridge
     | undefined;
   return unwrapWinUIBridgeCandidate(batchRaw);
 }
@@ -752,9 +752,9 @@ function dispatchNativeBridgeEvent(
 
 /* ---- Built-in Cross-Platform Adapters ---- */
 
-function createWinUIMasonAdapter(): MasonV2HostAdapter & { resetState(): void } {
+function createWinUIMasonAdapter(): MasonHostAdapter & { resetState(): void } {
   const nodes = new Map<number, View>();
-  let wiredBridge: MasonV2WinUIBridge | null = null;
+  let wiredBridge: MasonWinUIBridge | null = null;
 
   const queue = new MasonBatchFrameQueue(
     (commands, strings) => {
@@ -773,10 +773,10 @@ function createWinUIMasonAdapter(): MasonV2HostAdapter & { resetState(): void } 
     },
   );
 
-  const canBatch = (b: MasonV2WinUIBridge | null): boolean =>
+  const canBatch = (b: MasonWinUIBridge | null): boolean =>
     Boolean(b && (typeof b.ExecBatch === 'function' || typeof b.ExecBatchSlice === 'function'));
 
-  const ensureWired = (bridge: MasonV2WinUIBridge): void => {
+  const ensureWired = (bridge: MasonWinUIBridge): void => {
     if (wiredBridge === bridge) return;
     wiredBridge = bridge;
     queue.reset();
@@ -1115,7 +1115,7 @@ function createWinUIMasonAdapter(): MasonV2HostAdapter & { resetState(): void } 
       const b = resolveWinUIBridge();
       if (!b) return;
       if (canBatch(b)) {
-        queue.encoder.setEventMask(nodeId, translateMasonV2EventMaskToBatch(mask));
+        queue.encoder.setEventMask(nodeId, translateMasonEventMaskToBatch(mask));
         queue.schedule();
         return;
       }
@@ -1144,7 +1144,7 @@ function createWinUIMasonAdapter(): MasonV2HostAdapter & { resetState(): void } 
   };
 }
 
-function createAndroidBatchMasonAdapter(): MasonV2HostAdapter & { resetState(): void } {
+function createAndroidBatchMasonAdapter(): MasonHostAdapter & { resetState(): void } {
   const nodes = new Map<number, View>();
   let wiredBridge: MasonBatchAndroidBridge | null = null;
 
@@ -1432,7 +1432,7 @@ function createAndroidBatchMasonAdapter(): MasonV2HostAdapter & { resetState(): 
       native?.releasePointerCapture?.(pointerId);
     },
     enableEvents(_v, nodeId, mask) {
-      queue.encoder.setEventMask(nodeId, translateMasonV2EventMaskToBatch(mask));
+      queue.encoder.setEventMask(nodeId, translateMasonEventMaskToBatch(mask));
       queue.schedule();
     },
     setPseudoState(_v, nodeId, pseudoMask) {
@@ -1446,7 +1446,7 @@ function createAndroidBatchMasonAdapter(): MasonV2HostAdapter & { resetState(): 
   };
 }
 
-function createIOSBatchMasonAdapter(): MasonV2HostAdapter & { resetState(): void } {
+function createIOSBatchMasonAdapter(): MasonHostAdapter & { resetState(): void } {
   const nodes = new Map<number, View>();
   let wiredBridge: MasonBatchIOSBridge | null = null;
 
@@ -1687,7 +1687,7 @@ function createIOSBatchMasonAdapter(): MasonV2HostAdapter & { resetState(): void
       }
     },
     enableEvents(_v, nodeId, mask) {
-      queue.encoder.setEventMask(nodeId, translateMasonV2EventMaskToBatch(mask));
+      queue.encoder.setEventMask(nodeId, translateMasonEventMaskToBatch(mask));
       queue.schedule();
     },
     setPseudoState(_v, nodeId, pseudoMask) {
@@ -1701,7 +1701,7 @@ function createIOSBatchMasonAdapter(): MasonV2HostAdapter & { resetState(): void
   };
 }
 
-function createLinuxGtk4MasonAdapter(): MasonV2HostAdapter & { resetState(): void } {
+function createLinuxGtk4MasonAdapter(): MasonHostAdapter & { resetState(): void } {
   const nodes = new Map<number, View>();
   let wiredBatch: MasonBatchLinuxBridge | null = null;
 
@@ -1868,7 +1868,7 @@ function createLinuxGtk4MasonAdapter(): MasonV2HostAdapter & { resetState(): voi
       batchQueue.flush();
     },
     enableEvents(_v, nodeId, mask) {
-      batchQueue.encoder.setEventMask(nodeId, translateMasonV2EventMaskToBatch(mask));
+      batchQueue.encoder.setEventMask(nodeId, translateMasonEventMaskToBatch(mask));
       batchQueue.schedule();
     },
     setPseudoState(_v, nodeId, pseudoMask) {
@@ -1882,7 +1882,7 @@ function createLinuxGtk4MasonAdapter(): MasonV2HostAdapter & { resetState(): voi
   };
 }
 
-function createDesktopKernelMasonAdapter(): MasonV2HostAdapter {
+function createDesktopKernelMasonAdapter(): MasonHostAdapter {
   const hostOf = (view: View): (CompatKernelHost<any> & Record<string, any>) | null =>
     (view.kernelHost as (CompatKernelHost<any> & Record<string, any>) | null) ?? null;
 
@@ -2001,7 +2001,7 @@ function createDesktopKernelMasonAdapter(): MasonV2HostAdapter {
   };
 }
 
-const HEADLESS_MASON_ADAPTER: MasonV2HostAdapter = {
+const HEADLESS_MASON_ADAPTER: MasonHostAdapter = {
   kind: 'headless',
   isAvailable: () => true,
   createNode: () => 0,
@@ -2036,10 +2036,10 @@ const linuxAdapterSingleton = createLinuxGtk4MasonAdapter();
 const iosBatchAdapterSingleton = createIOSBatchMasonAdapter();
 const desktopKernelAdapterSingleton = createDesktopKernelMasonAdapter();
 
-let customHostAdapter: MasonV2HostAdapter | null = null;
+let customHostAdapter: MasonHostAdapter | null = null;
 
-/** Explicitly override the active Mason v2 host adapter (primarily for tests or custom hosts). */
-export function setMasonV2HostAdapter(adapter: MasonV2HostAdapter | null): void {
+/** Explicitly override the active Mason host adapter (primarily for tests or custom hosts). */
+export function setMasonHostAdapter(adapter: MasonHostAdapter | null): void {
   customHostAdapter = adapter;
   winuiAdapterSingleton.resetState();
   androidBatchAdapterSingleton.resetState();
@@ -2085,8 +2085,8 @@ export function simulateMasonEvent(
   return Boolean(resolveWinUIBridge()?.SimulateEvent?.(nodeId, eventType, payloadJson));
 }
 
-/** Auto-detect the active Mason v2 host adapter (Custom -> Android Batch -> Android SAB -> WinUI 3 -> Linux GTK4 -> iOS Batch -> Headless). */
-export function getMasonV2HostAdapter(): MasonV2HostAdapter {
+/** Auto-detect the active Mason host adapter (Custom -> Android Batch -> Android SAB -> WinUI 3 -> Linux GTK4 -> iOS Batch -> Headless). */
+export function getMasonHostAdapter(): MasonHostAdapter {
   if (customHostAdapter !== null) {
     return customHostAdapter;
   }
@@ -2109,7 +2109,7 @@ export function getMasonV2HostAdapter(): MasonV2HostAdapter {
   return HEADLESS_MASON_ADAPTER;
 }
 
-const ANDROID_SAB_PROXY_ADAPTER: MasonV2HostAdapter = {
+const ANDROID_SAB_PROXY_ADAPTER: MasonHostAdapter = {
   kind: 'android-sab',
   isAvailable: () => {
     const sab = getActiveStandardSabSession();
@@ -2162,8 +2162,8 @@ const ANDROID_SAB_PROXY_ADAPTER: MasonV2HostAdapter = {
   enableEvents() {},
 };
 
-// Connect `mason-v2-css.ts` coalesced CSS sync sink to our cross-platform adapter bindings.
-registerMasonV2CssSyncSink({
+// Connect `mason-css.ts` coalesced CSS sync sink to our cross-platform adapter bindings.
+registerMasonCssSyncSink({
   canSync(view) {
     const b = masonNodeBindings.get(view);
     return b !== undefined && b.nodeId !== 0;
@@ -2227,7 +2227,7 @@ function syncMasonPseudoState(view: View): void {
 }
 
 /* ============================================================================
- * Shared Lifecycle, Geometry & Pointer Helpers for All Mason v2 Views
+ * Shared Lifecycle, Geometry & Pointer Helpers for All Mason Views
  * ============================================================================ */
 
 const lastSyncedEventMask = new WeakMap<View, number>();
@@ -2257,7 +2257,7 @@ function hasAndroidTouchGesture(view: View): boolean {
   return false;
 }
 
-function computeMasonEventMask(view: View, adapterKind?: MasonV2HostAdapter['kind']): number {
+function computeMasonEventMask(view: View, adapterKind?: MasonHostAdapter['kind']): number {
   let mask = MasonEventMask.NONE;
   if (view.hasListeners('tap') || view.hasListeners('click')) {
     // On android-batch, when touch gestures (pan/swipe/doubleTap/longPress/touch) are active,
@@ -2439,7 +2439,7 @@ function dispatchMasonKeyboardEvent(
 }
 
 /**
- * Dispatch a normalized W3C pointer / mouse / wheel / contextmenu / tap event on a Mason v2
+ * Dispatch a normalized W3C pointer / mouse / wheel / contextmenu / tap event on a Mason
  * view, bubbling up `view.parent` honoring `stopPropagation()` and updating `:hover`/`:active`.
  */
 export function dispatchMasonPointerEvent(
@@ -2607,15 +2607,15 @@ function masonBlurView(view: View): void {
 }
 
 /**
- * Cross-platform `_setupUI` helper shared by all Mason v2 view classes:
+ * Cross-platform `_setupUI` helper shared by all Mason view classes:
  * - Android SAB with `hasMasonBackend() === true` -> delegates directly to `superSetup` (BACKEND_MASON)
  * - Android SAB with `hasMasonBackend() === false` -> degrades gracefully (no BACKEND_MASON opcodes!)
  * - Desktop `CompatKernelHost` -> uses `DesktopKernelMasonAdapter` + `superSetup`
- * - Windows WinUI 3 / Linux GTK4 / Custom adapter -> drives `MasonV2HostAdapter` directly
+ * - Windows WinUI 3 / Linux GTK4 / Custom adapter -> drives `MasonHostAdapter` directly
  * - Headless -> delegates cleanly to `superSetup`
  */
 function setupMasonViewUI(
-  view: View & { _syncMasonAdapterProps?: (adapter: MasonV2HostAdapter, nodeId: number) => void },
+  view: View & { _syncMasonAdapterProps?: (adapter: MasonHostAdapter, nodeId: number) => void },
   opcode: number,
   context: CompatKernelHost<any> | null | undefined,
   atIndex: number | undefined,
@@ -2663,7 +2663,7 @@ function setupMasonViewUI(
   }
 
   // 5. Native WinUI 3, Android Batch, Linux GTK4, or iOS Batch bridge auto-detection
-  const adapter = getMasonV2HostAdapter();
+  const adapter = getMasonHostAdapter();
   if (
     adapter.kind === 'windows-winui' ||
     adapter.kind === 'android-batch' ||
@@ -2702,8 +2702,8 @@ function mountGracefulFallback(view: View, _atIndex?: number): void {
 }
 
 function mountViaAdapter(
-  view: View & { _syncMasonAdapterProps?: (adapter: MasonV2HostAdapter, nodeId: number) => void },
-  adapter: MasonV2HostAdapter,
+  view: View & { _syncMasonAdapterProps?: (adapter: MasonHostAdapter, nodeId: number) => void },
+  adapter: MasonHostAdapter,
   opcode: number,
   atIndex?: number,
 ): void {
@@ -2773,7 +2773,7 @@ function mountViaAdapter(
     child._setupUI(null, i);
     // Adopt foreign (non-Mason) child into this Mason adapter container if needed
     if (
-      !(child as unknown as { isMasonV2?: boolean }).isMasonV2 &&
+      !(child as unknown as { isMason?: boolean }).isMason &&
       !isProxyContainerView(child) &&
       child instanceof View
     ) {
@@ -2987,11 +2987,11 @@ export const masonScrollBarIndicatorVisibleProperty = new Property<MasonScroll, 
 });
 
 /* ============================================================================
- * Core Mason v2 Element Classes
+ * Core Mason Element Classes
  * ============================================================================ */
 
 /**
- * Cross-platform headless Rust Mason v2 container (`<div>`, `<main>`, `<header>`, `<nav>`,
+ * Cross-platform headless Rust Mason container (`<div>`, `<main>`, `<header>`, `<nav>`,
  * `<section>`, `<footer>`, `<article>`, `<aside>`, `<View>`, etc.).
  */
 export class MasonView extends LayoutBase {
@@ -3003,7 +3003,7 @@ export class MasonView extends LayoutBase {
     setMasonPreflight(value);
   }
 
-  readonly isMasonV2 = true;
+  readonly isMason = true;
   override _sabBackendId = BACKEND_MASON;
   private _inlineTextChild: MasonText | null = null;
   private _directText = '';
@@ -3157,7 +3157,7 @@ export class MasonView extends LayoutBase {
         return true;
       }
       if (
-        !(child as unknown as { isMasonV2?: boolean }).isMasonV2 &&
+        !(child as unknown as { isMason?: boolean }).isMason &&
         !isProxyContainerView(child) &&
         child instanceof View &&
         child.nativeViewProtected !== undefined
@@ -3209,11 +3209,11 @@ markSabBuiltin(MasonView.prototype.initNativeView);
 defineAriaProperties(MasonView.prototype);
 
 /**
- * Cross-platform headless Rust Mason v2 text element (`<span>`, `<p>`, `<label>`, `<a>`,
+ * Cross-platform headless Rust Mason text element (`<span>`, `<p>`, `<label>`, `<a>`,
  * `<h1>`–`<h6>`, `<code>`, `<pre>`, `<b>`, `<strong>`, `<em>`, `<i>`, `<blockquote>`, `<li>`, `<Text>`).
  */
 export class MasonText extends View {
-  readonly isMasonV2 = true;
+  readonly isMason = true;
   override _sabBackendId = BACKEND_MASON;
   declare text: string;
 
@@ -3312,7 +3312,7 @@ export class MasonText extends View {
     }
   }
 
-  _syncMasonAdapterProps(adapter: MasonV2HostAdapter, nodeId: number): void {
+  _syncMasonAdapterProps(adapter: MasonHostAdapter, nodeId: number): void {
     if (masonTextProperty.isSet(this) && this.text) {
       adapter.setText(this, nodeId, this.text);
     }
@@ -3371,10 +3371,10 @@ masonTextProperty.register(MasonText);
 defineAriaProperties(MasonText.prototype);
 
 /**
- * Cross-platform headless Rust Mason v2 image element (`<img>`, `<Img>`).
+ * Cross-platform headless Rust Mason image element (`<img>`, `<Img>`).
  */
 export class MasonImage extends View {
-  readonly isMasonV2 = true;
+  readonly isMason = true;
   override _sabBackendId = BACKEND_MASON;
   declare src: unknown;
   declare stretch: string;
@@ -3452,7 +3452,7 @@ export class MasonImage extends View {
     }
   }
 
-  _syncMasonAdapterProps(adapter: MasonV2HostAdapter, nodeId: number): void {
+  _syncMasonAdapterProps(adapter: MasonHostAdapter, nodeId: number): void {
     if (masonImageSrcProperty.isSet(this)) {
       const str = this._resolveSrcString(this.src);
       if (str) adapter.setImageSrc(this, nodeId, str);
@@ -3520,11 +3520,11 @@ masonImageStretchProperty.register(MasonImage);
 defineAriaProperties(MasonImage.prototype);
 
 /**
- * Cross-platform headless Rust Mason v2 scroll container (`<scroll>`, `<Scroll>`).
+ * Cross-platform headless Rust Mason scroll container (`<scroll>`, `<Scroll>`).
  */
 export class MasonScroll extends LayoutBase {
   static readonly scrollEvent = 'scroll';
-  readonly isMasonV2 = true;
+  readonly isMason = true;
   override _sabBackendId = BACKEND_MASON;
   declare orientation: 'vertical' | 'horizontal' | 'both';
   declare scrollBarIndicatorVisible: boolean;
@@ -3697,7 +3697,7 @@ export class MasonScroll extends LayoutBase {
     }
   }
 
-  _syncMasonAdapterProps(adapter: MasonV2HostAdapter, nodeId: number): void {
+  _syncMasonAdapterProps(adapter: MasonHostAdapter, nodeId: number): void {
     adapter.setScrollOptions(this, nodeId, this.orientation, this.scrollBarIndicatorVisible);
     if (this._horizontalOffset > 0 || this._verticalOffset > 0) {
       adapter.scrollTo(this, nodeId, this._horizontalOffset, this._verticalOffset, false);
@@ -3762,7 +3762,7 @@ export class MasonScroll extends LayoutBase {
         return true;
       }
       if (
-        !(child as unknown as { isMasonV2?: boolean }).isMasonV2 &&
+        !(child as unknown as { isMason?: boolean }).isMason &&
         !isProxyContainerView(child) &&
         child instanceof View &&
         child.nativeViewProtected !== undefined
@@ -3818,10 +3818,10 @@ masonScrollBarIndicatorVisibleProperty.register(MasonScroll);
 defineAriaProperties(MasonScroll.prototype);
 
 /**
- * Cross-platform headless Rust Mason v2 single-line text input (`<input>`, `<Input>`).
+ * Cross-platform headless Rust Mason single-line text input (`<input>`, `<Input>`).
  */
 export class MasonInput extends View {
-  readonly isMasonV2 = true;
+  readonly isMason = true;
   override _sabBackendId = BACKEND_MASON;
   declare text: string;
   declare hint: string;
@@ -3986,7 +3986,7 @@ export class MasonInput extends View {
     this._syncInputNativeState();
   }
 
-  _syncMasonAdapterProps(adapter: MasonV2HostAdapter, nodeId: number): void {
+  _syncMasonAdapterProps(adapter: MasonHostAdapter, nodeId: number): void {
     adapter.setInputProps(this, nodeId, {
       text: this.text ?? '',
       hint: this.hint ?? '',
@@ -4081,10 +4081,10 @@ masonInputSecureProperty.register(MasonInput);
 defineAriaProperties(MasonInput.prototype);
 
 /**
- * Cross-platform headless Rust Mason v2 multiline text area (`<textarea>`, `<TextArea>`).
+ * Cross-platform headless Rust Mason multiline text area (`<textarea>`, `<TextArea>`).
  */
 export class MasonTextArea extends View {
-  readonly isMasonV2 = true;
+  readonly isMason = true;
   override _sabBackendId = BACKEND_MASON;
   declare text: string;
   declare hint: string;
@@ -4221,7 +4221,7 @@ export class MasonTextArea extends View {
     this._syncNativeProps();
   }
 
-  _syncMasonAdapterProps(adapter: MasonV2HostAdapter, nodeId: number): void {
+  _syncMasonAdapterProps(adapter: MasonHostAdapter, nodeId: number): void {
     adapter.setInputProps(this, nodeId, {
       text: this.text ?? '',
       hint: this.hint ?? '',
@@ -4306,7 +4306,7 @@ masonTextAreaRowsProperty.register(MasonTextArea);
 defineAriaProperties(MasonTextArea.prototype);
 
 /**
- * Cross-platform Mason v2 button container (`<button>`, `<Button>`).
+ * Cross-platform Mason button container (`<button>`, `<Button>`).
  * Supports nested children AND direct text, applies browser UA button styles
  * (honoring `MasonView.preflight`), and syncs `disabled` -> `:disabled`.
  */
@@ -4330,7 +4330,7 @@ export class MasonButton extends MasonView {
 (MasonButton.prototype as unknown as Record<string, unknown>)['cssType'] = 'button';
 
 /**
- * Cross-platform Mason v2 list container (`<ul>`, `<ol>`, `<Ul>`, `<Ol>`, `<UnorderedList>`, `<OrderedList>`).
+ * Cross-platform Mason list container (`<ul>`, `<ol>`, `<Ul>`, `<Ol>`, `<UnorderedList>`, `<OrderedList>`).
  */
 export class MasonList extends MasonView {
   readonly ordered: boolean;
@@ -4360,10 +4360,10 @@ export class MasonOl extends MasonList {
 (MasonOl.prototype as unknown as Record<string, unknown>)['cssType'] = 'ol';
 
 /**
- * Cross-platform Mason v2 void line-break element (`<br>`, `<Br>`).
+ * Cross-platform Mason void line-break element (`<br>`, `<Br>`).
  */
 export class MasonBr extends View {
-  readonly isMasonV2 = true;
+  readonly isMason = true;
   override _sabBackendId = BACKEND_MASON;
 
   get clientWidth(): number {
@@ -4389,7 +4389,7 @@ export class MasonBr extends View {
     session.setWidgetStr(nodeId, MasonSabOpcode.TEXT, MasonTextProp.TEXT, '\n');
   }
 
-  _syncMasonAdapterProps(adapter: MasonV2HostAdapter, nodeId: number): void {
+  _syncMasonAdapterProps(adapter: MasonHostAdapter, nodeId: number): void {
     adapter.setText(this, nodeId, '\n');
   }
 
@@ -4578,14 +4578,14 @@ export const masonContainerAngularMeta = {
   },
 };
 
-export interface MasonV2ElementDescriptor {
+export interface MasonElementDescriptor {
   readonly tag: string;
   readonly ctor: new () => ViewBase;
   readonly kind: 'container' | 'text' | 'image' | 'scroll' | 'input' | 'void';
   readonly group: 'web' | 'mason';
 }
 
-const masonV2ElementsList: MasonV2ElementDescriptor[] = [
+const masonElementsList: MasonElementDescriptor[] = [
   // HTML containers
   { tag: 'div', ctor: MasonView, kind: 'container', group: 'web' },
   { tag: 'main', ctor: MasonView, kind: 'container', group: 'web' },
@@ -4655,15 +4655,15 @@ const masonV2ElementsList: MasonV2ElementDescriptor[] = [
   { tag: 'OrderedList', ctor: MasonOl, kind: 'container', group: 'mason' },
 ];
 
-export const MASON_V2_ELEMENTS: readonly MasonV2ElementDescriptor[] = masonV2ElementsList;
+export const MASON_ELEMENTS: readonly MasonElementDescriptor[] = masonElementsList;
 
-/** @internal Append additional Mason v2 HTML element descriptors (e.g. from `web/html-elements.ts`) idempotently. */
-export function registerMasonExtraElements(descriptors: readonly MasonV2ElementDescriptor[]): void {
-  const existing = new Set(masonV2ElementsList.map((d) => d.tag));
+/** @internal Append additional Mason HTML element descriptors (e.g. from `web/html-elements.ts`) idempotently. */
+export function registerMasonExtraElements(descriptors: readonly MasonElementDescriptor[]): void {
+  const existing = new Set(masonElementsList.map((d) => d.tag));
   for (let i = 0; i < descriptors.length; i++) {
     const desc = descriptors[i]!;
     if (!existing.has(desc.tag)) {
-      masonV2ElementsList.push(desc);
+      masonElementsList.push(desc);
       existing.add(desc.tag);
     }
   }
@@ -4676,7 +4676,7 @@ export type AngularRegisterElementFn = (
 ) => void;
 
 /**
- * Register all cross-platform Mason v2 HTML & Mason elements with `@nativescript/angular`'s
+ * Register all cross-platform Mason HTML & Mason elements with `@nativescript/angular`'s
  * `registerElement()`.
  */
 export function registerMasonElements(
@@ -4684,8 +4684,8 @@ export function registerMasonElements(
   options: { mason?: boolean; web?: boolean } = {},
 ): void {
   const { mason = true, web = true } = options;
-  for (let i = 0; i < MASON_V2_ELEMENTS.length; i++) {
-    const desc = MASON_V2_ELEMENTS[i]!;
+  for (let i = 0; i < MASON_ELEMENTS.length; i++) {
+    const desc = MASON_ELEMENTS[i]!;
     if (desc.group === 'web' && !web) continue;
     if (desc.group === 'mason' && !mason) continue;
     const meta =
