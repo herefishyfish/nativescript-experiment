@@ -8,6 +8,7 @@
  */
 
 import { TransformProp } from './animation.js';
+import { registerViewMasonCssHooks } from './view/platform-registry.js';
 import { getMasonRawCssMathMap } from './css/css-tree.js';
 import {
   formatBorderEdgeWidth,
@@ -616,3 +617,9 @@ export function clearMasonCssCache(view: ViewBase): void {
   lastEmittedMasonClip.delete(v);
   pendingMasonCssViews.delete(v);
 }
+
+registerViewMasonCssHooks({
+  clearMasonCssCache,
+  queueMasonCssSync: (view, propName) => queueMasonCssSync(view as View, propName),
+  syncMasonViewCssNow: (view) => syncMasonViewCssNow(view as View),
+});

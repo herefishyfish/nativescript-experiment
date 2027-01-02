@@ -27,6 +27,9 @@ find_library(ANDROID_LIB android REQUIRED)
 
 add_library(ns_experiment_android SHARED
   "${NS_EXPERIMENT_KERNEL_DIR}/src/ns_kernel.c"
+  "${NS_EXPERIMENT_KERNEL_DIR}/src/ns_kernel_ring.c"
+  "${NS_EXPERIMENT_KERNEL_DIR}/src/ns_kernel_tree.c"
+  "${NS_EXPERIMENT_KERNEL_DIR}/src/ns_kernel_dispatch.c"
   "${CMAKE_CURRENT_LIST_DIR}/ns_android_napi_bridge.c"
 )
 

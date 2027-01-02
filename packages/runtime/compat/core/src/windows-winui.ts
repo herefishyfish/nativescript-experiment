@@ -8,6 +8,7 @@
  */
 
 import { Observable } from './observable.js';
+import { registerViewWinUIHooks } from './view/platform-registry.js';
 
 function getWinGlobals(): Record<string, any> {
   return globalThis as unknown as Record<string, any>;
@@ -685,3 +686,12 @@ export function ensureGtk(): null {
 export function viewForWidget(_widget?: unknown): undefined {
   return undefined;
 }
+
+registerViewWinUIHooks({
+  isWindowsWinUIRuntime,
+  getActiveNativeWindow,
+  createWinUIGrid,
+  isWinUIPanel,
+  attachWinUIChild,
+  detachWinUIChild,
+});

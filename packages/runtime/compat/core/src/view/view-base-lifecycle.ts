@@ -3,7 +3,6 @@
  * mutation, and modal presentation helpers backing `ViewBase`.
  */
 
-import { hasAnyCssScopesOrAppCss } from '../css/css-tree.js';
 import { CssAnimationProperty } from '../css/keyframe-animation.js';
 import {
   CompatFlexDirection,
@@ -11,19 +10,8 @@ import {
   type CompatKernelHost,
 } from '../kernel-host.js';
 import { getInheritedProperties, getRegisteredProperties } from '../properties.js';
-import {
-  BACKEND_MASON,
-  MasonSabOpcode,
-  StandardSabOpcode,
-  getActiveStandardSabSession,
-  isSabBuiltin,
-  type StandardSabSession,
-} from '../sab-android.js';
-import {
-  clearMasonCssCache,
-  queueMasonCssSync,
-  syncMasonViewCssNow,
-} from '../mason-css.js';
+import type { StandardSabSession } from '../sab-android.js';
+import { ViewPlatformRegistry, isViewSabBuiltin } from './platform-registry.js';
 import type { ViewBase } from './view-base.js';
 import {
   EMPTY_INHERIT_SOURCE,
@@ -158,8 +146,11 @@ export function setupViewBaseUI(this: ViewBase, context?: CompatKernelHost<any> 
     return;
   }
 
+  const sabHooks = ViewPlatformRegistry.getAndroidSabHooks();
   const sabSession =
-    host === null ? (this.parent?._sabSession ?? getActiveStandardSabSession()) : null;
+    host === null
+      ? (this.parent?._sabSession ?? sabHooks?.getActiveStandardSabSession() ?? null)
+      : null;
 
   const isTopLevelSetup = viewState.activeSetupDepth === 0;
   viewState.activeSetupDepth++;
@@ -178,8 +169,9 @@ export function setupViewBaseUI(this: ViewBase, context?: CompatKernelHost<any> 
     try {
       if (sabSession !== null) {
         if (this._sabNodeId === 0) {
+          const isBuiltinCheck = sabHooks ? sabHooks.isSabBuiltin : isViewSabBuiltin;
           const canUsePureSab =
-            this._standardSabOpcode !== 0 && isSabBuiltin(this.createNativeView);
+            this._standardSabOpcode !== 0 && isBuiltinCheck(this.createNativeView);
           if (canUsePureSab) {
             const nodeId = sabSession.allocateNodeId();
             const targetBackendId = this._sabBackendId || sabSession.backendId;
@@ -193,7 +185,7 @@ export function setupViewBaseUI(this: ViewBase, context?: CompatKernelHost<any> 
               this._getStandardSabSubtype(),
               targetBackendId,
             );
-            if (!isSabBuiltin(this.initNativeView)) {
+            if (!isBuiltinCheck(this.initNativeView)) {
               this.initNativeView();
             }
           } else if (this._nativeView === undefined) {
@@ -205,18 +197,28 @@ export function setupViewBaseUI(this: ViewBase, context?: CompatKernelHost<any> 
               this.parent != null && this.parent._sabNodeId !== 0 && !this.parent._sabHosted;
             if (parentNeedsSabHost && isHostableNativeView(this._nativeView)) {
               const nodeId = sabSession.allocateNodeId();
-              const parentIsMason = this.parent!._sabBackendId === BACKEND_MASON;
+              const backendMasonId = sabHooks?.BACKEND_MASON ?? 2;
+              const parentIsMason = this.parent!._sabBackendId === backendMasonId;
               this._sabSession = sabSession;
               this._sabNodeId = nodeId;
               this._sabHosted = true;
               this._hasNativeView = true;
               if (parentIsMason) {
-                this._sabBackendId = BACKEND_MASON;
+                this._sabBackendId = backendMasonId;
                 this._onMasonStylePropChanged = (propName: string) =>
-                  queueMasonCssSync(this as unknown as any, propName);
-                sabSession.createNode(nodeId, MasonSabOpcode.VIEW, 0, BACKEND_MASON);
+                  ViewPlatformRegistry.getMasonCssHooks()?.queueMasonCssSync(this, propName);
+                sabSession.createNode(
+                  nodeId,
+                  sabHooks?.MASON_SAB_OPCODE_VIEW ?? 0x01,
+                  0,
+                  backendMasonId,
+                );
               } else {
-                sabSession.createNode(nodeId, StandardSabOpcode.VIEW_HOST, 0);
+                sabSession.createNode(
+                  nodeId,
+                  sabHooks?.STANDARD_SAB_OPCODE_VIEW_HOST ?? 0xbb,
+                  0,
+                );
               }
               sabSession.adoptNativeView(nodeId, this._nativeView);
               this._hostedNativeView = this._nativeView;
@@ -251,7 +253,7 @@ export function setupViewBaseUI(this: ViewBase, context?: CompatKernelHost<any> 
         this._applyRootOrModalSystemCssClasses(false);
       }
 
-      if (hasAnyCssScopesOrAppCss()) {
+      if (ViewPlatformRegistry.getCssHooks()?.hasAnyCssScopesOrAppCss()) {
         const activeScope = this._getActiveCssScope();
         if (activeScope !== undefined) {
           activeScope.applyToView(
@@ -303,8 +305,9 @@ export function setupViewBaseUI(this: ViewBase, context?: CompatKernelHost<any> 
     }
 
     if (this._sabSession !== null && this._sabNodeId !== 0) {
-      if (this._sabHosted && this._sabBackendId === BACKEND_MASON) {
-        syncMasonViewCssNow(this as unknown as any);
+      const backendMasonId = sabHooks?.BACKEND_MASON ?? 2;
+      if (this._sabHosted && this._sabBackendId === backendMasonId) {
+        ViewPlatformRegistry.getMasonCssHooks()?.syncMasonViewCssNow(this);
       }
       this._syncSabOwnProps(this._sabSession, this._sabNodeId);
       this._syncSabGestures();
@@ -467,8 +470,9 @@ export function tearDownViewBaseUI(this: ViewBase, _force?: boolean): void {
   this.nodeId = 0;
   this._sabNodeId = 0;
   this._sabSession = null;
-  if (this._sabHosted && this._sabBackendId === BACKEND_MASON) {
-    clearMasonCssCache(this);
+  const backendMasonId = ViewPlatformRegistry.getAndroidSabHooks()?.BACKEND_MASON ?? 2;
+  if (this._sabHosted && this._sabBackendId === backendMasonId) {
+    ViewPlatformRegistry.getMasonCssHooks()?.clearMasonCssCache(this);
     this._sabBackendId = 0;
     this._onMasonStylePropChanged = undefined;
   }
@@ -608,7 +612,7 @@ export function addViewToViewBase(this: ViewBase, view: ViewBase, atIndex?: numb
     // Live mounted tree: `_setupUI` applies CSS once inside `_suspendNativeUpdates()` before initial native sync.
     view._setupUI(this.kernelHost, atIndex);
   } else if (
-    hasAnyCssScopesOrAppCss() &&
+    ViewPlatformRegistry.getCssHooks()?.hasAnyCssScopesOrAppCss() &&
     (this.isLoaded || this._styleScope !== undefined || this._activeCssScope !== undefined)
   ) {
     const activeScope = this._getActiveCssScope();
@@ -636,7 +640,11 @@ export function removeViewFromViewBase(this: ViewBase, view: ViewBase): void {
   }
   view.parent = undefined;
   view._parentChanged(this);
-  if (hasAnyCssScopesOrAppCss() && view._activeCssScope !== undefined && view._styleScope === undefined) {
+  if (
+    ViewPlatformRegistry.getCssHooks()?.hasAnyCssScopesOrAppCss() &&
+    view._activeCssScope !== undefined &&
+    view._styleScope === undefined
+  ) {
     view._setPropagatedCssScope(undefined);
   }
   this._resetInheritedPropertiesOnDetach(view);
@@ -700,7 +708,7 @@ export function insertChildInViewBase(this: ViewBase, child: ViewBase, atIndex: 
     // Live mounted tree: `_setupUI` applies CSS once inside `_suspendNativeUpdates()` before initial native sync.
     child._setupUI(this.kernelHost, clampedIndex);
   } else if (
-    hasAnyCssScopesOrAppCss() &&
+    ViewPlatformRegistry.getCssHooks()?.hasAnyCssScopesOrAppCss() &&
     (this.isLoaded || this._styleScope !== undefined || this._activeCssScope !== undefined)
   ) {
     const activeScope = this._getActiveCssScope();
@@ -733,7 +741,7 @@ export function removeChildFromViewBase(this: ViewBase, child: ViewBase): void {
   child._parent = undefined;
   child._parentChanged(this);
   if (
-    hasAnyCssScopesOrAppCss() &&
+    ViewPlatformRegistry.getCssHooks()?.hasAnyCssScopesOrAppCss() &&
     child._activeCssScope !== undefined &&
     child._styleScope === undefined
   ) {

@@ -398,8 +398,15 @@ async function main() {
   const sources = [
     path.join(sharedDesktopNativeDir, 'NsDesktopLayout.cpp'),
     path.join(sharedDesktopNativeDir, 'NsDesktopEngine.cpp'),
+    path.join(sharedDesktopNativeDir, 'NsDesktopDispatch.cpp'),
+    path.join(sharedDesktopNativeDir, 'NsDesktopEvents.cpp'),
     path.join(sharedDesktopNativeDir, 'NsDesktopNapi.cpp'),
+    path.join(srcDir, 'NsWinUIRuntime.cpp'),
+    path.join(srcDir, 'NsWinUIWindow.cpp'),
+    path.join(srcDir, 'NsWinUINodes.cpp'),
+    path.join(srcDir, 'NsWinUIProps.cpp'),
     path.join(srcDir, 'NsWinUIBackend.cpp'),
+    path.join(srcDir, 'NsWinUIEvents.cpp'),
     ...pluginSources,
   ];
   for (const s of sources) {

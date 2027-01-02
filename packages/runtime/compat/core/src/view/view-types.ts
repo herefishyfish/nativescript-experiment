@@ -4,7 +4,7 @@
  */
 
 import { CssAnimationProperty } from '../css/keyframe-animation.js';
-import { Style, type CssColorLike } from '../css/style.js';
+import type { CssColorLike, Style } from '../css/style.js';
 import type { CompatNativeViewBridge } from '../kernel-host.js';
 import type { EventData } from '../observable.js';
 import {

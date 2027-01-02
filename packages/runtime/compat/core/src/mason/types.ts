@@ -344,9 +344,9 @@ export interface MasonCssScopeLike {
 }
 
 export interface CompatViewHooks {
-  readonly isMason?: boolean;
-  readonly isProxy?: boolean;
-  readonly _isMasonScroll?: boolean;
+  readonly isMason?: boolean | undefined;
+  readonly isProxy?: boolean | undefined;
+  readonly _isMasonScroll?: boolean | undefined;
   getGestureObservers?(type: number): unknown[] | undefined;
   _getActiveCssScope?(): MasonCssScopeLike | undefined;
   _syncSabGestures?(): void;
@@ -355,7 +355,7 @@ export interface CompatViewHooks {
 }
 
 export function getCompatViewHooks(view: ViewBase): CompatViewHooks {
-  return view as unknown as CompatViewHooks;
+  return view;
 }
 
 /* ---- Shared Per-View Binding State ---- */

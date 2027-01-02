@@ -10,6 +10,9 @@ set(NS_KERNEL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../kernel")
 add_library(ns_kernel_napi SHARED
   src/ns_kernel_napi_addon.c
   "${NS_KERNEL_DIR}/src/ns_kernel.c"
+  "${NS_KERNEL_DIR}/src/ns_kernel_ring.c"
+  "${NS_KERNEL_DIR}/src/ns_kernel_tree.c"
+  "${NS_KERNEL_DIR}/src/ns_kernel_dispatch.c"
 )
 
 target_compile_definitions(ns_kernel_napi PRIVATE

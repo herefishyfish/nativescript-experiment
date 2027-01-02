@@ -160,7 +160,7 @@ function getNativeViewsCountFor(view: ViewBase | undefined): number {
 }
 
 export class ProxyViewContainer extends LayoutBase {
-  readonly isProxy = true;
+  override readonly isProxy = true;
   private readonly _proxiedLayoutProperties = new Set<string>();
 
   constructor() {

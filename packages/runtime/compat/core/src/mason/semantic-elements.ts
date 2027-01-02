@@ -139,7 +139,7 @@ export class MasonInput extends MasonTextInputBase {
     this._syncInputNativeState();
   }
 
-  _syncMasonAdapterProps(adapter: MasonHostAdapter, nodeId: number): void {
+  override _syncMasonAdapterProps(adapter: MasonHostAdapter, nodeId: number): void {
     adapter.setInputProps(this, nodeId, {
       text: this.text ?? '',
       hint: this.hint ?? '',
@@ -222,7 +222,7 @@ export class MasonTextArea extends MasonTextInputBase {
     this._syncInputNativeState();
   }
 
-  _syncMasonAdapterProps(adapter: MasonHostAdapter, nodeId: number): void {
+  override _syncMasonAdapterProps(adapter: MasonHostAdapter, nodeId: number): void {
     adapter.setInputProps(this, nodeId, {
       text: this.text ?? '',
       hint: this.hint ?? '',
@@ -312,7 +312,7 @@ export class MasonBr extends MasonElementBase {
     session.setWidgetStr(nodeId, MasonSabOpcode.TEXT, MasonTextProp.TEXT, '\n');
   }
 
-  _syncMasonAdapterProps(adapter: MasonHostAdapter, nodeId: number): void {
+  override _syncMasonAdapterProps(adapter: MasonHostAdapter, nodeId: number): void {
     adapter.setText(this, nodeId, '\n');
   }
 }

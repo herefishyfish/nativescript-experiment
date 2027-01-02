@@ -3,6 +3,7 @@
  */
 
 import { compatF32ToU32, type CompatRect } from '../kernel-host.js';
+import { registerViewAndroidSabHooks } from '../view/platform-registry.js';
 import { parseStandardSabLength, parsedStandardSabLength } from './mappers.js';
 import {
   BACKEND_MASON,
@@ -10,12 +11,16 @@ import {
   CMD_FLAG_NONE,
   DEFAULT_STANDARD_RING_CAPACITY,
   DEFAULT_STANDARD_SLAB_CAPACITY,
+  MasonSabOpcode,
   StandardEdgeMask,
   StandardKernelOpcode,
   StandardLayoutF32Prop,
   StandardLayoutI32Prop,
   StandardLayoutUnit,
+  StandardSabOpcode,
   StandardWidgetProp,
+  isSabBuiltin,
+  markSabBuiltin,
   packStandardNodeFlags,
   type StandardSabAnimListener,
   type StandardSabEventTarget,
@@ -812,3 +817,12 @@ export function materializeNativeView(nodeId: number): unknown {
 export function adoptNativeView(nodeId: number, view: unknown): number {
   return activeStandardSabSession ? activeStandardSabSession.adoptNativeView(nodeId, view) : 0;
 }
+
+registerViewAndroidSabHooks({
+  BACKEND_MASON,
+  MASON_SAB_OPCODE_VIEW: MasonSabOpcode.VIEW,
+  STANDARD_SAB_OPCODE_VIEW_HOST: StandardSabOpcode.VIEW_HOST,
+  getActiveStandardSabSession,
+  isSabBuiltin,
+  markSabBuiltin,
+});

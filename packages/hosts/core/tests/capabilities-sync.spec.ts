@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -138,28 +138,43 @@ const LAYOUT_ONLY_RUST_CSS_PROPS = new Set<string>([
 ]);
 
 /**
- * Extracts every `"prop-name"` match arm from Rust `declarations.rs`'s main
- * `match name` CSS declaration dispatcher.
+ * Extracts every `"prop-name"` match arm from Rust `declarations.rs` (or its
+ * decomposed `declarations/*.rs` submodules)'s `match p { ... }` dispatchers.
  */
-function extractRustCssDeclarations(source: string): string[] {
-  const matchStart = source.indexOf('        match p {');
-  expect(matchStart).toBeGreaterThan(-1);
-  const matchEnd = source.indexOf('\n        }\n', matchStart);
-  expect(matchEnd).toBeGreaterThan(matchStart);
-  const matchBody = source.slice(matchStart, matchEnd);
-
+function extractRustCssDeclarations(sources: string[]): string[] {
   const props = new Set<string>();
-  const armRe = /^\s{12}(?:\|\s*)?"([a-z-][a-z0-9-]*)"/gm;
-  let m: RegExpExecArray | null;
-  while ((m = armRe.exec(matchBody)) !== null) {
-    props.add(m[1]!);
-  }
-  const inlineArmRe = /^\s{12}"([a-z-][a-z0-9-]*)"(?:\s*\|\s*"([a-z-][a-z0-9-]*)")+\s*=>/gm;
-  while ((m = inlineArmRe.exec(matchBody)) !== null) {
-    for (const q of m[0].matchAll(/"([a-z-][a-z0-9-]*)"/g)) {
-      props.add(q[1]!);
+  let foundMatch = false;
+
+  for (const source of sources) {
+    const matchRe = /^( {4}| {8})match p \{/gm;
+    let header: RegExpExecArray | null;
+    while ((header = matchRe.exec(source)) !== null) {
+      foundMatch = true;
+      const indent = header[1]!;
+      const armIndent = `${indent}    `;
+      const matchStart = header.index;
+      const matchEnd = source.indexOf(`\n${indent}}\n`, matchStart);
+      expect(matchEnd).toBeGreaterThan(matchStart);
+      const matchBody = source.slice(matchStart, matchEnd);
+
+      const armRe = new RegExp(`^${armIndent}(?:\\|\\s*)?"([a-z-][a-z0-9-]*)"`, 'gm');
+      let m: RegExpExecArray | null;
+      while ((m = armRe.exec(matchBody)) !== null) {
+        props.add(m[1]!);
+      }
+      const inlineArmRe = new RegExp(
+        `^${armIndent}"([a-z-][a-z0-9-]*)"(?:\\s*\\|\\s*"([a-z-][a-z0-9-]*)")+\\s*=>`,
+        'gm',
+      );
+      while ((m = inlineArmRe.exec(matchBody)) !== null) {
+        for (const q of m[0].matchAll(/"([a-z-][a-z0-9-]*)"/g)) {
+          props.add(q[1]!);
+        }
+      }
     }
   }
+
+  expect(foundMatch).toBe(true);
   return [...props].sort();
 }
 
@@ -287,11 +302,16 @@ function auditHostCapabilitiesAgainstCode(
 
 describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
   it('covers 100% of visual CSS properties parsed by Rust ns-mason-core declarations.rs', () => {
-    const rustDeclarations = readFileSync(
-      path.join(REPO_ROOT, 'packages/layout/mason/core/crates/ns-mason-core/src/css/declarations.rs'),
-      'utf8',
-    );
-    const rustProps = extractRustCssDeclarations(rustDeclarations);
+    const cssDir = path.join(REPO_ROOT, 'packages/layout/mason/core/crates/ns-mason-core/src/css');
+    const singleFile = path.join(cssDir, 'declarations.rs');
+    const splitDir = path.join(cssDir, 'declarations');
+    const rustSources = existsSync(singleFile)
+      ? [readFileSync(singleFile, 'utf8')]
+      : readdirSync(splitDir)
+          .filter((name) => name.endsWith('.rs'))
+          .sort()
+          .map((name) => readFileSync(path.join(splitDir, name), 'utf8'));
+    const rustProps = extractRustCssDeclarations(rustSources);
     expect(rustProps.length).toBeGreaterThan(80);
 
     const unmapped: string[] = [];

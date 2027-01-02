@@ -8,6 +8,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./legacy": {
+      "types": "./dist/legacy.d.ts",
+      "default": "./dist/legacy.js"
+    },
     "./mason-abi": {
       "types": "./dist/mason-abi.d.ts",
       "default": "./dist/mason-abi.js"

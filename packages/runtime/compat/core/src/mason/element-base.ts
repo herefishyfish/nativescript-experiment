@@ -44,7 +44,7 @@ import {
 
 /** Shared base for all leaf Mason elements (`MasonText`, `MasonImage`, `MasonInput`, `MasonTextArea`, `MasonBr`). */
 export class MasonElementBase extends View {
-  readonly isMason = true;
+  override readonly isMason = true;
   override _sabBackendId = BACKEND_MASON;
 
   // W3C ARIA & tabIndex properties installed via `defineAriaProperties(MasonElementBase.prototype)`
@@ -160,7 +160,7 @@ defineAriaProperties(MasonElementBase.prototype);
 
 /** Shared base for all container Mason elements (`MasonView`, `MasonScroll`). */
 export class MasonContainerBase extends LayoutBase {
-  readonly isMason = true;
+  override readonly isMason = true;
   override _sabBackendId = BACKEND_MASON;
 
   // W3C ARIA & tabIndex properties installed via `defineAriaProperties(MasonContainerBase.prototype)`

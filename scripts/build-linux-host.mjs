@@ -141,8 +141,13 @@ async function buildNativeLinux() {
   const sources = [
     path.join(sharedDesktopDir, 'NsDesktopLayout.cpp'),
     path.join(sharedDesktopDir, 'NsDesktopEngine.cpp'),
+    path.join(sharedDesktopDir, 'NsDesktopDispatch.cpp'),
+    path.join(sharedDesktopDir, 'NsDesktopEvents.cpp'),
     path.join(sharedDesktopDir, 'NsDesktopNapi.cpp'),
     path.join(srcDir, 'NsGtk4Backend.cpp'),
+    path.join(srcDir, 'NsGtk4Nodes.cpp'),
+    path.join(srcDir, 'NsGtk4Props.cpp'),
+    path.join(srcDir, 'NsGtk4Events.cpp'),
     ...pluginSources,
   ];
   for (const s of sources) {

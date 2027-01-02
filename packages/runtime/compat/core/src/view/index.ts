@@ -53,6 +53,22 @@ export {
   resolveEdgePx,
 } from './view-parsers.js';
 
+export {
+  ViewPlatformRegistry,
+  isViewSabBuiltin,
+  markViewSabBuiltin,
+  registerViewAndroidSabHooks,
+  registerViewCssHooks,
+  registerViewMasonCssHooks,
+  registerViewStyleHooks,
+  registerViewWinUIHooks,
+  type ViewAndroidSabHooks,
+  type ViewCssRuntimeHooks,
+  type ViewMasonCssHooks,
+  type ViewPlatformRegistryState,
+  type ViewStyleRuntimeHooks,
+  type ViewWinUIHooks,
+} from './platform-registry.js';
 export { ViewBase } from './view-base.js';
 export * from './view-box-properties.js';
 export * from './view-style-properties.js';

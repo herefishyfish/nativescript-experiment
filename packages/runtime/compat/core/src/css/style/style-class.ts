@@ -23,6 +23,7 @@ import {
   type PropertyHost,
 } from '../../properties.js';
 import type { ViewBase } from '../../view.js';
+import { registerViewStyleHooks } from '../../view/platform-registry.js';
 import {
   CORE_STYLE_PROTOTYPE_MARKER,
   ValueSource,
@@ -688,3 +689,9 @@ installVisualProperties(Style.prototype);
 installLayoutProperties(Style.prototype);
 installTextProperties(Style.prototype);
 installStyleKebabAliases(Style.prototype);
+
+registerViewStyleHooks({
+  createStyle: (view) => new Style(view),
+  flushPendingCssVarRefreshes,
+  parseCssColorValue,
+});

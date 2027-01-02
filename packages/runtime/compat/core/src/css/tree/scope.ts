@@ -4,6 +4,7 @@
  */
 
 import type { ViewBase } from '../../view.js';
+import { registerViewCssHooks } from '../../view/platform-registry.js';
 import {
   CssAnimationParser,
   KeyframeAnimationInfo,
@@ -24,10 +25,17 @@ import {
 } from '../media-container-queries.js';
 import type { CssScopeLike } from '../css-assignable.js';
 import {
+  addPseudoClass,
+  addVisualState,
+  clearViewActiveCssScopeEntry,
+  deletePseudoClass,
   getActiveCssScopeLike,
   getCreatedCssScopeCount,
   getCssVariablesVersion,
+  getPseudoClasses,
+  goToVisualState,
   incrementCreatedCssScopeCount,
+  removeVisualState,
   setActiveCssScopeLike,
   viewActiveScope,
 } from './state-store.js';
@@ -646,3 +654,18 @@ export class CssState {
     this._match = null;
   }
 }
+
+registerViewCssHooks({
+  createCssScope: () => new CssScope(),
+  clearViewActiveCssScopeEntry,
+  hasAnyCssScopesOrAppCss,
+  getActiveCssScope,
+  getApplicationCssVersion,
+  getSharedApplicationCssScope,
+  getPseudoClasses,
+  addPseudoClass,
+  deletePseudoClass,
+  goToVisualState,
+  addVisualState,
+  removeVisualState,
+});

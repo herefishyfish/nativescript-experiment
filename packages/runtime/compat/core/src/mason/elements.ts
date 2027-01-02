@@ -180,7 +180,7 @@ export class MasonText extends MasonElementBase {
     }
   }
 
-  _syncMasonAdapterProps(adapter: MasonHostAdapter, nodeId: number): void {
+  override _syncMasonAdapterProps(adapter: MasonHostAdapter, nodeId: number): void {
     if (masonTextProperty.isSet(this) && this.text) {
       adapter.setText(this, nodeId, this.text);
     }
@@ -250,7 +250,7 @@ export class MasonImage extends MasonElementBase {
     }
   }
 
-  _syncMasonAdapterProps(adapter: MasonHostAdapter, nodeId: number): void {
+  override _syncMasonAdapterProps(adapter: MasonHostAdapter, nodeId: number): void {
     if (masonImageSrcProperty.isSet(this)) {
       const str = this._resolveSrcString(this.src);
       if (str) adapter.setImageSrc(this, nodeId, str);
@@ -282,7 +282,7 @@ masonImageStretchProperty.register(MasonImage);
  */
 export class MasonScroll extends MasonContainerBase {
   static readonly scrollEvent = 'scroll';
-  readonly _isMasonScroll = true;
+  override readonly _isMasonScroll = true;
   declare orientation: 'vertical' | 'horizontal' | 'both';
   declare scrollBarIndicatorVisible: boolean;
   private _scrollWired = false;
@@ -395,7 +395,7 @@ export class MasonScroll extends MasonContainerBase {
   }
 
   /** @internal Called by native WinUI 3 / GTK4 / Android / iOS scroll callbacks. */
-  _onNativeScrollOffset(scrollX: number, scrollY: number): void {
+  override _onNativeScrollOffset(scrollX: number, scrollY: number): void {
     this._horizontalOffset = scrollX;
     this._verticalOffset = scrollY;
     this.notify({
@@ -425,7 +425,7 @@ export class MasonScroll extends MasonContainerBase {
     this._applyScrollOptions(this.orientation, value);
   }
 
-  _syncMasonAdapterProps(adapter: MasonHostAdapter, nodeId: number): void {
+  override _syncMasonAdapterProps(adapter: MasonHostAdapter, nodeId: number): void {
     if (adapter.scroll) {
       adapter.scroll.setScrollOptions(this, nodeId, this.orientation, this.scrollBarIndicatorVisible);
       if (this._horizontalOffset > 0 || this._verticalOffset > 0) {

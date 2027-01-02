@@ -1,0 +1,646 @@
+import { isAndroid, isIOS } from '../platform/index.js';
+import { Trace } from '../trace/index.js';
+import {
+  CORE_APPLICATION_HOOK_SYMBOL,
+  DESKTOP_HOST_BRIDGE_SYMBOL,
+  TRACE_WRITE_SYMBOL,
+  getGlobalProp,
+  getSharedResources,
+  mountRootViewTree,
+  setGlobalProp,
+  setSharedResources,
+  teardownRootViewTree,
+  type ApplicationEventCallback,
+  type ApplicationEventData,
+  type ApplicationRunEntry,
+  type CssChangedEventData,
+  type DesktopBridgeSlotLike,
+  type DeviceOrientation,
+  type InitRootViewEventData,
+  type LaunchEventData,
+  type LayoutDirection,
+  type LayoutDirectionChangedEventData,
+  type ListenerEntry,
+  type LoadAppCSSEventData,
+  type OrientationChangedEventData,
+  type PlatformHostKey,
+  type PlatformHostSlot,
+  type RootViewFactory,
+  type RootViewLifecycleLike,
+  type SystemAppearance,
+  type SystemAppearanceChangedEventData,
+} from './types.js';
+
+// Register Trace.write cross-package hook without introducing compat -> core circular deps
+setGlobalProp(
+  TRACE_WRITE_SYMBOL,
+  (message: unknown, category: string, type?: number): void => {
+    Trace.write(message, category, type);
+  },
+);
+
+export class ApplicationManager {
+  readonly launchEvent = 'launch';
+  readonly readyEvent = 'ready';
+  readonly displayedEvent = 'displayed';
+  readonly suspendEvent = 'suspend';
+  readonly resumeEvent = 'resume';
+  readonly backgroundEvent = 'background';
+  readonly foregroundEvent = 'foreground';
+  readonly exitEvent = 'exit';
+  readonly lowMemoryEvent = 'lowMemory';
+  readonly uncaughtErrorEvent = 'uncaughtError';
+  readonly discardedErrorEvent = 'discardedError';
+  readonly orientationChangedEvent = 'orientationChanged';
+  readonly systemAppearanceChangedEvent = 'systemAppearanceChanged';
+  readonly layoutDirectionChangedEvent = 'layoutDirectionChanged';
+  readonly fontScaleChangedEvent = 'fontScaleChanged';
+  readonly livesyncEvent = 'livesync';
+  readonly loadAppCssEvent = 'loadAppCss';
+  readonly cssChangedEvent = 'cssChanged';
+  readonly initRootViewEvent = 'initRootView';
+  readonly openURLEvent = 'openURL';
+
+  private readonly _listeners = new Map<string, ListenerEntry[]>();
+  private _rootView: unknown = undefined;
+  private _mainEntry: ApplicationRunEntry | undefined = undefined;
+  private _systemAppearance: SystemAppearance = 'light';
+  private _orientation: DeviceOrientation = 'portrait';
+  private _layoutDirection: LayoutDirection = 'ltr';
+  private _autoSystemAppearanceChanged = true;
+  private _isRunning = false;
+  private _hasLaunched = false;
+  private _displayedFired = false;
+  private _inBackground = false;
+  private _suspended = false;
+  private _cssFile = './app.css';
+  private _addedCss: string[] = [];
+  private _nativeApp: unknown = undefined;
+  private _rootViewFactory: RootViewFactory | null = null;
+
+  private readonly _hosts: Partial<Record<PlatformHostKey, PlatformHostSlot>> = {};
+
+  private _decorateHostSlot(host: PlatformHostSlot): PlatformHostSlot {
+    const decorated: PlatformHostSlot = { ...host };
+    if (typeof decorated.orientation !== 'function') {
+      decorated.orientation = () => this.orientation();
+    }
+    if (typeof decorated.systemAppearance !== 'function') {
+      decorated.systemAppearance = () => this.systemAppearance();
+    }
+    if (typeof decorated.layoutDirection !== 'function') {
+      decorated.layoutDirection = () => this.layoutDirection();
+    }
+    if (typeof decorated.on !== 'function') {
+      decorated.on = (eventNames, callback, thisArg) => this.on(eventNames, callback, thisArg);
+    }
+    if (typeof decorated.once !== 'function') {
+      decorated.once = (eventNames, callback, thisArg) => this.once(eventNames, callback, thisArg);
+    }
+    if (typeof decorated.off !== 'function') {
+      decorated.off = (eventNames, callback, thisArg) => this.off(eventNames, callback, thisArg);
+    }
+    if (typeof decorated.addEventListener !== 'function') {
+      decorated.addEventListener = (eventNames, callback, thisArg) =>
+        this.on(eventNames, callback, thisArg);
+    }
+    if (typeof decorated.removeEventListener !== 'function') {
+      decorated.removeEventListener = (eventNames, callback, thisArg) =>
+        this.off(eventNames, callback, thisArg);
+    }
+    if (typeof decorated.notify !== 'function') {
+      decorated.notify = (data) => this.notify(data);
+    }
+    if (typeof decorated.hasListeners !== 'function') {
+      decorated.hasListeners = (eventName) => this.hasListeners(eventName);
+    }
+    if (decorated.platform === 'android') {
+      const slot = decorated as Record<string, unknown>;
+      slot['activityCreatedEvent'] ??= 'activityCreated';
+      slot['activityDestroyedEvent'] ??= 'activityDestroyed';
+      slot['activityStartedEvent'] ??= 'activityStarted';
+      slot['activityPausedEvent'] ??= 'activityPaused';
+      slot['activityResumedEvent'] ??= 'activityResumed';
+      slot['activityStoppedEvent'] ??= 'activityStopped';
+      slot['saveActivityStateEvent'] ??= 'saveActivityState';
+      slot['activityResultEvent'] ??= 'activityResult';
+      slot['activityBackPressedEvent'] ??= 'activityBackPressed';
+      slot['activityNewIntentEvent'] ??= 'activityNewIntent';
+      slot['activityRequestPermissionsEvent'] ??= 'activityRequestPermissions';
+    }
+    return decorated;
+  }
+
+  get android(): PlatformHostSlot | undefined {
+    if (!this._hosts.android && isAndroid) {
+      this._hosts.android = this._decorateHostSlot({ platform: 'android' });
+    }
+    return this._hosts.android;
+  }
+
+  get ios(): PlatformHostSlot | undefined {
+    if (!this._hosts.ios && isIOS) {
+      this._hosts.ios = this._decorateHostSlot({ platform: 'ios' });
+    }
+    return this._hosts.ios;
+  }
+
+  private _syncDesktopBridge(target?: 'windows' | 'linux' | 'macos'): DesktopBridgeSlotLike | null {
+    const bridge = getGlobalProp(DESKTOP_HOST_BRIDGE_SYMBOL) as DesktopBridgeSlotLike | undefined;
+    if (!bridge || (target && bridge.platform !== target)) return null;
+    if (!this._hosts[bridge.platform]) {
+      this._hosts[bridge.platform] = this._decorateHostSlot({
+        platform: bridge.platform,
+        nativeApp: bridge.runtime,
+        foregroundWindow: bridge.runtime,
+        orientation: () => bridge.getOrientation?.() ?? this._orientation,
+        systemAppearance: () => bridge.getSystemAppearance?.() ?? this._systemAppearance,
+      });
+    }
+    return bridge;
+  }
+
+  get macos(): PlatformHostSlot | undefined {
+    this._syncDesktopBridge('macos');
+    return this._hosts.macos;
+  }
+
+  get windows(): PlatformHostSlot | undefined {
+    this._syncDesktopBridge('windows');
+    return this._hosts.windows;
+  }
+
+  get linux(): PlatformHostSlot | undefined {
+    this._syncDesktopBridge('linux');
+    return this._hosts.linux;
+  }
+
+  get AndroidApplication(): PlatformHostSlot | undefined {
+    return this.android;
+  }
+
+  get iOSApplication(): PlatformHostSlot | undefined {
+    return this.ios;
+  }
+
+  get autoSystemAppearanceChanged(): boolean {
+    return this._autoSystemAppearanceChanged;
+  }
+
+  set autoSystemAppearanceChanged(value: boolean) {
+    this._autoSystemAppearanceChanged = Boolean(value);
+  }
+
+  get inBackground(): boolean {
+    return this._inBackground;
+  }
+
+  get suspended(): boolean {
+    return this._suspended;
+  }
+
+  setPlatformHost(platform: PlatformHostKey, host: PlatformHostSlot | undefined): void {
+    if (host === undefined) {
+      delete this._hosts[platform];
+    } else {
+      this._hosts[platform] = this._decorateHostSlot(host);
+    }
+  }
+
+  getNativeApplication(): unknown {
+    this._syncDesktopBridge();
+    return (
+      this._nativeApp ??
+      this.android?.nativeApp ??
+      this.ios?.nativeApp ??
+      this.windows?.nativeApp ??
+      this.linux?.nativeApp ??
+      this.macos?.nativeApp
+    );
+  }
+
+  setNativeApplication(app: unknown): void {
+    this._nativeApp = app;
+  }
+
+  setRootViewFactory(factory: RootViewFactory | null): void {
+    this._rootViewFactory = factory;
+  }
+
+  on<T extends ApplicationEventData = ApplicationEventData>(
+    eventNames: string,
+    callback: ApplicationEventCallback<T>,
+    thisArg?: unknown,
+  ): void {
+    this._addListener(
+      eventNames,
+      callback as ApplicationEventCallback<ApplicationEventData>,
+      thisArg,
+      false,
+    );
+  }
+
+  once<T extends ApplicationEventData = ApplicationEventData>(
+    eventNames: string,
+    callback: ApplicationEventCallback<T>,
+    thisArg?: unknown,
+  ): void {
+    this._addListener(
+      eventNames,
+      callback as ApplicationEventCallback<ApplicationEventData>,
+      thisArg,
+      true,
+    );
+  }
+
+  off<T extends ApplicationEventData = ApplicationEventData>(
+    eventNames: string,
+    callback?: ApplicationEventCallback<T>,
+    thisArg?: unknown,
+  ): void {
+    const names = eventNames
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean);
+
+    for (const name of names) {
+      if (!callback) {
+        this._listeners.delete(name);
+        continue;
+      }
+      const list = this._listeners.get(name);
+      if (!list) continue;
+      const filtered = list.filter(
+        (entry) =>
+          entry.callback !== (callback as ApplicationEventCallback<ApplicationEventData>) ||
+          (thisArg !== undefined && entry.thisArg !== thisArg),
+      );
+      if (filtered.length === 0) {
+        this._listeners.delete(name);
+      } else {
+        this._listeners.set(name, filtered);
+      }
+    }
+  }
+
+  hasListeners(eventName: string): boolean {
+    const list = this._listeners.get(eventName);
+    return Boolean(list && list.length > 0);
+  }
+
+  notify<T extends ApplicationEventData>(data: T): void {
+    if (data.eventName === this.displayedEvent) {
+      this._displayedFired = true;
+      setGlobalProp('isDisplayedEventFired', true);
+    }
+
+    const list = this._listeners.get(data.eventName);
+    if (!list || list.length === 0) {
+      return;
+    }
+
+    // Snapshot so mutations during dispatch (once / off / on) are safe
+    const snapshot = list.slice();
+    const remaining = list.filter((entry) => !entry.once);
+    if (remaining.length === 0) {
+      this._listeners.delete(data.eventName);
+    } else {
+      this._listeners.set(data.eventName, remaining);
+    }
+
+    for (const entry of snapshot) {
+      entry.callback.call(entry.thisArg, data);
+    }
+  }
+
+  run(entry?: string | ApplicationRunEntry): void {
+    const normalized: ApplicationRunEntry =
+      typeof entry === 'string' ? { moduleName: entry } : (entry ?? {});
+    this._mainEntry = normalized;
+    this._isRunning = true;
+    this._hasLaunched = true;
+
+    const launchArgs: LaunchEventData = {
+      eventName: this.launchEvent,
+      object: this,
+      ...(normalized.root !== undefined ? { root: normalized.root } : {}),
+    };
+    this.notify(launchArgs);
+
+    const prevRoot = this._rootView;
+    const nextRoot =
+      launchArgs.root !== undefined ? launchArgs.root : this._resolveEntry(normalized);
+
+    if (prevRoot !== undefined && prevRoot !== nextRoot) {
+      teardownRootViewTree(prevRoot);
+    }
+    this._rootView = nextRoot;
+    if (nextRoot !== undefined) {
+      mountRootViewTree(nextRoot);
+      const desktopBridge = this._syncDesktopBridge();
+      desktopBridge?.mountRootView?.(nextRoot);
+      this.initRootView(nextRoot);
+    }
+
+    this.loadAppCss();
+
+    this.notify({
+      eventName: this.displayedEvent,
+      object: this,
+    });
+  }
+
+  isRunning(): boolean {
+    return this._isRunning;
+  }
+
+  hasLaunched(): boolean {
+    return this._hasLaunched;
+  }
+
+  /** @internal Mark the application as launched/running when driven by a platform host bridge. */
+  _markLaunched(): void {
+    this._isRunning = true;
+    this._hasLaunched = true;
+  }
+
+  hasDisplayed(): boolean {
+    return this._displayedFired;
+  }
+
+  getMainEntry(): ApplicationRunEntry | undefined {
+    return this._mainEntry;
+  }
+
+  setMainEntry(entry: ApplicationRunEntry | undefined): void {
+    this._mainEntry = entry;
+  }
+
+  getRootView<T = any>(): T | undefined {
+    return this._rootView as T | undefined;
+  }
+
+  setRootView(view: unknown): void {
+    this._rootView = view;
+  }
+
+  initRootView(rootView: unknown): void {
+    this.notify<InitRootViewEventData>({
+      eventName: this.initRootViewEvent,
+      object: this,
+      rootView,
+    });
+  }
+
+  resetRootView(entry?: string | ApplicationRunEntry): unknown {
+    const normalized: ApplicationRunEntry =
+      typeof entry === 'string'
+        ? { moduleName: entry }
+        : (entry ?? this._mainEntry ?? {});
+
+    if (entry !== undefined) {
+      this._mainEntry = normalized;
+    }
+
+    const prevRoot = this._rootView;
+    const nextRoot = this._resolveEntry(normalized);
+
+    if (prevRoot !== undefined && prevRoot !== nextRoot) {
+      teardownRootViewTree(prevRoot);
+    }
+
+    this._rootView = nextRoot;
+    if (nextRoot !== undefined) {
+      mountRootViewTree(nextRoot);
+      const desktopBridge = this._syncDesktopBridge();
+      desktopBridge?.mountRootView?.(nextRoot);
+      this.initRootView(nextRoot);
+    }
+
+    return this._rootView;
+  }
+
+  /** @internal Legacy alias matching `@nativescript/core` `_resetRootView`. */
+  _resetRootView(entry?: string | ApplicationRunEntry): unknown {
+    return this.resetRootView(entry);
+  }
+
+  getResources(): Record<string, unknown> {
+    return getSharedResources();
+  }
+
+  setResources(res: Record<string, unknown>): void {
+    setSharedResources(res);
+  }
+
+  setCssFileName(cssFileName: string): void {
+    this._cssFile = cssFileName;
+    this.notify<CssChangedEventData>({
+      eventName: this.cssChangedEvent,
+      object: this,
+      cssFile: cssFileName,
+    });
+  }
+
+  getCssFileName(): string {
+    return this._cssFile;
+  }
+
+  loadAppCss(): void {
+    this.notify<LoadAppCSSEventData>({
+      eventName: this.loadAppCssEvent,
+      object: this,
+      ios: this.ios,
+      android: this.android,
+      cssFile: this.getCssFileName(),
+    });
+  }
+
+  addCss(cssText: string, attributeScoped?: boolean): void {
+    if (typeof cssText === 'string' && cssText.length > 0) {
+      this._addedCss.push(cssText);
+    }
+    this.notify<CssChangedEventData>({
+      eventName: this.cssChangedEvent,
+      object: this,
+      cssText,
+    });
+    if (!attributeScoped) {
+      const rootView = this._rootView as RootViewLifecycleLike | undefined;
+      if (rootView && typeof rootView._onCssStateChange === 'function') {
+        rootView._onCssStateChange();
+      }
+    }
+  }
+
+  getAppCss(): string {
+    return this._addedCss.join('\n');
+  }
+
+  systemAppearance(): SystemAppearance {
+    const bridge = this._syncDesktopBridge();
+    if (bridge?.getSystemAppearance && this._autoSystemAppearanceChanged) {
+      this._systemAppearance = bridge.getSystemAppearance();
+    }
+    return this._systemAppearance;
+  }
+
+  setAutoSystemAppearanceChanged(value: boolean): void {
+    this._autoSystemAppearanceChanged = Boolean(value);
+  }
+
+  setSystemAppearance(appearance: SystemAppearance, notifyListeners = true): void {
+    if (this._systemAppearance === appearance) {
+      return;
+    }
+    this._systemAppearance = appearance;
+    if (notifyListeners) {
+      this.notify<SystemAppearanceChangedEventData>({
+        eventName: this.systemAppearanceChangedEvent,
+        object: this,
+        newValue: appearance,
+      });
+    }
+  }
+
+  orientation(): DeviceOrientation {
+    return this._orientation;
+  }
+
+  setOrientation(orientation: DeviceOrientation, notifyListeners = true): void {
+    if (this._orientation === orientation) {
+      return;
+    }
+    this._orientation = orientation;
+    if (notifyListeners) {
+      this.notify<OrientationChangedEventData>({
+        eventName: this.orientationChangedEvent,
+        object: this,
+        newValue: orientation,
+      });
+    }
+  }
+
+  layoutDirection(): LayoutDirection {
+    return this._layoutDirection;
+  }
+
+  setLayoutDirection(direction: LayoutDirection, notifyListeners = true): void {
+    if (this._layoutDirection === direction) {
+      return;
+    }
+    this._layoutDirection = direction;
+    if (notifyListeners) {
+      this.notify<LayoutDirectionChangedEventData>({
+        eventName: this.layoutDirectionChangedEvent,
+        object: this,
+        newValue: direction,
+      });
+    }
+  }
+
+  setInBackground(value: boolean, additionalData?: Record<string, unknown>): void {
+    this._inBackground = Boolean(value);
+    this.notify({
+      eventName: this._inBackground ? this.backgroundEvent : this.foregroundEvent,
+      object: this,
+      ios: this.ios,
+      android: this.android,
+      ...(additionalData ?? {}),
+    });
+  }
+
+  setSuspended(value: boolean, additionalData?: Record<string, unknown>): void {
+    this._suspended = Boolean(value);
+    this.notify({
+      eventName: this._suspended ? this.suspendEvent : this.resumeEvent,
+      object: this,
+      ios: this.ios,
+      android: this.android,
+      ...(additionalData ?? {}),
+    });
+  }
+
+  notifyExit(data?: Partial<ApplicationEventData>): void {
+    this._hasLaunched = false;
+    this._isRunning = false;
+    this.notify({
+      ios: this.ios,
+      android: this.android,
+      windows: this.windows,
+      linux: this.linux,
+      macos: this.macos,
+      ...(data ?? {}),
+      eventName: this.exitEvent,
+      object: this,
+    });
+  }
+
+  reset(): void {
+    this._listeners.clear();
+    this._rootView = undefined;
+    this._mainEntry = undefined;
+    this._systemAppearance = 'light';
+    this._orientation = 'portrait';
+    this._layoutDirection = 'ltr';
+    this._autoSystemAppearanceChanged = true;
+    this._isRunning = false;
+    this._hasLaunched = false;
+    this._displayedFired = false;
+    this._inBackground = false;
+    this._suspended = false;
+    this._cssFile = './app.css';
+    this._addedCss = [];
+    this._nativeApp = undefined;
+    this._rootViewFactory = null;
+    setSharedResources({});
+    delete this._hosts.android;
+    delete this._hosts.ios;
+    delete this._hosts.macos;
+    delete this._hosts.windows;
+    delete this._hosts.linux;
+  }
+
+  private _resolveEntry(normalized: ApplicationRunEntry): unknown {
+    if (normalized.root !== undefined) {
+      return normalized.root;
+    }
+    if (typeof normalized.create === 'function') {
+      return normalized.create();
+    }
+    if (typeof normalized.moduleName === 'string' && normalized.moduleName.length > 0) {
+      if (this._rootViewFactory) {
+        return this._rootViewFactory(normalized);
+      }
+      const globalFactory = getGlobalProp('__nsCreateViewFromEntry');
+      if (typeof globalFactory === 'function') {
+        return (globalFactory as RootViewFactory)(normalized);
+      }
+    }
+    return undefined;
+  }
+
+  private _addListener(
+    eventNames: string,
+    callback: ApplicationEventCallback<ApplicationEventData>,
+    thisArg: unknown,
+    once: boolean,
+  ): void {
+    const names = eventNames
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean);
+
+    for (const name of names) {
+      let list = this._listeners.get(name);
+      if (!list) {
+        list = [];
+        this._listeners.set(name, list);
+      }
+      list.push({ callback, thisArg, once });
+    }
+  }
+}
+
+export const Application = new ApplicationManager();
+setGlobalProp(CORE_APPLICATION_HOOK_SYMBOL, Application);

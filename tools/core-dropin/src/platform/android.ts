@@ -1,0 +1,530 @@
+/**
+ * Android `com.tns.NativeScriptActivity` lifecycle bridge, root mounting,
+ * and `Application.run` / `Application.resetRootView` handlers for `tools/core-dropin`.
+ */
+
+import { Application, type ApplicationRunEntry } from '@ns-experiment/core/application';
+import { setPlatformInfo } from '@ns-experiment/core/platform';
+import {
+  createAndroidNativeViewBridge,
+  mountAndroidLegacyRoot,
+  type AndroidHostedViewRuntime,
+} from '@ns-experiment/compat/android-bridge';
+import { Frame } from '@ns-experiment/compat/navigation';
+import { ViewBase, installNativeViewBridge } from '@ns-experiment/compat/view';
+import {
+  loadAppCssFromBundle,
+  normalizeRunEntry,
+  resolveRootFromEntry,
+  teardownReplacedRootView,
+} from './entry-resolver.js';
+import { isAndroidRuntimeHost } from './runtime-detect.js';
+
+interface AndroidRuntimeGlobals {
+  android?: any;
+  androidx?: any;
+  org?: any;
+}
+
+function getAndroidGlobals(): AndroidRuntimeGlobals {
+  return globalThis as unknown as AndroidRuntimeGlobals;
+}
+
+export interface AndroidAppSlot {
+  platform: 'android';
+  nativeApp?: any;
+  context?: any;
+  startActivity?: any;
+  foregroundActivity?: any;
+  paused?: boolean;
+  init?: (nativeApp: any) => void;
+  getNativeApplication?: () => any;
+  [key: string]: unknown;
+}
+
+export interface AndroidActivityCallbacks {
+  onCreate(activity: any, savedInstanceState: unknown, intent: unknown, superFunc: (...args: any[]) => any): void;
+  onNewIntent(activity: any, intent: unknown, superSetIntentFunc: (...args: any[]) => any, superFunc: (...args: any[]) => any): void;
+  onSaveInstanceState(activity: any, outState: unknown, superFunc: (...args: any[]) => any): void;
+  onStart(activity: any, superFunc: (...args: any[]) => any): void;
+  onPause?(activity: any, superFunc: (...args: any[]) => any): void;
+  onStop(activity: any, superFunc: (...args: any[]) => any): void;
+  onPostResume(activity: any, superFunc: (...args: any[]) => any): void;
+  onDestroy(activity: any, superFunc: (...args: any[]) => any): void;
+  onBackPressed(activity: any, superFunc: (...args: any[]) => any): void;
+  onRequestPermissionsResult(
+    activity: any,
+    requestCode: number,
+    permissions: unknown,
+    grantResults: unknown,
+    superFunc?: (...args: any[]) => any,
+  ): void;
+  onActivityResult(
+    activity: any,
+    requestCode: number,
+    resultCode: number,
+    data: unknown,
+    superFunc: (...args: any[]) => any,
+  ): void;
+  resetActivityContent(activity: any): void;
+  getRootView(): unknown;
+}
+
+let androidActivityAttached = false;
+let pendingAndroidEntry: ApplicationRunEntry | undefined;
+let activeAndroidRuntime:
+  | (AndroidHostedViewRuntime & { attachRootContainer?: (activity: any) => any })
+  | null = null;
+
+export function isAndroidRuntime(): boolean {
+  return isAndroidRuntimeHost();
+}
+
+export function syncAndroidPlatformMetrics(context?: any): void {
+  try {
+    const g = getAndroidGlobals();
+    const Build = g.android?.os?.Build;
+    const deviceUpdate: Record<string, any> = {};
+    if (Build) {
+      deviceUpdate.os = 'Android';
+      if (Build.MANUFACTURER) deviceUpdate.manufacturer = String(Build.MANUFACTURER);
+      if (Build.MODEL) deviceUpdate.model = String(Build.MODEL);
+      if (Build.VERSION?.RELEASE) deviceUpdate.osVersion = String(Build.VERSION.RELEASE);
+      if (Build.VERSION?.SDK_INT != null) deviceUpdate.sdkVersion = String(Build.VERSION.SDK_INT);
+    }
+    const dm =
+      context?.getResources?.()?.getDisplayMetrics?.() ??
+      g.android?.content?.res?.Resources?.getSystem?.()?.getDisplayMetrics?.();
+    const screenUpdate: Record<string, number> = {};
+    if (dm) {
+      const density = Number(dm.density);
+      const widthPixels = Number(dm.widthPixels);
+      const heightPixels = Number(dm.heightPixels);
+      if (Number.isFinite(density) && density > 0) screenUpdate.scale = density;
+      if (Number.isFinite(widthPixels) && widthPixels > 0) screenUpdate.widthPixels = widthPixels;
+      if (Number.isFinite(heightPixels) && heightPixels > 0) screenUpdate.heightPixels = heightPixels;
+    }
+    if (Object.keys(deviceUpdate).length > 0 || Object.keys(screenUpdate).length > 0) {
+      setPlatformInfo({
+        ...(Object.keys(deviceUpdate).length > 0 ? { device: deviceUpdate } : {}),
+        ...(Object.keys(screenUpdate).length > 0 ? { screen: screenUpdate } : {}),
+      });
+    }
+  } catch {
+    // Ignore on headless hosts.
+  }
+}
+
+export function ensureAndroidSlot(): AndroidAppSlot {
+  let slot = Application.android as AndroidAppSlot | undefined;
+  if (!slot) {
+    slot = { platform: 'android' };
+    Application.setPlatformHost('android', slot);
+    slot = Application.android as AndroidAppSlot;
+  }
+  if (typeof slot.init !== 'function') {
+    slot.init = (nativeApp: any) => {
+      if (!nativeApp) return;
+      slot!.nativeApp = nativeApp;
+      slot!.context =
+        typeof nativeApp.getApplicationContext === 'function'
+          ? nativeApp.getApplicationContext()
+          : nativeApp;
+      syncAndroidPlatformMetrics(slot!.context);
+      Application.setNativeApplication(nativeApp);
+    };
+  }
+  if (typeof slot.getNativeApplication !== 'function') {
+    slot.getNativeApplication = () => slot!.nativeApp;
+  }
+  return slot;
+}
+
+export function initAndroidPlatform(): void {
+  if (typeof getAndroidGlobals().android !== 'undefined') {
+    syncAndroidPlatformMetrics();
+    ensureAndroidSlot();
+  }
+}
+
+function applyLaunchThemeMetadata(activity: any): void {
+  try {
+    const g = getAndroidGlobals();
+    const pm = activity.getPackageManager();
+    const pkgMgrClass = g.android?.content?.pm?.PackageManager;
+    const flags = pkgMgrClass?.GET_META_DATA ?? 128;
+    const ai = pm.getActivityInfo(activity.getComponentName(), flags);
+    const metaData = ai?.metaData;
+    if (metaData && metaData.containsKey('SET_THEME_ON_LAUNCH')) {
+      const themeId = metaData.getInt('SET_THEME_ON_LAUNCH', 0);
+      if (themeId) {
+        activity.setTheme(themeId);
+      }
+    }
+  } catch {
+    // Ignore when metadata is absent or activity is mocked.
+  }
+}
+
+export function mountAndroidEntry(
+  activity: any,
+  entry: ApplicationRunEntry | undefined,
+  savedInstanceState?: unknown,
+): void {
+  const g = getAndroidGlobals();
+  const runtimeCtor = g.org?.nativescript?.experiment?.NsAndroidRuntime;
+  if (!runtimeCtor) {
+    throw new Error('org.nativescript.experiment.NsAndroidRuntime is missing from the Android build.');
+  }
+
+  const appCtx =
+    typeof activity.getApplicationContext === 'function'
+      ? activity.getApplicationContext()
+      : activity;
+  syncAndroidPlatformMetrics(activity ?? appCtx);
+  const runtime = runtimeCtor.getInstance(appCtx) as AndroidHostedViewRuntime & {
+    attachRootContainer: (act: any) => any;
+  };
+  activeAndroidRuntime = runtime;
+  const container = runtime.attachRootContainer(activity);
+  try {
+    const ViewCompat = g.androidx?.core?.view?.ViewCompat;
+    const WindowInsetsCompat = g.androidx?.core?.view?.WindowInsetsCompat;
+    if (container && ViewCompat && WindowInsetsCompat) {
+      container.setFitsSystemWindows?.(true);
+    }
+  } catch {
+    // Ignore if unavailable.
+  }
+  installNativeViewBridge(createAndroidNativeViewBridge(runtime));
+
+  const normalized = entry ?? Application.getMainEntry() ?? {};
+  const launchArgs: {
+    eventName: string;
+    object: unknown;
+    android: unknown;
+    root?: unknown;
+    savedInstanceState?: unknown;
+  } = {
+    eventName: Application.launchEvent,
+    object: Application,
+    android: activity,
+    savedInstanceState,
+    ...(normalized.root !== undefined ? { root: normalized.root } : {}),
+  };
+  Application.notify(launchArgs);
+
+  const rootView = resolveRootFromEntry(normalized, launchArgs.root);
+  if (rootView != null) {
+    Application.setRootView(rootView);
+    loadAppCssFromBundle();
+    Application.loadAppCss();
+
+    if (rootView instanceof ViewBase) {
+      mountAndroidLegacyRoot(rootView, runtime);
+    }
+    Application.initRootView(rootView);
+    Application.notify({
+      eventName: Application.displayedEvent,
+      object: Application,
+      android: activity,
+    });
+  }
+}
+
+export function runAndroidApplication(normalized: ApplicationRunEntry): void {
+  Application.setMainEntry(normalized);
+  Application._markLaunched();
+  pendingAndroidEntry = normalized;
+  const slot = ensureAndroidSlot();
+  if (androidActivityAttached && slot.startActivity) {
+    mountAndroidEntry(slot.startActivity, normalized);
+  }
+}
+
+export function canResetAndroidRootView(): boolean {
+  return isAndroidRuntime() && activeAndroidRuntime !== null;
+}
+
+export function resetAndroidRootView(entry?: string | ApplicationRunEntry): unknown {
+  const normalized = normalizeRunEntry(entry, Application.getMainEntry());
+  if (entry !== undefined) {
+    Application.setMainEntry(normalized);
+  }
+  const prevRoot = Application.getRootView();
+  const nextRoot = resolveRootFromEntry(normalized);
+  if (nextRoot != null && activeAndroidRuntime) {
+    teardownReplacedRootView(prevRoot, nextRoot);
+    Application.setRootView(nextRoot);
+    loadAppCssFromBundle();
+    Application.loadAppCss();
+    if (nextRoot instanceof ViewBase) {
+      mountAndroidLegacyRoot(nextRoot, activeAndroidRuntime);
+    }
+    Application.initRootView(nextRoot);
+    if (!Application.hasDisplayed()) {
+      Application.notify({
+        eventName: Application.displayedEvent,
+        object: Application,
+        android: ensureAndroidSlot().startActivity,
+      });
+    }
+  }
+  return Application.getRootView();
+}
+
+export function setActivityCallbacks(activity: any): void {
+  const g = getAndroidGlobals();
+
+  const dispatchBackPress = (act: any): boolean => {
+    const args = {
+      eventName: 'activityBackPressed',
+      object: Application,
+      android: act,
+      activity: act,
+      cancel: false,
+    };
+    Application.notify(args as any);
+    if (args.cancel) {
+      return true;
+    }
+    const top = Frame.topmost();
+    if (top && top.canGoBack()) {
+      top.goBack();
+      return true;
+    }
+    return false;
+  };
+
+  const registerAndroidXBackDispatcher = (act: any): void => {
+    try {
+      const runtimeCtor = g.org?.nativescript?.experiment?.NsAndroidRuntime;
+      const HandlerCtor = g.org?.nativescript?.experiment?.NsBackPressedHandler;
+      if (!runtimeCtor || typeof HandlerCtor !== 'function') {
+        return;
+      }
+      const appCtx =
+        typeof act.getApplicationContext === 'function' ? act.getApplicationContext() : act;
+      const runtime = runtimeCtor.getInstance(appCtx);
+      if (!runtime || typeof runtime.registerBackPressedHandler !== 'function') {
+        return;
+      }
+      const handler = new HandlerCtor({
+        onBackPressed() {
+          return dispatchBackPress(act);
+        },
+      });
+      act._nsBackPressedHandler = handler;
+      runtime.registerBackPressedHandler(act, handler);
+    } catch {
+      // Fall back to legacy onBackPressed when ComponentActivity is unavailable.
+    }
+  };
+
+  const callbacks: AndroidActivityCallbacks = {
+    onCreate(act, savedInstanceState, intent, superFunc) {
+      applyLaunchThemeMetadata(act);
+      if (typeof superFunc === 'function') {
+        superFunc.call(act, savedInstanceState);
+      }
+
+      const slot = ensureAndroidSlot();
+      if (typeof act.getApplication === 'function') {
+        slot.init?.(act.getApplication());
+      }
+      slot.startActivity = act;
+      slot.foregroundActivity = act;
+      slot.paused = false;
+      androidActivityAttached = true;
+      registerAndroidXBackDispatcher(act);
+
+      Application.notify({
+        eventName: 'activityCreated',
+        object: Application,
+        android: act,
+        activity: act,
+        bundle: savedInstanceState,
+        intent,
+      } as any);
+
+      const entry = pendingAndroidEntry ?? Application.getMainEntry();
+      if (entry) {
+        mountAndroidEntry(act, entry, savedInstanceState);
+      }
+    },
+
+    onNewIntent(act, intent, superSetIntentFunc, superFunc) {
+      if (typeof superSetIntentFunc === 'function') {
+        superSetIntentFunc.call(act, intent);
+      }
+      if (typeof superFunc === 'function') {
+        superFunc.call(act, intent);
+      }
+      Application.notify({
+        eventName: 'activityNewIntent',
+        object: Application,
+        android: act,
+        activity: act,
+        intent,
+      } as any);
+    },
+
+    onSaveInstanceState(act, outState, superFunc) {
+      if (typeof superFunc === 'function') {
+        superFunc.call(act, outState);
+      }
+      Application.notify({
+        eventName: 'saveActivityState',
+        object: Application,
+        android: act,
+        activity: act,
+        bundle: outState,
+      } as any);
+    },
+
+    onStart(act, superFunc) {
+      if (typeof superFunc === 'function') {
+        superFunc.call(act);
+      }
+      const slot = ensureAndroidSlot();
+      slot.foregroundActivity = act;
+      slot.paused = false;
+      Application.notify({
+        eventName: 'activityStarted',
+        object: Application,
+        android: act,
+        activity: act,
+      } as any);
+      Application.notify({
+        eventName: Application.foregroundEvent,
+        object: Application,
+        android: act,
+      });
+    },
+
+    onPause(act, superFunc) {
+      if (typeof superFunc === 'function') {
+        superFunc.call(act);
+      }
+      const slot = ensureAndroidSlot();
+      slot.paused = true;
+      Application.notify({
+        eventName: 'activityPaused',
+        object: Application,
+        android: act,
+        activity: act,
+      } as any);
+    },
+
+    onPostResume(act, superFunc) {
+      if (typeof superFunc === 'function') {
+        superFunc.call(act);
+      }
+      const slot = ensureAndroidSlot();
+      slot.foregroundActivity = act;
+      slot.paused = false;
+      Application.notify({
+        eventName: 'activityResumed',
+        object: Application,
+        android: act,
+        activity: act,
+      } as any);
+      Application.notify({
+        eventName: Application.resumeEvent,
+        object: Application,
+        android: act,
+      });
+    },
+
+    onStop(act, superFunc) {
+      if (typeof superFunc === 'function') {
+        superFunc.call(act);
+      }
+      const slot = ensureAndroidSlot();
+      slot.paused = true;
+      Application.notify({
+        eventName: 'activityStopped',
+        object: Application,
+        android: act,
+        activity: act,
+      } as any);
+      Application.notify({
+        eventName: Application.suspendEvent,
+        object: Application,
+        android: act,
+      });
+    },
+
+    onDestroy(act, superFunc) {
+      const slot = ensureAndroidSlot();
+      if (slot.foregroundActivity === act) {
+        slot.foregroundActivity = undefined;
+      }
+      if (slot.startActivity === act) {
+        slot.startActivity = undefined;
+        androidActivityAttached = false;
+      }
+      Application.notify({
+        eventName: 'activityDestroyed',
+        object: Application,
+        android: act,
+        activity: act,
+      } as any);
+      if (typeof superFunc === 'function') {
+        superFunc.call(act);
+      }
+    },
+
+    onBackPressed(act, superFunc) {
+      if (dispatchBackPress(act)) {
+        return;
+      }
+      if (typeof superFunc === 'function') {
+        superFunc.call(act);
+      }
+    },
+
+    onRequestPermissionsResult(act, requestCode, permissions, grantResults, superFunc) {
+      Application.notify({
+        eventName: 'activityRequestPermissions',
+        object: Application,
+        android: act,
+        activity: act,
+        requestCode,
+        permissions,
+        grantResults,
+      } as any);
+      if (typeof superFunc === 'function') {
+        superFunc.call(act, requestCode, permissions, grantResults);
+      }
+    },
+
+    onActivityResult(act, requestCode, resultCode, data, superFunc) {
+      if (typeof superFunc === 'function') {
+        superFunc.call(act, requestCode, resultCode, data);
+      }
+      Application.notify({
+        eventName: 'activityResult',
+        object: Application,
+        android: act,
+        activity: act,
+        requestCode,
+        resultCode,
+        intent: data,
+      } as any);
+    },
+
+    resetActivityContent(act) {
+      const entry = pendingAndroidEntry ?? Application.getMainEntry();
+      if (entry && activeAndroidRuntime) {
+        mountAndroidEntry(act, entry);
+      }
+    },
+
+    getRootView() {
+      return Application.getRootView();
+    },
+  };
+
+  activity._callbacks = callbacks;
+}

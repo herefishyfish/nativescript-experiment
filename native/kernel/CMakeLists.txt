@@ -7,6 +7,9 @@ set(CMAKE_C_EXTENSIONS OFF)
 
 add_library(ns_kernel STATIC
   src/ns_kernel.c
+  src/ns_kernel_ring.c
+  src/ns_kernel_tree.c
+  src/ns_kernel_dispatch.c
 )
 
 target_include_directories(ns_kernel PUBLIC

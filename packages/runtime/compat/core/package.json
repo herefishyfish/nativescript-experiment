@@ -3,7 +3,30 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/bootstrap.js",
+    "./dist/index.js",
+    "./dist/mason.js",
+    "./dist/mason/lifecycle.js",
+    "./dist/mason-css.js",
+    "./dist/web/html-elements.js",
+    "./dist/view/view-registration.js",
+    "./dist/css/tree/scope.js",
+    "./dist/css/style/style-class.js",
+    "./dist/sab/session.js",
+    "./dist/windows-winui.js",
+    "./src/bootstrap.ts",
+    "./src/index.ts",
+    "./src/mason.ts",
+    "./src/mason/lifecycle.ts",
+    "./src/mason-css.ts",
+    "./src/web/html-elements.ts",
+    "./src/view/view-registration.ts",
+    "./src/css/tree/scope.ts",
+    "./src/css/style/style-class.ts",
+    "./src/sab/session.ts",
+    "./src/windows-winui.ts"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -13,6 +36,46 @@
       "windows": "./dist/index.js",
       "linux": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./bootstrap": {
+      "types": "./dist/bootstrap.d.ts",
+      "default": "./dist/bootstrap.js"
+    },
+    "./exports/views": {
+      "types": "./dist/exports/views.d.ts",
+      "default": "./dist/exports/views.js"
+    },
+    "./exports/widgets": {
+      "types": "./dist/exports/widgets.d.ts",
+      "default": "./dist/exports/widgets.js"
+    },
+    "./exports/navigation": {
+      "types": "./dist/exports/navigation.d.ts",
+      "default": "./dist/exports/navigation.js"
+    },
+    "./exports/css": {
+      "types": "./dist/exports/css.d.ts",
+      "default": "./dist/exports/css.js"
+    },
+    "./exports/mason": {
+      "types": "./dist/exports/mason.d.ts",
+      "default": "./dist/exports/mason.js"
+    },
+    "./kernel-host": {
+      "types": "./dist/kernel-host.d.ts",
+      "default": "./dist/kernel-host.js"
+    },
+    "./android-bridge": {
+      "types": "./dist/android-bridge.d.ts",
+      "default": "./dist/android-bridge.js"
+    },
+    "./sab-android": {
+      "types": "./dist/sab-android.d.ts",
+      "default": "./dist/sab-android.js"
+    },
+    "./windows-winui": {
+      "types": "./dist/windows-winui.d.ts",
+      "default": "./dist/windows-winui.js"
     },
     "./observable": {
       "types": "./dist/observable.d.ts",
@@ -25,6 +88,14 @@
     "./view": {
       "types": "./dist/view.d.ts",
       "default": "./dist/view.js"
+    },
+    "./view/view-base": {
+      "types": "./dist/view/view-base.d.ts",
+      "default": "./dist/view/view-base.js"
+    },
+    "./view/platform-registry": {
+      "types": "./dist/view/platform-registry.d.ts",
+      "default": "./dist/view/platform-registry.js"
     },
     "./registry": {
       "types": "./dist/registry.d.ts",
@@ -41,6 +112,10 @@
     "./widgets": {
       "types": "./dist/widgets.d.ts",
       "default": "./dist/widgets.js"
+    },
+    "./pickers": {
+      "types": "./dist/pickers.d.ts",
+      "default": "./dist/pickers.js"
     },
     "./core-types": {
       "types": "./dist/core-types.d.ts",
@@ -82,17 +157,85 @@
       "types": "./dist/css/index.d.ts",
       "default": "./dist/css/index.js"
     },
+    "./css/css-colors": {
+      "types": "./dist/css/css-colors.d.ts",
+      "default": "./dist/css/css-colors.js"
+    },
+    "./css/css-keyframes": {
+      "types": "./dist/css/css-keyframes.d.ts",
+      "default": "./dist/css/css-keyframes.js"
+    },
+    "./css/css-math": {
+      "types": "./dist/css/css-math.d.ts",
+      "default": "./dist/css/css-math.js"
+    },
+    "./css/css-shorthands": {
+      "types": "./dist/css/css-shorthands.d.ts",
+      "default": "./dist/css/css-shorthands.js"
+    },
+    "./css/css-transitions": {
+      "types": "./dist/css/css-transitions.d.ts",
+      "default": "./dist/css/css-transitions.js"
+    },
+    "./css/css-tree": {
+      "types": "./dist/css/css-tree.d.ts",
+      "default": "./dist/css/css-tree.js"
+    },
     "./css/font": {
       "types": "./dist/css/font.d.ts",
       "default": "./dist/css/font.js"
+    },
+    "./css/generated-content": {
+      "types": "./dist/css/generated-content.d.ts",
+      "default": "./dist/css/generated-content.js"
     },
     "./css/linear-gradient": {
       "types": "./dist/css/linear-gradient.d.ts",
       "default": "./dist/css/linear-gradient.js"
     },
+    "./css/media-container-queries": {
+      "types": "./dist/css/media-container-queries.d.ts",
+      "default": "./dist/css/media-container-queries.js"
+    },
     "./css/style": {
       "types": "./dist/css/style.d.ts",
       "default": "./dist/css/style.js"
+    },
+    "./css/ua-styles": {
+      "types": "./dist/css/ua-styles.d.ts",
+      "default": "./dist/css/ua-styles.js"
+    },
+    "./mason": {
+      "types": "./dist/mason.d.ts",
+      "default": "./dist/mason.js"
+    },
+    "./mason-angular": {
+      "types": "./dist/mason-angular.d.ts",
+      "default": "./dist/mason-angular.js"
+    },
+    "./mason-css": {
+      "types": "./dist/mason-css.d.ts",
+      "default": "./dist/mason-css.js"
+    },
+    "./mason-web": {
+      "types": "./dist/mason-web.d.ts",
+      "default": "./dist/mason-web.js"
+    },
+    "./web/aria": {
+      "types": "./dist/web/aria.d.ts",
+      "default": "./dist/web/aria.js"
+    },
+    "./web/computed-style": {
+      "types": "./dist/web/computed-style.d.ts",
+      "default": "./dist/web/computed-style.js"
+    },
+    "./web/html-elements": {
+      "types": "./dist/web/html-elements.d.ts",
+      "default": "./dist/web/html-elements.js"
+    },
+    "./web/observers": {
+      "types": "./dist/web/observers.d.ts",
+      "default": "./dist/web/observers.js"
     },
     "./repeater": {
       "types": "./dist/repeater.d.ts",
