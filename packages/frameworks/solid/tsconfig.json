@@ -10,7 +10,7 @@
       "@ns-experiment/kernel": ["../../runtime/kernel/dist/index.d.ts"],
       "@ns-experiment/layout-mason": ["../../layout/mason/core/dist/index.d.ts"],
       "@ns-experiment/widget-animations": ["../../widgets/animations/dist/index.d.ts"],
-      "@ns-experiment/widget-navigation": ["../../widgets/navigation/dist/index.d.ts"]
+      "@ns-experiment/widget-navigation": ["../../widgets/navigation/core/dist/index.d.ts"]
     }
   },
   "include": ["src/**/*.ts"]

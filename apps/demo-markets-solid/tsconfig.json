@@ -14,13 +14,13 @@
       "@ns-experiment/host-android": ["../../packages/hosts/android/src/index.ts"],
       "@ns-experiment/host-linux": ["../../packages/hosts/linux/src/index.ts"],
       "@ns-experiment/host-windows": ["../../packages/hosts/windows/src/index.ts"],
-      "@ns-experiment/image-cache": ["../../packages/runtime/image-cache/src/index.ts"],
+      "@ns-experiment/image-cache": ["../../packages/runtime/image-cache/core/src/index.ts"],
       "@ns-experiment/kernel": ["../../packages/runtime/kernel/src/index.ts"],
       "@ns-experiment/layout-mason": ["../../packages/layout/mason/core/src/index.ts"],
       "@ns-experiment/solid": ["../../packages/frameworks/solid/src/index.ts"],
       "@ns-experiment/widget-animations": ["../../packages/widgets/animations/src/index.ts"],
       "@ns-experiment/widget-gestures": ["../../packages/widgets/gestures/src/index.ts"],
-      "@ns-experiment/widget-navigation": ["../../packages/widgets/navigation/src/index.ts"],
+      "@ns-experiment/widget-navigation": ["../../packages/widgets/navigation/core/src/index.ts"],
       "@ns-experiment/vite-plugin": ["../../packages/tooling/vite-plugin/src/index.ts"]
     }
   },

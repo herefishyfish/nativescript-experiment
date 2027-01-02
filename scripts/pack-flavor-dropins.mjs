@@ -219,7 +219,7 @@ function compileWorkspaceDependencies(tscBin, flavors) {
     'runtime/core',
     'hosts/core',
     'widgets/animations',
-    'widgets/navigation',
+    'widgets/navigation/core',
     ...flavors.map((f) => FLAVOR_CONFIGS[f].sourcePkgRel),
   ];
   const seen = new Set();
@@ -264,7 +264,7 @@ function buildFlavorDts(tscBin, cfg, pkgDir, flavorWorkDir, coreTypes) {
               path.join(repoRoot, 'packages', 'widgets', 'animations', 'dist', 'index.d.ts'),
             ],
             '@ns-experiment/widget-navigation': [
-              path.join(repoRoot, 'packages', 'widgets', 'navigation', 'dist', 'index.d.ts'),
+              path.join(repoRoot, 'packages', 'widgets', 'navigation', 'core', 'dist', 'index.d.ts'),
             ],
           },
         },
@@ -299,7 +299,7 @@ function buildFlavorDts(tscBin, cfg, pkgDir, flavorWorkDir, coreTypes) {
     ],
   );
   copyDtsTree(
-    path.join(repoRoot, 'packages', 'widgets', 'navigation', 'dist'),
+    path.join(repoRoot, 'packages', 'widgets', 'navigation', 'core', 'dist'),
     path.join(typesDir, 'widget-navigation'),
     [
       [/from ['"]@ns-experiment\/kernel['"]/g, "from '@nativescript/core/ns-kernel'"],

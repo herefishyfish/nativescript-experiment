@@ -1,0 +1,29 @@
+{
+  "name": "@ns-experiment/widget-canvas",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "android": "./dist/index.js",
+      "ios": "./dist/index.js",
+      "macos": "./dist/index.js",
+      "windows": "./dist/index.js",
+      "linux": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "optionalDependencies": {
+    "@ns-experiment/widget-canvas-android": "workspace:*",
+    "@ns-experiment/widget-canvas-ios": "workspace:*",
+    "@ns-experiment/widget-canvas-windows": "workspace:*",
+    "@ns-experiment/widget-canvas-linux": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  }
+}

@@ -47,9 +47,10 @@ jobs:
           cp packages/hosts/ios/platforms/ios/src/*.swift /tmp/ns-ios-check/
           cp packages/runtime/compat/ios/platforms/ios/src/*.swift /tmp/ns-ios-check/
           cp packages/widgets/collection-view/ios/platforms/ios/src/*.swift /tmp/ns-ios-check/
-          cp packages/widgets/navigation/platforms/ios/src/*.swift /tmp/ns-ios-check/
-          cp packages/widgets/media/platforms/ios/src/*.swift /tmp/ns-ios-check/
-          cp packages/runtime/image-cache/platforms/ios/src/*.swift /tmp/ns-ios-check/
+          cp packages/widgets/navigation/ios/platforms/ios/src/*.swift /tmp/ns-ios-check/
+          cp packages/widgets/media/ios/platforms/ios/src/*.swift /tmp/ns-ios-check/
+          cp packages/runtime/image-cache/ios/platforms/ios/src/*.swift /tmp/ns-ios-check/
+          cp packages/widgets/canvas/ios/platforms/ios/src/*.swift /tmp/ns-ios-check/
           sed -i '' '/^import NsHostIOS$/d' /tmp/ns-ios-check/*.swift
           swiftc -typecheck -sdk "$SDK" -target "$TARGET" \
             -module-name NsExperimentIOS \

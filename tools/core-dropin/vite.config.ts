@@ -104,7 +104,7 @@ export default defineConfig({
         find: /^@ns-experiment\/widget-collection-view$/,
         replacement: path.resolve(repoRoot, 'packages/widgets/collection-view/core/src/index.ts'),
       },
-      { find: /^@ns-experiment\/image-cache$/, replacement: path.resolve(repoRoot, 'packages/runtime/image-cache/src/index.ts') },
+      { find: /^@ns-experiment\/image-cache$/, replacement: path.resolve(repoRoot, 'packages/runtime/image-cache/core/src/index.ts') },
     ],
   },
   build: {

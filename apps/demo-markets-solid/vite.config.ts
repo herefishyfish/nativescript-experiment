@@ -40,7 +40,7 @@ export default defineConfig({
     alias: {
       '@ns-experiment/core': path.resolve(__dirname, '../../packages/runtime/core/src/index.ts'),
       '@ns-experiment/host': path.resolve(__dirname, '../../packages/hosts/core/src/index.ts'),
-      '@ns-experiment/image-cache': path.resolve(__dirname, '../../packages/runtime/image-cache/src/index.ts'),
+      '@ns-experiment/image-cache': path.resolve(__dirname, '../../packages/runtime/image-cache/core/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/runtime/kernel/src/index.ts'),
       '@ns-experiment/layout-mason/batch-protocol': path.resolve(__dirname, '../../packages/layout/mason/core/src/batch-protocol.ts'),
       '@ns-experiment/layout-mason': path.resolve(__dirname, '../../packages/layout/mason/core/src/index.ts'),
@@ -55,7 +55,7 @@ export default defineConfig({
       ),
       '@ns-experiment/widget-navigation': path.resolve(
         __dirname,
-        '../../packages/widgets/navigation/src/index.ts',
+        '../../packages/widgets/navigation/core/src/index.ts',
       ),
     },
   },

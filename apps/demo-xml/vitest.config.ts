@@ -30,7 +30,7 @@ export default defineConfig({
       ),
       '@ns-experiment/widget-navigation': path.resolve(
         __dirname,
-        '../../packages/widgets/navigation/src/index.ts',
+        '../../packages/widgets/navigation/core/src/index.ts',
       ),
       '@ns-experiment/vite-plugin': path.resolve(__dirname, '../../packages/tooling/vite-plugin/src/index.ts'),
     },

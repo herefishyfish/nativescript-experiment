@@ -63,7 +63,7 @@ function buildDtsDeclarations(pkgDir, outDir) {
   for (const depPkg of [
     'hosts/core',
     'widgets/animations',
-    'widgets/navigation',
+    'widgets/navigation/core',
     'frameworks/react',
   ]) {
     const depRoot = path.join(repoRoot, 'packages', ...depPkg.split('/'));
@@ -138,7 +138,7 @@ function buildDtsDeclarations(pkgDir, outDir) {
     ],
   );
   copyDtsTree(
-    path.join(repoRoot, 'packages', 'widgets', 'navigation', 'dist'),
+    path.join(repoRoot, 'packages', 'widgets', 'navigation', 'core', 'dist'),
     path.join(typesDir, 'widget-navigation'),
     [
       [/from ['"]@ns-experiment\/kernel['"]/g, "from '@nativescript/core/ns-kernel'"],

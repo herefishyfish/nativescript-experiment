@@ -29,7 +29,7 @@ export default defineConfig({
       ),
       '@ns-experiment/widget-navigation': path.resolve(
         __dirname,
-        '../../widgets/navigation/src/index.ts',
+        '../../widgets/navigation/core/src/index.ts',
       ),
     },
   },

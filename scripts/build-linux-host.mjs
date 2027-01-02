@@ -158,13 +158,13 @@ async function buildNativeLinux() {
     }
   }
 
-  const pkgCflags = execFileSync('pkg-config', ['--cflags', 'gtk4'], {
+  const pkgCflags = execFileSync('pkg-config', ['--cflags', 'gtk4', 'cairo'], {
     encoding: 'utf8',
   })
     .trim()
     .split(/\s+/)
     .filter(Boolean);
-  const pkgLibs = execFileSync('pkg-config', ['--libs', 'gtk4'], {
+  const pkgLibs = execFileSync('pkg-config', ['--libs', 'gtk4', 'cairo'], {
     encoding: 'utf8',
   })
     .trim()

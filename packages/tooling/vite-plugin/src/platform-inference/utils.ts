@@ -86,7 +86,9 @@ export function collectFilesMatching(
   options?: { readonly skipDirs?: ReadonlySet<string>; readonly maxDepth?: number },
 ): string[] {
   if (!existsSync(rootDir)) return [];
-  const skip = options?.skipDirs ?? new Set(['node_modules', '.git']);
+  const skip =
+    options?.skipDirs ??
+    new Set(['node_modules', '.git', 'tests', 'test', '__tests__', 'build']);
   const maxDepth = options?.maxDepth ?? 6;
   const found: string[] = [];
 

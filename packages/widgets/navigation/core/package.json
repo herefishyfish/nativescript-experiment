@@ -1,0 +1,29 @@
+{
+  "name": "@ns-experiment/widget-navigation",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "android": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@ns-experiment/kernel": "workspace:*",
+    "@ns-experiment/widget-animations": "workspace:*"
+  },
+  "optionalDependencies": {
+    "@ns-experiment/widget-navigation-android": "workspace:*",
+    "@ns-experiment/widget-navigation-ios": "workspace:*",
+    "@ns-experiment/widget-navigation-windows": "workspace:*",
+    "@ns-experiment/widget-navigation-linux": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  }
+}

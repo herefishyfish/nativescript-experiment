@@ -186,7 +186,7 @@ function buildDtsDeclarations(pkgDir) {
     'runtime/core',
     'runtime/compat/core',
     'widgets/collection-view/core',
-    'runtime/image-cache',
+    'runtime/image-cache/core',
   ]) {
     const pkgRoot = path.join(repoRoot, 'packages', ...pkgRel.split('/'));
     execFileSync(process.execPath, [tscBin, '-p', path.join(pkgRoot, 'tsconfig.json')], {
@@ -203,7 +203,7 @@ function buildDtsDeclarations(pkgDir) {
     [[/from ['"]@ns-experiment\/kernel['"]/g, "from '../kernel/index.js'"]],
   );
   copyDtsTree(
-    path.join(repoRoot, 'packages', 'runtime', 'image-cache', 'dist'),
+    path.join(repoRoot, 'packages', 'runtime', 'image-cache', 'core', 'dist'),
     path.join(typesDir, 'image-cache'),
     [
       [/from ['"]@ns-experiment\/kernel['"]/g, "from '../kernel/index.js'"],
@@ -737,10 +737,11 @@ ${masonBatchAndroidGradleSnippet}`;
   const iosSourceDirs = [
     path.join(repoRoot, 'packages', 'hosts', 'ios', 'platforms', 'ios', 'src'),
     path.join(repoRoot, 'packages', 'runtime', 'compat', 'ios', 'platforms', 'ios', 'src'),
-    path.join(repoRoot, 'packages', 'runtime', 'image-cache', 'platforms', 'ios', 'src'),
+    path.join(repoRoot, 'packages', 'runtime', 'image-cache', 'ios', 'platforms', 'ios', 'src'),
     path.join(repoRoot, 'packages', 'widgets', 'collection-view', 'ios', 'platforms', 'ios', 'src'),
-    path.join(repoRoot, 'packages', 'widgets', 'media', 'platforms', 'ios', 'src'),
-    path.join(repoRoot, 'packages', 'widgets', 'navigation', 'platforms', 'ios', 'src'),
+    path.join(repoRoot, 'packages', 'widgets', 'media', 'ios', 'platforms', 'ios', 'src'),
+    path.join(repoRoot, 'packages', 'widgets', 'navigation', 'ios', 'platforms', 'ios', 'src'),
+    path.join(repoRoot, 'packages', 'widgets', 'canvas', 'ios', 'platforms', 'ios', 'src'),
   ];
   for (const dir of iosSourceDirs) {
     if (!existsSync(dir)) continue;

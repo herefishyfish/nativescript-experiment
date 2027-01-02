@@ -1,0 +1,36 @@
+{
+  "name": "@ns-experiment/image-cache",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "android": "./dist/index.js",
+      "ios": "./dist/index.js",
+      "macos": "./dist/index.js",
+      "windows": "./dist/index.js",
+      "linux": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@ns-experiment/kernel": "workspace:*"
+  },
+  "optionalDependencies": {
+    "@ns-experiment/image-cache-android": "workspace:*",
+    "@ns-experiment/image-cache-ios": "workspace:*",
+    "@ns-experiment/image-cache-windows": "workspace:*",
+    "@ns-experiment/image-cache-linux": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  }
+}

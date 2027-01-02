@@ -417,13 +417,15 @@ async function main() {
 
   const sdkIncludeDir = path.join(sdkDir, 'include');
 
-  // Zero Direct2D / zero custom canvas drawing: WinUI 3 (WindowsAppSDK) + DirectWrite + WIC + DWM
+  // WinUI 3 (WindowsAppSDK) + DirectWrite + Direct2D (ns/Canvas) + WIC + WinHTTP + DWM
   const libs = [
     importLib,
     masonWinStaticLib,
     'windowsapp.lib',
+    'd2d1.lib',
     'dwrite.lib',
     'windowscodecs.lib',
+    'winhttp.lib',
     'dwmapi.lib',
     'user32.lib',
     'gdi32.lib',

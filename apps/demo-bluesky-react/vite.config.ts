@@ -35,7 +35,7 @@ export default defineConfig({
       '@ns-experiment/core': path.resolve(__dirname, '../../packages/runtime/core/src/index.ts'),
       '@ns-experiment/compat': path.resolve(__dirname, '../../packages/runtime/compat/core/src/index.ts'),
       '@ns-experiment/host': path.resolve(__dirname, '../../packages/hosts/core/src/index.ts'),
-      '@ns-experiment/image-cache': path.resolve(__dirname, '../../packages/runtime/image-cache/src/index.ts'),
+      '@ns-experiment/image-cache': path.resolve(__dirname, '../../packages/runtime/image-cache/core/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/runtime/kernel/src/index.ts'),
       '@ns-experiment/react': path.resolve(__dirname, '../../packages/frameworks/react/src/index.ts'),
       '@ns-experiment/widget-animations': path.resolve(
@@ -52,11 +52,11 @@ export default defineConfig({
       ),
       '@ns-experiment/widget-media': path.resolve(
         __dirname,
-        '../../packages/widgets/media/src/index.ts',
+        '../../packages/widgets/media/core/src/index.ts',
       ),
       '@ns-experiment/widget-navigation': path.resolve(
         __dirname,
-        '../../packages/widgets/navigation/src/index.ts',
+        '../../packages/widgets/navigation/core/src/index.ts',
       ),
     },
   },

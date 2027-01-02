@@ -482,7 +482,7 @@ export function boot() {
       '@ns-experiment/widget-navigation': join(
         repoRoot,
         'packages',
-        'widgets', 'navigation',
+        'widgets', 'navigation', 'core',
         'src',
         'index.ts',
       ),

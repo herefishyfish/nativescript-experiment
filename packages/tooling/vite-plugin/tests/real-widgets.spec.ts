@@ -56,36 +56,67 @@ describe('zero-manifest inspection of real workspace widget packages', () => {
     ).toThrow(PlatformMismatchError);
   });
 
-  it('honestly reports mobile-only support for widget-collection-view-android, widget-media, and widget-navigation', () => {
+  it('honestly reports per-OS native support for split Wave A packages (collection-view, media, navigation, image-cache, canvas)', () => {
     const collectionAndroidPkg = inspectPackage(
       resolve(packagesRoot, 'widgets', 'collection-view', 'android'),
     );
     const collectionIosPkg = inspectPackage(
       resolve(packagesRoot, 'widgets', 'collection-view', 'ios'),
     );
-    const mediaPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'media'));
-    const navPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'navigation'));
+    const mediaAndroidPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'media', 'android'));
+    const mediaIosPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'media', 'ios'));
+    const mediaWinPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'media', 'windows'));
+    const mediaLinuxPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'media', 'linux'));
+    const navAndroidPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'navigation', 'android'));
+    const navIosPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'navigation', 'ios'));
+    const navWinPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'navigation', 'windows'));
+    const navLinuxPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'navigation', 'linux'));
+    const imgWinPkg = inspectPackage(resolve(packagesRoot, 'runtime', 'image-cache', 'windows'));
+    const imgLinuxPkg = inspectPackage(resolve(packagesRoot, 'runtime', 'image-cache', 'linux'));
+    const canvasWinPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'canvas', 'windows'));
+    const canvasLinuxPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'canvas', 'linux'));
 
-    expect(collectionAndroidPkg.isUniversal).toBe(false);
-    expect(collectionAndroidPkg.signals.platformDirs).toEqual(['android']);
-    expect(collectionAndroidPkg.platforms).toEqual(['android']);
-    expect(collectionIosPkg.isUniversal).toBe(false);
-    expect(collectionIosPkg.signals.platformDirs).toEqual(['ios']);
-    expect(collectionIosPkg.platforms).toEqual(['ios']);
-
-    for (const pkg of [mediaPkg, navPkg]) {
+    for (const pkg of [collectionAndroidPkg, mediaAndroidPkg, navAndroidPkg]) {
       expect(pkg.isUniversal).toBe(false);
-      expect(pkg.signals.platformDirs).toEqual(['android', 'ios']);
-      expect(pkg.platforms).toEqual(['android', 'ios']);
+      expect(pkg.signals.platformDirs).toEqual(['android']);
+      expect(pkg.platforms).toEqual(['android']);
       expect(() => validatePlatformSupport([pkg], 'android')).not.toThrow();
-      expect(() => validatePlatformSupport([pkg], 'ios')).not.toThrow();
-      expect(() => validatePlatformSupport([pkg], 'windows')).toThrow(
-        PlatformMismatchError,
-      );
-      expect(() => validatePlatformSupport([pkg], 'linux')).toThrow(
-        PlatformMismatchError,
-      );
+      expect(() => validatePlatformSupport([pkg], 'windows')).toThrow(PlatformMismatchError);
     }
+    for (const pkg of [collectionIosPkg, mediaIosPkg, navIosPkg]) {
+      expect(pkg.isUniversal).toBe(false);
+      expect(pkg.signals.platformDirs).toEqual(['ios']);
+      expect(pkg.platforms).toEqual(['ios']);
+      expect(() => validatePlatformSupport([pkg], 'ios')).not.toThrow();
+      expect(() => validatePlatformSupport([pkg], 'linux')).toThrow(PlatformMismatchError);
+    }
+    for (const pkg of [mediaWinPkg, navWinPkg, imgWinPkg, canvasWinPkg]) {
+      expect(pkg.isUniversal).toBe(false);
+      expect(pkg.signals.platformDirs).toEqual(['windows']);
+      expect(pkg.platforms).toEqual(['windows']);
+      expect(() => validatePlatformSupport([pkg], 'windows')).not.toThrow();
+      expect(() => validatePlatformSupport([pkg], 'linux')).toThrow(PlatformMismatchError);
+    }
+    for (const pkg of [mediaLinuxPkg, navLinuxPkg, imgLinuxPkg, canvasLinuxPkg]) {
+      expect(pkg.isUniversal).toBe(false);
+      expect(pkg.signals.platformDirs).toEqual(['linux']);
+      expect(pkg.platforms).toEqual(['linux']);
+      expect(() => validatePlatformSupport([pkg], 'linux')).not.toThrow();
+      expect(() => validatePlatformSupport([pkg], 'windows')).toThrow(PlatformMismatchError);
+    }
+
+    expect(imgWinPkg.signals.nativePluginIds).toContain('ns/ImageCache');
+    expect(imgLinuxPkg.signals.nativePluginIds).toContain('ns/ImageCache');
+    expect(mediaWinPkg.signals.nativePluginIds).toContain('ns/VideoPlayer');
+    expect(mediaWinPkg.signals.nativePluginIds).toContain('ns/ImageViewer');
+    expect(mediaLinuxPkg.signals.nativePluginIds).toContain('ns/VideoPlayer');
+    expect(mediaLinuxPkg.signals.nativePluginIds).toContain('ns/ImageViewer');
+    expect(navWinPkg.signals.nativePluginIds).toContain('ns/ActionBar');
+    expect(navWinPkg.signals.nativePluginIds).toContain('ns/FragmentHost');
+    expect(navLinuxPkg.signals.nativePluginIds).toContain('ns/ActionBar');
+    expect(navLinuxPkg.signals.nativePluginIds).toContain('ns/FragmentHost');
+    expect(canvasWinPkg.signals.nativePluginIds).toContain('ns/Canvas');
+    expect(canvasLinuxPkg.signals.nativePluginIds).toContain('ns/Canvas');
   });
 
   it('validates real workspace @ns-experiment/core and @ns-experiment/compat cleanly on android, ios, windows, and linux', () => {

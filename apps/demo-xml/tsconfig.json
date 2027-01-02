@@ -13,7 +13,7 @@
       "@ns-experiment/widget-collection-view": ["../../packages/widgets/collection-view/core/src/index.ts"],
       "@ns-experiment/widget-animations": ["../../packages/widgets/animations/src/index.ts"],
       "@ns-experiment/widget-gestures": ["../../packages/widgets/gestures/src/index.ts"],
-      "@ns-experiment/widget-navigation": ["../../packages/widgets/navigation/src/index.ts"],
+      "@ns-experiment/widget-navigation": ["../../packages/widgets/navigation/core/src/index.ts"],
       "@ns-experiment/vite-plugin": ["../../packages/tooling/vite-plugin/src/index.ts"]
     }
   },
