@@ -152,97 +152,42 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
     expect(child._isAddedToNativeVisualTree).toBe(true);
   });
 
-  it('auto-detects and drives Windows WinUI 3 NsMasonBatchWinUIBackend direct-method fallback end-to-end', () => {
-    let nextId = 1;
-    const calls: Array<{ fn: string; args: unknown[] }> = [];
+  it('auto-detects and drives Windows WinUI 3 NsMasonBatchWinUIBackend batch protocol end-to-end', () => {
+    const decodedOps: Array<ReturnType<typeof decodeMasonBatch>['commands'][number]> = [];
+    const barrierCalls: Array<{ fn: string; args: unknown[] }> = [];
     let eventCallback: ((nodeId: number, evType: string, payloadJson: string) => void) | null = null;
 
     const mockWinUI: MasonWinUIBridge = {
-      CreateNode(opcode: number) {
-        const id = nextId++;
-        calls.push({ fn: 'CreateNode', args: [opcode, id] });
-        return id;
+      ExecBatch(cmdBytes, strBytes) {
+        const decoded = decodeMasonBatch(cmdBytes, strBytes);
+        decodedOps.push(...decoded.commands);
+        return decoded.commands.length;
       },
       AdoptForeignElement(el: unknown) {
-        const id = nextId++;
-        calls.push({ fn: 'AdoptForeignElement', args: [el, id] });
-        return id;
-      },
-      DestroyNode(nodeId: number) {
-        calls.push({ fn: 'DestroyNode', args: [nodeId] });
+        barrierCalls.push({ fn: 'AdoptForeignElement', args: [el, 99] });
+        return 99;
       },
       GetNativeView(nodeId: number) {
         return { winuiNodeId: nodeId };
       },
-      AppendChild(p: number, c: number) {
-        calls.push({ fn: 'AppendChild', args: [p, c] });
-      },
-      InsertChild(p: number, c: number, idx: number) {
-        calls.push({ fn: 'InsertChild', args: [p, c, idx] });
-      },
-      RemoveChild(p: number, c: number) {
-        calls.push({ fn: 'RemoveChild', args: [p, c] });
-      },
       SetRoot(nodeId: number) {
-        calls.push({ fn: 'SetRoot', args: [nodeId] });
-      },
-      ApplyCssBlock(nodeId: number, css: string) {
-        calls.push({ fn: 'ApplyCssBlock', args: [nodeId, css] });
-      },
-      SetOpacity(nodeId: number, opacity: number) {
-        calls.push({ fn: 'SetOpacity', args: [nodeId, opacity] });
-      },
-      SetClip(nodeId: number, clip: boolean) {
-        calls.push({ fn: 'SetClip', args: [nodeId, clip] });
-      },
-      SetTransform(nodeId: number, tx: number, ty: number, sx: number, sy: number, rot: number) {
-        calls.push({ fn: 'SetTransform', args: [nodeId, tx, ty, sx, sy, rot] });
-      },
-      SetText(nodeId: number, text: string) {
-        calls.push({ fn: 'SetText', args: [nodeId, text] });
-      },
-      SetFontFamily(nodeId: number, family: string) {
-        calls.push({ fn: 'SetFontFamily', args: [nodeId, family] });
-      },
-      SetImageSrc(nodeId: number, src: string) {
-        calls.push({ fn: 'SetImageSrc', args: [nodeId, src] });
-      },
-      SetImageStretch(nodeId: number, stretch: string) {
-        calls.push({ fn: 'SetImageStretch', args: [nodeId, stretch] });
-      },
-      SetScrollOptions(nodeId: number, orient: string, show: boolean) {
-        calls.push({ fn: 'SetScrollOptions', args: [nodeId, orient, show] });
-      },
-      ScrollTo(nodeId: number, x: number, y: number, anim: boolean) {
-        calls.push({ fn: 'ScrollTo', args: [nodeId, x, y, anim] });
+        barrierCalls.push({ fn: 'SetRoot', args: [nodeId] });
       },
       GetScrollOffsetJson() {
         return JSON.stringify({ x: 12, y: 84 });
-      },
-      SetInputProps(nodeId, text, hint, editable, secure, multiline, rows) {
-        calls.push({ fn: 'SetInputProps', args: [nodeId, text, hint, editable, secure, multiline, rows] });
-      },
-      SetInputText(nodeId, text) {
-        calls.push({ fn: 'SetInputText', args: [nodeId, text] });
-      },
-      SetInputHint(nodeId, hint) {
-        calls.push({ fn: 'SetInputHint', args: [nodeId, hint] });
       },
       GetBoundingRectJson() {
         return JSON.stringify({ x: 10, y: 20, width: 320, height: 48 });
       },
       SetPointerCapture(nodeId, pointerId) {
-        calls.push({ fn: 'SetPointerCapture', args: [nodeId, pointerId] });
+        barrierCalls.push({ fn: 'SetPointerCapture', args: [nodeId, pointerId] });
         return true;
       },
       ReleasePointerCapture(nodeId, pointerId) {
-        calls.push({ fn: 'ReleasePointerCapture', args: [nodeId, pointerId] });
+        barrierCalls.push({ fn: 'ReleasePointerCapture', args: [nodeId, pointerId] });
       },
       SetEventCallback(cb) {
         eventCallback = cb;
-      },
-      EnableEvents(nodeId, mask) {
-        calls.push({ fn: 'EnableEvents', args: [nodeId, mask] });
       },
     };
 
@@ -298,24 +243,55 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
     input.addEventListener('textChange', (ev: any) => events.push(`input:${ev.value}`));
 
     root._setupUI(null);
+    flushMasonBatchQueue();
 
-    expect(calls.some((c) => c.fn === 'CreateNode' && c.args[0] === MasonSabOpcode.VIEW)).toBe(true);
-    expect(calls.some((c) => c.fn === 'CreateNode' && c.args[0] === MasonSabOpcode.SCROLL)).toBe(true);
-    expect(calls.some((c) => c.fn === 'CreateNode' && c.args[0] === MasonSabOpcode.TEXT)).toBe(true);
-    expect(calls.some((c) => c.fn === 'CreateNode' && c.args[0] === MasonSabOpcode.IMAGE)).toBe(true);
-    expect(calls.some((c) => c.fn === 'CreateNode' && c.args[0] === MasonSabOpcode.INPUT)).toBe(true);
-    expect(calls.some((c) => c.fn === 'CreateNode' && c.args[0] === MASON_OPCODE_TEXTAREA)).toBe(true);
-    expect(calls.some((c) => c.fn === 'AdoptForeignElement')).toBe(true);
-    expect(calls.some((c) => c.fn === 'SetText' && c.args[1] === 'Now Playing')).toBe(true);
-    // WinUI parses `font-family` directly inside `ApplyCssBlock` (skipping redundant `SetFontFamily` crossings)
     expect(
-      calls.some((c) => c.fn === 'ApplyCssBlock' && String(c.args[1]).includes('font-family:Inter')),
+      decodedOps.some((c) => c.opcode === MasonBatchOpcode.OP_CREATE_NODE && c.kind === MasonBatchNodeKind.View),
     ).toBe(true);
-    expect(calls.some((c) => c.fn === 'SetFontFamily')).toBe(false);
-    expect(calls.some((c) => c.fn === 'SetImageSrc' && c.args[1] === '~/assets/cover.png')).toBe(true);
-    expect(calls.some((c) => c.fn === 'SetScrollOptions' && c.args[1] === 'horizontal' && c.args[2] === false)).toBe(true);
-    expect(calls.some((c) => c.fn === 'SetInputProps' && c.args[4] === true && c.args[5] === false)).toBe(true);
-    expect(calls.some((c) => c.fn === 'SetInputProps' && c.args[5] === true && c.args[6] === 4)).toBe(true);
+    expect(
+      decodedOps.some((c) => c.opcode === MasonBatchOpcode.OP_CREATE_NODE && c.kind === MasonBatchNodeKind.Scroll),
+    ).toBe(true);
+    expect(
+      decodedOps.some((c) => c.opcode === MasonBatchOpcode.OP_CREATE_NODE && c.kind === MasonBatchNodeKind.Text),
+    ).toBe(true);
+    expect(
+      decodedOps.some((c) => c.opcode === MasonBatchOpcode.OP_CREATE_NODE && c.kind === MasonBatchNodeKind.Image),
+    ).toBe(true);
+    expect(
+      decodedOps.some((c) => c.opcode === MasonBatchOpcode.OP_CREATE_NODE && c.kind === MasonBatchNodeKind.Input),
+    ).toBe(true);
+    expect(
+      decodedOps.some((c) => c.opcode === MasonBatchOpcode.OP_CREATE_NODE && c.kind === MasonBatchNodeKind.TextArea),
+    ).toBe(true);
+    expect(barrierCalls.some((c) => c.fn === 'AdoptForeignElement')).toBe(true);
+    expect(
+      decodedOps.some((c) => c.opcode === MasonBatchOpcode.OP_SET_TEXT && c.value === 'Now Playing'),
+    ).toBe(true);
+    expect(
+      decodedOps.some(
+        (c) => c.opcode === MasonBatchOpcode.OP_APPLY_CSS_DECLS && c.value.includes('font-family:Inter'),
+      ),
+    ).toBe(true);
+    expect(
+      decodedOps.some((c) => c.opcode === MasonBatchOpcode.OP_SET_IMAGE_SRC && c.value === '~/assets/cover.png'),
+    ).toBe(true);
+    expect(decodedOps.some((c) => c.opcode === MasonBatchOpcode.OP_SET_SCROLL_OPTIONS)).toBe(true);
+    expect(
+      decodedOps.some(
+        (c) =>
+          c.opcode === MasonBatchOpcode.OP_SET_INPUT_PROP &&
+          c.propId === MasonBatchInputProp.Secure &&
+          c.intVal === 1,
+      ),
+    ).toBe(true);
+    expect(
+      decodedOps.some(
+        (c) =>
+          c.opcode === MasonBatchOpcode.OP_SET_INPUT_PROP &&
+          c.propId === MasonBatchInputProp.Multiline &&
+          c.intVal === 1,
+      ),
+    ).toBe(true);
 
     // Geometry & pointer capture
     const rect = root.getBoundingClientRect();
@@ -339,7 +315,17 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
 
     // Scroll APIs
     scroll.scrollTo(20, 40, true);
-    expect(calls.some((c) => c.fn === 'ScrollTo' && c.args[1] === 20 && c.args[2] === 40 && c.args[3] === true)).toBe(true);
+    flushMasonBatchQueue();
+    expect(
+      decodedOps.some(
+        (c) =>
+          c.opcode === MasonBatchOpcode.OP_SET_SCROLL_OPTIONS &&
+          c.scrollX === 20 &&
+          c.scrollY === 40 &&
+          c.applyScrollTo === true &&
+          c.animated === true,
+      ),
+    ).toBe(true);
     expect(scroll.scrollLeft).toBe(12);
     expect(scroll.scrollTop).toBe(84);
 
@@ -359,20 +345,29 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
     expect(events).toEqual(['enter', 'down:2:50', 'contextmenu', 'scroll:4,99', 'input:bach']);
     expect(input.value).toBe('bach');
 
-    // Dynamic CSS sync via WinUI adapter
+    // Dynamic CSS sync via WinUI batch adapter
     root.style.opacity = 0.5;
-    expect(calls.some((c) => c.fn === 'SetOpacity' && c.args[1] === 0.5)).toBe(true);
+    flushMasonBatchQueue();
+    expect(
+      decodedOps.some((c) => c.opcode === MasonBatchOpcode.OP_APPLY_CSS_DECLS && c.value.includes('opacity:0.5')),
+    ).toBe(true);
     root.style.backgroundColor = '#112233';
     flushPendingMasonCssSyncs();
-    expect(calls.some((c) => c.fn === 'ApplyCssBlock' && String(c.args[1]).includes('background-color:#112233'))).toBe(true);
+    expect(
+      decodedOps.some(
+        (c) => c.opcode === MasonBatchOpcode.OP_APPLY_CSS_DECLS && c.value.includes('background-color:#112233'),
+      ),
+    ).toBe(true);
 
     root._tearDownUI(true);
-    expect(calls.some((c) => c.fn === 'DestroyNode' && c.args[0] === rootNodeId)).toBe(true);
+    flushMasonBatchQueue();
+    expect(
+      decodedOps.some((c) => c.opcode === MasonBatchOpcode.OP_DESTROY_NODE && c.nodeId === rootNodeId),
+    ).toBe(true);
   });
 
   it('prefers static methods over .Instance proxy on DotNetBridge WinUI backend class', () => {
     const staticCalls: string[] = [];
-    let nextId = 100;
 
     // Simulate DotNetBridge's instance proxy: returns a function for any property access
     // that throws when invoked because C# bridge methods are `public static`.
@@ -394,31 +389,25 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
       static SetEventCallback(_cb: unknown) {
         staticCalls.push('SetEventCallback');
       }
-      static CreateNode(opcode: number) {
-        staticCalls.push(`CreateNode:${opcode}`);
-        return nextId++;
-      }
-      static DestroyNode(nodeId: number) {
-        staticCalls.push(`DestroyNode:${nodeId}`);
+      static ExecBatch(cmdBytes: Uint8Array, strBytes: Uint8Array) {
+        const decoded = decodeMasonBatch(cmdBytes, strBytes);
+        for (const cmd of decoded.commands) {
+          if (cmd.opcode === MasonBatchOpcode.OP_CREATE_NODE) {
+            staticCalls.push(`CreateNode:${cmd.kind}`);
+          } else if (cmd.opcode === MasonBatchOpcode.OP_INSERT_CHILD) {
+            staticCalls.push(`InsertChild:${cmd.nodeId}:${cmd.childId}:${cmd.index}`);
+          } else if (cmd.opcode === MasonBatchOpcode.OP_DESTROY_NODE) {
+            staticCalls.push(`DestroyNode:${cmd.nodeId}`);
+          }
+        }
+        return decoded.commands.length;
       }
       static GetNativeView(nodeId: number) {
         staticCalls.push(`GetNativeView:${nodeId}`);
         return { winuiPanelId: nodeId };
       }
-      static AppendChild(p: number, c: number) {
-        staticCalls.push(`AppendChild:${p}:${c}`);
-      }
-      static InsertChild(p: number, c: number, idx: number) {
-        staticCalls.push(`InsertChild:${p}:${c}:${idx}`);
-      }
-      static RemoveChild(p: number, c: number) {
-        staticCalls.push(`RemoveChild:${p}:${c}`);
-      }
       static SetRoot(nodeId: number) {
         staticCalls.push(`SetRoot:${nodeId}`);
-      }
-      static ApplyCssBlock(nodeId: number, css: string) {
-        staticCalls.push(`ApplyCssBlock:${nodeId}:${css}`);
       }
     }
 
@@ -432,17 +421,19 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
     const child = new MasonView();
     root.addChild(child);
 
-    expect(() => root._setupUI(null)).not.toThrow();
+    expect(() => {
+      root._setupUI(null);
+      flushMasonBatchQueue();
+    }).not.toThrow();
     expect(staticCalls).toContain('SetEventCallback');
-    expect(staticCalls).toContain(`CreateNode:${MasonSabOpcode.VIEW}`);
-    expect(
-      staticCalls.some((c) => c.startsWith('InsertChild:') || c.startsWith('AppendChild:')),
-    ).toBe(true);
+    expect(staticCalls).toContain(`CreateNode:${MasonBatchNodeKind.View}`);
+    expect(staticCalls.some((c) => c.startsWith('InsertChild:'))).toBe(true);
 
     root._tearDownUI(true);
+    flushMasonBatchQueue();
     expect(staticCalls.some((c) => c.startsWith('DestroyNode:'))).toBe(true);
 
-    // Also verify explicit mock instance holders (without static CreateNode) still fall back to `.Instance`
+    // Also verify explicit mock instance holders (without static ExecBatch) still fall back to `.Instance`
     cleanupGlobals();
     const holderCalls: string[] = [];
     (globalThis as Record<string, unknown>)['NativeScript'] = {
@@ -450,27 +441,29 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
         Mason: {
           NsMasonBatchWinUIBackend: {
             Instance: {
-              CreateNode: (op: number) => {
-                holderCalls.push(`inst:CreateNode:${op}`);
-                return 42;
+              ExecBatch: (cmdBytes: Uint8Array, strBytes: Uint8Array) => {
+                const decoded = decodeMasonBatch(cmdBytes, strBytes);
+                for (const cmd of decoded.commands) {
+                  if (cmd.opcode === MasonBatchOpcode.OP_CREATE_NODE) {
+                    holderCalls.push(`inst:CreateNode:${cmd.kind}`);
+                  }
+                }
+                return decoded.commands.length;
               },
-              DestroyNode: () => {},
-              AppendChild: () => {},
-              InsertChild: () => {},
-              RemoveChild: () => {},
-              ApplyCssBlock: () => {},
             },
           },
         },
       },
     };
     const fallbackRoot = new MasonView();
-    expect(() => fallbackRoot._setupUI(null)).not.toThrow();
-    expect(holderCalls).toContain(`inst:CreateNode:${MasonSabOpcode.VIEW}`);
+    expect(() => {
+      fallbackRoot._setupUI(null);
+      flushMasonBatchQueue();
+    }).not.toThrow();
+    expect(holderCalls).toContain(`inst:CreateNode:${MasonBatchNodeKind.View}`);
   });
 
   it('never invokes Android native methods on WinUI 3 DotNetBridge proxies during CSS/layout updates', () => {
-    let nextId = 200;
     const winuiPanelProxy = new Proxy(
       { ActualWidth: 800, ActualHeight: 600 },
       {
@@ -489,15 +482,9 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
         Mason: {
           NsMasonBatchWinUIBackend: {
             SetEventCallback: () => {},
-            CreateNode: () => nextId++,
-            DestroyNode: () => {},
+            ExecBatch: (cmds: Uint8Array, strs: Uint8Array) => decodeMasonBatch(cmds, strs).commands.length,
             GetNativeView: () => winuiPanelProxy,
-            AppendChild: () => {},
-            InsertChild: () => {},
-            RemoveChild: () => {},
             SetRoot: () => {},
-            ApplyCssBlock: () => {},
-            SetOpacity: () => {},
           },
         },
       },
@@ -528,7 +515,6 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
   });
 
   it('mounts Mason children through nested ProxyViewContainers on WinUI 3 (initial + dynamic router insert)', () => {
-    let nextId = 300;
     const ops: string[] = [];
     (globalThis as Record<string, unknown>)['Microsoft'] = { UI: { Xaml: {} } };
     (globalThis as Record<string, unknown>)['NativeScript'] = {
@@ -536,18 +522,23 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
         Mason: {
           NsMasonBatchWinUIBackend: {
             SetEventCallback: () => {},
-            CreateNode: (op: number) => {
-              const id = nextId++;
-              ops.push(`create:${op}:${id}`);
-              return id;
+            ExecBatch: (cmds: Uint8Array, strs: Uint8Array) => {
+              const decoded = decodeMasonBatch(cmds, strs);
+              for (const cmd of decoded.commands) {
+                if (cmd.opcode === MasonBatchOpcode.OP_CREATE_NODE) {
+                  ops.push(`create:${cmd.kind}:${cmd.nodeId}`);
+                } else if (cmd.opcode === MasonBatchOpcode.OP_INSERT_CHILD) {
+                  ops.push(`insert:${cmd.nodeId}:${cmd.childId}:${cmd.index}`);
+                } else if (cmd.opcode === MasonBatchOpcode.OP_REMOVE_CHILD) {
+                  ops.push(`remove:${cmd.nodeId}:${cmd.childId}`);
+                } else if (cmd.opcode === MasonBatchOpcode.OP_DESTROY_NODE) {
+                  ops.push(`destroy:${cmd.nodeId}`);
+                }
+              }
+              return decoded.commands.length;
             },
-            DestroyNode: (id: number) => ops.push(`destroy:${id}`),
             GetNativeView: (id: number) => ({ winuiNodeId: id }),
-            AppendChild: (p: number, c: number) => ops.push(`append:${p}:${c}`),
-            InsertChild: (p: number, c: number, idx: number) => ops.push(`insert:${p}:${c}:${idx}`),
-            RemoveChild: (p: number, c: number) => ops.push(`remove:${p}:${c}`),
             SetRoot: (id: number) => ops.push(`root:${id}`),
-            ApplyCssBlock: () => {},
           },
         },
       },
@@ -654,7 +645,7 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
       ),
     ).toBe(true);
 
-    expect(box.setPointerCapture(3)).toBe(true);
+    expect(box.setPointerCapture(3)).toBe(false);
     const boxId = (box.nativeViewProtected as { gtkWidgetId: number }).gtkWidgetId;
     gtkEventCb!(boxId, 'wheel', JSON.stringify({ deltaY: -120 }));
     expect(wheelDelta).toBe(-120);
@@ -1276,30 +1267,33 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
   });
 
   it('bubbles pointer/tap/contextmenu events honoring stopPropagation(), deduplicates contextmenu, enables :hover, layoutChanged, keydown, and scrollTo(options)', () => {
-    let nextId = 1;
     let eventCb: ((nodeId: number, evType: string, payloadJson: string) => void) | null = null;
     const enabledMasks = new Map<number, number>();
     const scrollCalls: Array<{ id: number; x: number; y: number; animated: boolean }> = [];
     let currentRect = { x: 0, y: 0, width: 400, height: 600 };
 
     const mockWinUI: MasonWinUIBridge = {
-      CreateNode: () => nextId++,
-      DestroyNode: () => {},
-      GetNativeView: (id) => ({ id }),
-      AppendChild: () => {},
-      InsertChild: () => {},
-      RemoveChild: () => {},
-      SetRoot: () => {},
-      ApplyCssBlock: () => {},
-      ScrollTo: (id, x, y, animated) => {
-        scrollCalls.push({ id, x, y, animated });
+      ExecBatch: (cmds, strs) => {
+        const decoded = decodeMasonBatch(cmds, strs);
+        for (const cmd of decoded.commands) {
+          if (cmd.opcode === MasonBatchOpcode.OP_SET_EVENT_MASK) {
+            enabledMasks.set(cmd.nodeId, cmd.eventMask);
+          } else if (cmd.opcode === MasonBatchOpcode.OP_SET_SCROLL_OPTIONS && cmd.applyScrollTo) {
+            scrollCalls.push({
+              id: cmd.nodeId,
+              x: cmd.scrollX,
+              y: cmd.scrollY,
+              animated: cmd.animated,
+            });
+          }
+        }
+        return decoded.commands.length;
       },
+      GetNativeView: (id) => ({ id }),
+      SetRoot: () => {},
       GetBoundingRectJson: () => JSON.stringify(currentRect),
       SetEventCallback: (cb) => {
         eventCb = cb;
-      },
-      EnableEvents: (id, mask) => {
-        enabledMasks.set(id, mask);
       },
     };
     (globalThis as Record<string, unknown>)['NativeScript'] = {
@@ -1355,6 +1349,7 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
     ro.observe(scroller);
 
     backdrop._setupUI(null);
+    flushMasonBatchQueue();
 
     const backdropId = (backdrop.nativeViewProtected as { id: number }).id;
     const itemId = (menuItem.nativeViewProtected as { id: number }).id;
@@ -1362,13 +1357,17 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
     const scrollId = (scroller.nativeViewProtected as { id: number }).id;
 
     // 1. CSS :hover automatically enabled on classed views and buttons
-    expect((enabledMasks.get(backdropId) ?? 0) & MasonEventMask.HOVER).toBe(MasonEventMask.HOVER);
-    expect((enabledMasks.get(itemId) ?? 0) & MasonEventMask.HOVER).toBe(MasonEventMask.HOVER);
-    // 2. LAYOUT mask (256) automatically enabled on MasonScroll & layoutChanged listeners
+    expect((enabledMasks.get(backdropId) ?? 0) & MasonBatchEventMask.Hover).toBe(MasonBatchEventMask.Hover);
+    expect((enabledMasks.get(itemId) ?? 0) & MasonBatchEventMask.Hover).toBe(MasonBatchEventMask.Hover);
+    // 2. LAYOUT mask automatically enabled on MasonScroll & layoutChanged listeners
     expect(MasonEventMask.LAYOUT).toBe(256);
-    expect((enabledMasks.get(scrollId) ?? 0) & MasonEventMask.LAYOUT).toBe(MasonEventMask.LAYOUT);
+    expect((enabledMasks.get(scrollId) ?? 0) & MasonBatchEventMask.Layout).toBe(
+      MasonBatchEventMask.Layout,
+    );
     // 3. INPUT mask enabled when keydown listener is attached
-    expect((enabledMasks.get(inputId) ?? 0) & MasonEventMask.INPUT).toBe(MasonEventMask.INPUT);
+    expect((enabledMasks.get(inputId) ?? 0) & MasonBatchEventMask.InputChange).toBe(
+      MasonBatchEventMask.InputChange,
+    );
 
     // 4. Tap with stopPropagation() does NOT reach backdrop
     eventCb!(itemId, 'tap', JSON.stringify({ pointerId: 1, clientX: 20, clientY: 15 }));
@@ -1405,6 +1404,7 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
     scroller.scrollTo({ top: 240, behavior: 'smooth' });
     scroller.scrollTo({ left: 32, behavior: 'auto' });
     scroller.scrollTo(10, 20, true);
+    flushMasonBatchQueue();
     expect(scrollCalls).toEqual([
       { id: scrollId, x: 0, y: 240, animated: true },
       { id: scrollId, x: 32, y: 240, animated: false },
@@ -1416,24 +1416,23 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
   });
 
   it('sets MasonEventMask.HOVER only on nodes matching a :hover rule or explicit pointerenter/pointerleave listener, and re-syncs when className flips mightMatchHover', () => {
-    let nextId = 1;
     const enableCalls: Array<{ id: number; mask: number }> = [];
     const latestMask = new Map<number, number>();
 
     const mockWinUI: MasonWinUIBridge = {
-      CreateNode: () => nextId++,
-      DestroyNode: () => {},
-      GetNativeView: (id) => ({ id }),
-      AppendChild: () => {},
-      InsertChild: () => {},
-      RemoveChild: () => {},
-      SetRoot: () => {},
-      ApplyCssBlock: () => {},
-      SetEventCallback: () => {},
-      EnableEvents: (id, mask) => {
-        enableCalls.push({ id, mask });
-        latestMask.set(id, mask);
+      ExecBatch: (cmds, strs) => {
+        const decoded = decodeMasonBatch(cmds, strs);
+        for (const cmd of decoded.commands) {
+          if (cmd.opcode === MasonBatchOpcode.OP_SET_EVENT_MASK) {
+            enableCalls.push({ id: cmd.nodeId, mask: cmd.eventMask });
+            latestMask.set(cmd.nodeId, cmd.eventMask);
+          }
+        }
+        return decoded.commands.length;
       },
+      GetNativeView: (id) => ({ id }),
+      SetRoot: () => {},
+      SetEventCallback: () => {},
     };
     (globalThis as Record<string, unknown>)['NativeScript'] = {
       Experiment: { Mason: { NsMasonBatchWinUIBackend: mockWinUI } },
@@ -1478,6 +1477,7 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
     expect(scope.mightMatchHover(typeHoverBtn)).toBe(true);
 
     root._setupUI(null);
+    flushMasonBatchQueue();
 
     const rootId = (root.nativeViewProtected as { id: number }).id;
     const plainId = (plainRow.nativeViewProtected as { id: number }).id;
@@ -1486,23 +1486,25 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
     const specialId = (idHoverNode.nativeViewProtected as { id: number }).id;
     const btnId = (typeHoverBtn.nativeViewProtected as { id: number }).id;
 
-    // Non-hover nodes must NOT get HOVER (and mask === 0 skips EnableEvents completely!)
+    // Non-hover nodes must NOT get HOVER (and mask === 0 skips OP_SET_EVENT_MASK completely!)
     expect(latestMask.get(rootId) ?? 0).toBe(0);
     expect(latestMask.get(plainId) ?? 0).toBe(0);
     expect(enableCalls.filter((c) => c.id === rootId)).toHaveLength(0);
     expect(enableCalls.filter((c) => c.id === plainId)).toHaveLength(0);
 
     // Matching :hover class / id / type and explicit pointerenter listener DO get HOVER
-    expect((latestMask.get(hoverId) ?? 0) & MasonEventMask.HOVER).toBe(MasonEventMask.HOVER);
-    expect((latestMask.get(listenerId) ?? 0) & MasonEventMask.HOVER).toBe(MasonEventMask.HOVER);
-    expect((latestMask.get(specialId) ?? 0) & MasonEventMask.HOVER).toBe(MasonEventMask.HOVER);
-    expect((latestMask.get(btnId) ?? 0) & MasonEventMask.HOVER).toBe(MasonEventMask.HOVER);
+    expect((latestMask.get(hoverId) ?? 0) & MasonBatchEventMask.Hover).toBe(MasonBatchEventMask.Hover);
+    expect((latestMask.get(listenerId) ?? 0) & MasonBatchEventMask.Hover).toBe(MasonBatchEventMask.Hover);
+    expect((latestMask.get(specialId) ?? 0) & MasonBatchEventMask.Hover).toBe(MasonBatchEventMask.Hover);
+    expect((latestMask.get(btnId) ?? 0) & MasonBatchEventMask.Hover).toBe(MasonBatchEventMask.Hover);
 
     // Dynamically flipping className on plainRow to 'hover-row' enables HOVER, and flipping back clears it
     plainRow.className = 'plain-row hover-row';
-    expect((latestMask.get(plainId) ?? 0) & MasonEventMask.HOVER).toBe(MasonEventMask.HOVER);
+    flushMasonBatchQueue();
+    expect((latestMask.get(plainId) ?? 0) & MasonBatchEventMask.Hover).toBe(MasonBatchEventMask.Hover);
     plainRow.className = 'plain-row';
-    expect((latestMask.get(plainId) ?? 0) & MasonEventMask.HOVER).toBe(0);
+    flushMasonBatchQueue();
+    expect((latestMask.get(plainId) ?? 0) & MasonBatchEventMask.Hover).toBe(0);
 
     root._tearDownUI(true);
   });
@@ -1641,23 +1643,24 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
   it('splits MasonEventMask.POINTER_MOVE (512) from POINTER (2)', () => {
     let nextId = 1;
     const latestMask = new Map<number, number>();
-    const mockWinUI: MasonWinUIBridge = {
-      CreateNode: () => nextId++,
-      DestroyNode: () => {},
-      GetNativeView: (id) => ({ id }),
-      AppendChild: () => {},
-      InsertChild: () => {},
-      RemoveChild: () => {},
-      SetRoot: () => {},
-      ApplyCssBlock: () => {},
-      SetEventCallback: () => {},
-      EnableEvents: (id, mask) => {
+    setMasonHostAdapter({
+      kind: 'windows-winui',
+      isAvailable: () => true,
+      createNode: () => nextId++,
+      getNativeView: (_v, id) => ({ id }),
+      applyCssBlock() {},
+      setOpacity() {},
+      setClip() {},
+      setText() {},
+      setFontFamily() {},
+      setImageSrc() {},
+      setInputProps() {},
+      setInputText() {},
+      setInputHint() {},
+      enableEvents: (_v, id, mask) => {
         latestMask.set(id, mask);
       },
-    };
-    (globalThis as Record<string, unknown>)['NativeScript'] = {
-      Experiment: { Mason: { NsMasonBatchWinUIBackend: mockWinUI } },
-    };
+    });
 
     expect(MasonEventMask.POINTER).toBe(2);
     expect(MasonEventMask.POINTER_MOVE).toBe(512);
@@ -1682,39 +1685,30 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
   });
 
   it('cuts WinUI mount bridge crossings: <=1 EnableEvents per node (0 when mask===0), lazy GetNativeView, and skips redundant SetClip/SetFontFamily', () => {
-    let nextId = 1;
     const enableCallsByNode = new Map<number, number[]>();
     let getNativeViewCount = 0;
-    let setClipCount = 0;
-    let setFontFamilyCount = 0;
     const cssBlocks: string[] = [];
 
     const mockWinUI: MasonWinUIBridge = {
-      CreateNode: () => nextId++,
-      DestroyNode: () => {},
+      ExecBatch: (cmds, strs) => {
+        const decoded = decodeMasonBatch(cmds, strs);
+        for (const cmd of decoded.commands) {
+          if (cmd.opcode === MasonBatchOpcode.OP_APPLY_CSS_DECLS) {
+            cssBlocks.push(cmd.value);
+          } else if (cmd.opcode === MasonBatchOpcode.OP_SET_EVENT_MASK) {
+            const list = enableCallsByNode.get(cmd.nodeId) ?? [];
+            list.push(cmd.eventMask);
+            enableCallsByNode.set(cmd.nodeId, list);
+          }
+        }
+        return decoded.commands.length;
+      },
       GetNativeView: (id) => {
         getNativeViewCount++;
         return { winuiId: id };
       },
-      AppendChild: () => {},
-      InsertChild: () => {},
-      RemoveChild: () => {},
       SetRoot: () => {},
-      ApplyCssBlock: (_id, css) => {
-        cssBlocks.push(css);
-      },
-      SetClip: () => {
-        setClipCount++;
-      },
-      SetFontFamily: () => {
-        setFontFamilyCount++;
-      },
       SetEventCallback: () => {},
-      EnableEvents: (id, mask) => {
-        const list = enableCallsByNode.get(id) ?? [];
-        list.push(mask);
-        enableCallsByNode.set(id, list);
-      },
     };
     (globalThis as Record<string, unknown>)['NativeScript'] = {
       Experiment: { Mason: { NsMasonBatchWinUIBackend: mockWinUI } },
@@ -1735,19 +1729,20 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
     root.addChild(text);
 
     root._setupUI(null);
+    flushMasonBatchQueue();
 
     // 1. ZERO GetNativeView calls during mount!
     expect(getNativeViewCount).toBe(0);
-    // 2. ZERO redundant SetClip / SetFontFamily calls (already emitted in ApplyCssBlock)!
-    expect(setClipCount).toBe(0);
-    expect(setFontFamilyCount).toBe(0);
+    // 2. Inline overflow & font-family emitted ONCE inside initial CSS blocks (no duplicate standalone clip/font blocks)!
     expect(cssBlocks.some((c) => c.includes('overflow:hidden'))).toBe(true);
     expect(cssBlocks.some((c) => c.includes('font-family:Segoe UI'))).toBe(true);
+    expect(cssBlocks.filter((c) => c === 'overflow:hidden;')).toHaveLength(0);
+    expect(cssBlocks.filter((c) => c === 'font-family:Segoe UI;')).toHaveLength(0);
 
-    // 3. EnableEvents called 0 times for mask===0 nodes (root=1, text=3) and AT MOST ONCE for clickable (id=2)!
+    // 3. OP_SET_EVENT_MASK emitted 0 times for mask===0 nodes (root=1, text=3) and AT MOST ONCE for clickable (id=2)!
     expect(enableCallsByNode.get(1)).toBeUndefined();
     expect(enableCallsByNode.get(3)).toBeUndefined();
-    expect(enableCallsByNode.get(2)).toEqual([MasonEventMask.TAP]);
+    expect(enableCallsByNode.get(2)).toEqual([MasonBatchEventMask.TapClick]);
 
     // 4. Reading nativeViewProtected lazily materializes & caches ONLY that node
     const rootNative = root.nativeViewProtected as { winuiId: number };

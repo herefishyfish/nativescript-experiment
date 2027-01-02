@@ -1,27 +1,27 @@
 /**
- * CSS `transition` parser & runtime manager for `@ns-experiment/compat`.
+ * CSS `transition` parser & `"NSA1"` / `AnimationClock` runtime driver for `@ns-experiment/compat`.
  *
- * Supports `transition` shorthand and `transition-property`, `transition-duration`,
- * `transition-timing-function`, `transition-delay` longhands (comma-separated lists,
- * `all`, `none`, `cubic-bezier(...)`, `spring`, seconds/ms).
- *
- * Offloads to `"NSA1"` via `HOST_ANIM_SUBMIT` on SAB-backed views and runs deterministic
- * frame interpolation via `AnimationClock` in headless mode, retargeting seamlessly when
- * a property changes mid-flight (e.g. class toggle or `:pressed` visual state).
+ * Delegates shared easing/time parsing to `./animation-core.ts` and shared animatable track
+ * metadata, `"NSA1"` encoding, and stop sampling to `../animation-math.ts`.
  *
  * Zero circular dependency on `view.ts` or `animation.ts`.
  */
 
 import {
+  ANIMATABLE_TRACK_BY_NAME,
+  ANIMATABLE_TRACK_LIST,
   allocateAnimId,
   encodeAnimProgram,
   estimateSpringDurationMs,
+  isSabAnimView,
+  isTransformViewProp,
   materializeColorArgb,
   parseColorArgb,
   parseLengthNumber,
   resolveCurveSpec,
   sampleTrackStops,
   scheduleAnimationTask,
+  type AnimatableTrackMeta,
   type ResolvedCurve,
 } from '../animation-math.js';
 import {
@@ -33,11 +33,13 @@ import {
   AnimCurveKind,
   AnimFlag,
   AnimKind,
-  AnimTrackProp,
-  type StandardSabSession,
 } from '../sab-android.js';
 import type { ViewBase } from '../view.js';
-import { timeConverter } from './keyframe-animation.js';
+import {
+  parseTimeMs,
+  splitCssCommaList,
+  timeConverter,
+} from './animation-core.js';
 
 export interface CssTransitionSpec {
   readonly property: string;
@@ -46,70 +48,7 @@ export interface CssTransitionSpec {
   readonly delayMs: number;
 }
 
-interface TransitionPropMeta {
-  readonly viewProp: string;
-  readonly cssName: string;
-  readonly trackProp: (typeof AnimTrackProp)[keyof typeof AnimTrackProp];
-  readonly kind: 'number' | 'color' | 'length';
-  readonly defaultValue: number;
-}
-
-const TRANSITIONABLE_LIST: readonly TransitionPropMeta[] = [
-  { viewProp: 'opacity', cssName: 'opacity', trackProp: AnimTrackProp.OPACITY, kind: 'number', defaultValue: 1 },
-  {
-    viewProp: 'backgroundColor',
-    cssName: 'background-color',
-    trackProp: AnimTrackProp.BACKGROUND_COLOR,
-    kind: 'color',
-    defaultValue: 0x00000000,
-  },
-  {
-    viewProp: 'translateX',
-    cssName: 'translate-x',
-    trackProp: AnimTrackProp.TRANSLATE_X,
-    kind: 'number',
-    defaultValue: 0,
-  },
-  {
-    viewProp: 'translateY',
-    cssName: 'translate-y',
-    trackProp: AnimTrackProp.TRANSLATE_Y,
-    kind: 'number',
-    defaultValue: 0,
-  },
-  { viewProp: 'scaleX', cssName: 'scale-x', trackProp: AnimTrackProp.SCALE_X, kind: 'number', defaultValue: 1 },
-  { viewProp: 'scaleY', cssName: 'scale-y', trackProp: AnimTrackProp.SCALE_Y, kind: 'number', defaultValue: 1 },
-  { viewProp: 'rotate', cssName: 'rotate', trackProp: AnimTrackProp.ROTATE, kind: 'number', defaultValue: 0 },
-  { viewProp: 'rotateX', cssName: 'rotate-x', trackProp: AnimTrackProp.ROTATE_X, kind: 'number', defaultValue: 0 },
-  { viewProp: 'rotateY', cssName: 'rotate-y', trackProp: AnimTrackProp.ROTATE_Y, kind: 'number', defaultValue: 0 },
-  { viewProp: 'width', cssName: 'width', trackProp: AnimTrackProp.WIDTH, kind: 'length', defaultValue: 0 },
-  { viewProp: 'height', cssName: 'height', trackProp: AnimTrackProp.HEIGHT, kind: 'length', defaultValue: 0 },
-  {
-    viewProp: 'borderRadius',
-    cssName: 'border-radius',
-    trackProp: AnimTrackProp.BORDER_RADIUS,
-    kind: 'number',
-    defaultValue: 0,
-  },
-  {
-    viewProp: 'androidElevation',
-    cssName: 'android-elevation',
-    trackProp: AnimTrackProp.ELEVATION,
-    kind: 'number',
-    defaultValue: 0,
-  },
-];
-
-const TRANSITIONABLE_BY_NAME = new Map<string, TransitionPropMeta>();
-for (const meta of TRANSITIONABLE_LIST) {
-  TRANSITIONABLE_BY_NAME.set(meta.cssName, meta);
-  TRANSITIONABLE_BY_NAME.set(meta.viewProp, meta);
-  TRANSITIONABLE_BY_NAME.set(meta.viewProp.toLowerCase(), meta);
-}
-
 const VALUE_SPLIT_RE = /\s+(?![^(]*\))/;
-const MULTIPLE_SPLIT_RE = /,(?![^(]*\))/;
-const TIME_TOKEN_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)m?s$/i;
 const TIMING_TOKEN_RE = /^(?:ease|linear|ease-in|ease-out|ease-in-out|spring|cubic-bezier\(.*\)|steps\(.*\))$/i;
 
 function normalizeTransitionPropName(raw: string): string {
@@ -117,7 +56,7 @@ function normalizeTransitionPropName(raw: string): string {
   if (lower === 'all' || lower === 'none' || lower === 'transform') {
     return lower;
   }
-  return TRANSITIONABLE_BY_NAME.get(lower)?.cssName ?? lower;
+  return ANIMATABLE_TRACK_BY_NAME.get(lower)?.cssName ?? lower;
 }
 
 /**
@@ -139,11 +78,8 @@ export function parseTransitionDeclarations(
   let delays: number[] = [];
 
   if (shorthand !== undefined) {
-    const entries = shorthand.split(MULTIPLE_SPLIT_RE);
-    for (const entry of entries) {
-      const trimmed = entry.trim();
-      if (!trimmed) continue;
-      const tokens = trimmed.split(VALUE_SPLIT_RE).filter(Boolean);
+    for (const entry of splitCssCommaList(shorthand)) {
+      const tokens = entry.split(VALUE_SPLIT_RE).filter(Boolean);
       let prop = 'all';
       let dur = 0;
       let durSeen = false;
@@ -151,7 +87,7 @@ export function parseTransitionDeclarations(
       let curve = resolveCurveSpec('ease');
 
       for (const tok of tokens) {
-        if (TIME_TOKEN_RE.test(tok)) {
+        if (parseTimeMs(tok) !== undefined) {
           if (!durSeen) {
             dur = timeConverter(tok);
             durSeen = true;
@@ -176,26 +112,21 @@ export function parseTransitionDeclarations(
   }
 
   if (propRaw !== undefined) {
-    props = propRaw
-      .split(MULTIPLE_SPLIT_RE)
+    props = splitCssCommaList(propRaw)
       .map((p) => normalizeTransitionPropName(p))
       .filter((p) => p.length > 0 && p !== 'none');
   }
   if (durRaw !== undefined) {
-    durations = durRaw
-      .split(MULTIPLE_SPLIT_RE)
-      .map((d) => timeConverter(d.trim()))
+    durations = splitCssCommaList(durRaw)
+      .map((d) => timeConverter(d))
       .filter((d) => Number.isFinite(d));
   }
   if (timingRaw !== undefined) {
-    curves = timingRaw
-      .split(MULTIPLE_SPLIT_RE)
-      .map((t) => resolveCurveSpec(t.trim()));
+    curves = splitCssCommaList(timingRaw).map((t) => resolveCurveSpec(t));
   }
   if (delayRaw !== undefined) {
-    delays = delayRaw
-      .split(MULTIPLE_SPLIT_RE)
-      .map((d) => timeConverter(d.trim()))
+    delays = splitCssCommaList(delayRaw)
+      .map((d) => timeConverter(d))
       .filter((d) => Number.isFinite(d));
   }
 
@@ -207,8 +138,7 @@ export function parseTransitionDeclarations(
   const out: CssTransitionSpec[] = [];
   for (let i = 0; i < props.length; i++) {
     const property = props[i]!;
-    const durationMs =
-      durations.length > 0 ? durations[i % durations.length]! : 0;
+    const durationMs = durations.length > 0 ? durations[i % durations.length]! : 0;
     const curve = curves.length > 0 ? curves[i % curves.length]! : defaultCurve;
     const delayMs = delays.length > 0 ? delays[i % delays.length]! : 0;
     const effectiveDuration =
@@ -233,7 +163,7 @@ interface ActivePropTransition {
 
 const activeTransitionsByView = new WeakMap<ViewBase, Map<string, ActivePropTransition>>();
 
-function getPropValueNumeric(view: ViewBase, meta: TransitionPropMeta): number {
+function getPropValueNumeric(view: ViewBase, meta: AnimatableTrackMeta): number {
   const raw = (view as unknown as Record<string, unknown>)[meta.viewProp];
   if (meta.kind === 'color') {
     return parseColorArgb(raw) ?? meta.defaultValue;
@@ -255,7 +185,7 @@ function findCssProperty(view: ViewBase, viewProp: string): CssProperty<any, any
   return undefined;
 }
 
-function writePropValueNumeric(view: ViewBase, meta: TransitionPropMeta, value: number): void {
+function writePropValueNumeric(view: ViewBase, meta: AnimatableTrackMeta, value: number): void {
   const nextVal = meta.kind === 'color' ? materializeColorArgb(value) : value;
   const desc = findCssProperty(view, meta.viewProp);
   if (desc) {
@@ -263,19 +193,18 @@ function writePropValueNumeric(view: ViewBase, meta: TransitionPropMeta, value: 
     desc.setCssValue(view, nextVal as any);
     return;
   }
-  const rec = view as unknown as Record<string, unknown>;
-  rec[meta.viewProp] = nextVal;
+  (view as unknown as Record<string, unknown>)[meta.viewProp] = nextVal;
 }
 
 function isPropertyPreviouslyApplied(
   view: ViewBase,
-  meta: TransitionPropMeta,
+  meta: AnimatableTrackMeta,
   appliedKeys?: ReadonlySet<string>,
 ): boolean {
   if (appliedKeys?.has(meta.cssName) || appliedKeys?.has(meta.viewProp)) {
     return true;
   }
-  if (isTransformProp(meta.viewProp) && appliedKeys?.has('transform')) {
+  if (isTransformViewProp(meta.viewProp) && appliedKeys?.has('transform')) {
     return true;
   }
   const desc = findCssProperty(view, meta.viewProp);
@@ -284,7 +213,7 @@ function isPropertyPreviouslyApplied(
 
 function findMatchingSpec(
   specs: readonly CssTransitionSpec[],
-  meta: TransitionPropMeta,
+  meta: AnimatableTrackMeta,
 ): CssTransitionSpec | undefined {
   let wildcard: CssTransitionSpec | undefined;
   let transformSpec: CssTransitionSpec | undefined;
@@ -293,7 +222,7 @@ function findMatchingSpec(
     if (s.property === meta.cssName) {
       return s;
     }
-    if (!transformSpec && s.property === 'transform' && isTransformProp(meta.viewProp)) {
+    if (!transformSpec && s.property === 'transform' && isTransformViewProp(meta.viewProp)) {
       transformSpec = s;
     }
     if (!wildcard && s.property === 'all') {
@@ -301,22 +230,6 @@ function findMatchingSpec(
     }
   }
   return transformSpec ?? wildcard;
-}
-
-function isTransformProp(viewProp: string): boolean {
-  return (
-    viewProp === 'translateX' ||
-    viewProp === 'translateY' ||
-    viewProp === 'scaleX' ||
-    viewProp === 'scaleY' ||
-    viewProp === 'rotate' ||
-    viewProp === 'rotateX' ||
-    viewProp === 'rotateY'
-  );
-}
-
-function isSabView(view: ViewBase): view is ViewBase & { _sabSession: StandardSabSession } {
-  return view._sabNodeId !== 0 && view._sabSession !== null && !view._sabHosted;
 }
 
 export class CssTransitionManager {
@@ -333,7 +246,7 @@ export class CssTransitionManager {
   ): Map<string, number> {
     const snap = new Map<string, number>();
     const activeMap = activeTransitionsByView.get(view);
-    for (const meta of TRANSITIONABLE_LIST) {
+    for (const meta of ANIMATABLE_TRACK_LIST) {
       const inflight = activeMap?.get(meta.viewProp);
       if (!inflight && !findMatchingSpec(specs, meta)) {
         continue;
@@ -357,7 +270,7 @@ export class CssTransitionManager {
   ): void {
     let activeMap = activeTransitionsByView.get(view);
 
-    for (const meta of TRANSITIONABLE_LIST) {
+    for (const meta of ANIMATABLE_TRACK_LIST) {
       const fromVal = beforeSnapshot.get(meta.viewProp);
       if (fromVal === undefined) {
         continue;
@@ -381,7 +294,6 @@ export class CssTransitionManager {
         continue;
       }
 
-      // Retarget any in-flight transition cleanly from its current interpolated value
       const startVal = existing ? existing.getCurrentValue() : fromVal;
       if (existing) {
         existing.cancel(true);
@@ -398,7 +310,6 @@ export class CssTransitionManager {
         activeTransitionsByView.set(view, activeMap);
       }
 
-      // Prevent 1-frame snap to `toVal` before interpolation starts
       writePropValueNumeric(view, meta, startVal);
 
       const handle = startSinglePropertyTransition(view, meta, startVal, toVal, spec, () => {
@@ -430,7 +341,7 @@ export class CssTransitionManager {
 
 function startSinglePropertyTransition(
   view: ViewBase,
-  meta: TransitionPropMeta,
+  meta: AnimatableTrackMeta,
   startVal: number,
   endVal: number,
   spec: CssTransitionSpec,
@@ -444,7 +355,7 @@ function startSinglePropertyTransition(
   let currentValue = startVal;
   const startedAtMs = Date.now();
 
-  if (isSabView(view)) {
+  if (isSabAnimView(view)) {
     const session = view._sabSession;
     const nodeId = view._sabNodeId;
     const animId = allocateAnimId();
@@ -470,8 +381,7 @@ function startSinglePropertyTransition(
 
     let done = false;
     session.registerAnimationListener(animId, (eventName) => {
-      if (eventName === 'anim:start') return;
-      if (done) return;
+      if (eventName === 'anim:start' || done) return;
       done = true;
       if (eventName === 'anim:finish') {
         currentValue = endVal;

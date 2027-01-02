@@ -1,20 +1,37 @@
 /**
- * Pure animation math, `"NSA1"` binary wire encoder, color interpolation, and deterministic
- * frame clock shared by `animation.ts`, `css/keyframe-animation.ts`, `css/transition.ts`,
- * and `navigation/transition.ts`.
+ * `"NSA1"` binary wire encoder, spring evaluator, shared animatable track metadata, and
+ * deterministic `AnimationClock` scheduler shared by `animation.ts`, `css/keyframe-animation.ts`,
+ * `css/transition.ts`, and `navigation/transition.ts`.
  *
+ * Delegates cubic-bezier, steps, color, and length math to `css/animation-core.ts`.
  * Intentionally avoids importing `view.ts` or `animation.ts` so CSS modules can consume it
  * with zero circular initialization risk.
  */
 
 import { CubicBezierAnimationCurve } from './core-types.js';
+import {
+  NAMED_BEZIER_POINTS,
+  cancelRafFallback,
+  evaluateCubicBezier,
+  evaluateSteps,
+  interpolateArgb,
+  parseColorToArgbRaw,
+  parseCubicBezierCoords,
+  parseLengthNumber,
+  parseStepsSpec,
+  readMonotonicNowMs,
+  scheduleRafFallback,
+} from './css/animation-core.js';
 import { parseCssColorValue, type CssColorLike } from './css/style.js';
 import {
   ANIM_PROGRAM_MAGIC,
   ANIM_PROGRAM_VERSION,
   AnimCurveKind,
   AnimTrackProp,
+  type StandardSabSession,
 } from './sab-android.js';
+
+export { evaluateCubicBezier, interpolateArgb, parseLengthNumber };
 
 export type AnimCurveKindValue = (typeof AnimCurveKind)[keyof typeof AnimCurveKind];
 export type AnimTrackPropValue = (typeof AnimTrackProp)[keyof typeof AnimTrackProp];
@@ -79,6 +96,70 @@ export function allocateAnimId(): number {
 }
 
 /* ============================================================================
+ * Shared Animatable Property Metadata (transitions & `@keyframes` SAB tracks)
+ * ============================================================================ */
+
+export interface AnimatableTrackMeta {
+  readonly viewProp: string;
+  readonly cssName: string;
+  readonly trackProp: AnimTrackPropValue;
+  readonly kind: 'number' | 'color' | 'length';
+  readonly defaultValue: number;
+}
+
+export const ANIMATABLE_TRACK_LIST: readonly AnimatableTrackMeta[] = Object.freeze([
+  { viewProp: 'opacity', cssName: 'opacity', trackProp: AnimTrackProp.OPACITY, kind: 'number', defaultValue: 1 },
+  {
+    viewProp: 'backgroundColor',
+    cssName: 'background-color',
+    trackProp: AnimTrackProp.BACKGROUND_COLOR,
+    kind: 'color',
+    defaultValue: 0x00000000,
+  },
+  { viewProp: 'translateX', cssName: 'translate-x', trackProp: AnimTrackProp.TRANSLATE_X, kind: 'number', defaultValue: 0 },
+  { viewProp: 'translateY', cssName: 'translate-y', trackProp: AnimTrackProp.TRANSLATE_Y, kind: 'number', defaultValue: 0 },
+  { viewProp: 'scaleX', cssName: 'scale-x', trackProp: AnimTrackProp.SCALE_X, kind: 'number', defaultValue: 1 },
+  { viewProp: 'scaleY', cssName: 'scale-y', trackProp: AnimTrackProp.SCALE_Y, kind: 'number', defaultValue: 1 },
+  { viewProp: 'rotate', cssName: 'rotate', trackProp: AnimTrackProp.ROTATE, kind: 'number', defaultValue: 0 },
+  { viewProp: 'rotateX', cssName: 'rotate-x', trackProp: AnimTrackProp.ROTATE_X, kind: 'number', defaultValue: 0 },
+  { viewProp: 'rotateY', cssName: 'rotate-y', trackProp: AnimTrackProp.ROTATE_Y, kind: 'number', defaultValue: 0 },
+  { viewProp: 'width', cssName: 'width', trackProp: AnimTrackProp.WIDTH, kind: 'length', defaultValue: 0 },
+  { viewProp: 'height', cssName: 'height', trackProp: AnimTrackProp.HEIGHT, kind: 'length', defaultValue: 0 },
+  { viewProp: 'borderRadius', cssName: 'border-radius', trackProp: AnimTrackProp.BORDER_RADIUS, kind: 'number', defaultValue: 0 },
+  { viewProp: 'androidElevation', cssName: 'android-elevation', trackProp: AnimTrackProp.ELEVATION, kind: 'number', defaultValue: 0 },
+]);
+
+export const ANIMATABLE_TRACK_BY_NAME: ReadonlyMap<string, AnimatableTrackMeta> = (() => {
+  const map = new Map<string, AnimatableTrackMeta>();
+  for (const meta of ANIMATABLE_TRACK_LIST) {
+    map.set(meta.cssName, meta);
+    map.set(meta.viewProp, meta);
+    map.set(meta.viewProp.toLowerCase(), meta);
+  }
+  return map;
+})();
+
+const TRANSFORM_VIEW_PROPS = new Set([
+  'translateX',
+  'translateY',
+  'scaleX',
+  'scaleY',
+  'rotate',
+  'rotateX',
+  'rotateY',
+]);
+
+export function isTransformViewProp(viewProp: string): boolean {
+  return TRANSFORM_VIEW_PROPS.has(viewProp);
+}
+
+export function isSabAnimView<T extends { _sabNodeId: number; _sabSession: StandardSabSession | null; _sabHosted: boolean }>(
+  view: T,
+): view is T & { _sabSession: StandardSabSession } {
+  return view._sabNodeId !== 0 && view._sabSession !== null && !view._sabHosted;
+}
+
+/* ============================================================================
  * `"NSA1"` Binary Program Encoder (byte-for-byte match to ns_kernel.h spec)
  * ============================================================================ */
 
@@ -86,22 +167,6 @@ const NSA1_HEADER_BYTES = 64;
 const NSA1_TRACK_HEADER_BYTES = 8;
 const NSA1_STOP_BYTES = 16;
 
-/**
- * Encode an `AnimProgram` into the canonical `"NSA1"` little-endian binary format:
- *
- * Header (64 bytes = 16 x u32 LE):
- *   [0] magic (0x4E534131)   [1] version (1)
- *   [2] animId               [3] kind
- *   [4] flags                [5] durationMs (f32 bits)
- *   [6] delayMs (f32 bits)   [7] iterations (f32 bits)
- *   [8] curveKind            [9..12] p0..p3 (f32 bits)
- *   [13] restParams          [14] trackCount
- *   [15] auxNodeId
- *
- * Followed by `trackCount` tracks:
- *   propId (u32), stopCount (u32),
- *   stopCount * (offset f32, value f32/u32, segCurve u32, stopFlags u32)
- */
 let compatScratchBuf = new ArrayBuffer(2048);
 let compatScratchU8 = new Uint8Array(compatScratchBuf);
 let compatScratchView = new DataView(compatScratchBuf);
@@ -189,41 +254,18 @@ export function encodeAnimProgram(program: AnimProgram): Uint8Array {
  * Curve Resolution & Deterministic Evaluators (Cubic-Bezier & Spring)
  * ============================================================================ */
 
-const CURVE_LINEAR: ResolvedCurve = Object.freeze({
-  kind: AnimCurveKind.LINEAR,
-  p0: 0,
-  p1: 0,
-  p2: 1,
-  p3: 1,
-});
-const CURVE_EASE: ResolvedCurve = Object.freeze({
-  kind: AnimCurveKind.EASE,
-  p0: 0.25,
-  p1: 0.1,
-  p2: 0.25,
-  p3: 1,
-});
-const CURVE_EASE_IN: ResolvedCurve = Object.freeze({
-  kind: AnimCurveKind.EASE_IN,
-  p0: 0.42,
-  p1: 0,
-  p2: 1,
-  p3: 1,
-});
-const CURVE_EASE_OUT: ResolvedCurve = Object.freeze({
-  kind: AnimCurveKind.EASE_OUT,
-  p0: 0,
-  p1: 0,
-  p2: 0.58,
-  p3: 1,
-});
-const CURVE_EASE_IN_OUT: ResolvedCurve = Object.freeze({
-  kind: AnimCurveKind.EASE_IN_OUT,
-  p0: 0.42,
-  p1: 0,
-  p2: 0.58,
-  p3: 1,
-});
+function makeNamedCurve(
+  kind: AnimCurveKindValue,
+  pts: readonly [number, number, number, number],
+): ResolvedCurve {
+  return Object.freeze({ kind, p0: pts[0], p1: pts[1], p2: pts[2], p3: pts[3] });
+}
+
+const CURVE_LINEAR = makeNamedCurve(AnimCurveKind.LINEAR, NAMED_BEZIER_POINTS.linear);
+const CURVE_EASE = makeNamedCurve(AnimCurveKind.EASE, NAMED_BEZIER_POINTS.ease);
+const CURVE_EASE_IN = makeNamedCurve(AnimCurveKind.EASE_IN, NAMED_BEZIER_POINTS['ease-in']);
+const CURVE_EASE_OUT = makeNamedCurve(AnimCurveKind.EASE_OUT, NAMED_BEZIER_POINTS['ease-out']);
+const CURVE_EASE_IN_OUT = makeNamedCurve(AnimCurveKind.EASE_IN_OUT, NAMED_BEZIER_POINTS['ease-in-out']);
 const CURVE_DEFAULT_SPRING: ResolvedCurve = Object.freeze({
   kind: AnimCurveKind.SPRING,
   p0: DEFAULT_SPRING_TENSION,
@@ -291,87 +333,24 @@ export function resolveCurveSpec(input: AnimationCurveInput | undefined): Resolv
     case 'spring':
       return CURVE_DEFAULT_SPRING;
     default: {
-      const bezierMatch = /^cubic-bezier\(\s*([^)]+)\s*\)$/i.exec(normalized);
-      if (bezierMatch && bezierMatch[1]) {
-        const nums = bezierMatch[1].split(',').map((s) => Number.parseFloat(s.trim()));
-        if (nums.length === 4 && nums.every((n) => Number.isFinite(n))) {
-          return {
-            kind: AnimCurveKind.CUBIC_BEZIER,
-            p0: Math.max(0, Math.min(1, nums[0]!)),
-            p1: nums[1]!,
-            p2: Math.max(0, Math.min(1, nums[2]!)),
-            p3: nums[3]!,
-          };
-        }
+      const coords = parseCubicBezierCoords(normalized, true);
+      if (coords) {
+        return {
+          kind: AnimCurveKind.CUBIC_BEZIER,
+          p0: coords[0],
+          p1: coords[1],
+          p2: coords[2],
+          p3: coords[3],
+        };
       }
-      const stepsMatch = /^steps\(\s*(\d+)(?:\s*,\s*(start|end|jump-start|jump-end))?\s*\)$/i.exec(
-        normalized,
-      );
-      if (stepsMatch && stepsMatch[1]) {
-        const count = Math.max(1, Number.parseInt(stepsMatch[1], 10));
-        const pos = stepsMatch[2]?.toLowerCase();
-        const isStart = pos === 'start' || pos === 'jump-start' ? 1 : 0;
-        return { kind: AnimCurveKind.STEPS, p0: count, p1: isStart, p2: 0, p3: 0 };
+      const steps = parseStepsSpec(normalized);
+      if (steps) {
+        const isStart = steps.position === 'start' || steps.position === 'jump-start' ? 1 : 0;
+        return { kind: AnimCurveKind.STEPS, p0: steps.count, p1: isStart, p2: 0, p3: 0 };
       }
       return CURVE_EASE;
     }
   }
-}
-
-function cubicCoord(u: number, p1: number, p2: number): number {
-  const inv = 1 - u;
-  return 3 * inv * inv * u * p1 + 3 * inv * u * u * p2 + u * u * u;
-}
-
-function cubicSlope(u: number, p1: number, p2: number): number {
-  const inv = 1 - u;
-  return 3 * inv * inv * p1 + 6 * inv * u * (p2 - p1) + 3 * u * u * (1 - p2);
-}
-
-/** Solve CSS cubic-bezier(x1, y1, x2, y2) at normalized progress `t` in `[0, 1]`. */
-export function evaluateCubicBezier(
-  t: number,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-): number {
-  if (t <= 0) return 0;
-  if (t >= 1) return 1;
-  if (x1 === y1 && x2 === y2) return t;
-
-  let u = t;
-  for (let i = 0; i < 6; i++) {
-    const err = cubicCoord(u, x1, x2) - t;
-    if (Math.abs(err) < 1e-6) {
-      return cubicCoord(u, y1, y2);
-    }
-    const slope = cubicSlope(u, x1, x2);
-    if (Math.abs(slope) < 1e-6) {
-      break;
-    }
-    u -= err / slope;
-    if (u < 0 || u > 1) {
-      break;
-    }
-  }
-
-  let lo = 0;
-  let hi = 1;
-  u = t;
-  for (let i = 0; i < 16; i++) {
-    const x = cubicCoord(u, x1, x2);
-    if (Math.abs(x - t) < 1e-6) {
-      break;
-    }
-    if (x < t) {
-      lo = u;
-    } else {
-      hi = u;
-    }
-    u = 0.5 * (lo + hi);
-  }
-  return cubicCoord(u, y1, y2);
 }
 
 /**
@@ -456,30 +435,21 @@ export function evaluateCurve(t: number, curve: ResolvedCurve, durationMs = DEFA
       const totalMs = durationMs > 0 ? durationMs : estimateSpringDurationMs(curve.p0, curve.p1, curve.p2, curve.p3);
       return evaluateSpring((t * totalMs) / 1000, curve.p0, curve.p1, curve.p2, curve.p3);
     }
-    case AnimCurveKind.STEPS: {
-      const count = Math.max(1, curve.p0);
-      const raw = t * count;
-      const step = curve.p1 !== 0 ? Math.ceil(raw) : Math.floor(raw);
-      return Math.max(0, Math.min(1, step / count));
-    }
+    case AnimCurveKind.STEPS:
+      return evaluateSteps(t, Math.max(1, curve.p0), curve.p1 !== 0 ? 'start' : 'end');
     default:
       return t;
   }
 }
 
 /* ============================================================================
- * Color & Length Interpolation Helpers
+ * Color Materialization & Stop Sampling
  * ============================================================================ */
 
 export function parseColorArgb(value: unknown): number | null {
-  if (value === undefined || value === null) {
-    return null;
-  }
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return value >>> 0;
-  }
-  if (typeof value === 'object' && 'argb' in value && typeof (value as CssColorLike).argb === 'number') {
-    return ((value as CssColorLike).argb) >>> 0;
+  const direct = parseColorToArgbRaw(value);
+  if (direct !== null) {
+    return direct;
   }
   try {
     const parsed = parseCssColorValue(value);
@@ -489,48 +459,8 @@ export function parseColorArgb(value: unknown): number | null {
   }
 }
 
-export function interpolateArgb(fromArgb: number, toArgb: number, t: number): number {
-  const f = fromArgb >>> 0;
-  const g = toArgb >>> 0;
-  const a0 = (f >>> 24) & 0xff;
-  const r0 = (f >>> 16) & 0xff;
-  const g0 = (f >>> 8) & 0xff;
-  const b0 = f & 0xff;
-
-  const a1 = (g >>> 24) & 0xff;
-  const r1 = (g >>> 16) & 0xff;
-  const g1 = (g >>> 8) & 0xff;
-  const b1 = g & 0xff;
-
-  const clampByte = (v: number): number => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
-  const a = clampByte(a0 + (a1 - a0) * t);
-  const r = clampByte(r0 + (r1 - r0) * t);
-  const gr = clampByte(g0 + (g1 - g0) * t);
-  const b = clampByte(b0 + (b1 - b0) * t);
-  return ((a << 24) | (r << 16) | (gr << 8) | b) >>> 0;
-}
-
 export function materializeColorArgb(argb: number): CssColorLike {
   return parseCssColorValue(argb >>> 0)!;
-}
-
-export function parseLengthNumber(value: unknown): number | null {
-  if (typeof value === 'number') {
-    return Number.isFinite(value) ? value : null;
-  }
-  if (typeof value === 'object' && value !== null && 'value' in value) {
-    const v = Number((value as { value: unknown }).value);
-    return Number.isFinite(v) ? v : null;
-  }
-  if (typeof value === 'string') {
-    const trimmed = value.trim().toLowerCase();
-    if (!trimmed || trimmed === 'auto' || trimmed === 'none' || trimmed.endsWith('%')) {
-      return null;
-    }
-    const n = Number.parseFloat(trimmed);
-    return Number.isFinite(n) ? n : null;
-  }
-  return null;
 }
 
 export interface EvaluatedStop {
@@ -595,35 +525,7 @@ let scheduledHandle: unknown = null;
 let lastTickAt = 0;
 
 function readNow(): number {
-  if (customClock !== null) {
-    return customClock.now();
-  }
-  return typeof performance !== 'undefined' && typeof performance.now === 'function'
-    ? performance.now()
-    : Date.now();
-}
-
-function defaultSchedule(callback: () => void): unknown {
-  const raf = (globalThis as { requestAnimationFrame?: (cb: () => void) => unknown })
-    .requestAnimationFrame;
-  if (typeof raf === 'function') {
-    return raf(callback);
-  }
-  const handle = setTimeout(callback, 16);
-  if (typeof handle === 'object' && handle !== null && 'unref' in handle) {
-    (handle as { unref: () => void }).unref();
-  }
-  return handle;
-}
-
-function defaultCancel(handle: unknown): void {
-  const caf = (globalThis as { cancelAnimationFrame?: (h: unknown) => void })
-    .cancelAnimationFrame;
-  if (typeof caf === 'function') {
-    caf(handle);
-    return;
-  }
-  clearTimeout(handle as ReturnType<typeof setTimeout>);
+  return customClock !== null ? customClock.now() : readMonotonicNowMs();
 }
 
 function cancelScheduledPump(): void {
@@ -635,7 +537,7 @@ function cancelScheduledPump(): void {
   if (customClock !== null) {
     customClock.cancel(h);
   } else {
-    defaultCancel(h);
+    cancelRafFallback(h);
   }
 }
 
@@ -654,7 +556,7 @@ function ensurePumpScheduled(): void {
       ensurePumpScheduled();
     }
   };
-  scheduledHandle = customClock !== null ? customClock.schedule(pump) : defaultSchedule(pump);
+  scheduledHandle = customClock !== null ? customClock.schedule(pump) : scheduleRafFallback(pump);
 }
 
 function runTaskTicks(deltaMs: number): number {

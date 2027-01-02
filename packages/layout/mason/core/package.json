@@ -24,6 +24,10 @@
       "types": "./dist/batch-protocol.d.ts",
       "default": "./dist/batch-protocol.js"
     },
+    "./color-parser": {
+      "types": "./dist/css-color-parser.d.ts",
+      "default": "./dist/css-color-parser.js"
+    },
     "./mason-host-next": {
       "types": "./dist/mason-host-next.d.ts",
       "default": "./dist/mason-host-next.js"

@@ -363,6 +363,16 @@ describe('MASON_BATCH_PROTOCOL v1 encoder & decoder (@ns-experiment/layout-mason
     expect(getNextMasonHost().getDisplayDensity()).toBe(2);
     expect(getNextMasonHost().getBatchTransport()).toBe(transport);
     expect(getNextMasonHost().parseColor('#ff0088')?.hex).toBe('#FF0088');
+    expect(getNextMasonHost().parseColor('rebeccapurple')?.argb).toBe(0xff663399);
+    expect(getNextMasonHost().parseColor('rgb(255 128 0 / 50%)')).toMatchObject({
+      r: 255,
+      g: 128,
+      b: 0,
+      a: 128,
+    });
+    expect(
+      getNextMasonHost().parseColor('color-mix(in srgb, #ff0000 50%, #0000ff 50%)')?.hex,
+    ).toBe('#800080');
 
     const adapter = new MasonNextBatchHostAdapter(transport);
     const root = adapter.createNode(MasonBatchNodeKind.View);

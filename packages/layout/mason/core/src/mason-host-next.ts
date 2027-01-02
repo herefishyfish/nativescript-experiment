@@ -13,6 +13,7 @@ import {
   type MasonBatchInputProp,
   type MasonBatchNodeKind,
 } from './batch-protocol.js';
+import { parseCssColorRaw } from './css-color-parser.js';
 
 export interface MasonNextColor {
   readonly r: number;
@@ -115,72 +116,17 @@ export function createNextMasonColor(a: number, r: number, g: number, b: number)
   return { r: cr, g: cg, b: cb, a: ca, argb, hex };
 }
 
-const BASIC_NAMED_COLORS: Readonly<Record<string, number>> = {
-  black: 0xff000000,
-  white: 0xffffffff,
-  red: 0xffff0000,
-  green: 0xff008000,
-  blue: 0xff0000ff,
-  yellow: 0xffffff00,
-  cyan: 0xff00ffff,
-  magenta: 0xffff00ff,
-  gray: 0xff808080,
-  grey: 0xff808080,
-  transparent: 0x00000000,
-};
-
 export function parseNextMasonColor(raw: string): MasonNextColor | null {
   if (typeof raw !== 'string') return null;
-  const text = raw.trim().toLowerCase();
-  if (!text) return null;
-
-  const named = BASIC_NAMED_COLORS[text];
-  if (named !== undefined) {
-    return createNextMasonColor(
-      (named >>> 24) & 0xff,
-      (named >>> 16) & 0xff,
-      (named >>> 8) & 0xff,
-      named & 0xff,
-    );
-  }
-
-  if (text.startsWith('#')) {
-    const hex = text.slice(1);
-    if (!/^[0-9a-f]+$/i.test(hex)) return null;
-    if (hex.length === 3 || hex.length === 4) {
-      const r = parseInt((hex[0] ?? '0') + (hex[0] ?? '0'), 16);
-      const g = parseInt((hex[1] ?? '0') + (hex[1] ?? '0'), 16);
-      const b = parseInt((hex[2] ?? '0') + (hex[2] ?? '0'), 16);
-      const a = hex.length === 4 ? parseInt((hex[3] ?? 'f') + (hex[3] ?? 'f'), 16) : 255;
-      return createNextMasonColor(a, r, g, b);
-    }
-    if (hex.length === 6) {
-      const n = parseInt(hex, 16);
-      return createNextMasonColor(255, (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff);
-    }
-    if (hex.length === 8) {
-      const n = parseInt(hex, 16);
-      return createNextMasonColor(n & 0xff, (n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff);
-    }
-    return null;
-  }
-
-  const m = /^rgba?\(([^)]+)\)$/.exec(text);
-  if (m && m[1]) {
-    const parts = m[1]
-      .trim()
-      .split(/[\s,/]+/)
-      .filter(Boolean);
-    if (parts.length !== 3 && parts.length !== 4) return null;
-    const r = Number(parts[0]);
-    const g = Number(parts[1]);
-    const b = Number(parts[2]);
-    const a = parts.length === 4 ? Number(parts[3]) * 255 : 255;
-    if (![r, g, b, a].every(Number.isFinite)) return null;
-    return createNextMasonColor(a, r, g, b);
-  }
-
-  return null;
+  const parsed = parseCssColorRaw(raw);
+  if (!parsed) return null;
+  const u = parsed.argb >>> 0;
+  return createNextMasonColor(
+    (u >>> 24) & 0xff,
+    (u >>> 16) & 0xff,
+    (u >>> 8) & 0xff,
+    u & 0xff,
+  );
 }
 
 function joinNextPath(...parts: string[]): string {

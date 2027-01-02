@@ -6,6 +6,8 @@
  * directly under `strictFunctionTypes`.
  */
 
+import { argbToRgbaU32, parseCssColorRaw } from './css/css-colors.js';
+
 export interface CompatRect {
   readonly x: number;
   readonly y: number;
@@ -188,27 +190,10 @@ export function compatF32ToU32(value: number): number {
   return u32Scratch[0] ?? 0;
 }
 
-const NAMED_COLORS: Record<string, number> = {
-  transparent: 0x00000000,
-  black: 0x000000ff,
-  white: 0xffffffff,
-  red: 0xff0000ff,
-  green: 0x008000ff,
-  lime: 0x00ff00ff,
-  blue: 0x0000ffff,
-  yellow: 0xffff00ff,
-  cyan: 0x00ffffff,
-  magenta: 0xff00ffff,
-  gray: 0x808080ff,
-  grey: 0x808080ff,
-  orange: 0xffa500ff,
-  purple: 0x800080ff,
-  pink: 0xffc0cbff,
-};
-
 /**
  * Parse a CSS color string (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`,
- * named colors) or numeric RGBA uint32 into canonical `0xRRGGBBAA` uint32.
+ * `hsl()`, `oklch()`, `color-mix()`, named colors) or numeric RGBA uint32 into canonical
+ * `0xRRGGBBAA` uint32 using the canonical CSS Color 4/5 parser.
  */
 export function parseColorToRgba(
   input:
@@ -240,10 +225,7 @@ export function parseColorToRgba(
       );
     }
     if (typeof input.argb === 'number') {
-      const u = input.argb >>> 0;
-      const a = (u >>> 24) & 0xff;
-      const rgb = u & 0xffffff;
-      return (((rgb << 8) | a) >>> 0);
+      return argbToRgbaU32(input.argb);
     }
     if (typeof input.hex === 'string') {
       return parseColorToRgba(input.hex);
@@ -251,57 +233,6 @@ export function parseColorToRgba(
     return parseColorToRgba(String(input));
   }
 
-  const trimmed = String(input).trim().toLowerCase();
-  if (trimmed === '') {
-    return 0x00000000;
-  }
-
-  const named = NAMED_COLORS[trimmed];
-  if (named !== undefined) {
-    return named >>> 0;
-  }
-
-  if (trimmed.startsWith('#')) {
-    const hex = trimmed.slice(1);
-    if (hex.length === 3) {
-      const r = parseInt(hex[0]! + hex[0]!, 16);
-      const g = parseInt(hex[1]! + hex[1]!, 16);
-      const b = parseInt(hex[2]! + hex[2]!, 16);
-      if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
-        return (((r & 0xff) << 24) | ((g & 0xff) << 16) | ((b & 0xff) << 8) | 0xff) >>> 0;
-      }
-    } else if (hex.length === 4) {
-      const r = parseInt(hex[0]! + hex[0]!, 16);
-      const g = parseInt(hex[1]! + hex[1]!, 16);
-      const b = parseInt(hex[2]! + hex[2]!, 16);
-      const a = parseInt(hex[3]! + hex[3]!, 16);
-      if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b) && !Number.isNaN(a)) {
-        return (((r & 0xff) << 24) | ((g & 0xff) << 16) | ((b & 0xff) << 8) | (a & 0xff)) >>> 0;
-      }
-    } else if (hex.length === 6) {
-      const rgb = parseInt(hex, 16);
-      if (!Number.isNaN(rgb)) {
-        return (((rgb & 0xffffff) << 8) | 0xff) >>> 0;
-      }
-    } else if (hex.length === 8) {
-      const rgba = parseInt(hex, 16);
-      if (!Number.isNaN(rgba)) {
-        return rgba >>> 0;
-      }
-    }
-  }
-
-  const rgbMatch = /^rgba?\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)(?:\s*,\s*([0-9.]+))?\s*\)$/.exec(
-    trimmed,
-  );
-  if (rgbMatch) {
-    const r = Math.max(0, Math.min(255, Math.round(Number(rgbMatch[1]))));
-    const g = Math.max(0, Math.min(255, Math.round(Number(rgbMatch[2]))));
-    const b = Math.max(0, Math.min(255, Math.round(Number(rgbMatch[3]))));
-    const aRaw = rgbMatch[4] !== undefined ? Number(rgbMatch[4]) : 1;
-    const a = Math.max(0, Math.min(255, Math.round(aRaw <= 1 ? aRaw * 255 : aRaw)));
-    return (((r & 0xff) << 24) | ((g & 0xff) << 16) | ((b & 0xff) << 8) | (a & 0xff)) >>> 0;
-  }
-
-  return 0x00000000;
+  const parsed = parseCssColorRaw(String(input));
+  return parsed ? argbToRgbaU32(parsed.argb) : 0x00000000;
 }
