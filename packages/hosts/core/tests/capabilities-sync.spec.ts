@@ -22,6 +22,7 @@ import {
 import { WEB_HOST_CAPABILITIES } from '../src/web-capabilities.js';
 import { ANDROID_HOST_CAPABILITIES } from '../../android/src/capabilities.js';
 import { IOS_HOST_CAPABILITIES } from '../../ios/src/capabilities.js';
+import { MACOS_HOST_CAPABILITIES } from '../../macos/src/capabilities.js';
 import {
   LINUX_DESKTOP_HOST_CAPABILITIES,
   LINUX_HOST_CAPABILITIES,
@@ -310,6 +311,7 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
     const allHosts: HostCapabilities[] = [
       ANDROID_HOST_CAPABILITIES,
       IOS_HOST_CAPABILITIES,
+      MACOS_HOST_CAPABILITIES,
       WINDOWS_HOST_CAPABILITIES,
       WINDOWS_DESKTOP_HOST_CAPABILITIES,
       LINUX_HOST_CAPABILITIES,
@@ -416,6 +418,17 @@ describe('Cross-platform HOST_CAPABILITIES sync & drift guard', () => {
       'utf8',
     );
     expect(iosCompatSwift).toContain('public final class NsStandardBackendIOS');
+
+    expect(MACOS_HOST_CAPABILITIES.platform).toBe('macos');
+    expect(MACOS_HOST_CAPABILITIES.css).toEqual(MACOS_MASON_CAPABILITIES.css);
+    expect(MACOS_HOST_CAPABILITIES.extensions.appkitHost).toBe(true);
+    expect(MACOS_HOST_CAPABILITIES.css.cursor).toBe(MACOS_MASON_CAPABILITIES.css.cursor);
+    const macHostSwift = readFileSync(
+      path.join(REPO_ROOT, 'packages/hosts/macos/platforms/macos/src/NsAppKitHost.swift'),
+      'utf8',
+    );
+    expect(macHostSwift).toContain('public final class NsAppKitHost');
+    expect(macHostSwift).toContain('accessibilityDisplayShouldReduceMotion');
   });
 
   it('Android HOST_CAPABILITIES aligns with ANDROID_MASON_CAPABILITIES and modular NsMasonBatchAndroid.kt', () => {

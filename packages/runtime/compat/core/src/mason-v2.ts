@@ -1610,6 +1610,34 @@ function createIOSBatchMasonAdapter(): MasonV2HostAdapter & { resetState(): void
       const b = resolveIOSBatchBridge();
       if (!b) return null;
       queue.flush();
+      // Prefer window-relative UIView coordinates (matching PointerEvent clientX/clientY
+      // in points, just like Android's getLocationInWindow / density).
+      const nativeView = b.getView?.(nodeId) ?? b.viewForNodeId?.(nodeId);
+      if (nativeView && typeof (nativeView as Record<string, unknown>)['convertRectToView'] === 'function') {
+        try {
+          const bounds = (nativeView as { bounds?: { origin?: { x: number; y: number }; size?: { width: number; height: number } } }).bounds;
+          if (bounds) {
+            const winRect = (
+              nativeView as {
+                convertRectToView(
+                  r: unknown,
+                  to: unknown,
+                ): { origin?: { x: number; y: number }; size?: { width: number; height: number } } | null;
+              }
+            ).convertRectToView(bounds, null);
+            if (winRect?.origin && winRect?.size && (winRect.size.width > 0 || winRect.size.height > 0)) {
+              return new MasonDOMRect(
+                winRect.origin.x,
+                winRect.origin.y,
+                winRect.size.width,
+                winRect.size.height,
+              );
+            }
+          }
+        } catch {
+          // Fall through to bridge getRect
+        }
+      }
       if (typeof b.getRect === 'function') {
         const r = b.getRect(nodeId);
         if (r && 'length' in r && r.length >= 4) {
@@ -1635,8 +1663,29 @@ function createIOSBatchMasonAdapter(): MasonV2HostAdapter & { resetState(): void
       }
       return null;
     },
-    setPointerCapture: () => true,
-    releasePointerCapture() {},
+    setPointerCapture(_v, nodeId, pointerId) {
+      const b = resolveIOSBatchBridge();
+      const nativeView = b?.getView?.(nodeId) ?? b?.viewForNodeId?.(nodeId);
+      if (nativeView && typeof (nativeView as Record<string, unknown>)['setPointerCapture'] === 'function') {
+        try {
+          (nativeView as { setPointerCapture(id: number): void }).setPointerCapture(pointerId);
+        } catch {
+          // ignore
+        }
+      }
+      return true;
+    },
+    releasePointerCapture(_v, nodeId, pointerId) {
+      const b = resolveIOSBatchBridge();
+      const nativeView = b?.getView?.(nodeId) ?? b?.viewForNodeId?.(nodeId);
+      if (nativeView && typeof (nativeView as Record<string, unknown>)['releasePointerCapture'] === 'function') {
+        try {
+          (nativeView as { releasePointerCapture(id: number): void }).releasePointerCapture(pointerId);
+        } catch {
+          // ignore
+        }
+      }
+    },
     enableEvents(_v, nodeId, mask) {
       queue.encoder.setEventMask(nodeId, translateMasonV2EventMaskToBatch(mask));
       queue.schedule();

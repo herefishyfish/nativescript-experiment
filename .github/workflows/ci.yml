@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  workspace-ts:
+    name: Build, Test & Wire Check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Enable Corepack & install dependencies
+        run: |
+          corepack enable
+          yarn install --immutable || yarn install
+      - name: Build all packages
+        run: yarn build
+      - name: Run unit test suites
+        run: yarn test
+      - name: Verify cross-language wire protocol
+        run: node scripts/check-wire-protocol.mjs
+
+  apple-swift:
+    name: iOS & macOS Swift Typecheck (Xcode)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Typecheck iOS UIKit host, compat, and widget Swift sources
+        run: |
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          TARGET="arm64-apple-ios14.0-simulator"
+          swiftc -typecheck -sdk "$SDK" -target "$TARGET" \
+            -module-name NsHostIOS \
+            packages/hosts/ios/platforms/ios/src/*.swift
+          # Combined single-module typecheck for compat + widgets against NsHostIOS types
+          mkdir -p /tmp/ns-ios-check
+          cp packages/hosts/ios/platforms/ios/src/*.swift /tmp/ns-ios-check/
+          cp packages/runtime/compat/ios/platforms/ios/src/*.swift /tmp/ns-ios-check/
+          cp packages/widgets/collection-view/ios/platforms/ios/src/*.swift /tmp/ns-ios-check/
+          cp packages/widgets/navigation/platforms/ios/src/*.swift /tmp/ns-ios-check/
+          cp packages/widgets/media/platforms/ios/src/*.swift /tmp/ns-ios-check/
+          cp packages/runtime/image-cache/platforms/ios/src/*.swift /tmp/ns-ios-check/
+          sed -i '' '/^import NsHostIOS$/d' /tmp/ns-ios-check/*.swift
+          swiftc -typecheck -sdk "$SDK" -target "$TARGET" \
+            -module-name NsExperimentIOS \
+            /tmp/ns-ios-check/*.swift
+      - name: Typecheck macOS AppKit host Swift sources
+        run: |
+          SDK=$(xcrun --sdk macosx --show-sdk-path)
+          swiftc -typecheck -sdk "$SDK" -target arm64-apple-macos13.0 \
+            -module-name NsHostMacOS \
+            packages/hosts/macos/platforms/macos/src/*.swift

@@ -79,7 +79,7 @@ public protocol NsIOSUiEventListener: AnyObject {
 /// Central iOS UIKit host runtime singleton.
 @objc(NsIOSRuntime)
 @objcMembers
-public final class NsIOSRuntime: NSObject, NsIOSHostContext {
+public final class NsIOSRuntime: NSObject, NsIOSHostContext, NsIOSAnimationHost {
     public static let shared = NsIOSRuntime()
 
     // Canonical SAB opcodes matching `packages/runtime/kernel/src/abi.ts`
@@ -105,11 +105,28 @@ public final class NsIOSRuntime: NSObject, NsIOSHostContext {
     public weak var uiEventListener: NsIOSUiEventListener?
 
     private var backends: [Int32: NsIOSLayoutBackend] = [:]
+    private var widgetPlugins: [Int32: NsIOSWidgetPlugin] = [:]
+    private var pluginByNodeId: [Int32: NsIOSWidgetPlugin] = [:]
     private var defaultBackendId: Int32 = 0
     private var viewsByNodeId: [Int32: UIView] = [:]
     private var backendByNodeId: [Int32: NsIOSLayoutBackend] = [:]
     private var rootNodeId: Int32 = 0
     private var tapRecognizers: [Int32: UITapGestureRecognizer] = [:]
+    public lazy var animationEngine: NsIOSAnimationEngine = NsIOSAnimationEngine(host: self)
+    public lazy var gestureCoordinator: NsIOSGestureCoordinator = NsIOSGestureCoordinator(host: self)
+
+    public func registerWidgetPlugin(_ plugin: NsIOSWidgetPlugin) {
+        widgetPlugins[plugin.widgetOpcode] = plugin
+    }
+
+    public func setGestureMask(_ maskRaw: Int32, forNode nodeId: Int32) {
+        guard let view = viewsByNodeId[nodeId] else { return }
+        gestureCoordinator.setGestureMask(NsIOSGestureMask(rawValue: maskRaw), forNode: nodeId, on: view)
+    }
+
+    public func emitAnimationEvent(_ nodeId: Int32, eventName: String, animId: String) {
+        emitValueEvent(nodeId, eventName: eventName, value: animId)
+    }
 
     public var displayScale: CGFloat {
         return UIScreen.main.scale
@@ -153,6 +170,11 @@ public final class NsIOSRuntime: NSObject, NsIOSHostContext {
     public func unregisterNativeView(_ nodeId: Int32) {
         viewsByNodeId.removeValue(forKey: nodeId)
         backendByNodeId.removeValue(forKey: nodeId)
+        if let plugin = pluginByNodeId.removeValue(forKey: nodeId) {
+            plugin.destroyView(nodeId: nodeId)
+        }
+        animationEngine.onNodeDestroyed(nodeId)
+        gestureCoordinator.removeGestures(forNode: nodeId)
         if let rec = tapRecognizers.removeValue(forKey: nodeId) {
             rec.view?.removeGestureRecognizer(rec)
         }
@@ -257,7 +279,11 @@ public final class NsIOSRuntime: NSObject, NsIOSHostContext {
         case NsIOSRuntime.opCreateNode:
             let widgetOpcode = arg0
             let backendHint = arg1
-            if let backend = resolveBackend(forOpcode: widgetOpcode, hintBackendId: backendHint),
+            if let plugin = widgetPlugins[widgetOpcode] {
+                let view = plugin.createView(nodeId: nodeId, host: self)
+                viewsByNodeId[nodeId] = view
+                pluginByNodeId[nodeId] = plugin
+            } else if let backend = resolveBackend(forOpcode: widgetOpcode, hintBackendId: backendHint),
                let view = backend.createNode(nodeId, widgetOpcode: widgetOpcode) {
                 viewsByNodeId[nodeId] = view
                 backendByNodeId[nodeId] = backend
@@ -291,13 +317,25 @@ public final class NsIOSRuntime: NSObject, NsIOSHostContext {
                 mountRootView(rootView, in: container)
             }
         case NsIOSRuntime.opSetPropI32:
-            backendByNodeId[nodeId]?.setPropI32(nodeId, propId: propId, value: arg0)
+            if let plugin = pluginByNodeId[nodeId] {
+                plugin.setPropI32(nodeId: nodeId, propId: propId, value: arg0)
+            } else {
+                backendByNodeId[nodeId]?.setPropI32(nodeId, propId: propId, value: arg0)
+            }
         case NsIOSRuntime.opSetPropF32:
             let fVal = Float(bitPattern: UInt32(bitPattern: arg0))
-            backendByNodeId[nodeId]?.setPropF32(nodeId, propId: propId, value: fVal, unit: arg1)
+            if let plugin = pluginByNodeId[nodeId] {
+                plugin.setPropF32(nodeId: nodeId, propId: propId, value: fVal, unit: arg1)
+            } else {
+                backendByNodeId[nodeId]?.setPropF32(nodeId, propId: propId, value: fVal, unit: arg1)
+            }
         case NsIOSRuntime.opSetPropStr:
             let str = decodeSlabString(slab, offset: arg0, length: arg1)
-            backendByNodeId[nodeId]?.setPropStr(nodeId, propId: propId, value: str)
+            if let plugin = pluginByNodeId[nodeId] {
+                plugin.setPropStr(nodeId: nodeId, propId: propId, value: str)
+            } else {
+                backendByNodeId[nodeId]?.setPropStr(nodeId, propId: propId, value: str)
+            }
         case NsIOSRuntime.opLayoutSetF32:
             let fVal = Float(bitPattern: UInt32(bitPattern: arg0))
             backendByNodeId[nodeId]?.setLayoutF32(nodeId, propId: propId, value: fVal, unit: arg1)

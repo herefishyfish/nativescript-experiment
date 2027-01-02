@@ -56,18 +56,29 @@ describe('zero-manifest inspection of real workspace widget packages', () => {
     ).toThrow(PlatformMismatchError);
   });
 
-  it('honestly reports Android-only support for widget-collection-view-android, widget-media, and widget-navigation', () => {
+  it('honestly reports mobile-only support for widget-collection-view-android, widget-media, and widget-navigation', () => {
     const collectionAndroidPkg = inspectPackage(
       resolve(packagesRoot, 'widgets', 'collection-view', 'android'),
+    );
+    const collectionIosPkg = inspectPackage(
+      resolve(packagesRoot, 'widgets', 'collection-view', 'ios'),
     );
     const mediaPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'media'));
     const navPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'navigation'));
 
-    for (const pkg of [collectionAndroidPkg, mediaPkg, navPkg]) {
+    expect(collectionAndroidPkg.isUniversal).toBe(false);
+    expect(collectionAndroidPkg.signals.platformDirs).toEqual(['android']);
+    expect(collectionAndroidPkg.platforms).toEqual(['android']);
+    expect(collectionIosPkg.isUniversal).toBe(false);
+    expect(collectionIosPkg.signals.platformDirs).toEqual(['ios']);
+    expect(collectionIosPkg.platforms).toEqual(['ios']);
+
+    for (const pkg of [mediaPkg, navPkg]) {
       expect(pkg.isUniversal).toBe(false);
-      expect(pkg.signals.platformDirs).toEqual(['android']);
-      expect(pkg.platforms).toEqual(['android']);
+      expect(pkg.signals.platformDirs).toEqual(['android', 'ios']);
+      expect(pkg.platforms).toEqual(['android', 'ios']);
       expect(() => validatePlatformSupport([pkg], 'android')).not.toThrow();
+      expect(() => validatePlatformSupport([pkg], 'ios')).not.toThrow();
       expect(() => validatePlatformSupport([pkg], 'windows')).toThrow(
         PlatformMismatchError,
       );

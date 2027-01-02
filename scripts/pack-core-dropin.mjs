@@ -713,11 +713,96 @@ ${masonBatchAndroidGradleSnippet}`;
     }
   }
 
+  // iOS UIKit native host + legacy compat + widget plugins (discovered by CocoaPods / NativeScript CLI)
+  const iosDstDir = path.join(pkgDir, 'platforms', 'ios');
+  const iosSrcDstDir = path.join(iosDstDir, 'src');
+  mkdirSync(iosSrcDstDir, { recursive: true });
+  const iosSourceDirs = [
+    path.join(repoRoot, 'packages', 'hosts', 'ios', 'platforms', 'ios', 'src'),
+    path.join(repoRoot, 'packages', 'runtime', 'compat', 'ios', 'platforms', 'ios', 'src'),
+    path.join(repoRoot, 'packages', 'runtime', 'image-cache', 'platforms', 'ios', 'src'),
+    path.join(repoRoot, 'packages', 'widgets', 'collection-view', 'ios', 'platforms', 'ios', 'src'),
+    path.join(repoRoot, 'packages', 'widgets', 'navigation', 'platforms', 'ios', 'src'),
+  ];
+  for (const dir of iosSourceDirs) {
+    if (!existsSync(dir)) continue;
+    for (const file of readdirSync(dir)) {
+      if (file.endsWith('.swift')) {
+        const srcText = readFileSync(path.join(dir, file), 'utf8').replace(/^import NsHostIOS\r?\n/gm, '');
+        writeFileSync(path.join(iosSrcDstDir, file), srcText, 'utf8');
+      }
+    }
+  }
+  if (withMason) {
+    const iosMasonSwift = path.join(
+      repoRoot,
+      'packages',
+      'layout',
+      'mason',
+      'ios',
+      'platforms',
+      'ios',
+      'src',
+      'NsMasonBatchIOS.swift',
+    );
+    if (existsSync(iosMasonSwift)) {
+      cpSync(iosMasonSwift, path.join(iosSrcDstDir, 'NsMasonBatchIOS.swift'));
+    }
+  }
+  const iosPodspec = [
+    'Pod::Spec.new do |s|',
+    "  s.name                  = 'NsExperimentCoreIOS'",
+    `  s.version               = '${version}'`,
+    "  s.summary               = 'NativeScript Next UIKit host, legacy compat layouts, and native widgets for iOS.'",
+    "  s.homepage              = 'https://nativescript.org'",
+    "  s.license               = { :type => 'Apache-2.0' }",
+    "  s.author                = 'NativeScript'",
+    "  s.source                = { :path => '.' }",
+    "  s.ios.deployment_target = '14.0'",
+    "  s.swift_version         = '5.9'",
+    "  s.source_files          = 'src/**/*.swift'",
+    "  s.frameworks            = 'UIKit', 'QuartzCore', 'Foundation'",
+    ...(withMason ? ["  s.dependency            'Mason'"] : []),
+    'end',
+    '',
+  ].join('\n');
+  writeFileSync(path.join(iosDstDir, 'NsExperimentCoreIOS.podspec'), iosPodspec, 'utf8');
+
+  // macOS AppKit host payload
+  const macosDstDir = path.join(pkgDir, 'platforms', 'macos');
+  const macosSrcDstDir = path.join(macosDstDir, 'src');
+  mkdirSync(macosSrcDstDir, { recursive: true });
+  const macosHostSwift = path.join(
+    repoRoot,
+    'packages',
+    'hosts',
+    'macos',
+    'platforms',
+    'macos',
+    'src',
+    'NsAppKitHost.swift',
+  );
+  if (existsSync(macosHostSwift)) {
+    cpSync(macosHostSwift, path.join(macosSrcDstDir, 'NsAppKitHost.swift'));
+  }
+  const macosPodspecSrc = path.join(
+    repoRoot,
+    'packages',
+    'hosts',
+    'macos',
+    'platforms',
+    'macos',
+    'NsHostMacOS.podspec',
+  );
+  if (existsSync(macosPodspecSrc)) {
+    cpSync(macosPodspecSrc, path.join(macosDstDir, 'NsHostMacOS.podspec'));
+  }
+
   const pkgJson = {
     name: '@nativescript/core',
     version,
     description:
-      'Experimental drop-in @nativescript/core replacement powered by @ns-experiment (Android, Windows WinUI 3, Linux GTK4, and Web).',
+      'Experimental drop-in @nativescript/core replacement powered by @ns-experiment (Android, iOS UIKit, macOS AppKit, Windows WinUI 3, Linux GTK4, and Web).',
     type: 'module',
     main: './index.js',
     module: './index.js',
@@ -734,6 +819,8 @@ ${masonBatchAndroidGradleSnippet}`;
     nativescript: {
       platforms: {
         android: '9.0.0',
+        ios: '9.0.0',
+        macos: '0.1.0-alpha.0',
         windows: '9.1.0',
         linux: '0.1.0-alpha.0',
       },

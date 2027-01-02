@@ -31,6 +31,10 @@ public final class NsAppKitHost {
     private var views: [UInt32: NSView] = [:]
     private weak var rootContainer: NSView?
 
+    public var reduceMotionEnabled: Bool {
+        return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
     public init(rootContainer: NSView? = nil) {
         self.rootContainer = rootContainer
     }

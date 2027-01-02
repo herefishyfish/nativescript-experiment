@@ -16,6 +16,7 @@
   },
   "optionalDependencies": {
     "@ns-experiment/widget-collection-view-android": "workspace:*",
+    "@ns-experiment/widget-collection-view-ios": "workspace:*",
     "@ns-experiment/widget-collection-view-linux": "workspace:*",
     "@ns-experiment/widget-collection-view-windows": "workspace:*"
   },

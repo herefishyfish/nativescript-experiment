@@ -10,6 +10,8 @@ import {
   type WidgetHandler,
 } from '@ns-experiment/kernel';
 
+export { MACOS_HOST_CAPABILITIES } from './capabilities.js';
+
 export type AppKitControlKind = 'NSView' | 'NSTextField' | 'NSImageView';
 
 export interface AppKitNativeBridge {
