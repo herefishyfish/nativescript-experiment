@@ -38,22 +38,22 @@ export default defineConfig({
   resolve: {
     dedupe: ['@angular/core', '@angular/common', '@angular/router', 'rxjs'],
     alias: {
-      '@nativescript/angular/forms': path.resolve(__dirname, '../../packages/angular/src/forms.ts'),
-      '@nativescript/angular': path.resolve(__dirname, '../../packages/angular/src/index.ts'),
-      '@ns-experiment/angular/forms': path.resolve(__dirname, '../../packages/angular/src/forms.ts'),
-      '@ns-experiment/angular': path.resolve(__dirname, '../../packages/angular/src/index.ts'),
-      '@ns-experiment/core': path.resolve(__dirname, '../../packages/core/src/index.ts'),
-      '@ns-experiment/host': path.resolve(__dirname, '../../packages/host/src/index.ts'),
-      '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/kernel/src/index.ts'),
+      '@nativescript/angular/forms': path.resolve(__dirname, '../../packages/frameworks/angular/src/forms.ts'),
+      '@nativescript/angular': path.resolve(__dirname, '../../packages/frameworks/angular/src/index.ts'),
+      '@ns-experiment/angular/forms': path.resolve(__dirname, '../../packages/frameworks/angular/src/forms.ts'),
+      '@ns-experiment/angular': path.resolve(__dirname, '../../packages/frameworks/angular/src/index.ts'),
+      '@ns-experiment/core': path.resolve(__dirname, '../../packages/runtime/core/src/index.ts'),
+      '@ns-experiment/host': path.resolve(__dirname, '../../packages/hosts/host/src/index.ts'),
+      '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/runtime/kernel/src/index.ts'),
       '@triniwiz/nativescript-masonkit/angular': path.resolve(
         __dirname,
-        '../../packages/layout-mason/src/angular.ts',
+        '../../packages/layout/mason/src/angular.ts',
       ),
       '@ns-experiment/layout-mason/angular': path.resolve(
         __dirname,
-        '../../packages/layout-mason/src/angular.ts',
+        '../../packages/layout/mason/src/angular.ts',
       ),
-      '@ns-experiment/layout-mason': path.resolve(__dirname, '../../packages/layout-mason/src/index.ts'),
+      '@ns-experiment/layout-mason': path.resolve(__dirname, '../../packages/layout/mason/src/index.ts'),
     },
   },
   plugins: [

@@ -56,7 +56,7 @@ Status: Accepted (Phase 1).
 
 Context: High-frequency UI mutations and off-thread Worker rendering require crossing the JS/native boundary with minimal marshalling overhead and zero per-call string copies.
 
-Decision: Standardize `ns_cmd_ring_t` over caller-provided little-endian `SharedArrayBuffer` memory with a 64-byte header (`16 x uint32_t`, magic `0x4E534B31` `"NSK1"`, version `1`, cache-line separated `write_idx`/`read_idx`), power-of-two 16-byte command slots (`word0 = opcode | (flags << 8) | (prop_id << 16)`, `node_id`, `arg0`, `arg1`), and a trailing UTF-8/binary data slab (`NS_CMD_FLAG_SLAB_PAYLOAD = 0x01`, `arg0 = offset`, `arg1 = byte_len`). Both C11 (`native/kernel/src/ns_kernel.c`) and TS (`packages/kernel/src/ring.ts`) perform CAS-guarded slab resets on drain and emit `OVERFLOW | SLAB_OVERFLOW` flags identically.
+Decision: Standardize `ns_cmd_ring_t` over caller-provided little-endian `SharedArrayBuffer` memory with a 64-byte header (`16 x uint32_t`, magic `0x4E534B31` `"NSK1"`, version `1`, cache-line separated `write_idx`/`read_idx`), power-of-two 16-byte command slots (`word0 = opcode | (flags << 8) | (prop_id << 16)`, `node_id`, `arg0`, `arg1`), and a trailing UTF-8/binary data slab (`NS_CMD_FLAG_SLAB_PAYLOAD = 0x01`, `arg0 = offset`, `arg1 = byte_len`). Both C11 (`native/kernel/src/ns_kernel.c`) and TS (`packages/runtime/kernel/src/ring.ts`) perform CAS-guarded slab resets on drain and emit `OVERFLOW | SLAB_OVERFLOW` flags identically.
 
 Consequence: Worker threads and main-thread JS batch arbitrary tree, layout, host, and UTF-8 string mutations lock-free and flush them in a single zero-copy `ns_kernel_flush()` call.
 
@@ -66,7 +66,7 @@ Status: Accepted (Phase 1).
 
 Context: Most UI apps benefit from CSS Flexbox/Grid via MasonKit (`mason-core`), while minimal GPU/canvas/game apps should pay zero bytes and zero CPU for layout engines or standard widgets they never import.
 
-Decision: Keep `ns_layout_vtable_t`, `ns_host_vtable_t`, and widget handlers (`0xA0..0xFF`) nullable and hot-swappable in `ns_kernel_t`. Implement `@ns-experiment/layout-mason` (`packages/layout-mason`) aligned byte-for-byte with MasonKit's CoW style buffer offsets (`style-keys.schema`) and C ABI (`ns_layout_mason.h/.c`), while proving zero-layout/zero-host/zero-widget boot in both CTest and Vitest.
+Decision: Keep `ns_layout_vtable_t`, `ns_host_vtable_t`, and widget handlers (`0xA0..0xFF`) nullable and hot-swappable in `ns_kernel_t`. Implement `@ns-experiment/layout-mason` (`packages/layout/mason`) aligned byte-for-byte with MasonKit's CoW style buffer offsets (`style-keys.schema`) and C ABI (`ns_layout_mason.h/.c`), while proving zero-layout/zero-host/zero-widget boot in both CTest and Vitest.
 
 Consequence: Layout engines (MasonKit, Yoga, or custom) and widgets remain decoupled plugins; canvas-only apps boot cleanly with `layout_vtable == NULL` and an empty widget registry.
 

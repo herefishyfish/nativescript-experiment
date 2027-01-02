@@ -5,7 +5,7 @@
 
 def nsAppResourcesDir = file(getAppResourcesPath()).canonicalFile
 def nsRepoRoot = new File(nsAppResourcesDir, "../../..").canonicalFile
-def nsHostAndroidDir = new File(nsRepoRoot, "packages/host-android/platforms/android").canonicalFile
+def nsHostAndroidDir = new File(nsRepoRoot, "packages/hosts/android/platforms/android").canonicalFile
 def nsCppDir = new File(nsHostAndroidDir, "src/main/cpp").canonicalFile
 def nsRepoRootUnix = nsRepoRoot.absolutePath.replace('\\', '/')
 
@@ -35,9 +35,9 @@ if (nsRuntimeAar.exists() && (!nsRuntimeStampFile.exists() || nsRuntimeStampFile
 def nsRuntimeJniDirUnix = nsRuntimeJniDir.absolutePath.replace('\\', '/')
 
 def nsWidgetKotlinDirs = [
-    new File(nsRepoRoot, "packages/widget-view/platforms/android/java"),
-    new File(nsRepoRoot, "packages/widget-text/platforms/android/java"),
-    new File(nsRepoRoot, "packages/widget-image/platforms/android/java"),
+    new File(nsRepoRoot, "packages/widgets/view/platforms/android/java"),
+    new File(nsRepoRoot, "packages/widgets/text/platforms/android/java"),
+    new File(nsRepoRoot, "packages/widgets/image/platforms/android/java"),
 ].findAll { it.exists() }
 
 android {

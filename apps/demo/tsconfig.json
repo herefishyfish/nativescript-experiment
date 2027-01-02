@@ -5,12 +5,12 @@
     "lib": ["ES2022", "DOM"],
     "types": ["node"],
     "paths": {
-      "@ns-experiment/kernel": ["../../packages/kernel/src/index.ts"],
-      "@ns-experiment/layout-mason": ["../../packages/layout-mason/src/index.ts"],
-      "@ns-experiment/widget-view": ["../../packages/widget-view/src/index.ts"],
-      "@ns-experiment/widget-text": ["../../packages/widget-text/src/index.ts"],
-      "@ns-experiment/widget-image": ["../../packages/widget-image/src/index.ts"],
-      "@ns-experiment/vite-plugin": ["../../packages/vite-plugin/src/index.ts"]
+      "@ns-experiment/kernel": ["../../packages/runtime/kernel/src/index.ts"],
+      "@ns-experiment/layout-mason": ["../../packages/layout/mason/src/index.ts"],
+      "@ns-experiment/widget-view": ["../../packages/widgets/view/src/index.ts"],
+      "@ns-experiment/widget-text": ["../../packages/widgets/text/src/index.ts"],
+      "@ns-experiment/widget-image": ["../../packages/widgets/image/src/index.ts"],
+      "@ns-experiment/vite-plugin": ["../../packages/tooling/vite-plugin/src/index.ts"]
     }
   },
   "include": ["src/**/*.ts", "tests/**/*.ts", "nativescript.config.ts", "vite.config.ts"]

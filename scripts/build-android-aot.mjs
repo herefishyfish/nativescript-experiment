@@ -15,7 +15,7 @@
  *   --verify-trace           Pass --verify-trace to ns-compiled
  *   --allow-core-mismatch    Pass --allow-core-mismatch to ns-compiled
  *   --widgets <aar>          Override path to widgets-release.aar
- *   --kit <stock|experiment> Select Android kit: stock (@nstudio) or experiment (packages/aot-kit-android)
+ *   --kit <stock|experiment> Select Android kit: stock (@nstudio) or experiment (packages/tooling/aot-kit-android)
  *   --doctor                 Run ns-compiled-doctor for Android instead of compiling
  *   --audit                  Audit the built release APK (size, .so, bundle.js, DEX, icons)
  *   --help, -h               Show usage
@@ -171,7 +171,7 @@ export function resolveNstudioKitAndroidDir(appDir) {
 }
 
 export function resolveExperimentKitDir() {
-  const dir = path.join(repoRoot, 'packages', 'aot-kit-android');
+  const dir = path.join(repoRoot, 'packages', 'tooling', 'aot-kit-android');
   if (!existsSync(path.join(dir, 'build.gradle.kts'))) {
     throw new Error(`Experimental AOT kit not found at ${dir}`);
   }
@@ -187,7 +187,7 @@ function kotlinStringLiteral(s) {
 }
 
 /**
- * Rewires a generated Android project's `:kit` projectDir to `packages/aot-kit-android`
+ * Rewires a generated Android project's `:kit` projectDir to `packages/tooling/aot-kit-android`
  * and injects `nstudioKitDir` in `gradle.properties` without touching `node_modules`.
  */
 export function applyExperimentKitHook(outDir, nstudioKitDir, experimentKitDir = resolveExperimentKitDir()) {

@@ -17,23 +17,23 @@ export default defineConfig({
   resolve: {
     dedupe: ['solid-js'],
     alias: {
-      '@ns-experiment/core': path.resolve(__dirname, '../../packages/core/src/index.ts'),
-      '@ns-experiment/host': path.resolve(__dirname, '../../packages/host/src/index.ts'),
-      '@ns-experiment/image-cache': path.resolve(__dirname, '../../packages/image-cache/src/index.ts'),
-      '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/kernel/src/index.ts'),
-      '@ns-experiment/layout-mason': path.resolve(__dirname, '../../packages/layout-mason/src/index.ts'),
-      '@ns-experiment/solid': path.resolve(__dirname, '../../packages/solid/src/index.ts'),
+      '@ns-experiment/core': path.resolve(__dirname, '../../packages/runtime/core/src/index.ts'),
+      '@ns-experiment/host': path.resolve(__dirname, '../../packages/hosts/host/src/index.ts'),
+      '@ns-experiment/image-cache': path.resolve(__dirname, '../../packages/runtime/image-cache/src/index.ts'),
+      '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/runtime/kernel/src/index.ts'),
+      '@ns-experiment/layout-mason': path.resolve(__dirname, '../../packages/layout/mason/src/index.ts'),
+      '@ns-experiment/solid': path.resolve(__dirname, '../../packages/frameworks/solid/src/index.ts'),
       '@ns-experiment/widget-animations': path.resolve(
         __dirname,
-        '../../packages/widget-animations/src/index.ts',
+        '../../packages/widgets/animations/src/index.ts',
       ),
       '@ns-experiment/widget-gestures': path.resolve(
         __dirname,
-        '../../packages/widget-gestures/src/index.ts',
+        '../../packages/widgets/gestures/src/index.ts',
       ),
       '@ns-experiment/widget-navigation': path.resolve(
         __dirname,
-        '../../packages/widget-navigation/src/index.ts',
+        '../../packages/widgets/navigation/src/index.ts',
       ),
     },
   },

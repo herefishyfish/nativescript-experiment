@@ -8,12 +8,12 @@ const jsonOutputFile = process.env['NS_VITEST_JSON_OUT'];
 export default defineConfig({
   resolve: {
     alias: {
-      '@ns-experiment/core': path.resolve(__dirname, '../../packages/core/src/index.ts'),
-      '@ns-experiment/host': path.resolve(__dirname, '../../packages/host/src/index.ts'),
-      '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/kernel/src/index.ts'),
-      '@ns-experiment/layout-mason': path.resolve(__dirname, '../../packages/layout-mason/src/index.ts'),
-      '@ns-experiment/react': path.resolve(__dirname, '../../packages/react/src/index.ts'),
-      '@ns-experiment/vite-plugin': path.resolve(__dirname, '../../packages/vite-plugin/src/index.ts'),
+      '@ns-experiment/core': path.resolve(__dirname, '../../packages/runtime/core/src/index.ts'),
+      '@ns-experiment/host': path.resolve(__dirname, '../../packages/hosts/host/src/index.ts'),
+      '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/runtime/kernel/src/index.ts'),
+      '@ns-experiment/layout-mason': path.resolve(__dirname, '../../packages/layout/mason/src/index.ts'),
+      '@ns-experiment/react': path.resolve(__dirname, '../../packages/frameworks/react/src/index.ts'),
+      '@ns-experiment/vite-plugin': path.resolve(__dirname, '../../packages/tooling/vite-plugin/src/index.ts'),
     },
   },
   test: {

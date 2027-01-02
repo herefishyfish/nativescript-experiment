@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Builds the compiled C++17 Linux GTK4 native platform-view Node-API addon
- * (`packages/host-linux/build/ns_linux_host.node`).
+ * (`packages/hosts/linux/build/ns_linux_host.node`).
  *
  * Zero-manifest native plugin auto-compilation:
  *  - Discovers external `platforms/linux/` widget plugins via `@ns-experiment/vite-plugin`
@@ -20,13 +20,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   getMasonNativeIncludeDir,
   resolveMasonPrebuiltLib,
-} from '../packages/layout-mason/native/resolve-prebuilt.mjs';
+} from '../packages/layout/mason/native/resolve-prebuilt.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 const hostPackageName = '@ns-experiment/host-linux';
-const hostPkgDir = path.join(repoRoot, 'packages', 'host-linux');
-const sharedDesktopDir = path.join(repoRoot, 'packages', 'host', 'native', 'desktop');
+const hostPkgDir = path.join(repoRoot, 'packages', 'hosts', 'linux');
+const sharedDesktopDir = path.join(repoRoot, 'packages', 'hosts', 'host', 'native', 'desktop');
 const masonNativeIncludeDir = getMasonNativeIncludeDir();
 const srcDir = path.join(hostPkgDir, 'platforms', 'linux', 'src');
 const napiIncludeDir = path.join(repoRoot, 'native', 'kernel-napi', 'include');
@@ -65,7 +65,7 @@ function shellQuote(str) {
 }
 
 async function loadVitePluginDiscovery() {
-  const vitePluginDir = path.join(repoRoot, 'packages', 'vite-plugin');
+  const vitePluginDir = path.join(repoRoot, 'packages', 'tooling', 'vite-plugin');
   const distEntry = path.join(vitePluginDir, 'dist', 'index.js');
   const srcInference = path.join(vitePluginDir, 'src', 'platform-inference.ts');
   const needsBuild =

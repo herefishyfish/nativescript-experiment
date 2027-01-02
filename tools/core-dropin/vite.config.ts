@@ -29,15 +29,15 @@ export default defineConfig({
   plugins: [androidNodeBuiltinShim()],
   resolve: {
     alias: {
-      '@ns-experiment/core': path.resolve(repoRoot, 'packages/core/src/index.ts'),
-      '@ns-experiment/compat/mason-v2-web': path.resolve(repoRoot, 'packages/compat/src/mason-v2-web.ts'),
-      '@ns-experiment/compat': path.resolve(repoRoot, 'packages/compat/src/index.ts'),
-      '@ns-experiment/kernel': path.resolve(repoRoot, 'packages/kernel/src/index.ts'),
+      '@ns-experiment/core': path.resolve(repoRoot, 'packages/runtime/core/src/index.ts'),
+      '@ns-experiment/compat/mason-v2-web': path.resolve(repoRoot, 'packages/runtime/compat/src/mason-v2-web.ts'),
+      '@ns-experiment/compat': path.resolve(repoRoot, 'packages/runtime/compat/src/index.ts'),
+      '@ns-experiment/kernel': path.resolve(repoRoot, 'packages/runtime/kernel/src/index.ts'),
       '@ns-experiment/widget-collection-view': path.resolve(
         repoRoot,
-        'packages/widget-collection-view/src/index.ts',
+        'packages/widgets/collection-view/src/index.ts',
       ),
-      '@ns-experiment/image-cache': path.resolve(repoRoot, 'packages/image-cache/src/index.ts'),
+      '@ns-experiment/image-cache': path.resolve(repoRoot, 'packages/runtime/image-cache/src/index.ts'),
     },
   },
   build: {

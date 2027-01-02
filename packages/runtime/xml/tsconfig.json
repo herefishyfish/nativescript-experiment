@@ -1,0 +1,15 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "types": ["node"],
+    "paths": {
+      "@ns-experiment/core": ["../core/dist/index.d.ts"],
+      "@ns-experiment/host": ["../../hosts/host/dist/index.d.ts"],
+      "@ns-experiment/kernel": ["../kernel/dist/index.d.ts"],
+      "@ns-experiment/layout-mason": ["../../layout/mason/dist/index.d.ts"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}

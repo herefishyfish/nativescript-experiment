@@ -189,7 +189,7 @@ Each mount phase below is the non-cumulative delta (`built`, `attach = attached 
 
 ### What Changed in Round 3 (Root-Cause Diagnosis & Fix of `relayout-resize/M`)
 
-1. **Primary Limiter — Taffy 1-way direct-mapped `Cache` conflict thrashing (`packages/layout-mason/crates/ns-mason-core/src/engine.rs`):**
+1. **Primary Limiter — Taffy 1-way direct-mapped `Cache` conflict thrashing (`packages/layout/mason/crates/ns-mason-core/src/engine.rs`):**
    - Profiling `tree-fanout/M` (1,098 nodes, alternating row/column flex with `flex-basis: 0`) revealed **48,235 `compute_child_layout` calls** and **18,810 `ComputeSize` cache misses** on `shrink` (and **9,008** on `grow`!) because Taffy's 1-way 9-slot `taffy::Cache` hashes `kw=Some(padding+border)` and `kw=Some(W)` into the exact same slot 1/2, constantly evicting each other within the same layout pass.
    - Replaced `taffy::Cache` with a compact **12-slot associative `LayoutCache`** (`MeasureLayoutEntry` = 28 bytes × 12 = 336 bytes inline — smaller than Taffy's ~420-byte `Cache`, O(1) `clear()`, bit-exact `AvailableSpace::is_roughly_equal` matching rules, 1 `final_layout` slot preserved).
    - Desktop Rust `--release` (`test_tree_fanout_m_resize_incremental`) dropped:
@@ -197,7 +197,7 @@ Each mount phase below is the non-cumulative delta (`built`, `attach = attached 
      - `shrink`: `3,645 µs → 808 µs` (**4.51x**, `ComputeSize` misses `18,810 → 2,561`),
      - `grow`: `1,754 µs → 233 µs` (**7.53x**, `ComputeSize` misses `9,008 → 9`).
    - Fused `round_layout_scaled` + `flatten_subtree` into a single zero-allocation DFS pass (`round_and_flatten_scaled`) using reusable `round_stack` & `dirty_slots` buffers on `MasonEngine`.
-2. **Secondary Limiter — Redundant Android `View.measure(EXACTLY)` & parent lookups in `applyDirtyRects` (`packages/layout-mason-android/.../NsMasonBackend.kt`):**
+2. **Secondary Limiter — Redundant Android `View.measure(EXACTLY)` & parent lookups in `applyDirtyRects` (`packages/layout/mason-android/.../NsMasonBackend.kt`):**
    - Skipped `view.measure(EXACTLY, EXACTLY)` on non-root `NsMasonRootLayout` and plain `android.view.View` leaves (whose exact pixel size is already resolved by Rust and whose `onMeasure` is a pure no-op `setMeasuredDimension`).
    - Deferred `applyDirtyRects()` from `onMeasure()` to `onLayout()` (`flushPendingDirtyRects`), added a steady-state fast path skipping `nodes[flatParentId]` + `resolveRealParentContainer` when `view.parent != null && prevFlatParentId == flatParentId`, and gated `NsMasonScrollView` checks on `scrollViewCount > 0`.
    - **Result on Pixel 7:** `relayout-resize/shrink/M` layout dropped **`9.9 → 4.0 ms` (2.48x)** and painted total **`32.6 → 25.5 ms`** (beating `compat-standard` `25.8 ms`); `grow/M` layout dropped **`6.2 → 3.3 ms` (1.87x)** and painted total **`14.3 → 11.8 ms`** (beating `compat-standard` `12.2 ms`).

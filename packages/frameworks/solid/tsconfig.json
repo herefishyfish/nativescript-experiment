@@ -1,0 +1,17 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "types": ["node"],
+    "paths": {
+      "@ns-experiment/core": ["../../runtime/core/dist/index.d.ts"],
+      "@ns-experiment/host": ["../../hosts/host/dist/index.d.ts"],
+      "@ns-experiment/kernel": ["../../runtime/kernel/dist/index.d.ts"],
+      "@ns-experiment/layout-mason": ["../../layout/mason/dist/index.d.ts"],
+      "@ns-experiment/widget-animations": ["../../widgets/animations/dist/index.d.ts"],
+      "@ns-experiment/widget-navigation": ["../../widgets/navigation/dist/index.d.ts"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}

@@ -36,6 +36,7 @@ const FLAVOR_CONFIGS = {
     description:
       'Experimental drop-in nativescript-vue replacement powered by @ns-experiment/vue + @nativescript/core/ns-kernel (pure JS + types).',
     sourcePkg: 'vue',
+    sourcePkgRel: 'frameworks/vue',
     envPkgDirVar: 'NS_VUE_DROPIN_PKG_DIR',
     extraIndexDtsLines: [],
     exports: {
@@ -66,6 +67,7 @@ const FLAVOR_CONFIGS = {
     description:
       'Experimental drop-in @nativescript/angular replacement powered by @ns-experiment/angular + @nativescript/core/ns-kernel (pure JS + types).',
     sourcePkg: 'angular',
+    sourcePkgRel: 'frameworks/angular',
     envPkgDirVar: 'NS_ANGULAR_DROPIN_PKG_DIR',
     extraIndexDtsLines: [],
     exports: {
@@ -98,6 +100,7 @@ const FLAVOR_CONFIGS = {
     description:
       'Experimental SolidJS universal renderer drop-in powered by @ns-experiment/solid + @nativescript/core/ns-kernel (pure JS + types).',
     sourcePkg: 'solid',
+    sourcePkgRel: 'frameworks/solid',
     envPkgDirVar: 'NS_SOLID_DROPIN_PKG_DIR',
     extraIndexDtsLines: ["import './types/solid/jsx.js';"],
     exports: {
@@ -183,7 +186,7 @@ function resolveCoreTypePaths(tscBin, outDir) {
   ].find((p) => existsSync(p));
 
   if (!coreIndexDts) {
-    const corePkgRoot = path.join(repoRoot, 'packages', 'core');
+    const corePkgRoot = path.join(repoRoot, 'packages', 'runtime', 'core');
     const fallbackCoreDts = path.join(corePkgRoot, 'dist', 'index.d.ts');
     if (!existsSync(fallbackCoreDts)) {
       execFileSync(process.execPath, [tscBin, '-p', path.join(corePkgRoot, 'tsconfig.json')], {
@@ -195,7 +198,7 @@ function resolveCoreTypePaths(tscBin, outDir) {
   }
 
   if (!coreKernelDts) {
-    const kernelPkgRoot = path.join(repoRoot, 'packages', 'kernel');
+    const kernelPkgRoot = path.join(repoRoot, 'packages', 'runtime', 'kernel');
     const fallbackKernelDts = path.join(kernelPkgRoot, 'dist', 'index.d.ts');
     if (!existsSync(fallbackKernelDts)) {
       execFileSync(process.execPath, [tscBin, '-p', path.join(kernelPkgRoot, 'tsconfig.json')], {
@@ -212,18 +215,18 @@ function resolveCoreTypePaths(tscBin, outDir) {
 function compileWorkspaceDependencies(tscBin, flavors) {
   console.log('[pack-flavor-dropins] 1. Compiling shared host/widget & flavor TypeScript declarations...');
   const pkgsToCompile = [
-    'kernel',
-    'core',
-    'host',
-    'widget-animations',
-    'widget-navigation',
-    ...flavors.map((f) => FLAVOR_CONFIGS[f].sourcePkg),
+    'runtime/kernel',
+    'runtime/core',
+    'hosts/host',
+    'widgets/animations',
+    'widgets/navigation',
+    ...flavors.map((f) => FLAVOR_CONFIGS[f].sourcePkgRel),
   ];
   const seen = new Set();
   for (const depPkg of pkgsToCompile) {
     if (seen.has(depPkg)) continue;
     seen.add(depPkg);
-    const depRoot = path.join(repoRoot, 'packages', depPkg);
+    const depRoot = path.join(repoRoot, 'packages', ...depPkg.split('/'));
     execFileSync(process.execPath, [tscBin, '-p', path.join(depRoot, 'tsconfig.json')], {
       cwd: depRoot,
       stdio: 'inherit',
@@ -232,7 +235,7 @@ function compileWorkspaceDependencies(tscBin, flavors) {
 }
 
 function buildFlavorDts(tscBin, cfg, pkgDir, flavorWorkDir, coreTypes) {
-  const sourcePkgRoot = path.join(repoRoot, 'packages', cfg.sourcePkg);
+  const sourcePkgRoot = path.join(repoRoot, 'packages', ...cfg.sourcePkgRel.split('/'));
   const dropinDir = path.join(repoRoot, 'tools', 'flavor-dropins', cfg.key);
   const dropinDist = path.join(flavorWorkDir, 'dropin-dts');
   rmSync(dropinDist, { recursive: true, force: true });
@@ -253,15 +256,15 @@ function buildFlavorDts(tscBin, cfg, pkgDir, flavorWorkDir, coreTypes) {
             '@nativescript/core': [coreTypes.coreIndexDts],
             '@nativescript/core/ns-kernel': [coreTypes.coreKernelDts],
             [`@ns-experiment/${cfg.sourcePkg}`]: [path.join(sourcePkgRoot, 'dist', 'index.d.ts')],
-            '@ns-experiment/host': [path.join(repoRoot, 'packages', 'host', 'dist', 'index.d.ts')],
-            '@ns-experiment/host/*': [path.join(repoRoot, 'packages', 'host', 'dist', '*.d.ts')],
+            '@ns-experiment/host': [path.join(repoRoot, 'packages', 'hosts', 'host', 'dist', 'index.d.ts')],
+            '@ns-experiment/host/*': [path.join(repoRoot, 'packages', 'hosts', 'host', 'dist', '*.d.ts')],
             '@ns-experiment/kernel': [coreTypes.coreKernelDts],
             '@ns-experiment/core': [coreTypes.coreIndexDts],
             '@ns-experiment/widget-animations': [
-              path.join(repoRoot, 'packages', 'widget-animations', 'dist', 'index.d.ts'),
+              path.join(repoRoot, 'packages', 'widgets', 'animations', 'dist', 'index.d.ts'),
             ],
             '@ns-experiment/widget-navigation': [
-              path.join(repoRoot, 'packages', 'widget-navigation', 'dist', 'index.d.ts'),
+              path.join(repoRoot, 'packages', 'widgets', 'navigation', 'dist', 'index.d.ts'),
             ],
           },
         },
@@ -283,12 +286,12 @@ function buildFlavorDts(tscBin, cfg, pkgDir, flavorWorkDir, coreTypes) {
   rmSync(tmpTsconfig, { force: true });
 
   const typesDir = path.join(pkgDir, 'types');
-  copyDtsTree(path.join(repoRoot, 'packages', 'host', 'dist'), path.join(typesDir, 'host'), [
+  copyDtsTree(path.join(repoRoot, 'packages', 'hosts', 'host', 'dist'), path.join(typesDir, 'host'), [
     [/from ['"]@ns-experiment\/kernel['"]/g, "from '@nativescript/core/ns-kernel'"],
     [/import\(['"]@ns-experiment\/kernel['"]\)/g, "import('@nativescript/core/ns-kernel')"],
   ]);
   copyDtsTree(
-    path.join(repoRoot, 'packages', 'widget-animations', 'dist'),
+    path.join(repoRoot, 'packages', 'widgets', 'animations', 'dist'),
     path.join(typesDir, 'widget-animations'),
     [
       [/from ['"]@ns-experiment\/kernel['"]/g, "from '@nativescript/core/ns-kernel'"],
@@ -296,7 +299,7 @@ function buildFlavorDts(tscBin, cfg, pkgDir, flavorWorkDir, coreTypes) {
     ],
   );
   copyDtsTree(
-    path.join(repoRoot, 'packages', 'widget-navigation', 'dist'),
+    path.join(repoRoot, 'packages', 'widgets', 'navigation', 'dist'),
     path.join(typesDir, 'widget-navigation'),
     [
       [/from ['"]@ns-experiment\/kernel['"]/g, "from '@nativescript/core/ns-kernel'"],

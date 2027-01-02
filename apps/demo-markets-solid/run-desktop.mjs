@@ -172,8 +172,8 @@ if (!fs.existsSync(addonPath)) {
 }
 
 // 2. Ensure runtime host descriptors are compiled to dist/
-const kernelMtime = ensureBuilt('@ns-experiment/kernel', path.join(repoRoot, 'packages', 'kernel'), 'dist/index.js');
-const hostMtime = ensureBuilt('@ns-experiment/host', path.join(repoRoot, 'packages', 'host'), 'dist/desktop/index.js');
+const kernelMtime = ensureBuilt('@ns-experiment/kernel', path.join(repoRoot, 'packages', 'runtime', 'kernel'), 'dist/index.js');
+const hostMtime = ensureBuilt('@ns-experiment/host', path.join(repoRoot, 'packages', 'hosts', 'host'), 'dist/desktop/index.js');
 const osHostMtime = ensureBuilt(
   isLinuxTarget ? '@ns-experiment/host-linux' : '@ns-experiment/host-windows',
   hostPkgDir,
@@ -181,7 +181,7 @@ const osHostMtime = ensureBuilt(
 );
 
 // 3. Bundle SolidJS desktop entrypoint via Vite (vite-plugin-solid universal renderer)
-const solidSrcMtime = latestMtimeMs(path.join(repoRoot, 'packages', 'solid', 'src'));
+const solidSrcMtime = latestMtimeMs(path.join(repoRoot, 'packages', 'frameworks', 'solid', 'src'));
 const configMtime = fs.existsSync(desktopViteConfig) ? fs.statSync(desktopViteConfig).mtimeMs : 0;
 const depLatest = Math.max(
   kernelMtime,

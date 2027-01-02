@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Builds the C++20 WinUI 3 (`Microsoft.UI.Xaml` via Windows App SDK) real platform-view
- * Node-API addon (`packages/host-windows/build/ns_windows_host.node`) using MSVC `cl.exe`
+ * Node-API addon (`packages/hosts/windows/build/ns_windows_host.node`) using MSVC `cl.exe`
  * + `cppwinrt.exe` + self-contained unpackaged Windows App Runtime (zero admin, zero MSIX).
  * Zero Direct2D / zero custom canvas widget rendering: real WinUI 3 XAML Islands controls only.
  *
@@ -27,13 +27,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   getMasonNativeIncludeDir,
   resolveMasonPrebuiltLib,
-} from '../packages/layout-mason/native/resolve-prebuilt.mjs';
+} from '../packages/layout/mason/native/resolve-prebuilt.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 const hostPackageName = '@ns-experiment/host-windows';
-const hostPkgDir = path.join(repoRoot, 'packages', 'host-windows');
-const sharedDesktopNativeDir = path.join(repoRoot, 'packages', 'host', 'native', 'desktop');
+const hostPkgDir = path.join(repoRoot, 'packages', 'hosts', 'windows');
+const sharedDesktopNativeDir = path.join(repoRoot, 'packages', 'hosts', 'host', 'native', 'desktop');
 const masonNativeIncludeDir = getMasonNativeIncludeDir();
 const srcDir = path.join(hostPkgDir, 'platforms', 'windows', 'src');
 const defPath = path.join(hostPkgDir, 'platforms', 'windows', 'node_napi.def');
@@ -289,7 +289,7 @@ function ensureSelfContainedWinAppSdkRuntime(sdkDir) {
 }
 
 async function loadVitePluginDiscovery() {
-  const vitePluginDir = path.join(repoRoot, 'packages', 'vite-plugin');
+  const vitePluginDir = path.join(repoRoot, 'packages', 'tooling', 'vite-plugin');
   const distEntry = path.join(vitePluginDir, 'dist', 'index.js');
   const srcInference = path.join(vitePluginDir, 'src', 'platform-inference.ts');
   const needsBuild =

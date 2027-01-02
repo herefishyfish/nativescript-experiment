@@ -410,7 +410,7 @@ export const FIXTURE_COMMENTS_BY_ISSUE_KEY: Readonly<Record<string, readonly Git
   'nativescript/nativescript#142': [
     {
       id: 9001,
-      body: 'Using ɵɵProvidersFeature + NG_VALUE_ACCESSOR lets packages/angular stay plain tsc while compiling cleanly in NgtscProgram AOT apps.',
+      body: 'Using ɵɵProvidersFeature + NG_VALUE_ACCESSOR lets packages/frameworks/angular stay plain tsc while compiling cleanly in NgtscProgram AOT apps.',
       user: { login: 'ivy-expert', avatar_url: AVATAR_ANGULAR },
       created_at: '2026-12-23T08:45:00Z',
     },

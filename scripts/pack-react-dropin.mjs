@@ -60,14 +60,19 @@ function buildDtsDeclarations(pkgDir, outDir) {
   console.log('[pack-react-dropin] 1. Emitting TypeScript declarations (.d.ts)...');
   const tscBin = path.join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
 
-  for (const depPkg of ['host', 'widget-animations', 'widget-navigation', 'react']) {
-    const depRoot = path.join(repoRoot, 'packages', depPkg);
+  for (const depPkg of [
+    'hosts/host',
+    'widgets/animations',
+    'widgets/navigation',
+    'frameworks/react',
+  ]) {
+    const depRoot = path.join(repoRoot, 'packages', ...depPkg.split('/'));
     execFileSync(process.execPath, [tscBin, '-p', path.join(depRoot, 'tsconfig.json')], {
       cwd: depRoot,
       stdio: 'inherit',
     });
   }
-  const reactPkgRoot = path.join(repoRoot, 'packages', 'react');
+  const reactPkgRoot = path.join(repoRoot, 'packages', 'frameworks', 'react');
 
   const coreDropinPkgDir = path.join(path.dirname(outDir), 'core-dropin', 'pkg');
   const coreIndexDts = existsSync(path.join(coreDropinPkgDir, 'index.d.ts'))
@@ -120,12 +125,12 @@ function buildDtsDeclarations(pkgDir, outDir) {
   rmSync(tmpTsconfig, { force: true });
 
   const typesDir = path.join(pkgDir, 'types');
-  copyDtsTree(path.join(repoRoot, 'packages', 'host', 'dist'), path.join(typesDir, 'host'), [
+  copyDtsTree(path.join(repoRoot, 'packages', 'hosts', 'host', 'dist'), path.join(typesDir, 'host'), [
     [/from ['"]@ns-experiment\/kernel['"]/g, "from '@nativescript/core/ns-kernel'"],
     [/import\(['"]@ns-experiment\/kernel['"]\)/g, "import('@nativescript/core/ns-kernel')"],
   ]);
   copyDtsTree(
-    path.join(repoRoot, 'packages', 'widget-animations', 'dist'),
+    path.join(repoRoot, 'packages', 'widgets', 'animations', 'dist'),
     path.join(typesDir, 'widget-animations'),
     [
       [/from ['"]@ns-experiment\/kernel['"]/g, "from '@nativescript/core/ns-kernel'"],
@@ -133,7 +138,7 @@ function buildDtsDeclarations(pkgDir, outDir) {
     ],
   );
   copyDtsTree(
-    path.join(repoRoot, 'packages', 'widget-navigation', 'dist'),
+    path.join(repoRoot, 'packages', 'widgets', 'navigation', 'dist'),
     path.join(typesDir, 'widget-navigation'),
     [
       [/from ['"]@ns-experiment\/kernel['"]/g, "from '@nativescript/core/ns-kernel'"],

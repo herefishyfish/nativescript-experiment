@@ -34,7 +34,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 const defaultAndroidRuntimeDir = path.join(repoRoot, 'node_modules', '@nativescript', 'android');
-const hostAndroidPlatformDir = path.join(repoRoot, 'packages', 'host-android', 'platforms', 'android');
+const hostAndroidPlatformDir = path.join(repoRoot, 'packages', 'hosts', 'android', 'platforms', 'android');
 const templateAppResDir = path.join(repoRoot, 'apps', 'demo', 'App_Resources', 'Android');
 
 export const LAYOUT_BACKEND_SPI = 'org.nativescript.experiment.NsLayoutBackend';
@@ -239,6 +239,22 @@ function indexPackagesDir(packagesDir, workspaceCache) {
     workspaceCache.set(packagesDir, map);
     return map;
   }
+
+  const registerPkgDir = (pkgDir) => {
+    const pkgJsonPath = path.join(pkgDir, 'package.json');
+    if (!existsSync(pkgJsonPath)) return false;
+    try {
+      const parsed = JSON.parse(readFileSync(pkgJsonPath, 'utf8'));
+      if (typeof parsed?.name === 'string' && parsed.name.length > 0 && !map.has(parsed.name)) {
+        map.set(parsed.name, pkgDir);
+      }
+      return true;
+    } catch {
+      // Ignore malformed package.json
+      return false;
+    }
+  };
+
   let entries = [];
   try {
     entries = readdirSync(packagesDir, { withFileTypes: true });
@@ -249,16 +265,19 @@ function indexPackagesDir(packagesDir, workspaceCache) {
   entries.sort((a, b) => compareAscii(a.name, b.name));
   for (const entry of entries) {
     if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
-    const pkgDir = path.join(packagesDir, entry.name);
-    const pkgJsonPath = path.join(pkgDir, 'package.json');
-    if (!existsSync(pkgJsonPath)) continue;
+    const entryDir = path.join(packagesDir, entry.name);
+    if (registerPkgDir(entryDir)) continue;
+    // Support grouped workspaces under `packages/<group>/<pkg>`.
+    let nested = [];
     try {
-      const parsed = JSON.parse(readFileSync(pkgJsonPath, 'utf8'));
-      if (typeof parsed?.name === 'string' && parsed.name.length > 0 && !map.has(parsed.name)) {
-        map.set(parsed.name, pkgDir);
-      }
+      nested = readdirSync(entryDir, { withFileTypes: true });
     } catch {
-      // Ignore malformed package.json
+      continue;
+    }
+    nested.sort((a, b) => compareAscii(a.name, b.name));
+    for (const sub of nested) {
+      if (!sub.isDirectory() && !sub.isSymbolicLink()) continue;
+      registerPkgDir(path.join(entryDir, sub.name));
     }
   }
   workspaceCache.set(packagesDir, map);
@@ -894,7 +913,7 @@ rmSync(path.join(appMainDir, 'res', 'animator'), { recursive: true, force: true 
 rmSync(path.join(appMainDir, 'resources', 'META-INF', 'services'), { recursive: true, force: true });
 rmSync(path.join(stagedResourcesAndroidDir, 'libs'), { recursive: true, force: true });
 
-// Core Android host runtime from packages/host-android/platforms/android/src/main/java
+// Core Android host runtime from packages/hosts/android/platforms/android/src/main/java
 cpSync(path.join(hostAndroidMainDir, 'java'), path.join(appMainDir, 'java'), { recursive: true });
 if (existsSync(path.join(hostAndroidMainDir, 'resources'))) {
   mergeResourcesDir(path.join(hostAndroidMainDir, 'resources'), path.join(appMainDir, 'resources'));

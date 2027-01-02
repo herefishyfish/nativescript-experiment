@@ -74,8 +74,13 @@ function ensureCoreDropinTypes(outDir) {
 
   // Fallback: synthesize a local `.d.ts` barrel from workspace packages if `dist/core-dropin` hasn't been packed yet.
   const tscBin = path.join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
-  for (const pkgName of ['kernel', 'core', 'compat', 'widget-collection-view']) {
-    const pkgRoot = path.join(repoRoot, 'packages', pkgName);
+  for (const pkgRel of [
+    'runtime/kernel',
+    'runtime/core',
+    'runtime/compat',
+    'widgets/collection-view',
+  ]) {
+    const pkgRoot = path.join(repoRoot, 'packages', ...pkgRel.split('/'));
     execFileSync(process.execPath, [tscBin, '-p', path.join(pkgRoot, 'tsconfig.json')], {
       cwd: pkgRoot,
       stdio: 'inherit',
@@ -87,15 +92,15 @@ function ensureCoreDropinTypes(outDir) {
   const coreKernelDts = path.join(synthDir, 'ns-kernel.d.ts');
   writeFileSync(
     coreKernelDts,
-    `export * from '${path.join(repoRoot, 'packages', 'kernel', 'dist', 'index.js').replace(/\\/g, '/')}';\n`,
+    `export * from '${path.join(repoRoot, 'packages', 'runtime', 'kernel', 'dist', 'index.js').replace(/\\/g, '/')}';\n`,
     'utf8',
   );
   writeFileSync(
     coreIndexDts,
     [
-      `export * from '${path.join(repoRoot, 'packages', 'core', 'dist', 'index.js').replace(/\\/g, '/')}';`,
-      `export * from '${path.join(repoRoot, 'packages', 'compat', 'dist', 'index.js').replace(/\\/g, '/')}';`,
-      `export * from '${path.join(repoRoot, 'packages', 'widget-collection-view', 'dist', 'index.js').replace(/\\/g, '/')}';`,
+      `export * from '${path.join(repoRoot, 'packages', 'runtime', 'core', 'dist', 'index.js').replace(/\\/g, '/')}';`,
+      `export * from '${path.join(repoRoot, 'packages', 'runtime', 'compat', 'dist', 'index.js').replace(/\\/g, '/')}';`,
+      `export * from '${path.join(repoRoot, 'packages', 'widgets', 'collection-view', 'dist', 'index.js').replace(/\\/g, '/')}';`,
       `export * from '${path.join(repoRoot, 'tools', 'core-dropin', 'src', 'collection-view-view.js').replace(/\\/g, '/')}';`,
       '',
     ].join('\n'),
@@ -118,7 +123,7 @@ function buildDtsDeclarations(pkgDir, outDir) {
     tmpTsconfig,
     JSON.stringify(
       {
-        extends: path.join(repoRoot, 'packages', 'compat', 'tsconfig.json'),
+        extends: path.join(repoRoot, 'packages', 'runtime', 'compat', 'tsconfig.json'),
         compilerOptions: {
           outDir: dropinDist,
           rootDir: path.join(dropinDir, 'src'),

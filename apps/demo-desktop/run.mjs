@@ -160,17 +160,17 @@ if (forceRebuild || !fs.existsSync(addonPath)) {
 }
 
 // 2. Ensure workspace TS packages are built
-const kernelMtime = ensureBuilt('@ns-experiment/kernel', path.join(repoRoot, 'packages', 'kernel'), 'dist/index.js');
-const hostMtime = ensureBuilt('@ns-experiment/host', path.join(repoRoot, 'packages', 'host'), 'dist/desktop/index.js');
-const reactMtime = ensureBuilt('@ns-experiment/react', path.join(repoRoot, 'packages', 'react'), 'dist/index.js');
+const kernelMtime = ensureBuilt('@ns-experiment/kernel', path.join(repoRoot, 'packages', 'runtime', 'kernel'), 'dist/index.js');
+const hostMtime = ensureBuilt('@ns-experiment/host', path.join(repoRoot, 'packages', 'hosts', 'host'), 'dist/desktop/index.js');
+const reactMtime = ensureBuilt('@ns-experiment/react', path.join(repoRoot, 'packages', 'frameworks', 'react'), 'dist/index.js');
 const animMtime = ensureBuilt(
   '@ns-experiment/widget-animations',
-  path.join(repoRoot, 'packages', 'widget-animations'),
+  path.join(repoRoot, 'packages', 'widgets', 'animations'),
   'dist/index.js',
 );
 const collectionMtime = ensureBuilt(
   '@ns-experiment/widget-collection-view',
-  path.join(repoRoot, 'packages', 'widget-collection-view'),
+  path.join(repoRoot, 'packages', 'widgets', 'collection-view'),
   'dist/index.js',
 );
 const osHostMtime = ensureBuilt(

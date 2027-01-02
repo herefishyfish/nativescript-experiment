@@ -3,7 +3,7 @@
  * legacy automated test suites on real Pixel 7 hardware (Android API 37).
  *
  * Uses Android's main-thread `Handler` / `Looper` and `java.lang.System.nanoTime()` directly
- * (independent of `packages/core/src/timer.ts` so the harness itself can always schedule and
+ * (independent of `packages/runtime/core/src/timer.ts` so the harness itself can always schedule and
  * time tests even when testing or diagnosing `TIMER`).
  */
 import { Trace, Utils } from '@nativescript/core';

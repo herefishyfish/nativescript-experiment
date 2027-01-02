@@ -29,11 +29,11 @@ export default defineConfig({
   plugins: [androidNodeBuiltinShim()],
   resolve: {
     alias: {
-      '@ns-experiment/kernel': path.resolve(repoRoot, 'packages/kernel/src/index.ts'),
-      '@ns-experiment/compat': path.resolve(repoRoot, 'packages/compat/src/index.ts'),
+      '@ns-experiment/kernel': path.resolve(repoRoot, 'packages/runtime/kernel/src/index.ts'),
+      '@ns-experiment/compat': path.resolve(repoRoot, 'packages/runtime/compat/src/index.ts'),
       '@ns-experiment/widget-animations': path.resolve(
         repoRoot,
-        'packages/widget-animations/src/index.ts',
+        'packages/widgets/animations/src/index.ts',
       ),
     },
   },

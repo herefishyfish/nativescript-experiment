@@ -1,0 +1,212 @@
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  PlatformMismatchError,
+  assignDeterministicOpcodes,
+  buildWireManifestFromPackages,
+  discoverNativePlatformPackages,
+  emitNativePluginRegistry,
+  inspectPackage,
+  nsExperimentPlugin,
+  resolveProjectDependencies,
+  validatePlatformSupport,
+} from '../src/index.js';
+
+describe('zero-manifest inspection of real workspace widget packages', () => {
+  const packagesRoot = resolve(import.meta.dirname, '..', '..', '..');
+
+  it('infers android/ios/macos platforms, AOT compatibility, and canonical opcodes for widget-view, widget-text, widget-image', () => {
+    const viewPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'view'));
+    const textPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'text'));
+    const imagePkg = inspectPackage(resolve(packagesRoot, 'widgets', 'image'));
+
+    for (const pkg of [viewPkg, textPkg, imagePkg]) {
+      expect(pkg.kind).toBe('widget');
+      expect(pkg.isUniversal).toBe(false);
+      expect(pkg.platforms).toEqual(['android', 'ios', 'macos']);
+      expect(pkg.signals.exportsConditions).toEqual(['android', 'ios', 'macos']);
+      expect(pkg.signals.platformDirs).toEqual(['android', 'ios', 'macos']);
+      expect(pkg.aotCompatibility.compatible).toBe(true);
+      expect(pkg.aotCompatibility.recommendedMode).toBe('aot');
+    }
+
+    const opcodes = assignDeterministicOpcodes([
+      imagePkg.name,
+      viewPkg.name,
+      textPkg.name,
+    ]);
+    expect(opcodes).toEqual({
+      '@ns-experiment/widget-view': 0xa0,
+      '@ns-experiment/widget-text': 0xa1,
+      '@ns-experiment/widget-image': 0xa2,
+    });
+
+    // Valid on android, ios, macos; fails cleanly on windows (no Phase 1 WinUI host yet)
+    expect(() =>
+      validatePlatformSupport([viewPkg, textPkg, imagePkg], 'android'),
+    ).not.toThrow();
+    expect(() =>
+      validatePlatformSupport([viewPkg, textPkg, imagePkg], 'ios'),
+    ).not.toThrow();
+    expect(() =>
+      validatePlatformSupport([viewPkg, textPkg, imagePkg], 'macos'),
+    ).not.toThrow();
+    expect(() =>
+      validatePlatformSupport([viewPkg, textPkg, imagePkg], 'windows'),
+    ).toThrow(PlatformMismatchError);
+  });
+
+  it('honestly reports Android-only support for widget-collection-view, widget-media, and widget-navigation', () => {
+    const collectionPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'collection-view'));
+    const mediaPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'media'));
+    const navPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'navigation'));
+
+    for (const pkg of [collectionPkg, mediaPkg, navPkg]) {
+      expect(pkg.isUniversal).toBe(false);
+      expect(pkg.signals.platformDirs).toEqual(['android']);
+      expect(pkg.platforms).toEqual(['android']);
+      expect(() => validatePlatformSupport([pkg], 'android')).not.toThrow();
+      expect(() => validatePlatformSupport([pkg], 'windows')).toThrow(
+        PlatformMismatchError,
+      );
+      expect(() => validatePlatformSupport([pkg], 'linux')).toThrow(
+        PlatformMismatchError,
+      );
+    }
+  });
+
+  it('validates real workspace @ns-experiment/core and @ns-experiment/compat cleanly on android, windows, and linux', () => {
+    const corePkg = inspectPackage(resolve(packagesRoot, 'runtime', 'core'));
+    const compatPkg = inspectPackage(resolve(packagesRoot, 'runtime', 'compat'));
+    const hostWinPkg = inspectPackage(resolve(packagesRoot, 'hosts', 'windows'));
+    const hostLinuxPkg = inspectPackage(resolve(packagesRoot, 'hosts', 'linux'));
+    const hostAndroidPkg = inspectPackage(resolve(packagesRoot, 'hosts', 'android'));
+
+    // @ns-experiment/core is pure cross-platform TS (Android widget plugins live in host-android)
+    expect(corePkg.isUniversal).toBe(true);
+    expect(corePkg.signals.platformDirs).toEqual([]);
+    expect(corePkg.platforms).toEqual(['android', 'ios', 'linux', 'macos', 'windows']);
+
+    // @ns-experiment/compat supports Android, Windows, and Linux cleanly
+    expect(compatPkg.kind).toBe('compat');
+    expect(compatPkg.platforms).toContain('android');
+    expect(compatPkg.platforms).toContain('windows');
+    expect(compatPkg.platforms).toContain('linux');
+
+    // Standalone [core, compat] passes on android, windows, and linux
+    for (const plat of ['android', 'windows', 'linux'] as const) {
+      expect(() => validatePlatformSupport([corePkg, compatPkg], plat)).not.toThrow();
+    }
+
+    // With platform host packages
+    expect(() =>
+      validatePlatformSupport([corePkg, compatPkg, hostAndroidPkg], 'android'),
+    ).not.toThrow();
+    expect(() =>
+      validatePlatformSupport([corePkg, compatPkg, hostWinPkg], 'windows'),
+    ).not.toThrow();
+    expect(() =>
+      validatePlatformSupport([corePkg, compatPkg, hostLinuxPkg], 'linux'),
+    ).not.toThrow();
+  });
+
+  it('auto-discovers real Windows/Linux CollectionView companion plugins and validates apps/demo-desktop on both desktop OSes', () => {
+    const repoRoot = resolve(packagesRoot, '..');
+    const demoDesktopRoot = resolve(repoRoot, 'apps', 'demo-desktop');
+
+    const winCompanion = inspectPackage(
+      resolve(packagesRoot, 'widgets', 'collection-view-windows'),
+    );
+    const linuxCompanion = inspectPackage(
+      resolve(packagesRoot, 'widgets', 'collection-view-linux'),
+    );
+    const baseCollection = inspectPackage(
+      resolve(packagesRoot, 'widgets', 'collection-view'),
+    );
+
+    expect(winCompanion.platforms).toEqual(['windows']);
+    expect(winCompanion.signals.nativePluginIds).toContain('ns/CollectionView');
+    expect(winCompanion.signals.nativePluginIds).toContain('NsWinUICollectionViewPlugin');
+
+    expect(linuxCompanion.platforms).toEqual(['linux']);
+    expect(linuxCompanion.signals.nativePluginIds).toContain('ns/CollectionView');
+    expect(linuxCompanion.signals.nativePluginIds).toContain('NsGtk4CollectionViewPlugin');
+
+    // Companion pool satisfies Windows & Linux for @ns-experiment/widget-collection-view
+    expect(() =>
+      validatePlatformSupport(
+        [baseCollection],
+        'windows',
+        [baseCollection, winCompanion],
+      ),
+    ).not.toThrow();
+    expect(() =>
+      validatePlatformSupport(
+        [baseCollection],
+        'linux',
+        [baseCollection, linuxCompanion],
+      ),
+    ).not.toThrow();
+
+    // Real apps/demo-desktop dependency graph resolves companions and passes validation on BOTH windows and linux!
+    const demoDeps = resolveProjectDependencies(demoDesktopRoot);
+    const resolvedCollection = demoDeps.get('@ns-experiment/widget-collection-view');
+    expect(resolvedCollection).toBeDefined();
+    expect(resolvedCollection!.platforms).toEqual(['android', 'linux', 'windows']);
+    expect(resolvedCollection!.signals.companionPackages).toEqual([
+      '@ns-experiment/widget-collection-view-linux',
+      '@ns-experiment/widget-collection-view-windows',
+    ]);
+
+    const winPlugin = nsExperimentPlugin({
+      platform: 'windows',
+      root: demoDesktopRoot,
+    });
+    expect(() => winPlugin.getRegistrySnapshot()).not.toThrow();
+
+    const linuxPlugin = nsExperimentPlugin({
+      platform: 'linux',
+      root: demoDesktopRoot,
+    });
+    expect(() => linuxPlugin.getRegistrySnapshot()).not.toThrow();
+
+    // Zero-manifest native discovery finds the Win32 & GTK4 plugins and emits C++ registries
+    const winNativePkgs = discoverNativePlatformPackages(demoDesktopRoot, 'windows').filter(
+      (p) => p.packageName !== '@ns-experiment/host-windows' && p.widgetPlugins.length > 0,
+    );
+    expect(winNativePkgs.map((p) => p.packageName)).toContain(
+      '@ns-experiment/widget-collection-view-windows',
+    );
+    const winReg = emitNativePluginRegistry(
+      buildWireManifestFromPackages('windows', winNativePkgs),
+      'windows',
+    );
+    expect(winReg.code).toContain('ns_create_widget_plugin_NsWinUICollectionViewPlugin');
+
+    const linuxNativePkgs = discoverNativePlatformPackages(demoDesktopRoot, 'linux').filter(
+      (p) => p.packageName !== '@ns-experiment/host-linux' && p.widgetPlugins.length > 0,
+    );
+    expect(linuxNativePkgs.map((p) => p.packageName)).toContain(
+      '@ns-experiment/widget-collection-view-linux',
+    );
+    const linuxReg = emitNativePluginRegistry(
+      buildWireManifestFromPackages('linux', linuxNativePkgs),
+      'linux',
+    );
+    expect(linuxReg.code).toContain('ns_create_widget_plugin_NsGtk4CollectionViewPlugin');
+
+    // Workspace-root discovery also finds both plugins without hardcoding
+    const wsWin = discoverNativePlatformPackages(repoRoot, 'windows', {
+      includeWorkspacePackages: true,
+    });
+    expect(wsWin.map((p) => p.packageName)).toContain(
+      '@ns-experiment/widget-collection-view-windows',
+    );
+    const wsLinux = discoverNativePlatformPackages(repoRoot, 'linux', {
+      includeWorkspacePackages: true,
+    });
+    expect(wsLinux.map((p) => p.packageName)).toContain(
+      '@ns-experiment/widget-collection-view-linux',
+    );
+  });
+});

@@ -27,8 +27,8 @@ function androidNodeBuiltinShim(): Plugin {
 
 function compatCoreShim(): Plugin {
   const virtualId = '\0ns-experiment-demo-aot:core-compat';
-  const compatEntry = path.resolve(repoRoot, 'packages/compat/src/index.ts').replace(/\\/g, '/');
-  const coreEntry = path.resolve(repoRoot, 'packages/core/src/index.ts').replace(/\\/g, '/');
+  const compatEntry = path.resolve(repoRoot, 'packages/runtime/compat/src/index.ts').replace(/\\/g, '/');
+  const coreEntry = path.resolve(repoRoot, 'packages/runtime/core/src/index.ts').replace(/\\/g, '/');
   return {
     name: 'ns-experiment-demo-aot-core-compat',
     enforce: 'pre',
@@ -51,9 +51,9 @@ export default defineConfig({
   plugins: [androidNodeBuiltinShim(), compatCoreShim()],
   resolve: {
     alias: {
-      '@ns-experiment/compat': path.resolve(repoRoot, 'packages/compat/src/index.ts'),
-      '@ns-experiment/core': path.resolve(repoRoot, 'packages/core/src/index.ts'),
-      '@ns-experiment/kernel': path.resolve(repoRoot, 'packages/kernel/src/index.ts'),
+      '@ns-experiment/compat': path.resolve(repoRoot, 'packages/runtime/compat/src/index.ts'),
+      '@ns-experiment/core': path.resolve(repoRoot, 'packages/runtime/core/src/index.ts'),
+      '@ns-experiment/kernel': path.resolve(repoRoot, 'packages/runtime/kernel/src/index.ts'),
     },
   },
   build: {

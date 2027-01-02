@@ -99,7 +99,7 @@ function buildAndroidAar(abis, { withMason }) {
     throw new Error(`@nativescript/android framework missing at ${frameworkDir}`);
   }
   if (withMason) {
-    const androidMasonRoot = path.join(repoRoot, 'packages', 'layout-mason-android', 'platforms', 'android');
+    const androidMasonRoot = path.join(repoRoot, 'packages', 'layout', 'mason-android', 'platforms', 'android');
     const masonKitAarSrc = path.join(androidMasonRoot, 'libs', 'masonkit-release.aar');
     const masonBatchKtSrc = path.join(
       androidMasonRoot,
@@ -139,7 +139,7 @@ function buildAndroidAar(abis, { withMason }) {
     const masonKitAarSrc = path.join(
       repoRoot,
       'packages',
-      'layout-mason-android',
+      'layout', 'mason-android',
       'platforms',
       'android',
       'libs',
@@ -182,8 +182,14 @@ function buildAndroidAar(abis, { withMason }) {
 function buildDtsDeclarations(pkgDir) {
   console.log('[pack-core-dropin] 2. Emitting TypeScript declarations (.d.ts)...');
   const tscBin = path.join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
-  for (const pkgName of ['kernel', 'core', 'compat', 'widget-collection-view', 'image-cache']) {
-    const pkgRoot = path.join(repoRoot, 'packages', pkgName);
+  for (const pkgRel of [
+    'runtime/kernel',
+    'runtime/core',
+    'runtime/compat',
+    'widgets/collection-view',
+    'runtime/image-cache',
+  ]) {
+    const pkgRoot = path.join(repoRoot, 'packages', ...pkgRel.split('/'));
     execFileSync(process.execPath, [tscBin, '-p', path.join(pkgRoot, 'tsconfig.json')], {
       cwd: pkgRoot,
       stdio: 'inherit',
@@ -191,21 +197,21 @@ function buildDtsDeclarations(pkgDir) {
   }
 
   const typesDir = path.join(pkgDir, 'types');
-  copyDtsTree(path.join(repoRoot, 'packages', 'kernel', 'dist'), path.join(typesDir, 'kernel'), []);
+  copyDtsTree(path.join(repoRoot, 'packages', 'runtime', 'kernel', 'dist'), path.join(typesDir, 'kernel'), []);
   copyDtsTree(
-    path.join(repoRoot, 'packages', 'widget-collection-view', 'dist'),
+    path.join(repoRoot, 'packages', 'widgets', 'collection-view', 'dist'),
     path.join(typesDir, 'widget-collection-view'),
     [[/from ['"]@ns-experiment\/kernel['"]/g, "from '../kernel/index.js'"]],
   );
   copyDtsTree(
-    path.join(repoRoot, 'packages', 'image-cache', 'dist'),
+    path.join(repoRoot, 'packages', 'runtime', 'image-cache', 'dist'),
     path.join(typesDir, 'image-cache'),
     [
       [/from ['"]@ns-experiment\/kernel['"]/g, "from '../kernel/index.js'"],
       [/from ['"]@ns-experiment\/core['"]/g, "from '../core/index.js'"],
     ],
   );
-  copyDtsTree(path.join(repoRoot, 'packages', 'core', 'dist'), path.join(typesDir, 'core'), [
+  copyDtsTree(path.join(repoRoot, 'packages', 'runtime', 'core', 'dist'), path.join(typesDir, 'core'), [
     [
       /export interface PlatformHostSlot \{[\s\S]*?\n\}/,
       [
@@ -245,7 +251,7 @@ function buildDtsDeclarations(pkgDir) {
       ].join('\n'),
     ],
   ]);
-  copyDtsTree(path.join(repoRoot, 'packages', 'compat', 'dist'), path.join(typesDir, 'compat'), [
+  copyDtsTree(path.join(repoRoot, 'packages', 'runtime', 'compat', 'dist'), path.join(typesDir, 'compat'), [
     [/from ['"]@ns-experiment\/kernel['"]/g, "from '../kernel/index.js'"],
     [/from ['"]@ns-experiment\/core['"]/g, "from '../core/index.js'"],
     // `[prop.setNative]` / `[prop.getDefault]` symbol-keyed hooks collapse into conflicting
@@ -611,7 +617,7 @@ function stagePackageFiles(pkgDir, { version, builtAar, withMason }) {
   cpSync(builtAar, path.join(androidPlatformDir, 'ns-experiment-android-release.aar'));
 
   if (withMason) {
-    const androidMasonRoot = path.join(repoRoot, 'packages', 'layout-mason-android', 'platforms', 'android');
+    const androidMasonRoot = path.join(repoRoot, 'packages', 'layout', 'mason-android', 'platforms', 'android');
     const masonKitAarSrc = path.join(androidMasonRoot, 'libs', 'masonkit-release.aar');
     if (!existsSync(masonKitAarSrc)) {
       throw new Error(
@@ -655,7 +661,7 @@ ${masonBatchAndroidGradleSnippet}`;
 
   if (withMason) {
     // Windows WinUI 3 Modular Mason Batch native payload (`@nativescript/windows` MSBuild plugin discovery)
-    const winSrcDir = path.join(repoRoot, 'packages', 'layout-mason-windows', 'platforms', 'windows');
+    const winSrcDir = path.join(repoRoot, 'packages', 'layout', 'mason-windows', 'platforms', 'windows');
     const winDstDir = path.join(pkgDir, 'platforms', 'windows');
     const requiredWinFiles = [
       'plugin.props',
@@ -689,7 +695,7 @@ ${masonBatchAndroidGradleSnippet}`;
     }
 
     // Linux GTK4 Modular MasonKit native payload (`libmasonkit.so` + `mason_linux.h`)
-    const linuxSrcDir = path.join(repoRoot, 'packages', 'layout-mason-linux', 'platforms', 'linux');
+    const linuxSrcDir = path.join(repoRoot, 'packages', 'layout', 'mason-linux', 'platforms', 'linux');
     const linuxDstDir = path.join(pkgDir, 'platforms', 'linux');
     const requiredLinuxFiles = [
       path.join('include', 'mason_linux.h'),
