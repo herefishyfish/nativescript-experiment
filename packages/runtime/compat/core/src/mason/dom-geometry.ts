@@ -68,8 +68,8 @@ export class MasonDOMRect {
 
 export function measureMasonBoundingRect(view: View): MasonDOMRect {
   const b = getMasonBinding(view);
-  if (b && b.nodeId !== 0 && b.adapter.getBoundingRect) {
-    const nativeRect = b.adapter.getBoundingRect(view, b.nodeId);
+  if (b && b.nodeId !== 0 && b.adapter.measurement) {
+    const nativeRect = b.adapter.measurement.getBoundingRect(view, b.nodeId);
     if (nativeRect) return nativeRect;
   }
 

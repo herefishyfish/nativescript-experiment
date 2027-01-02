@@ -111,7 +111,7 @@ export function ensureAppleSlot(): AppleAppSlot {
           ? g.NSApplication?.sharedApplication
           : g.UIApplication?.sharedApplication,
     };
-    Application.setPlatformHost(key, slot as any);
+    Application.setPlatformHost(key, slot);
     slot = appSlots[key] ?? slot;
   }
   return slot;

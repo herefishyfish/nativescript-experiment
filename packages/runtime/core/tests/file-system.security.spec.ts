@@ -11,6 +11,8 @@ import {
   createMemoryFileSystemBackend,
   createPosixFileSystemBackend,
   createWindowsFileSystemBackend,
+  getFileSystemBackend,
+  getWindowsBackendUnavailableReason,
   isSubPath,
   knownFolders,
   path as fsPath,
@@ -223,16 +225,15 @@ describe('file-system security, deadlock elimination, memory invariants, and bac
 
       try {
         const winBackend = createWindowsFileSystemBackend();
-        expect(winBackend).not.toBeNull();
-        expect(winBackend!.documentsPath).toBe('C:/Users/Test/LocalState');
+        // LSP: must NOT return a fake FileSystemBackend stub whose 18 I/O methods throw
+        expect(winBackend).toBeNull();
+        expect(getWindowsBackendUnavailableReason()).toMatch(/deadlock|synchronous/i);
 
+        setFileSystemBackend(undefined);
         const t0 = Date.now();
-        expect(() => winBackend!.readBytes('C:/Users/Test/LocalState/a.txt')).toThrow(
-          /deadlock|synchronous/i,
-        );
-        expect(() => winBackend!.exists('C:/Users/Test/LocalState/a.txt')).toThrow(
-          /deadlock|synchronous/i,
-        );
+        expect(() => getFileSystemBackend()).toThrow(/deadlock|synchronous/i);
+        expect(() => File.exists('C:/Users/Test/LocalState/a.txt')).toThrow(/deadlock|synchronous/i);
+        expect(() => knownFolders.documents()).toThrow(/deadlock|synchronous/i);
         expect(Date.now() - t0).toBeLessThan(500);
       } finally {
         proc.getBuiltinModule = origGetBuiltin;

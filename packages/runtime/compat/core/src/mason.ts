@@ -51,12 +51,19 @@ export {
   MASON_OPCODE_TEXTAREA,
   MasonEventMask,
   getCompatViewHooks,
+  isPlainObject,
+  parseJsonRecord,
+  parseJsonSafe,
   registerMasonHtmlHooks,
   type CompatViewHooks,
   type MasonBatchAndroidBridge,
+  type MasonBatchFlushCapability,
   type MasonBatchIOSBridge,
   type MasonBatchLinuxBridge,
+  type MasonBridgeEventCallback,
   type MasonDebugCapability,
+  type MasonEventCapability,
+  type MasonFocusCapability,
   type MasonForeignViewCapability,
   type MasonHostAdapter,
   type MasonHostAdapterCapabilities,
@@ -66,12 +73,15 @@ export {
   type MasonKeyboardEvent,
   type MasonKeyboardEventPayload,
   type MasonLayoutEvent,
+  type MasonMeasurementCapability,
   type MasonPointerCaptureCapability,
   type MasonPointerEvent,
   type MasonPointerEventPayload,
+  type MasonRectLike,
   type MasonScrollCapability,
   type MasonScrollEvent,
   type MasonTreeCapability,
+  type MasonVisualCapability,
   type MasonWinUIBridge,
 } from './mason/types.js';
 
@@ -81,7 +91,11 @@ export {
   type MasonRectInit,
 } from './mason/dom-geometry.js';
 
-export { getResolvedWinUIMasonBackendName } from './mason/platform-globals.js';
+export {
+  getResolvedWinUIMasonBackendName,
+  type RawAndroidBatchBridge,
+  type RawIOSBatchBridge,
+} from './mason/platform-globals.js';
 
 export {
   dispatchMasonKeyboardEvent,
@@ -94,6 +108,13 @@ export {
   type MasonExtendedBatchTransport,
   type ResettableMasonHostAdapter,
 } from './mason/batch-adapter.js';
+
+export {
+  isMasonTransportAvailable,
+  registerMasonTransport,
+  resolveMasonTransport,
+  type MasonTransportFactory,
+} from './mason/transport-registry.js';
 
 export {
   captureMasonRootPng,

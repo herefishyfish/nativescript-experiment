@@ -28,6 +28,68 @@ import kotlin.math.roundToInt
 internal class NsMasonLayoutProps(
     private val backend: NsMasonKitBackend,
 ) {
+    companion object {
+        // Canonical `@ns-experiment/kernel` `StyleProp` IDs (`packages/runtime/kernel/src/abi.ts`).
+        internal const val STYLE_DISPLAY = 1
+        internal const val STYLE_FLEX_DIRECTION = 2
+        internal const val STYLE_FLEX_WRAP = 3
+        internal const val STYLE_JUSTIFY_CONTENT = 4
+        internal const val STYLE_ALIGN_ITEMS = 5
+        internal const val STYLE_ALIGN_SELF = 6
+        internal const val STYLE_POSITION_TYPE = 7
+
+        internal const val STYLE_WIDTH = 10
+        internal const val STYLE_HEIGHT = 11
+        internal const val STYLE_MIN_WIDTH = 12
+        internal const val STYLE_MIN_HEIGHT = 13
+        internal const val STYLE_MAX_WIDTH = 14
+        internal const val STYLE_MAX_HEIGHT = 15
+        internal const val STYLE_FLEX_GROW = 16
+        internal const val STYLE_FLEX_SHRINK = 17
+        internal const val STYLE_FLEX_BASIS = 18
+        internal const val STYLE_GAP = 19
+        internal const val STYLE_ROW_GAP = 20
+        internal const val STYLE_COLUMN_GAP = 21
+        internal const val STYLE_ASPECT_RATIO = 22
+
+        internal const val STYLE_MARGIN = 30
+        internal const val STYLE_PADDING = 31
+        internal const val STYLE_BORDER = 32
+        internal const val STYLE_INSET = 33
+
+        internal const val STYLE_FLEX_ORDER = 59
+
+        internal const val STYLE_GRID_TEMPLATE_COLS = 60
+        internal const val STYLE_GRID_TEMPLATE_ROWS = 61
+        internal const val STYLE_GRID_AUTO_FLOW = 62
+        internal const val STYLE_GRID_AUTO_COLS = 63
+        internal const val STYLE_GRID_AUTO_ROWS = 64
+        internal const val STYLE_GRID_COL_START = 65
+        internal const val STYLE_GRID_COL_END = 66
+        internal const val STYLE_GRID_ROW_START = 67
+        internal const val STYLE_GRID_ROW_END = 68
+        internal const val STYLE_GRID_COLUMN = 69
+        internal const val STYLE_GRID_ROW_SHORTHAND = 70
+        internal const val STYLE_ALIGN_CONTENT = 71
+        internal const val STYLE_OVERFLOW_X = 74
+        internal const val STYLE_OVERFLOW_Y = 75
+
+        internal const val STYLE_GRID_TEMPLATE_AREAS = 82
+        internal const val STYLE_GRID_AREA = 83
+        internal const val STYLE_DIRECTION = 84
+        internal const val STYLE_WRITING_MODE = 85
+        internal const val STYLE_Z_INDEX = 86
+        internal const val STYLE_FLOAT = 87
+        internal const val STYLE_CLEAR = 88
+
+        // Canonical TRBL `EdgeMask` bits (`packages/runtime/kernel/src/abi.ts`).
+        internal const val EDGE_TOP = 1
+        internal const val EDGE_RIGHT = 2
+        internal const val EDGE_BOTTOM = 4
+        internal const val EDGE_LEFT = 8
+        internal const val EDGE_ALL = 0x0F
+    }
+
     private fun toDimension(value: Float, unit: Int, d: Float): Dimension = when {
         unit == 0 || !value.isFinite() -> Dimension.Auto
         unit == 2 -> Dimension.Percent(value / 100f)
@@ -60,45 +122,45 @@ internal class NsMasonLayoutProps(
         val style = backend.beginStyleEdit(rec, inBatch)
         if (style == null) {
             val css = when (propId) {
-                10 -> "width: ${formatCssDim(value, unit)};"
-                11 -> "height: ${formatCssDim(value, unit)};"
-                12 -> "min-width: ${formatCssDim(value, unit)};"
-                13 -> "min-height: ${formatCssDim(value, unit)};"
-                14 -> "max-width: ${formatCssDim(value, unit)};"
-                15 -> "max-height: ${formatCssDim(value, unit)};"
-                16 -> "flex-grow: ${if (value.isFinite() && value >= 0f) value else 0f};"
-                17 -> "flex-shrink: ${if (value.isFinite() && value >= 0f) value else 1f};"
-                18 -> "flex-basis: ${formatCssDim(value, unit)};"
-                22 -> if (value.isFinite() && value > 0f) "aspect-ratio: $value;" else ""
+                STYLE_WIDTH -> "width: ${formatCssDim(value, unit)};"
+                STYLE_HEIGHT -> "height: ${formatCssDim(value, unit)};"
+                STYLE_MIN_WIDTH -> "min-width: ${formatCssDim(value, unit)};"
+                STYLE_MIN_HEIGHT -> "min-height: ${formatCssDim(value, unit)};"
+                STYLE_MAX_WIDTH -> "max-width: ${formatCssDim(value, unit)};"
+                STYLE_MAX_HEIGHT -> "max-height: ${formatCssDim(value, unit)};"
+                STYLE_FLEX_GROW -> "flex-grow: ${if (value.isFinite() && value >= 0f) value else 0f};"
+                STYLE_FLEX_SHRINK -> "flex-shrink: ${if (value.isFinite() && value >= 0f) value else 1f};"
+                STYLE_FLEX_BASIS -> "flex-basis: ${formatCssDim(value, unit)};"
+                STYLE_ASPECT_RATIO -> if (value.isFinite() && value > 0f) "aspect-ratio: $value;" else ""
                 else -> ""
             }
             if (css.isNotEmpty()) backend.execCssDecls(nodeId, css)
             return
         }
         when (propId) {
-            10 -> {
+            STYLE_WIDTH -> {
                 rec.explicitWidth = unit != 0 && value.isFinite()
                 style.size = Size(toDimension(value, unit, d), style.size.height)
             }
-            11 -> style.size = Size(style.size.width, toDimension(value, unit, d))
-            12 -> style.minSize = Size(toDimension(value, unit, d), style.minSize.height)
-            13 -> style.minSize = Size(style.minSize.width, toDimension(value, unit, d))
-            14 -> style.maxSize = Size(toDimension(value, unit, d), style.maxSize.height)
-            15 -> style.maxSize = Size(style.maxSize.width, toDimension(value, unit, d))
-            16 -> style.flexGrow = if (value.isFinite() && value >= 0f) value else 0f
-            17 -> {
+            STYLE_HEIGHT -> style.size = Size(style.size.width, toDimension(value, unit, d))
+            STYLE_MIN_WIDTH -> style.minSize = Size(toDimension(value, unit, d), style.minSize.height)
+            STYLE_MIN_HEIGHT -> style.minSize = Size(style.minSize.width, toDimension(value, unit, d))
+            STYLE_MAX_WIDTH -> style.maxSize = Size(toDimension(value, unit, d), style.maxSize.height)
+            STYLE_MAX_HEIGHT -> style.maxSize = Size(style.maxSize.width, toDimension(value, unit, d))
+            STYLE_FLEX_GROW -> style.flexGrow = if (value.isFinite() && value >= 0f) value else 0f
+            STYLE_FLEX_SHRINK -> {
                 rec.explicitFlexShrink = true
                 style.flexShrink = if (value.isFinite() && value >= 0f) value else 1f
             }
-            18 -> style.flexBasis = toDimension(value, unit, d)
-            19 -> {
+            STYLE_FLEX_BASIS -> style.flexBasis = toDimension(value, unit, d)
+            STYLE_GAP -> {
                 val g = toLengthPercentage(value, unit, d)
                 style.gap = Size(g, g)
             }
             // Note: MasonKit Style.gap stores `width = row-gap`, `height = column-gap`.
-            20 -> style.gap = Size(toLengthPercentage(value, unit, d), style.gap.height)
-            21 -> style.gap = Size(style.gap.width, toLengthPercentage(value, unit, d))
-            22 -> style.aspectRatio = if (value.isFinite() && value > 0f) value else null
+            STYLE_ROW_GAP -> style.gap = Size(toLengthPercentage(value, unit, d), style.gap.height)
+            STYLE_COLUMN_GAP -> style.gap = Size(style.gap.width, toLengthPercentage(value, unit, d))
+            STYLE_ASPECT_RATIO -> style.aspectRatio = if (value.isFinite() && value > 0f) value else null
         }
     }
 
@@ -106,24 +168,24 @@ internal class NsMasonLayoutProps(
         val rec = backend.nodes[nodeId] ?: return
         backend.markDirty()
         val style = backend.beginStyleEdit(rec, inBatch)
-        if (propId == 1) {
+        if (propId == STYLE_DISPLAY) {
             rec.displayNone = value == 2
             rec.view.visibility = if (rec.displayNone) View.GONE else rec.hostVisibility
         }
         if (style == null) {
             val css = when (propId) {
-                1 -> "display: ${when (value) { 1 -> "block"; 2 -> "none"; 3 -> "grid"; else -> "flex" }};"
-                6 -> "align-self: ${when (value) { 1 -> "stretch"; 2 -> "flex-start"; 3 -> "flex-end"; 4 -> "center"; 5 -> "baseline"; else -> "auto" }};"
-                7 -> "position: ${if (value == 1) "absolute" else "relative"};"
-                59 -> "order: $value;"
-                86 -> "z-index: $value;"
+                STYLE_DISPLAY -> "display: ${when (value) { 1 -> "block"; 2 -> "none"; 3 -> "grid"; else -> "flex" }};"
+                STYLE_ALIGN_SELF -> "align-self: ${when (value) { 1 -> "stretch"; 2 -> "flex-start"; 3 -> "flex-end"; 4 -> "center"; 5 -> "baseline"; else -> "auto" }};"
+                STYLE_POSITION_TYPE -> "position: ${if (value == 1) "absolute" else "relative"};"
+                STYLE_FLEX_ORDER -> "order: $value;"
+                STYLE_Z_INDEX -> "z-index: $value;"
                 else -> ""
             }
             if (css.isNotEmpty()) backend.execCssDecls(nodeId, css)
             return
         }
         when (propId) {
-            1 -> style.display = when (value) {
+            STYLE_DISPLAY -> style.display = when (value) {
                 1 -> Display.Block
                 2 -> Display.None
                 3 -> Display.Grid
@@ -133,18 +195,18 @@ internal class NsMasonLayoutProps(
                 7 -> Display.InlineGrid
                 else -> Display.Flex
             }
-            2 -> style.flexDirection = when (value) {
+            STYLE_FLEX_DIRECTION -> style.flexDirection = when (value) {
                 1 -> FlexDirection.Column
                 2 -> FlexDirection.RowReverse
                 3 -> FlexDirection.ColumnReverse
                 else -> FlexDirection.Row
             }
-            3 -> style.flexWrap = when (value) {
+            STYLE_FLEX_WRAP -> style.flexWrap = when (value) {
                 1 -> FlexWrap.Wrap
                 2 -> FlexWrap.WrapReverse
                 else -> FlexWrap.NoWrap
             }
-            4 -> style.justifyContent = when (value) {
+            STYLE_JUSTIFY_CONTENT -> style.justifyContent = when (value) {
                 1 -> JustifyContent.FlexEnd
                 2 -> JustifyContent.Center
                 3 -> JustifyContent.SpaceBetween
@@ -152,14 +214,14 @@ internal class NsMasonLayoutProps(
                 5 -> JustifyContent.SpaceEvenly
                 else -> JustifyContent.FlexStart
             }
-            5 -> style.alignItems = when (value) {
+            STYLE_ALIGN_ITEMS -> style.alignItems = when (value) {
                 1 -> AlignItems.FlexStart
                 2 -> AlignItems.FlexEnd
                 3 -> AlignItems.Center
                 4 -> AlignItems.Baseline
                 else -> AlignItems.Stretch
             }
-            6 -> style.alignSelf = when (value) {
+            STYLE_ALIGN_SELF -> style.alignSelf = when (value) {
                 1 -> AlignSelf.Stretch
                 2 -> AlignSelf.FlexStart
                 3 -> AlignSelf.FlexEnd
@@ -167,12 +229,12 @@ internal class NsMasonLayoutProps(
                 5 -> AlignSelf.Baseline
                 else -> AlignSelf.Normal
             }
-            7 -> style.position = when (value) {
+            STYLE_POSITION_TYPE -> style.position = when (value) {
                 1 -> Position.Absolute
                 else -> Position.Relative
             }
-            59 -> style.order = value
-            71 -> style.alignContent = when (value) {
+            STYLE_FLEX_ORDER -> style.order = value
+            STYLE_ALIGN_CONTENT -> style.alignContent = when (value) {
                 1 -> AlignContent.FlexEnd
                 2 -> AlignContent.Center
                 3 -> AlignContent.SpaceBetween
@@ -181,19 +243,19 @@ internal class NsMasonLayoutProps(
                 6 -> AlignContent.Stretch
                 else -> AlignContent.FlexStart
             }
-            74 -> {
+            STYLE_OVERFLOW_X -> {
                 val ox = mapOverflow(value)
                 val oy = style.overflow.y
                 style.overflow = Point(ox, oy)
                 syncScrollAxesFromOverflow(rec, ox, oy)
             }
-            75 -> {
+            STYLE_OVERFLOW_Y -> {
                 val ox = style.overflow.x
                 val oy = mapOverflow(value)
                 style.overflow = Point(ox, oy)
                 syncScrollAxesFromOverflow(rec, ox, oy)
             }
-            86 -> style.zIndex = value
+            STYLE_Z_INDEX -> style.zIndex = value
         }
     }
 
@@ -232,26 +294,26 @@ internal class NsMasonLayoutProps(
         val rec = backend.nodes[nodeId] ?: return
         val d = backend.host.getDensity()
         backend.markDirty()
-        val mask = if (edgeMask == 0) 0x0F else edgeMask
-        val top = (mask and 1) != 0
-        val right = (mask and 2) != 0
-        val bottom = (mask and 4) != 0
-        val left = (mask and 8) != 0
+        val mask = if (edgeMask == 0) EDGE_ALL else edgeMask
+        val top = (mask and EDGE_TOP) != 0
+        val right = (mask and EDGE_RIGHT) != 0
+        val bottom = (mask and EDGE_BOTTOM) != 0
+        val left = (mask and EDGE_LEFT) != 0
 
         val style = backend.beginStyleEdit(rec, inBatch)
         if (style == null) {
             val prefix = when (propId) {
-                30 -> "margin"
-                31 -> "padding"
-                32 -> "border"
-                33 -> ""
+                STYLE_MARGIN -> "margin"
+                STYLE_PADDING -> "padding"
+                STYLE_BORDER -> "border"
+                STYLE_INSET -> ""
                 else -> return
             }
             val sb = StringBuilder()
             val v = if (value.isNaN()) "auto" else "${value}px"
             fun addSide(side: String) {
-                if (propId == 33) sb.append("$side: $v;")
-                else if (propId == 32) sb.append("border-$side-width: $v;")
+                if (propId == STYLE_INSET) sb.append("$side: $v;")
+                else if (propId == STYLE_BORDER) sb.append("border-$side-width: $v;")
                 else sb.append("$prefix-$side: $v;")
             }
             if (top) addSide("top")
@@ -263,7 +325,7 @@ internal class NsMasonLayoutProps(
         }
 
         when (propId) {
-            30 -> { // MARGIN (MasonKit Rect constructor is CSS TRBL: top, right, bottom, left)
+            STYLE_MARGIN -> { // MasonKit Rect constructor is CSS TRBL: top, right, bottom, left
                 val cur = style.margin
                 val v = toLengthPercentageAuto(value, 1, d)
                 style.margin = Rect(
@@ -273,7 +335,7 @@ internal class NsMasonLayoutProps(
                     left = if (left) v else cur.left,
                 )
             }
-            31 -> { // PADDING
+            STYLE_PADDING -> {
                 val cur = style.padding
                 val v = toLengthPercentage(value, 1, d)
                 style.padding = Rect(
@@ -283,7 +345,7 @@ internal class NsMasonLayoutProps(
                     left = if (left) v else cur.left,
                 )
             }
-            32 -> { // BORDER
+            STYLE_BORDER -> {
                 val cur = style.borderWidth
                 val v = toLengthPercentage(value, 1, d)
                 style.borderWidth = Rect(
@@ -299,7 +361,7 @@ internal class NsMasonLayoutProps(
                     }
                 }
             }
-            33 -> { // INSET
+            STYLE_INSET -> {
                 val cur = style.inset
                 val v = if (value.isNaN()) LengthPercentageAuto.Auto else toLengthPercentageAuto(value, 1, d)
                 style.inset = Rect(
@@ -362,23 +424,23 @@ internal class NsMasonLayoutProps(
     fun setStyleStr(nodeId: Int, propId: Int, value: String, inBatch: Boolean) {
         if (backend.nodes[nodeId] == null) return
         val cssProp = when (propId) {
-            60 -> "grid-template-columns"
-            61 -> "grid-template-rows"
-            62 -> "grid-auto-flow"
-            63 -> "grid-auto-columns"
-            64 -> "grid-auto-rows"
-            65 -> "grid-column-start"
-            66 -> "grid-column-end"
-            67 -> "grid-row-start"
-            68 -> "grid-row-end"
-            69 -> "grid-column"
-            70 -> "grid-row"
-            82 -> "grid-template-areas"
-            83 -> "grid-area"
-            84 -> "direction"
-            85 -> "writing-mode"
-            87 -> "float"
-            88 -> "clear"
+            STYLE_GRID_TEMPLATE_COLS -> "grid-template-columns"
+            STYLE_GRID_TEMPLATE_ROWS -> "grid-template-rows"
+            STYLE_GRID_AUTO_FLOW -> "grid-auto-flow"
+            STYLE_GRID_AUTO_COLS -> "grid-auto-columns"
+            STYLE_GRID_AUTO_ROWS -> "grid-auto-rows"
+            STYLE_GRID_COL_START -> "grid-column-start"
+            STYLE_GRID_COL_END -> "grid-column-end"
+            STYLE_GRID_ROW_START -> "grid-row-start"
+            STYLE_GRID_ROW_END -> "grid-row-end"
+            STYLE_GRID_COLUMN -> "grid-column"
+            STYLE_GRID_ROW_SHORTHAND -> "grid-row"
+            STYLE_GRID_TEMPLATE_AREAS -> "grid-template-areas"
+            STYLE_GRID_AREA -> "grid-area"
+            STYLE_DIRECTION -> "direction"
+            STYLE_WRITING_MODE -> "writing-mode"
+            STYLE_FLOAT -> "float"
+            STYLE_CLEAR -> "clear"
             else -> return
         }
         val safe = sanitizeCssValue(value)

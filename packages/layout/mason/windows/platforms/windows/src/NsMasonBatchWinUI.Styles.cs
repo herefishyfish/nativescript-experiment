@@ -282,7 +282,7 @@ namespace NativeScript.Experiment.Mason
             {
                 char c = token[i];
                 if (c == '\0' || c == '\r' || c == '\n') return string.Empty;
-                if (c == ';' || c == ',' || c == '{' || c == '}' || c == '\'' || c == '"')
+                if (c == ';' || c == ',' || c == '{' || c == '}' || c == '\'' || c == '"' || c == '\\')
                 {
                     needsQuotes = true;
                 }
@@ -324,7 +324,8 @@ namespace NativeScript.Experiment.Mason
             return found;
         }
 
-        internal static bool TryParseSimpleCssColor(string raw, out Color color)
+        // Scoped helper for TryExtractCssTextColor placeholder foreground fallback (#rgb/#rrggbb/#rrggbbaa & rgb/rgba).
+        private static bool TryParseSimpleCssColor(string raw, out Color color)
         {
             color = default;
             if (string.IsNullOrWhiteSpace(raw)) return false;
@@ -333,7 +334,7 @@ namespace NativeScript.Experiment.Mason
             {
                 string hex = s.Substring(1);
                 if (hex.Length == 3 &&
-                    uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint v3))
+                    uint.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out uint v3))
                 {
                     byte r = (byte)(((v3 >> 8) & 0xF) * 17);
                     byte g = (byte)(((v3 >> 4) & 0xF) * 17);
@@ -342,13 +343,13 @@ namespace NativeScript.Experiment.Mason
                     return true;
                 }
                 if (hex.Length == 6 &&
-                    uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint v6))
+                    uint.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out uint v6))
                 {
                     color = Color.FromArgb(255, (byte)((v6 >> 16) & 0xFF), (byte)((v6 >> 8) & 0xFF), (byte)(v6 & 0xFF));
                     return true;
                 }
                 if (hex.Length == 8 &&
-                    uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint v8))
+                    uint.TryParse(hex, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out uint v8))
                 {
                     color = Color.FromArgb((byte)(v8 & 0xFF), (byte)((v8 >> 24) & 0xFF), (byte)((v8 >> 16) & 0xFF), (byte)((v8 >> 8) & 0xFF));
                     return true;
@@ -361,13 +362,17 @@ namespace NativeScript.Experiment.Mason
                 string inner = s.Substring(open + 1, s.Length - open - 2);
                 string[] parts = inner.Split(new[] { ',', '/', ' ' }, StringSplitOptions.RemoveEmptyEntries);
                 if (parts.Length >= 3 &&
-                    double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double r) &&
-                    double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double g) &&
-                    double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double b))
+                    double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double r) && double.IsFinite(r) &&
+                    double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double g) && double.IsFinite(g) &&
+                    double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double b) && double.IsFinite(b))
                 {
                     double a = 1.0;
-                    if (parts.Length >= 4 && double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out double pa))
+                    if (parts.Length >= 4)
                     {
+                        if (!double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out double pa) || !double.IsFinite(pa))
+                        {
+                            return false;
+                        }
                         a = pa <= 1.0 ? pa : pa / 255.0;
                     }
                     color = Color.FromArgb(

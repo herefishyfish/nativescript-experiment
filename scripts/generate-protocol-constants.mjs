@@ -170,6 +170,36 @@ function parseTsConstObject(src, constName, externalSymbols = new Map()) {
   return out;
 }
 
+function parseTsSwitchMapper(src, fnName) {
+  const clean = stripComments(src);
+  const fnRe = new RegExp(`export\\s+function\\s+${fnName}\\s*\\([^)]*\\)[^{]*\\{`, 'm');
+  const fnMatch = fnRe.exec(clean);
+  if (!fnMatch) return {};
+  let depth = 1;
+  let i = fnMatch.index + fnMatch[0].length;
+  while (i < clean.length && depth > 0) {
+    const ch = clean[i++];
+    if (ch === '{') depth++;
+    else if (ch === '}') depth--;
+  }
+  const body = clean.slice(fnMatch.index + fnMatch[0].length, i - 1);
+  const entries = [];
+  const blockRe = /((?:(?:case\s+['"][^'"]+['"]|default)\s*:\s*)+)return\s+([^;\n]+);/g;
+  let m;
+  while ((m = blockRe.exec(body)) !== null) {
+    const val = parseIntExpr(m[2]);
+    if (val === null) continue;
+    const caseMatch = /case\s+['"]([^'"]+)['"]/.exec(m[1]);
+    if (!caseMatch) continue;
+    const key = caseMatch[1].toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+    entries.push([key, val]);
+  }
+  entries.sort((a, b) => a[1] - b[1]);
+  const out = {};
+  for (const [k, v] of entries) out[k] = v;
+  return out;
+}
+
 export function readDirSources(repoRoot, relDir, ext, filenameFilter = null) {
   const absRoot = path.join(repoRoot, relDir);
   if (!existsSync(absRoot)) return [];
@@ -281,6 +311,10 @@ export function loadCanonicalProtocolSchema(repoRoot = DEFAULT_REPO_ROOT) {
     path.join(repoRoot, 'packages/runtime/compat/core/src/sab/protocol.ts'),
     'utf8',
   );
+  const sabMappersSrc = readFileSync(
+    path.join(repoRoot, 'packages/runtime/compat/core/src/sab/mappers.ts'),
+    'utf8',
+  );
 
   const abiTop = parseTsTopConsts(abiSrc);
   const mbatTop = parseTsTopConsts(mbatSrc);
@@ -348,17 +382,10 @@ export function loadCanonicalProtocolSchema(repoRoot = DEFAULT_REPO_ROOT) {
       StandardLayoutI32Prop: parseTsConstObject(sabSrc, 'StandardLayoutI32Prop'),
       StandardWidgetProp: parseTsConstObject(sabSrc, 'StandardWidgetProp'),
       MasonInputProp: parseTsConstObject(sabSrc, 'MasonInputProp'),
-      StandardFlexDirection: { ROW: 0, ROW_REVERSE: 1, COLUMN: 2, COLUMN_REVERSE: 3 },
-      StandardFlexWrap: { NOWRAP: 0, WRAP: 1, WRAP_REVERSE: 2 },
-      StandardJustifyContent: {
-        FLEX_START: 0,
-        FLEX_END: 1,
-        CENTER: 2,
-        SPACE_BETWEEN: 3,
-        SPACE_AROUND: 4,
-        SPACE_EVENLY: 5,
-      },
-      StandardAlignItems: { STRETCH: 0, FLEX_START: 1, FLEX_END: 2, CENTER: 3 },
+      StandardFlexDirection: parseTsSwitchMapper(sabMappersSrc, 'mapStandardSabFlexDirection'),
+      StandardFlexWrap: parseTsSwitchMapper(sabMappersSrc, 'mapStandardSabFlexWrap'),
+      StandardJustifyContent: parseTsSwitchMapper(sabMappersSrc, 'mapStandardSabJustifyContent'),
+      StandardAlignItems: parseTsSwitchMapper(sabMappersSrc, 'mapStandardSabAlignItems'),
     },
   };
 }
@@ -375,6 +402,9 @@ export function generateProtocolTables(schema) {
   ];
   for (const [k, v] of Object.entries(schema.kernel.Opcode)) {
     ktLines.push(`    const val OP_${k}: Int = ${fmtHex(v)}`);
+  }
+  for (const [k, v] of Object.entries(schema.kernel.StyleProp)) {
+    ktLines.push(`    const val STYLE_${k}: Int = ${v}`);
   }
   for (const [k, v] of Object.entries(schema.kernel.AnimControlOp)) {
     ktLines.push(`    const val CTRL_${k}: Int = ${v}`);
@@ -439,6 +469,9 @@ export function generateProtocolTables(schema) {
   }
   for (const [k, v] of Object.entries(schema.masonBatch.MasonBatchInputProp)) {
     csLines.push(`    internal const byte InputProp${k} = ${v};`);
+  }
+  for (const [k, v] of Object.entries(schema.masonBatch.MasonBatchPseudoState)) {
+    csLines.push(`    internal const ushort Pseudo${k} = ${v};`);
   }
   for (const [k, v] of Object.entries(schema.masonBatch.MasonBatchAriaProp)) {
     csLines.push(`    internal const byte Aria${k} = ${v};`);
@@ -578,16 +611,29 @@ export function checkProtocolParity(repoRoot = DEFAULT_REPO_ROOT) {
     checkMapKey(swiftStd, [`prop${toPascalCase(k)}`], v, `Swift Standard prop${toPascalCase(k)}`);
   }
 
-  // All Swift Standard widget props defined in NsStandardBackendIOS.swift must match StandardWidgetProp
+  // All Kotlin & Swift Standard widget props must match StandardWidgetProp (zero skipped keys)
   for (const [k, v] of Object.entries(schema.standardSab.StandardWidgetProp)) {
-    if (k === 'BORDER_COLOR_MASKED' || k === 'GRID_ROW_COL_PACKED') continue;
-    const ktKey = k === 'SCROLL_BAR_INDICATOR_VISIBLE' ? 'WPROP_SCROLL_BAR_VISIBLE' : `WPROP_${k}`;
-    checkMapKey(ktStd, [ktKey], v, `Kotlin Standard ${ktKey}`);
+    const ktCandidates =
+      k === 'SCROLL_BAR_INDICATOR_VISIBLE'
+        ? ['WPROP_SCROLL_BAR_VISIBLE']
+        : k === 'BORDER_COLOR_MASKED'
+          ? ['WPROP_BORDER_COLOR_MASKED', 'PROP_BORDER_COLOR']
+          : k === 'GRID_ROW_COL_PACKED'
+            ? ['WPROP_GRID_ROW_COL_PACKED', 'PROP_GRID_ROW_COL_PACKED']
+            : [`WPROP_${k}`];
+    checkMapKey(ktStd, ktCandidates, v, `Kotlin Standard ${ktCandidates[0]}`);
 
-    const swiftKey =
-      k === 'SCROLL_BAR_INDICATOR_VISIBLE' ? 'wpropScrollBarVisible' : `wprop${toPascalCase(k)}`;
-    if (swiftStd.has(swiftKey)) {
-      checkEqual(`Swift Standard ${swiftKey}`, swiftStd.get(swiftKey), v);
+    const swiftCandidates =
+      k === 'SCROLL_BAR_INDICATOR_VISIBLE'
+        ? ['wpropScrollBarVisible']
+        : k === 'BORDER_COLOR_MASKED'
+          ? ['wpropBorderColorMasked', 'propBorderColor']
+          : k === 'GRID_ROW_COL_PACKED'
+            ? ['wpropGridRowColPacked', 'propGridRowColPacked']
+            : [`wprop${toPascalCase(k)}`];
+    const swiftFound = swiftCandidates.find((name) => swiftStd.has(name));
+    if (swiftFound !== undefined) {
+      checkEqual(`Swift Standard ${swiftFound}`, swiftStd.get(swiftFound), v);
     }
   }
   // Ensure required core Swift widget props are present (not silently deleted)
@@ -597,18 +643,26 @@ export function checkProtocolParity(repoRoot = DEFAULT_REPO_ROOT) {
     'FONT_FAMILY', 'TAP_ENABLED', 'SCROLL_ORIENTATION', 'IMAGE_SRC', 'IMAGE_STRETCH',
     'IMAGE_TINT_COLOR', 'SCROLL_BAR_INDICATOR_VISIBLE', 'HINT', 'SECURE', 'EDITABLE',
     'CHECKED', 'SLIDER_VALUE', 'SLIDER_MIN', 'SLIDER_MAX', 'BUSY', 'COLOR_TINT',
+    'BORDER_COLOR_MASKED', 'GRID_ROW_COL_PACKED',
   ];
   for (const k of requiredSwiftWProps) {
-    const swiftKey =
-      k === 'SCROLL_BAR_INDICATOR_VISIBLE' ? 'wpropScrollBarVisible' : `wprop${toPascalCase(k)}`;
-    checkMapKey(swiftStd, [swiftKey], schema.standardSab.StandardWidgetProp[k], `Swift Standard ${swiftKey}`);
+    const swiftCandidates =
+      k === 'SCROLL_BAR_INDICATOR_VISIBLE'
+        ? ['wpropScrollBarVisible']
+        : k === 'BORDER_COLOR_MASKED'
+          ? ['wpropBorderColorMasked', 'propBorderColor']
+          : k === 'GRID_ROW_COL_PACKED'
+            ? ['wpropGridRowColPacked', 'propGridRowColPacked']
+            : [`wprop${toPascalCase(k)}`];
+    checkMapKey(swiftStd, swiftCandidates, schema.standardSab.StandardWidgetProp[k], `Swift Standard ${swiftCandidates[0]}`);
   }
 
-  // 5. Swift Flexbox enums in NsLegacyFlexboxLayoutIOS.swift vs sab/mappers.ts
+  // 5. Swift Flexbox enums in NsLegacyFlexboxLayoutIOS.swift vs sab/mappers.ts (parsed live)
   const swiftFlexDir = extractSwiftEnumCases(swiftStdFiles, 'NsFlexDirection');
   const swiftFlexWrap = extractSwiftEnumCases(swiftStdFiles, 'NsFlexWrap');
   const swiftJustify = extractSwiftEnumCases(swiftStdFiles, 'NsJustifyContent');
   const swiftAlignItems = extractSwiftEnumCases(swiftStdFiles, 'NsAlignItems');
+  checkEqual('sab/mappers.ts StandardFlexDirection entry count', Object.keys(schema.standardSab.StandardFlexDirection).length, 4);
   for (const [k, v] of Object.entries(schema.standardSab.StandardFlexDirection)) {
     checkMapKey(swiftFlexDir, [toCamelCase(k)], v, `Swift NsFlexDirection.${toCamelCase(k)}`);
   }
@@ -619,12 +673,35 @@ export function checkProtocolParity(repoRoot = DEFAULT_REPO_ROOT) {
     checkMapKey(swiftJustify, [toCamelCase(k)], v, `Swift NsJustifyContent.${toCamelCase(k)}`);
   }
   for (const [k, v] of Object.entries(schema.standardSab.StandardAlignItems)) {
-    checkMapKey(swiftAlignItems, [toCamelCase(k)], v, `Swift NsAlignItems.${toCamelCase(k)}`);
+    const swiftCase = toCamelCase(k);
+    if (k === 'BASELINE' && !swiftAlignItems.has(swiftCase)) continue;
+    checkMapKey(swiftAlignItems, [swiftCase], v, `Swift NsAlignItems.${swiftCase}`);
   }
 
-  // 6. Kotlin Mason input multiline/rows parity
+  // 6. Kotlin Mason input multiline/rows + StyleProp (`STYLE_*`) + TRBL edge parity
   checkMapKey(ktMason, ['INPUT_MULTILINE'], schema.standardSab.MasonInputProp.MULTILINE ?? 11, 'Kotlin Mason INPUT_MULTILINE');
   checkMapKey(ktMason, ['INPUT_ROWS'], schema.standardSab.MasonInputProp.ROWS ?? 12, 'Kotlin Mason INPUT_ROWS');
+  const requiredKotlinMasonStyleProps = [
+    'DISPLAY', 'FLEX_DIRECTION', 'FLEX_WRAP', 'JUSTIFY_CONTENT', 'ALIGN_ITEMS', 'ALIGN_SELF', 'POSITION_TYPE',
+    'WIDTH', 'HEIGHT', 'MIN_WIDTH', 'MIN_HEIGHT', 'MAX_WIDTH', 'MAX_HEIGHT',
+    'FLEX_GROW', 'FLEX_SHRINK', 'FLEX_BASIS', 'GAP', 'ROW_GAP', 'COLUMN_GAP', 'ASPECT_RATIO',
+    'MARGIN', 'PADDING', 'BORDER', 'INSET', 'FLEX_ORDER',
+    'GRID_TEMPLATE_COLS', 'GRID_TEMPLATE_ROWS', 'GRID_AUTO_FLOW', 'GRID_AUTO_COLS', 'GRID_AUTO_ROWS',
+    'GRID_COL_START', 'GRID_COL_END', 'GRID_ROW_START', 'GRID_ROW_END', 'GRID_COLUMN', 'GRID_ROW_SHORTHAND',
+    'ALIGN_CONTENT', 'OVERFLOW_X', 'OVERFLOW_Y',
+    'GRID_TEMPLATE_AREAS', 'GRID_AREA', 'DIRECTION', 'WRITING_MODE', 'Z_INDEX', 'FLOAT', 'CLEAR',
+  ];
+  for (const propKey of requiredKotlinMasonStyleProps) {
+    checkMapKey(ktMason, [`STYLE_${propKey}`], schema.kernel.StyleProp[propKey], `Kotlin Mason STYLE_${propKey}`);
+  }
+  for (const [constName, actualVal] of ktMason.entries()) {
+    if (!constName.startsWith('STYLE_')) continue;
+    const propKey = constName.slice('STYLE_'.length);
+    checkEqual(`Kotlin Mason ${constName}`, actualVal, schema.kernel.StyleProp[propKey]);
+  }
+  for (const edge of ['TOP', 'RIGHT', 'BOTTOM', 'LEFT', 'ALL']) {
+    checkMapKey(ktMason, [`EDGE_${edge}`], schema.kernel.EdgeMask[edge], `Kotlin Mason EDGE_${edge}`);
+  }
 
   // 7. C# WinUI MBAT v1 parity
   checkMapKey(csWinUi, ['ProtocolMagic'], schema.masonBatch.constants.MASON_BATCH_MAGIC, 'C# ProtocolMagic');
@@ -650,6 +727,9 @@ export function checkProtocolParity(repoRoot = DEFAULT_REPO_ROOT) {
   for (const [k, v] of Object.entries(schema.masonBatch.MasonBatchEventBit)) {
     if (k === 'None') continue;
     checkMapKey(csWinUi, [`BatchEvent${k}`], v, `C# BatchEvent${k}`);
+  }
+  for (const [k, v] of Object.entries(schema.masonBatch.MasonBatchPseudoState)) {
+    checkMapKey(csWinUi, [`Pseudo${k}`], v, `C# Pseudo${k}`);
   }
   for (const [k, v] of Object.entries(schema.masonBatch.MasonBatchAriaProp)) {
     checkMapKey(csWinUi, [`Aria${k}`], v, `C# Aria${k}`);

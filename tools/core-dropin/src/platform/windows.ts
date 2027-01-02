@@ -3,7 +3,15 @@
  * and `Application.run` / `Application.resetRootView` handlers for `tools/core-dropin`.
  */
 
-import { Application, type ApplicationRunEntry } from '@ns-experiment/core/application';
+import {
+  Application,
+  type ApplicationRunEntry,
+  type DeviceOrientation,
+  type LayoutDirection,
+  type OrientationChangedEventData,
+  type SystemAppearance,
+  type UnhandledErrorEventData,
+} from '@ns-experiment/core/application';
 import { setPlatformInfo } from '@ns-experiment/core/platform';
 import { flushPendingMasonCssSyncs } from '@ns-experiment/compat/mason-css';
 import { ViewBase, installNativeViewBridge } from '@ns-experiment/compat/view';
@@ -37,9 +45,26 @@ interface WinUIAppSlot {
   platform: 'windows';
   nativeApp?: unknown;
   getNativeApplication?: () => unknown;
-  orientation?: () => string;
-  systemAppearance?: () => string;
-  layoutDirection?: () => string;
+  orientation?: () => DeviceOrientation;
+  systemAppearance?: () => SystemAppearance;
+  layoutDirection?: () => LayoutDirection;
+}
+
+interface WinUIWindowLike {
+  Content?: unknown;
+  Activated?: unknown;
+  VisibilityChanged?: unknown;
+  SizeChanged?: unknown;
+  Closed?: unknown;
+  Activate?(): void;
+}
+
+interface WinUIActivatedEventArgsLike {
+  WindowActivationState?: unknown;
+}
+
+interface WinUIVisibilityEventArgsLike {
+  Visible?: unknown;
 }
 
 interface WindowsHostGlobals {
@@ -61,7 +86,7 @@ interface WindowsHostGlobals {
     };
   };
   NSWinRT?: {
-    asDelegate?<T extends (...args: any[]) => void>(fn: T): T;
+    asDelegate?<T extends (...args: never[]) => void>(fn: T): T;
   };
   Windows?: {
     UI?: {
@@ -77,7 +102,7 @@ function getWindowsGlobals(): WindowsHostGlobals {
   return globalThis as WindowsHostGlobals;
 }
 
-let winUIPrimaryWindow: any = null;
+let winUIPrimaryWindow: WinUIWindowLike | null = null;
 let winUINativeWindow: WindowsNativeWindow | null = null;
 let winUIWindowShown = false;
 let winUIHostCanExit = false;
@@ -103,15 +128,18 @@ export function ensureWindowsSlot(): WinUIAppSlot {
       systemAppearance: () => getWindowSystemAppearance(findCurrentWindow()) ?? 'light',
       layoutDirection: () => getWindowLayoutDirection(findCurrentWindow()) ?? 'ltr',
     };
-    Application.setPlatformHost('windows', slot as any);
+    Application.setPlatformHost('windows', slot);
     slot = Application.windows as WinUIAppSlot;
   }
   return slot;
 }
 
-export function syncWindowsPlatformMetrics(win?: any, preferredElement?: any): void {
+export function syncWindowsPlatformMetrics(
+  win?: WinUIWindowLike | null,
+  preferredElement?: unknown,
+): void {
   try {
-    const targetWin = win ?? findCurrentWindow();
+    const targetWin = win ?? (findCurrentWindow() as WinUIWindowLike | null);
     const scale = getCurrentWindowScale(preferredElement ?? targetWin?.Content);
     const bounds = getWindowBounds(targetWin, preferredElement);
     const screenUpdate: Record<string, number> = { scale };
@@ -142,7 +170,7 @@ export function syncWindowsPlatformMetrics(win?: any, preferredElement?: any): v
   }
 }
 
-export function ensureWinUILifecycle(win: any, nativeWin: WindowsNativeWindow): void {
+export function ensureWinUILifecycle(win: WinUIWindowLike, nativeWin: WindowsNativeWindow): void {
   if (winUILifecycleWired) return;
   winUILifecycleWired = true;
   const gWin = getWindowsGlobals();
@@ -156,22 +184,22 @@ export function ensureWinUILifecycle(win: any, nativeWin: WindowsNativeWindow): 
         winUIHostCanExit = true;
         break;
       case 5: // UncaughtError
-        Application.notify({
+        Application.notify<UnhandledErrorEventData>({
           eventName: Application.uncaughtErrorEvent,
           object: Application,
           windows: Application.windows,
           error: new Error(message ?? 'Unhandled exception'),
-        } as any);
+        });
         break;
     }
   };
 
   const NSWinRT = gWin.NSWinRT;
-  const asDel = <T extends (...args: any[]) => void>(fn: T): T =>
+  const asDel = <T extends (...args: never[]) => void>(fn: T): T =>
     NSWinRT && typeof NSWinRT.asDelegate === 'function' ? NSWinRT.asDelegate(fn) : fn;
 
   try {
-    const activatedDel = asDel((_sender: any, args: any) => {
+    const activatedDel = asDel((_sender: unknown, args: WinUIActivatedEventArgsLike | undefined) => {
       const deactivatedVal = gWin.Microsoft?.UI?.Xaml?.WindowActivationState?.Deactivated;
       const active = args?.WindowActivationState !== deactivatedVal;
       Application.setInBackground(!active, { windows: Application.windows });
@@ -183,7 +211,7 @@ export function ensureWinUILifecycle(win: any, nativeWin: WindowsNativeWindow): 
   }
 
   try {
-    const visDel = asDel((_sender: any, args: any) => {
+    const visDel = asDel((_sender: unknown, args: WinUIVisibilityEventArgsLike | undefined) => {
       const visible = Boolean(args?.Visible);
       Application.setSuspended(!visible, { windows: Application.windows });
     });
@@ -210,12 +238,12 @@ export function ensureWinUILifecycle(win: any, nativeWin: WindowsNativeWindow): 
         syncWindowsPlatformMetrics(win);
         const newOrientation = getWindowOrientation(win);
         Application.setOrientation(newOrientation, false);
-        Application.notify({
+        Application.notify<OrientationChangedEventData>({
           eventName: Application.orientationChangedEvent,
           object: Application,
           windows: Application.windows,
           newValue: newOrientation,
-        } as any);
+        });
       }, 80);
     });
     winUIDelegates.push(sizeDel);
@@ -277,7 +305,7 @@ export function mountWinUIRootView(rootView: unknown): void {
   if (rootView == null) {
     return;
   }
-  const win = winUIPrimaryWindow ?? getCurrentWindow();
+  const win = winUIPrimaryWindow ?? (getCurrentWindow() as WinUIWindowLike | null);
   if (!win) {
     throw new Error('Unable to resolve the current WinUI 3 Window.');
   }
@@ -332,7 +360,7 @@ export function mountWinUIRootView(rootView: unknown): void {
   if (!winUIWindowShown && win.Content != null) {
     winUIWindowShown = true;
     try {
-      win.Activate();
+      win.Activate?.();
     } catch {
       // Ignore if already active.
     }
@@ -358,7 +386,7 @@ export function runWindowsApplication(normalized: ApplicationRunEntry): void {
     windows: Application.windows,
   });
 
-  const win = getCurrentWindow();
+  const win = getCurrentWindow() as WinUIWindowLike | null;
   if (!win) {
     throw new Error('Unable to resolve the current Windows window.');
   }

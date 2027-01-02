@@ -343,11 +343,19 @@ export class StandardSabSession {
     };
     try {
       provider.setUiEventListener(typeof ListenerCtor === 'function' ? new ListenerCtor(impl) : impl);
-    } catch {
+    } catch (primaryErr: unknown) {
+      if (typeof ListenerCtor !== 'function') {
+        console.warn('[StandardSabSession] Failed to install UI event listener:', primaryErr);
+        return;
+      }
       try {
         provider.setUiEventListener(impl);
-      } catch {
-        // ignore
+      } catch (fallbackErr: unknown) {
+        console.warn(
+          '[StandardSabSession] Failed to install UI event listener (primary & fallback):',
+          primaryErr,
+          fallbackErr,
+        );
       }
     }
   }

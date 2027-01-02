@@ -198,12 +198,51 @@ export interface MasonDebugCapability {
   simulateEvent?(nodeId: number, eventType: string, payloadJson: string): boolean;
 }
 
+/** Segregated visual transform & image-stretch capability. */
+export interface MasonVisualCapability {
+  setTransform(
+    view: View,
+    nodeId: number,
+    tx: number,
+    ty: number,
+    sx: number,
+    sy: number,
+    rotateDeg: number,
+  ): void;
+  setImageStretch(view: View, nodeId: number, stretch: string): void;
+}
+
+/** Segregated focus/blur capability. */
+export interface MasonFocusCapability {
+  focusNode(view: View, nodeId: number): void;
+  blurNode(view: View, nodeId: number): void;
+}
+
+/** Segregated layout bounding-rect measurement capability. */
+export interface MasonMeasurementCapability {
+  getBoundingRect(view: View, nodeId: number): MasonDOMRect | null;
+}
+
+/** Segregated native event subscription, pseudo-state, and ARIA capability. */
+export interface MasonEventCapability {
+  enableEvents(view: View, nodeId: number, eventMask: number): void;
+  setPseudoState(view: View, nodeId: number, pseudoMask: number): void;
+  setAria(view: View, nodeId: number, propId: number, value: string): void;
+}
+
+/** Segregated batch queue flush capability. */
+export interface MasonBatchFlushCapability {
+  flushBatch(): number;
+}
+
 /**
  * Core cross-platform Mason host adapter contract.
- * Optional subsystems are segregated into capability objects (`tree`, `scroll`,
- * `pointerCapture`, `foreignView`, `debug`) so lightweight adapters (`android-sab`,
- * `desktop-kernel`) never implement silent no-ops. Headless mode is represented
- * explicitly as `null` from `getMasonHostAdapter()`.
+ * ALL optional subsystems are segregated into capability objects (`tree`, `scroll`,
+ * `pointerCapture`, `foreignView`, `debug`, `visual`, `focus`, `measurement`,
+ * `events`, `batch`) so the core interface has ZERO loose optional methods and
+ * lightweight adapters (`android-sab`, `desktop-kernel`) never implement silent
+ * no-ops. Headless mode is represented explicitly as `null` from
+ * `getMasonHostAdapter()`.
  */
 export interface MasonHostAdapter {
   readonly kind: MasonHostKind;
@@ -214,29 +253,12 @@ export interface MasonHostAdapter {
   applyCssBlock(view: View, nodeId: number, cssBlock: string): void;
   setOpacity(view: View, nodeId: number, opacity: number): void;
   setClip(view: View, nodeId: number, clip: boolean): void;
-  setTransform?(
-    view: View,
-    nodeId: number,
-    tx: number,
-    ty: number,
-    sx: number,
-    sy: number,
-    rotateDeg: number,
-  ): void;
   setText(view: View, nodeId: number, text: string): void;
   setFontFamily(view: View, nodeId: number, fontFamily: string): void;
   setImageSrc(view: View, nodeId: number, src: string): void;
-  setImageStretch?(view: View, nodeId: number, stretch: string): void;
   setInputProps(view: View, nodeId: number, props: MasonInputNativeProps): void;
   setInputText(view: View, nodeId: number, text: string): void;
   setInputHint(view: View, nodeId: number, hint: string): void;
-  focusNode?(view: View, nodeId: number): void;
-  blurNode?(view: View, nodeId: number): void;
-  getBoundingRect?(view: View, nodeId: number): MasonDOMRect | null;
-  enableEvents?(view: View, nodeId: number, eventMask: number): void;
-  setPseudoState?(view: View, nodeId: number, pseudoMask: number): void;
-  setAria?(view: View, nodeId: number, propId: number, value: string): void;
-  flushBatch?(): number;
 
   // Segregated ISP capabilities
   readonly tree?: MasonTreeCapability;
@@ -244,6 +266,11 @@ export interface MasonHostAdapter {
   readonly pointerCapture?: MasonPointerCaptureCapability;
   readonly foreignView?: MasonForeignViewCapability;
   readonly debug?: MasonDebugCapability;
+  readonly visual?: MasonVisualCapability;
+  readonly focus?: MasonFocusCapability;
+  readonly measurement?: MasonMeasurementCapability;
+  readonly events?: MasonEventCapability;
+  readonly batch?: MasonBatchFlushCapability;
 }
 
 /** Narrowed WinUI 3 batch + read-barrier bridge (`NsMasonBatchWinUIBackend` via DotNetBridge). */
@@ -268,28 +295,29 @@ export interface MasonWinUIBridge {
   SimulateEvent?(nodeId: number, eventType: string, payloadJson: string): boolean;
 }
 
-/** Modular Android `MASON_BATCH_PROTOCOL v1` bridge (`org.nativescript.mason.NsMasonBatchAndroid`). */
+export interface MasonRectLike {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type MasonBridgeEventCallback = (
+  nodeId: number,
+  eventType: string,
+  payloadJson: string,
+) => void;
+
+/** Normalized canonical Android `MASON_BATCH_PROTOCOL v1` bridge contract (one method per operation). */
 export interface MasonBatchAndroidBridge {
-  shared?: MasonBatchAndroidBridge;
-  context?: unknown;
-  exec?(...args: unknown[]): number;
-  execBytes?(
-    context: unknown,
-    cmdBytes: Uint8Array,
-    cmdLen?: number,
-    strBytes?: Uint8Array | null,
-    strLen?: number,
-  ): number;
+  exec(commands: Uint8Array, strings: Uint8Array): number;
   getView?(nodeId: number): unknown;
   registerForeignView?(nodeId: number, nativeView: unknown): void;
-  getRectArray?(nodeId: number): ArrayLike<number> | null;
-  getRect?(
-    nodeId: number,
-    out?: Float32Array,
-  ): boolean | { x: number; y: number; width: number; height: number } | null;
-  setEventListener?(listener: unknown): void;
-  setEventCallback?(cb: ((nodeId: number, eventType: string, payloadJson: string) => void) | null): void;
-  clear?(): void;
+  getRect?(nodeId: number): MasonRectLike | null;
+  setRoot?(nodeId: number): void;
+  setEventCallback?(cb: MasonBridgeEventCallback | null): void;
+  setPointerCapture?(nodeId: number, pointerId: number): boolean;
+  releasePointerCapture?(nodeId: number, pointerId: number): void;
 }
 
 /** Modular Linux `MASON_BATCH_PROTOCOL v1` bridge (`MasonLinuxBatchBridge` / `libmasonkit.so`). */
@@ -297,31 +325,21 @@ export interface MasonBatchLinuxBridge {
   exec(commands: Uint8Array, strings?: Uint8Array): number;
   getWidget?(nodeId: number): unknown;
   registerForeign?(nodeId: number, widget: unknown): boolean;
-  getRect?(nodeId: number): { x: number; y: number; width: number; height: number } | null;
-  setEventCallback?(cb: ((nodeId: number, eventType: string, payloadJson: string) => void) | null): void;
+  getRect?(nodeId: number): MasonRectLike | null;
+  setEventCallback?(cb: MasonBridgeEventCallback | null): void;
   isDestroyed?: boolean;
 }
 
-/** Modular iOS/macOS `MASON_BATCH_PROTOCOL v1` bridge (`NsMasonBatchIOS` / `MasonBatchExecutor`). */
+/** Normalized canonical iOS/macOS `MASON_BATCH_PROTOCOL v1` bridge contract (one method per operation). */
 export interface MasonBatchIOSBridge {
-  shared?: MasonBatchIOSBridge;
-  exec?(commands: Uint8Array, strings?: Uint8Array): number;
-  execute?(commands: Uint8Array, strings?: Uint8Array): number;
-  executeCommandsStrings?(commands: unknown, strings: unknown): number;
+  exec(commands: Uint8Array, strings: Uint8Array): number;
   getView?(nodeId: number): unknown;
-  viewForNodeId?(nodeId: number): unknown;
-  registerForeignView?(nodeIdOrView: unknown, viewOrNodeId?: unknown): void;
-  getRect?(nodeId: number): { x: number; y: number; width: number; height: number } | ArrayLike<number> | null;
-  getRectForNodeId?(nodeId: number): {
-    origin?: { x: number; y: number };
-    size?: { width: number; height: number };
-    x?: number;
-    y?: number;
-    width?: number;
-    height?: number;
-  } | null;
-  setEventCallback?(cb: ((nodeId: number, eventType: string, payloadJson: string) => void) | null): void;
-  onEvent?: ((nodeId: number, eventType: string, payload: unknown) => void) | null;
+  registerForeignView?(nodeId: number, nativeView: unknown): void;
+  getRect?(nodeId: number): MasonRectLike | null;
+  setRoot?(nodeId: number): void;
+  setEventCallback?(cb: MasonBridgeEventCallback | null): void;
+  setPointerCapture?(nodeId: number, pointerId: number): boolean;
+  releasePointerCapture?(nodeId: number, pointerId: number): void;
 }
 
 /* ---- Centralized `CompatViewHooks` (eliminates scattered `as unknown as` casts) ---- */
@@ -363,12 +381,36 @@ export function getMasonBinding(view: ViewBase): MasonNodeBinding | undefined {
   return masonNodeBindings.get(view);
 }
 
-export function parseJsonSafe<T>(raw: unknown): T | null {
-  if (raw && typeof raw === 'object') return raw as T;
-  if (typeof raw !== 'string' || !raw.trim()) return null;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
+/** True when `value` is a non-null, non-array plain object record. */
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
   }
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+/**
+ * Safely parse a JSON string (or accept an already-parsed value) and validate
+ * it against a runtime type guard — zero unchecked `JSON.parse(...) as T` casts.
+ */
+export function parseJsonSafe<T>(
+  raw: unknown,
+  guard: (v: unknown) => v is T,
+): T | null {
+  let parsed: unknown = raw;
+  if (typeof raw === 'string') {
+    if (!raw.trim()) return null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  return guard(parsed) ? parsed : null;
+}
+
+/** Safely parse a JSON string (or object) into a validated plain record, or `null`. */
+export function parseJsonRecord(raw: unknown): Record<string, unknown> | null {
+  return parseJsonSafe(raw, isPlainObject);
 }

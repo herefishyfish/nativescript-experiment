@@ -22,7 +22,11 @@ export {
 
 export { createMemoryFileSystemBackend } from './backends/memory.js';
 export { createAndroidFileSystemBackend } from './backends/android.js';
-export { createWindowsFileSystemBackend } from './backends/windows.js';
+export {
+  WINRT_SYNC_UNAVAILABLE_ERROR,
+  createWindowsFileSystemBackend,
+  getWindowsBackendUnavailableReason,
+} from './backends/windows.js';
 export { createPosixFileSystemBackend } from './backends/posix.js';
 
 export {

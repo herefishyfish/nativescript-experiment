@@ -15,10 +15,22 @@ import { getNodeFs, getWindowsFsGlobals } from '../platform-globals.js';
 import type { FileSystemBackend } from '../types.js';
 import { createNodeFsBackedBackend, wrapNativeSyncFsBridge } from './posix.js';
 
-const WINRT_SYNC_UNAVAILABLE_ERROR =
+export const WINRT_SYNC_UNAVAILABLE_ERROR =
   'Windows synchronous file-system bridge is unavailable: busy-waiting on WinRT IAsyncOperation on the UI thread is disabled to prevent deadlocks. Provide a synchronous Win32/C# bridge (globalThis.__nsWinFs) or call setFileSystemBackend(...).';
 
+let lastWindowsUnavailableReason: string | null = null;
+
+/**
+ * Returns the diagnostic reason why `createWindowsFileSystemBackend()` returned `null`
+ * (e.g. async-only WinRT `Windows.Storage` without a synchronous bridge), or `null`
+ * when Windows FS was either initialized or not applicable on this host.
+ */
+export function getWindowsBackendUnavailableReason(): string | null {
+  return lastWindowsUnavailableReason;
+}
+
 export function createWindowsFileSystemBackend(): FileSystemBackend | null {
+  lastWindowsUnavailableReason = null;
   try {
     const { syncBridge, hasWinRTStorage, winRTPaths } = getWindowsFsGlobals();
 
@@ -45,35 +57,14 @@ export function createWindowsFileSystemBackend(): FileSystemBackend | null {
       });
     }
 
-    const failSync = (): never => {
-      throw new Error(WINRT_SYNC_UNAVAILABLE_ERROR);
-    };
-
-    return {
-      documentsPath,
-      externalDocumentsPath,
-      tempPath,
-      currentAppPath,
-      exists: failSync,
-      isFolder: failSync,
-      isFile: failSync,
-      ensureFolder: failSync,
-      ensureFile: failSync,
-      readBytes: failSync,
-      writeBytes: failSync,
-      appendBytes: failSync,
-      readText: failSync,
-      writeText: failSync,
-      appendText: failSync,
-      copyFile: failSync,
-      rename: failSync,
-      remove: failSync,
-      clearFolder: failSync,
-      listEntries: failSync,
-      getSize: failSync,
-      getLastModified: failSync,
-    };
-  } catch {
+    // Do NOT return a fake throwing stub `FileSystemBackend` (LSP): record the
+    // unavailable reason and return `null` so `getFileSystemBackend()` fails
+    // immediately with `WINRT_SYNC_UNAVAILABLE_ERROR` on any FS access.
+    lastWindowsUnavailableReason = WINRT_SYNC_UNAVAILABLE_ERROR;
+    return null;
+  } catch (err: unknown) {
+    const detail = err instanceof Error ? err.message : String(err);
+    console.warn(`[file-system/windows] Failed to initialize Windows file-system backend: ${detail}`);
     return null;
   }
 }

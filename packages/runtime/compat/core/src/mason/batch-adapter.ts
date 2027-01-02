@@ -19,14 +19,19 @@ import { minHeightProperty } from '../view/view-box-properties.js';
 import { MasonDOMRect } from './dom-geometry.js';
 import { dispatchNativeBridgeEvent } from './events.js';
 import type {
+  MasonBatchFlushCapability,
   MasonDebugCapability,
+  MasonEventCapability,
+  MasonFocusCapability,
   MasonForeignViewCapability,
   MasonHostAdapter,
   MasonHostAdapterCapabilities,
   MasonHostKind,
+  MasonMeasurementCapability,
   MasonPointerCaptureCapability,
   MasonScrollCapability,
   MasonTreeCapability,
+  MasonVisualCapability,
 } from './types.js';
 
 export function mapStretchToObjectFit(stretch: string): string {
@@ -307,11 +312,75 @@ export function createMasonBatchAdapter(
       }
     : undefined;
 
+  const visual: MasonVisualCapability = {
+    setTransform(_v, nodeId, tx, ty, sx, sy, rot) {
+      const ftx = Number.isFinite(tx) ? tx : 0;
+      const fty = Number.isFinite(ty) ? ty : 0;
+      const fsx = Number.isFinite(sx) ? sx : 1;
+      const fsy = Number.isFinite(sy) ? sy : 1;
+      const frot = Number.isFinite(rot) ? rot : 0;
+      queue.encoder.applyCssDecls(
+        nodeId,
+        `transform:translate(${ftx}px, ${fty}px) rotate(${frot}deg) scale(${fsx}, ${fsy});`,
+      );
+      queue.schedule();
+    },
+    setImageStretch(_v, nodeId, stretch) {
+      if (!stretch) return;
+      queue.encoder.applyCssDecls(nodeId, `object-fit:${mapStretchToObjectFit(stretch)};`);
+      queue.schedule();
+    },
+  };
+
+  const focus: MasonFocusCapability = {
+    focusNode(_v, nodeId) {
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Focus, 1);
+      queue.schedule();
+    },
+    blurNode(_v, nodeId) {
+      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Focus, 0);
+      queue.schedule();
+    },
+  };
+
+  const measurement: MasonMeasurementCapability = {
+    getBoundingRect(_v, nodeId) {
+      if (!transport.isAvailable()) return null;
+      flushIfPending();
+      const r = transport.getRect?.(nodeId);
+      return r ? MasonDOMRect.fromRect(r) : null;
+    },
+  };
+
+  const events: MasonEventCapability = {
+    enableEvents(_v, nodeId, mask) {
+      queue.encoder.setEventMask(nodeId, translateMasonEventMaskToBatch(mask));
+      queue.schedule();
+    },
+    setPseudoState(_v, nodeId, pseudoMask) {
+      queue.encoder.setPseudoState(nodeId, pseudoMask);
+      queue.schedule();
+    },
+    setAria(_v, nodeId, propId, value) {
+      queue.encoder.setAria(nodeId, propId, value);
+      queue.schedule();
+    },
+  };
+
+  const batch: MasonBatchFlushCapability = {
+    flushBatch: () => flushIfPending(),
+  };
+
   return {
     kind,
     capabilities,
     tree,
     scroll,
+    visual,
+    focus,
+    measurement,
+    events,
+    batch,
     ...(foreignView ? { foreignView } : {}),
     ...(pointerCapture ? { pointerCapture } : {}),
     ...(transport.debug ? { debug: transport.debug } : {}),
@@ -321,9 +390,12 @@ export function createMasonBatchAdapter(
       queue.reset();
     },
     isAvailable: () => transport.isAvailable(),
-    flushBatch: () => flushIfPending(),
     createNode(view, opcode) {
-      if (!transport.isAvailable()) return 0;
+      if (!transport.isAvailable()) {
+        throw new Error(
+          `MasonHostAdapter("${kind}").createNode() called while transport is unavailable. Check adapter.isAvailable() first.`,
+        );
+      }
       ensureWired();
       const id = queue.allocateNodeId();
       nodes.set(id, view);
@@ -350,18 +422,6 @@ export function createMasonBatchAdapter(
       queue.encoder.applyCssDecls(nodeId, clip ? 'overflow:hidden;' : 'overflow:visible;');
       queue.schedule();
     },
-    setTransform(_v, nodeId, tx, ty, sx, sy, rot) {
-      const ftx = Number.isFinite(tx) ? tx : 0;
-      const fty = Number.isFinite(ty) ? ty : 0;
-      const fsx = Number.isFinite(sx) ? sx : 1;
-      const fsy = Number.isFinite(sy) ? sy : 1;
-      const frot = Number.isFinite(rot) ? rot : 0;
-      queue.encoder.applyCssDecls(
-        nodeId,
-        `transform:translate(${ftx}px, ${fty}px) rotate(${frot}deg) scale(${fsx}, ${fsy});`,
-      );
-      queue.schedule();
-    },
     setText(_v, nodeId, text) {
       queue.encoder.setText(nodeId, text ?? '');
       queue.schedule();
@@ -374,11 +434,6 @@ export function createMasonBatchAdapter(
     },
     setImageSrc(_v, nodeId, src) {
       queue.encoder.setImageSrc(nodeId, src ?? '');
-      queue.schedule();
-    },
-    setImageStretch(_v, nodeId, stretch) {
-      if (!stretch) return;
-      queue.encoder.applyCssDecls(nodeId, `object-fit:${mapStretchToObjectFit(stretch)};`);
       queue.schedule();
     },
     setInputProps(view, nodeId, props) {
@@ -404,32 +459,6 @@ export function createMasonBatchAdapter(
     },
     setInputHint(_v, nodeId, hint) {
       queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Placeholder, 0, hint ?? '');
-      queue.schedule();
-    },
-    focusNode(_v, nodeId) {
-      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Focus, 1);
-      queue.schedule();
-    },
-    blurNode(_v, nodeId) {
-      queue.encoder.setInputProp(nodeId, MasonBatchInputProp.Focus, 0);
-      queue.schedule();
-    },
-    getBoundingRect(_v, nodeId) {
-      if (!transport.isAvailable()) return null;
-      flushIfPending();
-      const r = transport.getRect?.(nodeId);
-      return r ? MasonDOMRect.fromRect(r) : null;
-    },
-    enableEvents(_v, nodeId, mask) {
-      queue.encoder.setEventMask(nodeId, translateMasonEventMaskToBatch(mask));
-      queue.schedule();
-    },
-    setPseudoState(_v, nodeId, pseudoMask) {
-      queue.encoder.setPseudoState(nodeId, pseudoMask);
-      queue.schedule();
-    },
-    setAria(_v, nodeId, propId, value) {
-      queue.encoder.setAria(nodeId, propId, value);
       queue.schedule();
     },
   };

@@ -27,16 +27,17 @@ import {
   type ExternalColorConstructor,
 } from '@ns-experiment/compat';
 import { NsCollectionView } from './collection-view-view.js';
-import { setActivityCallbacks, type AndroidActivityCallbacks } from './platform/android.js';
 import {
   initActivePlatformDriver,
   registerPlatformDriver,
   resolveActivePlatformDriver,
   resolveResetPlatformDriver,
+  setActivityCallbacks,
+  type AndroidActivityCallbacks,
   type DropinPlatformDriver,
 } from './platform/driver.js';
 import { normalizeRunEntry } from './platform/entry-resolver.js';
-import { isLinuxGtkRuntime } from './platform/linux.js';
+import { isLinuxGtkRuntime } from './platform/runtime-detect.js';
 import './platform/register.js';
 
 export * from '@ns-experiment/core';
@@ -74,8 +75,10 @@ registerModule('ui/collection-view', () => ({
   CollectionView: NsCollectionView,
 }));
 
+type ExtendsTarget = Record<string, unknown>;
+
 interface DropinGlobals {
-  __extends?: (d: any, b: any) => void;
+  __extends?: (d: ExtendsTarget, b: ExtendsTarget | null) => void;
   __metadata?: (k: unknown, v: unknown) => unknown;
   __dirname?: string;
   registerWebpackModules?: typeof registerBundlerModules;
@@ -92,16 +95,20 @@ if (typeof g.registerWebpackModules !== 'function' && typeof g.registerBundlerMo
 }
 
 if (typeof g.__extends !== 'function') {
-  g.__extends = function (d: any, b: any) {
-    for (const p in b) {
-      if (Object.prototype.hasOwnProperty.call(b, p)) {
-        d[p] = b[p];
+  g.__extends = function (d: ExtendsTarget, b: ExtendsTarget | null): void {
+    if (b !== null) {
+      for (const p in b) {
+        if (Object.prototype.hasOwnProperty.call(b, p)) {
+          d[p] = b[p];
+        }
       }
     }
-    function __(this: any) {
+    function __(this: { constructor: unknown }) {
       this.constructor = d;
     }
-    d.prototype = b === null ? Object.create(b) : ((__.prototype = b.prototype), new (__ as any)());
+    const helperCtor = __ as unknown as { prototype: unknown; new (): unknown };
+    d['prototype'] =
+      b === null ? Object.create(null) : ((helperCtor.prototype = b['prototype']), new helperCtor());
   };
 }
 

@@ -9,7 +9,33 @@ import {
 } from '../batch-adapter.js';
 import { MasonDOMRect, type MasonRectInit } from '../dom-geometry.js';
 import { resolveWinUIBridge } from '../platform-globals.js';
-import { parseJsonSafe } from '../types.js';
+import { parseJsonRecord } from '../types.js';
+
+function toValidatedRectInit(record: Record<string, unknown>): MasonRectInit {
+  const num = (k: string): number | undefined => {
+    const v = record[k];
+    if (typeof v === 'number' && Number.isFinite(v)) return v;
+    return undefined;
+  };
+  const out: MasonRectInit = {};
+  const x = num('x');
+  const y = num('y');
+  const width = num('width');
+  const height = num('height');
+  const left = num('left');
+  const top = num('top');
+  const right = num('right');
+  const bottom = num('bottom');
+  if (x !== undefined) out.x = x;
+  if (y !== undefined) out.y = y;
+  if (width !== undefined) out.width = width;
+  if (height !== undefined) out.height = height;
+  if (left !== undefined) out.left = left;
+  if (top !== undefined) out.top = top;
+  if (right !== undefined) out.right = right;
+  if (bottom !== undefined) out.bottom = bottom;
+  return out;
+}
 
 export function createWinUIMasonTransport(): MasonExtendedBatchTransport {
   return {
@@ -43,8 +69,8 @@ export function createWinUIMasonTransport(): MasonExtendedBatchTransport {
       const b = resolveWinUIBridge();
       if (!b) return null;
       if (typeof b.GetBoundingRectJson === 'function') {
-        const parsed = parseJsonSafe<MasonRectInit>(b.GetBoundingRectJson(nodeId));
-        return parsed ? MasonDOMRect.fromRect(parsed) : null;
+        const parsed = parseJsonRecord(b.GetBoundingRectJson(nodeId));
+        return parsed ? MasonDOMRect.fromRect(toValidatedRectInit(parsed)) : null;
       }
       if (typeof b.GetRect === 'function') {
         const r = b.GetRect(nodeId);
@@ -63,8 +89,8 @@ export function createWinUIMasonTransport(): MasonExtendedBatchTransport {
       const b = resolveWinUIBridge();
       if (!b) return null;
       if (typeof b.GetScrollOffsetJson === 'function') {
-        const parsed = parseJsonSafe<{ x?: number; y?: number }>(b.GetScrollOffsetJson(nodeId));
-        return parsed ? { x: Number(parsed.x) || 0, y: Number(parsed.y) || 0 } : null;
+        const parsed = parseJsonRecord(b.GetScrollOffsetJson(nodeId));
+        return parsed ? { x: Number(parsed['x']) || 0, y: Number(parsed['y']) || 0 } : null;
       }
       if (typeof b.GetScrollOffset === 'function') {
         const arr = b.GetScrollOffset(nodeId);

@@ -846,6 +846,7 @@ public final class NsStandardBackendIOS: NSObject, NsIOSLayoutBackend {
               let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
               let host = url.host, !host.isEmpty else {
+            imageView.image = nil
             return
         }
         let handle = NsIOSBoundedImageFetcher.shared.fetchImage(

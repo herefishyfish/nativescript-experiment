@@ -81,6 +81,8 @@ import {
   type MasonBatchIOSBridge,
   type MasonBatchLinuxBridge,
   type MasonWinUIBridge,
+  type RawAndroidBatchBridge,
+  type RawIOSBatchBridge,
 } from '../src/index.js';
 import { getCssVariablesVersion } from '../src/css/css-tree.js';
 
@@ -1657,8 +1659,12 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
       setInputProps() {},
       setInputText() {},
       setInputHint() {},
-      enableEvents: (_v, id, mask) => {
-        latestMask.set(id, mask);
+      events: {
+        enableEvents: (_v, id, mask) => {
+          latestMask.set(id, mask);
+        },
+        setPseudoState() {},
+        setAria() {},
       },
     });
 
@@ -1950,7 +1956,7 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
 
     // 1. Android NsMasonBatchAndroid
     const androidBatches: Array<{ cmds: Uint8Array; strs: Uint8Array }> = [];
-    const mockAndroidBatch: MasonBatchAndroidBridge = {
+    const mockAndroidBatch: RawAndroidBatchBridge = {
       exec: (cmdBytes: unknown, strBytes: unknown) => {
         const c = cmdBytes as Uint8Array;
         const s = (strBytes as Uint8Array) ?? new Uint8Array(0);
@@ -2037,7 +2043,7 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
     // 3. iOS NsMasonBatchIOS
     cleanupGlobals();
     const iosBatches: Array<{ cmds: Uint8Array; strs: Uint8Array }> = [];
-    const mockIOSBatch: MasonBatchIOSBridge = {
+    const mockIOSBatch: RawIOSBatchBridge = {
       exec: (cmds, strs = new Uint8Array(0)) => {
         iosBatches.push({ cmds: cmds.slice(), strs: strs.slice() });
         return decodeMasonBatch(cmds, strs).commands.length;
@@ -2094,7 +2100,7 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
     const fakeCtx = { androidContext: true };
 
     // Simulate NativeScript Android V8 Java static proxy: both `exec` (length===0) and `execBytes` exist.
-    const kotlinProxy: MasonBatchAndroidBridge = {
+    const kotlinProxy: RawAndroidBatchBridge = {
       exec: (...args: unknown[]) => {
         const [ctx, cmdBuf, cmdLen, strBuf, strLen] = args as [
           unknown,
@@ -2291,8 +2297,9 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
       },
     };
 
-    const batchBridge: MasonBatchAndroidBridge = {
-      exec: (_ctx: unknown, cmdBuf: Uint8Array, _cmdLen: number, strBuf: Uint8Array | null) => {
+    const batchBridge: RawAndroidBatchBridge = {
+      exec: (...args: unknown[]) => {
+        const [, cmdBuf, , strBuf] = args as [unknown, Uint8Array, number, Uint8Array | null];
         const decoded = decodeMasonBatch(cmdBuf, strBuf ?? new Uint8Array(0));
         for (const cmd of decoded.commands) {
           if (cmd.opcode === MasonBatchOpcode.OP_CREATE_NODE) {

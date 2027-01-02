@@ -212,7 +212,7 @@ export class MasonImage extends MasonElementBase {
     if (propName === 'objectFit') {
       const b = getMasonBinding(this);
       if (b && b.nodeId !== 0 && this.objectFit) {
-        b.adapter.setImageStretch?.(this, b.nodeId, String(this.objectFit));
+        b.adapter.visual?.setImageStretch(this, b.nodeId, String(this.objectFit));
       }
     }
   };
@@ -246,7 +246,7 @@ export class MasonImage extends MasonElementBase {
     queueMasonCssSync(this, 'stretch');
     const b = getMasonBinding(this);
     if (b && b.nodeId !== 0) {
-      b.adapter.setImageStretch?.(this, b.nodeId, value || 'aspectFit');
+      b.adapter.visual?.setImageStretch(this, b.nodeId, value || 'aspectFit');
     }
   }
 
@@ -257,7 +257,7 @@ export class MasonImage extends MasonElementBase {
     }
     const fitOrStretch = this.objectFit || this.stretch;
     if (fitOrStretch) {
-      adapter.setImageStretch?.(this, nodeId, String(fitOrStretch));
+      adapter.visual?.setImageStretch(this, nodeId, String(fitOrStretch));
     }
   }
 

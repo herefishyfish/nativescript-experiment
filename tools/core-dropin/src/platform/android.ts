@@ -3,7 +3,11 @@
  * and `Application.run` / `Application.resetRootView` handlers for `tools/core-dropin`.
  */
 
-import { Application, type ApplicationRunEntry } from '@ns-experiment/core/application';
+import {
+  Application,
+  type ApplicationEventData,
+  type ApplicationRunEntry,
+} from '@ns-experiment/core/application';
 import { setPlatformInfo } from '@ns-experiment/core/platform';
 import {
   createAndroidNativeViewBridge,
@@ -12,7 +16,12 @@ import {
 } from '@ns-experiment/compat/android-bridge';
 import { Frame } from '@ns-experiment/compat/navigation';
 import { ViewBase, installNativeViewBridge } from '@ns-experiment/compat/view';
-import type { DropinPlatformDriver } from './driver.js';
+import {
+  registerActivityCallbacksInstaller,
+  type AndroidActivityCallbacks,
+  type AndroidSuperFn,
+  type DropinPlatformDriver,
+} from './driver.js';
 import {
   loadAppCssFromBundle,
   normalizeRunEntry,
@@ -63,61 +72,84 @@ function getAndroidGlobals(): AndroidRuntimeGlobals {
   return globalThis as AndroidRuntimeGlobals;
 }
 
-export interface AndroidAppSlot {
-  platform: 'android';
-  nativeApp?: any;
-  context?: any;
-  startActivity?: any;
-  foregroundActivity?: any;
-  paused?: boolean;
-  init?: (nativeApp: any) => void;
-  getNativeApplication?: () => any;
-  [key: string]: unknown;
+export type { AndroidActivityCallbacks, AndroidSuperFn };
+
+interface AndroidMetaDataLike {
+  containsKey(key: string): boolean;
+  getInt(key: string, defaultValue: number): number;
 }
 
-export interface AndroidActivityCallbacks {
-  onCreate(activity: any, savedInstanceState: unknown, intent: unknown, superFunc: (...args: any[]) => any): void;
-  onNewIntent(activity: any, intent: unknown, superSetIntentFunc: (...args: any[]) => any, superFunc: (...args: any[]) => any): void;
-  onSaveInstanceState(activity: any, outState: unknown, superFunc: (...args: any[]) => any): void;
-  onStart(activity: any, superFunc: (...args: any[]) => any): void;
-  onPause?(activity: any, superFunc: (...args: any[]) => any): void;
-  onStop(activity: any, superFunc: (...args: any[]) => any): void;
-  onPostResume(activity: any, superFunc: (...args: any[]) => any): void;
-  onDestroy(activity: any, superFunc: (...args: any[]) => any): void;
-  onBackPressed(activity: any, superFunc: (...args: any[]) => any): void;
-  onRequestPermissionsResult(
-    activity: any,
-    requestCode: number,
-    permissions: unknown,
-    grantResults: unknown,
-    superFunc?: (...args: any[]) => any,
-  ): void;
-  onActivityResult(
-    activity: any,
-    requestCode: number,
-    resultCode: number,
-    data: unknown,
-    superFunc: (...args: any[]) => any,
-  ): void;
-  resetActivityContent(activity: any): void;
-  getRootView(): unknown;
+interface AndroidPackageManagerLike {
+  getActivityInfo(componentName: unknown, flags: number): { metaData?: AndroidMetaDataLike } | null;
+}
+
+interface AndroidContextLike {
+  getResources?(): { getDisplayMetrics?(): AndroidDisplayMetricsLike } | null;
+  getApplicationContext?(): unknown;
+}
+
+interface AndroidActivityLike extends AndroidContextLike {
+  getApplication?(): unknown;
+  getPackageManager?(): AndroidPackageManagerLike | null;
+  getComponentName?(): unknown;
+  setTheme?(themeId: number): void;
+  _nsBackPressedHandler?: unknown;
+  _callbacks?: AndroidActivityCallbacks;
+}
+
+interface AndroidHostedRuntimeWithRoot extends AndroidHostedViewRuntime {
+  attachRootContainer(act: unknown): { setFitsSystemWindows?(v: boolean): void } | null;
+  registerBackPressedHandler?(act: unknown, handler: unknown): void;
+}
+
+interface AndroidActivityEventData extends ApplicationEventData {
+  activity: unknown;
+  bundle?: unknown;
+  intent?: unknown;
+  cancel?: boolean;
+  requestCode?: number;
+  resultCode?: number;
+  permissions?: unknown;
+  grantResults?: unknown;
+}
+
+function asAndroidActivity(value: unknown): AndroidActivityLike | null {
+  return value !== null && (typeof value === 'object' || typeof value === 'function')
+    ? (value as AndroidActivityLike)
+    : null;
+}
+
+export interface AndroidAppSlot {
+  platform: 'android';
+  nativeApp?: unknown;
+  context?: unknown;
+  startActivity?: unknown;
+  foregroundActivity?: unknown;
+  paused?: boolean;
+  init?: (nativeApp: unknown) => void;
+  getNativeApplication?: () => unknown;
+  [key: string]: unknown;
 }
 
 let androidActivityAttached = false;
 let pendingAndroidEntry: ApplicationRunEntry | undefined;
-let activeAndroidRuntime:
-  | (AndroidHostedViewRuntime & { attachRootContainer?: (activity: any) => any })
-  | null = null;
+let activeAndroidRuntime: AndroidHostedRuntimeWithRoot | null = null;
 
 export function isAndroidRuntime(): boolean {
   return isAndroidRuntimeHost();
 }
 
-export function syncAndroidPlatformMetrics(context?: any): void {
+export function syncAndroidPlatformMetrics(context?: unknown): void {
   try {
     const g = getAndroidGlobals();
     const Build = g.android?.os?.Build;
-    const deviceUpdate: Record<string, any> = {};
+    const deviceUpdate: {
+      os?: string;
+      manufacturer?: string;
+      model?: string;
+      osVersion?: string;
+      sdkVersion?: string;
+    } = {};
     if (Build) {
       deviceUpdate.os = 'Android';
       if (Build.MANUFACTURER) deviceUpdate.manufacturer = String(Build.MANUFACTURER);
@@ -125,10 +157,11 @@ export function syncAndroidPlatformMetrics(context?: any): void {
       if (Build.VERSION?.RELEASE) deviceUpdate.osVersion = String(Build.VERSION.RELEASE);
       if (Build.VERSION?.SDK_INT != null) deviceUpdate.sdkVersion = String(Build.VERSION.SDK_INT);
     }
+    const ctxObj = asAndroidActivity(context);
     const dm =
-      context?.getResources?.()?.getDisplayMetrics?.() ??
+      ctxObj?.getResources?.()?.getDisplayMetrics?.() ??
       g.android?.content?.res?.Resources?.getSystem?.()?.getDisplayMetrics?.();
-    const screenUpdate: Record<string, number> = {};
+    const screenUpdate: { scale?: number; widthPixels?: number; heightPixels?: number } = {};
     if (dm) {
       const density = Number(dm.density);
       const widthPixels = Number(dm.widthPixels);
@@ -156,12 +189,13 @@ export function ensureAndroidSlot(): AndroidAppSlot {
     slot = Application.android as AndroidAppSlot;
   }
   if (typeof slot.init !== 'function') {
-    slot.init = (nativeApp: any) => {
+    slot.init = (nativeApp: unknown) => {
       if (!nativeApp) return;
       slot!.nativeApp = nativeApp;
+      const appObj = asAndroidActivity(nativeApp);
       slot!.context =
-        typeof nativeApp.getApplicationContext === 'function'
-          ? nativeApp.getApplicationContext()
+        typeof appObj?.getApplicationContext === 'function'
+          ? appObj.getApplicationContext()
           : nativeApp;
       syncAndroidPlatformMetrics(slot!.context);
       Application.setNativeApplication(nativeApp);
@@ -180,18 +214,21 @@ export function initAndroidPlatform(): void {
   }
 }
 
-function applyLaunchThemeMetadata(activity: any): void {
+function applyLaunchThemeMetadata(activity: unknown): void {
   try {
+    const act = asAndroidActivity(activity);
+    if (!act || typeof act.getPackageManager !== 'function') return;
     const g = getAndroidGlobals();
-    const pm = activity.getPackageManager();
+    const pm = act.getPackageManager();
+    if (!pm) return;
     const pkgMgrClass = g.android?.content?.pm?.PackageManager;
     const flags = pkgMgrClass?.GET_META_DATA ?? 128;
-    const ai = pm.getActivityInfo(activity.getComponentName(), flags);
+    const ai = pm.getActivityInfo(act.getComponentName?.(), flags);
     const metaData = ai?.metaData;
     if (metaData && metaData.containsKey('SET_THEME_ON_LAUNCH')) {
       const themeId = metaData.getInt('SET_THEME_ON_LAUNCH', 0);
       if (themeId) {
-        activity.setTheme(themeId);
+        act.setTheme?.(themeId);
       }
     }
   } catch {
@@ -200,7 +237,7 @@ function applyLaunchThemeMetadata(activity: any): void {
 }
 
 export function mountAndroidEntry(
-  activity: any,
+  activity: unknown,
   entry: ApplicationRunEntry | undefined,
   savedInstanceState?: unknown,
 ): void {
@@ -210,14 +247,11 @@ export function mountAndroidEntry(
     throw new Error('org.nativescript.experiment.NsAndroidRuntime is missing from the Android build.');
   }
 
+  const act = asAndroidActivity(activity);
   const appCtx =
-    typeof activity.getApplicationContext === 'function'
-      ? activity.getApplicationContext()
-      : activity;
+    typeof act?.getApplicationContext === 'function' ? act.getApplicationContext() : activity;
   syncAndroidPlatformMetrics(activity ?? appCtx);
-  const runtime = runtimeCtor.getInstance(appCtx) as AndroidHostedViewRuntime & {
-    attachRootContainer: (act: any) => any;
-  };
+  const runtime: AndroidHostedRuntimeWithRoot = runtimeCtor.getInstance(appCtx);
   activeAndroidRuntime = runtime;
   const container = runtime.attachRootContainer(activity);
   try {
@@ -306,18 +340,18 @@ export function resetAndroidRootView(entry?: string | ApplicationRunEntry): unkn
   return Application.getRootView();
 }
 
-export function setActivityCallbacks(activity: any): void {
+export function setActivityCallbacks(activity: unknown): void {
   const g = getAndroidGlobals();
 
-  const dispatchBackPress = (act: any): boolean => {
-    const args = {
+  const dispatchBackPress = (act: unknown): boolean => {
+    const args: AndroidActivityEventData = {
       eventName: 'activityBackPressed',
       object: Application,
       android: act,
       activity: act,
       cancel: false,
     };
-    Application.notify(args as any);
+    Application.notify<AndroidActivityEventData>(args);
     if (args.cancel) {
       return true;
     }
@@ -329,15 +363,16 @@ export function setActivityCallbacks(activity: any): void {
     return false;
   };
 
-  const registerAndroidXBackDispatcher = (act: any): void => {
+  const registerAndroidXBackDispatcher = (act: unknown): void => {
     try {
       const runtimeCtor = g.org?.nativescript?.experiment?.NsAndroidRuntime;
       const HandlerCtor = g.org?.nativescript?.experiment?.NsBackPressedHandler;
       if (!runtimeCtor || typeof HandlerCtor !== 'function') {
         return;
       }
+      const actObj = asAndroidActivity(act);
       const appCtx =
-        typeof act.getApplicationContext === 'function' ? act.getApplicationContext() : act;
+        typeof actObj?.getApplicationContext === 'function' ? actObj.getApplicationContext() : act;
       const runtime = runtimeCtor.getInstance(appCtx);
       if (!runtime || typeof runtime.registerBackPressedHandler !== 'function') {
         return;
@@ -347,7 +382,9 @@ export function setActivityCallbacks(activity: any): void {
           return dispatchBackPress(act);
         },
       });
-      act._nsBackPressedHandler = handler;
+      if (actObj) {
+        actObj._nsBackPressedHandler = handler;
+      }
       runtime.registerBackPressedHandler(act, handler);
     } catch {
       // Fall back to legacy onBackPressed when ComponentActivity is unavailable.
@@ -362,8 +399,9 @@ export function setActivityCallbacks(activity: any): void {
       }
 
       const slot = ensureAndroidSlot();
-      if (typeof act.getApplication === 'function') {
-        slot.init?.(act.getApplication());
+      const actObj = asAndroidActivity(act);
+      if (typeof actObj?.getApplication === 'function') {
+        slot.init?.(actObj.getApplication());
       }
       slot.startActivity = act;
       slot.foregroundActivity = act;
@@ -371,14 +409,14 @@ export function setActivityCallbacks(activity: any): void {
       androidActivityAttached = true;
       registerAndroidXBackDispatcher(act);
 
-      Application.notify({
+      Application.notify<AndroidActivityEventData>({
         eventName: 'activityCreated',
         object: Application,
         android: act,
         activity: act,
         bundle: savedInstanceState,
         intent,
-      } as any);
+      });
 
       const entry = pendingAndroidEntry ?? Application.getMainEntry();
       if (entry) {
@@ -393,26 +431,26 @@ export function setActivityCallbacks(activity: any): void {
       if (typeof superFunc === 'function') {
         superFunc.call(act, intent);
       }
-      Application.notify({
+      Application.notify<AndroidActivityEventData>({
         eventName: 'activityNewIntent',
         object: Application,
         android: act,
         activity: act,
         intent,
-      } as any);
+      });
     },
 
     onSaveInstanceState(act, outState, superFunc) {
       if (typeof superFunc === 'function') {
         superFunc.call(act, outState);
       }
-      Application.notify({
+      Application.notify<AndroidActivityEventData>({
         eventName: 'saveActivityState',
         object: Application,
         android: act,
         activity: act,
         bundle: outState,
-      } as any);
+      });
     },
 
     onStart(act, superFunc) {
@@ -422,12 +460,12 @@ export function setActivityCallbacks(activity: any): void {
       const slot = ensureAndroidSlot();
       slot.foregroundActivity = act;
       slot.paused = false;
-      Application.notify({
+      Application.notify<AndroidActivityEventData>({
         eventName: 'activityStarted',
         object: Application,
         android: act,
         activity: act,
-      } as any);
+      });
       Application.notify({
         eventName: Application.foregroundEvent,
         object: Application,
@@ -441,12 +479,12 @@ export function setActivityCallbacks(activity: any): void {
       }
       const slot = ensureAndroidSlot();
       slot.paused = true;
-      Application.notify({
+      Application.notify<AndroidActivityEventData>({
         eventName: 'activityPaused',
         object: Application,
         android: act,
         activity: act,
-      } as any);
+      });
     },
 
     onPostResume(act, superFunc) {
@@ -456,12 +494,12 @@ export function setActivityCallbacks(activity: any): void {
       const slot = ensureAndroidSlot();
       slot.foregroundActivity = act;
       slot.paused = false;
-      Application.notify({
+      Application.notify<AndroidActivityEventData>({
         eventName: 'activityResumed',
         object: Application,
         android: act,
         activity: act,
-      } as any);
+      });
       Application.notify({
         eventName: Application.resumeEvent,
         object: Application,
@@ -475,12 +513,12 @@ export function setActivityCallbacks(activity: any): void {
       }
       const slot = ensureAndroidSlot();
       slot.paused = true;
-      Application.notify({
+      Application.notify<AndroidActivityEventData>({
         eventName: 'activityStopped',
         object: Application,
         android: act,
         activity: act,
-      } as any);
+      });
       Application.notify({
         eventName: Application.suspendEvent,
         object: Application,
@@ -497,12 +535,12 @@ export function setActivityCallbacks(activity: any): void {
         slot.startActivity = undefined;
         androidActivityAttached = false;
       }
-      Application.notify({
+      Application.notify<AndroidActivityEventData>({
         eventName: 'activityDestroyed',
         object: Application,
         android: act,
         activity: act,
-      } as any);
+      });
       if (typeof superFunc === 'function') {
         superFunc.call(act);
       }
@@ -518,7 +556,7 @@ export function setActivityCallbacks(activity: any): void {
     },
 
     onRequestPermissionsResult(act, requestCode, permissions, grantResults, superFunc) {
-      Application.notify({
+      Application.notify<AndroidActivityEventData>({
         eventName: 'activityRequestPermissions',
         object: Application,
         android: act,
@@ -526,7 +564,7 @@ export function setActivityCallbacks(activity: any): void {
         requestCode,
         permissions,
         grantResults,
-      } as any);
+      });
       if (typeof superFunc === 'function') {
         superFunc.call(act, requestCode, permissions, grantResults);
       }
@@ -536,7 +574,7 @@ export function setActivityCallbacks(activity: any): void {
       if (typeof superFunc === 'function') {
         superFunc.call(act, requestCode, resultCode, data);
       }
-      Application.notify({
+      Application.notify<AndroidActivityEventData>({
         eventName: 'activityResult',
         object: Application,
         android: act,
@@ -544,7 +582,7 @@ export function setActivityCallbacks(activity: any): void {
         requestCode,
         resultCode,
         intent: data,
-      } as any);
+      });
     },
 
     resetActivityContent(act) {
@@ -559,8 +597,13 @@ export function setActivityCallbacks(activity: any): void {
     },
   };
 
-  activity._callbacks = callbacks;
+  const target = asAndroidActivity(activity);
+  if (target) {
+    target._callbacks = callbacks;
+  }
 }
+
+registerActivityCallbacksInstaller(setActivityCallbacks);
 
 export const androidPlatformDriver: DropinPlatformDriver = {
   id: 'android',

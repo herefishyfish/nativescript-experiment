@@ -392,13 +392,43 @@ public final class NsIOSAnimationEngine: NSObject {
 
     public func submit(_ spec: KeyframeSpec) {
         guard let view = host?.getNativeView(spec.nodeId) else { return }
-        let anim = ActiveAnim(spec: spec)
+        // Snapshot any omitted `from*` values once at animation start so direct Swift callers
+        // interpolate from the initial state instead of compounding mutated values each frame.
+        var resolvedSpec = spec
+        if resolvedSpec.fromOpacity == nil && resolvedSpec.toOpacity != nil {
+            resolvedSpec.fromOpacity = Float(view.alpha)
+        }
+        let needsTransformSnapshot =
+            (resolvedSpec.fromTranslateX == nil && resolvedSpec.toTranslateX != nil) ||
+            (resolvedSpec.fromTranslateY == nil && resolvedSpec.toTranslateY != nil) ||
+            (resolvedSpec.fromScaleX == nil && resolvedSpec.toScaleX != nil) ||
+            (resolvedSpec.fromScaleY == nil && resolvedSpec.toScaleY != nil) ||
+            (resolvedSpec.fromRotateDeg == nil && resolvedSpec.toRotateDeg != nil)
+        if needsTransformSnapshot {
+            let state = Self.transformState(for: view)
+            if resolvedSpec.fromTranslateX == nil && resolvedSpec.toTranslateX != nil {
+                resolvedSpec.fromTranslateX = Float(state.translateX)
+            }
+            if resolvedSpec.fromTranslateY == nil && resolvedSpec.toTranslateY != nil {
+                resolvedSpec.fromTranslateY = Float(state.translateY)
+            }
+            if resolvedSpec.fromScaleX == nil && resolvedSpec.toScaleX != nil {
+                resolvedSpec.fromScaleX = Float(state.scaleX)
+            }
+            if resolvedSpec.fromScaleY == nil && resolvedSpec.toScaleY != nil {
+                resolvedSpec.fromScaleY = Float(state.scaleY)
+            }
+            if resolvedSpec.fromRotateDeg == nil && resolvedSpec.toRotateDeg != nil {
+                resolvedSpec.fromRotateDeg = Float(state.rotateDeg)
+            }
+        }
+        let anim = ActiveAnim(spec: resolvedSpec)
         active.append(anim)
 
         let reduced = host?.reduceMotionEnabled ?? false
         if reduced {
             if anim.isInfinite {
-                applyProgress(view, spec: spec, t: spec.reverse ? 1 : 0)
+                applyProgress(view, spec: resolvedSpec, t: resolvedSpec.reverse ? 1 : 0)
             } else {
                 active.removeLast()
                 finalize(view, anim: anim)
@@ -407,16 +437,16 @@ public final class NsIOSAnimationEngine: NSObject {
             return
         }
 
-        if spec.delayMs <= 0 && !spec.isSpring && spec.durationMs <= 0 {
+        if resolvedSpec.delayMs <= 0 && !resolvedSpec.isSpring && resolvedSpec.durationMs <= 0 {
             active.removeLast()
             finalize(view, anim: anim)
             syncDisplayLink()
             return
         }
 
-        host?.emitAnimationEvent(spec.nodeId, eventName: Self.eventStart, animId: String(spec.animId))
-        if spec.delayMs <= 0 {
-            applyProgress(view, spec: spec, t: spec.reverse ? 1 : 0)
+        host?.emitAnimationEvent(resolvedSpec.nodeId, eventName: Self.eventStart, animId: String(resolvedSpec.animId))
+        if resolvedSpec.delayMs <= 0 {
+            applyProgress(view, spec: resolvedSpec, t: resolvedSpec.reverse ? 1 : 0)
         }
         syncDisplayLink()
     }
@@ -661,7 +691,8 @@ public final class NsIOSAnimationEngine: NSObject {
                     applyProgress(view, spec: anim.spec, t: anim.springPos)
                 }
             } else {
-                let total = anim.isInfinite ? Float.infinity : anim.spec.durationMs * max(1, anim.spec.iterations)
+                let iterCount: Float = (anim.spec.iterations.isFinite && anim.spec.iterations > 0) ? anim.spec.iterations : 1
+                let total = anim.isInfinite ? Float.infinity : anim.spec.durationMs * iterCount
                 if anim.spec.durationMs <= 0 || activeElapsed >= total {
                     active.remove(at: idx)
                     finalize(view, anim: anim)

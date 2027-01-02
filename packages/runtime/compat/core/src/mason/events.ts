@@ -15,7 +15,7 @@ import {
   getMasonBinding,
   lastSyncedEventMask,
   lastSyncedPseudoMask,
-  parseJsonSafe,
+  parseJsonRecord,
   type MasonHostAdapterCapabilities,
   type MasonKeyboardEvent,
   type MasonKeyboardEventPayload,
@@ -27,11 +27,11 @@ import {
 
 export function syncMasonPseudoState(view: View): void {
   const b = getMasonBinding(view);
-  if (!b || b.nodeId === 0 || !b.adapter.setPseudoState) return;
+  if (!b || b.nodeId === 0 || !b.adapter.events) return;
   const mask = computeMasonPseudoMask(view.cssPseudoClasses);
   if ((lastSyncedPseudoMask.get(view) ?? 0) === mask) return;
   lastSyncedPseudoMask.set(view, mask);
-  b.adapter.setPseudoState(view, b.nodeId, mask);
+  b.adapter.events.setPseudoState(view, b.nodeId, mask);
 }
 
 function hasAndroidTouchGesture(view: View): boolean {
@@ -111,12 +111,12 @@ export function computeMasonEventMask(
 
 export function syncMasonAdapterEventMask(view: View): void {
   const b = getMasonBinding(view);
-  if (!b || b.nodeId === 0 || !b.adapter.enableEvents) return;
+  if (!b || b.nodeId === 0 || !b.adapter.events) return;
   const mask = computeMasonEventMask(view, b.adapter.capabilities);
   const prev = lastSyncedEventMask.get(view) ?? 0;
   if (prev === mask) return;
   lastSyncedEventMask.set(view, mask);
-  b.adapter.enableEvents(view, b.nodeId, mask);
+  b.adapter.events.enableEvents(view, b.nodeId, mask);
 }
 
 const NON_BUBBLING_POINTER_EVENTS = new Set(['pointerenter', 'pointerleave']);
@@ -377,7 +377,7 @@ export function dispatchNativeBridgeEvent(
   const view = nodeMap.get(nodeId);
   if (!view) return;
   const rawStr = typeof payloadJson === 'string' ? payloadJson : '';
-  const payload = parseJsonSafe<Record<string, unknown>>(payloadJson);
+  const payload = parseJsonRecord(payloadJson);
 
   if (eventType === 'scroll') {
     let sx = 0;
@@ -519,7 +519,7 @@ export function masonFocusView(view: View): void {
   syncMasonPseudoState(view);
   const b = getMasonBinding(view);
   if (b && b.nodeId !== 0) {
-    b.adapter.focusNode?.(view, b.nodeId);
+    b.adapter.focus?.focusNode(view, b.nodeId);
   }
   if (
     view._sabSession !== null &&
@@ -536,7 +536,7 @@ export function masonBlurView(view: View): void {
   syncMasonPseudoState(view);
   const b = getMasonBinding(view);
   if (b && b.nodeId !== 0) {
-    b.adapter.blurNode?.(view, b.nodeId);
+    b.adapter.focus?.blurNode(view, b.nodeId);
   }
   if (
     view._sabSession !== null &&

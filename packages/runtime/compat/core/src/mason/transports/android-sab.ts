@@ -29,7 +29,15 @@ export const ANDROID_SAB_PROXY_ADAPTER: MasonHostAdapter = {
     const sab = getActiveStandardSabSession();
     return sab !== null && sab.hasMasonBackend();
   },
-  createNode: (v) => v._sabNodeId,
+  createNode: (v) => {
+    const sab = getActiveStandardSabSession();
+    if (sab === null || !sab.hasMasonBackend()) {
+      throw new Error(
+        'MasonHostAdapter("android-sab").createNode() called while SAB Mason backend is unavailable. Check adapter.isAvailable() first.',
+      );
+    }
+    return v._sabNodeId;
+  },
   getNativeView: (v) => v.nativeViewProtected,
   applyCssBlock(v, id, css) {
     v._sabSession?.applyCssBlock(id, css);
@@ -83,9 +91,11 @@ export const ANDROID_SAB_PROXY_ADAPTER: MasonHostAdapter = {
   setInputHint(v, id, hint) {
     v._sabSession?.setWidgetStr(id, MasonSabOpcode.INPUT, MasonInputProp.HINT, hint);
   },
-  getBoundingRect(v, id) {
-    const session = v._sabSession ?? getActiveStandardSabSession();
-    const rect = session?.getRect(id);
-    return rect ? MasonDOMRect.fromRect(rect) : null;
+  measurement: {
+    getBoundingRect(v, id) {
+      const session = v._sabSession ?? getActiveStandardSabSession();
+      const rect = session?.getRect(id);
+      return rect ? MasonDOMRect.fromRect(rect) : null;
+    },
   },
 };

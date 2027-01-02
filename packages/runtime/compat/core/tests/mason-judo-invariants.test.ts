@@ -14,7 +14,12 @@ import {
   dumpMasonTreeJson,
   flushMasonBatchQueue,
   getMasonHostAdapter,
+  isPlainObject,
+  parseJsonRecord,
+  parseJsonSafe,
+  registerMasonTransport,
   resetMasonAdapters,
+  resolveMasonTransport,
   sanitizeCssDeclValue,
   setMasonHostAdapter,
   simulateMasonEvent,
@@ -24,6 +29,7 @@ import {
   type MasonBatchLinuxBridge,
   type MasonHostAdapter,
   type MasonWinUIBridge,
+  type RawAndroidBatchBridge,
 } from '../src/mason.js';
 import {
   BACKEND_MASON,
@@ -164,8 +170,7 @@ describe('Mason Wave 2 Code-Judo Correctness, Security, LSP & ISP Invariants', (
 
     it('returns false on android-batch when native view lacks setPointerCapture or bridge is unavailable', () => {
       const mockAndroid: MasonBatchAndroidBridge = {
-        exec: (cmds: unknown, strs: unknown) =>
-          decodeMasonBatch(cmds as Uint8Array, (strs as Uint8Array) ?? new Uint8Array(0)).commands.length,
+        exec: (cmds, strs) => decodeMasonBatch(cmds, strs).commands.length,
         getView: () => ({ plainViewWithoutCapture: true }),
       };
       (globalThis as Record<string, unknown>)['__nsMasonAndroidBatch'] = mockAndroid;
@@ -237,11 +242,11 @@ describe('Mason Wave 2 Code-Judo Correctness, Security, LSP & ISP Invariants', (
       expect(sabAdapter).not.toBeNull();
       expect(sabAdapter!.kind).toBe('android-sab');
       expect(sabAdapter!.pointerCapture).toBeUndefined();
-      // Verify ANDROID_SAB_PROXY_ADAPTER.getBoundingRect is wired to StandardSabSession.getRect
+      // Verify ANDROID_SAB_PROXY_ADAPTER.measurement.getBoundingRect is wired to StandardSabSession.getRect
       const sabView = new MasonView();
       sabView._sabSession = session;
       sabView._sabNodeId = 7;
-      const rect = sabAdapter!.getBoundingRect?.(sabView, 7);
+      const rect = sabAdapter!.measurement?.getBoundingRect(sabView, 7);
       expect(rect?.toJSON()).toEqual({
         x: 10,
         y: 20,
@@ -384,9 +389,11 @@ describe('Mason Wave 2 Code-Judo Correctness, Security, LSP & ISP Invariants', (
         setInputProps() {},
         setInputText() {},
         setInputHint() {},
-        flushBatch: () => {
-          log.push('flushBatch');
-          return 1;
+        batch: {
+          flushBatch: () => {
+            log.push('flushBatch');
+            return 1;
+          },
         },
         debug: {
           captureRootPng: (p) => {
@@ -571,7 +578,7 @@ describe('Mason Wave 2 Code-Judo Correctness, Security, LSP & ISP Invariants', (
     it('passes direct zero-offset Uint8Array slices to Android execBytes fallback', () => {
       let called = false;
       const fakeCtx = { androidContext: true };
-      const mockAndroidExecBytesOnly: MasonBatchAndroidBridge = {
+      const mockAndroidExecBytesOnly: RawAndroidBatchBridge = {
         execBytes: (ctx, cmdBuf, cmdLen, strBuf, strLen) => {
           called = true;
           expect(ctx).toBe(fakeCtx);
@@ -601,6 +608,98 @@ describe('Mason Wave 2 Code-Judo Correctness, Security, LSP & ISP Invariants', (
 
       expect(called).toBe(true);
       txt._tearDownUI(true);
+    });
+  });
+
+  describe('Wave 5 DIP/ISP/LSP contracts: createNode throws when unavailable, parseJsonSafe validates, transport registry works', () => {
+    it('throws from createNode instead of returning sentinel 0 on unavailable adapters and guards via isAvailable() during mount', () => {
+      const mockLinux: MasonBatchLinuxBridge = {
+        exec: (cmds, strs = new Uint8Array(0)) => decodeMasonBatch(cmds, strs).commands.length,
+      };
+      (globalThis as Record<string, unknown>)['__nsMasonLinuxBatch'] = mockLinux;
+      const linuxAdapter = getMasonHostAdapter()!;
+      expect(linuxAdapter.kind).toBe('linux-gtk4');
+      expect(linuxAdapter.isAvailable()).toBe(true);
+
+      // Remove bridge so transport becomes unavailable
+      delete (globalThis as Record<string, unknown>)['__nsMasonLinuxBatch'];
+      expect(linuxAdapter.isAvailable()).toBe(false);
+      const orphan = new MasonView();
+      expect(() => linuxAdapter.createNode(orphan, MasonSabOpcode.VIEW)).toThrow(/unavailable/i);
+
+      // desktop-kernel throws when called without a mounted CompatKernelHost
+      const desktopAdapter = resolveMasonTransport('desktop-kernel')!;
+      expect(() => desktopAdapter.createNode(orphan, MasonSabOpcode.VIEW)).toThrow(/CompatKernelHost/i);
+
+      // mountViaAdapter checks isAvailable() first and gracefully falls back without throwing
+      let createNodeCalled = false;
+      setMasonHostAdapter({
+        kind: 'custom',
+        isAvailable: () => false,
+        createNode() {
+          createNodeCalled = true;
+          throw new Error('should not be called when isAvailable() is false');
+        },
+        getNativeView: () => undefined,
+        applyCssBlock() {},
+        setOpacity() {},
+        setClip() {},
+        setText() {},
+        setFontFamily() {},
+        setImageSrc() {},
+        setInputProps() {},
+        setInputText() {},
+        setInputHint() {},
+      });
+      const fallbackView = new MasonView();
+      expect(() => fallbackView._setupUI(null)).not.toThrow();
+      expect(createNodeCalled).toBe(false);
+      fallbackView._tearDownUI(true);
+    });
+
+    it('validates JSON payloads via runtime guards in parseJsonRecord and parseJsonSafe', () => {
+      expect(isPlainObject({ a: 1 })).toBe(true);
+      expect(isPlainObject([1, 2])).toBe(false);
+      expect(isPlainObject(null)).toBe(false);
+
+      expect(parseJsonRecord('{"x":10,"y":20}')).toEqual({ x: 10, y: 20 });
+      expect(parseJsonRecord('[1,2,3]')).toBeNull();
+      expect(parseJsonRecord('"primitive"')).toBeNull();
+      expect(parseJsonRecord('not-json')).toBeNull();
+
+      const isPoint = (v: unknown): v is { x: number; y: number } =>
+        isPlainObject(v) && typeof v['x'] === 'number' && typeof v['y'] === 'number';
+      expect(parseJsonSafe('{"x":3,"y":4}', isPoint)).toEqual({ x: 3, y: 4 });
+      expect(parseJsonSafe('{"x":"bad"}', isPoint)).toBeNull();
+    });
+
+    it('supports Open/Closed custom transport registration via registerMasonTransport / resolveMasonTransport', () => {
+      let available = true;
+      const customTransport: MasonHostAdapter = {
+        kind: 'custom',
+        isAvailable: () => available,
+        createNode: () => 1,
+        getNativeView: () => undefined,
+        applyCssBlock() {},
+        setOpacity() {},
+        setClip() {},
+        setText() {},
+        setFontFamily() {},
+        setImageSrc() {},
+        setInputProps() {},
+        setInputText() {},
+        setInputHint() {},
+      };
+      registerMasonTransport('custom', {
+        priority: 5,
+        isAvailable: () => available,
+        create: () => customTransport,
+      });
+      expect(resolveMasonTransport()?.kind).toBe('custom');
+      expect(getMasonHostAdapter()?.kind).toBe('custom');
+
+      available = false;
+      expect(resolveMasonTransport()).toBeNull();
     });
   });
 });

@@ -11,6 +11,7 @@ import {
 } from '../kernel-host.js';
 import { getInheritedProperties, getRegisteredProperties } from '../properties.js';
 import type { StandardSabSession } from '../sab-android.js';
+import { BACKEND_MASON, MasonSabOpcode, StandardSabOpcode } from '../sab/protocol.js';
 import {
   ViewPlatformRegistry,
   isViewSabBuiltin,
@@ -29,18 +30,19 @@ import {
   type ShownModallyData,
 } from './view-types.js';
 
-const DEFAULT_HOST_OPCODES = Object.freeze({
-  BACKEND_MASON: 2,
-  MASON_SAB_OPCODE_VIEW: 0x01,
-  STANDARD_SAB_OPCODE_VIEW_HOST: 0xbb,
-} as const);
-
 function resolveHostOpcodes(sabHooks: ViewAndroidSabHooks | null): {
   readonly BACKEND_MASON: number;
   readonly MASON_SAB_OPCODE_VIEW: number;
   readonly STANDARD_SAB_OPCODE_VIEW_HOST: number;
 } {
-  return sabHooks ?? DEFAULT_HOST_OPCODES;
+  if (sabHooks !== null) {
+    return sabHooks;
+  }
+  return {
+    BACKEND_MASON,
+    MASON_SAB_OPCODE_VIEW: MasonSabOpcode.VIEW,
+    STANDARD_SAB_OPCODE_VIEW_HOST: StandardSabOpcode.VIEW_HOST,
+  };
 }
 
 export function resumeViewBaseNativeUpdates(this: ViewBase, syncAllSetProperties = false): void {

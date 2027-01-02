@@ -10,7 +10,10 @@ import { Device, isAndroid, isIOS } from '../platform/index.js';
 import { createAndroidFileSystemBackend } from './backends/android.js';
 import { createMemoryFileSystemBackend } from './backends/memory.js';
 import { createPosixFileSystemBackend } from './backends/posix.js';
-import { createWindowsFileSystemBackend } from './backends/windows.js';
+import {
+  createWindowsFileSystemBackend,
+  getWindowsBackendUnavailableReason,
+} from './backends/windows.js';
 import {
   assertSubPath,
   getBaseName,
@@ -51,6 +54,10 @@ export function createDefaultFileSystemBackend(
   const windowsBackend = createWindowsFileSystemBackend();
   if (windowsBackend) {
     return windowsBackend;
+  }
+  const windowsUnavailableReason = getWindowsBackendUnavailableReason();
+  if (windowsUnavailableReason !== null) {
+    throw new Error(windowsUnavailableReason);
   }
 
   const nativePosixBackend = createPosixFileSystemBackend({ nativeBridgeOnly: true });

@@ -165,16 +165,23 @@ export interface InternalPropertyDescriptor {
 
 export type InternalSymbolKeyName = keyof InternalPropertyDescriptor;
 
-type NamedPropertyHost = PropertyHost & Record<string, unknown>;
+export type NamedPropertyHost = PropertyHost & Record<string, unknown>;
 
-/** Read a dynamic named property from a `PropertyHost` without `Reflect.get` or `as unknown as`. */
-export function readHostProperty(host: PropertyHost, key: string): unknown {
-  return (host as NamedPropertyHost)[key];
+/** Runtime type guard narrowing a `PropertyHost` to a dynamic indexable record without casts. */
+export function isNamedPropertyHost(host: unknown): host is NamedPropertyHost {
+  return host !== null && (typeof host === 'object' || typeof host === 'function');
 }
 
-/** Write a dynamic named property onto a `PropertyHost` without `Reflect.set` or `as unknown as`. */
+/** Read a dynamic named property from a `PropertyHost` without `Reflect.get` or type casts. */
+export function readHostProperty(host: PropertyHost, key: string): unknown {
+  return isNamedPropertyHost(host) ? host[key] : undefined;
+}
+
+/** Write a dynamic named property onto a `PropertyHost` without `Reflect.set` or type casts. */
 export function writeHostProperty(host: PropertyHost, key: string, value: unknown): void {
-  (host as NamedPropertyHost)[key] = value;
+  if (isNamedPropertyHost(host)) {
+    host[key] = value;
+  }
 }
 
 /** Read a typed internal symbol field (`_keyframeKey`, `_localKey`, `_cssKey`, `_inheritedKey`) from a property descriptor. */

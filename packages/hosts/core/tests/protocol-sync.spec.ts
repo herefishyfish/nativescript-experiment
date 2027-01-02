@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +16,7 @@ import {
   Opcode as KernelOpcode,
   RING_MAGIC as KERNEL_RING_MAGIC,
   RING_VERSION as KERNEL_RING_VERSION,
+  StyleProp as KernelStyleProp,
   TransformProp as KernelTransformProp,
 } from '@ns-experiment/kernel';
 import {
@@ -25,6 +27,7 @@ import {
   MasonBatchInputProp,
   MasonBatchNodeKind,
   MasonBatchOpcode,
+  MasonBatchPseudoState,
   MasonBatchScrollExtra,
   MasonBatchScrollFlag,
 } from '../../../layout/mason/core/src/batch-protocol.js';
@@ -198,20 +201,88 @@ describe('Cross-language wire protocol parity gate (TS <-> Kotlin <-> Swift <-> 
   const swiftStdConsts = extractSwiftConstants(swiftStandardFiles);
   const csWinUiConsts = extractCSharpConstants(csharpWinUiFiles);
 
-  it('passes the canonical protocol generator --check parity gate and emits valid target tables', () => {
+  it('passes the canonical protocol generator --check parity gate and validates CLI --emit output', () => {
     const result = checkProtocolParity(REPO_ROOT);
     expect(result.errors, result.errors.join('\n')).toEqual([]);
     expect(result.ok).toBe(true);
-    expect(result.checksPassed).toBeGreaterThan(200);
+    expect(result.checksPassed).toBeGreaterThan(250);
 
     const schema = loadCanonicalProtocolSchema(REPO_ROOT);
+    expect(schema.standardSab.StandardFlexDirection).toEqual({
+      ROW: 0,
+      ROW_REVERSE: 1,
+      COLUMN: 2,
+      COLUMN_REVERSE: 3,
+    });
+
     const tables = generateProtocolTables(schema);
     expect(tables.kotlin).toContain('const val OP_HOST_ANIM_CONTROL: Int = 0x69');
+    expect(tables.kotlin).toContain('const val STYLE_WIDTH: Int = 10');
     expect(tables.kotlin).toContain('const val PROP_GRID_ROW_COL_PACKED: Int = 50');
     expect(tables.swift).toContain('public static let opHostAnimControl: Int32 = 0x69');
     expect(tables.swift).toContain('public static let propGridRowColPacked: Int32 = 50');
     expect(tables.csharp).toContain('internal const uint ProtocolMagic = 0x4D424154u;');
+    expect(tables.csharp).toContain('internal const ushort PseudoHover = 1;');
+    expect(tables.csharp).toContain('internal const ushort PseudoChecked = 128;');
     expect(tables.csharp).toContain('internal const byte OpSetAria = 0xF;');
+
+    // Validate the real CLI `--emit` outputs round-trip cleanly into valid target constants
+    const scriptPath = path.join(REPO_ROOT, 'scripts/generate-protocol-constants.mjs');
+    const emittedKotlin = execFileSync(process.execPath, [scriptPath, '--emit', 'kotlin'], { encoding: 'utf8' });
+    const emittedSwift = execFileSync(process.execPath, [scriptPath, '--emit', 'swift'], { encoding: 'utf8' });
+    const emittedCSharp = execFileSync(process.execPath, [scriptPath, '--emit', 'csharp'], { encoding: 'utf8' });
+    const emittedAll = execFileSync(process.execPath, [scriptPath, '--emit', 'all'], { encoding: 'utf8' });
+
+    expect(emittedKotlin.trim()).toBe(tables.kotlin.trim());
+    expect(emittedSwift.trim()).toBe(tables.swift.trim());
+    expect(emittedCSharp.trim()).toBe(tables.csharp.trim());
+    expect(emittedAll).toContain('/* === KOTLIN === */');
+    expect(emittedAll).toContain('/* === SWIFT === */');
+    expect(emittedAll).toContain('/* === CSHARP === */');
+
+    const parsedEmitKt = extractKotlinConstants([{ relPath: 'emit.kt', content: emittedKotlin }]);
+    const parsedEmitSwift = extractSwiftConstants([{ relPath: 'emit.swift', content: emittedSwift }]);
+    const parsedEmitCs = extractCSharpConstants([{ relPath: 'emit.cs', content: emittedCSharp }]);
+
+    expect(parsedEmitKt.get('OP_HOST_ANIM_CONTROL')).toBe(KernelOpcode.HOST_ANIM_CONTROL);
+    expect(parsedEmitKt.get('STYLE_ASPECT_RATIO')).toBe(KernelStyleProp.ASPECT_RATIO);
+    expect(parsedEmitKt.get('WPROP_BORDER_COLOR_MASKED')).toBe(StandardWidgetProp.BORDER_COLOR_MASKED);
+    expect(parsedEmitKt.get('WPROP_GRID_ROW_COL_PACKED')).toBe(StandardWidgetProp.GRID_ROW_COL_PACKED);
+    expect(parsedEmitSwift.get('opHostAnimControl')).toBe(KernelOpcode.HOST_ANIM_CONTROL);
+    expect(parsedEmitSwift.get('propGridRowColPacked')).toBe(StandardLayoutI32Prop.GRID_ROW_COL_PACKED);
+    expect(parsedEmitCs.get('ProtocolMagic')).toBe(MASON_BATCH_MAGIC);
+    for (const [pseudoKey, expected] of Object.entries(MasonBatchPseudoState)) {
+      expectConstEqual(parsedEmitCs, [`Pseudo${pseudoKey}`], expected, `Emitted C# Pseudo${pseudoKey}`);
+    }
+
+    // Verify Kotlin NsMasonLayoutProps uses named STYLE_* constants with zero raw StyleProp literals
+    const masonLayoutPropsSrc =
+      kotlinMasonFiles.find((f) => f.relPath.endsWith('NsMasonLayoutProps.kt'))?.content ?? '';
+    expect(masonLayoutPropsSrc.length).toBeGreaterThan(0);
+    const whenPropRe = /when\s*\(propId\)\s*\{/g;
+    let wm: RegExpExecArray | null;
+    let whenPropCount = 0;
+    while ((wm = whenPropRe.exec(masonLayoutPropsSrc)) !== null) {
+      whenPropCount++;
+      let depth = 1;
+      let cur = '';
+      for (let i = wm.index + wm[0].length; i < masonLayoutPropsSrc.length && depth > 0; i++) {
+        const ch = masonLayoutPropsSrc[i]!;
+        if (ch === '{') {
+          depth++;
+        } else if (ch === '}') {
+          depth--;
+        } else if (depth === 1) {
+          cur += ch;
+        }
+      }
+      expect(cur, 'Raw numeric StyleProp branch found inside when (propId)').not.toMatch(/^\s*\d+\s*->/m);
+    }
+    expect(whenPropCount).toBeGreaterThanOrEqual(7);
+    expectConstEqual(ktMasonConsts, ['STYLE_WIDTH'], KernelStyleProp.WIDTH, 'Kotlin Mason STYLE_WIDTH');
+    expectConstEqual(ktMasonConsts, ['STYLE_ASPECT_RATIO'], KernelStyleProp.ASPECT_RATIO, 'Kotlin Mason STYLE_ASPECT_RATIO');
+    expectConstEqual(ktMasonConsts, ['STYLE_Z_INDEX'], KernelStyleProp.Z_INDEX, 'Kotlin Mason STYLE_Z_INDEX');
+    expectConstEqual(ktMasonConsts, ['STYLE_CLEAR'], KernelStyleProp.CLEAR, 'Kotlin Mason STYLE_CLEAR');
   });
 
   it('keeps single-source-of-truth MBAT v1 protocol and 1-to-1 TS parity (abi.ts <-> sab/protocol.ts)', () => {
@@ -402,6 +473,15 @@ describe('Cross-language wire protocol parity gate (TS <-> Kotlin <-> Swift <-> 
       ['BatchEventScroll', MasonBatchEventMask.Scroll],
       ['BatchEventLayout', MasonBatchEventMask.Layout],
       ['BatchEventKey', MasonBatchEventMask.Key],
+      ['PseudoNone', MasonBatchPseudoState.None],
+      ['PseudoHover', MasonBatchPseudoState.Hover],
+      ['PseudoActive', MasonBatchPseudoState.Active],
+      ['PseudoFocus', MasonBatchPseudoState.Focus],
+      ['PseudoFocusWithin', MasonBatchPseudoState.FocusWithin],
+      ['PseudoFocusVisible', MasonBatchPseudoState.FocusVisible],
+      ['PseudoEnabled', MasonBatchPseudoState.Enabled],
+      ['PseudoDisabled', MasonBatchPseudoState.Disabled],
+      ['PseudoChecked', MasonBatchPseudoState.Checked],
       ['AriaLabel', MasonBatchAriaProp.Label],
       ['AriaRole', MasonBatchAriaProp.Role],
       ['AriaChecked', MasonBatchAriaProp.Checked],

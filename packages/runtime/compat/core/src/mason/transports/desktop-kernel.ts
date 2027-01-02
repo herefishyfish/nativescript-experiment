@@ -15,7 +15,13 @@ import {
 } from '../../sab-android.js';
 import type { View } from '../../view.js';
 import { MasonDOMRect } from '../dom-geometry.js';
-import { getMasonBinding, type MasonHostAdapter, type MasonTreeCapability } from '../types.js';
+import {
+  getMasonBinding,
+  type MasonHostAdapter,
+  type MasonMeasurementCapability,
+  type MasonTreeCapability,
+  type MasonVisualCapability,
+} from '../types.js';
 
 interface DesktopKernelHostLike extends Partial<CompatKernelHost<number>> {
   getNativeView?(nodeId: number): unknown;
@@ -96,6 +102,30 @@ export function createDesktopKernelMasonAdapter(): MasonHostAdapter {
     },
   };
 
+  const visual: MasonVisualCapability = {
+    setTransform(view, nodeId, tx, ty, sx, sy, rot) {
+      hostOf(view)?.setHostTransform?.(nodeId, tx, ty, sx, sy, rot);
+    },
+    setImageStretch(view, nodeId, stretch) {
+      const h = hostOf(view);
+      if (!h || !stretch) return;
+      h.setWidgetProp?.(
+        nodeId,
+        MasonSabOpcode.IMAGE,
+        MasonImageProp.SCALE_TYPE,
+        mapStretchToScaleEnum(stretch),
+      );
+    },
+  };
+
+  const measurement: MasonMeasurementCapability = {
+    getBoundingRect(view, nodeId) {
+      const h = hostOf(view);
+      const rect = h?.getLayoutRect?.(nodeId) ?? h?.getBoundingClientRect?.(nodeId);
+      return rect ? MasonDOMRect.fromRect(rect) : null;
+    },
+  };
+
   return {
     kind: 'desktop-kernel',
     capabilities: {
@@ -105,12 +135,23 @@ export function createDesktopKernelMasonAdapter(): MasonHostAdapter {
       defersTapToTouchGestures: false,
     },
     tree,
+    visual,
+    measurement,
     isAvailable: () => true,
     createNode(view, opcode) {
       const host = hostOf(view);
-      if (!host || typeof host.createNode !== 'function') return 0;
+      if (!host || typeof host.createNode !== 'function') {
+        throw new Error(
+          'MasonHostAdapter("desktop-kernel").createNode() requires a mounted CompatKernelHost with createNode().',
+        );
+      }
       if (view.nodeId !== 0) return view.nodeId;
       const id = host.createNode(opcode);
+      if (id === 0) {
+        throw new Error(
+          'MasonHostAdapter("desktop-kernel").createNode() received invalid node ID 0 from kernel host.',
+        );
+      }
       view.nodeId = id;
       return id;
     },
@@ -132,9 +173,6 @@ export function createDesktopKernelMasonAdapter(): MasonHostAdapter {
     setClip(view, nodeId, clip) {
       hostOf(view)?.setHostClip?.(nodeId, clip);
     },
-    setTransform(view, nodeId, tx, ty, sx, sy, rot) {
-      hostOf(view)?.setHostTransform?.(nodeId, tx, ty, sx, sy, rot);
-    },
     setText(view, nodeId, text) {
       writeWidgetStr(hostOf(view), nodeId, view._standardSabOpcode, MasonTextProp.TEXT, text);
     },
@@ -149,16 +187,6 @@ export function createDesktopKernelMasonAdapter(): MasonHostAdapter {
     },
     setImageSrc(view, nodeId, src) {
       writeWidgetStr(hostOf(view), nodeId, MasonSabOpcode.IMAGE, MasonImageProp.SRC, src);
-    },
-    setImageStretch(view, nodeId, stretch) {
-      const h = hostOf(view);
-      if (!h || !stretch) return;
-      h.setWidgetProp?.(
-        nodeId,
-        MasonSabOpcode.IMAGE,
-        MasonImageProp.SCALE_TYPE,
-        mapStretchToScaleEnum(stretch),
-      );
     },
     setInputProps(view, nodeId, props) {
       const h = hostOf(view);
@@ -185,11 +213,6 @@ export function createDesktopKernelMasonAdapter(): MasonHostAdapter {
     },
     setInputHint(view, nodeId, hint) {
       writeWidgetStr(hostOf(view), nodeId, MasonSabOpcode.INPUT, MasonInputProp.HINT, hint);
-    },
-    getBoundingRect(view, nodeId) {
-      const h = hostOf(view);
-      const rect = h?.getLayoutRect?.(nodeId) ?? h?.getBoundingClientRect?.(nodeId);
-      return rect ? MasonDOMRect.fromRect(rect) : null;
     },
   };
 }
