@@ -11,6 +11,7 @@ export default defineConfig({
       '@ns-experiment/core': path.resolve(__dirname, '../../packages/runtime/core/src/index.ts'),
       '@ns-experiment/host': path.resolve(__dirname, '../../packages/hosts/core/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/runtime/kernel/src/index.ts'),
+      '@ns-experiment/layout-mason/batch-protocol': path.resolve(__dirname, '../../packages/layout/mason/core/src/batch-protocol.ts'),
       '@ns-experiment/layout-mason': path.resolve(__dirname, '../../packages/layout/mason/core/src/index.ts'),
       '@ns-experiment/vue/router': path.resolve(__dirname, '../../packages/frameworks/vue/src/router.ts'),
       '@ns-experiment/vue': path.resolve(__dirname, '../../packages/frameworks/vue/src/index.ts'),

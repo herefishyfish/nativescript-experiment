@@ -3,11 +3,12 @@
 //  @ns-experiment/host-ios
 //
 //  Thin UIKit host runtime for NativeScript Next on iOS.
-//  Mirrors `NsAndroidRuntime.kt` / `NsBackendIds`:
+//  Mirrors `NsAndroidRuntime.kt` / `packages/runtime/kernel/src/abi.ts` 1-to-1:
 //    - Pluggable layout/view backends (`BACKEND_LEGACY = 1`, `BACKEND_MASON = 2`, etc.)
 //    - Flat `nodeId -> UIView` table with zero per-property Objective-C bridge overhead
-//    - 16-byte SAB command batch draining (`0x60..0x69` host ops + `0x20..0x25` layout ops)
-//    - Unified UIKit tap/value event listener + `UIAccessibility.isReduceMotionEnabled` support
+//    - 16-byte SAB command batch draining (`0x00..0x09` kernel, `0x10..0x12` direct props,
+//      `0x20..0x25` layout, `0x60..0x69` host ops, `0xA0..0xFF` widget ops)
+//    - Unified UIKit gesture/tap coordinator + `UIAccessibility.isReduceMotionEnabled` support
 //
 
 import Foundation
@@ -17,7 +18,9 @@ import UIKit
 @objc(NsIOSBackendIds)
 @objcMembers
 public final class NsIOSBackendIds: NSObject {
+    public static let backendDefault: Int32 = 0
     public static let backendLegacy: Int32 = 1
+    public static let backendStandard: Int32 = 1
     public static let backendMason: Int32 = 2
     public static let backendYoga: Int32 = 3
     public static let backendDynamic: Int32 = 15
@@ -33,6 +36,13 @@ public protocol NsIOSHostContext: AnyObject {
     func unregisterNativeView(_ nodeId: Int32)
     func emitTapEvent(_ nodeId: Int32)
     func emitValueEvent(_ nodeId: Int32, eventName: String, value: String)
+    func enableTapEvent(_ nodeId: Int32)
+    func disableTapEvent(_ nodeId: Int32)
+}
+
+public extension NsIOSHostContext {
+    func enableTapEvent(_ nodeId: Int32) {}
+    func disableTapEvent(_ nodeId: Int32) {}
 }
 
 /// Pluggable iOS layout/view backend protocol (implemented by `@ns-experiment/compat-ios`
@@ -55,7 +65,13 @@ public protocol NsIOSLayoutBackend: AnyObject {
     func setLayoutI32(_ nodeId: Int32, propId: Int32, value: Int32)
     func setLayoutStr(_ nodeId: Int32, propId: Int32, value: String)
     func setLayoutEdgesF32(_ nodeId: Int32, propId: Int32, edgeMask: Int32, value: Float, unit: Int32)
+    func resetStyle(_ nodeId: Int32)
+    func computeLayout(_ rootId: Int32, availableWidth: Float, availableHeight: Float)
     func applyCssBlock(_ nodeId: Int32, css: String)
+    func setHostBgColor(_ nodeId: Int32, colorArgb: Int32) -> Bool
+    func setHostClip(_ nodeId: Int32, clip: Bool) -> Bool
+    func setHostVisibility(_ nodeId: Int32, visibility: Int32) -> Bool
+    func dispatchWidgetProp(_ nodeId: Int32, opcode: Int32, propId: Int32, arg0: Int32, arg1: Int32)
     func onBatchStart()
     func onBatchEnd()
     func getNodeRect(_ nodeId: Int32) -> CGRect
@@ -64,7 +80,15 @@ public protocol NsIOSLayoutBackend: AnyObject {
 public extension NsIOSLayoutBackend {
     func setLayoutStr(_ nodeId: Int32, propId: Int32, value: String) {}
     func setLayoutEdgesF32(_ nodeId: Int32, propId: Int32, edgeMask: Int32, value: Float, unit: Int32) {}
+    func resetStyle(_ nodeId: Int32) {}
+    func computeLayout(_ rootId: Int32, availableWidth: Float, availableHeight: Float) {}
     func applyCssBlock(_ nodeId: Int32, css: String) {}
+    func setHostBgColor(_ nodeId: Int32, colorArgb: Int32) -> Bool { return false }
+    func setHostClip(_ nodeId: Int32, clip: Bool) -> Bool { return false }
+    func setHostVisibility(_ nodeId: Int32, visibility: Int32) -> Bool { return false }
+    func dispatchWidgetProp(_ nodeId: Int32, opcode: Int32, propId: Int32, arg0: Int32, arg1: Int32) {
+        setPropI32(nodeId, propId: propId, value: arg0)
+    }
     func onBatchStart() {}
     func onBatchEnd() {}
 }
@@ -82,24 +106,48 @@ public protocol NsIOSUiEventListener: AnyObject {
 public final class NsIOSRuntime: NSObject, NsIOSHostContext, NsIOSAnimationHost {
     public static let shared = NsIOSRuntime()
 
-    // Canonical SAB opcodes matching `packages/runtime/kernel/src/abi.ts`
+    // Canonical kernel opcodes (0x00..0x1F) matching `packages/runtime/kernel/src/abi.ts`
+    public static let opNoop: Int32 = 0x00
     public static let opCreateNode: Int32 = 0x01
     public static let opDestroyNode: Int32 = 0x02
-    public static let opAttachChild: Int32 = 0x03
-    public static let opDetachChild: Int32 = 0x04
-    public static let opSetRoot: Int32 = 0x05
+    public static let opAppendChild: Int32 = 0x03
+    public static let opInsertBefore: Int32 = 0x04
+    public static let opRemoveChild: Int32 = 0x05
+    public static let opSetRoot: Int32 = 0x06
+    public static let opMarkDirty: Int32 = 0x07
+    public static let opComputeLayout: Int32 = 0x08
+    public static let opCreateDynamic: Int32 = 0x09
+
+    // Direct property convenience opcodes (0x10..0x12)
     public static let opSetPropI32: Int32 = 0x10
     public static let opSetPropF32: Int32 = 0x11
     public static let opSetPropStr: Int32 = 0x12
+
+    // Canonical layout opcodes (0x20..0x5F) matching `packages/runtime/kernel/src/abi.ts`
     public static let opLayoutSetF32: Int32 = 0x20
     public static let opLayoutSetI32: Int32 = 0x21
     public static let opLayoutSetEdgesF32: Int32 = 0x22
+    public static let opLayoutResetStyle: Int32 = 0x23
     public static let opLayoutSetStr: Int32 = 0x24
     public static let opApplyCssBlock: Int32 = 0x25
+
+    // Canonical host opcodes (0x60..0x69) matching `packages/runtime/kernel/src/abi.ts`
+    public static let opHostSetBgColor: Int32 = 0x60
+    public static let opHostSetOpacity: Int32 = 0x61
     public static let opHostSetVisibility: Int32 = 0x62
-    public static let opHostSetOpacity: Int32 = 0x63
+    public static let opHostSetClip: Int32 = 0x63
+    public static let opHostSetA11yI32: Int32 = 0x64
+    public static let opHostSetA11yStr: Int32 = 0x65
     public static let opHostAdoptView: Int32 = 0x66
     public static let opHostSetTransform: Int32 = 0x67
+    public static let opHostAnimSubmit: Int32 = 0x68
+    public static let opHostAnimControl: Int32 = 0x69
+
+    // Widget gesture opcode & prop IDs matching `NsAndroidRuntime.kt`
+    public static let opWidgetGestures: Int32 = 0xA8
+    private static let gesturePropEnable: Int32 = 1
+    private static let gesturePropDisable: Int32 = 2
+    private static let cmdFlagSlabPayload: Int32 = 0x01
 
     public weak var rootContainer: UIView?
     public weak var uiEventListener: NsIOSUiEventListener?
@@ -110,13 +158,28 @@ public final class NsIOSRuntime: NSObject, NsIOSHostContext, NsIOSAnimationHost 
     private var defaultBackendId: Int32 = 0
     private var viewsByNodeId: [Int32: UIView] = [:]
     private var backendByNodeId: [Int32: NsIOSLayoutBackend] = [:]
+    private var parkedHostedViews: [Int32: UIView] = [:]
+    private var adoptedPlaceholders: [Int32: UIView] = [:]
+    private var nextHostedViewHandle: Int32 = 1
     private var rootNodeId: Int32 = 0
-    private var tapRecognizers: [Int32: UITapGestureRecognizer] = [:]
+
     public lazy var animationEngine: NsIOSAnimationEngine = NsIOSAnimationEngine(host: self)
     public lazy var gestureCoordinator: NsIOSGestureCoordinator = NsIOSGestureCoordinator(host: self)
 
     public func registerWidgetPlugin(_ plugin: NsIOSWidgetPlugin) {
         widgetPlugins[plugin.widgetOpcode] = plugin
+    }
+
+    /// Parks an externally-created `UIView` and returns a positive handle for `HOST_ADOPT_VIEW (0x66)`.
+    public func registerHostedView(_ view: UIView) -> Int32 {
+        let handle = nextHostedViewHandle
+        nextHostedViewHandle = (nextHostedViewHandle == Int32.max) ? 1 : (nextHostedViewHandle + 1)
+        parkedHostedViews[handle] = view
+        return handle
+    }
+
+    public func unregisterHostedView(_ handle: Int32) {
+        parkedHostedViews.removeValue(forKey: handle)
     }
 
     public func setGestureMask(_ maskRaw: Int32, forNode nodeId: Int32) {
@@ -170,30 +233,29 @@ public final class NsIOSRuntime: NSObject, NsIOSHostContext, NsIOSAnimationHost 
     public func unregisterNativeView(_ nodeId: Int32) {
         viewsByNodeId.removeValue(forKey: nodeId)
         backendByNodeId.removeValue(forKey: nodeId)
+        adoptedPlaceholders.removeValue(forKey: nodeId)
         if let plugin = pluginByNodeId.removeValue(forKey: nodeId) {
             plugin.destroyView(nodeId: nodeId)
         }
         animationEngine.onNodeDestroyed(nodeId)
         gestureCoordinator.removeGestures(forNode: nodeId)
-        if let rec = tapRecognizers.removeValue(forKey: nodeId) {
-            rec.view?.removeGestureRecognizer(rec)
+        if rootNodeId == nodeId {
+            rootNodeId = 0
         }
     }
 
     public func adoptView(_ nodeId: Int32, view: UIView) {
-        viewsByNodeId[nodeId] = view
+        replaceNodeView(nodeId, with: view, storePlaceholder: true)
     }
 
     public func enableTapEvent(_ nodeId: Int32) {
-        guard let view = viewsByNodeId[nodeId], tapRecognizers[nodeId] == nil else { return }
-        view.isUserInteractionEnabled = true
-        let rec = NsNodeTapRecognizer(nodeId: nodeId, target: self, action: #selector(handleNodeTap(_:)))
-        view.addGestureRecognizer(rec)
-        tapRecognizers[nodeId] = rec
+        guard let view = viewsByNodeId[nodeId] else { return }
+        gestureCoordinator.setTapEnabled(true, forNode: nodeId, on: view)
     }
 
-    @objc private func handleNodeTap(_ sender: NsNodeTapRecognizer) {
-        emitTapEvent(sender.nodeId)
+    public func disableTapEvent(_ nodeId: Int32) {
+        guard let view = viewsByNodeId[nodeId] else { return }
+        gestureCoordinator.setTapEnabled(false, forNode: nodeId, on: view)
     }
 
     public func emitTapEvent(_ nodeId: Int32) {
@@ -229,16 +291,19 @@ public final class NsIOSRuntime: NSObject, NsIOSHostContext, NsIOSAnimationHost 
         }
 
         commands.withUnsafeBytes { cmdRaw in
-            let words = cmdRaw.bindMemory(to: UInt32.self)
             for i in 0..<count {
-                let base = i * 4
-                let word0 = words[base]
+                let byteOffset = i * 16
+                let word0 = UInt32(littleEndian: cmdRaw.loadUnaligned(fromByteOffset: byteOffset, as: UInt32.self))
+                let word1 = UInt32(littleEndian: cmdRaw.loadUnaligned(fromByteOffset: byteOffset + 4, as: UInt32.self))
+                let word2 = UInt32(littleEndian: cmdRaw.loadUnaligned(fromByteOffset: byteOffset + 8, as: UInt32.self))
+                let word3 = UInt32(littleEndian: cmdRaw.loadUnaligned(fromByteOffset: byteOffset + 12, as: UInt32.self))
+
                 let opcode = Int32(word0 & 0xFF)
                 let flags = Int32((word0 >> 8) & 0xFF)
                 let propId = Int32((word0 >> 16) & 0xFFFF)
-                let nodeId = Int32(bitPattern: words[base + 1])
-                let arg0 = Int32(bitPattern: words[base + 2])
-                let arg1 = Int32(bitPattern: words[base + 3])
+                let nodeId = Int32(bitPattern: word1)
+                let arg0 = Int32(bitPattern: word2)
+                let arg1 = Int32(bitPattern: word3)
 
                 dispatchCommand(
                     opcode: opcode,
@@ -261,9 +326,17 @@ public final class NsIOSRuntime: NSObject, NsIOSHostContext, NsIOSAnimationHost 
     private func decodeSlabString(_ slab: Data, offset: Int32, length: Int32) -> String {
         guard offset >= 0, length > 0 else { return "" }
         let start = Int(offset)
-        let end = start + Int(length)
-        guard end <= slab.count else { return "" }
-        return String(data: slab.subdata(in: start..<end), encoding: .utf8) ?? ""
+        let len = Int(length)
+        guard start <= slab.count - len else { return "" }
+        return String(data: slab.subdata(in: start..<(start + len)), encoding: .utf8) ?? ""
+    }
+
+    private func teardownExistingNodeIfNeeded(_ nodeId: Int32) {
+        guard viewsByNodeId[nodeId] != nil || backendByNodeId[nodeId] != nil || pluginByNodeId[nodeId] != nil else {
+            return
+        }
+        backendByNodeId[nodeId]?.destroyNode(nodeId)
+        unregisterNativeView(nodeId)
     }
 
     private func dispatchCommand(
@@ -276,94 +349,325 @@ public final class NsIOSRuntime: NSObject, NsIOSHostContext, NsIOSAnimationHost 
         slab: Data
     ) {
         switch opcode {
-        case NsIOSRuntime.opCreateNode:
-            let widgetOpcode = arg0
-            let backendHint = arg1
+        case Self.opNoop:
+            break
+        case Self.opCreateNode:
+            guard nodeId != 0 else { return }
+            teardownExistingNodeIfNeeded(nodeId)
+            let widgetOpcode = arg0 & 0xFF
+            let backendHint = arg1 & 0xFF
             if let plugin = widgetPlugins[widgetOpcode] {
                 let view = plugin.createView(nodeId: nodeId, host: self)
                 viewsByNodeId[nodeId] = view
                 pluginByNodeId[nodeId] = plugin
             } else if let backend = resolveBackend(forOpcode: widgetOpcode, hintBackendId: backendHint),
-               let view = backend.createNode(nodeId, widgetOpcode: widgetOpcode) {
+                      let view = backend.createNode(nodeId, widgetOpcode: widgetOpcode) {
                 viewsByNodeId[nodeId] = view
                 backendByNodeId[nodeId] = backend
             }
-        case NsIOSRuntime.opDestroyNode:
+        case Self.opDestroyNode:
             backendByNodeId[nodeId]?.destroyNode(nodeId)
             unregisterNativeView(nodeId)
-        case NsIOSRuntime.opAttachChild:
+        case Self.opAppendChild:
             let childId = arg0
-            let index = arg1
             if let backend = backendByNodeId[nodeId] {
-                _ = backend.attachChild(parentId: nodeId, childId: childId, index: index)
-            } else if let parent = viewsByNodeId[nodeId], let child = viewsByNodeId[childId] {
+                _ = backend.attachChild(parentId: nodeId, childId: childId, index: -1)
+            } else if let parent = viewsByNodeId[nodeId], let child = viewsByNodeId[childId], parent !== child {
                 child.removeFromSuperview()
-                if index >= 0 && Int(index) <= parent.subviews.count {
-                    parent.insertSubview(child, at: Int(index))
+                parent.addSubview(child)
+            }
+        case Self.opInsertBefore:
+            let childId = arg0
+            let anchorId = arg1
+            let targetIndex: Int32
+            if anchorId != 0,
+               let parent = viewsByNodeId[nodeId],
+               let anchor = viewsByNodeId[anchorId],
+               let idx = parent.subviews.firstIndex(of: anchor) {
+                targetIndex = Int32(idx)
+            } else {
+                targetIndex = -1
+            }
+            if let backend = backendByNodeId[nodeId] {
+                _ = backend.attachChild(parentId: nodeId, childId: childId, index: targetIndex)
+            } else if let parent = viewsByNodeId[nodeId], let child = viewsByNodeId[childId], parent !== child {
+                child.removeFromSuperview()
+                if targetIndex >= 0 && Int(targetIndex) <= parent.subviews.count {
+                    parent.insertSubview(child, at: Int(targetIndex))
                 } else {
                     parent.addSubview(child)
                 }
             }
-        case NsIOSRuntime.opDetachChild:
+        case Self.opRemoveChild:
             let childId = arg0
             if let backend = backendByNodeId[nodeId] {
                 _ = backend.detachChild(parentId: nodeId, childId: childId)
-            } else {
-                viewsByNodeId[childId]?.removeFromSuperview()
+            } else if let parent = viewsByNodeId[nodeId],
+                      let child = viewsByNodeId[childId],
+                      child.superview === parent {
+                child.removeFromSuperview()
             }
-        case NsIOSRuntime.opSetRoot:
+        case Self.opSetRoot:
             rootNodeId = nodeId
             if let container = rootContainer, let rootView = viewsByNodeId[nodeId] {
                 mountRootView(rootView, in: container)
             }
-        case NsIOSRuntime.opSetPropI32:
+        case Self.opMarkDirty:
+            if let view = viewsByNodeId[nodeId] {
+                view.setNeedsLayout()
+                view.superview?.setNeedsLayout()
+            }
+        case Self.opComputeLayout:
+            let targetRoot = nodeId != 0 ? nodeId : rootNodeId
+            let availW = Float(bitPattern: UInt32(bitPattern: arg0))
+            let availH = Float(bitPattern: UInt32(bitPattern: arg1))
+            if let backend = backendByNodeId[targetRoot] {
+                backend.computeLayout(targetRoot, availableWidth: availW, availableHeight: availH)
+            } else if let rootView = viewsByNodeId[targetRoot] {
+                if availW.isFinite && availW > 0 && availH.isFinite && availH > 0 {
+                    rootView.frame = CGRect(x: rootView.frame.origin.x, y: rootView.frame.origin.y, width: CGFloat(availW), height: CGFloat(availH))
+                }
+                rootView.setNeedsLayout()
+                rootView.layoutIfNeeded()
+            }
+        case Self.opCreateDynamic:
+            guard nodeId != 0 else { return }
+            teardownExistingNodeIfNeeded(nodeId)
+            let widgetTypeId = propId
+            let backendHint = arg0 & 0xFF
+            if let plugin = widgetPlugins[widgetTypeId] {
+                let view = plugin.createView(nodeId: nodeId, host: self)
+                viewsByNodeId[nodeId] = view
+                pluginByNodeId[nodeId] = plugin
+            } else if let backend = resolveBackend(forOpcode: 0xFF, hintBackendId: backendHint),
+                      let view = backend.createNode(nodeId, widgetOpcode: widgetTypeId) {
+                viewsByNodeId[nodeId] = view
+                backendByNodeId[nodeId] = backend
+            }
+        case Self.opSetPropI32:
             if let plugin = pluginByNodeId[nodeId] {
                 plugin.setPropI32(nodeId: nodeId, propId: propId, value: arg0)
             } else {
                 backendByNodeId[nodeId]?.setPropI32(nodeId, propId: propId, value: arg0)
             }
-        case NsIOSRuntime.opSetPropF32:
+        case Self.opSetPropF32:
             let fVal = Float(bitPattern: UInt32(bitPattern: arg0))
             if let plugin = pluginByNodeId[nodeId] {
                 plugin.setPropF32(nodeId: nodeId, propId: propId, value: fVal, unit: arg1)
             } else {
                 backendByNodeId[nodeId]?.setPropF32(nodeId, propId: propId, value: fVal, unit: arg1)
             }
-        case NsIOSRuntime.opSetPropStr:
+        case Self.opSetPropStr:
             let str = decodeSlabString(slab, offset: arg0, length: arg1)
             if let plugin = pluginByNodeId[nodeId] {
                 plugin.setPropStr(nodeId: nodeId, propId: propId, value: str)
             } else {
                 backendByNodeId[nodeId]?.setPropStr(nodeId, propId: propId, value: str)
             }
-        case NsIOSRuntime.opLayoutSetF32:
+        case Self.opLayoutSetF32:
             let fVal = Float(bitPattern: UInt32(bitPattern: arg0))
             backendByNodeId[nodeId]?.setLayoutF32(nodeId, propId: propId, value: fVal, unit: arg1)
-        case NsIOSRuntime.opLayoutSetI32:
+        case Self.opLayoutSetI32:
             backendByNodeId[nodeId]?.setLayoutI32(nodeId, propId: propId, value: arg0)
-        case NsIOSRuntime.opLayoutSetEdgesF32:
+        case Self.opLayoutSetEdgesF32:
             let fVal = Float(bitPattern: UInt32(bitPattern: arg0))
             let edgeMask = arg1 & 0x0F
             let unit = (arg1 >> 4) & 0x0F
             backendByNodeId[nodeId]?.setLayoutEdgesF32(nodeId, propId: propId, edgeMask: edgeMask, value: fVal, unit: unit)
-        case NsIOSRuntime.opLayoutSetStr:
+        case Self.opLayoutResetStyle:
+            backendByNodeId[nodeId]?.resetStyle(nodeId)
+        case Self.opLayoutSetStr:
             let str = decodeSlabString(slab, offset: arg0, length: arg1)
             backendByNodeId[nodeId]?.setLayoutStr(nodeId, propId: propId, value: str)
-        case NsIOSRuntime.opApplyCssBlock:
+        case Self.opApplyCssBlock:
             let css = decodeSlabString(slab, offset: arg0, length: arg1)
             backendByNodeId[nodeId]?.applyCssBlock(nodeId, css: css)
-        case NsIOSRuntime.opHostSetVisibility:
+        case Self.opHostSetBgColor:
+            if let backend = backendByNodeId[nodeId], backend.setHostBgColor(nodeId, colorArgb: arg0) {
+                break
+            }
+            viewsByNodeId[nodeId]?.backgroundColor = colorFromArgb(arg0)
+        case Self.opHostSetOpacity:
+            if let view = viewsByNodeId[nodeId] {
+                let rawAlpha = Float(bitPattern: UInt32(bitPattern: arg0))
+                if rawAlpha.isFinite {
+                    view.alpha = CGFloat(max(0, min(1, rawAlpha)))
+                }
+            }
+        case Self.opHostSetVisibility:
+            if let backend = backendByNodeId[nodeId], backend.setHostVisibility(nodeId, visibility: arg0) {
+                break
+            }
             if let view = viewsByNodeId[nodeId] {
                 view.isHidden = (arg0 != 0)
             }
-        case NsIOSRuntime.opHostSetOpacity:
+        case Self.opHostSetClip:
+            let clip = (arg0 != 0)
+            if let backend = backendByNodeId[nodeId], backend.setHostClip(nodeId, clip: clip) {
+                break
+            }
+            viewsByNodeId[nodeId]?.clipsToBounds = clip
+        case Self.opHostSetA11yI32:
             if let view = viewsByNodeId[nodeId] {
-                let alpha = CGFloat(Float(bitPattern: UInt32(bitPattern: arg0)))
-                view.alpha = max(0, min(1, alpha))
+                applyA11yI32(view, propId: propId, value: arg0)
+            }
+        case Self.opHostSetA11yStr:
+            if let view = viewsByNodeId[nodeId] {
+                let str = decodeSlabString(slab, offset: arg0, length: arg1)
+                applyA11yStr(view, propId: propId, value: str)
+            }
+        case Self.opHostAdoptView:
+            handleHostAdoptView(nodeId: nodeId, handle: arg0)
+        case Self.opHostSetTransform:
+            if let view = viewsByNodeId[nodeId] {
+                let fVal = Float(bitPattern: UInt32(bitPattern: arg0))
+                animationEngine.applyTransform(view, propId: propId, value: fVal, unit: arg1)
+            }
+        case Self.opHostAnimSubmit:
+            _ = animationEngine.submitBinary(nodeId: nodeId, slab: slab, offset: arg0, length: arg1)
+        case Self.opHostAnimControl:
+            animationEngine.control(nodeId: nodeId, controlOp: propId, animId: arg0, arg1: arg1)
+        default:
+            if opcode >= 0xA0 && opcode <= 0xFF {
+                dispatchWidgetOpcode(opcode: opcode, flags: flags, propId: propId, nodeId: nodeId, arg0: arg0, arg1: arg1, slab: slab)
+            }
+        }
+    }
+
+    private func dispatchWidgetOpcode(
+        opcode: Int32,
+        flags: Int32,
+        propId: Int32,
+        nodeId: Int32,
+        arg0: Int32,
+        arg1: Int32,
+        slab: Data
+    ) {
+        if opcode == Self.opWidgetGestures {
+            guard let view = viewsByNodeId[nodeId] else { return }
+            if propId == Self.gesturePropEnable {
+                gestureCoordinator.enableGestureType(arg0, forNode: nodeId, on: view)
+            } else if propId == Self.gesturePropDisable {
+                gestureCoordinator.disableGestureType(arg0, forNode: nodeId, on: view)
+            }
+            return
+        }
+        if (flags & Self.cmdFlagSlabPayload) != 0 {
+            let str = decodeSlabString(slab, offset: arg0, length: arg1)
+            if let plugin = pluginByNodeId[nodeId] {
+                plugin.setPropStr(nodeId: nodeId, propId: propId, value: str)
+            } else {
+                backendByNodeId[nodeId]?.setPropStr(nodeId, propId: propId, value: str)
+            }
+            return
+        }
+        if let plugin = pluginByNodeId[nodeId] {
+            plugin.setPropI32(nodeId: nodeId, propId: propId, value: arg0)
+        } else {
+            backendByNodeId[nodeId]?.dispatchWidgetProp(nodeId, opcode: opcode, propId: propId, arg0: arg0, arg1: arg1)
+        }
+    }
+
+    private func handleHostAdoptView(nodeId: Int32, handle: Int32) {
+        if handle == 0 {
+            guard let placeholder = adoptedPlaceholders.removeValue(forKey: nodeId) else { return }
+            replaceNodeView(nodeId, with: placeholder, storePlaceholder: false)
+            return
+        }
+        guard let hosted = parkedHostedViews.removeValue(forKey: handle) else { return }
+        replaceNodeView(nodeId, with: hosted, storePlaceholder: true)
+    }
+
+    private func replaceNodeView(_ nodeId: Int32, with newView: UIView, storePlaceholder: Bool) {
+        let oldView = viewsByNodeId[nodeId]
+        guard oldView !== newView else { return }
+        if storePlaceholder, let old = oldView, adoptedPlaceholders[nodeId] == nil {
+            adoptedPlaceholders[nodeId] = old
+        }
+        let parent = oldView?.superview
+        let insertIndex = (oldView != nil && parent != nil) ? parent?.subviews.firstIndex(of: oldView!) : nil
+        let frame = oldView?.frame ?? newView.frame
+
+        oldView?.removeFromSuperview()
+        newView.removeFromSuperview()
+        newView.frame = frame
+
+        if let parent = parent {
+            if let idx = insertIndex, idx >= 0 && idx <= parent.subviews.count {
+                parent.insertSubview(newView, at: idx)
+            } else {
+                parent.addSubview(newView)
+            }
+            parent.setNeedsLayout()
+        }
+        viewsByNodeId[nodeId] = newView
+        gestureCoordinator.reattachGestures(forNode: nodeId, on: newView)
+        if rootNodeId == nodeId, let container = rootContainer {
+            mountRootView(newView, in: container)
+        }
+    }
+
+    private func applyA11yI32(_ view: UIView, propId: Int32, value: Int32) {
+        switch propId {
+        case 1: // ENABLED
+            view.isAccessibilityElement = (value != 0)
+        case 2: // HIDDEN
+            view.accessibilityElementsHidden = (value != 0)
+        case 3: // ROLE
+            var traits = view.accessibilityTraits
+            traits.remove([.button, .link, .header, .image, .searchField, .summaryElement, .staticText, .adjustable, .playsSound, .keyboardKey])
+            switch value {
+            case 1, 5, 13: traits.insert(.button)
+            case 2: traits.insert(.link)
+            case 3: traits.insert(.header)
+            case 4: traits.insert(.image)
+            case 6: traits.insert(.searchField)
+            case 7: traits.insert(.summaryElement)
+            case 8: traits.insert(.staticText)
+            case 9: traits.insert(.adjustable)
+            case 16: traits.insert(.playsSound)
+            case 17: traits.insert(.keyboardKey)
+            default: break
+            }
+            view.accessibilityTraits = traits
+        case 4: // STATE
+            var traits = view.accessibilityTraits
+            traits.remove([.selected, .notEnabled])
+            if value == 1 || value == 2 {
+                traits.insert(.selected)
+            } else if value == 4 {
+                traits.insert(.notEnabled)
+            }
+            view.accessibilityTraits = traits
+        case 6: // HEADING
+            if value != 0 {
+                view.accessibilityTraits.insert(.header)
+            } else {
+                view.accessibilityTraits.remove(.header)
             }
         default:
-            _ = flags
+            break
         }
+    }
+
+    private func applyA11yStr(_ view: UIView, propId: Int32, value: String) {
+        let nonEmpty = value.isEmpty ? nil : value
+        switch propId {
+        case 10: view.accessibilityLabel = nonEmpty
+        case 11: view.accessibilityHint = nonEmpty
+        case 12: view.accessibilityValue = nonEmpty
+        case 13: view.accessibilityIdentifier = nonEmpty
+        default: break
+        }
+    }
+
+    private func colorFromArgb(_ argb: Int32) -> UIColor {
+        let u = UInt32(bitPattern: argb)
+        let a = CGFloat((u >> 24) & 0xFF) / 255.0
+        let r = CGFloat((u >> 16) & 0xFF) / 255.0
+        let g = CGFloat((u >> 8) & 0xFF) / 255.0
+        let b = CGFloat(u & 0xFF) / 255.0
+        return UIColor(red: r, green: g, blue: b, alpha: a)
     }
 
     private func mountRootView(_ rootView: UIView, in container: UIView) {
@@ -388,24 +692,22 @@ public final class NsIOSRuntime: NSObject, NsIOSHostContext, NsIOSAnimationHost 
     }
 
     public func reset() {
-        for (id, backend) in backendByNodeId {
+        let backendSnapshot = backendByNodeId
+        let pluginSnapshot = pluginByNodeId
+        for (id, backend) in backendSnapshot {
             backend.destroyNode(id)
         }
-        for rec in tapRecognizers.values {
-            rec.view?.removeGestureRecognizer(rec)
+        for (id, plugin) in pluginSnapshot {
+            plugin.destroyView(nodeId: id)
         }
-        tapRecognizers.removeAll()
+        animationEngine.cancelAll()
+        gestureCoordinator.removeAllGestures()
+        pluginByNodeId.removeAll()
         viewsByNodeId.removeAll()
         backendByNodeId.removeAll()
+        parkedHostedViews.removeAll()
+        adoptedPlaceholders.removeAll()
         rootNodeId = 0
-    }
-}
-
-private final class NsNodeTapRecognizer: UITapGestureRecognizer {
-    let nodeId: Int32
-    init(nodeId: Int32, target: Any?, action: Selector?) {
-        self.nodeId = nodeId
-        super.init(target: target, action: action)
     }
 }
 #endif

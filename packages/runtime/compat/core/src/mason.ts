@@ -35,7 +35,7 @@ import {
   type MasonBatchNodeKindValue,
   type MasonBatchOpcodeValue,
   type MasonBatchResult,
-} from './mason-batch-encoder.js';
+} from '@ns-experiment/layout-mason/batch-protocol';
 import {
   buildMasonCssBlock,
   clearMasonCssCache,

@@ -13,6 +13,7 @@ export default defineConfig({
       '@ns-experiment/core': path.resolve(__dirname, '../../packages/runtime/core/src/index.ts'),
       '@ns-experiment/host': path.resolve(__dirname, '../../packages/hosts/core/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/runtime/kernel/src/index.ts'),
+      '@ns-experiment/layout-mason/batch-protocol': path.resolve(__dirname, '../../packages/layout/mason/core/src/batch-protocol.ts'),
       '@ns-experiment/layout-mason': path.resolve(__dirname, '../../packages/layout/mason/core/src/index.ts'),
       '@ns-experiment/xml': path.resolve(__dirname, '../../packages/runtime/xml/src/index.ts'),
       '@ns-experiment/widget-collection-view': path.resolve(

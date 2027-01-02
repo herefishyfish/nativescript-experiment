@@ -9,6 +9,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@ns-experiment/kernel': path.resolve(__dirname, '../../runtime/kernel/src/index.ts'),
+      '@ns-experiment/layout-mason/batch-protocol': path.resolve(__dirname, '../../layout/mason/core/src/batch-protocol.ts'),
       '@ns-experiment/layout-mason': path.resolve(__dirname, '../../layout/mason/core/src/index.ts'),
       '@ns-experiment/widget-view': path.resolve(__dirname, '../../widgets/view/src/index.ts'),
       '@ns-experiment/widget-text': path.resolve(__dirname, '../../widgets/text/src/index.ts'),

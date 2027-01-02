@@ -11,12 +11,18 @@ import {
   MasonBatchNodeFlag,
   MasonBatchNodeKind,
   MasonBatchOpcode,
+  MasonBatchPseudoState,
+  MasonBatchScrollExtra,
   MasonBatchScrollFlag,
   MasonNextBatchHostAdapter,
+  computeMasonPseudoMask,
   configureNextMasonHost,
   decodeMasonBatch,
   getNextMasonHost,
+  mapAriaAttrToBatchProp,
+  mapMasonOpcodeToBatchKind,
   resetNextMasonHost,
+  translateMasonEventMaskToBatch,
   type MasonBatchTransport,
 } from '../src/index.js';
 
@@ -91,6 +97,7 @@ describe('MASON_BATCH_PROTOCOL v1 encoder & decoder (@ns-experiment/layout-mason
       12.5,
       240.25,
       true,
+      true,
     );
     expect(enc.byteLength).toBe(180);
 
@@ -151,6 +158,8 @@ describe('MASON_BATCH_PROTOCOL v1 encoder & decoder (@ns-experiment/layout-mason
       scrollX: 12.5,
       scrollY: 240.25,
       applyScrollTo: true,
+      animated: true,
+      extra: MasonBatchScrollExtra.ApplyScrollTo | MasonBatchScrollExtra.Animated,
     });
     expect(decoded.commands[13]).toMatchObject({
       opcode: MasonBatchOpcode.OP_SET_EVENT_MASK,
@@ -373,5 +382,35 @@ describe('MASON_BATCH_PROTOCOL v1 encoder & decoder (@ns-experiment/layout-mason
 
     resetNextMasonHost();
     expect(getNextMasonHost().getDisplayDensity()).toBe(1);
+  });
+
+  it('exposes unified MasonBatchPseudoState, scroll Animated extra, and compat mapping helpers', () => {
+    expect(MasonBatchScrollExtra.ApplyScrollTo).toBe(1 << 0);
+    expect(MasonBatchScrollExtra.Animated).toBe(1 << 1);
+
+    const pseudoMask = computeMasonPseudoMask(new Set(['hover', 'focus-visible', 'disabled']));
+    expect(pseudoMask).toBe(
+      MasonBatchPseudoState.Hover |
+        MasonBatchPseudoState.FocusVisible |
+        MasonBatchPseudoState.Disabled,
+    );
+
+    expect(mapMasonOpcodeToBatchKind(0xa0)).toBe(MasonBatchNodeKind.View);
+    expect(mapMasonOpcodeToBatchKind(0xa1)).toBe(MasonBatchNodeKind.Text);
+    expect(mapMasonOpcodeToBatchKind(0xa5)).toBe(MasonBatchNodeKind.TextArea);
+    expect(mapMasonOpcodeToBatchKind(0xfe)).toBe(MasonBatchNodeKind.Foreign);
+
+    const batchEvents = translateMasonEventMaskToBatch((1 << 0) | (1 << 6) | (1 << 8));
+    expect(batchEvents).toBe(
+      MasonBatchEventMask.TapClick |
+        MasonBatchEventMask.InputChange |
+        MasonBatchEventMask.Key |
+        MasonBatchEventMask.Layout,
+    );
+
+    expect(mapAriaAttrToBatchProp('aria-label')).toBe(MasonBatchAriaProp.Label);
+    expect(mapAriaAttrToBatchProp('  ROLE ')).toBe(MasonBatchAriaProp.Role);
+    expect(mapAriaAttrToBatchProp('aria-valuetext')).toBe(MasonBatchAriaProp.ValueText);
+    expect(mapAriaAttrToBatchProp('aria-unknown')).toBe(0);
   });
 });

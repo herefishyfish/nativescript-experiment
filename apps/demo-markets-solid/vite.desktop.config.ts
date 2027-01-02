@@ -21,6 +21,7 @@ export default defineConfig({
       '@ns-experiment/host': path.resolve(__dirname, '../../packages/hosts/core/src/index.ts'),
       '@ns-experiment/image-cache': path.resolve(__dirname, '../../packages/runtime/image-cache/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../../packages/runtime/kernel/src/index.ts'),
+      '@ns-experiment/layout-mason/batch-protocol': path.resolve(__dirname, '../../packages/layout/mason/core/src/batch-protocol.ts'),
       '@ns-experiment/layout-mason': path.resolve(__dirname, '../../packages/layout/mason/core/src/index.ts'),
       '@ns-experiment/solid': path.resolve(__dirname, '../../packages/frameworks/solid/src/index.ts'),
       '@ns-experiment/widget-animations': path.resolve(

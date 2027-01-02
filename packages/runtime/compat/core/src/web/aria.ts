@@ -8,7 +8,7 @@
  */
 
 import { AccessibilityRole } from '../core-types.js';
-import { mapAriaAttrToBatchProp } from '../mason-batch-encoder.js';
+import { mapAriaAttrToBatchProp } from '@ns-experiment/layout-mason/batch-protocol';
 import { unsetValue } from '../properties.js';
 import type { ViewBase } from '../view/view-base.js';
 import type { View } from '../view/view.js';

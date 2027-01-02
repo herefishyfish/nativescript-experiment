@@ -289,16 +289,23 @@ describe('@ns-experiment/layout-mason-android modular companion package', () => 
   });
 
   it('enforces NsMasonKitBackend and NsAndroidRuntime Android UI/UX invariants', () => {
-    const backendPath = path.join(
+    const readKotlinDir = (dir: string): string =>
+      fs
+        .readdirSync(dir)
+        .filter((file) => file.endsWith('.kt'))
+        .sort()
+        .map((file) => fs.readFileSync(path.join(dir, file), 'utf8'))
+        .join('\n');
+
+    const backendDir = path.join(
       getMasonAndroidPlatformDir(),
       'java',
       'org',
       'nativescript',
       'experiment',
       'mason',
-      'NsMasonKitBackend.kt',
     );
-    const backendKt = fs.readFileSync(backendPath, 'utf8');
+    const backendKt = readKotlinDir(backendDir);
 
     // Mason preflight drops UA button chrome; all Mason elements default to Position.Relative for correct stacking.
     expect(backendKt).toContain('mason.preflight = true');
@@ -330,7 +337,7 @@ describe('@ns-experiment/layout-mason-android modular companion package', () => 
     expect(backendKt).not.toContain('"sliderChange"');
 
     // Compat Standard backend OP_LABEL defaults to Gravity.START or Gravity.CENTER_VERTICAL.
-    const standardBackendPath = path.join(
+    const standardBackendDir = path.join(
       REPO_ROOT,
       'packages', 'runtime', 'compat', 'android',
       'platforms',
@@ -342,14 +349,13 @@ describe('@ns-experiment/layout-mason-android modular companion package', () => 
       'nativescript',
       'experiment',
       'standard',
-      'NsStandardBackend.kt',
     );
-    const standardBackendKt = fs.readFileSync(standardBackendPath, 'utf8');
+    const standardBackendKt = readKotlinDir(standardBackendDir);
     expect(standardBackendKt).toMatch(/OP_LABEL\s*->[\s\S]*?gravity\s*=\s*Gravity\.START or Gravity\.CENTER_VERTICAL/);
 
     // NsAndroidRuntime defers widget event emission while inFlushBatch is true so callbacks cannot
     // re-entrantly reset the shared DirectByteBuffer mid-executeBatch.
-    const runtimePath = path.join(
+    const runtimeDir = path.join(
       REPO_ROOT,
       'packages',
       'hosts', 'android',
@@ -361,9 +367,8 @@ describe('@ns-experiment/layout-mason-android modular companion package', () => 
       'org',
       'nativescript',
       'experiment',
-      'NsAndroidRuntime.kt',
     );
-    const runtimeKt = fs.readFileSync(runtimePath, 'utf8');
+    const runtimeKt = readKotlinDir(runtimeDir);
     expect(runtimeKt).toContain('if (inFlushBatch)');
     expect(runtimeKt).toContain('mainHandler.post { uiEventListener?.onNodeValueEvent(nodeId, eventName, value) }');
   });

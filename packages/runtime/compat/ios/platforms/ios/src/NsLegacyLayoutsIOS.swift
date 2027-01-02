@@ -96,6 +96,34 @@ public final class NsLegacyLayoutParams {
     public var flexBasis: NsLegacyDim = .auto
     public var alignSelf: Int32 = -1
     public var order: Int = 0
+    public var flexWrapBefore: Bool = false
+
+    public func reset() {
+        width = .auto
+        height = .auto
+        minWidth = 0
+        minHeight = 0
+        maxWidth = .greatestFiniteMagnitude
+        maxHeight = .greatestFiniteMagnitude
+        margin = .zero
+        padding = .zero
+        horizontalAlignment = .stretch
+        verticalAlignment = .stretch
+        collapsed = false
+        row = 0
+        col = 0
+        rowSpan = 1
+        colSpan = 1
+        dock = .left
+        absLeft = 0
+        absTop = 0
+        flexGrow = 0
+        flexShrink = 1
+        flexBasis = .auto
+        alignSelf = -1
+        order = 0
+        flexWrapBefore = false
+    }
 }
 
 private var nsLayoutParamsKey: UInt8 = 0
@@ -151,7 +179,13 @@ open class NsLegacyLayoutView: UIView {
         return CGSize(width: resolvedW, height: resolvedH)
     }
 
-    public func arrangeChild(_ child: UIView, in slot: CGRect, defaultHAlign: NsLegacyAlign = .stretch, defaultVAlign: NsLegacyAlign = .stretch) {
+    public func arrangeChild(
+        _ child: UIView,
+        in slot: CGRect,
+        defaultHAlign: NsLegacyAlign = .stretch,
+        defaultVAlign: NsLegacyAlign = .stretch,
+        measuredSize: CGSize? = nil
+    ) {
         let lp = child.nsLayoutParams
         if lp.collapsed || child.isHidden {
             child.frame = .zero
@@ -168,11 +202,21 @@ open class NsLegacyLayoutView: UIView {
         let hAlign = lp.horizontalAlignment == .stretch ? defaultHAlign : lp.horizontalAlignment
         let vAlign = lp.verticalAlignment == .stretch ? defaultVAlign : lp.verticalAlignment
 
+        let needsMeasureW = (explicitW == nil && hAlign != .stretch)
+        let needsMeasureH = (explicitH == nil && vAlign != .stretch)
         let measured: CGSize
-        if explicitW == nil || explicitH == nil {
-            measured = measureChild(child, available: CGSize(width: availW + lp.margin.left + lp.margin.right, height: availH + lp.margin.top + lp.margin.bottom))
+        if let preMeasured = measuredSize {
+            measured = preMeasured
+        } else if needsMeasureW || needsMeasureH {
+            measured = measureChild(
+                child,
+                available: CGSize(
+                    width: availW + lp.margin.left + lp.margin.right,
+                    height: availH + lp.margin.top + lp.margin.bottom
+                )
+            )
         } else {
-            measured = CGSize(width: explicitW!, height: explicitH!)
+            measured = .zero
         }
 
         let w: CGFloat
@@ -289,12 +333,12 @@ public final class NsStackLayoutIOS: NsLegacyLayoutView {
             if isHorizontal {
                 let slotW = sz.width + lp.margin.left + lp.margin.right
                 let slot = CGRect(x: cursor, y: rect.minY, width: slotW, height: rect.height)
-                arrangeChild(child, in: slot, defaultHAlign: .start, defaultVAlign: .stretch)
+                arrangeChild(child, in: slot, defaultHAlign: .start, defaultVAlign: .stretch, measuredSize: sz)
                 cursor += slotW
             } else {
                 let slotH = sz.height + lp.margin.top + lp.margin.bottom
                 let slot = CGRect(x: rect.minX, y: cursor, width: rect.width, height: slotH)
-                arrangeChild(child, in: slot, defaultHAlign: .stretch, defaultVAlign: .start)
+                arrangeChild(child, in: slot, defaultHAlign: .stretch, defaultVAlign: .start, measuredSize: sz)
                 cursor += slotH
             }
         }
@@ -362,16 +406,16 @@ public final class NsDockLayoutIOS: NsLegacyLayoutView {
             let ch = sz.height + lp.margin.top + lp.margin.bottom
             switch lp.dock {
             case .left:
-                arrangeChild(child, in: CGRect(x: left, y: top, width: cw, height: remH), defaultHAlign: .start, defaultVAlign: .stretch)
+                arrangeChild(child, in: CGRect(x: left, y: top, width: cw, height: remH), defaultHAlign: .start, defaultVAlign: .stretch, measuredSize: sz)
                 left += cw
             case .top:
-                arrangeChild(child, in: CGRect(x: left, y: top, width: remW, height: ch), defaultHAlign: .stretch, defaultVAlign: .start)
+                arrangeChild(child, in: CGRect(x: left, y: top, width: remW, height: ch), defaultHAlign: .stretch, defaultVAlign: .start, measuredSize: sz)
                 top += ch
             case .right:
-                arrangeChild(child, in: CGRect(x: right - cw, y: top, width: cw, height: remH), defaultHAlign: .end, defaultVAlign: .stretch)
+                arrangeChild(child, in: CGRect(x: right - cw, y: top, width: cw, height: remH), defaultHAlign: .end, defaultVAlign: .stretch, measuredSize: sz)
                 right -= cw
             case .bottom:
-                arrangeChild(child, in: CGRect(x: left, y: bottom - ch, width: remW, height: ch), defaultHAlign: .stretch, defaultVAlign: .end)
+                arrangeChild(child, in: CGRect(x: left, y: bottom - ch, width: remW, height: ch), defaultHAlign: .stretch, defaultVAlign: .end, measuredSize: sz)
                 bottom -= ch
             }
         }
@@ -435,8 +479,10 @@ public final class NsWrapLayoutIOS: NsLegacyLayoutView {
                 continue
             }
             let raw = measureChild(child, available: rect.size)
-            let cw = (itemWidth > 0 ? itemWidth : raw.width) + lp.margin.left + lp.margin.right
-            let ch = (itemHeight > 0 ? itemHeight : raw.height) + lp.margin.top + lp.margin.bottom
+            let resolvedW = itemWidth > 0 ? itemWidth : raw.width
+            let resolvedH = itemHeight > 0 ? itemHeight : raw.height
+            let cw = resolvedW + lp.margin.left + lp.margin.right
+            let ch = resolvedH + lp.margin.top + lp.margin.bottom
             let cMain = isVertical ? ch : cw
             let cCross = isVertical ? cw : ch
 
@@ -449,7 +495,7 @@ public final class NsWrapLayoutIOS: NsLegacyLayoutView {
             let slot = isVertical
                 ? CGRect(x: rect.minX + cursorCross, y: rect.minY + cursorMain, width: cw, height: ch)
                 : CGRect(x: rect.minX + cursorMain, y: rect.minY + cursorCross, width: cw, height: ch)
-            arrangeChild(child, in: slot, defaultHAlign: .start, defaultVAlign: .start)
+            arrangeChild(child, in: slot, defaultHAlign: .start, defaultVAlign: .start, measuredSize: CGSize(width: resolvedW, height: resolvedH))
             cursorMain += cMain
             lineCross = max(lineCross, cCross)
         }
@@ -489,7 +535,7 @@ public final class NsAbsoluteLayoutIOS: NsLegacyLayoutView {
                 width: sz.width + lp.margin.left + lp.margin.right,
                 height: sz.height + lp.margin.top + lp.margin.bottom
             )
-            arrangeChild(child, in: slot, defaultHAlign: .start, defaultVAlign: .start)
+            arrangeChild(child, in: slot, defaultHAlign: .start, defaultVAlign: .start, measuredSize: sz)
         }
     }
 }
@@ -497,6 +543,10 @@ public final class NsAbsoluteLayoutIOS: NsLegacyLayoutView {
 // MARK: - ScrollView (0xB7)
 
 public final class NsScrollViewIOS: UIScrollView {
+    /// Explicit content view tracked by `NsStandardBackendIOS` (so user `UIImageView` content
+    /// is never mistaken for UIKit's internal scroll indicators).
+    public weak var contentView: UIView?
+
     public var isHorizontal: Bool = false {
         didSet {
             alwaysBounceHorizontal = isHorizontal
@@ -515,12 +565,25 @@ public final class NsScrollViewIOS: UIScrollView {
         alwaysBounceVertical = true
     }
 
+    private static func isInternalScrollIndicator(_ view: UIView) -> Bool {
+        let className = NSStringFromClass(type(of: view))
+        return className.hasPrefix("_UIScrollView")
+    }
+
     public override func layoutSubviews() {
         super.layoutSubviews()
         let pad = nsLayoutParams.padding
         let innerW = max(0, bounds.width - pad.left - pad.right)
         let innerH = max(0, bounds.height - pad.top - pad.bottom)
-        guard let content = subviews.first(where: { !($0 is UIImageView) }) else {
+
+        let resolvedContent: UIView?
+        if let explicit = contentView, explicit.superview === self {
+            resolvedContent = explicit
+        } else {
+            resolvedContent = subviews.first(where: { !Self.isInternalScrollIndicator($0) })
+        }
+
+        guard let content = resolvedContent else {
             contentSize = bounds.size
             return
         }

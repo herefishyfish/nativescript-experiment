@@ -226,6 +226,16 @@ interface NsBatchDrainBackend {
         slabLen: Int,
         defaultBackendId: Int,
     ): Boolean
+
+    /**
+     * Returns `true` when this backend already applied `(opcode, propId)` during
+     * [drainAndroidBatch], allowing `NsAndroidRuntime` to skip duplicate fallback dispatch
+     * through [NsLayoutOpBackend].
+     *
+     * Backends that partially drain a batch should override this predicate to return `false`
+     * for opcodes/properties that still require Kotlin fallback dispatch.
+     */
+    fun handlesBatchProp(opcode: Int, propId: Int): Boolean = true
 }
 
 /**

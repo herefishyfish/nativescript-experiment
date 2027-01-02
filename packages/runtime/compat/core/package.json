@@ -120,6 +120,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
+  "dependencies": {
+    "@ns-experiment/layout-mason": "workspace:*"
+  },
   "optionalDependencies": {
     "@ns-experiment/compat-android": "workspace:*",
     "@ns-experiment/compat-ios": "workspace:*"

@@ -1280,6 +1280,7 @@ export async function registerUnmodifiedLegacySuite(
       { find: '@ns-experiment/core', replacement: coreEntry },
       { find: '@ns-experiment/compat', replacement: compatEntry },
       { find: '@ns-experiment/kernel', replacement: toPosix(path.resolve(REPO_ROOT, 'packages/runtime/kernel/src/index.ts')) },
+      { find: '@ns-experiment/layout-mason/batch-protocol', replacement: toPosix(path.resolve(REPO_ROOT, 'packages/layout/mason/core/src/batch-protocol.ts')) },
       { find: '@ns-experiment/layout-mason', replacement: toPosix(path.resolve(REPO_ROOT, 'packages/layout/mason/core/src/index.ts')) },
       { find: '@ns-experiment/test-harness', replacement: toPosix(path.resolve(REPO_ROOT, 'packages/tooling/test-harness/src/index.ts')) },
     ];

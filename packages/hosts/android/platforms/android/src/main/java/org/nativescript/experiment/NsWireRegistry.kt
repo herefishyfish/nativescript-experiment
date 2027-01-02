@@ -858,21 +858,22 @@ class NsDynamicWidgetBackend(
                 markDirty(rec, DIRTY_LP, inBatch)
             }
             COMPAT_EDGES_MARGIN -> {
-                // Compat EdgeMask: bit0=LEFT, bit1=TOP, bit2=RIGHT, bit3=BOTTOM
+                // Canonical EdgeMask: bit0=TOP, bit1=RIGHT, bit2=BOTTOM, bit3=LEFT
                 rec.hasCustomLp = true
                 val px = if (value.isFinite()) (value * d).roundToInt() else 0
-                if ((mask and 1) != 0) rec.marginLeftPx = px
-                if ((mask and 2) != 0) rec.marginTopPx = px
-                if ((mask and 4) != 0) rec.marginRightPx = px
-                if ((mask and 8) != 0) rec.marginBottomPx = px
+                if ((mask and 1) != 0) rec.marginTopPx = px
+                if ((mask and 2) != 0) rec.marginRightPx = px
+                if ((mask and 4) != 0) rec.marginBottomPx = px
+                if ((mask and 8) != 0) rec.marginLeftPx = px
                 markDirty(rec, DIRTY_LP, inBatch)
             }
             COMPAT_EDGES_PADDING -> {
+                // Canonical EdgeMask: bit0=TOP, bit1=RIGHT, bit2=BOTTOM, bit3=LEFT
                 val px = if (value.isFinite() && value > 0f) (value * d).roundToInt().coerceAtLeast(0) else 0
-                if ((mask and 1) != 0) rec.padLeftPx = px
-                if ((mask and 2) != 0) rec.padTopPx = px
-                if ((mask and 4) != 0) rec.padRightPx = px
-                if ((mask and 8) != 0) rec.padBottomPx = px
+                if ((mask and 1) != 0) rec.padTopPx = px
+                if ((mask and 2) != 0) rec.padRightPx = px
+                if ((mask and 4) != 0) rec.padBottomPx = px
+                if ((mask and 8) != 0) rec.padLeftPx = px
                 markDirty(rec, DIRTY_PADDING, inBatch)
             }
         }

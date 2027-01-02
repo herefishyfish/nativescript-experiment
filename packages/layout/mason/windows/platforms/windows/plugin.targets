@@ -21,11 +21,11 @@
     <_NSMasonModularHasDll Condition="Exists('$(_NSMasonModularArchDir)NativeScript.Mason.dll')">true</_NSMasonModularHasDll>
   </PropertyGroup>
 
-  <!-- Compile the WinUI 3 Modular Mason Batch backend C# source cleanly with zero duplicate Compile items. -->
+  <!-- Compile the WinUI 3 Modular Mason Batch backend C# sources cleanly with zero duplicate Compile items. -->
   <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)src\NsMasonBatchWinUI.cs')">
-    <Compile Remove="$(MSBuildThisFileDirectory)src\NsMasonBatchWinUI.cs" />
-    <Compile Include="$(MSBuildThisFileDirectory)src\NsMasonBatchWinUI.cs"
-             Link="Plugins\NsMason\NsMasonBatchWinUI.cs" />
+    <Compile Remove="$(MSBuildThisFileDirectory)src\NsMasonBatchWinUI*.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)src\NsMasonBatchWinUI*.cs"
+             Link="Plugins\NsMason\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- Include modular `NativeScript.Mason.dll` for MSIX packaging and `dotnet publish`.

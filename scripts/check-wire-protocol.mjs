@@ -13,7 +13,7 @@
  *   7. Android Mason & Runtime Kotlin/C files (packages/layout/mason/android & host-android/demo)
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -31,6 +31,17 @@ function readRepoFile(relPath) {
     return null;
   }
   return readFileSync(abs, 'utf8');
+}
+
+function readRepoDirConcat(relDir, ext) {
+  const abs = path.join(ROOT, relDir);
+  if (!existsSync(abs)) {
+    return '';
+  }
+  const files = readdirSync(abs)
+    .filter((f) => f.endsWith(ext))
+    .sort();
+  return files.map((f) => readFileSync(path.join(abs, f), 'utf8')).join('\n');
 }
 
 function stripComments(src) {
@@ -294,10 +305,12 @@ if (abiTs) {
 }
 
 /* ============================================================================
- * 3. Verify packages/runtime/compat/core/src/sab-android.ts
+ * 3. Verify packages/runtime/compat/core/src/sab-android.ts (+ sab/*.ts)
  * ============================================================================ */
 
-const sabAndroidTs = readRepoFile('packages/runtime/compat/core/src/sab-android.ts');
+const sabBarrelTs = readRepoFile('packages/runtime/compat/core/src/sab-android.ts');
+const sabSplitTs = readRepoDirConcat('packages/runtime/compat/core/src/sab', '.ts');
+const sabAndroidTs = sabBarrelTs !== null ? `${sabBarrelTs}\n${sabSplitTs}` : null;
 let standardWidgetOpcodes = null;
 if (sabAndroidTs) {
   const sabTop = parseTsTopConsts(sabAndroidTs);

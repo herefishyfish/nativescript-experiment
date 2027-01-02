@@ -680,6 +680,15 @@ ${masonBatchAndroidGradleSnippet}`;
       mkdirSync(path.dirname(dst), { recursive: true });
       cpSync(src, dst);
     }
+    const winCsDir = path.join(winSrcDir, 'src');
+    if (existsSync(winCsDir)) {
+      for (const file of readdirSync(winCsDir)) {
+        if (!file.endsWith('.cs')) continue;
+        const dst = path.join(winDstDir, 'src', file);
+        mkdirSync(path.dirname(dst), { recursive: true });
+        cpSync(path.join(winCsDir, file), dst);
+      }
+    }
     const optionalWinArm64Files = [
       path.join('native', 'arm64', 'NativeScript.Mason.dll'),
       path.join('native', 'arm64', 'NativeScript.Mason.winmd'),

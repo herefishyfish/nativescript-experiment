@@ -997,4 +997,111 @@ describe('Zero-Mason Android Standard SAB bridge (`BACKEND_STANDARD = 1`)', () =
     expect(lblTaps).toBe(1);
     expect(boxTaps).toBe(1);
   });
+
+  it('aligns StandardEdgeMask to canonical TRBL bit order (TOP=1, RIGHT=2, BOTTOM=4, LEFT=8)', () => {
+    expect(StandardEdgeMask.TOP).toBe(1);
+    expect(StandardEdgeMask.RIGHT).toBe(2);
+    expect(StandardEdgeMask.BOTTOM).toBe(4);
+    expect(StandardEdgeMask.LEFT).toBe(8);
+    expect(StandardEdgeMask.VERTICAL).toBe(0x05);
+    expect(StandardEdgeMask.HORIZONTAL).toBe(0x0a);
+    expect(StandardEdgeMask.ALL).toBe(0x0f);
+
+    const h = createMockSabHarness();
+    h.session.setFourEdgesF32(1, StandardLayoutF32Prop.MARGIN_LEFT, 10, 20, 30, 40);
+    h.session.flush();
+    expect(h.commands.map((c) => [u32ToF32(c.arg0), c.arg1])).toEqual([
+      [10, 8], // LEFT
+      [20, 1], // TOP
+      [30, 2], // RIGHT
+      [40, 4], // BOTTOM
+    ]);
+  });
+
+  it('encodes unpaired low and trailing high surrogates as U+FFFD (0xEF 0xBF 0xBD) valid UTF-8', () => {
+    const h = createMockSabHarness();
+    const unpairedLow = `A${String.fromCharCode(0xdc00)}B${String.fromCharCode(0xdfff)}`;
+    const trailingHigh = `C${String.fromCharCode(0xd800)}`;
+    const midHigh = `D${String.fromCharCode(0xd83d)}E`;
+    const validPair = 'F🚀G';
+
+    h.session.setWidgetStr(1, StandardSabOpcode.LABEL, StandardWidgetProp.TEXT, unpairedLow);
+    h.session.setWidgetStr(2, StandardSabOpcode.LABEL, StandardWidgetProp.TEXT, trailingHigh);
+    h.session.setWidgetStr(3, StandardSabOpcode.LABEL, StandardWidgetProp.TEXT, midHigh);
+    h.session.setWidgetStr(4, StandardSabOpcode.LABEL, StandardWidgetProp.TEXT, validPair);
+    h.session.flush();
+
+    const fatalDecoder = new TextDecoder('utf-8', { fatal: true });
+    expect(h.commands).toHaveLength(4);
+    // Strict UTF-8 decoder must accept every encoded payload without throwing
+    expect(fatalDecoder.decode(h.commands[0]!.slabBytes)).toBe('A\uFFFDB\uFFFD');
+    expect(Array.from(h.commands[0]!.slabBytes!)).toEqual([
+      0x41, 0xef, 0xbf, 0xbd, 0x42, 0xef, 0xbf, 0xbd,
+    ]);
+    expect(fatalDecoder.decode(h.commands[1]!.slabBytes)).toBe('C\uFFFD');
+    expect(fatalDecoder.decode(h.commands[2]!.slabBytes)).toBe('D\uFFFDE');
+    expect(fatalDecoder.decode(h.commands[3]!.slabBytes)).toBe('F🚀G');
+  });
+
+  it('isolates animation listener dispatch by animId without colliding with nodeId', () => {
+    const h = createMockSabHarness();
+    const events: string[] = [];
+    const targetEvents: string[] = [];
+
+    h.session.registerAnimationListener(7, (ev, val) => {
+      events.push(`${ev}:${val ?? ''}`);
+    });
+    h.session.registerEventTarget(7, {
+      _onSabUiEvent(ev, val) {
+        targetEvents.push(`${ev}:${val ?? ''}`);
+      },
+    });
+
+    // Event on nodeId=7 with NO animId value must NOT trigger or delete animId=7 listener!
+    h.session.dispatchUiEvent(7, 'anim:finish');
+    expect(events).toEqual([]);
+    expect(targetEvents).toEqual(['anim:finish:']);
+
+    // Event on nodeId=7 with an unrelated animId=999 must NOT trigger or delete animId=7 listener!
+    h.session.dispatchUiEvent(7, 'anim:cancel', '999');
+    expect(events).toEqual([]);
+
+    // Event with matching animId='7' on any nodeId MUST fire the listener cleanly
+    h.session.dispatchUiEvent(42, 'anim:start', '7');
+    h.session.dispatchUiEvent(42, 'anim:finish', '7');
+    expect(events).toEqual(['anim:start:7', 'anim:finish:7']);
+
+    // Listener was auto-removed on anim:finish
+    h.session.dispatchUiEvent(42, 'anim:cancel', '7');
+    expect(events).toEqual(['anim:start:7', 'anim:finish:7']);
+  });
+
+  it('throws RangeError instead of silently dropping oversize string, bytes, or non-draining ring pushes', () => {
+    const h = createMockSabHarness({ capacity: 4, slabCapacity: 16 });
+
+    // Oversize string (> 16B slab capacity) throws RangeError after flush retry
+    expect(() =>
+      h.session.setWidgetStr(1, StandardSabOpcode.LABEL, StandardWidgetProp.TEXT, 'x'.repeat(32)),
+    ).toThrow(RangeError);
+
+    // Oversize binary payload (> 16B slab capacity) throws RangeError after flush retry
+    expect(() =>
+      h.session.submitHostAnimation(1, 1, new Uint8Array(32)),
+    ).toThrow(RangeError);
+
+    // Ring whose transport refuses to drain throws RangeError once capacity is exhausted
+    const stuckSession = new StandardSabSession({
+      capacity: 2,
+      slabCapacity: 16,
+      transport: {
+        flush() {
+          return 0;
+        },
+      },
+    });
+    stuckSession.beginBatch();
+    stuckSession.markDirty(1);
+    stuckSession.markDirty(2);
+    expect(() => stuckSession.markDirty(3)).toThrow(RangeError);
+  });
 });

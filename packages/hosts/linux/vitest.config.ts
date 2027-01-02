@@ -11,6 +11,7 @@ export default defineConfig({
       '@ns-experiment/host/desktop': path.resolve(__dirname, '../core/src/desktop/index.ts'),
       '@ns-experiment/host': path.resolve(__dirname, '../core/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../../runtime/kernel/src/index.ts'),
+      '@ns-experiment/layout-mason/batch-protocol': path.resolve(__dirname, '../../layout/mason/core/src/batch-protocol.ts'),
       '@ns-experiment/layout-mason': path.resolve(__dirname, '../../layout/mason/core/src/index.ts'),
     },
   },

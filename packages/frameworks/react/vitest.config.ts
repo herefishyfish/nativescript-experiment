@@ -12,6 +12,7 @@ export default defineConfig({
       '@ns-experiment/compat': path.resolve(__dirname, '../../runtime/compat/core/src/index.ts'),
       '@ns-experiment/host': path.resolve(__dirname, '../../hosts/core/src/index.ts'),
       '@ns-experiment/kernel': path.resolve(__dirname, '../../runtime/kernel/src/index.ts'),
+      '@ns-experiment/layout-mason/batch-protocol': path.resolve(__dirname, '../../layout/mason/core/src/batch-protocol.ts'),
       '@ns-experiment/layout-mason': path.resolve(__dirname, '../../layout/mason/core/src/index.ts'),
       '@ns-experiment/widget-animations': path.resolve(__dirname, '../../widgets/animations/src/index.ts'),
       '@ns-experiment/widget-collection-view': path.resolve(__dirname, '../../widgets/collection-view/core/src/index.ts'),
