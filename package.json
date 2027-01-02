@@ -13,7 +13,8 @@
     "test": "nx run-many -t test",
     "typecheck": "nx run-many -t typecheck",
     "native:build": "nx run-many -t native-build",
-    "verify:parity": "node scripts/verify-parity.mjs"
+    "verify:parity": "node scripts/verify-parity.mjs",
+    "e2e:android": "node scripts/e2e-android.mjs"
   },
   "devDependencies": {
     "@angular/common": "22.3.2",
