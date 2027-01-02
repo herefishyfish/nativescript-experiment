@@ -33,7 +33,8 @@ export interface DesktopHostEvent {
     | 'nodeValue'
     | 'anim:start'
     | 'anim:finish'
-    | 'anim:cancel';
+    | 'anim:cancel'
+    | 'gesture';
   nodeId: number;
   x?: number;
   y?: number;
@@ -46,6 +47,33 @@ export interface DesktopHostEvent {
   value?: number;
   scrollX?: number;
   scrollY?: number;
+  gestureType?: number;
+  gestureName?: string;
+  state?: number;
+  deltaX?: number;
+  deltaY?: number;
+  scale?: number;
+  rotation?: number;
+  direction?: number;
+}
+
+export type DesktopPointerPhase = 'down' | 'move' | 'up' | 'cancel';
+
+export interface DesktopTreeNodeDump {
+  nodeId: number;
+  parentId: number;
+  testId: string;
+  label: string;
+  role: string;
+  text: string;
+  className: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  visible: boolean;
+  gestureMask: number;
+  children: DesktopTreeNodeDump[];
 }
 
 export interface DesktopWindowOptions {
@@ -64,7 +92,17 @@ export interface DesktopWindowOptions {
 export interface DesktopRuntimeStats {
   totalCommandsFlushed: number;
   lastFlushCommands: number;
+  lastFlushMs: number;
   lastLayoutMs: number;
+  lastRenderMs: number;
+  p50FrameMs: number;
+  p95FrameMs: number;
+  p99FrameMs: number;
+  maxFrameMs: number;
+  droppedFrames: number;
+  cssRebuildCount: number;
+  cssRebuildMs: number;
+  totalFlushes: number;
   frameCount: number;
   nodeCount: number;
   width: number;
@@ -128,6 +166,16 @@ export interface DesktopNativeHostStatsRaw {
   height: number;
   dpiScale: number;
   lastLayoutMs: number;
+  lastFlushMs?: number;
+  lastRenderMs?: number;
+  p50FrameMs?: number;
+  p95FrameMs?: number;
+  p99FrameMs?: number;
+  maxFrameMs?: number;
+  droppedFrames?: number;
+  cssRebuildCount?: number;
+  cssRebuildMs?: number;
+  totalFlushes?: number;
   displayBackend?: string;
   measureCalls?: number;
   measureCacheHits?: number;
@@ -170,11 +218,19 @@ export interface DesktopNativeHostAddon {
     maxWidth?: number,
   ): DesktopTextMetrics;
   captureScreenshot(handle: unknown, pngPath: string): boolean;
+  captureBurstFrames?(handle: unknown, count: number, intervalMs: number, outDir: string): string[];
+  dumpTreeJson?(handle: unknown): string;
+  setAnimatorDurationScale?(handle: unknown, scale: number): void;
+  getAnimatorDurationScale?(handle: unknown): number;
   simulateClick(handle: unknown, x: number, y: number): void;
   simulateMove(handle: unknown, x: number, y: number): void;
   simulateScroll(handle: unknown, x: number, y: number, deltaY: number, deltaX?: number): void;
   simulateText(handle: unknown, text: string): void;
   simulateKey(handle: unknown, keyCode: number): void;
+  simulatePointer?(handle: unknown, phase: DesktopPointerPhase | number, x: number, y: number, pointerId?: number): void;
+  simulateDrag?(handle: unknown, x1: number, y1: number, x2: number, y2: number, steps?: number, durationMs?: number): void;
+  simulateSwipe?(handle: unknown, x1: number, y1: number, x2: number, y2: number, durationMs?: number): void;
+  simulateLongPress?(handle: unknown, x: number, y: number): void;
   /** Optional real native OS view class introspection (e.g. `"Button"`, `"Edit"`, `"GtkButton"`). */
   getNativeViewClass?(handle: unknown, nodeId: number): string | undefined;
   /** Optional native platform view handle lookup (`HWND` / `GtkWidget*`). */
@@ -231,11 +287,19 @@ export interface DesktopRuntime {
   onDarkModeChange?(listener: (dark: boolean) => void): () => void;
   getStats(): DesktopRuntimeStats;
   captureScreenshot(pngPath: string): void;
+  captureBurstFrames?(count: number, intervalMs: number, outDir: string): string[];
+  dumpTreeJson?(): string;
+  setAnimatorDurationScale?(scale: number): void;
+  getAnimatorDurationScale?(): number;
   simulateClick(x: number, y: number): void;
   simulateMove(x: number, y: number): void;
   simulateScroll(x: number, y: number, deltaY: number, deltaX?: number): void;
   simulateText(text: string): void;
   simulateKey(keyCode: number): void;
+  simulatePointer?(phase: DesktopPointerPhase, x: number, y: number, pointerId?: number): void;
+  simulateDrag?(x1: number, y1: number, x2: number, y2: number, steps?: number, durationMs?: number): void;
+  simulateSwipe?(x1: number, y1: number, x2: number, y2: number, durationMs?: number): void;
+  simulateLongPress?(x: number, y: number): void;
   waitFrames(frames?: number): Promise<void>;
   runUntilClosed(): Promise<void>;
   close(): void;

@@ -147,6 +147,24 @@ export function createDesktopPlatformDriver(
         }
         return;
       }
+      case 'gesture': {
+        const rawJson =
+          ev.text ??
+          JSON.stringify({
+            type: ev.gestureType ?? 0,
+            name: ev.gestureName ?? 'unknown',
+            state: ev.state ?? 2,
+            x: ev.x ?? 0,
+            y: ev.y ?? 0,
+            deltaX: ev.deltaX ?? 0,
+            deltaY: ev.deltaY ?? 0,
+            scale: ev.scale ?? 1,
+            rotation: ev.rotation ?? 0,
+            direction: ev.direction ?? 0,
+          });
+        for (const fn of [...valueListeners]) fn(ev.nodeId, 'gesture', rawJson);
+        return;
+      }
       case 'anim:start':
       case 'anim:finish':
       case 'anim:cancel': {

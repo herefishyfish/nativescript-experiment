@@ -1,5 +1,8 @@
 export {
   DesktopActivityProp,
+  DesktopGestureMask,
+  DesktopGestureProp,
+  DesktopGestureType,
   DesktopImageProp,
   DesktopInputProp,
   DesktopLayoutOpcode,
@@ -7,6 +10,7 @@ export {
   DesktopScrollProp,
   DesktopSliderProp,
   DesktopStyleProp,
+  DesktopSwipeDirection,
   DesktopSwitchProp,
   DesktopTextProp,
   DesktopViewProp,
@@ -35,9 +39,11 @@ export {
   type DesktopNodeA11y,
   type DesktopNodeVisualState,
   type DesktopPlatformDriverOptions,
+  type DesktopPointerPhase,
   type DesktopRuntime,
   type DesktopRuntimeStats,
   type DesktopTextMetrics,
+  type DesktopTreeNodeDump,
   type DesktopWindowOptions,
   type RegisterDesktopApplicationHostOptions,
 } from './runtime.js';

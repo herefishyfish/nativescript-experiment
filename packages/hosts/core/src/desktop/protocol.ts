@@ -9,6 +9,7 @@ export const DesktopWidgetOpcode = {
   IMAGE: WidgetOpcode.IMAGE,
   SCROLL: WidgetOpcode.SCROLL,
   INPUT: WidgetOpcode.INPUT,
+  GESTURES: 0xa8,
   BUTTON: WidgetOpcode.BUTTON,
   SWITCH: WidgetOpcode.SWITCH,
   SLIDER: WidgetOpcode.SLIDER,
@@ -166,6 +167,40 @@ export const DesktopImageProp = {
   SRC: 1,
   STRETCH: 2,
   TINT_COLOR: 3,
+} as const;
+
+export const DesktopGestureProp = {
+  ENABLE_RECOGNIZER: 1,
+  DISABLE_RECOGNIZER: 2,
+} as const;
+
+export const DesktopGestureType = {
+  TAP: 1,
+  DOUBLE_TAP: 2,
+  LONG_PRESS: 3,
+  PAN: 4,
+  PINCH: 5,
+  SWIPE: 6,
+  ROTATION: 7,
+} as const;
+
+export const DesktopGestureMask = {
+  NONE: 0,
+  TAP: 1 << 1,
+  DOUBLE_TAP: 1 << 2,
+  LONG_PRESS: 1 << 3,
+  PAN: 1 << 4,
+  PINCH: 1 << 5,
+  SWIPE: 1 << 6,
+  ROTATION: 1 << 7,
+} as const;
+
+export const DesktopSwipeDirection = {
+  RIGHT: 1 << 0,
+  LEFT: 1 << 1,
+  UP: 1 << 2,
+  DOWN: 1 << 3,
+  ALL: 0x0f,
 } as const;
 
 const DESKTOP_NAMED_COLORS: Record<string, number> = {

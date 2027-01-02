@@ -10,7 +10,7 @@
  *    pass `--with-mason` to bundle ONLY modular MasonKit batch backends across Android
  *    `platforms/android/{masonkit-release.aar,java/org/nativescript/mason/NsMasonBatchAndroid.kt,include.gradle}`,
  *    Windows `platforms/windows/{plugin.props,plugin.targets,src/NsMasonBatchWinUI.cs,native/x64/NativeScript.Mason.dll,native/x64/NativeScript.Mason.winmd}`,
- *    and Linux `platforms/linux/{include/mason_linux.h,lib/x64/libmasonkit.so}`)
+ *    and Linux `platforms/linux/{include/mason_linux.h,lib/x64/libmasonkit.so,lib/x64/ns_linux_host.node}`)
  *
  * Usage:
  *   node scripts/pack-core-dropin.mjs [--abis=arm64-v8a,x86_64] [--version=9.2.2-experiment.0] [--no-mason | --with-mason] [--skip-aar]
@@ -703,12 +703,13 @@ ${masonBatchAndroidGradleSnippet}`;
       }
     }
 
-    // Linux GTK4 Modular MasonKit native payload (`libmasonkit.so` + `mason_linux.h`)
+    // Linux GTK4 Modular MasonKit native payload (`libmasonkit.so` + `libfontmanager.so` + `mason_linux.h` + optional `ns_linux_host.node`)
     const linuxSrcDir = path.join(repoRoot, 'packages', 'layout', 'mason', 'linux', 'platforms', 'linux');
     const linuxDstDir = path.join(pkgDir, 'platforms', 'linux');
     const requiredLinuxFiles = [
       path.join('include', 'mason_linux.h'),
       path.join('lib', 'x64', 'libmasonkit.so'),
+      path.join('lib', 'x64', 'libfontmanager.so'),
     ];
     for (const rel of requiredLinuxFiles) {
       const src = path.join(linuxSrcDir, rel);
@@ -720,6 +721,12 @@ ${masonBatchAndroidGradleSnippet}`;
       const dst = path.join(linuxDstDir, rel);
       mkdirSync(path.dirname(dst), { recursive: true });
       cpSync(src, dst);
+    }
+    const linuxHostNodeSrc = path.join(repoRoot, 'packages', 'hosts', 'linux', 'build', 'ns_linux_host.node');
+    if (existsSync(linuxHostNodeSrc)) {
+      const linuxHostNodeDst = path.join(linuxDstDir, 'lib', 'x64', 'ns_linux_host.node');
+      mkdirSync(path.dirname(linuxHostNodeDst), { recursive: true });
+      cpSync(linuxHostNodeSrc, linuxHostNodeDst);
     }
   }
 

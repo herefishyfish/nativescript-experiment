@@ -1,18 +1,12 @@
 #include "NsGtk4BackendInternal.h"
 
 #include <algorithm>
-#include <chrono>
+#include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace ns::desktop {
-
-namespace {
-
-bool gGtkInitialized = false;
-bool gGtkInitOk = false;
-
-} // namespace
 
 float gtkBitsToFloat(uint32_t bits) {
   float f = 0.0f;
@@ -47,30 +41,60 @@ const char* cssBorderStyleName(uint8_t s) {
   }
 }
 
-bool gtkDecodeBase64DataUri(const std::string& uri, std::vector<uint8_t>& out) {
-  size_t comma = uri.find(',');
-  if (comma == std::string::npos) return false;
-  static const int8_t kDec[128] = {
-    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
-    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,62,-1,-1,-1,63,52,53,54,55,56,57,58,59,60,61,-1,-1,-1,-1,-1,-1,
-    -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,-1,-1,-1,-1,-1,
-    -1,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,-1,-1,-1,-1,-1
-  };
-  uint32_t buf = 0;
-  int bits = 0;
-  for (size_t i = comma + 1; i < uri.size(); ++i) {
-    unsigned char c = static_cast<unsigned char>(uri[i]);
-    if (c >= 128) continue;
-    int8_t v = kDec[c];
-    if (v < 0) continue;
-    buf = (buf << 6) | static_cast<uint32_t>(v);
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      out.push_back(static_cast<uint8_t>((buf >> bits) & 0xffu));
-    }
+const char* gtkCursorNameForMason(uint8_t cursor) {
+  switch (cursor) {
+    case NS_MASON_CURSOR_DEFAULT:     return "default";
+    case NS_MASON_CURSOR_POINTER:     return "pointer";
+    case NS_MASON_CURSOR_TEXT:        return "text";
+    case NS_MASON_CURSOR_MOVE:        return "move";
+    case NS_MASON_CURSOR_NOT_ALLOWED: return "not-allowed";
+    case NS_MASON_CURSOR_GRAB:        return "grab";
+    case NS_MASON_CURSOR_GRABBING:    return "grabbing";
+    case NS_MASON_CURSOR_CROSSHAIR:   return "crosshair";
+    case NS_MASON_CURSOR_WAIT:        return "wait";
+    case NS_MASON_CURSOR_HELP:        return "help";
+    case NS_MASON_CURSOR_EW_RESIZE:   return "ew-resize";
+    case NS_MASON_CURSOR_NS_RESIZE:   return "ns-resize";
+    case NS_MASON_CURSOR_NESW_RESIZE: return "nesw-resize";
+    case NS_MASON_CURSOR_NWSE_RESIZE: return "nwse-resize";
+    case NS_MASON_CURSOR_ZOOM_IN:     return "zoom-in";
+    case NS_MASON_CURSOR_ZOOM_OUT:    return "zoom-out";
+    case NS_MASON_CURSOR_NONE:        return "none";
+    default:                          return nullptr;
   }
-  return !out.empty();
+}
+
+std::string applyGtkTextTransform(const std::string& raw, uint8_t mode) {
+  if (raw.empty() || mode == NS_MASON_TEXT_TRANSFORM_NONE) return raw;
+  if (mode == NS_MASON_TEXT_TRANSFORM_UPPERCASE) {
+    char* up = g_utf8_strup(raw.c_str(), static_cast<gssize>(raw.size()));
+    if (!up) return raw;
+    std::string out(up);
+    g_free(up);
+    return out;
+  }
+  if (mode == NS_MASON_TEXT_TRANSFORM_LOWERCASE) {
+    char* lo = g_utf8_strdown(raw.c_str(), static_cast<gssize>(raw.size()));
+    if (!lo) return raw;
+    std::string out(lo);
+    g_free(lo);
+    return out;
+  }
+  if (mode == NS_MASON_TEXT_TRANSFORM_CAPITALIZE) {
+    std::string out = raw;
+    bool newWord = true;
+    for (char& ch : out) {
+      unsigned char uc = static_cast<unsigned char>(ch);
+      if (std::isspace(uc)) {
+        newWord = true;
+      } else if (newWord) {
+        ch = static_cast<char>(std::toupper(uc));
+        newWord = false;
+      }
+    }
+    return out;
+  }
+  return raw;
 }
 
 void gtkLoadCssProviderString(GtkCssProvider* provider, const std::string& css) {
@@ -82,413 +106,8 @@ void gtkLoadCssProviderString(GtkCssProvider* provider, const std::string& css) 
 #endif
 }
 
-Gtk4PlatformViewBackend::Gtk4PlatformViewBackend(NsDesktopEngine* engine) : engine_(engine) {}
-
-Gtk4PlatformViewBackend::~Gtk4PlatformViewBackend() {
-  destroyWindow();
-}
-
-uint64_t Gtk4PlatformViewBackend::monotonicMs() {
-  using namespace std::chrono;
-  return static_cast<uint64_t>(
-    duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count()
-  );
-}
-
-void Gtk4PlatformViewBackend::drainGtkMainContext(int maxIter) {
-  while (maxIter-- > 0 && g_main_context_iteration(nullptr, FALSE)) {}
-}
-
 // --------------------------------------------------------------------------
-// Window Lifecycle
-// --------------------------------------------------------------------------
-
-bool Gtk4PlatformViewBackend::createWindow(const NsWindowCreateOptions& opts, std::string& errOut) {
-  if (open_) {
-    errOut = "Window already created";
-    return false;
-  }
-
-  minWidth_ = std::max(240, opts.minWidth);
-  minHeight_ = std::max(180, opts.minHeight);
-  darkMode_ = opts.darkMode;
-  hidden_ = opts.hidden;
-  windowBgColor_ = opts.backgroundColor;
-  clientWidthDip_ = static_cast<float>(std::max(160, opts.width));
-  clientHeightDip_ = static_cast<float>(std::max(120, opts.height));
-  requestedWidthDip_ = clientWidthDip_;
-  requestedHeightDip_ = clientHeightDip_;
-  createdAtMs_ = monotonicMs();
-
-  if (!gGtkInitialized) {
-    gGtkInitialized = true;
-    // Avoid noisy Mesa/Vulkan EGL probing on WSLg when GSK_RENDERER is unset
-    g_setenv("GSK_RENDERER", "cairo", FALSE);
-    gGtkInitOk = (gtk_init_check() != FALSE);
-  }
-  gtkAvailable_ = gGtkInitOk;
-  if (!gtkAvailable_) {
-    errOut = "gtk_init_check() failed: no GTK4 display available (check DISPLAY / WAYLAND_DISPLAY)";
-    return false;
-  }
-
-  display_ = gdk_display_get_default();
-  if (display_) {
-    const char* typeName = g_type_name(G_OBJECT_TYPE(display_));
-    if (typeName && std::strstr(typeName, "Wayland") != nullptr) {
-      displayBackend_ = "wayland";
-    } else if (typeName && std::strstr(typeName, "X11") != nullptr) {
-      displayBackend_ = "x11";
-    } else if (typeName && std::strstr(typeName, "Broadway") != nullptr) {
-      displayBackend_ = "broadway";
-    } else if (typeName) {
-      displayBackend_ = typeName;
-    }
-  }
-
-  applyGtkDarkMode();
-
-  window_ = gtk_window_new();
-  if (!window_) {
-    errOut = "gtk_window_new() failed";
-    return false;
-  }
-
-  gtk_window_set_title(GTK_WINDOW(window_), opts.title.c_str());
-  gtk_window_set_default_size(
-    GTK_WINDOW(window_),
-    static_cast<int>(std::round(clientWidthDip_)),
-    static_cast<int>(std::round(clientHeightDip_))
-  );
-  gtk_window_set_resizable(GTK_WINDOW(window_), TRUE);
-
-  windowCssClass_ = "ns-win-" + std::to_string(reinterpret_cast<uintptr_t>(this));
-  gtk_widget_add_css_class(window_, windowCssClass_.c_str());
-
-  windowContainer_ = gtk_fixed_new();
-  gtk_widget_set_size_request(windowContainer_, minWidth_, minHeight_);
-  gtk_widget_set_hexpand(windowContainer_, TRUE);
-  gtk_widget_set_vexpand(windowContainer_, TRUE);
-  gtk_widget_set_overflow(windowContainer_, GTK_OVERFLOW_HIDDEN);
-  gtk_window_set_child(GTK_WINDOW(window_), windowContainer_);
-
-  updateWindowCss();
-
-  g_signal_connect(window_, "close-request", G_CALLBACK(staticCloseRequestCb), this);
-  g_signal_connect(window_, "destroy", G_CALLBACK(staticDestroyCb), this);
-
-  tickCallbackId_ = gtk_widget_add_tick_callback(window_, staticTickCb, this, nullptr);
-
-  int scale = gtk_widget_get_scale_factor(window_);
-  if (scale > 0) dpiScale_ = static_cast<float>(scale);
-
-  if (!hidden_) {
-    gtk_window_present(GTK_WINDOW(window_));
-    drainGtkMainContext(32);
-  } else {
-    gtk_widget_realize(window_);
-    drainGtkMainContext(8);
-  }
-
-  open_ = true;
-  return true;
-}
-
-void Gtk4PlatformViewBackend::destroyWindow() {
-  if (destroying_) return;
-  destroying_ = true;
-  open_ = false;
-
-  // Destroy all managed native widgets cleanly
-  std::vector<uint32_t> ids;
-  ids.reserve(nodes_.size());
-  for (const auto& kv : nodes_) {
-    ids.push_back(kv.first);
-  }
-  for (uint32_t id : ids) {
-    destroyNativeView(id);
-  }
-  nodes_.clear();
-  widgetToNodeId_.clear();
-  focusedNodeId_ = 0;
-
-  if (windowCssProvider_) {
-    if (display_) {
-      gtk_style_context_remove_provider_for_display(
-        display_, GTK_STYLE_PROVIDER(windowCssProvider_)
-      );
-    }
-    g_object_unref(windowCssProvider_);
-    windowCssProvider_ = nullptr;
-  }
-
-  if (window_) {
-    GtkWidget* win = window_;
-    if (tickCallbackId_ != 0) {
-      gtk_widget_remove_tick_callback(win, tickCallbackId_);
-      tickCallbackId_ = 0;
-    }
-    window_ = nullptr;
-    windowContainer_ = nullptr;
-    g_signal_handlers_disconnect_by_data(win, this);
-    gtk_window_destroy(GTK_WINDOW(win));
-    drainGtkMainContext(16);
-  }
-
-  destroying_ = false;
-}
-
-void Gtk4PlatformViewBackend::setTitle(const std::string& title) {
-  if (window_) {
-    gtk_window_set_title(GTK_WINDOW(window_), title.c_str());
-  }
-}
-
-void Gtk4PlatformViewBackend::setDarkMode(bool dark) {
-  darkMode_ = dark;
-  applyGtkDarkMode();
-  updateWindowCss();
-  for (auto& kv : nodes_) {
-    if (kv.second && kv.second->isDynamic && kv.second->plugin && kv.second->widget) {
-      kv.second->plugin->onDarkModeChanged(
-        kv.first, reinterpret_cast<NsNativeViewHandle>(kv.second->widget), dark
-      );
-    }
-  }
-}
-
-void Gtk4PlatformViewBackend::resize(int width, int height) {
-  int w = std::max(minWidth_, width);
-  int h = std::max(minHeight_, height);
-  clientWidthDip_ = static_cast<float>(w);
-  clientHeightDip_ = static_cast<float>(h);
-  requestedWidthDip_ = clientWidthDip_;
-  requestedHeightDip_ = clientHeightDip_;
-  if (window_) {
-    gtk_window_set_default_size(GTK_WINDOW(window_), w, h);
-    gtk_widget_queue_resize(window_);
-  }
-}
-
-bool Gtk4PlatformViewBackend::pumpEvents() {
-  if (gtkAvailable_) {
-    drainGtkMainContext(64);
-    checkWindowAllocationResize();
-  }
-  return open_;
-}
-
-NsDialogResult Gtk4PlatformViewBackend::showDialog(const NsDialogOptions& opts) {
-  NsDialogResult res{};
-  res.backend = "gtk4-alert-dialog";
-  if (hidden_ || !window_ || !gtk_widget_get_visible(window_)) {
-    res.confirmed = true;
-    res.nativeShown = false;
-    return res;
-  }
-
-#if GTK_CHECK_VERSION(4, 10, 0)
-  struct DialogState {
-    bool done = false;
-    int chosen = 0;
-  } state{};
-
-  std::string heading = opts.title.empty() ? "NativeScript" : opts.title;
-  GtkAlertDialog* dlg = gtk_alert_dialog_new("%s", heading.c_str());
-  if (!opts.message.empty()) {
-    gtk_alert_dialog_set_detail(dlg, opts.message.c_str());
-  }
-  std::string okLabel = opts.okButtonText.empty() ? "OK" : opts.okButtonText;
-  std::string cancelLabel = opts.cancelButtonText.empty() ? "Cancel" : opts.cancelButtonText;
-  const bool isConfirm = (opts.kind == "confirm");
-  if (isConfirm) {
-    const char* buttons[] = {okLabel.c_str(), cancelLabel.c_str(), nullptr};
-    gtk_alert_dialog_set_buttons(dlg, buttons);
-    gtk_alert_dialog_set_default_button(dlg, 0);
-    gtk_alert_dialog_set_cancel_button(dlg, 1);
-  } else {
-    const char* buttons[] = {okLabel.c_str(), nullptr};
-    gtk_alert_dialog_set_buttons(dlg, buttons);
-    gtk_alert_dialog_set_default_button(dlg, 0);
-    gtk_alert_dialog_set_cancel_button(dlg, 0);
-  }
-
-  auto onChosen = +[](GObject* source, GAsyncResult* result, gpointer userData) {
-    auto* st = static_cast<DialogState*>(userData);
-    GError* err = nullptr;
-    int idx = gtk_alert_dialog_choose_finish(GTK_ALERT_DIALOG(source), result, &err);
-    if (err) {
-      g_error_free(err);
-      st->chosen = -1;
-    } else {
-      st->chosen = idx;
-    }
-    st->done = true;
-  };
-
-  gtk_alert_dialog_choose(dlg, GTK_WINDOW(window_), nullptr, onChosen, &state);
-  while (!state.done && open_) {
-    g_main_context_iteration(nullptr, TRUE);
-  }
-  g_object_unref(dlg);
-  res.nativeShown = true;
-  res.confirmed = (state.chosen == 0);
-  return res;
-#else
-  res.confirmed = true;
-  res.nativeShown = false;
-  return res;
-#endif
-}
-
-bool Gtk4PlatformViewBackend::applyNodeA11y(uint32_t nodeId, const NsNodeA11y& a11y) {
-  auto it = nodes_.find(nodeId);
-  if (it == nodes_.end() || !it->second->widget) return false;
-  auto& e = *it->second;
-
-  const bool isEnabled = a11y.enabled && (a11y.state != A11Y_STATE_DISABLED);
-  gtk_widget_set_sensitive(e.widget, isEnabled ? TRUE : FALSE);
-
-  GtkAccessible* acc = GTK_ACCESSIBLE(e.widget);
-  if (!a11y.label.empty()) {
-    gtk_accessible_update_property(
-      acc, GTK_ACCESSIBLE_PROPERTY_LABEL, a11y.label.c_str(), -1
-    );
-  }
-  if (!a11y.hint.empty()) {
-    gtk_accessible_update_property(
-      acc, GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, a11y.hint.c_str(), -1
-    );
-  }
-  if (!a11y.value.empty()) {
-    gtk_accessible_update_property(
-      acc, GTK_ACCESSIBLE_PROPERTY_VALUE_TEXT, a11y.value.c_str(), -1
-    );
-  }
-  if (a11y.heading) {
-    gtk_accessible_update_property(acc, GTK_ACCESSIBLE_PROPERTY_LEVEL, 2, -1);
-  }
-  if (!a11y.identifier.empty()) {
-    gtk_widget_set_name(e.widget, a11y.identifier.c_str());
-  }
-
-  gtk_accessible_update_state(
-    acc,
-    GTK_ACCESSIBLE_STATE_DISABLED, isEnabled ? FALSE : TRUE,
-    GTK_ACCESSIBLE_STATE_HIDDEN, a11y.hidden ? TRUE : FALSE,
-    GTK_ACCESSIBLE_STATE_SELECTED, a11y.state == A11Y_STATE_SELECTED ? TRUE : FALSE,
-    -1
-  );
-  if (a11y.state == A11Y_STATE_CHECKED) {
-    gtk_accessible_update_state(
-      acc, GTK_ACCESSIBLE_STATE_CHECKED, GTK_ACCESSIBLE_TRISTATE_TRUE, -1
-    );
-  } else if (a11y.state == A11Y_STATE_UNCHECKED) {
-    gtk_accessible_update_state(
-      acc, GTK_ACCESSIBLE_STATE_CHECKED, GTK_ACCESSIBLE_TRISTATE_FALSE, -1
-    );
-  }
-
-  e.a11yApplied = true;
-  return true;
-}
-
-bool Gtk4PlatformViewBackend::hasNativeA11yApplied(uint32_t nodeId) const {
-  auto it = nodes_.find(nodeId);
-  return it != nodes_.end() && it->second->a11yApplied;
-}
-
-bool Gtk4PlatformViewBackend::captureScreenshot(const std::string& pngPath, std::string& errOut) {
-  if (!window_ || !windowContainer_) {
-    errOut = "Cannot capture screenshot: GTK4 window is closed";
-    return false;
-  }
-
-  flushPresentation();
-
-  int w = gtk_widget_get_width(windowContainer_);
-  int h = gtk_widget_get_height(windowContainer_);
-  if (w <= 0 || h <= 0) {
-    w = std::max(1, static_cast<int>(std::round(clientWidthDip_)));
-    h = std::max(1, static_cast<int>(std::round(clientHeightDip_)));
-    if (!gtk_widget_get_visible(window_)) {
-      gtk_widget_set_visible(window_, TRUE);
-    }
-    if (!gtk_widget_get_realized(window_)) {
-      gtk_widget_realize(window_);
-    }
-    gtk_widget_allocate(windowContainer_, w, h, -1, nullptr);
-    drainGtkMainContext(16);
-    int allocW = gtk_widget_get_width(windowContainer_);
-    int allocH = gtk_widget_get_height(windowContainer_);
-    if (allocW > 0 && allocH > 0) {
-      w = allocW;
-      h = allocH;
-    }
-  }
-
-  // Snapshot the REAL GTK4 widget tree via GtkWidgetPaintable + GskRenderer!
-  GdkPaintable* paintable = gtk_widget_paintable_new(windowContainer_);
-  if (!paintable) {
-    errOut = "gtk_widget_paintable_new() failed";
-    return false;
-  }
-
-  GtkSnapshot* snapshot = gtk_snapshot_new();
-  {
-    NsColorRgba bg(windowBgColor_);
-    GdkRGBA gdkBg{bg.rf(), bg.gf(), bg.bf(), bg.a() > 0 ? bg.af() : 1.0f};
-    graphene_rect_t bgRect = GRAPHENE_RECT_INIT(0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h));
-    gtk_snapshot_append_color(snapshot, &gdkBg, &bgRect);
-  }
-  gdk_paintable_snapshot(paintable, snapshot, static_cast<double>(w), static_cast<double>(h));
-  GskRenderNode* renderNode = gtk_snapshot_free_to_node(snapshot);
-  g_object_unref(paintable);
-
-  if (!renderNode) {
-    errOut = "gtk_snapshot_free_to_node() returned null (widget tree produced empty snapshot)";
-    return false;
-  }
-
-  GskRenderer* renderer = gsk_cairo_renderer_new();
-  if (!renderer) {
-    gsk_render_node_unref(renderNode);
-    errOut = "gsk_cairo_renderer_new() failed";
-    return false;
-  }
-
-  GError* rErr = nullptr;
-  if (!gsk_renderer_realize(renderer, nullptr, &rErr)) {
-    errOut = std::string("gsk_renderer_realize() failed: ") + (rErr ? rErr->message : "unknown");
-    if (rErr) g_error_free(rErr);
-    g_object_unref(renderer);
-    gsk_render_node_unref(renderNode);
-    return false;
-  }
-
-  graphene_rect_t viewport = GRAPHENE_RECT_INIT(0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h));
-  GdkTexture* texture = gsk_renderer_render_texture(renderer, renderNode, &viewport);
-  gsk_renderer_unrealize(renderer);
-  g_object_unref(renderer);
-  gsk_render_node_unref(renderNode);
-
-  if (!texture) {
-    errOut = "gsk_renderer_render_texture() returned null";
-    return false;
-  }
-
-  gboolean ok = gdk_texture_save_to_png(texture, pngPath.c_str());
-  g_object_unref(texture);
-
-  if (!ok) {
-    errOut = "gdk_texture_save_to_png() failed for " + pngPath;
-    return false;
-  }
-  return true;
-}
-
-// --------------------------------------------------------------------------
-// CSS Visual Styling & Theme Helpers
+// Consolidated Single-Provider CSS Visual Styling & Theme Helpers
 // --------------------------------------------------------------------------
 
 void Gtk4PlatformViewBackend::applyGtkDarkMode() {
@@ -512,14 +131,247 @@ void Gtk4PlatformViewBackend::updateWindowCss() {
   gtkLoadCssProviderString(windowCssProvider_, css.str());
 }
 
-void Gtk4PlatformViewBackend::applyLabelWrap(GtkNodeEntry& e) {
-  if (GTK_IS_LABEL(e.widget)) {
-    gtk_label_set_wrap(GTK_LABEL(e.widget), e.textWrap ? TRUE : FALSE);
-    gtk_label_set_wrap_mode(GTK_LABEL(e.widget), PANGO_WRAP_WORD_CHAR);
-    gtk_label_set_ellipsize(
-      GTK_LABEL(e.widget),
-      (e.textWrap && e.maxLines <= 0) ? PANGO_ELLIPSIZE_NONE : PANGO_ELLIPSIZE_END
+void Gtk4PlatformViewBackend::markNodeCssDirty(GtkNodeEntry& e) {
+  e.cssDirty = true;
+  dirtyCssNodes_.insert(e.nodeId);
+  presentationDirty_ = true;
+}
+
+void Gtk4PlatformViewBackend::getBackendCssStats(uint64_t& rebuildCount, double& rebuildMs) const {
+  rebuildCount = cssRebuildCount_;
+  rebuildMs = cssRebuildMs_;
+}
+
+uint64_t Gtk4PlatformViewBackend::fnv1a64(const std::string& data) {
+  uint64_t h = 14695981039346656037ULL;
+  for (unsigned char c : data) {
+    h ^= static_cast<uint64_t>(c);
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+bool Gtk4PlatformViewBackend::labelUsesPangoColor(const GtkNodeEntry& e) {
+  if (!e.widget || !GTK_IS_LABEL(e.widget)) return false;
+  if (e.style.hasCssVisual &&
+      e.style.cssVisual.background_clip == NS_MASON_BG_CLIP_TEXT &&
+      ((e.style.cssVisual.visual_flags & NS_MASON_VISUAL_HAS_GRADIENT) != 0u)) {
+    return false;
+  }
+  return true;
+}
+
+bool Gtk4PlatformViewBackend::widgetUsesFixedTransform(const GtkNodeEntry& e) {
+  return e.widget != nullptr && !e.isAdopted;
+}
+
+void Gtk4PlatformViewBackend::applyWidgetFixedTransform(GtkNodeEntry& e, bool force) {
+  if (!e.widget) return;
+  GtkWidget* parent = gtk_widget_get_parent(e.widget);
+  if (!parent || !GTK_IS_FIXED(parent)) return;
+
+  const int rx = static_cast<int>(std::round(e.lastX));
+  const int ry = static_cast<int>(std::round(e.lastY));
+  const auto& st = e.style;
+
+  const bool hasNonTranslateHostTf = st.hasTransform && (
+    std::fabs(st.rotateDeg) > 0.01f ||
+    std::fabs(st.rotateXDeg) > 0.01f ||
+    std::fabs(st.rotateYDeg) > 0.01f ||
+    std::fabs(st.scaleX - 1.0f) > 0.001f ||
+    std::fabs(st.scaleY - 1.0f) > 0.001f
+  );
+  const bool hasCssTf = st.hasCssVisual &&
+    ((st.cssVisual.visual_flags & NS_MASON_VISUAL_HAS_TRANSFORM) != 0u) &&
+    st.cssVisual.transform.has_transform != 0u;
+  const bool needsMatrix = hasNonTranslateHostTf || hasCssTf;
+
+  if (!needsMatrix) {
+    if (force || e.hasActiveGskTransform || parent != e.placedParent ||
+        rx != e.placedX || ry != e.placedY) {
+      e.placedParent = parent;
+      e.placedX = rx;
+      e.placedY = ry;
+      e.hasActiveGskTransform = false;
+      gtk_fixed_move(GTK_FIXED(parent), e.widget, static_cast<double>(rx), static_cast<double>(ry));
+      allocationDirty_ = true;
+      presentationDirty_ = true;
+    }
+    return;
+  }
+
+  GskTransform* t = nullptr;
+  if (rx != 0 || ry != 0) {
+    graphene_point_t pt = GRAPHENE_POINT_INIT(static_cast<float>(rx), static_cast<float>(ry));
+    t = gsk_transform_translate(t, &pt);
+  }
+
+  const float w = e.lastW > 0.0f ? e.lastW : 0.0f;
+  const float h = e.lastH > 0.0f ? e.lastH : 0.0f;
+  float ox = 0.5f * w;
+  float oy = 0.5f * h;
+  if (st.hasOrigin) {
+    ox = st.originX * w;
+    oy = st.originY * h;
+  } else if (hasCssTf) {
+    const auto& tf = st.cssVisual.transform;
+    ox = tf.origin_is_pct[0] ? (tf.origin_x * w) : tf.origin_x;
+    oy = tf.origin_is_pct[1] ? (tf.origin_y * h) : tf.origin_y;
+  }
+
+  const bool useOrigin = (std::fabs(ox) > 0.001f || std::fabs(oy) > 0.001f);
+  if (useOrigin) {
+    graphene_point_t po = GRAPHENE_POINT_INIT(ox, oy);
+    t = gsk_transform_translate(t, &po);
+  }
+
+  if (hasNonTranslateHostTf) {
+    if (std::fabs(st.rotateDeg) > 0.01f) {
+      t = gsk_transform_rotate(t, st.rotateDeg);
+    }
+    if (std::fabs(st.rotateXDeg) > 0.01f) {
+      graphene_vec3_t axis{};
+      graphene_vec3_init(&axis, 1.0f, 0.0f, 0.0f);
+      t = gsk_transform_rotate_3d(t, st.rotateXDeg, &axis);
+    }
+    if (std::fabs(st.rotateYDeg) > 0.01f) {
+      graphene_vec3_t axis{};
+      graphene_vec3_init(&axis, 0.0f, 1.0f, 0.0f);
+      t = gsk_transform_rotate_3d(t, st.rotateYDeg, &axis);
+    }
+    if (std::fabs(st.scaleX - 1.0f) > 0.001f || std::fabs(st.scaleY - 1.0f) > 0.001f) {
+      t = gsk_transform_scale(t, st.scaleX, st.scaleY);
+    }
+  } else if (hasCssTf) {
+    const auto& m = st.cssVisual.transform.matrix;
+    graphene_matrix_t gm{};
+    float vals[16] = {
+      m[0], m[1], 0.0f, 0.0f,
+      m[2], m[3], 0.0f, 0.0f,
+      0.0f, 0.0f, 1.0f, 0.0f,
+      m[4], m[5], 0.0f, 1.0f,
+    };
+    graphene_matrix_init_from_float(&gm, vals);
+    t = gsk_transform_matrix(t, &gm);
+  }
+
+  if (useOrigin) {
+    graphene_point_t negPo = GRAPHENE_POINT_INIT(-ox, -oy);
+    t = gsk_transform_translate(t, &negPo);
+  }
+
+  e.placedParent = parent;
+  e.placedX = rx;
+  e.placedY = ry;
+  e.hasActiveGskTransform = true;
+  gtk_fixed_set_child_transform(GTK_FIXED(parent), e.widget, t);
+  if (t) gsk_transform_unref(t);
+  presentationDirty_ = true;
+}
+
+uint32_t Gtk4PlatformViewBackend::resolveLabelTextColor(const GtkNodeEntry& e, bool& hasColor) {
+  if (e.style.hasTextColor && (e.style.textColor & 0xffu) != 0u) {
+    hasColor = true;
+    return e.style.textColor;
+  }
+  if (e.style.hasCssVisual &&
+      ((e.style.cssVisual.visual_flags & NS_MASON_VISUAL_HAS_TEXT_STYLE) != 0u) &&
+      (e.style.cssVisual.text.color & 0xffu) != 0u) {
+    hasColor = true;
+    return e.style.cssVisual.text.color;
+  }
+  hasColor = false;
+  return 0u;
+}
+
+void Gtk4PlatformViewBackend::applyLabelColorAttr(GtkNodeEntry& e) {
+  if (!e.widget || !GTK_IS_LABEL(e.widget)) return;
+  bool hasColor = false;
+  uint32_t rgba = resolveLabelTextColor(e, hasColor);
+  if (!labelUsesPangoColor(e) || !hasColor) {
+    if (e.hasAppliedPangoColor) {
+      gtk_label_set_attributes(GTK_LABEL(e.widget), nullptr);
+      e.hasAppliedPangoColor = false;
+      e.appliedPangoColor = 0u;
+      presentationDirty_ = true;
+    }
+    return;
+  }
+  if (e.hasAppliedPangoColor && e.appliedPangoColor == rgba) {
+    return;
+  }
+
+  NsColorRgba c(rgba);
+  PangoAttrList* attrs = pango_attr_list_new();
+  pango_attr_list_insert(
+    attrs,
+    pango_attr_foreground_new(
+      static_cast<guint16>(c.r()) * 257u,
+      static_cast<guint16>(c.g()) * 257u,
+      static_cast<guint16>(c.b()) * 257u
+    )
+  );
+  if (c.a() < 255u) {
+    pango_attr_list_insert(
+      attrs,
+      pango_attr_foreground_alpha_new(static_cast<guint16>(c.a()) * 257u)
     );
+  }
+  gtk_label_set_attributes(GTK_LABEL(e.widget), attrs);
+  pango_attr_list_unref(attrs);
+  e.hasAppliedPangoColor = true;
+  e.appliedPangoColor = rgba;
+  presentationDirty_ = true;
+}
+
+void Gtk4PlatformViewBackend::applyLabelTextWithTransform(GtkNodeEntry& e) {
+  if (!GTK_IS_LABEL(e.widget)) return;
+  uint8_t tfMode = (e.style.hasCssVisual &&
+                    (e.style.cssVisual.visual_flags & NS_MASON_VISUAL_HAS_TEXT_STYLE) != 0u)
+    ? e.style.cssVisual.text.text_transform
+    : static_cast<uint8_t>(NS_MASON_TEXT_TRANSFORM_NONE);
+  std::string displayed = applyGtkTextTransform(e.text, tfMode);
+  if (displayed != e.displayedText) {
+    e.displayedText = displayed;
+    gtk_label_set_text(GTK_LABEL(e.widget), displayed.c_str());
+    presentationDirty_ = true;
+  }
+}
+
+void Gtk4PlatformViewBackend::applyLabelWrap(GtkNodeEntry& e) {
+  if (!GTK_IS_LABEL(e.widget)) return;
+  bool shouldWrap = e.textWrap;
+  PangoEllipsizeMode ellip = (shouldWrap && e.maxLines <= 0) ? PANGO_ELLIPSIZE_NONE : PANGO_ELLIPSIZE_END;
+
+  if (e.style.hasCssVisual && (e.style.cssVisual.visual_flags & NS_MASON_VISUAL_HAS_TEXT_STYLE) != 0u) {
+    const auto& tv = e.style.cssVisual.text;
+    if (tv.white_space == NS_MASON_WHITE_SPACE_NOWRAP || tv.white_space == NS_MASON_WHITE_SPACE_PRE) {
+      shouldWrap = false;
+    } else if (tv.white_space == NS_MASON_WHITE_SPACE_PRE_WRAP ||
+               tv.white_space == NS_MASON_WHITE_SPACE_PRE_LINE ||
+               tv.white_space == NS_MASON_WHITE_SPACE_BREAK_SPACES) {
+      shouldWrap = true;
+    }
+    if (tv.text_wrap == NS_MASON_TEXT_WRAP_NOWRAP) {
+      shouldWrap = false;
+    }
+    if (tv.text_overflow == NS_MASON_TEXT_OVERFLOW_ELLIPSIS || tv.line_clamp > 0) {
+      ellip = PANGO_ELLIPSIZE_END;
+    } else if (tv.text_overflow == NS_MASON_TEXT_OVERFLOW_CLIP && e.maxLines <= 0) {
+      ellip = PANGO_ELLIPSIZE_NONE;
+    }
+  }
+
+  const int wrapVal = shouldWrap ? 1 : 0;
+  if (e.appliedWrap != wrapVal) {
+    e.appliedWrap = wrapVal;
+    gtk_label_set_wrap(GTK_LABEL(e.widget), shouldWrap ? TRUE : FALSE);
+    gtk_label_set_wrap_mode(GTK_LABEL(e.widget), PANGO_WRAP_WORD_CHAR);
+  }
+  const int ellipVal = static_cast<int>(ellip);
+  if (e.appliedEllipsize != ellipVal) {
+    e.appliedEllipsize = ellipVal;
+    gtk_label_set_ellipsize(GTK_LABEL(e.widget), ellip);
   }
 }
 
@@ -532,9 +384,13 @@ void Gtk4PlatformViewBackend::applyCssVisualStyle(uint32_t nodeId, const ns_visu
   e.style.cssVisual = vis;
 
   if ((vis.visual_flags & NS_MASON_VISUAL_HAS_OPACITY) != 0u) {
-    e.style.opacity = gtkClamp01(vis.opacity);
-    if (vis.visibility == NS_MASON_VISIBILITY_VISIBLE) {
-      gtk_widget_set_opacity(e.widget, static_cast<double>(e.style.opacity));
+    float nextOpacity = gtkClamp01(vis.opacity);
+    if (std::fabs(nextOpacity - e.style.opacity) > 1e-4f) {
+      e.style.opacity = nextOpacity;
+      if (vis.visibility == NS_MASON_VISIBILITY_VISIBLE) {
+        gtk_widget_set_opacity(e.widget, static_cast<double>(e.style.opacity));
+        presentationDirty_ = true;
+      }
     }
   }
   if (vis.visibility == NS_MASON_VISIBILITY_COLLAPSE) {
@@ -542,6 +398,20 @@ void Gtk4PlatformViewBackend::applyCssVisualStyle(uint32_t nodeId, const ns_visu
   } else if (vis.visibility == NS_MASON_VISIBILITY_HIDDEN) {
     gtk_widget_set_visible(e.widget, TRUE);
     gtk_widget_set_opacity(e.widget, 0.0);
+  }
+
+  // pointer-events: none disables GTK4 hit-targeting directly on the native widget
+  gtk_widget_set_can_target(
+    e.widget,
+    (vis.pointer_events == NS_MASON_POINTER_EVENTS_NONE) ? FALSE : TRUE
+  );
+
+  // cursor: maps all CSS cursor keywords onto GTK4 GdkCursor
+  if (vis.cursor != NS_MASON_CURSOR_AUTO) {
+    const char* cname = gtkCursorNameForMason(vis.cursor);
+    gtk_widget_set_cursor_from_name(e.widget, cname);
+  } else {
+    gtk_widget_set_cursor(e.widget, nullptr);
   }
 
   if (GTK_IS_PICTURE(e.widget)) {
@@ -553,38 +423,45 @@ void Gtk4PlatformViewBackend::applyCssVisualStyle(uint32_t nodeId, const ns_visu
     gtk_picture_set_content_fit(GTK_PICTURE(e.widget), fit);
   }
 
-  if (GTK_IS_LABEL(e.widget) && (vis.visual_flags & NS_MASON_VISUAL_HAS_TEXT_STYLE) != 0u) {
-    if (vis.text.text_align == NS_MASON_TEXT_ALIGN_CENTER) {
-      gtk_label_set_xalign(GTK_LABEL(e.widget), 0.5f);
-      gtk_label_set_justify(GTK_LABEL(e.widget), GTK_JUSTIFY_CENTER);
-    } else if (vis.text.text_align == NS_MASON_TEXT_ALIGN_RIGHT ||
-               vis.text.text_align == NS_MASON_TEXT_ALIGN_END) {
-      gtk_label_set_xalign(GTK_LABEL(e.widget), 1.0f);
-      gtk_label_set_justify(GTK_LABEL(e.widget), GTK_JUSTIFY_RIGHT);
-    } else if (vis.text.text_align == NS_MASON_TEXT_ALIGN_JUSTIFY) {
-      gtk_label_set_xalign(GTK_LABEL(e.widget), 0.0f);
-      gtk_label_set_justify(GTK_LABEL(e.widget), GTK_JUSTIFY_FILL);
-    }
-    if (vis.text.line_clamp > 0) {
-      gtk_label_set_lines(GTK_LABEL(e.widget), static_cast<int>(vis.text.line_clamp));
-      gtk_label_set_ellipsize(GTK_LABEL(e.widget), PANGO_ELLIPSIZE_END);
+  if (GTK_IS_LABEL(e.widget)) {
+    applyLabelColorAttr(e);
+    if ((vis.visual_flags & NS_MASON_VISUAL_HAS_TEXT_STYLE) != 0u) {
+      if (vis.text.text_align == NS_MASON_TEXT_ALIGN_CENTER) {
+        gtk_label_set_xalign(GTK_LABEL(e.widget), 0.5f);
+        gtk_label_set_justify(GTK_LABEL(e.widget), GTK_JUSTIFY_CENTER);
+      } else if (vis.text.text_align == NS_MASON_TEXT_ALIGN_RIGHT ||
+                 vis.text.text_align == NS_MASON_TEXT_ALIGN_END) {
+        gtk_label_set_xalign(GTK_LABEL(e.widget), 1.0f);
+        gtk_label_set_justify(GTK_LABEL(e.widget), GTK_JUSTIFY_RIGHT);
+      } else if (vis.text.text_align == NS_MASON_TEXT_ALIGN_JUSTIFY) {
+        gtk_label_set_xalign(GTK_LABEL(e.widget), 0.0f);
+        gtk_label_set_justify(GTK_LABEL(e.widget), GTK_JUSTIFY_FILL);
+      }
+      if (vis.text.line_clamp > 0) {
+        gtk_label_set_lines(GTK_LABEL(e.widget), static_cast<int>(vis.text.line_clamp));
+      }
+      applyLabelWrap(e);
+      applyLabelTextWithTransform(e);
     }
   }
 
-  e.cssDirty = true;
-  rebuildNodeCss(e);
+  if (widgetUsesFixedTransform(e) &&
+      ((vis.visual_flags & NS_MASON_VISUAL_HAS_TRANSFORM) != 0u || e.hasActiveGskTransform)) {
+    applyWidgetFixedTransform(e, /*force=*/true);
+  }
+
+  markNodeCssDirty(e);
 }
 
-void Gtk4PlatformViewBackend::rebuildNodeCss(GtkNodeEntry& e) {
-  e.cssDirty = false;
-  if (!display_ || !e.widget) return;
+std::string Gtk4PlatformViewBackend::buildNodeCssTemplate(const GtkNodeEntry& e) const {
+  if (!e.widget) return {};
 
   const auto& st = e.style;
   std::ostringstream rules;
   std::ostringstream extra;
-  const std::string sel = "." + e.cssClass;
+  static constexpr const char* kSel = "\x01";
 
-  // Background color (explicit host bg or Mason CSS visual)
+  // Background color
   if (st.hasBgColor && (st.bgColor & 0xffu) != 0u) {
     rules << "background-image: none; background-color: " << gtkRgbaToCss(st.bgColor) << "; ";
   } else if (st.hasCssVisual && (st.cssVisual.visual_flags & NS_MASON_VISUAL_HAS_BG_COLOR) != 0u &&
@@ -592,12 +469,23 @@ void Gtk4PlatformViewBackend::rebuildNodeCss(GtkNodeEntry& e) {
     rules << "background-image: none; background-color: " << gtkRgbaToCss(st.cssVisual.background_color) << "; ";
   }
 
-  // CSS linear gradient from Mason.1
+  // CSS linear-gradient() and radial-gradient() from Mason.1
   if (st.hasCssVisual && (st.cssVisual.visual_flags & NS_MASON_VISUAL_HAS_GRADIENT) != 0u &&
       st.cssVisual.gradient_count > 0u) {
     const auto& g = st.cssVisual.gradients[0];
-    if (g.kind == NS_MASON_GRADIENT_LINEAR && g.stop_count >= 2u) {
-      rules << "background-image: linear-gradient(" << g.angle_deg << "deg";
+    if (g.stop_count >= 2u &&
+        (g.kind == NS_MASON_GRADIENT_LINEAR || g.kind == NS_MASON_GRADIENT_RADIAL)) {
+      if (g.kind == NS_MASON_GRADIENT_LINEAR) {
+        rules << "background-image: " << (g.repeating ? "repeating-linear-gradient(" : "linear-gradient(")
+              << g.angle_deg << "deg";
+      } else {
+        rules << "background-image: " << (g.repeating ? "repeating-radial-gradient(" : "radial-gradient(")
+              << (g.shape == 1 ? "circle at " : "ellipse at ")
+              << (g.center_is_pct[0] ? (g.center_x * 100.0f) : g.center_x)
+              << (g.center_is_pct[0] ? "% " : "px ")
+              << (g.center_is_pct[1] ? (g.center_y * 100.0f) : g.center_y)
+              << (g.center_is_pct[1] ? "%" : "px");
+      }
       for (uint8_t i = 0; i < g.stop_count && i < NS_MASON_MAX_GRADIENT_STOPS; ++i) {
         rules << ", " << gtkRgbaToCss(g.stops[i].color_rgba);
         if (g.stops[i].has_position) {
@@ -635,7 +523,7 @@ void Gtk4PlatformViewBackend::rebuildNodeCss(GtkNodeEntry& e) {
           << b.radius_x[3] << (b.radius_is_percent[3] ? "%; " : "px; ");
   }
 
-  // Box shadow from Mason.1
+  // Box shadow
   if (st.hasCssVisual && (st.cssVisual.visual_flags & NS_MASON_VISUAL_HAS_BOX_SHADOW) != 0u &&
       st.cssVisual.box_shadow_count > 0u) {
     rules << "box-shadow: ";
@@ -650,30 +538,31 @@ void Gtk4PlatformViewBackend::rebuildNodeCss(GtkNodeEntry& e) {
   }
 
   // Typography
-  if (st.hasTextColor && (st.textColor & 0xffu) != 0u) {
-    rules << "color: " << gtkRgbaToCss(st.textColor) << "; ";
-  } else if (st.hasCssVisual && (st.cssVisual.visual_flags & NS_MASON_VISUAL_HAS_TEXT_STYLE) != 0u &&
-             (st.cssVisual.text.color & 0xffu) != 0u) {
-    rules << "color: " << gtkRgbaToCss(st.cssVisual.text.color) << "; ";
+  const bool hasVisText = st.hasCssVisual &&
+    ((st.cssVisual.visual_flags & NS_MASON_VISUAL_HAS_TEXT_STYLE) != 0u);
+  const bool usePangoLabelColor = labelUsesPangoColor(e);
+
+  if (!usePangoLabelColor) {
+    if (st.hasTextColor && (st.textColor & 0xffu) != 0u) {
+      rules << "color: " << gtkRgbaToCss(st.textColor) << "; ";
+    } else if (hasVisText && (st.cssVisual.text.color & 0xffu) != 0u) {
+      rules << "color: " << gtkRgbaToCss(st.cssVisual.text.color) << "; ";
+    }
   }
 
   if (st.fontSize > 0.0f) {
     rules << "font-size: " << st.fontSize << "px; ";
-  } else if (st.hasCssVisual && (st.cssVisual.visual_flags & NS_MASON_VISUAL_HAS_TEXT_STYLE) != 0u &&
-             st.cssVisual.text.font_size > 0.0f) {
+  } else if (hasVisText && st.cssVisual.text.font_size > 0.0f) {
     rules << "font-size: " << st.cssVisual.text.font_size << "px; ";
   }
 
   if (st.fontWeight > 0) {
     rules << "font-weight: " << st.fontWeight << "; ";
-  } else if (st.hasCssVisual && (st.cssVisual.visual_flags & NS_MASON_VISUAL_HAS_TEXT_STYLE) != 0u &&
-             st.cssVisual.text.font_weight > 0) {
+  } else if (hasVisText && st.cssVisual.text.font_weight > 0) {
     rules << "font-weight: " << st.cssVisual.text.font_weight << "; ";
   }
 
-  if (st.fontItalic ||
-      (st.hasCssVisual && (st.cssVisual.visual_flags & NS_MASON_VISUAL_HAS_TEXT_STYLE) != 0u &&
-       st.cssVisual.text.font_style != NS_MASON_FONT_STYLE_NORMAL)) {
+  if (st.fontItalic || (hasVisText && st.cssVisual.text.font_style != NS_MASON_FONT_STYLE_NORMAL)) {
     rules << "font-style: italic; ";
   }
 
@@ -681,55 +570,130 @@ void Gtk4PlatformViewBackend::rebuildNodeCss(GtkNodeEntry& e) {
     rules << "font-family: \"" << st.fontFamily << "\", sans-serif; ";
   }
 
-  // 2D CSS Transform (GTK4 supports CSS transform natively on GtkWidget!)
-  if (st.hasTransform && (std::fabs(st.rotateDeg) > 0.01f ||
-                          std::fabs(st.scaleX - 1.0f) > 0.001f ||
-                          std::fabs(st.scaleY - 1.0f) > 0.001f)) {
-    rules << "transform: ";
-    if (std::fabs(st.rotateDeg) > 0.01f) rules << "rotate(" << st.rotateDeg << "deg) ";
-    if (std::fabs(st.scaleX - 1.0f) > 0.001f || std::fabs(st.scaleY - 1.0f) > 0.001f) {
-      rules << "scale(" << st.scaleX << ", " << st.scaleY << ")";
+  if (hasVisText) {
+    const auto& tv = st.cssVisual.text;
+    if (tv.line_height > 0.0f) {
+      rules << "line-height: " << tv.line_height << (tv.line_height_is_px ? "px; " : "; ");
     }
-    rules << "; ";
+    if (std::fabs(tv.letter_spacing) > 0.001f) {
+      rules << "letter-spacing: " << tv.letter_spacing << "px; ";
+    }
+    if (tv.decoration_line != NS_MASON_TEXT_DECO_NONE) {
+      rules << "text-decoration: ";
+      bool first = true;
+      if ((tv.decoration_line & NS_MASON_TEXT_DECO_UNDERLINE) != 0u) {
+        rules << "underline"; first = false;
+      }
+      if ((tv.decoration_line & NS_MASON_TEXT_DECO_LINE_THROUGH) != 0u) {
+        if (!first) rules << " ";
+        rules << "line-through"; first = false;
+      }
+      if ((tv.decoration_line & NS_MASON_TEXT_DECO_OVERLINE) != 0u) {
+        if (!first) rules << " ";
+        rules << "overline";
+      }
+      if (tv.decoration_style == NS_MASON_TEXT_DECO_DOUBLE) rules << " double";
+      else if (tv.decoration_style == NS_MASON_TEXT_DECO_WAVY) rules << " wavy";
+      uint32_t decoColor = tv.decoration_color;
+      if ((decoColor & 0xffu) == 0u && usePangoLabelColor) {
+        bool hasCol = false;
+        decoColor = resolveLabelTextColor(e, hasCol);
+      }
+      if ((decoColor & 0xffu) != 0u) {
+        rules << " " << gtkRgbaToCss(decoColor);
+      }
+      rules << "; ";
+    }
+    if ((tv.caret_color & 0xffu) != 0u) {
+      rules << "caret-color: " << gtkRgbaToCss(tv.caret_color) << "; ";
+    }
   }
 
-  // Widget-specific sub-node styling (GTK4 Adwaita CSS nodes)
+  // Transform & transform-origin: normal GtkFixed-hosted widgets apply transforms in O(1)
+  // via gtk_fixed_set_child_transform() (GskTransform) without CSS rebuilds; adopted views use CSS fallback.
+  if (!widgetUsesFixedTransform(e)) {
+    const bool hasCssTf = st.hasCssVisual &&
+      ((st.cssVisual.visual_flags & NS_MASON_VISUAL_HAS_TRANSFORM) != 0u) &&
+      st.cssVisual.transform.has_transform != 0u;
+    const bool hasHostTf = st.hasTransform && (
+      std::fabs(st.rotateDeg) > 0.01f || std::fabs(st.rotateXDeg) > 0.01f ||
+      std::fabs(st.rotateYDeg) > 0.01f || std::fabs(st.scaleX - 1.0f) > 0.001f ||
+      std::fabs(st.scaleY - 1.0f) > 0.001f || std::fabs(st.translateX) > 0.01f ||
+      std::fabs(st.translateY) > 0.01f
+    );
+
+    if (hasHostTf || hasCssTf) {
+      rules << "transform: ";
+      if (hasHostTf) {
+        if (std::fabs(st.translateX) > 0.01f || std::fabs(st.translateY) > 0.01f) {
+          rules << "translate(" << st.translateX << "px, " << st.translateY << "px) ";
+        }
+        if (std::fabs(st.rotateDeg) > 0.01f) rules << "rotate(" << st.rotateDeg << "deg) ";
+        if (std::fabs(st.rotateXDeg) > 0.01f) rules << "rotateX(" << st.rotateXDeg << "deg) ";
+        if (std::fabs(st.rotateYDeg) > 0.01f) rules << "rotateY(" << st.rotateYDeg << "deg) ";
+        if (std::fabs(st.scaleX - 1.0f) > 0.001f || std::fabs(st.scaleY - 1.0f) > 0.001f) {
+          rules << "scale(" << st.scaleX << ", " << st.scaleY << ")";
+        }
+      } else {
+        const auto& m = st.cssVisual.transform.matrix;
+        rules << "matrix(" << m[0] << "," << m[1] << "," << m[2] << ","
+              << m[3] << "," << m[4] << "," << m[5] << ")";
+      }
+      rules << "; ";
+    }
+
+    if (st.hasOrigin) {
+      rules << "transform-origin: " << (st.originX * 100.0f) << "% " << (st.originY * 100.0f) << "%; ";
+    } else if (hasCssTf) {
+      const auto& tf = st.cssVisual.transform;
+      rules << "transform-origin: "
+            << (tf.origin_is_pct[0] ? (tf.origin_x * 100.0f) : tf.origin_x)
+            << (tf.origin_is_pct[0] ? "% " : "px ")
+            << (tf.origin_is_pct[1] ? (tf.origin_y * 100.0f) : tf.origin_y)
+            << (tf.origin_is_pct[1] ? "%; " : "px; ");
+    }
+  }
+
+  // Widget-specific sub-node styling
   if (GTK_IS_BUTTON(e.widget)) {
     rules << "min-height: 0; min-width: 0; padding: 4px 10px; ";
   } else if (GTK_IS_ENTRY(e.widget)) {
     rules << "min-height: 0; min-width: 0; ";
-    extra << sel << " text { min-width: 0; ";
+    extra << kSel << " text { min-width: 0; ";
     if (st.hasTextColor && (st.textColor & 0xffu) != 0u) {
       extra << "color: " << gtkRgbaToCss(st.textColor) << "; ";
     }
     if (st.fontSize > 0.0f) {
       extra << "font-size: " << st.fontSize << "px; ";
     }
+    if (hasVisText && (st.cssVisual.text.caret_color & 0xffu) != 0u) {
+      extra << "caret-color: " << gtkRgbaToCss(st.cssVisual.text.caret_color) << "; ";
+    }
     extra << "}\n";
     if (st.hasPlaceholderColor && (st.placeholderColor & 0xffu) != 0u) {
-      extra << sel << " text placeholder { color: " << gtkRgbaToCss(st.placeholderColor) << "; }\n";
+      extra << kSel << " text placeholder { color: " << gtkRgbaToCss(st.placeholderColor) << "; }\n";
     }
   } else if (GTK_IS_PROGRESS_BAR(e.widget)) {
-    extra << sel << " trough { min-height: 6px; ";
+    extra << kSel << " trough { min-height: 6px; ";
     if (st.hasTrackColor && (st.trackColor & 0xffu) != 0u) {
       extra << "background-color: " << gtkRgbaToCss(st.trackColor) << "; ";
     }
     extra << "}\n";
-    extra << sel << " progress { min-height: 6px; ";
+    extra << kSel << " progress { min-height: 6px; ";
     if (st.hasAccentColor && (st.accentColor & 0xffu) != 0u) {
       extra << "background-color: " << gtkRgbaToCss(st.accentColor) << "; ";
     }
     extra << "}\n";
   } else if (GTK_IS_SCALE(e.widget)) {
     if (st.hasAccentColor && (st.accentColor & 0xffu) != 0u) {
-      extra << sel << " highlight { background-color: " << gtkRgbaToCss(st.accentColor) << "; }\n";
+      extra << kSel << " highlight { background-color: " << gtkRgbaToCss(st.accentColor) << "; }\n";
     }
   } else if (GTK_IS_SWITCH(e.widget)) {
     if (st.hasAccentColor && (st.accentColor & 0xffu) != 0u) {
-      extra << sel << ":checked { background-color: " << gtkRgbaToCss(st.accentColor) << "; }\n";
+      extra << kSel << ":checked { background-color: " << gtkRgbaToCss(st.accentColor) << "; }\n";
     }
     if (st.hasOffBgColor && (st.offBgColor & 0xffu) != 0u) {
-      extra << sel << " { background-color: " << gtkRgbaToCss(st.offBgColor) << "; }\n";
+      extra << kSel << " { background-color: " << gtkRgbaToCss(st.offBgColor) << "; }\n";
     }
   } else if (GTK_IS_SPINNER(e.widget)) {
     if (st.hasAccentColor && (st.accentColor & 0xffu) != 0u) {
@@ -739,59 +703,84 @@ void Gtk4PlatformViewBackend::rebuildNodeCss(GtkNodeEntry& e) {
 
   std::string body = rules.str();
   std::string extraStr = extra.str();
-  if (body.empty() && extraStr.empty()) return;
-
-  if (!e.cssProvider) {
-    e.cssProvider = gtk_css_provider_new();
-    gtk_style_context_add_provider_for_display(
-      display_, GTK_STYLE_PROVIDER(e.cssProvider), GTK_STYLE_PROVIDER_PRIORITY_USER
-    );
-  }
+  if (body.empty() && extraStr.empty()) return {};
 
   std::ostringstream full;
-  if (!body.empty()) {
-    full << sel << " { " << body << "}\n";
-  }
-  if (!extraStr.empty()) {
-    full << extraStr;
-  }
-  gtkLoadCssProviderString(e.cssProvider, full.str());
+  if (!body.empty()) full << kSel << " { " << body << "}\n";
+  if (!extraStr.empty()) full << extraStr;
+  return full.str();
 }
 
-bool Gtk4PlatformViewBackend::isTransientWslgFallbackConfigure(int width, int height) {
-  if (displayBackend_ != "wayland") return false;
-  if (requestedWidthDip_ <= 640.0f) return false;
-  if (width != 640 || height > 480) return false;
-  if (monotonicMs() - createdAtMs_ > 1500ULL) return false;
-  if (window_) {
-    gtk_window_set_default_size(
-      GTK_WINDOW(window_),
-      static_cast<int>(std::round(requestedWidthDip_)),
-      static_cast<int>(std::round(requestedHeightDip_))
-    );
-    gtk_widget_queue_resize(window_);
+std::string Gtk4PlatformViewBackend::internCssClass(const std::string& cssTemplate, bool& addedNewRule) {
+  addedNewRule = false;
+  if (cssTemplate.empty()) return {};
+
+  auto it = cssTemplateToClass_.find(cssTemplate);
+  if (it != cssTemplateToClass_.end()) {
+    return it->second;
   }
-  return true;
+
+  uint64_t h = fnv1a64(cssTemplate);
+  char buf[24];
+  std::string cls;
+  do {
+    std::snprintf(buf, sizeof(buf), "ns-s%016llx", static_cast<unsigned long long>(h));
+    cls = buf;
+    ++h;
+  } while (!usedCssClasses_.insert(cls).second);
+
+  cssTemplateToClass_.emplace(cssTemplate, cls);
+
+  const std::string sel = "." + cls;
+  consolidatedCssSheet_.reserve(consolidatedCssSheet_.size() + cssTemplate.size() + 32);
+  for (char ch : cssTemplate) {
+    if (ch == '\x01') {
+      consolidatedCssSheet_.append(sel);
+    } else {
+      consolidatedCssSheet_.push_back(ch);
+    }
+  }
+  addedNewRule = true;
+  return cls;
 }
 
-void Gtk4PlatformViewBackend::checkWindowAllocationResize() {
-  if (!windowContainer_ || destroying_ || !engine_) return;
-  int w = gtk_widget_get_width(windowContainer_);
-  int h = gtk_widget_get_height(windowContainer_);
-  if (w <= 0 || h <= 0) return;
+void Gtk4PlatformViewBackend::flushDirtyCss() {
+  if (!consolidatedCssProvider_ || (dirtyCssNodes_.empty() && !cssSheetNeedsReload_)) return;
 
-  int scale = gtk_widget_get_scale_factor(windowContainer_);
-  if (scale > 0) dpiScale_ = static_cast<float>(scale);
+  for (uint32_t nid : dirtyCssNodes_) {
+    auto it = nodes_.find(nid);
+    if (it == nodes_.end() || !it->second || !it->second->widget) continue;
+    auto& e = *it->second;
+    e.cssDirty = false;
 
-  if (isTransientWslgFallbackConfigure(w, h)) return;
+    std::string tmpl = buildNodeCssTemplate(e);
+    bool addedNew = false;
+    std::string nextClass = internCssClass(tmpl, addedNew);
+    if (addedNew) {
+      cssSheetNeedsReload_ = true;
+    }
 
-  float fw = static_cast<float>(w);
-  float fh = static_cast<float>(h);
-  if (std::fabs(fw - clientWidthDip_) > 0.5f || std::fabs(fh - clientHeightDip_) > 0.5f) {
-    clientWidthDip_ = fw;
-    clientHeightDip_ = fh;
-    engine_->onResize(fw, fh);
+    if (nextClass != e.appliedCssClass) {
+      if (!e.appliedCssClass.empty()) {
+        gtk_widget_remove_css_class(e.widget, e.appliedCssClass.c_str());
+      }
+      if (!nextClass.empty()) {
+        gtk_widget_add_css_class(e.widget, nextClass.c_str());
+      }
+      e.appliedCssClass = std::move(nextClass);
+      presentationDirty_ = true;
+    }
   }
+  dirtyCssNodes_.clear();
+
+  if (!cssSheetNeedsReload_) return;
+
+  double t0 = monotonicMsF64();
+  gtkLoadCssProviderString(consolidatedCssProvider_, consolidatedCssSheet_);
+  cssRebuildCount_++;
+  cssRebuildMs_ += (monotonicMsF64() - t0);
+  cssSheetNeedsReload_ = false;
+  presentationDirty_ = true;
 }
 
 std::unique_ptr<NsPlatformViewBackend> nsCreatePlatformViewBackend(NsDesktopEngine* engine) {

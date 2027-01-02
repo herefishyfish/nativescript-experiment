@@ -1,8 +1,10 @@
 /**
  * Linux GTK4 (`MasonLinuxBatchBridge`) batch transport and adapter.
  *
- * Omits `setPointerCapture` so the factory omits the `pointerCapture` capability
- * (ISP + LSP: pointer capture returns `false` cleanly instead of faking `true`).
+ * Delegates `execBatch`, foreign widget registration, `getRect`, `getScrollOffset`,
+ * `setPointerCapture` / `releasePointerCapture`, and `setEventCallback` directly to the
+ * active `libmasonkit.so` batch bridge. When a mock/minimal bridge omits `setPointerCapture`,
+ * `setPointerCapture` returns `false` cleanly (LSP).
  */
 
 import {
@@ -29,6 +31,15 @@ export function createLinuxGtk4MasonTransport(): MasonExtendedBatchTransport {
     },
     getRect(nodeId) {
       return resolveLinuxBatchBridge()?.getRect?.(nodeId) ?? null;
+    },
+    getScrollOffset(nodeId) {
+      return resolveLinuxBatchBridge()?.getScrollOffset?.(nodeId) ?? null;
+    },
+    setPointerCapture(nodeId, pointerId) {
+      return Boolean(resolveLinuxBatchBridge()?.setPointerCapture?.(nodeId, pointerId));
+    },
+    releasePointerCapture(nodeId, pointerId) {
+      resolveLinuxBatchBridge()?.releasePointerCapture?.(nodeId, pointerId);
     },
     setEventCallback(cb) {
       resolveLinuxBatchBridge()?.setEventCallback?.(cb);

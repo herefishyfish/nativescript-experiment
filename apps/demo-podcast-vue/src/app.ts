@@ -1,9 +1,10 @@
 import './styles/theme.css';
-import { installAndroidV8Globals } from '@ns-experiment/core';
+import { installAndroidV8Globals, installGlobals } from '@ns-experiment/core';
 import {
   runNativeScriptVueApp,
   type NsVueHostContext,
   type NsVueStackRouter,
+  type PlatformHostDriver,
 } from '@ns-experiment/vue';
 import App from './App.vue';
 import { createPodcastAppRouter, createPodcastStackRouter } from './router/index.js';
@@ -27,22 +28,31 @@ export interface MountedPodcastApp {
 }
 
 /**
- * Mounts the full PulseCast Podcast & Live Radio Vue SFC app on a given or headless host.
+ * Mounts the full PulseCast Podcast & Live Radio Vue SFC app on a desktop driver,
+ * explicit host context, or headless host (never invoking `installAndroidV8Globals()`).
  */
 export async function mountPodcastApp(
   options: {
+    driver?: PlatformHostDriver | null | undefined;
     hostContext?: NsVueHostContext | undefined;
     storeOptions?: CreatePodcastStoreOptions | undefined;
     viewport?: { width: number; height: number } | undefined;
   } = {},
 ): Promise<MountedPodcastApp> {
+  if (options.driver) {
+    installGlobals();
+  }
   initPodcastImageCache();
-  const store = createPodcastStore(options.storeOptions);
+  const store = createPodcastStore({
+    desktopPlayback: Boolean(options.driver),
+    ...options.storeOptions,
+  });
   let createdRouterBundle: ReturnType<typeof createPodcastAppRouter> | null = null;
   let createdStackRouter: NsVueStackRouter | null = null;
 
   const host = runNativeScriptVueApp(App, {
-    headless: true,
+    headless: !options.driver && !options.hostContext,
+    driver: options.driver,
     hostContext: options.hostContext,
     viewport: options.viewport ?? { width: 393, height: 800 },
     configureApp: (app, hostCtx) => {

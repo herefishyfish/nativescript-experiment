@@ -1,4 +1,5 @@
 #include "NsGtk4BackendInternal.h"
+#include "NsGtk4ImageLoader.h"
 
 #include <algorithm>
 #include <cmath>
@@ -31,7 +32,6 @@ bool Gtk4PlatformViewBackend::createNativeView(
   auto entry = std::make_unique<GtkNodeEntry>();
   entry->nodeId = nodeId;
   entry->opcode = widgetOpcode;
-  entry->cssClass = "ns-n-" + std::to_string(nodeId);
 
   GtkWidget* widget = nullptr;
   GtkWidget* container = nullptr;
@@ -146,7 +146,6 @@ bool Gtk4PlatformViewBackend::createNativeView(
 
   if (!widget) return false;
   g_object_ref_sink(widget);
-  gtk_widget_add_css_class(widget, entry->cssClass.c_str());
   g_object_set_data(G_OBJECT(widget), "ns-node-id", GUINT_TO_POINTER(nodeId));
 
   entry->widget = widget;
@@ -154,6 +153,11 @@ bool Gtk4PlatformViewBackend::createNativeView(
   widgetToNodeId_[widget] = nodeId;
   if (container && container != widget) {
     widgetToNodeId_[container] = nodeId;
+  }
+
+  // Widgets with default sub-node CSS rules (Button, Entry, ProgressBar) mark dirty once
+  if (GTK_IS_BUTTON(widget) || GTK_IS_ENTRY(widget) || GTK_IS_PROGRESS_BAR(widget)) {
+    markNodeCssDirty(*entry);
   }
 
   nodes_.emplace(nodeId, std::move(entry));
@@ -181,11 +185,9 @@ bool Gtk4PlatformViewBackend::createDynamicNativeView(
   entry->opcode = WOP_DYNAMIC;
   entry->widget = widget;
   entry->container = GTK_IS_FIXED(widget) ? widget : nullptr;
-  entry->cssClass = "ns-n-" + std::to_string(nodeId);
   entry->isDynamic = true;
   entry->plugin = plugin;
 
-  gtk_widget_add_css_class(widget, entry->cssClass.c_str());
   g_object_set_data(G_OBJECT(widget), "ns-node-id", GUINT_TO_POINTER(nodeId));
   widgetToNodeId_[widget] = nodeId;
   plugin->onDarkModeChanged(nodeId, reinterpret_cast<NsNativeViewHandle>(widget), darkMode_);
@@ -227,10 +229,8 @@ bool Gtk4PlatformViewBackend::adoptNativeView(uint32_t nodeId, NsNativeViewHandl
   entry->opcode = WOP_STD_VIEW_HOST;
   entry->widget = widget;
   entry->container = GTK_IS_FIXED(widget) ? widget : nullptr;
-  entry->cssClass = "ns-n-" + std::to_string(nodeId);
   entry->isAdopted = true;
 
-  gtk_widget_add_css_class(widget, entry->cssClass.c_str());
   g_object_set_data(G_OBJECT(widget), "ns-node-id", GUINT_TO_POINTER(nodeId));
   widgetToNodeId_[widget] = nodeId;
   nodes_.emplace(nodeId, std::move(entry));
@@ -245,16 +245,14 @@ void Gtk4PlatformViewBackend::destroyNativeView(uint32_t nodeId) {
   if (focusedNodeId_ == nodeId) {
     focusedNodeId_ = 0;
   }
-
-  if (e.cssProvider) {
-    if (display_) {
-      gtk_style_context_remove_provider_for_display(
-        display_, GTK_STYLE_PROVIDER(e.cssProvider)
-      );
-    }
-    g_object_unref(e.cssProvider);
-    e.cssProvider = nullptr;
+  if (pointerNodeId_ == nodeId) {
+    pointerNodeId_ = 0;
+    pointerDown_ = false;
   }
+
+  dirtyCssNodes_.erase(nodeId);
+  presentationDirty_ = true;
+  allocationDirty_ = true;
 
   if (e.widget) {
     g_signal_handlers_disconnect_by_data(e.widget, this);
@@ -309,12 +307,18 @@ void Gtk4PlatformViewBackend::attachChild(uint32_t parentId, uint32_t childId, i
   if (curParent) {
     unparentFromFixed(childWidget);
   }
-  gtk_fixed_put(
-    GTK_FIXED(targetFixed),
-    childWidget,
-    static_cast<double>(cit->second->lastX),
-    static_cast<double>(cit->second->lastY)
-  );
+  const int px = static_cast<int>(std::round(cit->second->lastX));
+  const int py = static_cast<int>(std::round(cit->second->lastY));
+  gtk_fixed_put(GTK_FIXED(targetFixed), childWidget, static_cast<double>(px), static_cast<double>(py));
+  cit->second->placedParent = targetFixed;
+  cit->second->placedX = px;
+  cit->second->placedY = py;
+  cit->second->hasActiveGskTransform = false;
+  if (widgetUsesFixedTransform(*cit->second)) {
+    applyWidgetFixedTransform(*cit->second, /*force=*/false);
+  }
+  allocationDirty_ = true;
+  presentationDirty_ = true;
 }
 
 void Gtk4PlatformViewBackend::detachChild(uint32_t parentId, uint32_t childId) {
@@ -322,6 +326,12 @@ void Gtk4PlatformViewBackend::detachChild(uint32_t parentId, uint32_t childId) {
   if (cit == nodes_.end() || !cit->second->widget) return;
   (void)parentId;
   unparentFromFixed(cit->second->widget);
+  cit->second->placedParent = nullptr;
+  cit->second->placedX = -2147483647;
+  cit->second->placedY = -2147483647;
+  cit->second->hasActiveGskTransform = false;
+  allocationDirty_ = true;
+  presentationDirty_ = true;
 }
 
 void Gtk4PlatformViewBackend::applyFrame(
@@ -343,59 +353,69 @@ void Gtk4PlatformViewBackend::applyFrame(
 
   int iw = std::max(0, static_cast<int>(std::round(w)));
   int ih = std::max(0, static_cast<int>(std::round(h)));
-  e.reqW = iw;
-  e.reqH = ih;
+  bool sizeChanged = (iw != e.reqW || ih != e.reqH);
+  if (sizeChanged) {
+    e.reqW = iw;
+    e.reqH = ih;
+    gtk_widget_set_size_request(e.widget, iw, ih);
+    allocationDirty_ = true;
+    presentationDirty_ = true;
+  }
 
-  gtk_widget_set_size_request(e.widget, iw, ih);
-
-  // Note: Labels and containers respect clipping; interactive controls keep default overflow unless clipped
   if (clipped || GTK_IS_LABEL(e.widget) || GTK_IS_PICTURE(e.widget)) {
-    gtk_widget_set_overflow(e.widget, GTK_OVERFLOW_HIDDEN);
+    if (e.appliedOverflow != 1) {
+      e.appliedOverflow = 1;
+      gtk_widget_set_overflow(e.widget, GTK_OVERFLOW_HIDDEN);
+      presentationDirty_ = true;
+    }
   } else if (GTK_IS_FIXED(e.widget)) {
-    gtk_widget_set_overflow(e.widget, GTK_OVERFLOW_VISIBLE);
+    if (e.appliedOverflow != 0) {
+      e.appliedOverflow = 0;
+      gtk_widget_set_overflow(e.widget, GTK_OVERFLOW_VISIBLE);
+      presentationDirty_ = true;
+    }
   }
 
-  GtkWidget* parent = gtk_widget_get_parent(e.widget);
-  if (parent && GTK_IS_FIXED(parent)) {
-    gtk_fixed_move(
-      GTK_FIXED(parent),
-      e.widget,
-      static_cast<double>(std::round(x)),
-      static_cast<double>(std::round(y))
-    );
+  if (widgetUsesFixedTransform(e)) {
+    const bool needsTransformRefresh = sizeChanged && (e.style.hasTransform || e.hasActiveGskTransform ||
+      (e.style.hasCssVisual && ((e.style.cssVisual.visual_flags & NS_MASON_VISUAL_HAS_TRANSFORM) != 0u)));
+    applyWidgetFixedTransform(e, /*force=*/needsTransformRefresh);
+  } else {
+    GtkWidget* parent = gtk_widget_get_parent(e.widget);
+    if (parent && GTK_IS_FIXED(parent)) {
+      int rx = static_cast<int>(std::round(x));
+      int ry = static_cast<int>(std::round(y));
+      if (parent != e.placedParent || rx != e.placedX || ry != e.placedY) {
+        e.placedParent = parent;
+        e.placedX = rx;
+        e.placedY = ry;
+        gtk_fixed_move(GTK_FIXED(parent), e.widget, static_cast<double>(rx), static_cast<double>(ry));
+        allocationDirty_ = true;
+        presentationDirty_ = true;
+      }
+    }
   }
 
-  if (GTK_IS_SCROLLED_WINDOW(e.widget)) {
+  if (sizeChanged && GTK_IS_SCROLLED_WINDOW(e.widget)) {
     syncScrollAdjustments(e);
   }
 
-  if (e.isDynamic && e.plugin && e.widget) {
+  if (sizeChanged && e.isDynamic && e.plugin && e.widget) {
     e.plugin->onFrameApplied(nodeId, reinterpret_cast<NsNativeViewHandle>(e.widget), w, h);
-  }
-
-  if (e.cssDirty) {
-    rebuildNodeCss(e);
   }
 }
 
 void Gtk4PlatformViewBackend::endLayoutBatch() {
-  for (auto& kv : nodes_) {
-    if (kv.second->cssDirty) {
-      rebuildNodeCss(*kv.second);
-    }
-  }
+  // Flush ALL coalesced node CSS mutations in O(dirty) class swaps (+ reload ONLY on unseen hash)
+  flushDirtyCss();
 }
 
 void Gtk4PlatformViewBackend::flushPresentation() {
-  for (auto& kv : nodes_) {
-    if (kv.second->cssDirty) {
-      rebuildNodeCss(*kv.second);
-    }
-  }
+  flushDirtyCss();
+  if (!presentationDirty_) return;
+  presentationDirty_ = false;
   if (window_) {
-    gtk_widget_queue_allocate(window_);
-    gtk_widget_queue_draw(window_);
-    drainGtkMainContext(16);
+    drainGtkMainContext(4);
   }
 }
 
@@ -403,6 +423,7 @@ void Gtk4PlatformViewBackend::loadImageTexture(GtkNodeEntry& e, const std::strin
   e.imageSrc = src;
   e.imageNaturalW = 0.0f;
   e.imageNaturalH = 0.0f;
+  uint64_t gen = ++e.imageLoadGen;
   if (!GTK_IS_PICTURE(e.widget)) return;
 
   if (src.empty()) {
@@ -410,30 +431,28 @@ void Gtk4PlatformViewBackend::loadImageTexture(GtkNodeEntry& e, const std::strin
     return;
   }
 
-  GdkTexture* texture = nullptr;
-  GError* err = nullptr;
+  uint32_t nodeId = e.nodeId;
+  std::weak_ptr<bool> weakAlive = aliveToken_;
+  NsGtk4ImageLoader::instance().load(
+    src,
+    [this, weakAlive, nodeId, gen](GdkTexture* tex, float natW, float natH) {
+      auto alive = weakAlive.lock();
+      if (!alive || !*alive || destroying_) return;
+      auto it = nodes_.find(nodeId);
+      if (it == nodes_.end() || !it->second || !GTK_IS_PICTURE(it->second->widget)) return;
+      auto& entry = *it->second;
+      if (entry.imageLoadGen != gen) return;
 
-  if (src.rfind("data:", 0) == 0) {
-    std::vector<uint8_t> bytes;
-    if (gtkDecodeBase64DataUri(src, bytes)) {
-      GBytes* gb = g_bytes_new(bytes.data(), bytes.size());
-      texture = gdk_texture_new_from_bytes(gb, &err);
-      g_bytes_unref(gb);
+      if (tex) {
+        entry.imageNaturalW = natW;
+        entry.imageNaturalH = natH;
+        gtk_picture_set_paintable(GTK_PICTURE(entry.widget), GDK_PAINTABLE(tex));
+        if (engine_) {
+          engine_->markNodeDirty(nodeId);
+        }
+      }
     }
-  } else {
-    std::string filePath = src;
-    if (filePath.rfind("file://", 0) == 0) filePath = filePath.substr(7);
-    texture = gdk_texture_new_from_filename(filePath.c_str(), &err);
-  }
-
-  if (err) g_error_free(err);
-
-  if (texture) {
-    e.imageNaturalW = static_cast<float>(gdk_texture_get_width(texture));
-    e.imageNaturalH = static_cast<float>(gdk_texture_get_height(texture));
-    gtk_picture_set_paintable(GTK_PICTURE(e.widget), GDK_PAINTABLE(texture));
-    g_object_unref(texture);
-  }
+  );
 }
 
 } // namespace ns::desktop

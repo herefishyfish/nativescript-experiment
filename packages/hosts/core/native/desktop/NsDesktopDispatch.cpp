@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 
 namespace ns::desktop {
@@ -55,6 +56,7 @@ uint32_t NsDesktopEngine::flushRing(void* data, size_t byteLen, std::string& err
   uint32_t readIdx = header[RING_READ_IDX].load(std::memory_order_relaxed);
   uint32_t writeIdx = header[RING_WRITE_IDX].load(std::memory_order_acquire);
 
+  const auto flushT0 = std::chrono::steady_clock::now();
   uint32_t drained = 0;
   while (readIdx != writeIdx) {
     const uint32_t base = (readIdx & mask) * kRingSlotWords;
@@ -92,7 +94,11 @@ uint32_t NsDesktopEngine::flushRing(void* data, size_t byteLen, std::string& err
       }
     }
     dirty_ = true;
+    totalFlushes_++;
   }
+  lastFlushMs_ = std::chrono::duration<double, std::milli>(
+    std::chrono::steady_clock::now() - flushT0
+  ).count();
 
   return drained;
 }
@@ -583,6 +589,29 @@ void NsDesktopEngine::dispatchCommand(
     return;
   }
 
+  if (opcode == WOP_GESTURES) {
+    if (arg0 >= GESTURE_TAP && arg0 <= GESTURE_ROTATION) {
+      const uint32_t bit = 1u << arg0;
+      if (propId == GP_ENABLE_RECOGNIZER) {
+        n.gestureMask |= bit;
+        if (arg0 == GESTURE_SWIPE && arg1 != 0u) {
+          n.swipeDirectionMask = arg1;
+        }
+        syncMasonNodeFlags(n);
+        if (!shouldFlattenNode(n) && ensureNativeView(n) && backend_) {
+          backend_->setGestureMask(nodeId, n.gestureMask, n.swipeDirectionMask);
+        }
+      } else if (propId == GP_DISABLE_RECOGNIZER) {
+        n.gestureMask &= ~bit;
+        syncMasonNodeFlags(n);
+        if (n.hasNativeView && backend_) {
+          backend_->setGestureMask(nodeId, n.gestureMask, n.swipeDirectionMask);
+        }
+      }
+    }
+    return;
+  }
+
   if (opcode == WOP_VIEW || (opcode >= WOP_STD_CONTENT && opcode <= WOP_STD_ABSOLUTE) || opcode == WOP_STD_VIEW_HOST) {
     switch (propId) {
       case VP_CORNER_RADIUS:
@@ -779,6 +808,13 @@ void NsDesktopEngine::dispatchCommand(
   // Forward string or numeric widget property to the real OS platform view
   if (slabData != nullptr) {
     std::string str(reinterpret_cast<const char*>(slabData), slabLen);
+    if (propId == TP_TEXT &&
+        (opcode == WOP_TEXT || opcode == WOP_STD_LABEL ||
+         opcode == WOP_BUTTON || opcode == WOP_STD_BUTTON ||
+         opcode == WOP_INPUT || opcode == WOP_STD_TEXT_FIELD ||
+         opcode == WOP_STD_TEXT_VIEW || opcode == WOP_STD_SEARCH_BAR)) {
+      n.text = str;
+    }
     backend_->setWidgetStringProp(nodeId, opcode, propId, str);
   } else {
     backend_->setWidgetProp(nodeId, opcode, propId, arg0, arg1);

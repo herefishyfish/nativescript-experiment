@@ -1,5 +1,6 @@
 LIBRARY node.exe
 EXPORTS
+  napi_add_env_cleanup_hook
   napi_create_array_with_length
   napi_create_double
   napi_create_external

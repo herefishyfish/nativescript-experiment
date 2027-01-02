@@ -1,0 +1,12 @@
+{
+  "extends": "../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "types": ["node"],
+    "paths": {
+      "@ns-experiment/web-crypto": ["../core/dist/index.d.ts"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}

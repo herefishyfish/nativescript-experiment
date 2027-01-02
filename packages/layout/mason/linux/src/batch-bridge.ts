@@ -15,15 +15,17 @@ export type MasonLinuxFfiType =
   | 'usize'
   | 'pointer'
   | 'const_u8_ptr'
-  | 'f32_ptr';
+  | 'f32_ptr'
+  | 'cstr'
+  | 'callback';
 
 export interface MasonLinuxFfiArgDescriptor {
   readonly name: string;
   readonly type: MasonLinuxFfiType;
 }
 
-export interface MasonLinuxFfiSymbolDescriptor {
-  readonly symbol: MasonLinuxBatchSymbolName;
+export interface MasonLinuxFfiSymbolDescriptor<TSymbol extends string = MasonLinuxBatchSymbolName> {
+  readonly symbol: TSymbol;
   readonly returns: MasonLinuxFfiType;
   readonly args: readonly MasonLinuxFfiArgDescriptor[];
   readonly cSignature: string;
@@ -38,16 +40,33 @@ export const MASON_LINUX_BATCH_SYMBOL_NAMES = Object.freeze([
   'mason_linux_batch_widget',
   'mason_linux_batch_register_foreign',
   'mason_linux_batch_get_rect',
+  'mason_linux_batch_set_event_callback',
+  'mason_linux_batch_set_pointer_capture',
+  'mason_linux_batch_release_pointer_capture',
+  'mason_linux_batch_get_scroll_offset',
 ] as const);
 
 export type MasonLinuxBatchSymbolName = (typeof MASON_LINUX_BATCH_SYMBOL_NAMES)[number];
+
+export const MASON_LINUX_GTK_RUNTIME_SYMBOL_NAMES = Object.freeze([
+  'mason_gtk_init',
+  'mason_gtk_get_preflight',
+  'mason_gtk_set_preflight',
+  'mason_gtk_css_set_app_folder',
+  'mason_gtk_register_fonts',
+  'mason_gtk_fonts_changed',
+  'mason_gtk_set_url_loader',
+  'mason_gtk_texture_loaded',
+] as const);
+
+export type MasonLinuxGtkRuntimeSymbolName = (typeof MASON_LINUX_GTK_RUNTIME_SYMBOL_NAMES)[number];
 
 /**
  * FFI symbol table for modular `libmasonkit.so` (`crates/mason-linux`) `MASON_BATCH_PROTOCOL v1`
  * C ABI declared in `platforms/linux/include/mason_linux.h`.
  */
 export const MASON_LINUX_BATCH_SYMBOLS: Readonly<
-  Record<MasonLinuxBatchSymbolName, MasonLinuxFfiSymbolDescriptor>
+  Record<MasonLinuxBatchSymbolName, MasonLinuxFfiSymbolDescriptor<MasonLinuxBatchSymbolName>>
 > = Object.freeze({
   mason_linux_batch_version: Object.freeze({
     symbol: 'mason_linux_batch_version',
@@ -117,6 +136,125 @@ export const MASON_LINUX_BATCH_SYMBOLS: Readonly<
     cSignature: 'bool mason_linux_batch_get_rect(void *ctx, uint32_t node_id, float *out_xywh4)',
     description: 'Writes [x, y, width, height] from the latest Mason layout into out_xywh4.',
   }),
+  mason_linux_batch_set_event_callback: Object.freeze({
+    symbol: 'mason_linux_batch_set_event_callback',
+    returns: 'void',
+    args: Object.freeze([
+      { name: 'ctx', type: 'pointer' },
+      { name: 'callback', type: 'callback' },
+    ] as const),
+    cSignature:
+      'void mason_linux_batch_set_event_callback(void *ctx, mason_linux_batch_event_fn callback)',
+    description:
+      'Installs or clears the C callback receiving OP_SET_EVENT_MASK events as (node_id, event_type, payload_json).',
+  }),
+  mason_linux_batch_set_pointer_capture: Object.freeze({
+    symbol: 'mason_linux_batch_set_pointer_capture',
+    returns: 'bool',
+    args: Object.freeze([
+      { name: 'ctx', type: 'pointer' },
+      { name: 'node_id', type: 'u32' },
+      { name: 'pointer_id', type: 'i32' },
+    ] as const),
+    cSignature:
+      'bool mason_linux_batch_set_pointer_capture(void *ctx, uint32_t node_id, int32_t pointer_id)',
+    description: 'Captures an active pointer to node_id via mason-linux pointer capture.',
+  }),
+  mason_linux_batch_release_pointer_capture: Object.freeze({
+    symbol: 'mason_linux_batch_release_pointer_capture',
+    returns: 'void',
+    args: Object.freeze([
+      { name: 'ctx', type: 'pointer' },
+      { name: 'node_id', type: 'u32' },
+      { name: 'pointer_id', type: 'i32' },
+    ] as const),
+    cSignature:
+      'void mason_linux_batch_release_pointer_capture(void *ctx, uint32_t node_id, int32_t pointer_id)',
+    description: 'Releases pointer capture held by node_id for pointer_id.',
+  }),
+  mason_linux_batch_get_scroll_offset: Object.freeze({
+    symbol: 'mason_linux_batch_get_scroll_offset',
+    returns: 'bool',
+    args: Object.freeze([
+      { name: 'ctx', type: 'pointer' },
+      { name: 'node_id', type: 'u32' },
+      { name: 'out_xy2', type: 'f32_ptr' },
+    ] as const),
+    cSignature:
+      'bool mason_linux_batch_get_scroll_offset(void *ctx, uint32_t node_id, float *out_xy2)',
+    description: 'Writes [scrollX, scrollY] for a scroll container node into out_xy2.',
+  }),
+});
+
+/**
+ * GTK4 runtime lifecycle/resource FFI symbols exported by `libmasonkit.so` alongside batch ops.
+ */
+export const MASON_LINUX_GTK_RUNTIME_SYMBOLS: Readonly<
+  Record<
+    MasonLinuxGtkRuntimeSymbolName,
+    MasonLinuxFfiSymbolDescriptor<MasonLinuxGtkRuntimeSymbolName>
+  >
+> = Object.freeze({
+  mason_gtk_init: Object.freeze({
+    symbol: 'mason_gtk_init',
+    returns: 'bool',
+    args: Object.freeze([] as readonly MasonLinuxFfiArgDescriptor[]),
+    cSignature: 'bool mason_gtk_init(void)',
+    description: 'Adopts an initialized GTK4 runtime and starts fontconfig watching.',
+  }),
+  mason_gtk_get_preflight: Object.freeze({
+    symbol: 'mason_gtk_get_preflight',
+    returns: 'bool',
+    args: Object.freeze([] as readonly MasonLinuxFfiArgDescriptor[]),
+    cSignature: 'bool mason_gtk_get_preflight(void)',
+    description: 'Returns whether CSS preflight reset mode is enabled.',
+  }),
+  mason_gtk_set_preflight: Object.freeze({
+    symbol: 'mason_gtk_set_preflight',
+    returns: 'void',
+    args: Object.freeze([{ name: 'enabled', type: 'bool' }] as const),
+    cSignature: 'void mason_gtk_set_preflight(bool enabled)',
+    description: 'Enables or disables CSS preflight reset mode.',
+  }),
+  mason_gtk_css_set_app_folder: Object.freeze({
+    symbol: 'mason_gtk_css_set_app_folder',
+    returns: 'void',
+    args: Object.freeze([{ name: 'path', type: 'cstr' }] as const),
+    cSignature: 'void mason_gtk_css_set_app_folder(const char *path)',
+    description: 'Configures the application root folder used to resolve relative CSS/image URLs.',
+  }),
+  mason_gtk_register_fonts: Object.freeze({
+    symbol: 'mason_gtk_register_fonts',
+    returns: 'bool',
+    args: Object.freeze([{ name: 'directory', type: 'cstr' }] as const),
+    cSignature: 'bool mason_gtk_register_fonts(const char *directory)',
+    description: 'Registers bundled font files in directory with Fontconfig + Pango.',
+  }),
+  mason_gtk_fonts_changed: Object.freeze({
+    symbol: 'mason_gtk_fonts_changed',
+    returns: 'void',
+    args: Object.freeze([] as readonly MasonLinuxFfiArgDescriptor[]),
+    cSignature: 'void mason_gtk_fonts_changed(void)',
+    description: 'Triggers text relayout across toplevels after external font registration.',
+  }),
+  mason_gtk_set_url_loader: Object.freeze({
+    symbol: 'mason_gtk_set_url_loader',
+    returns: 'void',
+    args: Object.freeze([{ name: 'callback', type: 'callback' }] as const),
+    cSignature: 'void mason_gtk_set_url_loader(mason_gtk_url_loader_fn callback)',
+    description: 'Installs or clears the URL image loader callback requested by Mason images.',
+  }),
+  mason_gtk_texture_loaded: Object.freeze({
+    symbol: 'mason_gtk_texture_loaded',
+    returns: 'void',
+    args: Object.freeze([
+      { name: 'url', type: 'cstr' },
+      { name: 'data', type: 'const_u8_ptr' },
+      { name: 'length', type: 'usize' },
+    ] as const),
+    cSignature: 'void mason_gtk_texture_loaded(const char *url, const void *data, size_t length)',
+    description: 'Delivers fetched image bytes back into libmasonkit.so texture cache.',
+  }),
 });
 
 export interface MasonLinuxBatchFfiDescriptor {
@@ -125,7 +263,16 @@ export interface MasonLinuxBatchFfiDescriptor {
   readonly protocolVersion: typeof MASON_LINUX_BATCH_PROTOCOL_VERSION;
   readonly magic: typeof MASON_LINUX_BATCH_MAGIC;
   readonly symbolNames: readonly MasonLinuxBatchSymbolName[];
-  readonly symbols: Readonly<Record<MasonLinuxBatchSymbolName, MasonLinuxFfiSymbolDescriptor>>;
+  readonly symbols: Readonly<
+    Record<MasonLinuxBatchSymbolName, MasonLinuxFfiSymbolDescriptor<MasonLinuxBatchSymbolName>>
+  >;
+  readonly runtimeSymbolNames: readonly MasonLinuxGtkRuntimeSymbolName[];
+  readonly runtimeSymbols: Readonly<
+    Record<
+      MasonLinuxGtkRuntimeSymbolName,
+      MasonLinuxFfiSymbolDescriptor<MasonLinuxGtkRuntimeSymbolName>
+    >
+  >;
 }
 
 export const MASON_LINUX_BATCH_FFI_DESCRIPTOR: MasonLinuxBatchFfiDescriptor = Object.freeze({
@@ -135,12 +282,22 @@ export const MASON_LINUX_BATCH_FFI_DESCRIPTOR: MasonLinuxBatchFfiDescriptor = Ob
   magic: MASON_LINUX_BATCH_MAGIC,
   symbolNames: MASON_LINUX_BATCH_SYMBOL_NAMES,
   symbols: MASON_LINUX_BATCH_SYMBOLS,
+  runtimeSymbolNames: MASON_LINUX_GTK_RUNTIME_SYMBOL_NAMES,
+  runtimeSymbols: MASON_LINUX_GTK_RUNTIME_SYMBOLS,
 });
 
 /** Opaque native pointer handle returned by the host FFI layer (N-API external / BigInt / number). */
 export type MasonLinuxNativePointer = unknown;
 
-/** Low-level bound C function table matching `MASON_LINUX_BATCH_SYMBOLS`. */
+export type MasonLinuxBatchEventCallback = (
+  nodeId: number,
+  eventType: string,
+  payloadJson: string,
+) => void;
+
+export type MasonLinuxUrlLoaderCallback = (url: string) => void;
+
+/** Low-level bound C function table matching `MASON_LINUX_BATCH_SYMBOLS` + runtime hooks. */
 export interface MasonLinuxBatchBindings {
   mason_linux_batch_version(): number;
   mason_linux_batch_new(): MasonLinuxNativePointer;
@@ -163,6 +320,33 @@ export interface MasonLinuxBatchBindings {
     nodeId: number,
     outXywh4: Float32Array,
   ): boolean;
+  mason_linux_batch_set_event_callback?(
+    ctx: MasonLinuxNativePointer,
+    callback: MasonLinuxBatchEventCallback | null,
+  ): void;
+  mason_linux_batch_set_pointer_capture?(
+    ctx: MasonLinuxNativePointer,
+    nodeId: number,
+    pointerId: number,
+  ): boolean;
+  mason_linux_batch_release_pointer_capture?(
+    ctx: MasonLinuxNativePointer,
+    nodeId: number,
+    pointerId: number,
+  ): void;
+  mason_linux_batch_get_scroll_offset?(
+    ctx: MasonLinuxNativePointer,
+    nodeId: number,
+    outXy2: Float32Array,
+  ): boolean;
+  mason_gtk_init?(): boolean;
+  mason_gtk_get_preflight?(): boolean;
+  mason_gtk_set_preflight?(enabled: boolean): void;
+  mason_gtk_css_set_app_folder?(folderPath: string): void;
+  mason_gtk_register_fonts?(directory: string): boolean;
+  mason_gtk_fonts_changed?(): void;
+  mason_gtk_set_url_loader?(loader: MasonLinuxUrlLoaderCallback | null): void;
+  mason_gtk_texture_loaded?(url: string, data: Uint8Array, length: number): void;
 }
 
 export interface MasonLinuxBatchRect {
@@ -170,6 +354,18 @@ export interface MasonLinuxBatchRect {
   readonly y: number;
   readonly width: number;
   readonly height: number;
+}
+
+export interface MasonLinuxBatchScrollOffset {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface MasonLinuxBatchBridgeOptions {
+  readonly preflight?: boolean;
+  readonly appFolder?: string;
+  readonly fontDirs?: readonly string[];
+  readonly urlLoader?: MasonLinuxUrlLoaderCallback;
 }
 
 const EMPTY_BYTES = new Uint8Array(0);
@@ -190,15 +386,20 @@ export function isMasonLinuxModularLibAvailable(packageRoot: string = PACKAGE_RO
 }
 
 /**
- * Thin managed wrapper over bound `libmasonkit.so` `mason_linux_batch_*` C symbols.
- * Validates `MASON_BATCH_PROTOCOL v1` on construction and guards against use-after-destroy.
+ * Thin managed wrapper over bound `libmasonkit.so` `mason_linux_batch_*` and `mason_gtk_*` C symbols.
+ * Adopts GTK via `mason_gtk_init`, validates `MASON_BATCH_PROTOCOL v1`, wires runtime/resource hooks,
+ * and guards against use-after-destroy.
  */
 export class MasonLinuxBatchBridge {
   private readonly bindings: MasonLinuxBatchBindings;
   private ctx: MasonLinuxNativePointer | null;
   private readonly rectScratch = new Float32Array(4);
+  private readonly scrollScratch = new Float32Array(2);
 
-  constructor(bindings: MasonLinuxBatchBindings) {
+  constructor(bindings: MasonLinuxBatchBindings, options?: MasonLinuxBatchBridgeOptions) {
+    if (typeof bindings.mason_gtk_init === 'function') {
+      bindings.mason_gtk_init();
+    }
     const version = bindings.mason_linux_batch_version();
     if (version !== MASON_LINUX_BATCH_PROTOCOL_VERSION) {
       throw new Error(
@@ -211,6 +412,23 @@ export class MasonLinuxBatchBridge {
     }
     this.bindings = bindings;
     this.ctx = ctx;
+
+    if (options?.preflight !== undefined) {
+      this.setPreflight(options.preflight);
+    }
+    if (options?.appFolder) {
+      this.setAppFolder(options.appFolder);
+    }
+    if (options?.fontDirs) {
+      for (const dir of options.fontDirs) {
+        if (dir) {
+          this.registerFonts(dir);
+        }
+      }
+    }
+    if (options?.urlLoader) {
+      this.setUrlLoader(options.urlLoader);
+    }
   }
 
   get protocolVersion(): number {
@@ -264,10 +482,72 @@ export class MasonLinuxBatchBridge {
     };
   }
 
+  getScrollOffset(nodeId: number): MasonLinuxBatchScrollOffset | null {
+    const fn = this.bindings.mason_linux_batch_get_scroll_offset;
+    if (typeof fn !== 'function') {
+      return null;
+    }
+    const ok = fn(this.requireCtx(), nodeId >>> 0, this.scrollScratch);
+    if (!ok) {
+      return null;
+    }
+    return {
+      x: this.scrollScratch[0]!,
+      y: this.scrollScratch[1]!,
+    };
+  }
+
+  setEventCallback(callback: MasonLinuxBatchEventCallback | null): void {
+    const ctx = this.requireCtx();
+    this.bindings.mason_linux_batch_set_event_callback?.(ctx, callback);
+  }
+
+  setPointerCapture(nodeId: number, pointerId: number): boolean {
+    const fn = this.bindings.mason_linux_batch_set_pointer_capture;
+    if (typeof fn !== 'function') {
+      return false;
+    }
+    return Boolean(fn(this.requireCtx(), nodeId >>> 0, pointerId | 0));
+  }
+
+  releasePointerCapture(nodeId: number, pointerId: number): void {
+    const ctx = this.requireCtx();
+    this.bindings.mason_linux_batch_release_pointer_capture?.(ctx, nodeId >>> 0, pointerId | 0);
+  }
+
+  getPreflight(): boolean {
+    return Boolean(this.bindings.mason_gtk_get_preflight?.());
+  }
+
+  setPreflight(enabled: boolean): void {
+    this.bindings.mason_gtk_set_preflight?.(Boolean(enabled));
+  }
+
+  setAppFolder(folderPath: string): void {
+    this.bindings.mason_gtk_css_set_app_folder?.(folderPath);
+  }
+
+  registerFonts(directory: string): boolean {
+    return Boolean(this.bindings.mason_gtk_register_fonts?.(directory));
+  }
+
+  notifyFontsChanged(): void {
+    this.bindings.mason_gtk_fonts_changed?.();
+  }
+
+  setUrlLoader(loader: MasonLinuxUrlLoaderCallback | null): void {
+    this.bindings.mason_gtk_set_url_loader?.(loader);
+  }
+
+  notifyTextureLoaded(url: string, data: Uint8Array): void {
+    this.bindings.mason_gtk_texture_loaded?.(url, data, data.byteLength);
+  }
+
   destroy(): void {
     if (this.ctx !== null) {
       const handle = this.ctx;
       this.ctx = null;
+      this.bindings.mason_linux_batch_set_event_callback?.(handle, null);
       this.bindings.mason_linux_batch_destroy(handle);
     }
   }

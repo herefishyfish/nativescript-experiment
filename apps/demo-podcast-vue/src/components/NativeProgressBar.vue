@@ -6,6 +6,7 @@ import {
   StyleUnit,
   appendChild,
   destroyNode,
+  getActiveWireRegistry,
   removeChild,
   setStyleF32,
 } from '@ns-experiment/kernel';
@@ -30,9 +31,14 @@ const props = withDefaults(
 );
 
 const host = useNsVueHost();
-const isNative = computed(() =>
-  Boolean(host && (host.isNativeNapiBackend || host.androidRuntime)),
-);
+const isNative = computed(() => {
+  if (!host || (!host.isNativeNapiBackend && !host.androidRuntime)) return false;
+  if (host.platform !== 'android') {
+    const reg = getActiveWireRegistry();
+    return Boolean(reg && Object.prototype.hasOwnProperty.call(reg.widgets, 'ns/Progress'));
+  }
+  return true;
+});
 
 const pctWidth = computed(() => {
   const max = Math.max(1, props.maxValue);

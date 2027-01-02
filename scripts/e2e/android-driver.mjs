@@ -1,6 +1,16 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import {
+  analyzeScreenshot as sharedAnalyzeScreenshot,
+  analyzeVideoTransition,
+  checkFfmpeg,
+  decodePngRgb as sharedDecodePngRgb,
+  diffRegion as sharedDiffRegion,
+  diffScreenshots as sharedDiffScreenshots,
+  frameMad as sharedFrameMad,
+  sampleRegionRgb as sharedSampleRegionRgb,
+} from './pixel-checks.mjs';
 
 export function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -247,103 +257,20 @@ export class AndroidE2EDriver {
     return localPath;
   }
 
-  decodePngRgb(pngPath, { width = 180, height = 400 } = {}) {
-    const res = spawnSync(
-      'ffmpeg',
-      [
-        '-v',
-        'error',
-        '-i',
-        pngPath,
-        '-vf',
-        `scale=${width}:${height}`,
-        '-f',
-        'rawvideo',
-        '-pix_fmt',
-        'rgb24',
-        'pipe:1',
-      ],
-      { maxBuffer: width * height * 3 + 65536 },
-    );
-    if (res.status !== 0 || !res.stdout || res.stdout.length < width * height * 3) {
-      throw new Error(`ffmpeg decode failed for ${pngPath}: ${res.stderr?.toString('utf8') || ''}`);
-    }
-    return { buf: res.stdout, width, height };
+  decodePngRgb(pngPath, opts = { width: 180, height: 400 }) {
+    return sharedDecodePngRgb(pngPath, opts);
   }
 
   analyzeScreenshot(pngPath) {
-    const { buf, width, height } = this.decodePngRgb(pngPath, { width: 180, height: 400 });
-    const count = width * height;
-    let sumLuma = 0;
-    let sumLumaSq = 0;
-    let nonDark = 0;
-    for (let i = 0; i < count * 3; i += 3) {
-      const r = buf[i];
-      const g = buf[i + 1];
-      const b = buf[i + 2];
-      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-      sumLuma += luma;
-      sumLumaSq += luma * luma;
-      if (luma > 28) nonDark += 1;
-    }
-    const meanLuma = sumLuma / count;
-    const stdDev = Math.sqrt(Math.max(0, sumLumaSq / count - meanLuma * meanLuma));
-    return {
-      meanLuma,
-      stdDev,
-      nonDarkRatio: nonDark / count,
-    };
+    return sharedAnalyzeScreenshot(pngPath);
   }
 
-  sampleRegionRgb(pngPath, { x, y, w, h }) {
-    const res = spawnSync(
-      'ffmpeg',
-      [
-        '-v',
-        'error',
-        '-i',
-        pngPath,
-        '-vf',
-        `crop=${Math.max(1, Math.round(w))}:${Math.max(1, Math.round(h))}:${Math.max(0, Math.round(x))}:${Math.max(0, Math.round(y))},scale=16:16`,
-        '-f',
-        'rawvideo',
-        '-pix_fmt',
-        'rgb24',
-        'pipe:1',
-      ],
-      { maxBuffer: 65536 },
-    );
-    if (res.status !== 0 || !res.stdout || res.stdout.length < 16 * 16 * 3) {
-      throw new Error(`ffmpeg crop failed for ${pngPath}`);
-    }
-    const buf = res.stdout;
-    let sr = 0;
-    let sg = 0;
-    let sb = 0;
-    const n = 16 * 16;
-    for (let i = 0; i < n * 3; i += 3) {
-      sr += buf[i];
-      sg += buf[i + 1];
-      sb += buf[i + 2];
-    }
-    const r = sr / n;
-    const g = sg / n;
-    const b = sb / n;
-    const max = Math.max(r, g, b);
-    const min = Math.min(r, g, b);
-    const saturation = max > 0 ? (max - min) / max : 0;
-    return { r, g, b, max, saturation };
+  sampleRegionRgb(pngPath, region) {
+    return sharedSampleRegionRgb(pngPath, region);
   }
 
   frameMad(bufA, bufB, offsetA = 0, offsetB = 0, byteLen = bufA.length) {
-    let diff = 0;
-    for (let i = 0; i < byteLen; i += 3) {
-      diff +=
-        Math.abs(bufA[offsetA + i] - bufB[offsetB + i]) +
-        Math.abs(bufA[offsetA + i + 1] - bufB[offsetB + i + 1]) +
-        Math.abs(bufA[offsetA + i + 2] - bufB[offsetB + i + 2]);
-    }
-    return diff / byteLen;
+    return sharedFrameMad(bufA, bufB, offsetA, offsetB, byteLen);
   }
 
   async waitForReadyScreen(label, { timeoutMs = 10000, pollMs = 500, maxMeanLuma = 215 } = {}) {
@@ -364,45 +291,15 @@ export class AndroidE2EDriver {
   }
 
   diffScreenshots(pngA, pngB) {
-    const a = this.decodePngRgb(pngA);
-    const b = this.decodePngRgb(pngB);
-    return this.frameMad(a.buf, b.buf, 0, 0, a.buf.length);
+    return sharedDiffScreenshots(pngA, pngB);
   }
 
-  diffRegion(pngA, pngB, { x, y, w, h }) {
-    const decodeCrop = (pngPath) => {
-      const cw = Math.max(1, Math.round(w));
-      const ch = Math.max(1, Math.round(h));
-      const res = spawnSync(
-        'ffmpeg',
-        [
-          '-v',
-          'error',
-          '-i',
-          pngPath,
-          '-vf',
-          `crop=${cw}:${ch}:${Math.max(0, Math.round(x))}:${Math.max(0, Math.round(y))}`,
-          '-f',
-          'rawvideo',
-          '-pix_fmt',
-          'rgb24',
-          'pipe:1',
-        ],
-        { maxBuffer: cw * ch * 3 + 65536 },
-      );
-      if (res.status !== 0 || !res.stdout || res.stdout.length < cw * ch * 3) {
-        throw new Error(`ffmpeg region decode failed for ${pngPath}`);
-      }
-      return res.stdout;
-    };
-    const bufA = decodeCrop(pngA);
-    const bufB = decodeCrop(pngB);
-    return this.frameMad(bufA, bufB, 0, 0, Math.min(bufA.length, bufB.length));
+  diffRegion(pngA, pngB, region) {
+    return sharedDiffRegion(pngA, pngB, region);
   }
 
   doctor(packages) {
-    const ff = spawnSync('ffmpeg', ['-version'], { encoding: 'utf8', timeout: 5000 });
-    const ffmpegOk = !ff.error && ff.status === 0;
+    const ffmpegOk = checkFfmpeg();
     const stateRes = this.adb(['get-state'], { allowFail: true });
     const deviceState = stateRes.stdout.trim() || stateRes.stderr.trim() || 'offline';
     const deviceOnline = stateRes.status === 0 && deviceState === 'device';
@@ -470,88 +367,14 @@ export class AndroidE2EDriver {
     this.adb(['pull', remoteMp4, localMp4]);
     this.adb(['shell', 'rm', '-f', remoteMp4], { allowFail: true });
 
-    const w = 120;
-    const h = 266;
-    const fps = 20;
-    const frameBytes = w * h * 3;
-    const ff = spawnSync(
-      'ffmpeg',
-      [
-        '-v',
-        'error',
-        '-i',
-        localMp4,
-        '-vf',
-        `fps=${fps},scale=${w}:${h}`,
-        '-f',
-        'rawvideo',
-        '-pix_fmt',
-        'rgb24',
-        'pipe:1',
-      ],
-      { maxBuffer: 64 * 1024 * 1024 },
-    );
-    if (ff.status !== 0 || !ff.stdout) {
-      throw new Error(`ffmpeg video decode failed for ${localMp4}`);
-    }
-    const raw = ff.stdout;
-    const frameCount = Math.floor(raw.length / frameBytes);
-    if (frameCount < 6) {
-      throw new Error(`Too few frames decoded for ${label}: ${frameCount}`);
-    }
-
-    const firstOff = 0;
-    const lastOff = (frameCount - 1) * frameBytes;
-    const startToEndDiff = this.frameMad(raw, raw, firstOff, lastOff, frameBytes);
-    if (startToEndDiff < minDiff) {
-      throw new Error(
-        `Transition "${label}" did not visibly change screen (MAD=${startToEndDiff.toFixed(2)} < ${minDiff})`,
-      );
-    }
-
-    // Detect 1-frame full-screen flash: frame i reaches settled destination (diffToEnd < 7)
-    // and a later frame j > i snaps back to the starting screen (diffToStart < 7).
-    let reachedEndAt = -1;
-    let blankFrameAt = -1;
-    const endThreshold = Math.min(7, startToEndDiff * 0.25);
-    const startThreshold = Math.min(7, startToEndDiff * 0.25);
-
-    for (let i = 1; i < frameCount - 1; i += 1) {
-      const off = i * frameBytes;
-      const dStart = this.frameMad(raw, raw, off, firstOff, frameBytes);
-      const dEnd = this.frameMad(raw, raw, off, lastOff, frameBytes);
-
-      // Check for blank solid-color frame (variance near zero)
-      let sum = 0;
-      let sumSq = 0;
-      const pixels = w * h;
-      for (let p = 0; p < frameBytes; p += 3) {
-        const luma = 0.299 * raw[off + p] + 0.587 * raw[off + p + 1] + 0.114 * raw[off + p + 2];
-        sum += luma;
-        sumSq += luma * luma;
-      }
-      const mean = sum / pixels;
-      const std = Math.sqrt(Math.max(0, sumSq / pixels - mean * mean));
-      if (std < 3.5 && blankFrameAt === -1) {
-        blankFrameAt = i;
-      }
-
-      if (reachedEndAt === -1) {
-        if (dEnd < endThreshold && dStart > startToEndDiff * 0.6) {
-          reachedEndAt = i;
-        }
-      } else if (dStart < startThreshold && dEnd > startToEndDiff * 0.6) {
-        throw new Error(
-          `ROUTING_FLASH_DETECTED in "${label}": destination flashed at frame ${reachedEndAt} (${(reachedEndAt / fps).toFixed(2)}s) then reverted to origin at frame ${i} (${(i / fps).toFixed(2)}s). Video: ${localMp4}`,
-        );
-      }
-    }
-
-    if (blankFrameAt !== -1) {
-      throw new Error(
-        `BLANK_FRAME_FLASH in "${label}" at frame ${blankFrameAt} (${(blankFrameAt / fps).toFixed(2)}s). Video: ${localMp4}`,
-      );
-    }
+    const { frameCount, startToEndDiff } = analyzeVideoTransition(localMp4, {
+      label,
+      fps: 20,
+      width: 120,
+      height: 266,
+      minDiff,
+      minFrames: 6,
+    });
 
     // Clean up MP4 on pass to keep artifacts tidy
     if (existsSync(localMp4)) {

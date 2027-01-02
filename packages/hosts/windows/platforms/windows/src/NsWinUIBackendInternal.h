@@ -30,6 +30,7 @@
 #include <winrt/Windows.UI.Text.h>
 #include <winrt/Windows.UI.Xaml.Interop.h>
 #include <winrt/Microsoft.UI.h>
+#include <winrt/Microsoft.UI.Composition.h>
 #include <winrt/Microsoft.UI.Interop.h>
 #include <winrt/Microsoft.UI.Content.h>
 #include <winrt/Microsoft.UI.Dispatching.h>
@@ -43,10 +44,12 @@
 #include <winrt/Microsoft.UI.Xaml.Markup.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
+#include <winrt/Microsoft.UI.Xaml.Shapes.h>
 #include <winrt/Microsoft.UI.Xaml.XamlTypeInfo.h>
 
 #include "NsDesktopEngine.h"
 
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <exception>
@@ -77,9 +80,11 @@ namespace muxh = winrt::Microsoft::UI::Xaml::Hosting;
 namespace muxi = winrt::Microsoft::UI::Xaml::Input;
 namespace muxm = winrt::Microsoft::UI::Xaml::Media;
 namespace muxmi = winrt::Microsoft::UI::Xaml::Media::Imaging;
+namespace muxs = winrt::Microsoft::UI::Xaml::Shapes;
 namespace muxa = winrt::Microsoft::UI::Xaml::Automation;
 namespace muxap = winrt::Microsoft::UI::Xaml::Automation::Peers;
 namespace mud = winrt::Microsoft::UI::Dispatching;
+namespace muc = winrt::Microsoft::UI::Composition;
 
 inline constexpr const wchar_t* kHostWindowClass = L"NativeScriptWinUI3HostWindow";
 inline constexpr float kWinUIPi = 3.14159265358979323846f;
@@ -101,7 +106,9 @@ struct NsWinUIIslandApp
   }
 };
 
-// Process/thread-wide WinUI 3 Island runtime singletons (must stay alive across windows in-proc)
+class NsWinUIPlatformBackend;
+
+// Process/thread-wide WinUI 3 Island runtime singletons (orderly shutdown via napi env cleanup hook)
 struct WinUI3RuntimeSingleton {
   bool bootstrapped = false;
   bool classRegistered = false;
@@ -113,6 +120,7 @@ struct WinUI3RuntimeSingleton {
   muxh::WindowsXamlManager xamlManager{ nullptr };
   ComPtr<IDWriteFactory> dwriteFactory;
   ComPtr<IWICImagingFactory> wicFactory;
+  std::vector<NsWinUIPlatformBackend*> activeBackends;
 };
 
 struct DecodedImagePixels {
@@ -223,6 +231,8 @@ struct WinUIViewRecord {
   muxc::Canvas childCanvas{ nullptr };              // Child host Canvas for containers & ScrollViewer
   muxm::CompositeTransform compositeTransform{ nullptr };
   muxm::ThemeShadow themeShadow{ nullptr };
+  muc::SpriteVisual shadowVisual{ nullptr };
+  muxs::Rectangle dashedBorderRect{ nullptr };
 
   // Dynamic widget plugin reference (when kind == NodeKind::Dynamic)
   std::shared_ptr<NsDesktopWidgetPlugin> plugin;
@@ -242,6 +252,13 @@ struct WinUIViewRecord {
   float opacity = 1.0f;
   uint8_t visibility = 0; // 0=visible, 1=hidden, 2=collapsed
   int32_t zIndex = 0;
+  uint8_t borderStyle = NS_MASON_BORDER_SOLID;
+  uint8_t cursor = NS_MASON_CURSOR_AUTO;
+  uint32_t gestureMask = 0u;
+  uint32_t swipeDirectionMask = SWIPE_DIR_ALL;
+  float textIndent = 0.0f;
+  uint32_t caretColor = 0u;
+  std::string bgImageUrl;
 
   // Transform state (host OP_HOST_SET_TRANSFORM + CSS transform)
   float scaleX = 1.0f;
@@ -311,6 +328,13 @@ struct WinUIViewRecord {
   winrt::event_token lostFocusToken{};
   winrt::event_token viewChangedToken{};
   winrt::event_token pointerReleasedToken{};
+  winrt::event_token doubleTappedToken{};
+  winrt::event_token holdingToken{};
+  winrt::event_token manipulationStartedToken{};
+  winrt::event_token manipulationDeltaToken{};
+  winrt::event_token manipulationCompletedToken{};
+  winrt::event_token pointerEnteredToken{};
+  winrt::event_token pointerExitedToken{};
 };
 
 /* ============================================================================
@@ -335,6 +359,13 @@ public:
   float getWidth() const override { return clientWidthDip_; }
   float getHeight() const override { return clientHeightDip_; }
   bool captureScreenshot(const std::string& pngPath, std::string& errOut) override;
+  bool captureBurstFrames(
+    uint32_t count,
+    uint32_t intervalMs,
+    const std::string& outDir,
+    std::vector<std::string>& outPaths,
+    std::string& errOut
+  ) override;
   void setAnimationTickActive(bool active) override;
   NsDialogResult showDialog(const NsDialogOptions& opts) override;
   bool applyNodeA11y(uint32_t nodeId, const NsNodeA11y& a11y) override;
@@ -386,6 +417,11 @@ public:
     const uint8_t* slabData,
     uint32_t slabLen
   ) override;
+  void setGestureMask(
+    uint32_t nodeId,
+    uint32_t mask,
+    uint32_t swipeDirectionMask = SWIPE_DIR_ALL
+  ) override;
   ns_measure_size_t measureNativeView(
     uint32_t nodeId,
     float knownW,
@@ -408,6 +444,10 @@ public:
   void simulateScroll(float x, float y, float deltaY, float deltaX) override;
   void simulateText(const std::string& utf8Text) override;
   void simulateKey(uint32_t keyCode) override;
+  void simulatePointer(NsPointerPhase phase, float x, float y, uint32_t pointerId = 0) override;
+  void simulateDrag(float x1, float y1, float x2, float y2, uint32_t steps = 10, uint32_t durationMs = 160) override;
+  void simulateSwipe(float x1, float y1, float x2, float y2, uint32_t durationMs = 120) override;
+  void simulateLongPress(float x, float y) override;
 
 private:
   // Internal helpers
@@ -434,9 +474,18 @@ private:
   void applyTypography(WinUIViewRecord& rec);
   void applyTextAlignment(WinUIViewRecord& rec);
   void applyTextWrappingAndLines(WinUIViewRecord& rec);
+  void applyBorderStyleOverlay(WinUIViewRecord& rec);
+  void applyCursorEvents(WinUIViewRecord& rec);
+  void applyWin32Cursor(uint8_t cursorMode);
   void loadImageSource(WinUIViewRecord& rec, const std::string& src);
+  void loadBackgroundImageUrl(WinUIViewRecord& rec, const std::string& url);
+  void applyDecodedImageToNode(uint32_t nodeId, const std::string& expectedSrc, const std::shared_ptr<const DecodedImagePixels>& decoded);
+  void applyDecodedBgImageToNode(uint32_t nodeId, const std::string& expectedUrl, const std::shared_ptr<const DecodedImagePixels>& decoded);
+  bool captureClientFrameToBuffer(int& outW, int& outH, bool allowWaitFlush, std::string& errOut);
+  void releaseCaptureSurface();
 
   uint32_t findInteractiveViewAt(float x, float y) const;
+  uint32_t findGestureViewAt(float x, float y, uint32_t requiredMask) const;
   uint32_t findScrollViewAt(float x, float y) const;
 
   static LRESULT CALLBACK hostWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -462,7 +511,28 @@ private:
   float clientHeightDip_ = 800.0f;
   float dpiScale_ = 1.0f;
   uint32_t focusedNodeId_ = 0;
+  uint8_t activeCursor_ = NS_MASON_CURSOR_AUTO;
 
+  // Reusable offscreen capture surface (zero per-frame GDI allocation)
+  HDC captureMemDc_ = nullptr;
+  HBITMAP captureDib_ = nullptr;
+  HGDIOBJ captureOldBmp_ = nullptr;
+  uint8_t* captureBits_ = nullptr;
+  int captureW_ = 0;
+  int captureH_ = 0;
+
+  // Synthetic E2E pointer tracking
+  bool synthPointerDown_ = false;
+  uint32_t synthPointerNodeId_ = 0;
+  float synthStartX_ = 0.0f;
+  float synthStartY_ = 0.0f;
+  float synthLastX_ = 0.0f;
+  float synthLastY_ = 0.0f;
+  bool synthPanActive_ = false;
+  uint32_t synthLastTapNodeId_ = 0;
+  int64_t synthLastTapMs_ = 0;
+
+  std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);
   std::unordered_map<uint32_t, std::unique_ptr<WinUIViewRecord>> views_;
 };
 

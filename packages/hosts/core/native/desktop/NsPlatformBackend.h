@@ -414,6 +414,23 @@ public:
     (void)slabLen;
   }
 
+  /**
+   * Configure active `0xA8` gesture recognizers for `nodeId`.
+   * `mask` uses `DesktopGestureMaskBits` (`GESTURE_MASK_TAP`..`GESTURE_MASK_ROTATION`);
+   * `swipeDirectionMask` uses `DesktopSwipeDirBits` (`SWIPE_DIR_RIGHT`..`SWIPE_DIR_DOWN`).
+   */
+  virtual void setGestureMask(
+    uint32_t /*nodeId*/,
+    uint32_t /*mask*/,
+    uint32_t /*swipeDirectionMask*/ = SWIPE_DIR_ALL
+  ) {}
+
+  /** Report backend CSS rebuild count & cumulative duration into `NsDesktopStats`. */
+  virtual void getBackendCssStats(uint64_t& rebuildCount, double& rebuildMs) const {
+    rebuildCount = 0;
+    rebuildMs = 0.0;
+  }
+
   // --------------------------------------------------------------------------
   // Native Measurement (for Rust ns-mason-core v2 & public measureText API)
   // --------------------------------------------------------------------------
@@ -460,6 +477,28 @@ public:
   virtual void flushPresentation() {}
 
   /**
+   * Optional backend UI tree JSON dump. Return empty string to use
+   * `NsDesktopEngine::dumpTreeJson()`'s canonical tree serializer.
+   */
+  virtual std::string dumpTreeJson() const { return {}; }
+
+  /**
+   * Fast offscreen burst capture (e.g. 20 FPS transition flash detection).
+   * Writes `count` PNGs into `outDir` spaced by `intervalMs` and populates `outPaths`.
+   */
+  virtual bool captureBurstFrames(
+    uint32_t /*count*/,
+    uint32_t /*intervalMs*/,
+    const std::string& /*outDir*/,
+    std::vector<std::string>& outPaths,
+    std::string& errOut
+  ) {
+    outPaths.clear();
+    errOut = "captureBurstFrames not implemented on this backend";
+    return false;
+  }
+
+  /**
    * Synthetic interaction hooks for automated E2E tests driving real OS controls
    * (coordinates are in top-level window client DIPs).
    */
@@ -468,6 +507,28 @@ public:
   virtual void simulateScroll(float /*x*/, float /*y*/, float /*deltaY*/, float /*deltaX*/) {}
   virtual void simulateText(const std::string& /*utf8Text*/) {}
   virtual void simulateKey(uint32_t /*keyCode*/) {}
+  virtual void simulatePointer(
+    NsPointerPhase /*phase*/,
+    float /*x*/,
+    float /*y*/,
+    uint32_t /*pointerId*/ = 0
+  ) {}
+  virtual void simulateDrag(
+    float /*x1*/,
+    float /*y1*/,
+    float /*x2*/,
+    float /*y2*/,
+    uint32_t /*steps*/ = 10,
+    uint32_t /*durationMs*/ = 160
+  ) {}
+  virtual void simulateSwipe(
+    float /*x1*/,
+    float /*y1*/,
+    float /*x2*/,
+    float /*y2*/,
+    uint32_t /*durationMs*/ = 120
+  ) {}
+  virtual void simulateLongPress(float /*x*/, float /*y*/) {}
 };
 
 /**
@@ -476,5 +537,9 @@ public:
  * - Linux:   `packages/hosts/linux/platforms/linux/src/NsGtk4Backend.cpp`
  */
 std::unique_ptr<NsPlatformViewBackend> nsCreatePlatformViewBackend(NsDesktopEngine* engine);
+
+using NsPlatformShutdownHookFn = void (*)() noexcept;
+void nsRegisterPlatformShutdownHook(NsPlatformShutdownHookFn fn) noexcept;
+void nsInvokePlatformShutdownHooks() noexcept;
 
 } // namespace ns::desktop

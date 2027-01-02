@@ -3,8 +3,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  MASON_WINDOWS_BATCH_WINUI_SOURCE_FILES,
   MASON_WINDOWS_METADATA,
   getMasonWindowsBatchWinUISourcePath,
+  getMasonWindowsBatchWinUISourcePaths,
   getMasonWindowsMasonDllPath,
   getMasonWindowsMasonWinmdPath,
   getMasonWindowsPackageRoot,
@@ -76,6 +78,10 @@ describe('@ns-experiment/layout-mason-windows companion package', () => {
     expect(fs.existsSync(path.join(platDir, 'x64', 'ns_mason_core.dll'))).toBe(false);
     expect(fs.existsSync(path.join(platDir, 'native', 'x64', 'ns_mason_core.dll'))).toBe(false);
 
+    const props = fs.readFileSync(propsPath, 'utf8');
+    expect(props).not.toContain('NsMasonV2WinUI.cs');
+    expect(props).not.toContain('ns_mason_core.dll');
+
     const targets = fs.readFileSync(targetsPath, 'utf8');
     expect(targets).not.toContain('NsMasonV2WinUI.cs');
     expect(targets).not.toContain('ns_mason_core.dll');
@@ -104,7 +110,13 @@ describe('@ns-experiment/layout-mason-windows companion package', () => {
       .readdirSync(srcDir)
       .filter((f) => /^NsMasonBatchWinUI.*\.cs$/.test(f))
       .sort();
-    expect(csFiles.length).toBeGreaterThanOrEqual(1);
+    expect(MASON_WINDOWS_BATCH_WINUI_SOURCE_FILES).toHaveLength(5);
+    const exposedPaths = getMasonWindowsBatchWinUISourcePaths();
+    expect(exposedPaths).toHaveLength(5);
+    for (const p of exposedPaths) {
+      expect(fs.existsSync(p), `expected WinUI source file ${p}`).toBe(true);
+    }
+    expect(csFiles).toEqual([...MASON_WINDOWS_BATCH_WINUI_SOURCE_FILES].sort());
     const cs = csFiles.map((f) => fs.readFileSync(path.join(srcDir, f), 'utf8')).join('\n');
 
     expect(cs).toContain('namespace NativeScript.Experiment.Mason');
@@ -153,9 +165,17 @@ describe('@ns-experiment/layout-mason-windows companion package', () => {
       'SimulateEvent(',
       'SetFontDir(',
       'GetFontDir(',
+      'SetViewportBasis(double width, double height, double baseFontSize, double deviceScale)',
+      'GetBatchStatsJson()',
     ];
     for (const method of hostMethods) {
       expect(cs).toContain(method);
+    }
+
+    // Real zero-allocation batch timing telemetry in GetBatchStatsJson()
+    expect(cs).toContain('Stopwatch.GetTimestamp()');
+    for (const field of ['totalExecMs', 'lastExecMs', 'maxExecMs', 'p95ExecMs', 'rewriteCount']) {
+      expect(cs).toContain(`\\"${field}\\":`);
     }
   });
 

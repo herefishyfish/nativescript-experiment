@@ -43,6 +43,7 @@ export interface CreatePodcastStoreOptions {
   readonly offlineOnly?: boolean | undefined;
   readonly autoTickMs?: number | undefined;
   readonly forceHeadlessAudio?: boolean | undefined;
+  readonly desktopPlayback?: boolean | undefined;
   readonly initialTheme?: ThemeMode | undefined;
 }
 
@@ -144,6 +145,7 @@ export function createPodcastStore(options: CreatePodcastStoreOptions = {}) {
     },
     {
       forceHeadless: options.forceHeadlessAudio ?? false,
+      desktopPlayback: options.desktopPlayback ?? false,
       autoTickMs: options.autoTickMs ?? 0,
     },
   );

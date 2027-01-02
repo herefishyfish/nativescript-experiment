@@ -6,12 +6,17 @@
   "main": "src/app.ts",
   "scripts": {
     "build": "vite build",
+    "build:desktop": "vite build --config vite.desktop.config.ts",
+    "desktop": "node run-desktop.mjs",
+    "desktop:smoke": "node run-desktop.mjs --smoke --hidden",
+    "desktop:smoke:linux": "node run-desktop.mjs --platform=linux --smoke --hidden",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "android:build": "node ../../scripts/build-android-app.mjs . --app-id=org.nativescript.experiment.blueskyreact --app-name=\"Bluesky React\" --abis=arm64-v8a --release",
     "android:build:standard": "node ../../scripts/build-android-app.mjs . --app-id=org.nativescript.experiment.blueskyreact --app-name=\"Bluesky React\" --backend=standard --abis=arm64-v8a --release"
   },
   "dependencies": {
     "@ns-experiment/core": "workspace:*",
+    "@ns-experiment/host": "workspace:*",
     "@ns-experiment/image-cache": "workspace:*",
     "@ns-experiment/kernel": "workspace:*",
     "@ns-experiment/layout-mason": "workspace:*",
@@ -26,6 +31,8 @@
   },
   "devDependencies": {
     "@nativescript/android": "~9.2.0",
+    "@ns-experiment/host-linux": "workspace:*",
+    "@ns-experiment/host-windows": "workspace:*",
     "@ns-experiment/vite-plugin": "workspace:*",
     "@types/react": "^19.3.3",
     "@types/react-reconciler": "^0.34.1",

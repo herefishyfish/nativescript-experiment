@@ -8,6 +8,8 @@ import {
   MASON_LINUX_BATCH_PROTOCOL_VERSION,
   MASON_LINUX_BATCH_SYMBOLS,
   MASON_LINUX_BATCH_SYMBOL_NAMES,
+  MASON_LINUX_GTK_RUNTIME_SYMBOLS,
+  MASON_LINUX_GTK_RUNTIME_SYMBOL_NAMES,
   MASON_LINUX_METADATA,
   MASON_LINUX_MODULAR_HEADER_NAME,
   MASON_LINUX_MODULAR_LIB_NAME,
@@ -83,7 +85,7 @@ describe('@ns-experiment/layout-mason-linux companion package', () => {
     );
   });
 
-  it('stages modular mason_linux.h at platforms/linux/include/ with all 7 MASON_BATCH_PROTOCOL v1 exports', () => {
+  it('stages modular mason_linux.h at platforms/linux/include/ with all 11 MASON_BATCH_PROTOCOL v1 exports and GTK runtime hooks', () => {
     const headerPath = getMasonLinuxHeaderPath();
     const modularHeaderPath = getMasonLinuxModularHeaderPath();
     expect(path.dirname(headerPath)).toBe(getMasonLinuxIncludeDir());
@@ -102,11 +104,13 @@ describe('@ns-experiment/layout-mason-linux companion package', () => {
 
     const header = fs.readFileSync(modularHeaderPath, 'utf8');
     expect(header).toContain('MASON_BATCH_PROTOCOL v1');
+    expect(header).toContain('mason_linux_batch_event_fn');
 
     expect(MASON_LINUX_MODULAR_LIB_NAME).toBe('libmasonkit.so');
     expect(MASON_LINUX_BATCH_PROTOCOL_VERSION).toBe(1);
     expect(MASON_LINUX_BATCH_MAGIC).toBe(0x4d424154);
-    expect(MASON_LINUX_BATCH_SYMBOL_NAMES).toHaveLength(7);
+    expect(MASON_LINUX_BATCH_SYMBOL_NAMES).toHaveLength(11);
+    expect(MASON_LINUX_GTK_RUNTIME_SYMBOL_NAMES).toHaveLength(8);
     expect(MASON_LINUX_BATCH_FFI_DESCRIPTOR.protocolVersion).toBe(1);
     expect(MASON_LINUX_BATCH_FFI_DESCRIPTOR.libraryName).toBe('libmasonkit.so');
 
@@ -115,9 +119,14 @@ describe('@ns-experiment/layout-mason-linux companion package', () => {
       expect(desc.symbol).toBe(sym);
       expect(header, `mason_linux.h must declare ${desc.cSignature}`).toContain(`${desc.cSignature};`);
     }
+    for (const sym of MASON_LINUX_GTK_RUNTIME_SYMBOL_NAMES) {
+      const desc = MASON_LINUX_GTK_RUNTIME_SYMBOLS[sym];
+      expect(desc.symbol).toBe(sym);
+      expect(header, `mason_linux.h must declare ${sym}`).toContain(sym);
+    }
   });
 
-  it('stages modular libmasonkit.so at platforms/linux/lib/x64/ as a valid ELF64 x86-64 shared object exporting all 7 batch symbols', () => {
+  it('stages modular libmasonkit.so at platforms/linux/lib/x64/ as a valid ELF64 x86-64 shared object exporting all 11 batch symbols and GTK runtime hooks', () => {
     const soPath = getMasonLinuxModularLibPath();
     expect(soPath).toBe(
       path.join(
@@ -144,19 +153,40 @@ describe('@ns-experiment/layout-mason-linux companion package', () => {
     expect(buf.readUInt16LE(16)).toBe(3);
     expect(buf.readUInt16LE(18)).toBe(62);
 
-    for (const sym of MASON_LINUX_BATCH_SYMBOL_NAMES) {
+    for (const sym of [...MASON_LINUX_BATCH_SYMBOL_NAMES, ...MASON_LINUX_GTK_RUNTIME_SYMBOL_NAMES]) {
       const needle = Buffer.from(`\0${sym}\0`, 'ascii');
       expect(
         buf.includes(needle),
         `staged libmasonkit.so must export ${sym} in its dynamic symbol table`,
       ).toBe(true);
     }
+
+    // libmasonkit.so has NEEDED: [libfontmanager.so] with RUNPATH: [$ORIGIN],
+    // so libfontmanager.so must be staged alongside it for dlopen to resolve cleanly.
+    const fmPath = path.join(path.dirname(soPath), 'libfontmanager.so');
+    expect(fs.existsSync(fmPath), `missing sibling ${fmPath}`).toBe(true);
+    const fmBuf = fs.readFileSync(fmPath);
+    expect(fmBuf[0]).toBe(0x7f);
+    expect(fmBuf[1]).toBe(0x45);
+    expect(fmBuf[2]).toBe(0x4c);
+    expect(fmBuf[3]).toBe(0x46);
+    expect(fmBuf[4]).toBe(2);
+    expect(fmBuf.readUInt16LE(18)).toBe(62);
   });
 
-  it('validates MASON_BATCH_PROTOCOL v1 version and dispatches FFI calls cleanly via MasonLinuxBatchBridge', () => {
+  it('validates MASON_BATCH_PROTOCOL v1 version and dispatches full FFI parity calls cleanly via MasonLinuxBatchBridge', () => {
     const handle = { ptr: 1 };
     const widgets = new Map<number, unknown>();
     let destroyed = false;
+    let gtkInitialized = 0;
+    let preflight = true;
+    let appFolder = '';
+    const registeredFontDirs: string[] = [];
+    let fontsChangedCalls = 0;
+    let urlLoaderSet: unknown = null;
+    const loadedTextures: Array<{ url: string; len: number }> = [];
+    let eventCb: ((nodeId: number, eventType: string, payloadJson: string) => void) | null = null;
+    const capturedPointers = new Map<number, Set<number>>();
     let lastExecArgs: { cmdLen: number; strLen: number } | null = null;
 
     const mockBindings: MasonLinuxBatchBindings = {
@@ -184,11 +214,65 @@ describe('@ns-experiment/layout-mason-linux companion package', () => {
         out[3] = 44;
         return true;
       },
+      mason_linux_batch_set_event_callback: (_ctx, cb) => {
+        eventCb = cb;
+      },
+      mason_linux_batch_set_pointer_capture: (_ctx, nodeId, pointerId) => {
+        if (!widgets.has(nodeId)) return false;
+        const set = capturedPointers.get(nodeId) ?? new Set<number>();
+        set.add(pointerId);
+        capturedPointers.set(nodeId, set);
+        return true;
+      },
+      mason_linux_batch_release_pointer_capture: (_ctx, nodeId, pointerId) => {
+        if (!widgets.has(nodeId)) return;
+        if (pointerId < 0) {
+          capturedPointers.delete(nodeId);
+          return;
+        }
+        capturedPointers.get(nodeId)?.delete(pointerId);
+      },
+      mason_linux_batch_get_scroll_offset: (_ctx, nodeId, out) => {
+        if (!widgets.has(nodeId)) return false;
+        out[0] = 16;
+        out[1] = 240;
+        return true;
+      },
+      mason_gtk_init: () => {
+        gtkInitialized++;
+      },
+      mason_gtk_get_preflight: () => preflight,
+      mason_gtk_set_preflight: (enabled) => {
+        preflight = enabled;
+      },
+      mason_gtk_css_set_app_folder: (folder) => {
+        appFolder = folder;
+      },
+      mason_gtk_register_fonts: (dir) => {
+        registeredFontDirs.push(dir);
+      },
+      mason_gtk_fonts_changed: () => {
+        fontsChangedCalls++;
+      },
+      mason_gtk_set_url_loader: (cb) => {
+        urlLoaderSet = cb;
+      },
+      mason_gtk_texture_loaded: (url, bytes, len) => {
+        loadedTextures.push({ url, len: bytes ? len : 0 });
+      },
     };
 
-    const bridge = new MasonLinuxBatchBridge(mockBindings);
+    const bridge = new MasonLinuxBatchBridge(mockBindings, {
+      appFolder: '/opt/app',
+      fontDirs: ['/opt/app/fonts'],
+      preflight: false,
+    });
     expect(bridge.protocolVersion).toBe(1);
     expect(bridge.isDestroyed).toBe(false);
+    expect(gtkInitialized).toBe(1);
+    expect(bridge.getPreflight()).toBe(false);
+    expect(appFolder).toBe('/opt/app');
+    expect(registeredFontDirs).toEqual(['/opt/app/fonts']);
 
     const cmds = new Uint8Array(16);
     const strs = new Uint8Array(8);
@@ -201,9 +285,34 @@ describe('@ns-experiment/layout-mason-linux companion package', () => {
     expect(bridge.getWidget(999)).toBeNull();
     expect(bridge.getRect(42)).toEqual({ x: 10, y: 20, width: 120, height: 44 });
     expect(bridge.getRect(999)).toBeNull();
+    expect(bridge.getScrollOffset(42)).toEqual({ x: 16, y: 240 });
+    expect(bridge.getScrollOffset(999)).toBeNull();
+
+    // Pointer capture & release
+    expect(bridge.setPointerCapture(42, 7)).toBe(true);
+    expect(capturedPointers.get(42)?.has(7)).toBe(true);
+    expect(bridge.setPointerCapture(999, 7)).toBe(false);
+    bridge.releasePointerCapture(42, 7);
+    expect(capturedPointers.get(42)?.has(7)).toBe(false);
+
+    // Event callback forwarding
+    const received: Array<{ id: number; type: string; payload: string }> = [];
+    bridge.setEventCallback((id, type, payload) => received.push({ id, type, payload }));
+    eventCb?.(42, 'click', '{"clientX":12}');
+    expect(received).toEqual([{ id: 42, type: 'click', payload: '{"clientX":12}' }]);
+
+    // Font & URL texture loader hooks
+    bridge.notifyFontsChanged();
+    expect(fontsChangedCalls).toBe(1);
+    const urlLoader = () => {};
+    bridge.setUrlLoader(urlLoader);
+    expect(urlLoaderSet).toBe(urlLoader);
+    bridge.notifyTextureLoaded('https://example.com/a.png', new Uint8Array([1, 2, 3]));
+    expect(loadedTextures).toEqual([{ url: 'https://example.com/a.png', len: 3 }]);
 
     bridge.destroy();
     expect(destroyed).toBe(true);
+    expect(eventCb).toBeNull();
     expect(bridge.isDestroyed).toBe(true);
     expect(() => bridge.exec(cmds)).toThrow(/destroyed/);
 

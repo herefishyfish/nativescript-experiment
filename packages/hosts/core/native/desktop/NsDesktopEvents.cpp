@@ -1,7 +1,9 @@
 #include "NsDesktopEngine.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
 
 namespace ns::desktop {
 
@@ -227,6 +229,10 @@ void NsDesktopEngine::onNativeHover(uint32_t nodeId, float x, float y) {
 }
 
 void NsDesktopEngine::onNativeTextChange(uint32_t nodeId, const std::string& utf8Text) {
+  auto it = nodes_.find(nodeId);
+  if (it != nodes_.end()) {
+    it->second.text = utf8Text;
+  }
   NsDesktopEvent ev{};
   ev.type = NsDesktopEventType::TextChange;
   ev.nodeId = nodeId;
@@ -260,6 +266,68 @@ void NsDesktopEngine::onNativeValueEvent(
   ev.nodeId = nodeId;
   ev.eventName = eventName;
   ev.text = rawValue;
+  pushEvent(ev);
+}
+
+void NsDesktopEngine::onNativeGesture(
+  uint32_t nodeId,
+  uint32_t gestureType,
+  int32_t state,
+  float x,
+  float y,
+  float deltaX,
+  float deltaY,
+  float scale,
+  float rotation,
+  uint32_t direction
+) {
+  const char* name = "unknown";
+  switch (gestureType) {
+    case GESTURE_TAP: name = "tap"; break;
+    case GESTURE_DOUBLE_TAP: name = "doubleTap"; break;
+    case GESTURE_LONG_PRESS: name = "longPress"; break;
+    case GESTURE_PAN: name = "pan"; break;
+    case GESTURE_PINCH: name = "pinch"; break;
+    case GESTURE_SWIPE: name = "swipe"; break;
+    case GESTURE_ROTATION: name = "rotation"; break;
+    default: break;
+  }
+  const auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+    std::chrono::system_clock::now().time_since_epoch()
+  ).count();
+
+  char jsonBuf[384];
+  std::snprintf(
+    jsonBuf,
+    sizeof(jsonBuf),
+    "{\"type\":%u,\"name\":\"%s\",\"state\":%d,\"x\":%.2f,\"y\":%.2f,\"deltaX\":%.2f,\"deltaY\":%.2f,\"scale\":%.3f,\"rotation\":%.2f,\"direction\":%u,\"timestamp\":%lld}",
+    gestureType,
+    name,
+    state,
+    static_cast<double>(x),
+    static_cast<double>(y),
+    static_cast<double>(deltaX),
+    static_cast<double>(deltaY),
+    static_cast<double>(scale),
+    static_cast<double>(rotation),
+    direction,
+    static_cast<long long>(nowMs)
+  );
+
+  NsDesktopEvent ev{};
+  ev.type = NsDesktopEventType::Gesture;
+  ev.nodeId = nodeId;
+  ev.eventName = name;
+  ev.text = jsonBuf;
+  ev.gestureType = gestureType;
+  ev.gestureState = state;
+  ev.x = x;
+  ev.y = y;
+  ev.deltaX = deltaX;
+  ev.deltaY = deltaY;
+  ev.scale = scale;
+  ev.rotation = rotation;
+  ev.direction = direction;
   pushEvent(ev);
 }
 
@@ -323,6 +391,43 @@ void NsDesktopEngine::simulateText(const std::string& utf8Text) {
 void NsDesktopEngine::simulateKey(uint32_t keyCode) {
   ensureLayoutUpToDate();
   if (backend_) backend_->simulateKey(keyCode);
+  if (layoutDirty_ || dirty_) render();
+}
+
+void NsDesktopEngine::simulatePointer(NsPointerPhase phase, float x, float y, uint32_t pointerId) {
+  ensureLayoutUpToDate();
+  if (backend_) backend_->simulatePointer(phase, x, y, pointerId);
+  if (layoutDirty_ || dirty_) render();
+}
+
+void NsDesktopEngine::simulateDrag(
+  float x1,
+  float y1,
+  float x2,
+  float y2,
+  uint32_t steps,
+  uint32_t durationMs
+) {
+  ensureLayoutUpToDate();
+  if (backend_) backend_->simulateDrag(x1, y1, x2, y2, steps, durationMs);
+  if (layoutDirty_ || dirty_) render();
+}
+
+void NsDesktopEngine::simulateSwipe(
+  float x1,
+  float y1,
+  float x2,
+  float y2,
+  uint32_t durationMs
+) {
+  ensureLayoutUpToDate();
+  if (backend_) backend_->simulateSwipe(x1, y1, x2, y2, durationMs);
+  if (layoutDirty_ || dirty_) render();
+}
+
+void NsDesktopEngine::simulateLongPress(float x, float y) {
+  ensureLayoutUpToDate();
+  if (backend_) backend_->simulateLongPress(x, y);
   if (layoutDirty_ || dirty_) render();
 }
 

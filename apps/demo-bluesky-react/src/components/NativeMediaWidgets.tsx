@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   StyleProp,
   StyleUnit,
@@ -8,17 +8,30 @@ import {
 } from '@ns-experiment/kernel';
 import {
   ContentView,
+  Image,
+  Text,
+  View,
   useNsReactHost,
   type NsReactInstance,
   type NsReactStyle,
 } from '@ns-experiment/react';
 import {
+  IMAGE_VIEWER_WIDGET_NAME,
   ImageViewerController,
+  VIDEO_PLAYER_WIDGET_NAME,
   VideoPlayerController,
   type MediaImageItem,
   type VideoPlayerProgressEvent,
   type VideoPlayerStateEvent,
 } from '@ns-experiment/widget-media';
+
+function isNativeMediaPluginRegistered(widgetName: string, platform: string | undefined): boolean {
+  if (platform === 'windows' || platform === 'linux' || platform === 'macos') {
+    const reg = getActiveWireRegistry();
+    return Boolean(reg && Object.prototype.hasOwnProperty.call(reg.widgets, widgetName));
+  }
+  return true;
+}
 
 export interface NativeImageViewerProps {
   readonly images: readonly MediaImageItem[];
@@ -42,6 +55,8 @@ export function NativeImageViewer({
   onDragProgress,
 }: NativeImageViewerProps) {
   const host = useNsReactHost();
+  const useNativeViewer = isNativeMediaPluginRegistered(IMAGE_VIEWER_WIDGET_NAME, host?.platform);
+  const [chromeOpen, setChromeOpen] = useState(true);
   const containerRef = useRef<NsReactInstance | null>(null);
   const ctrlRef = useRef<ImageViewerController | null>(null);
 
@@ -57,6 +72,7 @@ export function NativeImageViewer({
   const initRef = useRef({ images, index, backgroundColor });
 
   useEffect(() => {
+    if (!useNativeViewer) return;
     const parent = containerRef.current;
     if (!host || !parent) return;
 
@@ -99,10 +115,11 @@ export function NativeImageViewer({
         // Ignore teardown races.
       }
     };
-  }, [host]);
+  }, [host, useNativeViewer]);
 
   const firstImages = useRef(true);
   useEffect(() => {
+    if (!useNativeViewer) return;
     if (firstImages.current) {
       firstImages.current = false;
       return;
@@ -111,10 +128,11 @@ export function NativeImageViewer({
     if (!ctrl || !host) return;
     ctrl.setImages(images);
     host.flush();
-  }, [host, images]);
+  }, [host, images, useNativeViewer]);
 
   const firstIdx = useRef(true);
   useEffect(() => {
+    if (!useNativeViewer) return;
     if (firstIdx.current) {
       firstIdx.current = false;
       return;
@@ -123,7 +141,41 @@ export function NativeImageViewer({
     if (!ctrl || !host) return;
     ctrl.setIndex(index);
     host.flush();
-  }, [host, index]);
+  }, [host, index, useNativeViewer]);
+
+  if (!useNativeViewer) {
+    const current = images[index] ?? images[0];
+    return (
+      <View
+        onTap={() => {
+          const next = !chromeOpen;
+          setChromeOpen(next);
+          chromeCbRef.current?.(next);
+        }}
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor,
+          alignItems: 'center',
+          justifyContent: 'center',
+          ...style,
+        }}
+      >
+        {current ? (
+          <Image
+            src={current.fullsize || current.thumb || ''}
+            stretch="aspectFit"
+            style={{ width: '100%', height: '100%' }}
+          />
+        ) : (
+          <Text text="No image available" style={{ fontSize: 14, color: '#CBD5E1' }} />
+        )}
+      </View>
+    );
+  }
 
   return (
     <ContentView
@@ -174,6 +226,9 @@ export function NativeVideoPlayer({
   onDragProgress,
 }: NativeVideoPlayerProps) {
   const host = useNsReactHost();
+  const useNativePlayer = isNativeMediaPluginRegistered(VIDEO_PLAYER_WIDGET_NAME, host?.platform);
+  const [desktopPlaying, setDesktopPlaying] = useState(autoplay);
+  const [desktopChromeOpen, setDesktopChromeOpen] = useState(controlsVisible);
   const containerRef = useRef<NsReactInstance | null>(null);
   const ctrlRef = useRef<VideoPlayerController | null>(null);
 
@@ -200,6 +255,17 @@ export function NativeVideoPlayer({
   });
 
   useEffect(() => {
+    if (!useNativePlayer) {
+      stateCbRef.current?.({
+        playing: desktopPlaying,
+        buffering: false,
+        ready: true,
+        muted,
+        positionMs: 0,
+        durationMs: 0,
+      });
+      return;
+    }
     const parent = containerRef.current;
     if (!host || !parent) return;
 
@@ -248,10 +314,11 @@ export function NativeVideoPlayer({
         // Ignore teardown races.
       }
     };
-  }, [host]);
+  }, [host, useNativePlayer, desktopPlaying, muted]);
 
   const firstSrc = useRef(true);
   useEffect(() => {
+    if (!useNativePlayer) return;
     if (firstSrc.current) {
       firstSrc.current = false;
       return;
@@ -262,7 +329,51 @@ export function NativeVideoPlayer({
     if (poster !== undefined) ctrl.setPoster(poster);
     if (aspectRatio !== undefined) ctrl.setAspectRatio(aspectRatio);
     host.flush();
-  }, [aspectRatio, host, poster, src]);
+  }, [aspectRatio, host, poster, src, useNativePlayer]);
+
+  if (!useNativePlayer) {
+    return (
+      <View
+        onTap={() => {
+          const next = !desktopChromeOpen;
+          setDesktopChromeOpen(next);
+          chromeCbRef.current?.(next);
+        }}
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: '#000000',
+          alignItems: 'center',
+          justifyContent: 'center',
+          ...style,
+        }}
+      >
+        {poster ? (
+          <Image src={poster} stretch="aspectFit" style={{ width: '100%', height: '100%' }} />
+        ) : null}
+        <View
+          onTap={() => setDesktopPlaying((p) => !p)}
+          style={{
+            position: 'absolute',
+            paddingTop: 10,
+            paddingBottom: 10,
+            paddingLeft: 18,
+            paddingRight: 18,
+            borderRadius: 20,
+            backgroundColor: '#AA0F172A',
+          }}
+        >
+          <Text
+            text={desktopPlaying ? 'Pause Video (Desktop Preview)' : 'Play Video (Desktop Preview)'}
+            style={{ fontSize: 13, fontWeight: 'bold', color: '#FFFFFF' }}
+          />
+        </View>
+      </View>
+    );
+  }
 
   return (
     <ContentView

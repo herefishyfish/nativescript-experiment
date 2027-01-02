@@ -44,6 +44,9 @@ export const WINDOWS_DESKTOP_HOST_DESCRIPTOR: DesktopHostDescriptor = {
 // Canonical protocol aliases over shared `@ns-experiment/host/desktop`
 export {
   DesktopActivityProp as WindowsActivityProp,
+  DesktopGestureMask as WindowsGestureMask,
+  DesktopGestureProp as WindowsGestureProp,
+  DesktopGestureType as WindowsGestureType,
   DesktopImageProp as WindowsImageProp,
   DesktopInputProp as WindowsInputProp,
   DesktopLayoutOpcode as WindowsLayoutOpcode,
@@ -51,6 +54,7 @@ export {
   DesktopScrollProp as WindowsScrollProp,
   DesktopSliderProp as WindowsSliderProp,
   DesktopStyleProp as WindowsStyleProp,
+  DesktopSwipeDirection as WindowsSwipeDirection,
   DesktopSwitchProp as WindowsSwitchProp,
   DesktopTextProp as WindowsTextProp,
   DesktopViewProp as WindowsViewProp,

@@ -1,12 +1,11 @@
-#include "NsNodeApi.h"
-#include "NsDesktopEngine.h"
+#include "NsDesktopNapiHelpers.h"
 
-#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
 
 using namespace ns::desktop;
+using namespace ns::desktop::napi_helpers;
 
 namespace {
 
@@ -38,203 +37,6 @@ bool UnwrapEngine(napi_env env, napi_value val, NsDesktopEngine** outEngine) {
   }
   *outEngine = box->engine.get();
   return true;
-}
-
-std::string ReadUtf8(napi_env env, napi_value val) {
-  size_t len = 0;
-  if (napi_get_value_string_utf8(env, val, nullptr, 0, &len) != napi_ok) return {};
-  std::string out(len, '\0');
-  if (len > 0) {
-    napi_get_value_string_utf8(env, val, &out[0], len + 1, &len);
-  }
-  return out;
-}
-
-bool GetOptString(napi_env env, napi_value obj, const char* key, std::string& out) {
-  bool has = false;
-  if (napi_has_named_property(env, obj, key, &has) != napi_ok || !has) return false;
-  napi_value v = nullptr;
-  if (napi_get_named_property(env, obj, key, &v) != napi_ok) return false;
-  napi_valuetype t = napi_undefined;
-  if (napi_typeof(env, v, &t) != napi_ok || t != napi_string) return false;
-  out = ReadUtf8(env, v);
-  return true;
-}
-
-bool GetOptInt(napi_env env, napi_value obj, const char* key, int& out) {
-  bool has = false;
-  if (napi_has_named_property(env, obj, key, &has) != napi_ok || !has) return false;
-  napi_value v = nullptr;
-  if (napi_get_named_property(env, obj, key, &v) != napi_ok) return false;
-  napi_valuetype t = napi_undefined;
-  if (napi_typeof(env, v, &t) != napi_ok || t != napi_number) return false;
-  int32_t iv = 0;
-  if (napi_get_value_int32(env, v, &iv) != napi_ok) return false;
-  out = iv;
-  return true;
-}
-
-bool GetOptUint32(napi_env env, napi_value obj, const char* key, uint32_t& out) {
-  bool has = false;
-  if (napi_has_named_property(env, obj, key, &has) != napi_ok || !has) return false;
-  napi_value v = nullptr;
-  if (napi_get_named_property(env, obj, key, &v) != napi_ok) return false;
-  napi_valuetype t = napi_undefined;
-  if (napi_typeof(env, v, &t) != napi_ok || t != napi_number) return false;
-  uint32_t uv = 0;
-  if (napi_get_value_uint32(env, v, &uv) != napi_ok) return false;
-  out = uv;
-  return true;
-}
-
-bool GetOptBool(napi_env env, napi_value obj, const char* key, bool& out) {
-  bool has = false;
-  if (napi_has_named_property(env, obj, key, &has) != napi_ok || !has) return false;
-  napi_value v = nullptr;
-  if (napi_get_named_property(env, obj, key, &v) != napi_ok) return false;
-  napi_valuetype t = napi_undefined;
-  if (napi_typeof(env, v, &t) != napi_ok || t != napi_boolean) return false;
-  return napi_get_value_bool(env, v, &out) == napi_ok;
-}
-
-bool ExtractRingMemory(napi_env env, napi_value arg, void** outData, size_t* outLen) {
-  bool isTa = false;
-  if (napi_is_typedarray(env, arg, &isTa) == napi_ok && isTa) {
-    napi_typedarray_type taType;
-    size_t elemLen = 0, byteOffset = 0;
-    void* data = nullptr;
-    napi_value ab = nullptr;
-    if (napi_get_typedarray_info(env, arg, &taType, &elemLen, &data, &ab, &byteOffset) == napi_ok) {
-      size_t elemSize = 1;
-      if (taType == napi_int16_array || taType == napi_uint16_array) elemSize = 2;
-      else if (taType == napi_int32_array || taType == napi_uint32_array || taType == napi_float32_array) elemSize = 4;
-      else if (taType == napi_float64_array || taType == napi_bigint64_array || taType == napi_biguint64_array) elemSize = 8;
-      *outData = data;
-      *outLen = elemLen * elemSize;
-      return true;
-    }
-  }
-  bool isAb = false;
-  if (napi_is_arraybuffer(env, arg, &isAb) == napi_ok && isAb) {
-    if (napi_get_arraybuffer_info(env, arg, outData, outLen) == napi_ok) return true;
-  }
-  bool isBuf = false;
-  if (napi_is_buffer(env, arg, &isBuf) == napi_ok && isBuf) {
-    if (napi_get_buffer_info(env, arg, outData, outLen) == napi_ok) return true;
-  }
-  if (napi_get_arraybuffer_info(env, arg, outData, outLen) == napi_ok && *outData != nullptr) {
-    return true;
-  }
-  napi_throw_type_error(env, "ERR_DESKTOP_RING_BUF", "Expected SharedArrayBuffer, ArrayBuffer, or Uint8Array");
-  return false;
-}
-
-napi_value StatsToJs(napi_env env, const NsDesktopStats& s) {
-  napi_value obj = nullptr;
-  napi_create_object(env, &obj);
-  napi_value v = nullptr;
-  napi_get_boolean(env, s.open, &v); napi_set_named_property(env, obj, "open", v);
-  napi_create_uint32(env, s.nodeCount, &v); napi_set_named_property(env, obj, "nodeCount", v);
-  napi_create_uint32(env, s.nativeViewCount, &v); napi_set_named_property(env, obj, "nativeViewCount", v);
-  napi_create_double(env, static_cast<double>(s.frameCount), &v); napi_set_named_property(env, obj, "frameCount", v);
-  napi_create_double(env, static_cast<double>(s.width), &v); napi_set_named_property(env, obj, "width", v);
-  napi_create_double(env, static_cast<double>(s.height), &v); napi_set_named_property(env, obj, "height", v);
-  napi_create_double(env, static_cast<double>(s.dpiScale), &v); napi_set_named_property(env, obj, "dpiScale", v);
-  napi_create_double(env, s.lastLayoutMs, &v); napi_set_named_property(env, obj, "lastLayoutMs", v);
-  napi_create_string_utf8(env, s.displayBackend.data(), s.displayBackend.size(), &v);
-  napi_set_named_property(env, obj, "displayBackend", v);
-  napi_create_double(env, static_cast<double>(s.measureCalls), &v);
-  napi_set_named_property(env, obj, "measureCalls", v);
-  napi_create_double(env, static_cast<double>(s.measureCacheHits), &v);
-  napi_set_named_property(env, obj, "measureCacheHits", v);
-  napi_create_uint32(env, s.flattenedNodes, &v);
-  napi_set_named_property(env, obj, "flattenedNodes", v);
-  napi_create_string_utf8(env, s.layoutEngine.data(), s.layoutEngine.size(), &v);
-  napi_set_named_property(env, obj, "layoutEngine", v);
-  return obj;
-}
-
-const char* EventTypeName(NsDesktopEventType t) {
-  switch (t) {
-    case NsDesktopEventType::Tap: return "tap";
-    case NsDesktopEventType::Hover: return "hover";
-    case NsDesktopEventType::TextChange: return "textChange";
-    case NsDesktopEventType::CheckedChange: return "checkedChange";
-    case NsDesktopEventType::ValueChange: return "valueChange";
-    case NsDesktopEventType::Scroll: return "scroll";
-    case NsDesktopEventType::Resize: return "resize";
-    case NsDesktopEventType::Focus: return "focus";
-    case NsDesktopEventType::Blur: return "blur";
-    case NsDesktopEventType::Close: return "close";
-    case NsDesktopEventType::NodeValue: return "nodeValue";
-    case NsDesktopEventType::AnimStart: return "anim:start";
-    case NsDesktopEventType::AnimFinish: return "anim:finish";
-    case NsDesktopEventType::AnimCancel: return "anim:cancel";
-  }
-  return "tap";
-}
-
-napi_value EventToJs(napi_env env, const NsDesktopEvent& ev) {
-  napi_value obj = nullptr;
-  napi_create_object(env, &obj);
-  napi_value v = nullptr;
-  const char* name = EventTypeName(ev.type);
-  napi_create_string_utf8(env, name, std::strlen(name), &v);
-  napi_set_named_property(env, obj, "type", v);
-  napi_create_uint32(env, ev.nodeId, &v);
-  napi_set_named_property(env, obj, "nodeId", v);
-
-  switch (ev.type) {
-    case NsDesktopEventType::Tap:
-    case NsDesktopEventType::Hover:
-      napi_create_double(env, ev.x, &v); napi_set_named_property(env, obj, "x", v);
-      napi_create_double(env, ev.y, &v); napi_set_named_property(env, obj, "y", v);
-      break;
-    case NsDesktopEventType::TextChange:
-      napi_create_string_utf8(env, ev.text.data(), ev.text.size(), &v);
-      napi_set_named_property(env, obj, "text", v);
-      break;
-    case NsDesktopEventType::CheckedChange:
-      napi_get_boolean(env, ev.checked, &v);
-      napi_set_named_property(env, obj, "checked", v);
-      break;
-    case NsDesktopEventType::ValueChange:
-      napi_create_double(env, ev.value, &v);
-      napi_set_named_property(env, obj, "value", v);
-      break;
-    case NsDesktopEventType::Scroll:
-      napi_create_double(env, ev.scrollX, &v); napi_set_named_property(env, obj, "scrollX", v);
-      napi_create_double(env, ev.scrollY, &v); napi_set_named_property(env, obj, "scrollY", v);
-      break;
-    case NsDesktopEventType::Resize:
-      napi_create_double(env, ev.width, &v); napi_set_named_property(env, obj, "width", v);
-      napi_create_double(env, ev.height, &v); napi_set_named_property(env, obj, "height", v);
-      break;
-    case NsDesktopEventType::NodeValue:
-      napi_create_string_utf8(env, ev.eventName.data(), ev.eventName.size(), &v);
-      napi_set_named_property(env, obj, "eventName", v);
-      napi_create_string_utf8(env, ev.text.data(), ev.text.size(), &v);
-      napi_set_named_property(env, obj, "text", v);
-      break;
-    case NsDesktopEventType::AnimStart:
-    case NsDesktopEventType::AnimFinish:
-    case NsDesktopEventType::AnimCancel:
-      napi_create_uint32(env, ev.animId, &v);
-      napi_set_named_property(env, obj, "animId", v);
-      break;
-    default:
-      break;
-  }
-  return obj;
-}
-
-napi_value EventsToJsArray(napi_env env, const std::vector<NsDesktopEvent>& events) {
-  napi_value arr = nullptr;
-  napi_create_array_with_length(env, events.size(), &arr);
-  for (size_t i = 0; i < events.size(); ++i) {
-    napi_set_element(env, arr, static_cast<uint32_t>(i), EventToJs(env, events[i]));
-  }
-  return arr;
 }
 
 napi_value NapiCreateWindow(napi_env env, napi_callback_info info) {
@@ -768,38 +570,197 @@ napi_value NapiSimulateKey(napi_env env, napi_callback_info info) {
   return undef;
 }
 
+napi_value NapiDumpTreeJson(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value argv[1];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  NsDesktopEngine* engine = nullptr;
+  if (argc < 1 || !UnwrapEngine(env, argv[0], &engine)) return nullptr;
+  std::string json = engine->dumpTreeJson();
+  napi_value res = nullptr;
+  napi_create_string_utf8(env, json.data(), json.size(), &res);
+  return res;
+}
+
+napi_value NapiCaptureBurstFrames(napi_env env, napi_callback_info info) {
+  size_t argc = 4;
+  napi_value argv[4];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  NsDesktopEngine* engine = nullptr;
+  if (argc < 4 || !UnwrapEngine(env, argv[0], &engine)) return nullptr;
+  uint32_t count = 0;
+  uint32_t intervalMs = 50;
+  napi_get_value_uint32(env, argv[1], &count);
+  napi_get_value_uint32(env, argv[2], &intervalMs);
+  std::string outDir = ReadUtf8(env, argv[3]);
+  std::vector<std::string> paths;
+  std::string err;
+  if (!engine->captureBurstFrames(count, intervalMs, outDir, paths, err)) {
+    napi_throw_error(env, "ERR_DESKTOP_BURST_CAPTURE", err.c_str());
+    return nullptr;
+  }
+  napi_value arr = nullptr;
+  napi_create_array_with_length(env, paths.size(), &arr);
+  for (size_t i = 0; i < paths.size(); ++i) {
+    napi_value s = nullptr;
+    napi_create_string_utf8(env, paths[i].data(), paths[i].size(), &s);
+    napi_set_element(env, arr, static_cast<uint32_t>(i), s);
+  }
+  return arr;
+}
+
+napi_value NapiSetAnimatorDurationScale(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value argv[2];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  NsDesktopEngine* engine = nullptr;
+  if (argc < 2 || !UnwrapEngine(env, argv[0], &engine)) return nullptr;
+  double scale = 1.0;
+  napi_get_value_double(env, argv[1], &scale);
+  engine->setAnimatorDurationScale(static_cast<float>(scale));
+  napi_value undef = nullptr;
+  napi_get_undefined(env, &undef);
+  return undef;
+}
+
+napi_value NapiGetAnimatorDurationScale(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value argv[1];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  NsDesktopEngine* engine = nullptr;
+  if (argc < 1 || !UnwrapEngine(env, argv[0], &engine)) return nullptr;
+  napi_value v = nullptr;
+  napi_create_double(env, static_cast<double>(engine->getAnimatorDurationScale()), &v);
+  return v;
+}
+
+napi_value NapiSimulatePointer(napi_env env, napi_callback_info info) {
+  size_t argc = 5;
+  napi_value argv[5];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  NsDesktopEngine* engine = nullptr;
+  if (argc < 4 || !UnwrapEngine(env, argv[0], &engine)) return nullptr;
+  NsPointerPhase phase = ParsePointerPhase(env, argv[1]);
+  double x = 0.0, y = 0.0;
+  uint32_t pointerId = 0;
+  napi_get_value_double(env, argv[2], &x);
+  napi_get_value_double(env, argv[3], &y);
+  if (argc >= 5) napi_get_value_uint32(env, argv[4], &pointerId);
+  engine->simulatePointer(phase, static_cast<float>(x), static_cast<float>(y), pointerId);
+  napi_value undef = nullptr;
+  napi_get_undefined(env, &undef);
+  return undef;
+}
+
+napi_value NapiSimulateDrag(napi_env env, napi_callback_info info) {
+  size_t argc = 7;
+  napi_value argv[7];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  NsDesktopEngine* engine = nullptr;
+  if (argc < 5 || !UnwrapEngine(env, argv[0], &engine)) return nullptr;
+  double x1 = 0.0, y1 = 0.0, x2 = 0.0, y2 = 0.0;
+  uint32_t steps = 10, durationMs = 160;
+  napi_get_value_double(env, argv[1], &x1);
+  napi_get_value_double(env, argv[2], &y1);
+  napi_get_value_double(env, argv[3], &x2);
+  napi_get_value_double(env, argv[4], &y2);
+  if (argc >= 6) napi_get_value_uint32(env, argv[5], &steps);
+  if (argc >= 7) napi_get_value_uint32(env, argv[6], &durationMs);
+  engine->simulateDrag(
+    static_cast<float>(x1), static_cast<float>(y1),
+    static_cast<float>(x2), static_cast<float>(y2),
+    steps, durationMs
+  );
+  napi_value undef = nullptr;
+  napi_get_undefined(env, &undef);
+  return undef;
+}
+
+napi_value NapiSimulateSwipe(napi_env env, napi_callback_info info) {
+  size_t argc = 6;
+  napi_value argv[6];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  NsDesktopEngine* engine = nullptr;
+  if (argc < 5 || !UnwrapEngine(env, argv[0], &engine)) return nullptr;
+  double x1 = 0.0, y1 = 0.0, x2 = 0.0, y2 = 0.0;
+  uint32_t durationMs = 120;
+  napi_get_value_double(env, argv[1], &x1);
+  napi_get_value_double(env, argv[2], &y1);
+  napi_get_value_double(env, argv[3], &x2);
+  napi_get_value_double(env, argv[4], &y2);
+  if (argc >= 6) napi_get_value_uint32(env, argv[5], &durationMs);
+  engine->simulateSwipe(
+    static_cast<float>(x1), static_cast<float>(y1),
+    static_cast<float>(x2), static_cast<float>(y2),
+    durationMs
+  );
+  napi_value undef = nullptr;
+  napi_get_undefined(env, &undef);
+  return undef;
+}
+
+napi_value NapiSimulateLongPress(napi_env env, napi_callback_info info) {
+  size_t argc = 3;
+  napi_value argv[3];
+  napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  NsDesktopEngine* engine = nullptr;
+  if (argc < 3 || !UnwrapEngine(env, argv[0], &engine)) return nullptr;
+  double x = 0.0, y = 0.0;
+  napi_get_value_double(env, argv[1], &x);
+  napi_get_value_double(env, argv[2], &y);
+  engine->simulateLongPress(static_cast<float>(x), static_cast<float>(y));
+  napi_value undef = nullptr;
+  napi_get_undefined(env, &undef);
+  return undef;
+}
+
 napi_value InitModule(napi_env env, napi_value exports) {
   napi_property_descriptor props[] = {
-    { "createWindow",          nullptr, NapiCreateWindow,          nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "destroyWindow",         nullptr, NapiDestroyWindow,         nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "flushRing",             nullptr, NapiFlushRing,             nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "pumpEvents",            nullptr, NapiPumpEvents,            nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "pollEvents",            nullptr, NapiPollEvents,            nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "render",                nullptr, NapiRender,                nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "setTitle",              nullptr, NapiSetTitle,              nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "setDarkMode",           nullptr, NapiSetDarkMode,           nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "resize",                nullptr, NapiResize,                nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "getStats",              nullptr, NapiGetStats,              nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "getNodeRect",           nullptr, NapiGetNodeRect,           nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "createWindow",            nullptr, NapiCreateWindow,            nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "destroyWindow",           nullptr, NapiDestroyWindow,           nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "flushRing",               nullptr, NapiFlushRing,               nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "pumpEvents",              nullptr, NapiPumpEvents,              nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "pollEvents",              nullptr, NapiPollEvents,              nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "render",                  nullptr, NapiRender,                  nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "setTitle",                nullptr, NapiSetTitle,                nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "setDarkMode",             nullptr, NapiSetDarkMode,             nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "resize",                  nullptr, NapiResize,                  nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "getStats",                nullptr, NapiGetStats,                nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "getNodeRect",             nullptr, NapiGetNodeRect,             nullptr, nullptr, nullptr, napi_default, nullptr },
     { "getNativeViewClass",      nullptr, NapiGetNativeViewClass,      nullptr, nullptr, nullptr, napi_default, nullptr },
     { "getNativeViewHandle",     nullptr, NapiGetNativeViewHandle,     nullptr, nullptr, nullptr, napi_default, nullptr },
     { "getNodeA11y",             nullptr, NapiGetNodeA11y,             nullptr, nullptr, nullptr, napi_default, nullptr },
     { "getNodeVisualState",      nullptr, NapiGetNodeVisualState,      nullptr, nullptr, nullptr, napi_default, nullptr },
     { "getActiveAnimationCount", nullptr, NapiGetActiveAnimationCount, nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "setAnimatorDurationScale",nullptr, NapiSetAnimatorDurationScale,nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "getAnimatorDurationScale",nullptr, NapiGetAnimatorDurationScale,nullptr, nullptr, nullptr, napi_default, nullptr },
     { "showDialog",              nullptr, NapiShowDialog,              nullptr, nullptr, nullptr, napi_default, nullptr },
     { "isDarkMode",              nullptr, NapiIsDarkMode,              nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "registerDynamicWidget", nullptr, NapiRegisterDynamicWidget, nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "syncWireRegistry",      nullptr, NapiSyncWireRegistry,      nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "getWireRegistryJson",   nullptr, NapiSyncWireRegistry,      nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "measureText",           nullptr, NapiMeasureText,           nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "captureScreenshot",     nullptr, NapiCaptureScreenshot,     nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "simulateClick",         nullptr, NapiSimulateClick,         nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "simulateMove",          nullptr, NapiSimulateMove,          nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "simulateScroll",        nullptr, NapiSimulateScroll,        nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "simulateText",          nullptr, NapiSimulateText,          nullptr, nullptr, nullptr, napi_default, nullptr },
-    { "simulateKey",           nullptr, NapiSimulateKey,           nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "registerDynamicWidget",   nullptr, NapiRegisterDynamicWidget,   nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "syncWireRegistry",        nullptr, NapiSyncWireRegistry,        nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "getWireRegistryJson",     nullptr, NapiSyncWireRegistry,        nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "measureText",             nullptr, NapiMeasureText,             nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "captureScreenshot",       nullptr, NapiCaptureScreenshot,       nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "captureBurstFrames",      nullptr, NapiCaptureBurstFrames,      nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "dumpTreeJson",            nullptr, NapiDumpTreeJson,            nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "simulateClick",           nullptr, NapiSimulateClick,           nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "simulateMove",            nullptr, NapiSimulateMove,            nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "simulateScroll",          nullptr, NapiSimulateScroll,          nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "simulateText",            nullptr, NapiSimulateText,            nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "simulateKey",             nullptr, NapiSimulateKey,             nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "simulatePointer",         nullptr, NapiSimulatePointer,         nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "simulateDrag",            nullptr, NapiSimulateDrag,            nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "simulateSwipe",           nullptr, NapiSimulateSwipe,           nullptr, nullptr, nullptr, napi_default, nullptr },
+    { "simulateLongPress",       nullptr, NapiSimulateLongPress,       nullptr, nullptr, nullptr, napi_default, nullptr },
   };
   napi_define_properties(env, exports, sizeof(props) / sizeof(props[0]), props);
+  napi_add_env_cleanup_hook(
+    env,
+    [](void*) {
+      nsInvokePlatformShutdownHooks();
+    },
+    nullptr
+  );
   return exports;
 }
 

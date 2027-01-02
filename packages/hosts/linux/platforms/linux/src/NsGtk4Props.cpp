@@ -6,7 +6,7 @@
 namespace ns::desktop {
 
 // --------------------------------------------------------------------------
-// Real Native Property Setters
+// Real Native Property Setters (Zero inline CSS rebuilds — coalesced in endLayoutBatch)
 // --------------------------------------------------------------------------
 
 void Gtk4PlatformViewBackend::setHostProp(
@@ -25,38 +25,53 @@ void Gtk4PlatformViewBackend::setHostProp(
 
   switch (opcode) {
     case OP_HOST_SET_BG_COLOR:
-      e.style.hasBgColor = true;
-      e.style.bgColor = arg0;
-      e.cssDirty = true;
-      break;
-
-    case OP_HOST_SET_OPACITY:
-      e.style.opacity = gtkClamp01(gtkBitsToFloat(arg0));
-      if (e.style.visibility != 1) {
-        gtk_widget_set_opacity(e.widget, static_cast<double>(e.style.opacity));
+      if (!e.style.hasBgColor || e.style.bgColor != arg0) {
+        e.style.hasBgColor = true;
+        e.style.bgColor = arg0;
+        markNodeCssDirty(e);
       }
       break;
 
-    case OP_HOST_SET_VISIBILITY: {
-      uint8_t vis = static_cast<uint8_t>(arg0 & 0xffu);
-      e.style.visibility = vis;
-      if (vis == 2) {
-        gtk_widget_set_visible(e.widget, FALSE);
-      } else if (vis == 1) {
-        gtk_widget_set_visible(e.widget, TRUE);
-        gtk_widget_set_opacity(e.widget, 0.0);
-      } else {
-        gtk_widget_set_visible(e.widget, TRUE);
-        gtk_widget_set_opacity(e.widget, static_cast<double>(e.style.opacity));
+    case OP_HOST_SET_OPACITY: {
+      float nextOp = gtkClamp01(gtkBitsToFloat(arg0));
+      if (std::fabs(nextOp - e.style.opacity) > 1e-4f) {
+        e.style.opacity = nextOp;
+        if (e.style.visibility != 1) {
+          gtk_widget_set_opacity(e.widget, static_cast<double>(e.style.opacity));
+          presentationDirty_ = true;
+        }
       }
       break;
     }
 
-    case OP_HOST_SET_CLIP:
-      gtk_widget_set_overflow(
-        e.widget, (arg0 != 0u) ? GTK_OVERFLOW_HIDDEN : GTK_OVERFLOW_VISIBLE
-      );
+    case OP_HOST_SET_VISIBILITY: {
+      uint8_t vis = static_cast<uint8_t>(arg0 & 0xffu);
+      if (vis != e.style.visibility) {
+        e.style.visibility = vis;
+        if (vis == 2) {
+          gtk_widget_set_visible(e.widget, FALSE);
+        } else if (vis == 1) {
+          gtk_widget_set_visible(e.widget, TRUE);
+          gtk_widget_set_opacity(e.widget, 0.0);
+        } else {
+          gtk_widget_set_visible(e.widget, TRUE);
+          gtk_widget_set_opacity(e.widget, static_cast<double>(e.style.opacity));
+        }
+        presentationDirty_ = true;
+      }
       break;
+    }
+
+    case OP_HOST_SET_CLIP: {
+      int wantOverflow = (arg0 != 0u) ? 1 : 0;
+      if (e.appliedOverflow != wantOverflow) {
+        e.appliedOverflow = wantOverflow;
+        gtk_widget_set_overflow(
+          e.widget, (arg0 != 0u) ? GTK_OVERFLOW_HIDDEN : GTK_OVERFLOW_VISIBLE
+        );
+      }
+      break;
+    }
 
     case OP_HOST_SET_A11Y_STR: {
       if (slabData && slabLen > 0u) {
@@ -69,6 +84,9 @@ void Gtk4PlatformViewBackend::setHostProp(
           gtk_accessible_update_property(
             GTK_ACCESSIBLE(e.widget), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, s.c_str(), -1
           );
+        } else if (propId == A11Y_IDENTIFIER) {
+          e.a11yIdentifier = s;
+          gtk_widget_set_name(e.widget, s.c_str());
         }
       }
       break;
@@ -76,34 +94,111 @@ void Gtk4PlatformViewBackend::setHostProp(
 
     case OP_HOST_SET_TRANSFORM: {
       float v = gtkBitsToFloat(arg0);
-      if (propId == TF_SCALE_X) {
-        e.style.scaleX = v;
-        e.style.hasTransform = true;
-        e.cssDirty = true;
-      } else if (propId == TF_SCALE_Y) {
-        e.style.scaleY = v;
-        e.style.hasTransform = true;
-        e.cssDirty = true;
-      } else if (propId == TF_ROTATE) {
-        e.style.rotateDeg = v;
-        e.style.hasTransform = true;
-        e.cssDirty = true;
-      } else if (propId == TF_RESET) {
-        e.style.scaleX = 1.0f;
-        e.style.scaleY = 1.0f;
-        e.style.rotateDeg = 0.0f;
-        e.style.hasTransform = false;
-        e.cssDirty = true;
+      bool changed = false;
+      bool needsFixedApply = false;
+      switch (propId) {
+        case TF_TRANSLATE_X:
+          if (std::fabs(e.style.translateX - v) > 1e-4f || !e.style.hasTransform) {
+            e.style.translateX = v;
+            e.style.hasTransform = true;
+            changed = true;
+          }
+          break;
+        case TF_TRANSLATE_Y:
+          if (std::fabs(e.style.translateY - v) > 1e-4f || !e.style.hasTransform) {
+            e.style.translateY = v;
+            e.style.hasTransform = true;
+            changed = true;
+          }
+          break;
+        case TF_SCALE_X:
+          if (std::fabs(e.style.scaleX - v) > 1e-4f || !e.style.hasTransform) {
+            e.style.scaleX = v;
+            e.style.hasTransform = true;
+            changed = true;
+            needsFixedApply = true;
+          }
+          break;
+        case TF_SCALE_Y:
+          if (std::fabs(e.style.scaleY - v) > 1e-4f || !e.style.hasTransform) {
+            e.style.scaleY = v;
+            e.style.hasTransform = true;
+            changed = true;
+            needsFixedApply = true;
+          }
+          break;
+        case TF_ROTATE:
+          if (std::fabs(e.style.rotateDeg - v) > 1e-4f || !e.style.hasTransform) {
+            e.style.rotateDeg = v;
+            e.style.hasTransform = true;
+            changed = true;
+            needsFixedApply = true;
+          }
+          break;
+        case TF_ROTATE_X:
+          if (std::fabs(e.style.rotateXDeg - v) > 1e-4f || !e.style.hasTransform) {
+            e.style.rotateXDeg = v;
+            e.style.hasTransform = true;
+            changed = true;
+            needsFixedApply = true;
+          }
+          break;
+        case TF_ROTATE_Y:
+          if (std::fabs(e.style.rotateYDeg - v) > 1e-4f || !e.style.hasTransform) {
+            e.style.rotateYDeg = v;
+            e.style.hasTransform = true;
+            changed = true;
+            needsFixedApply = true;
+          }
+          break;
+        case TF_ORIGIN_X:
+          if (std::fabs(e.style.originX - v) > 1e-4f || !e.style.hasOrigin) {
+            e.style.originX = v;
+            e.style.hasOrigin = true;
+            changed = true;
+            needsFixedApply = true;
+          }
+          break;
+        case TF_ORIGIN_Y:
+          if (std::fabs(e.style.originY - v) > 1e-4f || !e.style.hasOrigin) {
+            e.style.originY = v;
+            e.style.hasOrigin = true;
+            changed = true;
+            needsFixedApply = true;
+          }
+          break;
+        case TF_RESET:
+          e.style.translateX = 0.0f;
+          e.style.translateY = 0.0f;
+          e.style.scaleX = 1.0f;
+          e.style.scaleY = 1.0f;
+          e.style.rotateDeg = 0.0f;
+          e.style.rotateXDeg = 0.0f;
+          e.style.rotateYDeg = 0.0f;
+          e.style.originX = 0.5f;
+          e.style.originY = 0.5f;
+          e.style.hasTransform = false;
+          e.style.hasOrigin = false;
+          changed = true;
+          needsFixedApply = true;
+          break;
+        default:
+          break;
+      }
+      if (changed) {
+        if (widgetUsesFixedTransform(e)) {
+          if (needsFixedApply) {
+            applyWidgetFixedTransform(e, /*force=*/true);
+          }
+        } else {
+          markNodeCssDirty(e);
+        }
       }
       break;
     }
 
     default:
       break;
-  }
-
-  if (e.cssDirty) {
-    rebuildNodeCss(e);
   }
 }
 
@@ -121,17 +216,27 @@ void Gtk4PlatformViewBackend::setWidgetProp(
   // View visual props (shared across all widgets)
   if (opcode == WOP_VIEW || (opcode >= WOP_STD_CONTENT && opcode <= WOP_STD_ABSOLUTE) || opcode == WOP_STD_VIEW_HOST) {
     switch (propId) {
-      case VP_CORNER_RADIUS:
-        e.style.cornerRadius = std::max(0.0f, gtkBitsToFloat(arg0));
-        e.cssDirty = true;
+      case VP_CORNER_RADIUS: {
+        float cr = std::max(0.0f, gtkBitsToFloat(arg0));
+        if (std::fabs(cr - e.style.cornerRadius) > 1e-3f) {
+          e.style.cornerRadius = cr;
+          markNodeCssDirty(e);
+        }
         break;
-      case VP_BORDER_WIDTH:
-        e.style.borderWidth = std::max(0.0f, gtkBitsToFloat(arg0));
-        e.cssDirty = true;
+      }
+      case VP_BORDER_WIDTH: {
+        float bw = std::max(0.0f, gtkBitsToFloat(arg0));
+        if (std::fabs(bw - e.style.borderWidth) > 1e-3f) {
+          e.style.borderWidth = bw;
+          markNodeCssDirty(e);
+        }
         break;
+      }
       case VP_BORDER_COLOR:
-        e.style.borderColor = arg0;
-        e.cssDirty = true;
+        if (e.style.borderColor != arg0) {
+          e.style.borderColor = arg0;
+          markNodeCssDirty(e);
+        }
         break;
       case VP_TAP_ENABLED:
         if (arg0 != 0u && !e.tapControllerAttached) {
@@ -141,7 +246,6 @@ void Gtk4PlatformViewBackend::setWidgetProp(
       default:
         break;
     }
-    if (e.cssDirty) rebuildNodeCss(e);
     return;
   }
 
@@ -153,16 +257,22 @@ void Gtk4PlatformViewBackend::setWidgetProp(
     switch (propId) {
       case TP_FONT_SIZE: {
         float fs = gtkBitsToFloat(arg0);
-        if (std::isfinite(fs) && fs >= 4.0f) {
+        if (std::isfinite(fs) && fs >= 4.0f && std::fabs(fs - e.style.fontSize) > 1e-3f) {
           e.style.fontSize = fs;
-          e.cssDirty = true;
+          markNodeCssDirty(e);
         }
         break;
       }
       case TP_COLOR:
-        e.style.hasTextColor = true;
-        e.style.textColor = arg0;
-        e.cssDirty = true;
+        if (!e.style.hasTextColor || e.style.textColor != arg0) {
+          e.style.hasTextColor = true;
+          e.style.textColor = arg0;
+          if (labelUsesPangoColor(e)) {
+            applyLabelColorAttr(e);
+          } else {
+            markNodeCssDirty(e);
+          }
+        }
         break;
       case TP_TEXT_ALIGN: {
         e.textAlign = static_cast<int>(arg0);
@@ -197,22 +307,32 @@ void Gtk4PlatformViewBackend::setWidgetProp(
           }
         }
         break;
-      case TP_FONT_WEIGHT:
-        e.style.fontWeight = std::clamp(static_cast<int>(arg0), 100, 900);
-        e.cssDirty = true;
+      case TP_FONT_WEIGHT: {
+        int fw = std::clamp(static_cast<int>(arg0), 100, 900);
+        if (fw != e.style.fontWeight) {
+          e.style.fontWeight = fw;
+          markNodeCssDirty(e);
+        }
         break;
-      case TP_FONT_ITALIC:
-        e.style.fontItalic = (arg0 != 0u);
-        e.cssDirty = true;
+      }
+      case TP_FONT_ITALIC: {
+        bool itl = (arg0 != 0u);
+        if (itl != e.style.fontItalic) {
+          e.style.fontItalic = itl;
+          markNodeCssDirty(e);
+        }
         break;
+      }
       case TP_TEXT_WRAP:
         e.textWrap = (arg0 != 0u);
         applyLabelWrap(e);
         break;
       case IP_PLACEHOLDER_COLOR:
-        e.style.hasPlaceholderColor = true;
-        e.style.placeholderColor = arg0;
-        e.cssDirty = true;
+        if (!e.style.hasPlaceholderColor || e.style.placeholderColor != arg0) {
+          e.style.hasPlaceholderColor = true;
+          e.style.placeholderColor = arg0;
+          markNodeCssDirty(e);
+        }
         break;
       case IP_EDITABLE:
         if (GTK_IS_EDITABLE(e.widget)) {
@@ -244,7 +364,6 @@ void Gtk4PlatformViewBackend::setWidgetProp(
       default:
         break;
     }
-    if (e.cssDirty) rebuildNodeCss(e);
     return;
   }
 
@@ -259,15 +378,14 @@ void Gtk4PlatformViewBackend::setWidgetProp(
     } else if (propId == SWP_ACCENT_COLOR) {
       e.style.hasAccentColor = true;
       e.style.accentColor = arg0;
-      e.cssDirty = true;
+      markNodeCssDirty(e);
     } else if (propId == SWP_OFF_BG_COLOR) {
       e.style.hasOffBgColor = true;
       e.style.offBgColor = arg0;
-      e.cssDirty = true;
+      markNodeCssDirty(e);
     } else if (propId == SWP_ENABLED) {
       gtk_widget_set_sensitive(e.widget, arg0 != 0u ? TRUE : FALSE);
     }
-    if (e.cssDirty) rebuildNodeCss(e);
     return;
   }
 
@@ -288,11 +406,10 @@ void Gtk4PlatformViewBackend::setWidgetProp(
     } else if (propId == SLP_ACCENT_COLOR) {
       e.style.hasAccentColor = true;
       e.style.accentColor = arg0;
-      e.cssDirty = true;
+      markNodeCssDirty(e);
     } else if (propId == SLP_ENABLED) {
       gtk_widget_set_sensitive(e.widget, arg0 != 0u ? TRUE : FALSE);
     }
-    if (e.cssDirty) rebuildNodeCss(e);
     return;
   }
 
@@ -307,13 +424,12 @@ void Gtk4PlatformViewBackend::setWidgetProp(
     } else if (propId == PRP_ACCENT_COLOR) {
       e.style.hasAccentColor = true;
       e.style.accentColor = arg0;
-      e.cssDirty = true;
+      markNodeCssDirty(e);
     } else if (propId == PRP_TRACK_COLOR) {
       e.style.hasTrackColor = true;
       e.style.trackColor = arg0;
-      e.cssDirty = true;
+      markNodeCssDirty(e);
     }
-    if (e.cssDirty) rebuildNodeCss(e);
     return;
   }
 
@@ -325,9 +441,8 @@ void Gtk4PlatformViewBackend::setWidgetProp(
     } else if (propId == ACP_ACCENT_COLOR) {
       e.style.hasAccentColor = true;
       e.style.accentColor = arg0;
-      e.cssDirty = true;
+      markNodeCssDirty(e);
     }
-    if (e.cssDirty) rebuildNodeCss(e);
     return;
   }
 
@@ -428,17 +543,28 @@ void Gtk4PlatformViewBackend::setWidgetStringProp(
   }
 
   if (propId == TP_TEXT) {
+    if (e.text == value) return;
     e.text = value;
     if (GTK_IS_LABEL(e.widget)) {
-      gtk_label_set_text(GTK_LABEL(e.widget), value.c_str());
+      applyLabelTextWithTransform(e);
+#if GTK_CHECK_VERSION(4, 14, 0)
+      if (e.a11yLiveRegion != A11Y_LIVE_NONE && !value.empty()) {
+        GtkAccessibleAnnouncementPriority prio = (e.a11yLiveRegion == A11Y_LIVE_ASSERTIVE)
+          ? GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_HIGH
+          : GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM;
+        gtk_accessible_announce(GTK_ACCESSIBLE(e.widget), value.c_str(), prio);
+      }
+#endif
     } else if (GTK_IS_BUTTON(e.widget)) {
       gtk_button_set_label(GTK_BUTTON(e.widget), value.c_str());
+      presentationDirty_ = true;
     } else if (GTK_IS_EDITABLE(e.widget)) {
       const char* cur = gtk_editable_get_text(GTK_EDITABLE(e.widget));
       if (!cur || value != cur) {
         e.suppressSignals = true;
         gtk_editable_set_text(GTK_EDITABLE(e.widget), value.c_str());
         e.suppressSignals = false;
+        presentationDirty_ = true;
       }
     } else if (GTK_IS_TEXT_VIEW(e.widget)) {
       GtkTextBuffer* buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(e.widget));
@@ -446,15 +572,17 @@ void Gtk4PlatformViewBackend::setWidgetStringProp(
         e.suppressSignals = true;
         gtk_text_buffer_set_text(buf, value.c_str(), static_cast<int>(value.size()));
         e.suppressSignals = false;
+        presentationDirty_ = true;
       }
     }
     return;
   }
 
   if (propId == TP_FONT_FAMILY) {
-    e.style.fontFamily = value;
-    e.cssDirty = true;
-    rebuildNodeCss(e);
+    if (e.style.fontFamily != value) {
+      e.style.fontFamily = value;
+      markNodeCssDirty(e);
+    }
     return;
   }
 
@@ -548,18 +676,17 @@ ns_measure_size_t Gtk4PlatformViewBackend::measureNativeView(
     return e.plugin->measure(nodeId, h, knownW, knownH, availW, availH);
   }
 
-  if (e.cssDirty) {
-    rebuildNodeCss(e);
+  // Coalesced single flush before intrinsic measurement if any CSS rules are pending
+  if (!dirtyCssNodes_.empty() || cssSheetNeedsReload_) {
+    flushDirtyCss();
   }
 
-  // Images use decoded GdkTexture natural dimensions
   if (GTK_IS_PICTURE(e.widget)) {
     float nw = e.imageNaturalW > 0.0f ? e.imageNaturalW : 48.0f;
     float nh = e.imageNaturalH > 0.0f ? e.imageNaturalH : 48.0f;
     return {knownW >= 0.0f ? knownW : nw, knownH >= 0.0f ? knownH : nh};
   }
 
-  // Temporarily clear explicit size request so gtk_widget_measure reports genuine intrinsic size!
   int savedW = e.reqW;
   int savedH = e.reqH;
   if (savedW >= 0 || savedH >= 0) {
@@ -583,7 +710,6 @@ ns_measure_size_t Gtk4PlatformViewBackend::measureNativeView(
     ? static_cast<int>(std::ceil(constraintW))
     : -1;
 
-  // For labels with textWrap, measure natural unwrapped width and wrapped height at forW
   if (GTK_IS_LABEL(e.widget)) {
     if (e.text.empty()) {
       gtk_widget_measure(e.widget, GTK_ORIENTATION_VERTICAL, -1, &minH, &natH, nullptr, nullptr);
@@ -616,7 +742,6 @@ ns_measure_size_t Gtk4PlatformViewBackend::measureNativeView(
   float rw = static_cast<float>(std::max(minW, natW));
   float rh = static_cast<float>(std::max(minH, natH));
 
-  // Guard native widget defaults if queried before theme realization
   if (GTK_IS_BUTTON(e.widget)) {
     rw = std::max(rw, 44.0f);
     rh = std::max(rh, 32.0f);
@@ -660,7 +785,8 @@ NsTextMetrics Gtk4PlatformViewBackend::measureText(
     return m;
   }
 
-  PangoLayout* layout = gtk_widget_create_pango_layout(windowContainer_, text.c_str());
+  std::string measured = applyGtkTextTransform(text, style.textTransform);
+  PangoLayout* layout = gtk_widget_create_pango_layout(windowContainer_, measured.c_str());
   if (!layout) return m;
 
   PangoFontDescription* desc = pango_font_description_new();
@@ -672,6 +798,16 @@ NsTextMetrics Gtk4PlatformViewBackend::measureText(
   pango_font_description_set_style(desc, style.italic ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL);
   pango_layout_set_font_description(layout, desc);
   pango_font_description_free(desc);
+
+  if (std::fabs(style.letterSpacing) > 0.001f) {
+    PangoAttrList* attrs = pango_attr_list_new();
+    pango_attr_list_insert(
+      attrs,
+      pango_attr_letter_spacing_new(static_cast<int>(std::round(style.letterSpacing * PANGO_SCALE)))
+    );
+    pango_layout_set_attributes(layout, attrs);
+    pango_attr_list_unref(attrs);
+  }
 
   if (style.textWrap && std::isfinite(maxWidth) && maxWidth > 0.0f) {
     pango_layout_set_width(layout, static_cast<int>(std::ceil(maxWidth * static_cast<float>(PANGO_SCALE))));

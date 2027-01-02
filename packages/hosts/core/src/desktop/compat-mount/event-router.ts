@@ -101,6 +101,28 @@ export function routeDesktopHostEvent(
         view.notify?.({ eventName: 'blur', object: view });
       }
       break;
+    case 'gesture': {
+      const rawJson = ev.text ?? '{}';
+      if (typeof view._onSabUiEvent === 'function') {
+        view._onSabUiEvent('gesture', rawJson);
+      } else {
+        const gestureEventName = ev.gestureName ?? 'gesture';
+        view.notify?.({
+          eventName: gestureEventName,
+          object: view,
+          state: ev.state ?? 2,
+          x: ev.x ?? 0,
+          y: ev.y ?? 0,
+          deltaX: ev.deltaX ?? 0,
+          deltaY: ev.deltaY ?? 0,
+          scale: ev.scale ?? 1,
+          rotation: ev.rotation ?? 0,
+          direction: ev.direction ?? 0,
+        });
+      }
+      ctx.scheduleSync();
+      break;
+    }
     default:
       break;
   }

@@ -144,6 +144,8 @@ async function buildNativeLinux() {
     path.join(sharedDesktopDir, 'NsDesktopDispatch.cpp'),
     path.join(sharedDesktopDir, 'NsDesktopEvents.cpp'),
     path.join(sharedDesktopDir, 'NsDesktopNapi.cpp'),
+    path.join(srcDir, 'NsGtk4ImageLoader.cpp'),
+    path.join(srcDir, 'NsGtk4Window.cpp'),
     path.join(srcDir, 'NsGtk4Backend.cpp'),
     path.join(srcDir, 'NsGtk4Nodes.cpp'),
     path.join(srcDir, 'NsGtk4Props.cpp'),
@@ -214,6 +216,34 @@ async function buildNativeLinux() {
     throw new Error(`Expected output addon missing after compile: ${outAddon}`);
   }
   console.log(`[build-linux-host] Built ${outAddon} in ${elapsedMs}ms`);
+
+  // Companion dlopen N-API bridge for modular libmasonkit.so (MBAT v1)
+  const masonBridgeSrc = path.join(srcDir, 'NsLinuxMasonBatchNapi.cpp');
+  const masonBridgeOut = path.join(buildDir, 'ns_mason_linux_batch.node');
+  if (existsSync(masonBridgeSrc)) {
+    const t1 = performance.now();
+    const bridgeArgs = [
+      '-O2',
+      '-std=c++17',
+      '-shared',
+      '-fPIC',
+      '-Wall',
+      '-Wextra',
+      '-Wno-unused-parameter',
+      '-DBUILDING_NODE_EXTENSION',
+      '-DNAPI_VERSION=8',
+      `-I${napiIncludeDir}`,
+      `-I${sharedDesktopDir}`,
+      masonBridgeSrc,
+      '-o',
+      masonBridgeOut,
+      '-ldl',
+      '-lpthread',
+    ];
+    execFileSync(cxx, bridgeArgs, { cwd: repoRoot, stdio: 'inherit' });
+    const bridgeMs = (performance.now() - t1).toFixed(0);
+    console.log(`[build-linux-host] Built ${masonBridgeOut} in ${bridgeMs}ms`);
+  }
 }
 
 function buildViaWsl() {

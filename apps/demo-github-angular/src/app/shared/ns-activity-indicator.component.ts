@@ -11,7 +11,13 @@ import {
 import { NS_HOST_CONTEXT, type NsAngularNode } from '@nativescript/angular';
 import { ActivityIndicatorController } from '@ns-experiment/core';
 import { applyPropToKernel } from '@ns-experiment/host';
-import { WidgetOpcode, appendChild, destroyNode, removeChild } from '@ns-experiment/kernel';
+import {
+  WidgetOpcode,
+  appendChild,
+  destroyNode,
+  getActiveWireRegistry,
+  removeChild,
+} from '@ns-experiment/kernel';
 
 /**
  * Angular wrapper over native Android indeterminate `"ns/ActivityIndicator"`
@@ -49,6 +55,13 @@ export class NsActivityIndicatorComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     const parentNode = this.elementRef.nativeElement;
     if (!this.host || !parentNode) return;
+    const reg = getActiveWireRegistry();
+    if (
+      this.host.platform !== 'android' &&
+      (!reg || !Object.prototype.hasOwnProperty.call(reg.widgets, 'ns/ActivityIndicator'))
+    ) {
+      return;
+    }
 
     this.controller = new ActivityIndicatorController(this.host.kernel, {
       busy: this.busy(),

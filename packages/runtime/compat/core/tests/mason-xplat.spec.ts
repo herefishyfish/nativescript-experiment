@@ -679,6 +679,43 @@ describe('Mason Cross-Platform Host Adapters, Elements, CSS, Angular & Web Compa
     globalBridge.isDestroyed = true;
     expect(getMasonHostAdapter()).toBeNull();
     expect(adopted).toEqual([]);
+
+    // 3. Full parity Linux bridge with pointer capture and getScrollOffset
+    cleanupGlobals();
+    const captured: Array<[number, number]> = [];
+    const released: Array<[number, number]> = [];
+    const fullLinuxBridge: MasonBatchLinuxBridge = {
+      exec(cmds, strs = new Uint8Array(0)) {
+        return decodeMasonBatch(cmds, strs).commands.length;
+      },
+      getWidget: (id) => ({ gtkWidgetId: id }),
+      getRect: () => ({ x: 0, y: 0, width: 320, height: 480 }),
+      getScrollOffset: () => ({ x: 12, y: 180 }),
+      setPointerCapture: (nodeId, pointerId) => {
+        captured.push([nodeId, pointerId]);
+        return true;
+      },
+      releasePointerCapture: (nodeId, pointerId) => {
+        released.push([nodeId, pointerId]);
+        return true;
+      },
+    };
+    (globalThis as Record<string, unknown>)['__nsMasonLinuxBatch'] = fullLinuxBridge;
+
+    const scroller = new MasonScroll();
+    scroller._setupUI(null);
+    expect(scroller.setPointerCapture(9)).toBe(true);
+    scroller.releasePointerCapture(9);
+    const scrollerId = (scroller.nativeViewProtected as { gtkWidgetId: number }).gtkWidgetId;
+    expect(captured).toEqual([[scrollerId, 9]]);
+    expect(released).toEqual([[scrollerId, 9]]);
+    expect(getMasonHostAdapter()?.scroll.getScrollOffset(scroller, scrollerId)).toEqual({
+      x: 12,
+      y: 180,
+    });
+    expect(scroller.horizontalOffset).toBe(12);
+    expect(scroller.verticalOffset).toBe(180);
+    scroller._tearDownUI(true);
   });
 
   it('drives Desktop Node-API CompatKernelHost cleanly with opcode, CSS block, text, src, and hint', () => {

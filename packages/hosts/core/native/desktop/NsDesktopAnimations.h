@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <memory>
@@ -352,7 +353,24 @@ public:
 
 class NsDesktopAnimationEngine {
 public:
-  explicit NsDesktopAnimationEngine(NsDesktopAnimHost* host) : host_(host) {}
+  explicit NsDesktopAnimationEngine(NsDesktopAnimHost* host) : host_(host) {
+    durationScale_ = readEnvDurationScale();
+  }
+
+  void setDurationScale(float scale) {
+    durationScale_ = (std::isfinite(scale) && scale >= 0.0f) ? scale : 1.0f;
+    if (durationScale_ <= 0.0f && host_) {
+      for (int i = static_cast<int>(active_.size()) - 1; i >= 0; --i) {
+        if (!std::isfinite(active_[static_cast<size_t>(i)].program.iterations)) continue;
+        ActiveAnim finished = std::move(active_[static_cast<size_t>(i)]);
+        active_.erase(active_.begin() + i);
+        finalizeAnim(finished);
+      }
+      if (!hasRunnable()) hasLastTick_ = false;
+    }
+  }
+
+  float durationScale() const { return durationScale_; }
 
   bool submitBinary(uint32_t nodeId, const uint8_t* data, size_t len) {
     if (!host_ || nodeId == 0u || !host_->hasAnimNode(nodeId)) return false;
@@ -407,6 +425,13 @@ public:
 
     const uint32_t animId = anim.program.animId;
     host_->emitAnimEvent(nodeId, NsDesktopEventType::AnimStart, animId);
+
+    if (durationScale_ <= 0.0f) {
+      finalizeAnim(anim);
+      return true;
+    }
+    anim.program.durationMs *= durationScale_;
+    anim.program.delayMs *= durationScale_;
 
     if (anim.program.delayMs <= 0.0f) {
       if (anim.program.isSpring()) {
@@ -771,8 +796,35 @@ private:
     return allSettled;
   }
 
+  static float readEnvDurationScale() {
+#if defined(_MSC_VER)
+    char* raw = nullptr;
+    size_t len = 0;
+    if (_dupenv_s(&raw, &len, "NS_ANIMATOR_DURATION_SCALE") != 0 || !raw) {
+      return 1.0f;
+    }
+    char* endPtr = nullptr;
+    const float parsed = std::strtof(raw, &endPtr);
+    std::free(raw);
+    if (endPtr && endPtr != raw && std::isfinite(parsed) && parsed >= 0.0f) {
+      return parsed;
+    }
+    return 1.0f;
+#else
+    const char* raw = std::getenv("NS_ANIMATOR_DURATION_SCALE");
+    if (!raw || raw[0] == '\0') return 1.0f;
+    char* endPtr = nullptr;
+    const float parsed = std::strtof(raw, &endPtr);
+    if (endPtr && endPtr != raw && std::isfinite(parsed) && parsed >= 0.0f) {
+      return parsed;
+    }
+    return 1.0f;
+#endif
+  }
+
   NsDesktopAnimHost* host_ = nullptr;
   std::vector<ActiveAnim> active_;
+  float durationScale_ = 1.0f;
   bool hasLastTick_ = false;
   std::chrono::steady_clock::time_point lastTick_{};
 };

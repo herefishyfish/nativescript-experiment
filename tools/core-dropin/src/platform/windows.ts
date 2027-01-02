@@ -96,10 +96,51 @@ interface WindowsHostGlobals {
     };
   };
   __nsOnAppEvent?: (kind: number, message?: string) => void;
+  __nsNoActivate?: boolean;
+  process?: { env?: Record<string, string | undefined> };
+  System?: {
+    Environment?: {
+      GetEnvironmentVariable?(name: string): string | null | undefined;
+    };
+  };
 }
 
 function getWindowsGlobals(): WindowsHostGlobals {
   return globalThis as WindowsHostGlobals;
+}
+
+function readWindowsEnvVar(name: string): string {
+  const gWin = getWindowsGlobals();
+  const procVal = gWin.process?.env?.[name];
+  if (typeof procVal === 'string' && procVal.trim().length > 0) {
+    return procVal.trim();
+  }
+  try {
+    const sysVal = gWin.System?.Environment?.GetEnvironmentVariable?.(name);
+    if (typeof sysVal === 'string' && sysVal.trim().length > 0) {
+      return sysVal.trim();
+    }
+  } catch {
+    // Ignore when .NET System.Environment is unavailable.
+  }
+  return '';
+}
+
+function isTruthyEnvFlag(value: string): boolean {
+  if (!value) return false;
+  const lower = value.toLowerCase();
+  return lower !== '0' && lower !== 'false' && lower !== 'off' && lower !== 'no';
+}
+
+export function shouldSuppressWinUIActivate(): boolean {
+  const gWin = getWindowsGlobals();
+  if (gWin.__nsNoActivate === true) {
+    return true;
+  }
+  if (readWindowsEnvVar('DYAD_SELFTEST_OUT').length > 0) {
+    return true;
+  }
+  return isTruthyEnvFlag(readWindowsEnvVar('NS_NO_ACTIVATE'));
 }
 
 let winUIPrimaryWindow: WinUIWindowLike | null = null;
@@ -359,10 +400,12 @@ export function mountWinUIRootView(rootView: unknown): void {
 
   if (!winUIWindowShown && win.Content != null) {
     winUIWindowShown = true;
-    try {
-      win.Activate?.();
-    } catch {
-      // Ignore if already active.
+    if (!shouldSuppressWinUIActivate()) {
+      try {
+        win.Activate?.();
+      } catch {
+        // Ignore if already active.
+      }
     }
     syncWindowsPlatformMetrics(win, (rootView as ViewBase | undefined)?.nativeViewProtected);
   }

@@ -1,4 +1,5 @@
 #include "NsWinUIBackendInternal.h"
+#include "NsWinUIImageCache.h"
 
 #include <algorithm>
 #include <cmath>
@@ -387,6 +388,11 @@ void NsWinUIPlatformBackend::destroyNativeView(uint32_t nodeId) {
     revokeControlEvents(*rec);
     detachElementFromCurrentParent(*rec);
 
+    if (rec->shadowVisual && rec->attachElement) {
+      muxh::ElementCompositionPreview::SetElementChildVisual(rec->attachElement, nullptr);
+      rec->shadowVisual = nullptr;
+    }
+    rec->dashedBorderRect = nullptr;
     if (rec->childCanvas) {
       rec->childCanvas.Children().Clear();
     }
@@ -528,6 +534,13 @@ void NsWinUIPlatformBackend::applyFrame(
          rec->cornerRadiusIsPct[2] || rec->cornerRadiusIsPct[3])) {
       applyResolvedCornerRadius(*rec);
     }
+    if (rec->dashedBorderRect) {
+      rec->dashedBorderRect.Width(static_cast<double>(fw));
+      rec->dashedBorderRect.Height(static_cast<double>(fh));
+    }
+    if (rec->shadowVisual) {
+      rec->shadowVisual.Size({ fw, fh });
+    }
 
     if (rec->isDynamicPlugin && rec->plugin) {
       rec->plugin->onFrameApplied(nodeId, rec->pluginHandle, fw, fh);
@@ -596,6 +609,51 @@ void NsWinUIPlatformBackend::setInputSecure(WinUIViewRecord& rec, bool secure) {
   }
 }
 
+void NsWinUIPlatformBackend::applyDecodedImageToNode(
+  uint32_t nodeId,
+  const std::string& expectedSrc,
+  const std::shared_ptr<const DecodedImagePixels>& decoded
+) {
+  if (!decoded || decoded->bgra.empty()) return;
+  auto* rec = findRecord(nodeId);
+  if (!rec || rec->kind != NodeKind::Image || rec->imageSrc != expectedSrc) return;
+  auto img = rec->primaryElement.try_as<muxc::Image>();
+  if (!img) return;
+  try {
+    auto wb = createWriteableBitmapFromPixels(*decoded);
+    img.Source(wb);
+    rec->imageNaturalW = static_cast<float>(decoded->width);
+    rec->imageNaturalH = static_cast<float>(decoded->height);
+    if (engine_) engine_->markNodeDirty(nodeId);
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("applyDecodedImageToNode", e);
+  } catch (const std::exception& e) {
+    logWinUIStdException("applyDecodedImageToNode", e);
+  }
+}
+
+void NsWinUIPlatformBackend::applyDecodedBgImageToNode(
+  uint32_t nodeId,
+  const std::string& expectedUrl,
+  const std::shared_ptr<const DecodedImagePixels>& decoded
+) {
+  if (!decoded || decoded->bgra.empty()) return;
+  auto* rec = findRecord(nodeId);
+  if (!rec || rec->bgImageUrl != expectedUrl) return;
+  try {
+    auto wb = createWriteableBitmapFromPixels(*decoded);
+    muxm::ImageBrush ib;
+    ib.ImageSource(wb);
+    ib.Stretch(muxm::Stretch::UniformToFill);
+    rec->hasGradient = true;
+    applyBackgroundBrush(*rec, ib);
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("applyDecodedBgImageToNode", e);
+  } catch (const std::exception& e) {
+    logWinUIStdException("applyDecodedBgImageToNode", e);
+  }
+}
+
 void NsWinUIPlatformBackend::loadImageSource(WinUIViewRecord& rec, const std::string& src) {
   auto img = rec.primaryElement.try_as<muxc::Image>();
   if (!img) return;
@@ -606,26 +664,108 @@ void NsWinUIPlatformBackend::loadImageSource(WinUIViewRecord& rec, const std::st
     return;
   }
 
+  auto cached = WinUIImageCache::instance().get(src);
+  if (cached) {
+    applyDecodedImageToNode(rec.nodeId, src, cached);
+    return;
+  }
+
   if (src.rfind("http://", 0) == 0 || src.rfind("https://", 0) == 0) {
-    muxmi::BitmapImage bi(winrt::Windows::Foundation::Uri(winuiUtf8ToHstring(src)));
-    img.Source(bi);
+    auto& rt = winuiRuntimeSingleton();
+    auto dq = rt.dqController ? rt.dqController.DispatcherQueue() : mud::DispatcherQueue{ nullptr };
+    if (!dq) return;
+    auto alive = alive_;
+    uint32_t nodeId = rec.nodeId;
+    std::string url = src;
+    std::thread([this, alive, dq, nodeId, url = std::move(url)]() {
+      std::vector<uint8_t> raw;
+      if (!fetchHttpImageBytes(url, raw)) return;
+
+      HRESULT hrCom = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+      ComPtr<IWICImagingFactory> threadWic;
+      std::shared_ptr<DecodedImagePixels> decoded;
+      if (SUCCEEDED(CoCreateInstance(
+            CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&threadWic))) &&
+          threadWic) {
+        auto px = std::make_shared<DecodedImagePixels>();
+        if (decodeImageBytesWithWic(threadWic.Get(), raw.data(), raw.size(), *px)) {
+          decoded = std::move(px);
+        }
+      }
+      threadWic.Reset();
+      if (SUCCEEDED(hrCom)) CoUninitialize();
+      if (!decoded) return;
+
+      WinUIImageCache::instance().put(url, decoded);
+      if (!alive->load(std::memory_order_acquire)) return;
+      dq.TryEnqueue([this, alive, nodeId, url, decoded]() {
+        if (!alive->load(std::memory_order_acquire)) return;
+        applyDecodedImageToNode(nodeId, url, decoded);
+      });
+    }).detach();
     return;
   }
 
   auto& rt = winuiRuntimeSingleton();
-  DecodedImagePixels decoded;
-  if (decodeImageWithWic(rt.wicFactory.Get(), src, decoded)) {
-    muxmi::WriteableBitmap wb(static_cast<int32_t>(decoded.width), static_cast<int32_t>(decoded.height));
-    auto buf = wb.PixelBuffer();
-    auto byteAccess = buf.as<Windows::Storage::Streams::IBufferByteAccess>();
-    uint8_t* dst = nullptr;
-    if (SUCCEEDED(byteAccess->Buffer(&dst)) && dst) {
-      std::memcpy(dst, decoded.bgra.data(), decoded.bgra.size());
+  auto decoded = std::make_shared<DecodedImagePixels>();
+  if (decodeImageWithWic(rt.wicFactory.Get(), src, *decoded)) {
+    if (decoded->width <= kMaxImageDimension && decoded->height <= kMaxImageDimension) {
+      WinUIImageCache::instance().put(src, decoded);
+      applyDecodedImageToNode(rec.nodeId, src, decoded);
     }
-    wb.Invalidate();
-    img.Source(wb);
-    rec.imageNaturalW = static_cast<float>(decoded.width);
-    rec.imageNaturalH = static_cast<float>(decoded.height);
+  }
+}
+
+void NsWinUIPlatformBackend::loadBackgroundImageUrl(WinUIViewRecord& rec, const std::string& url) {
+  rec.bgImageUrl = url;
+  if (url.empty()) return;
+
+  auto cached = WinUIImageCache::instance().get(url);
+  if (cached) {
+    applyDecodedBgImageToNode(rec.nodeId, url, cached);
+    return;
+  }
+
+  if (url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0) {
+    auto& rt = winuiRuntimeSingleton();
+    auto dq = rt.dqController ? rt.dqController.DispatcherQueue() : mud::DispatcherQueue{ nullptr };
+    if (!dq) return;
+    auto alive = alive_;
+    uint32_t nodeId = rec.nodeId;
+    std::thread([this, alive, dq, nodeId, url]() {
+      std::vector<uint8_t> raw;
+      if (!fetchHttpImageBytes(url, raw)) return;
+
+      HRESULT hrCom = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+      ComPtr<IWICImagingFactory> threadWic;
+      std::shared_ptr<DecodedImagePixels> decoded;
+      if (SUCCEEDED(CoCreateInstance(
+            CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&threadWic))) &&
+          threadWic) {
+        auto px = std::make_shared<DecodedImagePixels>();
+        if (decodeImageBytesWithWic(threadWic.Get(), raw.data(), raw.size(), *px)) {
+          decoded = std::move(px);
+        }
+      }
+      threadWic.Reset();
+      if (SUCCEEDED(hrCom)) CoUninitialize();
+      if (!decoded) return;
+
+      WinUIImageCache::instance().put(url, decoded);
+      if (!alive->load(std::memory_order_acquire)) return;
+      dq.TryEnqueue([this, alive, nodeId, url, decoded]() {
+        if (!alive->load(std::memory_order_acquire)) return;
+        applyDecodedBgImageToNode(nodeId, url, decoded);
+      });
+    }).detach();
+    return;
+  }
+
+  auto& rt = winuiRuntimeSingleton();
+  auto decoded = std::make_shared<DecodedImagePixels>();
+  if (decodeImageWithWic(rt.wicFactory.Get(), url, *decoded)) {
+    WinUIImageCache::instance().put(url, decoded);
+    applyDecodedBgImageToNode(rec.nodeId, url, decoded);
   }
 }
 

@@ -54,8 +54,24 @@ export function getMasonWindowsPrebuiltPath(): string {
   );
 }
 
+export const MASON_WINDOWS_BATCH_WINUI_SOURCE_FILES = Object.freeze([
+  'NsMasonBatchWinUI.cs',
+  'NsMasonBatchWinUI.Diagnostics.cs',
+  'NsMasonBatchWinUI.Nodes.cs',
+  'NsMasonBatchWinUI.Protocol.cs',
+  'NsMasonBatchWinUI.Styles.cs',
+] as const);
+
+export type MasonWindowsBatchWinUISourceFile =
+  (typeof MASON_WINDOWS_BATCH_WINUI_SOURCE_FILES)[number];
+
 export function getMasonWindowsBatchWinUISourcePath(): string {
   return path.join(PACKAGE_ROOT, 'platforms', 'windows', 'src', 'NsMasonBatchWinUI.cs');
+}
+
+export function getMasonWindowsBatchWinUISourcePaths(): readonly string[] {
+  const srcDir = path.join(PACKAGE_ROOT, 'platforms', 'windows', 'src');
+  return MASON_WINDOWS_BATCH_WINUI_SOURCE_FILES.map((file) => path.join(srcDir, file));
 }
 
 export function getMasonWindowsNativeDir(): string {

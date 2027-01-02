@@ -40,6 +40,10 @@ for (const arg of rawArgs) {
     requestedTarget = arg.slice('--target='.length).trim().toLowerCase();
     continue;
   }
+  if (arg.startsWith('--platform=')) {
+    requestedTarget = arg.slice('--platform='.length).trim().toLowerCase();
+    continue;
+  }
   forwardArgs.push(arg);
 }
 
@@ -56,7 +60,7 @@ if (targetPlatform !== 'win32' && targetPlatform !== 'linux') {
 }
 
 const isLinuxTarget = targetPlatform === 'linux';
-const hostPkgDir = path.join(repoRoot, 'packages', isLinuxTarget ? 'host-linux' : 'host-windows');
+const hostPkgDir = path.join(repoRoot, 'packages', 'hosts', isLinuxTarget ? 'linux' : 'windows');
 const addonPath = path.join(hostPkgDir, 'build', isLinuxTarget ? 'ns_linux_host.node' : 'ns_windows_host.node');
 const buildAddonScript = path.join(
   repoRoot,
@@ -137,8 +141,13 @@ function convertArgsForWsl(args) {
       out.push(`--react-screenshot=${windowsToWslPath(arg.slice('--react-screenshot='.length))}`);
     } else if (arg.startsWith('--plugin-screenshot=')) {
       out.push(`--plugin-screenshot=${windowsToWslPath(arg.slice('--plugin-screenshot='.length))}`);
+    } else if (arg.startsWith('--e2e-out=')) {
+      out.push(`--e2e-out=${windowsToWslPath(arg.slice('--e2e-out='.length))}`);
     } else if (
-      (arg === '--screenshot' || arg === '--react-screenshot' || arg === '--plugin-screenshot') &&
+      (arg === '--screenshot' ||
+        arg === '--react-screenshot' ||
+        arg === '--plugin-screenshot' ||
+        arg === '--e2e-out') &&
       i + 1 < args.length
     ) {
       out.push(arg, windowsToWslPath(args[++i]));
@@ -196,6 +205,11 @@ if (forceRebuild || !fs.existsSync(appDistEntry) || depLatest > appDistMtime) {
 }
 
 // 4. Launch app on target OS
+const noActivate =
+  forwardArgs.includes('--hidden') ||
+  forwardArgs.includes('--smoke') ||
+  forwardArgs.some((a) => a === '--e2e-out' || a.startsWith('--e2e-out='));
+
 if (isLinuxTarget && process.platform === 'win32') {
   const wslRepoRoot = windowsToWslPath(repoRoot);
   const wslEntry = windowsToWslPath(appDistEntry);
@@ -206,6 +220,7 @@ if (isLinuxTarget && process.platform === 'win32') {
     'export DISPLAY="${DISPLAY:-:0}"',
     'export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"',
     'export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"',
+    ...(noActivate ? ['export NS_NO_ACTIVATE=1'] : []),
     `exec node ${shellQuote(wslEntry)} ${wslArgs.map(shellQuote).join(' ')}`.trim(),
   ].join(' && ');
 
@@ -221,6 +236,9 @@ if (isLinuxTarget && process.platform === 'win32') {
   process.exit(res.status ?? 1);
 } else {
   const env = { ...process.env };
+  if (noActivate) {
+    env.NS_NO_ACTIVATE = '1';
+  }
   if (isLinuxTarget && fs.existsSync('/mnt/wslg')) {
     if (!env.DISPLAY) env.DISPLAY = ':0';
     if (!env.WAYLAND_DISPLAY) env.WAYLAND_DISPLAY = 'wayland-0';

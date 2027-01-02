@@ -15,7 +15,9 @@
     "typecheck": "nx run-many -t typecheck",
     "native:build": "nx run-many -t native-build",
     "verify:parity": "node scripts/verify-parity.mjs",
-    "e2e:android": "node scripts/e2e-android.mjs"
+    "e2e:android": "node scripts/e2e-android.mjs",
+    "e2e:windows": "node scripts/e2e-windows.mjs --suite=all",
+    "e2e:linux": "node scripts/e2e-linux.mjs --suite=all"
   },
   "devDependencies": {
     "@angular/common": "22.3.2",

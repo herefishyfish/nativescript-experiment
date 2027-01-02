@@ -8,13 +8,18 @@ import {
   LinuxWidgetOpcode,
   createLinuxDesktopRuntime,
   createLinuxPlatformDriver,
+  installMasonLinuxBatchGlobal,
   isLinuxNativeHostAvailable,
+  isMasonLinuxBatchAvailable,
   loadLinuxNativeHostAddon,
+  loadMasonLinuxBatch,
   mountLinuxCompatRoot,
   parseLinuxColorRgba,
   parseLinuxDim,
   parseLinuxEdgePx,
   resolveLinuxNativeHostAddonPath,
+  resolveMasonLinuxBatchAddonPath,
+  resolveMasonLinuxLibPath,
 } from '../src/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -55,12 +60,17 @@ describe('@ns-experiment/host-linux GTK4 Native Platform-View Host', () => {
     expect(LinuxWidgetOpcode.STD_SWITCH).toBe(0xbe);
 
     expect(typeof loadLinuxNativeHostAddon).toBe('function');
+    expect(typeof loadMasonLinuxBatch).toBe('function');
+    expect(typeof installMasonLinuxBatchGlobal).toBe('function');
     expect(typeof createLinuxDesktopRuntime).toBe('function');
     expect(typeof createLinuxPlatformDriver).toBe('function');
     expect(typeof mountLinuxCompatRoot).toBe('function');
     expect(resolveLinuxNativeHostAddonPath()).toContain('ns_linux_host.node');
+    expect(resolveMasonLinuxBatchAddonPath()).toContain('ns_mason_linux_batch.node');
+    expect(resolveMasonLinuxLibPath()).toContain('libmasonkit.so');
     if (process.platform !== 'linux') {
       expect(isLinuxNativeHostAvailable()).toBe(false);
+      expect(isMasonLinuxBatchAvailable()).toBe(false);
     }
   });
 

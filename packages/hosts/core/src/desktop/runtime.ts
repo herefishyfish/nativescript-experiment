@@ -13,6 +13,7 @@ import type {
   DesktopNativeHostStatsRaw,
   DesktopNodeA11y,
   DesktopNodeVisualState,
+  DesktopPointerPhase,
   DesktopRuntime,
   DesktopRuntimeStats,
   DesktopWindowOptions,
@@ -33,9 +34,11 @@ export type {
   DesktopNodeA11y,
   DesktopNodeVisualState,
   DesktopPlatformDriverOptions,
+  DesktopPointerPhase,
   DesktopRuntime,
   DesktopRuntimeStats,
   DesktopTextMetrics,
+  DesktopTreeNodeDump,
   DesktopWindowOptions,
   RegisterDesktopApplicationHostOptions,
 } from './runtime-types.js';
@@ -377,7 +380,17 @@ export function createDesktopRuntime(
       return {
         totalCommandsFlushed,
         lastFlushCommands,
+        lastFlushMs: lastNativeStats.lastFlushMs ?? 0,
         lastLayoutMs: lastNativeStats.lastLayoutMs,
+        lastRenderMs: lastNativeStats.lastRenderMs ?? 0,
+        p50FrameMs: lastNativeStats.p50FrameMs ?? 0,
+        p95FrameMs: lastNativeStats.p95FrameMs ?? 0,
+        p99FrameMs: lastNativeStats.p99FrameMs ?? 0,
+        maxFrameMs: lastNativeStats.maxFrameMs ?? 0,
+        droppedFrames: lastNativeStats.droppedFrames ?? 0,
+        cssRebuildCount: lastNativeStats.cssRebuildCount ?? 0,
+        cssRebuildMs: lastNativeStats.cssRebuildMs ?? 0,
+        totalFlushes: lastNativeStats.totalFlushes ?? 0,
         frameCount: lastNativeStats.frameCount,
         nodeCount: lastNativeStats.nodeCount,
         width: lastNativeStats.width,
@@ -396,6 +409,25 @@ export function createDesktopRuntime(
       }
       flushImpl();
       addon.captureScreenshot(handle, path.resolve(pngPath));
+    },
+    captureBurstFrames(count: number, intervalMs: number, outDir: string): string[] {
+      if (!handle || !addon.captureBurstFrames) return [];
+      flushImpl();
+      return addon.captureBurstFrames(handle, Math.max(1, Math.round(count)), Math.max(0, Math.round(intervalMs)), path.resolve(outDir));
+    },
+    dumpTreeJson(): string {
+      if (!handle || !open || !addon.dumpTreeJson) return '{}';
+      flushImpl();
+      return addon.dumpTreeJson(handle);
+    },
+    setAnimatorDurationScale(scale: number): void {
+      if (handle && open && addon.setAnimatorDurationScale) {
+        addon.setAnimatorDurationScale(handle, scale);
+      }
+    },
+    getAnimatorDurationScale(): number {
+      if (!handle || !open || !addon.getAnimatorDurationScale) return 1;
+      return addon.getAnimatorDurationScale(handle);
     },
     simulateClick(x: number, y: number) {
       if (!handle || !open) return;
@@ -425,6 +457,30 @@ export function createDesktopRuntime(
       if (!handle || !open) return;
       flushImpl();
       addon.simulateKey(handle, keyCode);
+      pumpEvents();
+    },
+    simulatePointer(phase: DesktopPointerPhase, x: number, y: number, pointerId = 0) {
+      if (!handle || !open || !addon.simulatePointer) return;
+      flushImpl();
+      addon.simulatePointer(handle, phase, x, y, pointerId);
+      pumpEvents();
+    },
+    simulateDrag(x1: number, y1: number, x2: number, y2: number, steps = 10, durationMs = 160) {
+      if (!handle || !open || !addon.simulateDrag) return;
+      flushImpl();
+      addon.simulateDrag(handle, x1, y1, x2, y2, steps, durationMs);
+      pumpEvents();
+    },
+    simulateSwipe(x1: number, y1: number, x2: number, y2: number, durationMs = 120) {
+      if (!handle || !open || !addon.simulateSwipe) return;
+      flushImpl();
+      addon.simulateSwipe(handle, x1, y1, x2, y2, durationMs);
+      pumpEvents();
+    },
+    simulateLongPress(x: number, y: number) {
+      if (!handle || !open || !addon.simulateLongPress) return;
+      flushImpl();
+      addon.simulateLongPress(handle, x, y);
       pumpEvents();
     },
     waitFrames(frames = 2): Promise<void> {

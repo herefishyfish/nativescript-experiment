@@ -1651,6 +1651,7 @@ function BlueskyTabsScreen({
             return (
               <View
                 key={t.key}
+                testID={`tab-${t.key}`}
                 onTap={() => handleTabPress(t.key)}
                 style={{
                   flex: 1,

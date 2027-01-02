@@ -6,6 +6,67 @@ namespace ns::desktop {
 
 namespace {
 
+void drainWin32Messages(int maxMsgs = 128) noexcept {
+  MSG msg{};
+  int guard = 0;
+  while (guard++ < maxMsgs && PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+    TranslateMessage(&msg);
+    DispatchMessageW(&msg);
+  }
+}
+
+void shutdownWinUI3Runtime() noexcept {
+  auto& rt = winuiRuntimeSingleton();
+  // 1. Destroy any still-open WinUI 3 host windows before tearing down XAML runtime
+  while (!rt.activeBackends.empty()) {
+    auto* backend = rt.activeBackends.back();
+    rt.activeBackends.pop_back();
+    if (backend) {
+      try {
+        backend->destroyWindow();
+      } catch (...) {
+      }
+    }
+  }
+  drainWin32Messages(256);
+
+  // 2. Dispose WindowsXamlManager on STA thread before DispatcherQueueController shutdown
+  try {
+    if (rt.xamlManager) {
+      rt.xamlManager.Close();
+      rt.xamlManager = nullptr;
+    }
+  } catch (...) {
+    rt.xamlManager = nullptr;
+  }
+  drainWin32Messages(256);
+
+  // 3. Release XamlApplication before shutting down DispatcherQueueController
+  try {
+    rt.xamlApp = nullptr;
+  } catch (...) {
+  }
+  drainWin32Messages(128);
+
+  // 4. Synchronously shut down DispatcherQueueController on the UI thread (WinAppSDK 1.6)
+  try {
+    if (rt.dqController) {
+      rt.dqController.ShutdownQueue();
+      rt.dqController = nullptr;
+    }
+  } catch (...) {
+    rt.dqController = nullptr;
+  }
+  drainWin32Messages(128);
+
+  rt.dwriteFactory.Reset();
+  rt.wicFactory.Reset();
+  if (rt.actCtxCookie != 0) {
+    DeactivateActCtx(0, rt.actCtxCookie);
+    rt.actCtxCookie = 0;
+  }
+}
+
 bool decodeBase64DataUri(const std::wstring& uri, std::vector<uint8_t>& out) {
   size_t comma = uri.find(L',');
   if (comma == std::wstring::npos) return false;
@@ -350,6 +411,7 @@ bool ensureWinUI3RuntimeInitialized(std::string& errOut) {
       muxc::XamlControlsResources xamlResources;
       rt.xamlApp->Resources().MergedDictionaries().Append(xamlResources);
     }
+    nsRegisterPlatformShutdownHook(&shutdownWinUI3Runtime);
   } catch (winrt::hresult_error const& e) {
     errOut = "WinUI 3 WindowsXamlManager initialization failed: " + winuiHstringToUtf8(e.message());
     return false;

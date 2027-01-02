@@ -70,7 +70,10 @@ public:
     uint32_t& bgColor
   ) const;
   uint32_t getActiveAnimationCount() const { return animEngine_.activeCount(); }
+  void setAnimatorDurationScale(float scale);
+  float getAnimatorDurationScale() const { return animEngine_.durationScale(); }
   NsDialogResult showDialog(const NsDialogOptions& options);
+  std::string dumpTreeJson();
 
   /** Step active NSA1 native animations using monotonic clock (called by OS timer/tick & pumpEvents). */
   bool tickAnimations();
@@ -84,6 +87,13 @@ public:
     float maxWidth
   );
   bool captureScreenshot(const std::string& utf8PngPath, std::string& errOut);
+  bool captureBurstFrames(
+    uint32_t count,
+    uint32_t intervalMs,
+    const std::string& outDir,
+    std::vector<std::string>& outPaths,
+    std::string& errOut
+  );
 
   // Dynamic widget plugin SPI & WireRegistry handshake
   NsDynamicWidgetRegistration registerDynamicWidget(
@@ -100,6 +110,10 @@ public:
   void simulateScroll(float x, float y, float deltaY, float deltaX);
   void simulateText(const std::string& utf8Text);
   void simulateKey(uint32_t keyCode);
+  void simulatePointer(NsPointerPhase phase, float x, float y, uint32_t pointerId = 0);
+  void simulateDrag(float x1, float y1, float x2, float y2, uint32_t steps = 10, uint32_t durationMs = 160);
+  void simulateSwipe(float x1, float y1, float x2, float y2, uint32_t durationMs = 120);
+  void simulateLongPress(float x, float y);
 
   // Layout & backend event callbacks (invoked by NsPlatformViewBackend on real OS events)
   void ensureLayoutUpToDate();
@@ -111,6 +125,18 @@ public:
   void onNativeCheckedChange(uint32_t nodeId, bool checked);
   void onNativeValueChange(uint32_t nodeId, float value);
   void onNativeValueEvent(uint32_t nodeId, const std::string& eventName, const std::string& rawValue);
+  void onNativeGesture(
+    uint32_t nodeId,
+    uint32_t gestureType,
+    int32_t state,
+    float x,
+    float y,
+    float deltaX = 0.0f,
+    float deltaY = 0.0f,
+    float scale = 1.0f,
+    float rotation = 0.0f,
+    uint32_t direction = 0u
+  );
   void onNativeScroll(uint32_t nodeId, float scrollX, float scrollY);
   void onNativeFocus(uint32_t nodeId);
   void onNativeBlur(uint32_t nodeId);
@@ -187,6 +213,8 @@ private:
 
   // Helpers
   void pushEvent(const NsDesktopEvent& ev);
+  void recordFrameTimeMs(double frameMs);
+  void appendNodeTreeJson(uint32_t nodeId, std::string& out) const;
   static float bitsToFloat(uint32_t bits);
   static uint32_t floatToBits(float v);
   static NodeKind kindForOpcode(uint8_t opcode);
@@ -214,8 +242,17 @@ private:
   std::unordered_map<std::string, uint16_t> dynamicNameToId_;
   std::unordered_map<uint16_t, NsDynamicWidgetRegistration> dynamicById_;
 
+  static constexpr size_t kFrameRingCapacity = 256u;
   uint64_t frameCount_ = 0;
   double lastLayoutMs_ = 0.0;
+  double lastFlushMs_ = 0.0;
+  double lastRenderMs_ = 0.0;
+  double maxFrameMs_ = 0.0;
+  uint64_t droppedFrames_ = 0;
+  uint64_t totalFlushes_ = 0;
+  double frameTimesMs_[kFrameRingCapacity] = {};
+  size_t frameRingHead_ = 0;
+  size_t frameRingCount_ = 0;
   uint64_t masonMeasureCalls_ = 0;
   uint64_t masonMeasureCacheHits_ = 0;
   uint32_t masonFlattenedNodes_ = 0;

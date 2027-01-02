@@ -1,6 +1,7 @@
 #include "NsWinUIBackendInternal.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 namespace ns::desktop {
@@ -214,6 +215,306 @@ void NsWinUIPlatformBackend::simulateKey(uint32_t keyCode) {
 }
 
 // --------------------------------------------------------------------------
+// 0xA8 Gesture Recognizer Wiring & Synthetic Pointer/Gesture Simulation
+// --------------------------------------------------------------------------
+
+void NsWinUIPlatformBackend::setGestureMask(
+  uint32_t nodeId,
+  uint32_t mask,
+  uint32_t swipeDirectionMask
+) {
+  auto* rec = findRecord(nodeId);
+  if (!rec || !rec->attachElement) return;
+  rec->gestureMask = mask;
+  rec->swipeDirectionMask = swipeDirectionMask != 0u ? swipeDirectionMask : SWIPE_DIR_ALL;
+
+  try {
+    if (mask != 0u && rec->boxBorder && !rec->hasBgColor && !rec->hasGradient) {
+      rec->boxBorder.Background(makeSolidBrush(0x00000000u));
+    }
+
+    auto& el = rec->attachElement;
+    // DoubleTap
+    if ((mask & GESTURE_MASK_DOUBLE_TAP) != 0u) {
+      el.IsDoubleTapEnabled(true);
+      if (!rec->doubleTappedToken.value) {
+        rec->doubleTappedToken = el.DoubleTapped(
+          [this, nodeId](winrt::Windows::Foundation::IInspectable const&, muxi::DoubleTappedRoutedEventArgs const& args) {
+            auto* r = findRecord(nodeId);
+            if (!r || r->pointerEventsNone || (r->gestureMask & GESTURE_MASK_DOUBLE_TAP) == 0u || !engine_) return;
+            auto pt = args.GetPosition(rootHostCanvas_);
+            engine_->onNativeGesture(nodeId, GESTURE_DOUBLE_TAP, GESTURE_STATE_ENDED, pt.X, pt.Y);
+            args.Handled(true);
+          }
+        );
+      }
+    } else if (rec->doubleTappedToken.value) {
+      el.DoubleTapped(rec->doubleTappedToken);
+      rec->doubleTappedToken = {};
+    }
+
+    // LongPress (Holding)
+    if ((mask & GESTURE_MASK_LONG_PRESS) != 0u) {
+      el.IsHoldingEnabled(true);
+      if (!rec->holdingToken.value) {
+        rec->holdingToken = el.Holding(
+          [this, nodeId](winrt::Windows::Foundation::IInspectable const&, muxi::HoldingRoutedEventArgs const& args) {
+            auto* r = findRecord(nodeId);
+            if (!r || r->pointerEventsNone || (r->gestureMask & GESTURE_MASK_LONG_PRESS) == 0u || !engine_) return;
+            if (args.HoldingState() == winrt::Microsoft::UI::Input::HoldingState::Started) {
+              auto pt = args.GetPosition(rootHostCanvas_);
+              engine_->onNativeGesture(nodeId, GESTURE_LONG_PRESS, GESTURE_STATE_ENDED, pt.X, pt.Y);
+              args.Handled(true);
+            }
+          }
+        );
+      }
+    } else if (rec->holdingToken.value) {
+      el.Holding(rec->holdingToken);
+      rec->holdingToken = {};
+    }
+
+    // Pan / Swipe / Pinch / Rotation via WinUI Manipulation events
+    const uint32_t manipBits = GESTURE_MASK_PAN | GESTURE_MASK_SWIPE | GESTURE_MASK_PINCH | GESTURE_MASK_ROTATION;
+    if ((mask & manipBits) != 0u) {
+      muxi::ManipulationModes mode = muxi::ManipulationModes::None;
+      if ((mask & (GESTURE_MASK_PAN | GESTURE_MASK_SWIPE)) != 0u) {
+        mode = mode | muxi::ManipulationModes::TranslateX | muxi::ManipulationModes::TranslateY;
+      }
+      if ((mask & GESTURE_MASK_PINCH) != 0u) {
+        mode = mode | muxi::ManipulationModes::Scale;
+      }
+      if ((mask & GESTURE_MASK_ROTATION) != 0u) {
+        mode = mode | muxi::ManipulationModes::Rotate;
+      }
+      el.ManipulationMode(mode);
+
+      if (!rec->manipulationStartedToken.value) {
+        rec->manipulationStartedToken = el.ManipulationStarted(
+          [this, nodeId](winrt::Windows::Foundation::IInspectable const&, muxi::ManipulationStartedRoutedEventArgs const& args) {
+            auto* r = findRecord(nodeId);
+            if (!r || r->pointerEventsNone || !engine_) return;
+            auto pt = args.Position();
+            if ((r->gestureMask & GESTURE_MASK_PAN) != 0u) {
+              engine_->onNativeGesture(nodeId, GESTURE_PAN, GESTURE_STATE_BEGAN, pt.X, pt.Y, 0.0f, 0.0f);
+            }
+            if ((r->gestureMask & GESTURE_MASK_PINCH) != 0u) {
+              engine_->onNativeGesture(nodeId, GESTURE_PINCH, GESTURE_STATE_BEGAN, pt.X, pt.Y, 0.0f, 0.0f, 1.0f);
+            }
+            if ((r->gestureMask & GESTURE_MASK_ROTATION) != 0u) {
+              engine_->onNativeGesture(nodeId, GESTURE_ROTATION, GESTURE_STATE_BEGAN, pt.X, pt.Y, 0.0f, 0.0f, 1.0f, 0.0f);
+            }
+          }
+        );
+        rec->manipulationDeltaToken = el.ManipulationDelta(
+          [this, nodeId](winrt::Windows::Foundation::IInspectable const&, muxi::ManipulationDeltaRoutedEventArgs const& args) {
+            auto* r = findRecord(nodeId);
+            if (!r || r->pointerEventsNone || !engine_) return;
+            auto pt = args.Position();
+            auto cum = args.Cumulative();
+            if ((r->gestureMask & GESTURE_MASK_PAN) != 0u) {
+              engine_->onNativeGesture(nodeId, GESTURE_PAN, GESTURE_STATE_CHANGED, pt.X, pt.Y, cum.Translation.X, cum.Translation.Y);
+            }
+            if ((r->gestureMask & GESTURE_MASK_PINCH) != 0u && std::fabs(cum.Scale - 1.0f) > 0.001f) {
+              engine_->onNativeGesture(nodeId, GESTURE_PINCH, GESTURE_STATE_CHANGED, pt.X, pt.Y, 0.0f, 0.0f, cum.Scale);
+            }
+            if ((r->gestureMask & GESTURE_MASK_ROTATION) != 0u && std::fabs(cum.Rotation) > 0.01f) {
+              engine_->onNativeGesture(nodeId, GESTURE_ROTATION, GESTURE_STATE_CHANGED, pt.X, pt.Y, 0.0f, 0.0f, 1.0f, cum.Rotation);
+            }
+          }
+        );
+        rec->manipulationCompletedToken = el.ManipulationCompleted(
+          [this, nodeId](winrt::Windows::Foundation::IInspectable const&, muxi::ManipulationCompletedRoutedEventArgs const& args) {
+            auto* r = findRecord(nodeId);
+            if (!r || r->pointerEventsNone || !engine_) return;
+            auto pt = args.Position();
+            auto cum = args.Cumulative();
+            if ((r->gestureMask & GESTURE_MASK_PAN) != 0u) {
+              engine_->onNativeGesture(nodeId, GESTURE_PAN, GESTURE_STATE_ENDED, pt.X, pt.Y, cum.Translation.X, cum.Translation.Y);
+            }
+            if ((r->gestureMask & GESTURE_MASK_SWIPE) != 0u) {
+              const float dx = cum.Translation.X;
+              const float dy = cum.Translation.Y;
+              uint32_t dir = 0u;
+              if (std::fabs(dx) >= std::fabs(dy) && std::fabs(dx) >= 30.0f) {
+                dir = dx > 0.0f ? SWIPE_DIR_RIGHT : SWIPE_DIR_LEFT;
+              } else if (std::fabs(dy) >= 30.0f) {
+                dir = dy > 0.0f ? SWIPE_DIR_DOWN : SWIPE_DIR_UP;
+              }
+              if (dir != 0u && (r->swipeDirectionMask & dir) != 0u) {
+                engine_->onNativeGesture(nodeId, GESTURE_SWIPE, GESTURE_STATE_ENDED, pt.X, pt.Y, dx, dy, 1.0f, 0.0f, dir);
+              }
+            }
+          }
+        );
+      }
+    } else if (rec->manipulationStartedToken.value) {
+      el.ManipulationMode(muxi::ManipulationModes::System);
+      el.ManipulationStarted(rec->manipulationStartedToken);
+      el.ManipulationDelta(rec->manipulationDeltaToken);
+      el.ManipulationCompleted(rec->manipulationCompletedToken);
+      rec->manipulationStartedToken = {};
+      rec->manipulationDeltaToken = {};
+      rec->manipulationCompletedToken = {};
+    }
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("setGestureMask", e);
+  } catch (const std::exception& e) {
+    logWinUIStdException("setGestureMask", e);
+  }
+}
+
+void NsWinUIPlatformBackend::simulatePointer(
+  NsPointerPhase phase,
+  float x,
+  float y,
+  uint32_t /*pointerId*/
+) {
+  if (!engine_) return;
+  switch (phase) {
+    case NsPointerPhase::Down: {
+      synthPointerDown_ = true;
+      synthPanActive_ = false;
+      synthStartX_ = synthLastX_ = x;
+      synthStartY_ = synthLastY_ = y;
+      synthPointerNodeId_ = findGestureViewAt(x, y, 0xffffffffu);
+      if (synthPointerNodeId_ == 0) {
+        synthPointerNodeId_ = findInteractiveViewAt(x, y);
+      }
+      break;
+    }
+
+    case NsPointerPhase::Move: {
+      if (!synthPointerDown_) {
+        simulateMove(x, y);
+        return;
+      }
+      const float dx = x - synthStartX_;
+      const float dy = y - synthStartY_;
+      const float stepDx = x - synthLastX_;
+      const float stepDy = y - synthLastY_;
+      synthLastX_ = x;
+      synthLastY_ = y;
+
+      uint32_t panNode = (synthPointerNodeId_ != 0)
+        ? synthPointerNodeId_
+        : findGestureViewAt(synthStartX_, synthStartY_, GESTURE_MASK_PAN);
+      auto* rec = findRecord(panNode);
+      if (rec && (rec->gestureMask & GESTURE_MASK_PAN) != 0u) {
+        if (!synthPanActive_ && std::hypot(dx, dy) >= 4.0f) {
+          synthPanActive_ = true;
+          engine_->onNativeGesture(panNode, GESTURE_PAN, GESTURE_STATE_BEGAN, x, y, dx, dy);
+        } else if (synthPanActive_) {
+          engine_->onNativeGesture(panNode, GESTURE_PAN, GESTURE_STATE_CHANGED, x, y, dx, dy);
+        }
+      } else {
+        uint32_t svId = findScrollViewAt(synthStartX_, synthStartY_);
+        if (svId != 0 && (std::fabs(stepDx) > 0.1f || std::fabs(stepDy) > 0.1f)) {
+          simulateScroll(synthStartX_, synthStartY_, stepDy, stepDx);
+        }
+      }
+      break;
+    }
+
+    case NsPointerPhase::Up:
+    case NsPointerPhase::Cancel: {
+      if (!synthPointerDown_) return;
+      const bool cancelled = (phase == NsPointerPhase::Cancel);
+      const float dx = x - synthStartX_;
+      const float dy = y - synthStartY_;
+      const uint32_t targetId = synthPointerNodeId_;
+      const bool wasPan = synthPanActive_;
+      synthPointerDown_ = false;
+      synthPanActive_ = false;
+      synthPointerNodeId_ = 0;
+
+      auto* rec = findRecord(targetId);
+      if (wasPan && rec && (rec->gestureMask & GESTURE_MASK_PAN) != 0u) {
+        engine_->onNativeGesture(
+          targetId, GESTURE_PAN,
+          cancelled ? GESTURE_STATE_CANCELLED : GESTURE_STATE_ENDED,
+          x, y, dx, dy
+        );
+        return;
+      }
+      if (cancelled) return;
+
+      if (std::hypot(dx, dy) < 8.0f) {
+        const auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::steady_clock::now().time_since_epoch()
+        ).count();
+        if (rec && (rec->gestureMask & GESTURE_MASK_DOUBLE_TAP) != 0u &&
+            synthLastTapNodeId_ == targetId && (nowMs - synthLastTapMs_) <= 350) {
+          synthLastTapNodeId_ = 0;
+          synthLastTapMs_ = 0;
+          engine_->onNativeGesture(targetId, GESTURE_DOUBLE_TAP, GESTURE_STATE_ENDED, x, y);
+          return;
+        }
+        synthLastTapNodeId_ = targetId;
+        synthLastTapMs_ = nowMs;
+        if (rec && (rec->gestureMask & GESTURE_MASK_TAP) != 0u) {
+          engine_->onNativeGesture(targetId, GESTURE_TAP, GESTURE_STATE_ENDED, x, y);
+        }
+        simulateClick(x, y);
+      }
+      break;
+    }
+  }
+}
+
+void NsWinUIPlatformBackend::simulateDrag(
+  float x1,
+  float y1,
+  float x2,
+  float y2,
+  uint32_t steps,
+  uint32_t /*durationMs*/
+) {
+  const uint32_t n = std::max<uint32_t>(2u, std::min<uint32_t>(steps, 120u));
+  simulatePointer(NsPointerPhase::Down, x1, y1, 0);
+  for (uint32_t i = 1; i <= n; ++i) {
+    const float t = static_cast<float>(i) / static_cast<float>(n);
+    simulatePointer(NsPointerPhase::Move, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, 0);
+  }
+  simulatePointer(NsPointerPhase::Up, x2, y2, 0);
+}
+
+void NsWinUIPlatformBackend::simulateSwipe(
+  float x1,
+  float y1,
+  float x2,
+  float y2,
+  uint32_t durationMs
+) {
+  if (!engine_) return;
+  const float dx = x2 - x1;
+  const float dy = y2 - y1;
+  uint32_t dir = 0u;
+  if (std::fabs(dx) >= std::fabs(dy)) {
+    dir = dx >= 0.0f ? SWIPE_DIR_RIGHT : SWIPE_DIR_LEFT;
+  } else {
+    dir = dy >= 0.0f ? SWIPE_DIR_DOWN : SWIPE_DIR_UP;
+  }
+  uint32_t swipeTarget = findGestureViewAt(x1, y1, GESTURE_MASK_SWIPE);
+  if (swipeTarget != 0) {
+    auto* rec = findRecord(swipeTarget);
+    if (rec && (rec->swipeDirectionMask & dir) != 0u) {
+      engine_->onNativeGesture(swipeTarget, GESTURE_SWIPE, GESTURE_STATE_ENDED, x2, y2, dx, dy, 1.0f, 0.0f, dir);
+      return;
+    }
+  }
+  simulateDrag(x1, y1, x2, y2, 8, durationMs);
+}
+
+void NsWinUIPlatformBackend::simulateLongPress(float x, float y) {
+  if (!engine_) return;
+  uint32_t targetId = findGestureViewAt(x, y, GESTURE_MASK_LONG_PRESS);
+  if (targetId != 0) {
+    engine_->onNativeGesture(targetId, GESTURE_LONG_PRESS, GESTURE_STATE_ENDED, x, y);
+  }
+}
+
+// --------------------------------------------------------------------------
 // Control Event Wiring & Hit-Test Picking
 // --------------------------------------------------------------------------
 
@@ -313,6 +614,15 @@ void NsWinUIPlatformBackend::revokeControlEvents(WinUIViewRecord& rec) {
       if (rec.boxBorder) rec.boxBorder.PointerReleased(rec.pointerReleasedToken);
       rec.pointerReleasedToken = {};
     }
+    if (rec.attachElement) {
+      if (rec.doubleTappedToken.value) { rec.attachElement.DoubleTapped(rec.doubleTappedToken); rec.doubleTappedToken = {}; }
+      if (rec.holdingToken.value) { rec.attachElement.Holding(rec.holdingToken); rec.holdingToken = {}; }
+      if (rec.manipulationStartedToken.value) { rec.attachElement.ManipulationStarted(rec.manipulationStartedToken); rec.manipulationStartedToken = {}; }
+      if (rec.manipulationDeltaToken.value) { rec.attachElement.ManipulationDelta(rec.manipulationDeltaToken); rec.manipulationDeltaToken = {}; }
+      if (rec.manipulationCompletedToken.value) { rec.attachElement.ManipulationCompleted(rec.manipulationCompletedToken); rec.manipulationCompletedToken = {}; }
+      if (rec.pointerEnteredToken.value) { rec.attachElement.PointerEntered(rec.pointerEnteredToken); rec.pointerEnteredToken = {}; }
+      if (rec.pointerExitedToken.value) { rec.attachElement.PointerExited(rec.pointerExitedToken); rec.pointerExitedToken = {}; }
+    }
   } catch (const winrt::hresult_error& e) {
     logWinUIException("revokeControlEvents", e);
   } catch (const std::exception& e) {
@@ -351,6 +661,27 @@ uint32_t NsWinUIPlatformBackend::findInteractiveViewAt(float x, float y) const {
     }
   }
   return bestLeaf != 0 ? bestLeaf : bestContainer;
+}
+
+uint32_t NsWinUIPlatformBackend::findGestureViewAt(float x, float y, uint32_t requiredMask) const {
+  if (!engine_ || requiredMask == 0u) return 0;
+  uint32_t best = 0;
+  float bestArea = 1e30f;
+  for (const auto& kv : views_) {
+    const auto& rec = *kv.second;
+    if (rec.visibility != 0 || rec.pointerEventsNone) continue;
+    if ((rec.gestureMask & requiredMask) == 0u) continue;
+    NsRect rc{};
+    if (!engine_->computeNodeWorldRect(rec.nodeId, rc)) continue;
+    if (rc.width <= 0.0f || rc.height <= 0.0f) continue;
+    if (x < rc.left() || x > rc.right() || y < rc.top() || y > rc.bottom()) continue;
+    float area = rc.width * rc.height;
+    if (area <= bestArea) {
+      bestArea = area;
+      best = rec.nodeId;
+    }
+  }
+  return best;
 }
 
 uint32_t NsWinUIPlatformBackend::findScrollViewAt(float x, float y) const {

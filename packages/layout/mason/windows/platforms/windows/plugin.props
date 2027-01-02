@@ -2,7 +2,7 @@
 <!--
   @ns-experiment/layout-mason-windows — Windows WinUI 3 plugin props.
 
-  Pure managed WinUI 3 C# (`src/NsMasonV2WinUI.cs`) + headless Rust C ABI DLL (`x64/ns_mason_core.dll`).
+  Modular WinUI 3 MasonKit C# batch bridge (`src/NsMasonBatchWinUI*.cs`) + native WinUI component (`native/x64/NativeScript.Mason.dll`).
   Requires zero external NuGet packages and zero WinRT activatable class registrations.
 -->
 <Project>

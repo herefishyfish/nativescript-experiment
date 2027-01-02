@@ -1,6 +1,7 @@
 #include "NsDesktopEngine.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -98,6 +99,43 @@ void nsRegisterCompiledDesktopPlugins(NsDesktopPluginRegistry& registry) {
 #else
   (void)registry;
 #endif
+}
+
+namespace {
+std::mutex& shutdownHooksMutex() {
+  static auto* m = new std::mutex();
+  return *m;
+}
+std::vector<NsPlatformShutdownHookFn>& shutdownHooksList() {
+  static auto* v = new std::vector<NsPlatformShutdownHookFn>();
+  return *v;
+}
+} // namespace
+
+void nsRegisterPlatformShutdownHook(NsPlatformShutdownHookFn fn) noexcept {
+  if (!fn) return;
+  try {
+    std::lock_guard<std::mutex> lock(shutdownHooksMutex());
+    auto& hooks = shutdownHooksList();
+    if (std::find(hooks.begin(), hooks.end(), fn) == hooks.end()) {
+      hooks.push_back(fn);
+    }
+  } catch (...) {
+  }
+}
+
+void nsInvokePlatformShutdownHooks() noexcept {
+  std::vector<NsPlatformShutdownHookFn> snapshot;
+  try {
+    std::lock_guard<std::mutex> lock(shutdownHooksMutex());
+    snapshot = shutdownHooksList();
+    shutdownHooksList().clear();
+  } catch (...) {
+    return;
+  }
+  for (auto it = snapshot.rbegin(); it != snapshot.rend(); ++it) {
+    if (*it) (*it)();
+  }
 }
 
 NsDesktopEngine::NsDesktopEngine() {
@@ -232,6 +270,15 @@ bool NsDesktopEngine::createWindow(const NsWindowCreateOptions& options, std::st
   open_ = backend_->isOpen();
   dirty_ = true;
   layoutDirty_ = true;
+  frameCount_ = 0;
+  lastLayoutMs_ = 0.0;
+  lastFlushMs_ = 0.0;
+  lastRenderMs_ = 0.0;
+  maxFrameMs_ = 0.0;
+  droppedFrames_ = 0;
+  totalFlushes_ = 0;
+  frameRingHead_ = 0;
+  frameRingCount_ = 0;
   return true;
 }
 
@@ -282,6 +329,21 @@ void NsDesktopEngine::resize(int dipWidth, int dipHeight) {
   }
 }
 
+void NsDesktopEngine::recordFrameTimeMs(double frameMs) {
+  if (!std::isfinite(frameMs) || frameMs < 0.0) return;
+  frameTimesMs_[frameRingHead_] = frameMs;
+  frameRingHead_ = (frameRingHead_ + 1u) % kFrameRingCapacity;
+  if (frameRingCount_ < kFrameRingCapacity) {
+    ++frameRingCount_;
+  }
+  if (frameMs > maxFrameMs_) {
+    maxFrameMs_ = frameMs;
+  }
+  if (frameMs > 16.67) {
+    ++droppedFrames_;
+  }
+}
+
 NsDesktopStats NsDesktopEngine::getStats() const {
   NsDesktopStats s{};
   s.open = open_;
@@ -296,6 +358,36 @@ NsDesktopStats NsDesktopEngine::getStats() const {
   s.height = clientHeightDip_;
   s.dpiScale = backend_ ? backend_->getDpiScale() : 1.0f;
   s.lastLayoutMs = lastLayoutMs_;
+  s.lastFlushMs = lastFlushMs_;
+  s.lastRenderMs = lastRenderMs_;
+  s.maxFrameMs = maxFrameMs_;
+  s.droppedFrames = droppedFrames_;
+  s.totalFlushes = totalFlushes_;
+
+  if (frameRingCount_ > 0u) {
+    double sorted[kFrameRingCapacity];
+    const size_t n = frameRingCount_;
+    for (size_t i = 0; i < n; ++i) {
+      sorted[i] = frameTimesMs_[i];
+    }
+    std::sort(sorted, sorted + n);
+    auto pct = [n, &sorted](double q) -> double {
+      const size_t idx = std::min<size_t>(
+        n - 1u,
+        static_cast<size_t>(std::ceil(q * static_cast<double>(n))) > 0u
+          ? static_cast<size_t>(std::ceil(q * static_cast<double>(n))) - 1u
+          : 0u
+      );
+      return sorted[idx];
+    };
+    s.p50FrameMs = pct(0.50);
+    s.p95FrameMs = pct(0.95);
+    s.p99FrameMs = pct(0.99);
+  }
+
+  if (backend_) {
+    backend_->getBackendCssStats(s.cssRebuildCount, s.cssRebuildMs);
+  }
   s.displayBackend = backend_ ? backend_->getDisplayBackend() : "platform";
   s.measureCalls = masonMeasureCalls_;
   s.measureCacheHits = masonMeasureCacheHits_;
@@ -358,6 +450,110 @@ NsDialogResult NsDesktopEngine::showDialog(const NsDialogOptions& options) {
   return backend_->showDialog(options);
 }
 
+void NsDesktopEngine::setAnimatorDurationScale(float scale) {
+  animEngine_.setDurationScale(scale);
+  if (backend_) {
+    backend_->setAnimationTickActive(animEngine_.hasRunnable());
+  }
+}
+
+namespace {
+
+const char* roleNameForNode(const NsDesktopNode& n) {
+  if (n.a11y && n.a11y->role != A11Y_ROLE_NONE) {
+    switch (n.a11y->role) {
+      case A11Y_ROLE_BUTTON: return "button";
+      case A11Y_ROLE_LINK: return "link";
+      case A11Y_ROLE_HEADER: return "header";
+      case A11Y_ROLE_IMAGE: return "image";
+      case A11Y_ROLE_IMAGE_BUTTON: return "imageButton";
+      case A11Y_ROLE_SEARCH: return "search";
+      case A11Y_ROLE_SUMMARY: return "summary";
+      case A11Y_ROLE_STATIC_TEXT: return "text";
+      case A11Y_ROLE_ADJUSTABLE: return "slider";
+      case A11Y_ROLE_CHECKBOX: return "checkbox";
+      case A11Y_ROLE_SWITCH: return "switch";
+      case A11Y_ROLE_RADIO_BUTTON: return "radio";
+      case A11Y_ROLE_TAB: return "tab";
+      case A11Y_ROLE_PROGRESS_BAR: return "progress";
+      case A11Y_ROLE_SPIN_BUTTON: return "spinButton";
+      default: break;
+    }
+  }
+  switch (n.kind) {
+    case NodeKind::Text: return "text";
+    case NodeKind::Button: return "button";
+    case NodeKind::Input: return "input";
+    case NodeKind::Switch: return "switch";
+    case NodeKind::Slider: return "slider";
+    case NodeKind::Progress: return "progress";
+    case NodeKind::ActivityIndicator: return "activityIndicator";
+    case NodeKind::Scroll: return "scroll";
+    case NodeKind::Image: return "image";
+    case NodeKind::Dynamic: return "dynamic";
+    default: return "view";
+  }
+}
+
+} // namespace
+
+void NsDesktopEngine::appendNodeTreeJson(uint32_t nodeId, std::string& out) const {
+  auto it = nodes_.find(nodeId);
+  if (it == nodes_.end()) {
+    out.append("null");
+    return;
+  }
+  const auto& n = it->second;
+  NsRect rc{};
+  computeNodeWorldRect(nodeId, rc);
+  const bool visible = (n.visibility == 0 && n.display != 2 && n.opacity > 0.0f);
+  const std::string testId = n.a11y ? n.a11y->identifier : std::string();
+  const std::string label = n.a11y ? n.a11y->label : std::string();
+  const std::string cls = (backend_ && n.hasNativeView) ? backend_->getNativeViewClass(nodeId) : std::string();
+
+  char numBuf[192];
+  std::snprintf(
+    numBuf,
+    sizeof(numBuf),
+    "{\"nodeId\":%u,\"parentId\":%u,\"x\":%.2f,\"y\":%.2f,\"width\":%.2f,\"height\":%.2f,\"visible\":%s,\"gestureMask\":%u,",
+    n.id,
+    n.parentId,
+    static_cast<double>(rc.x),
+    static_cast<double>(rc.y),
+    static_cast<double>(rc.width),
+    static_cast<double>(rc.height),
+    visible ? "true" : "false",
+    n.gestureMask
+  );
+  out.append(numBuf);
+  out.append("\"testId\":\""); out.append(escapeJson(testId));
+  out.append("\",\"label\":\""); out.append(escapeJson(label));
+  out.append("\",\"role\":\""); out.append(roleNameForNode(n));
+  out.append("\",\"text\":\""); out.append(escapeJson(n.text));
+  out.append("\",\"className\":\""); out.append(escapeJson(cls));
+  out.append("\",\"children\":[");
+  for (size_t i = 0; i < n.children.size(); ++i) {
+    if (i > 0) out.push_back(',');
+    appendNodeTreeJson(n.children[i], out);
+  }
+  out.append("]}");
+}
+
+std::string NsDesktopEngine::dumpTreeJson() {
+  ensureLayoutUpToDate();
+  if (backend_) {
+    std::string custom = backend_->dumpTreeJson();
+    if (!custom.empty()) return custom;
+  }
+  if (rootId_ == 0 || nodes_.find(rootId_) == nodes_.end()) {
+    return "{}";
+  }
+  std::string out;
+  out.reserve(nodes_.size() * 192u + 64u);
+  appendNodeTreeJson(rootId_, out);
+  return out;
+}
+
 NsTextMetrics NsDesktopEngine::measureText(
   const std::string& utf8Text,
   float fontSize,
@@ -383,10 +579,16 @@ NsTextMetrics NsDesktopEngine::measureText(
 }
 
 void NsDesktopEngine::render() {
+  const auto t0 = std::chrono::steady_clock::now();
   ensureLayoutUpToDate();
+  const auto tPre = std::chrono::steady_clock::now();
   if (backend_) {
     backend_->flushPresentation();
   }
+  const auto t1 = std::chrono::steady_clock::now();
+  lastRenderMs_ = std::chrono::duration<double, std::milli>(t1 - tPre).count();
+  const double totalFrameMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
+  recordFrameTimeMs(totalFrameMs);
   frameCount_++;
   dirty_ = false;
 }
@@ -399,6 +601,22 @@ bool NsDesktopEngine::captureScreenshot(const std::string& utf8PngPath, std::str
   }
   backend_->flushPresentation();
   return backend_->captureScreenshot(utf8PngPath, errOut);
+}
+
+bool NsDesktopEngine::captureBurstFrames(
+  uint32_t count,
+  uint32_t intervalMs,
+  const std::string& outDir,
+  std::vector<std::string>& outPaths,
+  std::string& errOut
+) {
+  ensureLayoutUpToDate();
+  if (!backend_) {
+    errOut = "Cannot capture burst frames: window backend is closed";
+    return false;
+  }
+  backend_->flushPresentation();
+  return backend_->captureBurstFrames(count, intervalMs, outDir, outPaths, errOut);
 }
 
 const NsDesktopNode* NsDesktopEngine::findNode(uint32_t nodeId) const {
@@ -509,6 +727,9 @@ bool NsDesktopEngine::ensureNativeView(NsDesktopNode& n) {
   }
   if (n.tapEnabled) {
     backend_->setWidgetProp(n.id, WOP_VIEW, VP_TAP_ENABLED, 1u, 0);
+  }
+  if (n.gestureMask != 0u) {
+    backend_->setGestureMask(n.id, n.gestureMask, n.swipeDirectionMask);
   }
   if (n.hasTransform) {
     if (std::fabs(n.scaleX - 1.0f) > 1e-4f) {

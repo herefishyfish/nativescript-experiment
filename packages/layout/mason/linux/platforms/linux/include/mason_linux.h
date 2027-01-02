@@ -169,6 +169,8 @@ void mason_gtk_css_set_transform(void *element,
 void mason_gtk_css_set_transform_origin(void *element, double x, double y);
 
 /* MASON_BATCH_PROTOCOL v1 */
+typedef void (*mason_linux_batch_event_fn)(uint32_t node_id, const char *event_type, const char *payload_json);
+
 uint32_t mason_linux_batch_version(void);
 void *mason_linux_batch_new(void);
 void mason_linux_batch_destroy(void *ctx);
@@ -179,5 +181,9 @@ int32_t mason_linux_batch_exec(void *ctx, const uint8_t *cmd_ptr, size_t cmd_len
 void *mason_linux_batch_widget(void *ctx, uint32_t node_id);
 bool mason_linux_batch_register_foreign(void *ctx, uint32_t node_id, void *widget);
 bool mason_linux_batch_get_rect(void *ctx, uint32_t node_id, float *out_xywh4);
+void mason_linux_batch_set_event_callback(void *ctx, mason_linux_batch_event_fn callback);
+bool mason_linux_batch_set_pointer_capture(void *ctx, uint32_t node_id, int32_t pointer_id);
+void mason_linux_batch_release_pointer_capture(void *ctx, uint32_t node_id, int32_t pointer_id);
+bool mason_linux_batch_get_scroll_offset(void *ctx, uint32_t node_id, float *out_xy2);
 
 #endif

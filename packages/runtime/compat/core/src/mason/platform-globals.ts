@@ -141,9 +141,15 @@ export interface AndroidGlobalEnv {
   };
 }
 
+export interface LinuxBatchBridgeCapabilities extends MasonBatchLinuxBridge {
+  setPointerCapture?(nodeId: number, pointerId: number): boolean;
+  releasePointerCapture?(nodeId: number, pointerId: number): void;
+  getScrollOffset?(nodeId: number): { x: number; y: number } | ArrayLike<number> | null;
+}
+
 export interface LinuxGtkGlobalEnv {
-  __nsMasonLinuxBatch?: MasonBatchLinuxBridge;
-  MasonLinuxBatchBridge?: MasonBatchLinuxBridge;
+  __nsMasonLinuxBatch?: LinuxBatchBridgeCapabilities;
+  MasonLinuxBatchBridge?: LinuxBatchBridgeCapabilities;
 }
 
 export interface IOSGlobalEnv {
@@ -454,13 +460,61 @@ export function resolveAndroidBatchBridge(): MasonBatchAndroidBridge | null {
   return normalizeAndroidBatchBridge(rawBridge);
 }
 
-export function resolveLinuxBatchBridge(): MasonBatchLinuxBridge | null {
+export interface NormalizedLinuxBatchBridge extends MasonBatchLinuxBridge {
+  setPointerCapture?(nodeId: number, pointerId: number): boolean;
+  releasePointerCapture?(nodeId: number, pointerId: number): void;
+  getScrollOffset?(nodeId: number): { x: number; y: number } | null;
+}
+
+const normalizedLinuxBridgeCache = new WeakMap<
+  LinuxBatchBridgeCapabilities,
+  NormalizedLinuxBatchBridge
+>();
+
+export function resolveLinuxBatchBridge(): NormalizedLinuxBatchBridge | null {
   const env = getLinuxEnv();
   const candidate = env.__nsMasonLinuxBatch ?? env.MasonLinuxBatchBridge;
   if (!candidate || typeof candidate.exec !== 'function' || candidate.isDestroyed === true) {
     return null;
   }
-  return candidate;
+  const rawGetScrollOffset = candidate.getScrollOffset;
+  if (typeof rawGetScrollOffset !== 'function') {
+    return candidate as NormalizedLinuxBatchBridge;
+  }
+  const cached = normalizedLinuxBridgeCache.get(candidate);
+  if (cached) {
+    return cached;
+  }
+  const normalized: NormalizedLinuxBatchBridge = {
+    exec: (commands, strings) => candidate.exec(commands, strings),
+    ...(candidate.getWidget ? { getWidget: (id) => candidate.getWidget!(id) } : {}),
+    ...(candidate.registerForeign
+      ? { registerForeign: (id, w) => candidate.registerForeign!(id, w) }
+      : {}),
+    ...(candidate.getRect ? { getRect: (id) => candidate.getRect!(id) } : {}),
+    ...(candidate.setEventCallback
+      ? { setEventCallback: (cb) => candidate.setEventCallback!(cb) }
+      : {}),
+    ...(candidate.setPointerCapture
+      ? { setPointerCapture: (id, pid) => Boolean(candidate.setPointerCapture!(id, pid)) }
+      : {}),
+    ...(candidate.releasePointerCapture
+      ? { releasePointerCapture: (id, pid) => candidate.releasePointerCapture!(id, pid) }
+      : {}),
+    getScrollOffset(nodeId: number) {
+      const raw = rawGetScrollOffset.call(candidate, nodeId);
+      if (!raw) return null;
+      if ('length' in raw && raw.length >= 2) {
+        return { x: Number(raw[0]) || 0, y: Number(raw[1]) || 0 };
+      }
+      if ('x' in raw && 'y' in raw) {
+        return { x: Number(raw.x) || 0, y: Number(raw.y) || 0 };
+      }
+      return null;
+    },
+  };
+  normalizedLinuxBridgeCache.set(candidate, normalized);
+  return normalized;
 }
 
 const normalizedIOSBridgeCache = new WeakMap<RawIOSBatchBridge, MasonBatchIOSBridge>();

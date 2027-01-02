@@ -1,4 +1,5 @@
 #include "NsWinUIBackendInternal.h"
+#include "NsWinUIImageCache.h"
 
 #include <algorithm>
 #include <cmath>
@@ -71,10 +72,55 @@ void NsWinUIPlatformBackend::applyCssVisualStyle(uint32_t nodeId, const ns_visua
   const uint32_t vf = vis.visual_flags;
 
   try {
-    // 1. Background color or LinearGradientBrush
+    // 1. Background color, LinearGradientBrush, or RadialGradient ImageBrush
     if ((vf & NS_MASON_VISUAL_HAS_GRADIENT) != 0u && vis.gradient_count > 0) {
       const auto& g = vis.gradients[0];
-      if (g.stop_count >= 2) {
+      if (g.stop_count >= 2 && g.kind == NS_MASON_GRADIENT_RADIAL) {
+        constexpr uint32_t kDim = 96u;
+        DecodedImagePixels px{};
+        px.width = kDim;
+        px.height = kDim;
+        px.bgra.resize(static_cast<size_t>(kDim) * kDim * 4u);
+        const float cx = g.center_is_pct[0] ? winuiClamp01(g.center_x) : 0.5f;
+        const float cy = g.center_is_pct[1] ? winuiClamp01(g.center_y) : 0.5f;
+        float pos[NS_MASON_MAX_GRADIENT_STOPS];
+        for (uint8_t i = 0; i < g.stop_count; ++i) {
+          pos[i] = g.stops[i].has_position
+            ? winuiClamp01(g.stops[i].position)
+            : static_cast<float>(i) / static_cast<float>(std::max<uint8_t>(1, g.stop_count - 1));
+        }
+        for (uint32_t y = 0; y < kDim; ++y) {
+          const float ny = (static_cast<float>(y) + 0.5f) / static_cast<float>(kDim) - cy;
+          for (uint32_t x = 0; x < kDim; ++x) {
+            const float nx = (static_cast<float>(x) + 0.5f) / static_cast<float>(kDim) - cx;
+            const float t = winuiClamp01(std::hypot(nx, ny) * 2.0f);
+            uint8_t s0 = 0, s1 = g.stop_count - 1;
+            for (uint8_t i = 0; i + 1 < g.stop_count; ++i) {
+              if (t <= pos[i + 1]) { s0 = i; s1 = i + 1; break; }
+            }
+            const float span = pos[s1] - pos[s0];
+            const float f = span > 1e-4f ? winuiClamp01((t - pos[s0]) / span) : 0.0f;
+            NsColorRgba c0(g.stops[s0].color_rgba);
+            NsColorRgba c1(g.stops[s1].color_rgba);
+            const float a = (c0.af() + (c1.af() - c0.af()) * f);
+            const uint8_t r = static_cast<uint8_t>(std::round((c0.r() + (c1.r() - c0.r()) * f) * a));
+            const uint8_t gr = static_cast<uint8_t>(std::round((c0.g() + (c1.g() - c0.g()) * f) * a));
+            const uint8_t b = static_cast<uint8_t>(std::round((c0.b() + (c1.b() - c0.b()) * f) * a));
+            const uint8_t au = static_cast<uint8_t>(std::round(a * 255.0f));
+            const size_t idx = (static_cast<size_t>(y) * kDim + x) * 4u;
+            px.bgra[idx + 0] = b;
+            px.bgra[idx + 1] = gr;
+            px.bgra[idx + 2] = r;
+            px.bgra[idx + 3] = au;
+          }
+        }
+        muxm::ImageBrush ib;
+        ib.ImageSource(createWriteableBitmapFromPixels(px));
+        ib.Stretch(muxm::Stretch::Fill);
+        rec->hasGradient = true;
+        rec->hasBgColor = false;
+        applyBackgroundBrush(*rec, ib);
+      } else if (g.stop_count >= 2) {
         muxm::LinearGradientBrush lgb;
         // CSS angle: 0deg = bottom->top, 90deg = left->right, 180deg = top->bottom
         float rad = (g.angle_deg - 90.0f) * (kWinUIPi / 180.0f);
@@ -105,15 +151,16 @@ void NsWinUIPlatformBackend::applyCssVisualStyle(uint32_t nodeId, const ns_visua
       applyBackgroundBrush(*rec, rec->hasBgColor ? makeSolidBrush(vis.background_color) : muxm::Brush{ nullptr });
     }
 
-    // 2. Per-side BorderThickness + BorderBrush
+    // 2. Per-side BorderThickness + BorderBrush + BorderStyle (none/solid/dashed/dotted)
     if ((vf & NS_MASON_VISUAL_HAS_BORDER) != 0u) {
       // TRBL -> WinUI Thickness(Left, Top, Right, Bottom)
-      float t = std::max(0.0f, vis.border.width[0]);
-      float r = std::max(0.0f, vis.border.width[1]);
-      float b = std::max(0.0f, vis.border.width[2]);
-      float l = std::max(0.0f, vis.border.width[3]);
+      float t = vis.border.style[0] == NS_MASON_BORDER_NONE ? 0.0f : std::max(0.0f, vis.border.width[0]);
+      float r = vis.border.style[1] == NS_MASON_BORDER_NONE ? 0.0f : std::max(0.0f, vis.border.width[1]);
+      float b = vis.border.style[2] == NS_MASON_BORDER_NONE ? 0.0f : std::max(0.0f, vis.border.width[2]);
+      float l = vis.border.style[3] == NS_MASON_BORDER_NONE ? 0.0f : std::max(0.0f, vis.border.width[3]);
       rec->borderWidth = std::max({ t, r, b, l });
       rec->hasBorder = (rec->borderWidth > 0.0f);
+      rec->borderStyle = vis.border.style[0];
       uint32_t col = vis.border.color[0];
       for (int i = 0; i < 4; ++i) {
         if ((vis.border.color[i] & 0xffu) != 0u) {
@@ -122,8 +169,17 @@ void NsWinUIPlatformBackend::applyCssVisualStyle(uint32_t nodeId, const ns_visua
         }
       }
       rec->borderColor = col;
-      applyBorderThickness(*rec, l, t, r, b);
-      applyBorderBrush(*rec, (col & 0xffu) != 0u ? makeSolidBrush(col) : muxm::Brush{ nullptr });
+      const bool isDashedOrDotted =
+        rec->borderStyle == NS_MASON_BORDER_DASHED || rec->borderStyle == NS_MASON_BORDER_DOTTED;
+      if (isDashedOrDotted && rec->childCanvas && rec->hasBorder) {
+        applyBorderThickness(*rec, 0.0f, 0.0f, 0.0f, 0.0f);
+        applyBorderBrush(*rec, muxm::Brush{ nullptr });
+        applyBorderStyleOverlay(*rec);
+      } else {
+        applyBorderStyleOverlay(*rec);
+        applyBorderThickness(*rec, l, t, r, b);
+        applyBorderBrush(*rec, (col & 0xffu) != 0u ? makeSolidBrush(col) : muxm::Brush{ nullptr });
+      }
     }
 
     // 3. Per-corner CornerRadius (px or %)
@@ -157,7 +213,7 @@ void NsWinUIPlatformBackend::applyCssVisualStyle(uint32_t nodeId, const ns_visua
       muxc::Canvas::SetZIndex(rec->attachElement, rec->zIndex);
     }
 
-    // 7. Box-Shadow via WinUI 3 ThemeShadow + Z-Elevation
+    // 7. Box-Shadow via WinUI 3 ThemeShadow + Composition DropShadow (color/blur/offset)
     if ((vf & NS_MASON_VISUAL_HAS_BOX_SHADOW) != 0u && vis.box_shadow_count > 0) {
       const auto& sh = vis.box_shadows[0];
       float elev = std::clamp(std::max(sh.blur, std::fabs(sh.offset_y) * 2.0f), 4.0f, 64.0f);
@@ -169,10 +225,29 @@ void NsWinUIPlatformBackend::applyCssVisualStyle(uint32_t nodeId, const ns_visua
       }
       rec->attachElement.Shadow(rec->themeShadow);
       rec->attachElement.Translation({ 0.0f, 0.0f, elev });
+      if ((sh.color_rgba & 0xffu) != 0u) {
+        auto hostVisual = muxh::ElementCompositionPreview::GetElementVisual(rec->attachElement);
+        if (hostVisual) {
+          auto compositor = hostVisual.Compositor();
+          auto dropShadow = compositor.CreateDropShadow();
+          dropShadow.Color(rgbaToWinColor(sh.color_rgba));
+          dropShadow.BlurRadius(std::clamp(sh.blur, 0.0f, 100.0f));
+          dropShadow.Offset({ sh.offset_x, sh.offset_y, 0.0f });
+          auto sprite = compositor.CreateSpriteVisual();
+          sprite.Size({ std::max(0.0f, rec->frameW), std::max(0.0f, rec->frameH) });
+          sprite.Shadow(dropShadow);
+          rec->shadowVisual = sprite;
+          muxh::ElementCompositionPreview::SetElementChildVisual(rec->attachElement, sprite);
+        }
+      }
       rec->hasBoxShadow = true;
     } else if (rec->hasBoxShadow) {
       rec->attachElement.Shadow(nullptr);
       rec->attachElement.Translation({ 0.0f, 0.0f, 0.0f });
+      if (rec->shadowVisual) {
+        muxh::ElementCompositionPreview::SetElementChildVisual(rec->attachElement, nullptr);
+        rec->shadowVisual = nullptr;
+      }
       rec->hasBoxShadow = false;
     }
 
@@ -200,10 +275,14 @@ void NsWinUIPlatformBackend::applyCssVisualStyle(uint32_t nodeId, const ns_visua
       applyCompositeTransform(*rec);
     }
 
-    // 9. Pointer-events (IsHitTestVisible)
+    // 9. Pointer-events (IsHitTestVisible) & Cursor
     rec->pointerEventsNone = (vis.pointer_events == NS_MASON_POINTER_EVENTS_NONE);
     if (rec->visibility != 1) {
       rec->attachElement.IsHitTestVisible(!rec->pointerEventsNone);
+    }
+    if (rec->cursor != vis.cursor) {
+      rec->cursor = vis.cursor;
+      applyCursorEvents(*rec);
     }
 
     // 10. Direction (LTR / RTL)
@@ -254,6 +333,8 @@ void NsWinUIPlatformBackend::applyCssVisualStyle(uint32_t nodeId, const ns_visua
       rec->textTransform = tv.text_transform;
       rec->textOverflow = tv.text_overflow;
       rec->whiteSpace = tv.white_space;
+      rec->textIndent = tv.text_indent;
+      rec->caretColor = tv.caret_color;
       if (tv.line_clamp > 0) rec->maxLines = static_cast<int>(tv.line_clamp);
 
       switch (tv.text_align) {
@@ -276,6 +357,20 @@ void NsWinUIPlatformBackend::applyCssVisualStyle(uint32_t nodeId, const ns_visua
       if (rec->kind == NodeKind::Text && !rec->text.empty()) {
         if (auto tb = rec->primaryElement.try_as<muxc::TextBlock>()) {
           tb.Text(winrt::hstring(applyTextTransformW(winuiUtf8ToWide(rec->text), rec->textTransform)));
+        }
+      } else if (rec->kind == NodeKind::Button && !rec->text.empty()) {
+        if (auto btn = rec->primaryElement.try_as<muxc::Button>()) {
+          btn.Content(winrt::box_value(winrt::hstring(applyTextTransformW(winuiUtf8ToWide(rec->text), rec->textTransform))));
+        }
+      }
+      if ((tv.caret_color & 0xffu) != 0u) {
+        if (auto tbox = rec->primaryElement.try_as<muxc::TextBox>()) {
+          auto caretBrush = makeSolidBrush(tv.caret_color);
+          tbox.SelectionHighlightColor(caretBrush);
+          tbox.Resources().Insert(winrt::box_value(L"TextControlSelectionHighlightColor"), caretBrush);
+        } else if (auto pbox = rec->primaryElement.try_as<muxc::PasswordBox>()) {
+          auto caretBrush = makeSolidBrush(tv.caret_color);
+          pbox.SelectionHighlightColor(caretBrush);
         }
       }
     }
@@ -428,6 +523,11 @@ void NsWinUIPlatformBackend::applyTypography(WinUIViewRecord& rec) {
       decos = decos | TextDecorations::Strikethrough;
     }
     tb.TextDecorations(decos);
+    if (std::fabs(rec.textIndent) > 0.01f) {
+      tb.Padding({ static_cast<double>(std::max(0.0f, rec.textIndent)), 0.0, 0.0, 0.0 });
+    } else {
+      tb.Padding({ 0.0, 0.0, 0.0, 0.0 });
+    }
   } else if (auto ctrl = rec.primaryElement.try_as<muxc::Control>()) {
     ctrl.FontFamily(fam);
     ctrl.FontSize(static_cast<double>(rec.fontSize));
@@ -458,6 +558,102 @@ void NsWinUIPlatformBackend::applyTextWrappingAndLines(WinUIViewRecord& rec) {
     tb.MaxLines(std::max(0, rec.maxLines));
     bool ellipsis = (rec.textOverflow == NS_MASON_TEXT_OVERFLOW_ELLIPSIS) || (rec.maxLines > 0);
     tb.TextTrimming(ellipsis ? mux::TextTrimming::CharacterEllipsis : mux::TextTrimming::Clip);
+  }
+}
+
+void NsWinUIPlatformBackend::applyBorderStyleOverlay(WinUIViewRecord& rec) {
+  if (!rec.childCanvas) return;
+  const bool wantDash =
+    rec.hasBorder &&
+    (rec.borderStyle == NS_MASON_BORDER_DASHED || rec.borderStyle == NS_MASON_BORDER_DOTTED);
+  if (!wantDash) {
+    if (rec.dashedBorderRect) {
+      uint32_t idx = 0;
+      if (rec.childCanvas.Children().IndexOf(rec.dashedBorderRect, idx)) {
+        rec.childCanvas.Children().RemoveAt(idx);
+      }
+      rec.dashedBorderRect = nullptr;
+    }
+    return;
+  }
+  if (!rec.dashedBorderRect) {
+    muxs::Rectangle rect;
+    rect.IsHitTestVisible(false);
+    muxc::Canvas::SetLeft(rect, 0.0);
+    muxc::Canvas::SetTop(rect, 0.0);
+    muxc::Canvas::SetZIndex(rect, 9999);
+    rec.dashedBorderRect = rect;
+    rec.childCanvas.Children().Append(rect);
+  }
+  rec.dashedBorderRect.Width(static_cast<double>(std::max(0.0f, rec.frameW)));
+  rec.dashedBorderRect.Height(static_cast<double>(std::max(0.0f, rec.frameH)));
+  rec.dashedBorderRect.StrokeThickness(static_cast<double>(rec.borderWidth));
+  rec.dashedBorderRect.Stroke((rec.borderColor & 0xffu) != 0u ? makeSolidBrush(rec.borderColor) : muxm::Brush{ nullptr });
+  rec.dashedBorderRect.RadiusX(static_cast<double>(rec.cornerRadius));
+  rec.dashedBorderRect.RadiusY(static_cast<double>(rec.cornerRadius));
+  muxm::DoubleCollection dashes;
+  if (rec.borderStyle == NS_MASON_BORDER_DOTTED) {
+    dashes.Append(1.5);
+    dashes.Append(2.0);
+  } else {
+    dashes.Append(4.0);
+    dashes.Append(2.5);
+  }
+  rec.dashedBorderRect.StrokeDashArray(dashes);
+}
+
+void NsWinUIPlatformBackend::applyWin32Cursor(uint8_t cursorMode) {
+  LPCWSTR idc = IDC_ARROW;
+  switch (cursorMode) {
+    case NS_MASON_CURSOR_POINTER:
+    case NS_MASON_CURSOR_GRAB:
+    case NS_MASON_CURSOR_GRABBING: idc = IDC_HAND; break;
+    case NS_MASON_CURSOR_TEXT: idc = IDC_IBEAM; break;
+    case NS_MASON_CURSOR_MOVE: idc = IDC_SIZEALL; break;
+    case NS_MASON_CURSOR_NOT_ALLOWED: idc = IDC_NO; break;
+    case NS_MASON_CURSOR_CROSSHAIR: idc = IDC_CROSS; break;
+    case NS_MASON_CURSOR_WAIT: idc = IDC_WAIT; break;
+    case NS_MASON_CURSOR_HELP: idc = IDC_HELP; break;
+    case NS_MASON_CURSOR_EW_RESIZE: idc = IDC_SIZEWE; break;
+    case NS_MASON_CURSOR_NS_RESIZE: idc = IDC_SIZENS; break;
+    case NS_MASON_CURSOR_NESW_RESIZE: idc = IDC_SIZENESW; break;
+    case NS_MASON_CURSOR_NWSE_RESIZE: idc = IDC_SIZENWSE; break;
+    case NS_MASON_CURSOR_NONE: SetCursor(nullptr); return;
+    default: idc = IDC_ARROW; break;
+  }
+  SetCursor(LoadCursorW(nullptr, idc));
+}
+
+void NsWinUIPlatformBackend::applyCursorEvents(WinUIViewRecord& rec) {
+  if (!rec.attachElement) return;
+  if (rec.cursor == NS_MASON_CURSOR_AUTO) {
+    if (rec.pointerEnteredToken.value) {
+      rec.attachElement.PointerEntered(rec.pointerEnteredToken);
+      rec.pointerEnteredToken = {};
+    }
+    if (rec.pointerExitedToken.value) {
+      rec.attachElement.PointerExited(rec.pointerExitedToken);
+      rec.pointerExitedToken = {};
+    }
+    return;
+  }
+  if (!rec.pointerEnteredToken.value) {
+    uint32_t nid = rec.nodeId;
+    rec.pointerEnteredToken = rec.attachElement.PointerEntered(
+      [this, nid](winrt::Windows::Foundation::IInspectable const&, muxi::PointerRoutedEventArgs const&) {
+        auto* r = findRecord(nid);
+        if (r && r->cursor != NS_MASON_CURSOR_AUTO) {
+          activeCursor_ = r->cursor;
+          applyWin32Cursor(activeCursor_);
+        }
+      }
+    );
+    rec.pointerExitedToken = rec.attachElement.PointerExited(
+      [this](winrt::Windows::Foundation::IInspectable const&, muxi::PointerRoutedEventArgs const&) {
+        activeCursor_ = NS_MASON_CURSOR_AUTO;
+        applyWin32Cursor(NS_MASON_CURSOR_AUTO);
+      }
+    );
   }
 }
 

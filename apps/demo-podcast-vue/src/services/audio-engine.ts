@@ -1,6 +1,6 @@
 import type { PlayableTrack } from '../models/podcast.js';
 
-export type AudioBackendKind = 'android-media-player' | 'headless-timer';
+export type AudioBackendKind = 'android-media-player' | 'desktop-playback' | 'headless-timer';
 
 export interface AudioPlaybackCallbacks {
   readonly onProgress?: (positionSec: number, durationSec: number, elapsedSec?: number) => void;
@@ -65,13 +65,14 @@ export class AudioPlaybackController {
 
   constructor(
     callbacks: AudioPlaybackCallbacks = {},
-    options: { forceHeadless?: boolean; autoTickMs?: number } = {},
+    options: { forceHeadless?: boolean; desktopPlayback?: boolean; autoTickMs?: number } = {},
   ) {
     this.callbacks = callbacks;
     this.autoTickMs = options.autoTickMs ?? 500;
 
     const g = globalThis as unknown as AndroidMediaGlobal;
-    const MediaPlayerCtor = !options.forceHeadless ? g.android?.media?.MediaPlayer : undefined;
+    const MediaPlayerCtor =
+      !options.forceHeadless && !options.desktopPlayback ? g.android?.media?.MediaPlayer : undefined;
     if (MediaPlayerCtor) {
       this.backend = 'android-media-player';
       try {
@@ -79,6 +80,8 @@ export class AudioPlaybackController {
       } catch {
         this.nativePlayer = null;
       }
+    } else if (options.desktopPlayback && !options.forceHeadless) {
+      this.backend = 'desktop-playback';
     } else {
       this.backend = 'headless-timer';
     }

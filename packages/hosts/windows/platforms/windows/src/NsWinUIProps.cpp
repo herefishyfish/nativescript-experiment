@@ -485,6 +485,27 @@ void NsWinUIPlatformBackend::setWidgetStringProp(
       loadImageSource(*rec, value);
       return;
     }
+
+    if (propId == VP_MASON_BACKGROUND) {
+      size_t uPos = value.find("url(");
+      if (uPos != std::string::npos) {
+        size_t start = uPos + 4;
+        size_t end = value.find(')', start);
+        if (end != std::string::npos && end > start) {
+          std::string extracted = value.substr(start, end - start);
+          while (!extracted.empty() && (extracted.front() == ' ' || extracted.front() == '"' || extracted.front() == '\'')) {
+            extracted.erase(extracted.begin());
+          }
+          while (!extracted.empty() && (extracted.back() == ' ' || extracted.back() == '"' || extracted.back() == '\'')) {
+            extracted.pop_back();
+          }
+          if (!extracted.empty()) {
+            loadBackgroundImageUrl(*rec, extracted);
+          }
+        }
+      }
+      return;
+    }
   } catch (const winrt::hresult_error& e) {
     rec->suppressEvents = false;
     logWinUIException("setWidgetStringProp", e);

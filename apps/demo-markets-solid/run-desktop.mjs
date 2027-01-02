@@ -7,15 +7,18 @@
  *   - Linux (`linux`)   -> `@ns-experiment/host-linux` (GTK4), including `--target=linux`
  *     from Windows via WSL2 Ubuntu (WSLg).
  *
- * CLI flags forwarded to `dist-desktop/main.desktop.mjs`:
- *   --target=windows|linux           Override target OS (`--target=linux` from Windows runs in WSL2)
+ * CLI flags forwarded to `dist/desktop/main.desktop.mjs`:
+ *   --platform=windows|linux         Override target OS (`--platform=linux` from Windows runs in WSL2)
+ *   --target=windows|linux           Alias for `--platform=`
  *   --smoke                          Run automated multi-screen Solid verification & exit 0
+ *   --e2e-out=<dir>                  Dump tree.json, PNG screenshots, and summary.json into `<dir>`
  *   --screenshot=<path.png>          Capture PNG screenshot of Markets Home screen
  *   --detail-screenshot=<path.png>   Capture PNG screenshot of Asset Detail screen (during --smoke)
  *   --order-screenshot=<path.png>    Capture PNG screenshot of Order Sheet modal (during --smoke)
  *   --theme=oled|light               Initial theme (default: oled)
+ *   --size=WxH                       Window size (e.g. `--size=480x900`)
  *   --width=<px> --height=<px>       Window size (default: 480x900)
- *   --hidden                         Create window hidden
+ *   --hidden                         Create window hidden (zero focus steal)
  *   --offline                        Force offline deterministic simulator
  *   --rebuild                        Force Vite desktop bundle & TS host rebuild
  */
@@ -42,6 +45,10 @@ for (const arg of rawArgs) {
     requestedTarget = arg.slice('--target='.length).trim().toLowerCase();
     continue;
   }
+  if (arg.startsWith('--platform=')) {
+    requestedTarget = arg.slice('--platform='.length).trim().toLowerCase();
+    continue;
+  }
   forwardArgs.push(arg);
 }
 
@@ -58,7 +65,7 @@ if (targetPlatform !== 'win32' && targetPlatform !== 'linux') {
 }
 
 const isLinuxTarget = targetPlatform === 'linux';
-const hostPkgDir = path.join(repoRoot, 'packages', isLinuxTarget ? 'host-linux' : 'host-windows');
+const hostPkgDir = path.join(repoRoot, 'packages', 'hosts', isLinuxTarget ? 'linux' : 'windows');
 const addonPath = path.join(
   hostPkgDir,
   'build',
@@ -133,7 +140,7 @@ function shellQuote(arg) {
   return `'${String(arg).replace(/'/g, `'\\''`)}'`;
 }
 
-const PATH_FLAGS = ['--screenshot', '--detail-screenshot', '--order-screenshot'];
+const PATH_FLAGS = ['--screenshot', '--detail-screenshot', '--order-screenshot', '--e2e-out'];
 
 function convertArgsForWsl(args) {
   const out = [];
@@ -198,6 +205,11 @@ if (forceRebuild || !fs.existsSync(desktopDistEntry) || depLatest > distMtime) {
 }
 
 // 4. Launch on target OS
+const noActivate =
+  forwardArgs.includes('--hidden') ||
+  forwardArgs.includes('--smoke') ||
+  forwardArgs.some((a) => a === '--e2e-out' || a.startsWith('--e2e-out='));
+
 if (isLinuxTarget && process.platform === 'win32') {
   const wslRepoRoot = windowsToWslPath(repoRoot);
   const wslEntry = windowsToWslPath(desktopDistEntry);
@@ -208,6 +220,7 @@ if (isLinuxTarget && process.platform === 'win32') {
     'export DISPLAY="${DISPLAY:-:0}"',
     'export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"',
     'export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"',
+    ...(noActivate ? ['export NS_NO_ACTIVATE=1'] : []),
     `exec node ${shellQuote(wslEntry)} ${wslArgs.map(shellQuote).join(' ')}`.trim(),
   ].join(' && ');
 
@@ -223,6 +236,9 @@ if (isLinuxTarget && process.platform === 'win32') {
   process.exit(res.status ?? 1);
 } else {
   const env = { ...process.env };
+  if (noActivate) {
+    env.NS_NO_ACTIVATE = '1';
+  }
   if (isLinuxTarget && fs.existsSync('/mnt/wslg')) {
     if (!env.DISPLAY) env.DISPLAY = ':0';
     if (!env.WAYLAND_DISPLAY) env.WAYLAND_DISPLAY = 'wayland-0';

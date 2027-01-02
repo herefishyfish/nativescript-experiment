@@ -39,6 +39,7 @@ interface DesktopCliOptions {
   readonly smoke: boolean;
   readonly hidden: boolean;
   readonly offlineOnly: boolean;
+  readonly e2eOutDir: string | null;
   readonly screenshotPath: string | null;
   readonly detailScreenshotPath: string | null;
   readonly orderScreenshotPath: string | null;
@@ -51,6 +52,7 @@ function parseCliArgs(argv: readonly string[]): DesktopCliOptions {
   let smoke = false;
   let hidden = false;
   let offlineOnly = false;
+  let e2eOutDir: string | null = null;
   let screenshotPath: string | null = null;
   let detailScreenshotPath: string | null = null;
   let orderScreenshotPath: string | null = null;
@@ -63,6 +65,18 @@ function parseCliArgs(argv: readonly string[]): DesktopCliOptions {
       hidden = true;
     } else if (arg === '--offline') {
       offlineOnly = true;
+    } else if (arg === '--e2e-out' && i + 1 < argv.length) {
+      e2eOutDir = argv[++i]!.trim() || null;
+    } else if (arg.startsWith('--e2e-out=')) {
+      e2eOutDir = arg.slice('--e2e-out='.length).trim() || null;
+    } else if (arg.startsWith('--size=')) {
+      const m = /^(\d+)x(\d+)$/i.exec(arg.slice('--size='.length).trim());
+      if (m) {
+        const w = Number.parseInt(m[1]!, 10);
+        const h = Number.parseInt(m[2]!, 10);
+        if (Number.isFinite(w) && w >= 360) width = w;
+        if (Number.isFinite(h) && h >= 540) height = h;
+      }
     } else if (arg === '--screenshot' && i + 1 < argv.length) {
       screenshotPath = argv[++i]!.trim() || null;
     } else if (arg.startsWith('--screenshot=')) {
@@ -93,13 +107,52 @@ function parseCliArgs(argv: readonly string[]): DesktopCliOptions {
     width,
     height,
     theme,
-    smoke,
-    hidden,
+    smoke: smoke || Boolean(e2eOutDir),
+    hidden: hidden || smoke || Boolean(e2eOutDir),
     offlineOnly,
+    e2eOutDir,
     screenshotPath,
     detailScreenshotPath,
     orderScreenshotPath,
   };
+}
+
+function serializeRuntimeTree(runtime: DesktopRuntime, root: NsSolidNode): string {
+  const ext = runtime as DesktopRuntime & {
+    dumpTreeJson?: () => string;
+    getNodes?: () => unknown;
+  };
+  if (typeof ext.dumpTreeJson === 'function') {
+    const raw = ext.dumpTreeJson();
+    if (typeof raw === 'string' && raw.length > 0) return raw;
+  }
+  if (typeof ext.getNodes === 'function') {
+    const nodes = ext.getNodes();
+    if (nodes) return JSON.stringify(nodes, null, 2);
+  }
+  const nodes: Array<Record<string, unknown>> = [];
+  const walk = (node: NsSolidNode, parentId: number) => {
+    if (node.destroyed) return;
+    const id = Number(node.id);
+    if (id > 0) {
+      const rect = runtime.getNodeRect(id);
+      const a11y = runtime.getNodeA11y?.(id);
+      nodes.push({
+        id,
+        parentId,
+        tag: node.tag,
+        nativeClass: runtime.getNativeViewClass?.(id) ?? null,
+        rect,
+        testID: a11y?.identifier || null,
+        label: a11y?.label || null,
+      });
+    }
+    for (let i = 0; i < node.children.length; i++) {
+      walk(node.children[i]!, id);
+    }
+  };
+  walk(root, 0);
+  return JSON.stringify(nodes, null, 2);
 }
 
 /**
@@ -155,14 +208,17 @@ async function settleFrames(
 ): Promise<void> {
   solidCtx.flush(false);
   runtime.render();
+  runtime.pumpEvents();
   await runtime.waitFrames(minFrames);
   if (nav) {
     const deadline = Date.now() + 1200;
     while (nav.isTransitioning() && Date.now() < deadline) {
+      runtime.pumpEvents();
       await runtime.waitFrames(2);
     }
     await runtime.waitFrames(4);
   }
+  runtime.pumpEvents();
 }
 
 async function capturePng(
@@ -348,8 +404,15 @@ async function main(): Promise<void> {
     store.feed.stepSimulation(8);
     await settleFrames(solidCtx, runtime, nav, 3);
 
-    if (opts.screenshotPath) {
-      screenshots.home = await capturePng(runtime, opts.screenshotPath);
+    const e2eOutDir = opts.e2eOutDir ? path.resolve(opts.e2eOutDir) : null;
+    if (e2eOutDir) {
+      fs.mkdirSync(e2eOutDir, { recursive: true });
+      fs.writeFileSync(path.join(e2eOutDir, 'tree.json'), serializeRuntimeTree(runtime, solidCtx.root), 'utf8');
+    }
+
+    const homeShotPath = opts.screenshotPath ?? (e2eOutDir ? path.join(e2eOutDir, '01-home.png') : null);
+    if (homeShotPath) {
+      screenshots.home = await capturePng(runtime, homeShotPath);
     }
 
     // 2. Tap BTC row (via real OS click) -> push Asset Detail screen onto NavigationStack
@@ -388,8 +451,9 @@ async function main(): Promise<void> {
     const resetBtnNode = findNodeByTestId(runtime, solidCtx.root, 'chart-scrub-reset');
     const buttonNativeClass = resetBtnNode ? solidCtx.getNativeViewClass(resetBtnNode.id) : null;
 
-    if (opts.detailScreenshotPath) {
-      screenshots.detail = await capturePng(runtime, opts.detailScreenshotPath);
+    const detailShotPath = opts.detailScreenshotPath ?? (e2eOutDir ? path.join(e2eOutDir, '02-detail.png') : null);
+    if (detailShotPath) {
+      screenshots.detail = await capturePng(runtime, detailShotPath);
     }
 
     // 4. Open Order Sheet modal (depth 3) -> click 50% chip -> confirm Buy order!
@@ -405,8 +469,9 @@ async function main(): Promise<void> {
     clickTestId(runtime, solidCtx, 'calc-chip-50');
     await settleFrames(solidCtx, runtime, nav, 8);
 
-    if (opts.orderScreenshotPath) {
-      screenshots.orderSheet = await capturePng(runtime, opts.orderScreenshotPath);
+    const orderShotPath = opts.orderScreenshotPath ?? (e2eOutDir ? path.join(e2eOutDir, '03-order-sheet.png') : null);
+    if (orderShotPath) {
+      screenshots.orderSheet = await capturePng(runtime, orderShotPath);
     }
 
     const cashBefore = store.cashBalance();
@@ -441,6 +506,9 @@ async function main(): Promise<void> {
     if (store.activeTab() !== 'portfolio') {
       throw new Error(`Smoke failed: tab-portfolio click did not activate portfolio tab (got ${store.activeTab()})`);
     }
+    if (e2eOutDir) {
+      screenshots.portfolio = await capturePng(runtime, path.join(e2eOutDir, '04-portfolio.png'));
+    }
 
     const stats = runtime.getStats();
     const summary = {
@@ -449,6 +517,7 @@ async function main(): Promise<void> {
       osName: host.osName,
       displayBackend: stats.displayBackend,
       layoutEngine: stats.layoutEngine,
+      stats,
       viewport: { width: opts.width, height: opts.height },
       rootRect,
       activeNodes: solidCtx.getActiveNodeCount(),
@@ -472,6 +541,10 @@ async function main(): Promise<void> {
       },
       screenshots,
     };
+
+    if (e2eOutDir) {
+      fs.writeFileSync(path.join(e2eOutDir, 'summary.json'), JSON.stringify(summary, null, 2), 'utf8');
+    }
 
     console.log(JSON.stringify(summary, null, 2));
   } finally {

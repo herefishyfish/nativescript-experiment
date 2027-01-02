@@ -322,14 +322,19 @@ namespace NativeScript.Experiment.Mason
         {
             if (_instance == null)
             {
-                return "{\"backend\":\"modular\",\"dll\":\"NativeScript.Mason.dll\",\"initialized\":false,\"protocolVersion\":0,\"batchExecCalls\":0,\"batchCommandsExecuted\":0,\"liveNodes\":0}";
+                return "{\"backend\":\"modular\",\"dll\":\"NativeScript.Mason.dll\",\"initialized\":false,\"protocolVersion\":0,\"batchExecCalls\":0,\"batchCommandsExecuted\":0,\"liveNodes\":0,\"totalExecMs\":0,\"lastExecMs\":0,\"maxExecMs\":0,\"p95ExecMs\":0,\"rewriteCount\":0}";
             }
             var inst = _instance;
+            var ctrl = inst._nodeController;
             uint ver = NsMasonBatchNative.mason_win_batch_version();
+            double p95 = ctrl.ComputeP95ExecMs();
             return string.Create(
                 CultureInfo.InvariantCulture,
-                $"{{\"backend\":\"modular\",\"dll\":\"NativeScript.Mason.dll\",\"initialized\":true,\"protocolVersion\":{ver},\"batchExecCalls\":{inst._nodeController.BatchExecCalls},\"batchCommandsExecuted\":{inst._nodeController.BatchCommandsExecuted},\"liveNodes\":{inst._nodes.Count}}}");
+                $"{{\"backend\":\"modular\",\"dll\":\"NativeScript.Mason.dll\",\"initialized\":true,\"protocolVersion\":{ver},\"batchExecCalls\":{ctrl.BatchExecCalls},\"batchCommandsExecuted\":{ctrl.BatchCommandsExecuted},\"liveNodes\":{inst._nodes.Count},\"totalExecMs\":{ctrl.TotalExecMs:F3},\"lastExecMs\":{ctrl.LastExecMs:F3},\"maxExecMs\":{ctrl.MaxExecMs:F3},\"p95ExecMs\":{p95:F3},\"rewriteCount\":{ctrl.RewriteCount}}}");
         }
+
+        public static void SetViewportBasis(double width, double height, double baseFontSize, double deviceScale)
+            => Instance._nodeController.SetViewportBasis(width, height, baseFontSize, deviceScale);
 
         public static int ExecBatch(byte[] cmdBytes, byte[] strBytes)
             => Instance._nodeController.ExecBatch(cmdBytes, cmdBytes?.Length ?? 0, strBytes, strBytes?.Length ?? 0);

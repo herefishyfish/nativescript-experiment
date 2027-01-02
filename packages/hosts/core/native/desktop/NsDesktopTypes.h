@@ -260,6 +260,7 @@ enum WidgetOp : uint8_t {
   WOP_IMAGE = 0xa2,
   WOP_SCROLL = 0xa3,
   WOP_INPUT = 0xa4,
+  WOP_GESTURES = 0xa8,
   WOP_BUTTON = 0xaa,
   WOP_SWITCH = 0xab,
   WOP_SLIDER = 0xac,
@@ -385,6 +386,54 @@ enum DesktopImagePropId : uint16_t {
   IMP_TINT_COLOR = 3,
 };
 
+enum DesktopGesturePropId : uint16_t {
+  GP_ENABLE_RECOGNIZER = 1,
+  GP_DISABLE_RECOGNIZER = 2,
+};
+
+enum DesktopGestureTypeId : uint32_t {
+  GESTURE_TAP = 1,
+  GESTURE_DOUBLE_TAP = 2,
+  GESTURE_LONG_PRESS = 3,
+  GESTURE_PAN = 4,
+  GESTURE_PINCH = 5,
+  GESTURE_SWIPE = 6,
+  GESTURE_ROTATION = 7,
+};
+
+enum DesktopGestureMaskBits : uint32_t {
+  GESTURE_MASK_NONE = 0u,
+  GESTURE_MASK_TAP = 1u << 1,
+  GESTURE_MASK_DOUBLE_TAP = 1u << 2,
+  GESTURE_MASK_LONG_PRESS = 1u << 3,
+  GESTURE_MASK_PAN = 1u << 4,
+  GESTURE_MASK_PINCH = 1u << 5,
+  GESTURE_MASK_SWIPE = 1u << 6,
+  GESTURE_MASK_ROTATION = 1u << 7,
+};
+
+enum DesktopGestureStateId : int32_t {
+  GESTURE_STATE_BEGAN = 0,
+  GESTURE_STATE_CHANGED = 1,
+  GESTURE_STATE_ENDED = 2,
+  GESTURE_STATE_CANCELLED = 3,
+};
+
+enum DesktopSwipeDirBits : uint32_t {
+  SWIPE_DIR_RIGHT = 1u << 0,
+  SWIPE_DIR_LEFT = 1u << 1,
+  SWIPE_DIR_UP = 1u << 2,
+  SWIPE_DIR_DOWN = 1u << 3,
+  SWIPE_DIR_ALL = 0x0fu,
+};
+
+enum class NsPointerPhase : uint8_t {
+  Down = 0,
+  Move = 1,
+  Up = 2,
+  Cancel = 3,
+};
+
 enum class NodeKind : uint8_t {
   Container = 0,
   Text,
@@ -419,6 +468,7 @@ enum class NsDesktopEventType : uint8_t {
   AnimStart,
   AnimFinish,
   AnimCancel,
+  Gesture,
 };
 
 struct NsColorRgba {
@@ -498,6 +548,13 @@ struct NsDesktopEvent {
   float value = 0.0f;
   float scrollX = 0.0f;
   float scrollY = 0.0f;
+  uint32_t gestureType = 0;
+  int32_t gestureState = GESTURE_STATE_ENDED;
+  float deltaX = 0.0f;
+  float deltaY = 0.0f;
+  float scale = 1.0f;
+  float rotation = 0.0f;
+  uint32_t direction = 0;
 };
 
 struct NsWindowCreateOptions {
@@ -520,6 +577,16 @@ struct NsDesktopStats {
   float height = 0.0f;
   float dpiScale = 1.0f;
   double lastLayoutMs = 0.0;
+  double lastFlushMs = 0.0;
+  double lastRenderMs = 0.0;
+  double p50FrameMs = 0.0;
+  double p95FrameMs = 0.0;
+  double p99FrameMs = 0.0;
+  double maxFrameMs = 0.0;
+  uint64_t droppedFrames = 0;
+  uint64_t cssRebuildCount = 0;
+  double cssRebuildMs = 0.0;
+  uint64_t totalFlushes = 0;
   std::string displayBackend = "platform";
   uint64_t measureCalls = 0;
   uint64_t measureCacheHits = 0;
@@ -597,6 +664,11 @@ struct NsDesktopNode {
   bool hasCssVisual = false;
   bool pointerEventsNone = false;
   int32_t zIndex = 0;
+
+  // 0xA8 gesture mask & cached text for cross-platform dumpTreeJson()
+  uint32_t gestureMask = 0u;
+  uint32_t swipeDirectionMask = SWIPE_DIR_ALL;
+  std::string text;
 };
 
 namespace utf8 {

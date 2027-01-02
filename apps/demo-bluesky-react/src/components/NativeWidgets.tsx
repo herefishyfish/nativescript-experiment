@@ -17,11 +17,21 @@ import {
 import {
   ContentView,
   Text,
+  TextField,
+  View,
   useNsReactHost,
   type NsReactInstance,
   type NsReactStyle,
 } from '@ns-experiment/react';
 import type { ThemePalette } from '../services/theme.js';
+
+function isDynamicWidgetRegistered(widgetName: string, platform: string | undefined): boolean {
+  if (platform === 'windows' || platform === 'linux' || platform === 'macos') {
+    const reg = getActiveWireRegistry();
+    return Boolean(reg && Object.prototype.hasOwnProperty.call(reg.widgets, widgetName));
+  }
+  return true;
+}
 
 export interface NativeTextViewProps {
   readonly text: string;
@@ -63,6 +73,7 @@ export function NativeTextView({
   onTextChange,
 }: NativeTextViewProps) {
   const host = useNsReactHost();
+  const useNativeTextView = isDynamicWidgetRegistered('ns/TextView', host?.platform);
   const containerRef = useRef<NsReactInstance | null>(null);
   const ctrlRef = useRef<TextViewController | null>(null);
 
@@ -85,6 +96,7 @@ export function NativeTextView({
   });
 
   useEffect(() => {
+    if (!useNativeTextView) return;
     const parent = containerRef.current;
     if (!host || !parent) return;
 
@@ -131,18 +143,20 @@ export function NativeTextView({
         // Ignore teardown races if root already unmounted.
       }
     };
-  }, [host]);
+  }, [host, useNativeTextView]);
 
   useEffect(() => {
+    if (!useNativeTextView) return;
     const ctrl = ctrlRef.current;
     if (!ctrl || !host) return;
     if (ctrl.text !== text) {
       ctrl.setText(text);
       host.hostConfig.flush();
     }
-  }, [host, text]);
+  }, [host, text, useNativeTextView]);
 
   useEffect(() => {
+    if (!useNativeTextView) return;
     const ctrl = ctrlRef.current;
     if (!ctrl || !host) return;
     if (hint !== undefined) ctrl.setHint(hint);
@@ -151,7 +165,29 @@ export function NativeTextView({
     if (backgroundColor !== undefined) ctrl.setBackgroundColor(backgroundColor);
     ctrl.setEditable(editable);
     host.hostConfig.flush();
-  }, [backgroundColor, editable, hint, hintColor, host, textColor]);
+  }, [backgroundColor, editable, hint, hintColor, host, textColor, useNativeTextView]);
+
+  if (!useNativeTextView) {
+    return (
+      <TextField
+        testID={testID}
+        text={text}
+        hint={hint}
+        editable={editable}
+        onTextChange={(ev) => onTextChangeRef.current?.(String(ev.value ?? ''))}
+        style={{
+          width: '100%',
+          height: 180,
+          fontSize,
+          color: textColor,
+          backgroundColor,
+          borderRadius: cornerRadius,
+          padding: 12,
+          ...style,
+        }}
+      />
+    );
+  }
 
   return (
     <ContentView
@@ -189,6 +225,7 @@ export function NativeActivityIndicator({
   testID,
 }: NativeActivityIndicatorProps) {
   const host = useNsReactHost();
+  const useNativeIndicator = isDynamicWidgetRegistered('ns/ActivityIndicator', host?.platform);
   const containerRef = useRef<NsReactInstance | null>(null);
   const ctrlRef = useRef<ActivityIndicatorController | null>(null);
 
@@ -196,6 +233,7 @@ export function NativeActivityIndicator({
   const initColorRef = useRef(color);
 
   useEffect(() => {
+    if (!useNativeIndicator) return;
     const parent = containerRef.current;
     if (!host || !parent) return;
 
@@ -226,15 +264,34 @@ export function NativeActivityIndicator({
         // Ignore teardown races.
       }
     };
-  }, [host]);
+  }, [host, useNativeIndicator]);
 
   useEffect(() => {
+    if (!useNativeIndicator) return;
     const ctrl = ctrlRef.current;
     if (!ctrl || !host) return;
     ctrl.setBusy(busy);
     if (color !== undefined) ctrl.setColor(color);
     host.hostConfig.flush();
-  }, [busy, color, host]);
+  }, [busy, color, host, useNativeIndicator]);
+
+  if (!useNativeIndicator) {
+    if (!busy) return null;
+    return (
+      <View
+        testID={testID}
+        style={{
+          width: size,
+          height: size,
+          borderRadius: Math.round(size / 2),
+          borderWidth: 2,
+          borderColor: color ?? '#38BDF8',
+          flexShrink: 0,
+          ...style,
+        }}
+      />
+    );
+  }
 
   return (
     <ContentView

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
 
 namespace ns::desktop {
 
@@ -123,6 +124,9 @@ bool NsWinUIPlatformBackend::createWindow(const NsWindowCreateOptions& opts, std
   ShowWindow(hwnd_, hidden_ ? SW_SHOWNOACTIVATE : SW_SHOW);
   UpdateWindow(hwnd_);
   open_ = true;
+  if (std::find(rt.activeBackends.begin(), rt.activeBackends.end(), this) == rt.activeBackends.end()) {
+    rt.activeBackends.push_back(this);
+  }
 
   // Pump initial XAML island startup messages
   pumpEvents();
@@ -130,8 +134,15 @@ bool NsWinUIPlatformBackend::createWindow(const NsWindowCreateOptions& opts, std
 }
 
 void NsWinUIPlatformBackend::destroyWindow() {
+  {
+    auto& rt = winuiRuntimeSingleton();
+    auto& list = rt.activeBackends;
+    list.erase(std::remove(list.begin(), list.end(), this), list.end());
+  }
   open_ = false;
+  if (alive_) alive_->store(false, std::memory_order_release);
   setAnimationTickActive(false);
+  releaseCaptureSurface();
 
   try {
     if (animTimer_) {
@@ -320,6 +331,98 @@ bool NsWinUIPlatformBackend::pumpEvents() {
   return isOpen();
 }
 
+void NsWinUIPlatformBackend::releaseCaptureSurface() {
+  if (captureMemDc_) {
+    if (captureOldBmp_) {
+      SelectObject(captureMemDc_, captureOldBmp_);
+      captureOldBmp_ = nullptr;
+    }
+    DeleteDC(captureMemDc_);
+    captureMemDc_ = nullptr;
+  }
+  if (captureDib_) {
+    DeleteObject(captureDib_);
+    captureDib_ = nullptr;
+  }
+  captureBits_ = nullptr;
+  captureW_ = 0;
+  captureH_ = 0;
+}
+
+bool NsWinUIPlatformBackend::captureClientFrameToBuffer(
+  int& outW,
+  int& outH,
+  bool allowWaitFlush,
+  std::string& errOut
+) {
+  RECT rc{};
+  GetClientRect(hwnd_, &rc);
+  const int w = std::max(1, static_cast<int>(rc.right - rc.left));
+  const int h = std::max(1, static_cast<int>(rc.bottom - rc.top));
+
+  if (!captureMemDc_ || !captureDib_ || !captureBits_ || captureW_ != w || captureH_ != h) {
+    releaseCaptureSurface();
+    HDC wdc = GetDC(hwnd_);
+    captureMemDc_ = CreateCompatibleDC(wdc);
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = w;
+    bmi.bmiHeader.biHeight = -h; // top-down
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    captureDib_ = CreateDIBSection(
+      captureMemDc_, &bmi, DIB_RGB_COLORS, reinterpret_cast<void**>(&captureBits_), nullptr, 0
+    );
+    ReleaseDC(hwnd_, wdc);
+    if (!captureMemDc_ || !captureDib_ || !captureBits_) {
+      releaseCaptureSurface();
+      errOut = "CreateDIBSection failed during WinUI 3 screenshot capture";
+      return false;
+    }
+    captureOldBmp_ = SelectObject(captureMemDc_, captureDib_);
+    captureW_ = w;
+    captureH_ = h;
+  }
+
+  NsColorRgba bg(effectiveWindowBgColor());
+  const uint32_t bgBgra = (0xffu << 24) | (static_cast<uint32_t>(bg.r()) << 16) |
+                          (static_cast<uint32_t>(bg.g()) << 8) | static_cast<uint32_t>(bg.b());
+  auto* px = reinterpret_cast<uint32_t*>(captureBits_);
+  const size_t totalPx = static_cast<size_t>(w) * static_cast<size_t>(h);
+
+  const int maxAttempts = allowWaitFlush ? 3 : 1;
+  for (int attempt = 0; attempt < maxAttempts; ++attempt) {
+    std::fill(px, px + totalPx, bgBgra);
+    PrintWindow(hwnd_, captureMemDc_, PW_RENDERFULLCONTENT | PW_CLIENTONLY);
+
+    if (!allowWaitFlush || attempt + 1 >= maxAttempts) {
+      break;
+    }
+
+    const uint32_t firstRgb = px[0] & 0x00ffffffu;
+    bool hasContent = false;
+    const size_t step = std::max<size_t>(1, totalPx / 1024);
+    for (size_t i = 0; i < totalPx; i += step) {
+      if ((px[i] & 0x00ffffffu) != firstRgb) {
+        hasContent = true;
+        break;
+      }
+    }
+    if (hasContent) break;
+    DwmFlush();
+    pumpEvents();
+  }
+
+  for (size_t i = 0; i < totalPx; ++i) {
+    px[i] |= 0xff000000u;
+  }
+  outW = w;
+  outH = h;
+  return true;
+}
+
 bool NsWinUIPlatformBackend::captureScreenshot(const std::string& pngPath, std::string& errOut) {
   if (!hwnd_ || !IsWindow(hwnd_)) {
     errOut = "Cannot capture screenshot: WinUI 3 host window is closed";
@@ -332,7 +435,6 @@ bool NsWinUIPlatformBackend::captureScreenshot(const std::string& pngPath, std::
     return false;
   }
 
-  // Flush XAML layout & pump a couple frames so DirectComposition commits all visuals
   try {
     if (rootHostCanvas_) {
       rootHostCanvas_.UpdateLayout();
@@ -342,85 +444,114 @@ bool NsWinUIPlatformBackend::captureScreenshot(const std::string& pngPath, std::
   } catch (const std::exception& e) {
     logWinUIStdException("captureScreenshot.UpdateLayout", e);
   }
+  pumpEvents();
 
   bool temporarilyUncloaked = false;
   if (hidden_) {
-    // Uncloak offscreen (-32000, -32000) briefly so DWM renders full DComp content for PrintWindow
+    // Uncloak offscreen (-32000, -32000) with WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE (zero focus steal)
     BOOL cloak = FALSE;
     DwmSetWindowAttribute(hwnd_, DWMWA_CLOAK, &cloak, sizeof(cloak));
     temporarilyUncloaked = true;
   }
 
-  for (int i = 0; i < 6; ++i) {
-    pumpEvents();
-    Sleep(8);
+  int w = 0, h = 0;
+  bool ok = captureClientFrameToBuffer(w, h, true, errOut);
+  if (ok) {
+    ok = saveBgraToPngFile(
+      rt.wicFactory.Get(), pngPath, captureBits_,
+      static_cast<uint32_t>(w), static_cast<uint32_t>(h), errOut
+    );
   }
-
-  RECT rc{};
-  GetClientRect(hwnd_, &rc);
-  int w = std::max(1, static_cast<int>(rc.right - rc.left));
-  int h = std::max(1, static_cast<int>(rc.bottom - rc.top));
-
-  HDC wdc = GetDC(hwnd_);
-  HDC mdc = CreateCompatibleDC(wdc);
-  BITMAPINFO bmi{};
-  bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-  bmi.bmiHeader.biWidth = w;
-  bmi.bmiHeader.biHeight = -h; // top-down
-  bmi.bmiHeader.biPlanes = 1;
-  bmi.bmiHeader.biBitCount = 32;
-  bmi.bmiHeader.biCompression = BI_RGB;
-
-  uint8_t* bits = nullptr;
-  HBITMAP hBmp = CreateDIBSection(mdc, &bmi, DIB_RGB_COLORS, reinterpret_cast<void**>(&bits), nullptr, 0);
-  bool ok = false;
-  if (hBmp && bits) {
-    HGDIOBJ old = SelectObject(mdc, hBmp);
-    NsColorRgba bg(effectiveWindowBgColor());
-    uint32_t bgBgra = (0xffu << 24) | (static_cast<uint32_t>(bg.r()) << 16) |
-                      (static_cast<uint32_t>(bg.g()) << 8) | static_cast<uint32_t>(bg.b());
-    auto* px = reinterpret_cast<uint32_t*>(bits);
-    const size_t totalPx = static_cast<size_t>(w) * h;
-    for (int attempt = 0; attempt < 16; ++attempt) {
-      std::fill(px, px + totalPx, bgBgra);
-      PrintWindow(hwnd_, mdc, PW_RENDERFULLCONTENT | PW_CLIENTONLY);
-
-      // Check if DComp has committed real XAML pixels (not uniform uninitialized white/solid)
-      uint32_t firstRgb = px[0] & 0x00ffffffu;
-      bool hasContent = false;
-      const size_t step = std::max<size_t>(1, totalPx / 2048);
-      for (size_t i = 0; i < totalPx; i += step) {
-        if ((px[i] & 0x00ffffffu) != firstRgb) {
-          hasContent = true;
-          break;
-        }
-      }
-      if (hasContent || attempt == 15) {
-        break;
-      }
-      pumpEvents();
-      Sleep(20);
-    }
-
-    // Force opaque alpha channel in captured PNG
-    for (size_t i = 0; i < totalPx; ++i) {
-      px[i] |= 0xff000000u;
-    }
-
-    ok = saveBgraToPngFile(rt.wicFactory.Get(), pngPath, bits, static_cast<uint32_t>(w), static_cast<uint32_t>(h), errOut);
-    SelectObject(mdc, old);
-    DeleteObject(hBmp);
-  } else {
-    errOut = "CreateDIBSection failed during WinUI 3 screenshot capture";
-  }
-  DeleteDC(mdc);
-  ReleaseDC(hwnd_, wdc);
 
   if (temporarilyUncloaked) {
     BOOL cloak = TRUE;
     DwmSetWindowAttribute(hwnd_, DWMWA_CLOAK, &cloak, sizeof(cloak));
   }
 
+  return ok;
+}
+
+bool NsWinUIPlatformBackend::captureBurstFrames(
+  uint32_t count,
+  uint32_t intervalMs,
+  const std::string& outDir,
+  std::vector<std::string>& outPaths,
+  std::string& errOut
+) {
+  outPaths.clear();
+  if (!hwnd_ || !IsWindow(hwnd_)) {
+    errOut = "Cannot capture burst frames: WinUI 3 host window is closed";
+    return false;
+  }
+  auto& rt = winuiRuntimeSingleton();
+  if (!rt.wicFactory) {
+    errOut = "WIC factory unavailable";
+    return false;
+  }
+  if (count == 0) return true;
+
+  std::error_code ec;
+  std::filesystem::path dirPath(winuiUtf8ToWide(outDir));
+  std::filesystem::create_directories(dirPath, ec);
+  if (ec) {
+    errOut = "Failed to create burst output directory: " + outDir;
+    return false;
+  }
+
+  try {
+    if (rootHostCanvas_) {
+      rootHostCanvas_.UpdateLayout();
+    }
+  } catch (const winrt::hresult_error& e) {
+    logWinUIException("captureBurstFrames.UpdateLayout", e);
+  } catch (const std::exception& e) {
+    logWinUIStdException("captureBurstFrames.UpdateLayout", e);
+  }
+  pumpEvents();
+
+  bool temporarilyUncloaked = false;
+  if (hidden_) {
+    BOOL cloak = FALSE;
+    DwmSetWindowAttribute(hwnd_, DWMWA_CLOAK, &cloak, sizeof(cloak));
+    temporarilyUncloaked = true;
+  }
+
+  outPaths.reserve(count);
+  bool ok = true;
+  for (uint32_t i = 0; i < count; ++i) {
+    const auto frameStart = std::chrono::steady_clock::now();
+    pumpEvents();
+    int w = 0, h = 0;
+    if (!captureClientFrameToBuffer(w, h, i == 0, errOut)) {
+      ok = false;
+      break;
+    }
+    char fname[64];
+    std::snprintf(fname, sizeof(fname), "frame_%03u.png", i);
+    std::filesystem::path framePath = dirPath / fname;
+    std::string utf8FramePath = winuiWideToUtf8(framePath.wstring());
+    if (!saveBgraToPngFile(
+          rt.wicFactory.Get(), utf8FramePath, captureBits_,
+          static_cast<uint32_t>(w), static_cast<uint32_t>(h), errOut)) {
+      ok = false;
+      break;
+    }
+    outPaths.push_back(std::move(utf8FramePath));
+
+    if (i + 1 < count && intervalMs > 0) {
+      const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - frameStart
+      ).count();
+      if (elapsedMs < static_cast<long long>(intervalMs)) {
+        Sleep(static_cast<DWORD>(intervalMs - static_cast<uint32_t>(elapsedMs)));
+      }
+    }
+  }
+
+  if (temporarilyUncloaked) {
+    BOOL cloak = TRUE;
+    DwmSetWindowAttribute(hwnd_, DWMWA_CLOAK, &cloak, sizeof(cloak));
+  }
   return ok;
 }
 
@@ -648,6 +779,13 @@ LRESULT NsWinUIPlatformBackend::handleHostMessage(UINT msg, WPARAM wParam, LPARA
       }
       return 0;
     }
+
+    case WM_SETCURSOR:
+      if (LOWORD(lParam) == HTCLIENT && activeCursor_ != NS_MASON_CURSOR_AUTO) {
+        applyWin32Cursor(activeCursor_);
+        return TRUE;
+      }
+      break;
 
     case WM_CLOSE:
       open_ = false;

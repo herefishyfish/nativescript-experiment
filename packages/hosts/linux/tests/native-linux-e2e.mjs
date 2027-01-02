@@ -10,13 +10,17 @@
  */
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   LinuxWidgetOpcode,
   createLinuxDesktopRuntime,
   createLinuxPlatformDriver,
+  installMasonLinuxBatchGlobal,
   isLinuxNativeHostAvailable,
+  isMasonLinuxBatchAvailable,
   mountLinuxCompatRoot,
 } from '../dist/index.js';
 import {
@@ -29,6 +33,10 @@ import {
   AnimFlag,
   AnimKind,
   AnimTrackProp,
+  setDynamicPropF32,
+  setDynamicPropI32,
+  setDynamicPropJson,
+  setDynamicPropStr,
 } from '@ns-experiment/kernel';
 import { registerDesktopApplicationHost } from '@ns-experiment/host/desktop';
 
@@ -468,7 +476,7 @@ async function main() {
 
     assert.equal(existsSync(outPng), true, 'Screenshot PNG must exist');
     const pngBytes = readFileSync(outPng);
-    assert.ok(statSync(outPng).size > 2000, `PNG unexpectedly small: ${pngBytes.length} bytes`);
+    assert.ok(statSync(outPng).size > 20000, `PNG unexpectedly small (likely blank): ${pngBytes.length} bytes`);
     assert.equal(pngBytes[0], 0x89);
     assert.equal(pngBytes[1], 0x50);
     assert.equal(pngBytes[2], 0x4e);
@@ -629,6 +637,132 @@ async function main() {
       assert.equal(dlg.nativeShown, false);
       unregDesktopApp();
 
+      // Phase 2c: Verify dumpTreeJson(), 0xA8 gestures (pan/swipe/longPress), burst frames, CSS telemetry
+      const treeJsonStr = driverRt.dumpTreeJson?.();
+      assert.ok(treeJsonStr && treeJsonStr.length > 20, 'dumpTreeJson() must return valid JSON tree');
+      const treeObj = JSON.parse(treeJsonStr);
+      assert.equal(treeObj.className, 'GtkFixed');
+
+      const gestureCard = p.createNode(LinuxWidgetOpcode.STACK_LAYOUT, 0);
+      p.appendChild(rootId, gestureCard);
+      p.setHostBgColor(gestureCard, 0x334455ff);
+      p.setStyleF32(gestureCard, 10, 200, 1); // width=200pt
+      p.setStyleF32(gestureCard, 11, 80, 1);  // height=80pt
+      // Enable 0xA8 gestures: longPress(3), pan(4), swipe(6)
+      p.setWidgetProp(gestureCard, 0xa8, 1, 3, 0);
+      p.setWidgetProp(gestureCard, 0xa8, 1, 4, 0);
+      p.setWidgetProp(gestureCard, 0xa8, 1, 6, 0x0f);
+      driverRt.flush();
+      driverRt.render();
+
+      const gestEvents = [];
+      const unsubGest = driverRt.onEvent((ev) => {
+        if (ev.type === 'gesture' && ev.nodeId === gestureCard) {
+          gestEvents.push(ev);
+        }
+      });
+      const gRect = driverRt.getNodeRect(gestureCard);
+      assert.ok(gRect && gRect.width >= 150, `Expected gestureCard rect, got ${JSON.stringify(gRect)}`);
+      driverRt.simulateLongPress?.(gRect.x + 20, gRect.y + 20);
+      driverRt.simulateDrag?.(gRect.x + 10, gRect.y + 20, gRect.x + 110, gRect.y + 20, 4, 10);
+      driverRt.simulateSwipe?.(gRect.x + 120, gRect.y + 20, gRect.x + 20, gRect.y + 20, 10);
+      driverRt.pumpEvents();
+      unsubGest();
+      assert.ok(gestEvents.some((e) => e.gestureType === 3), 'Expected 0xA8 longPress gesture event');
+      assert.ok(gestEvents.some((e) => e.gestureType === 4), 'Expected 0xA8 pan gesture event');
+      assert.ok(gestEvents.some((e) => e.gestureType === 6), 'Expected 0xA8 swipe gesture event');
+
+      // Burst frame capture (3 frames using persistent GskRenderer)
+      const burstDir = path.join(os.tmpdir(), `ns_linux_burst_${Date.now()}`);
+      const burstPaths = driverRt.captureBurstFrames?.(3, 10, burstDir) ?? [];
+      assert.equal(burstPaths.length, 3, 'captureBurstFrames must emit 3 PNG paths');
+      for (const bp of burstPaths) {
+        assert.ok(existsSync(bp) && statSync(bp).size > 500, `Burst PNG missing or empty: ${bp}`);
+      }
+
+      // Phase 2d: Async HTTP image loading (local loopback HTTP server -> worker thread -> LRU -> GtkPicture)
+      const samplePngBuf = Buffer.from(samplePngDataUri.split(',')[1], 'base64');
+      let httpHits = 0;
+      const imgServer = http.createServer((_req, res) => {
+        httpHits++;
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': String(samplePngBuf.length) });
+        res.end(samplePngBuf);
+      });
+      await new Promise((resolve) => imgServer.listen(0, '127.0.0.1', resolve));
+      const { port } = imgServer.address();
+      try {
+        const remoteImgId = p.createNode(LinuxWidgetOpcode.STD_IMAGE, 0);
+        p.appendChild(rootId, remoteImgId);
+        p.setStyleF32(remoteImgId, 10, 32, 1);
+        p.setStyleF32(remoteImgId, 11, 32, 1);
+        p.setWidgetStringProp(remoteImgId, LinuxWidgetOpcode.STD_IMAGE, 1, `http://127.0.0.1:${port}/avatar.png`);
+        driverRt.flush();
+        driverRt.render();
+        // Allow background worker + g_idle_add to deliver decoded GdkTexture
+        for (let i = 0; i < 20 && httpHits === 0; i++) {
+          await driverRt.waitFrames(1);
+        }
+        await driverRt.waitFrames(3);
+        assert.ok(httpHits >= 1, 'Async HTTP image loader must fetch remote URL on worker thread');
+      } finally {
+        imgServer.close();
+      }
+
+      // Phase 2e: Upgraded ns/CollectionView plugin (declarative templates + GtkGridView + itemTap)
+      const parsedReg = JSON.parse(regJson);
+      const cvMeta = Array.isArray(parsedReg.widgets)
+        ? parsedReg.widgets.find((w) => w.name === 'ns/CollectionView')
+        : parsedReg.widgets?.['ns/CollectionView'];
+      assert.ok(cvMeta, 'ns/CollectionView plugin must be auto-registered');
+      const cvNode = p.createDynamicNode(cvMeta.id, 0);
+      p.appendChild(rootId, cvNode);
+      p.setStyleF32(cvNode, 10, 400, 1);
+      p.setStyleF32(cvNode, 11, 200, 1);
+      setDynamicPropJson(p, cvNode, cvMeta.props.templatesJson, [
+        {
+          name: 'card',
+          height: 56,
+          root: {
+            type: 'row',
+            gap: 8,
+            padding: 8,
+            bgColor: '#2a2a36',
+            cornerRadius: 6,
+            children: [
+              { type: 'text', bind: 'author.name', bold: true, color: '#ffffff' },
+              { type: 'badge', bind: 'tag', bgColor: '#3584e4', color: '#ffffff', tapAction: 'tagTap' },
+            ],
+          },
+        },
+      ]);
+      setDynamicPropStr(p, cvNode, cvMeta.props.templateKeyField, 'kind');
+      setDynamicPropF32(p, cvNode, cvMeta.props.colWidth, 180);
+      setDynamicPropF32(p, cvNode, cvMeta.props.itemSpacing, 6);
+      setDynamicPropF32(p, cvNode, cvMeta.props.contentInsetTop, 4);
+      setDynamicPropI32(p, cvNode, cvMeta.props.scrollEventsEnabled, 1);
+      setDynamicPropI32(p, cvNode, cvMeta.props.loadMoreThreshold, 2);
+      setDynamicPropJson(p, cvNode, cvMeta.props.itemsJson, [
+        { kind: 'card', author: { name: 'Ada' }, tag: 'GTK4' },
+        { kind: 'card', author: { name: 'Grace' }, tag: 'Grid' },
+        { kind: 'card', author: { name: 'Linus' }, tag: 'Linux' },
+      ]);
+      driverRt.flush();
+      driverRt.render();
+
+      let cvTappedIdx = -1;
+      driver.onNodeValueEvent?.((nid, evName, rawVal) => {
+        if (nid === cvNode && evName === 'itemTap') cvTappedIdx = Number(rawVal);
+      });
+      const cvRect = driverRt.getNodeRect(cvNode);
+      assert.ok(cvRect && cvRect.width >= 300, 'CollectionView must have valid layout rect');
+      driverRt.simulateClick(cvRect.x + 20, cvRect.y + 20);
+      assert.ok(cvTappedIdx >= 0, `Expected CollectionView itemTap >= 0, got ${cvTappedIdx}`);
+
+      // Verify consolidated single-provider CSS rebuild telemetry
+      const driverStats = driverRt.getStats();
+      assert.ok(driverStats.cssRebuildCount >= 1 && driverStats.cssRebuildCount <= 20,
+        `Expected coalesced cssRebuildCount in [1..20], got ${driverStats.cssRebuildCount}`);
+
       detectedClasses.add('GtkTextView');
       driver.destroy?.();
       driverOk = true;
@@ -636,15 +770,52 @@ async function main() {
       driverRt.close();
     }
 
+    // Phase 3: Native libmasonkit.so dlopen N-API bridge (MBAT v1 -> globalThis.__nsMasonLinuxBatch)
+    let masonBatchOk = false;
+    if (isMasonLinuxBatchAvailable()) {
+      const batch = installMasonLinuxBatchGlobal({ preflight: false });
+      try {
+        assert.equal(batch.protocolVersion, 1, 'libmasonkit.so must report MBAT protocol version 1');
+        assert.equal(globalThis.__nsMasonLinuxBatch, batch, 'installMasonLinuxBatchGlobal must bind global');
+        assert.equal(batch.getPreflight(), false);
+        // Encode a valid MBAT v1 batch (8B header + 8B record header + 4B CreateNode payload = 20B)
+        const mbat = new ArrayBuffer(20);
+        const dv = new DataView(mbat);
+        dv.setUint32(0, 0x4d424154, true); // magic "MBAT"
+        dv.setUint16(4, 1, true);          // version = 1
+        dv.setUint16(6, 0, true);          // reserved = 0
+        dv.setUint8(8, 0x01);              // OP_CREATE_NODE
+        dv.setUint8(9, 0);                 // flags
+        dv.setUint16(10, 0, true);         // extra
+        dv.setUint32(12, 1, true);         // nodeId = 1
+        dv.setUint8(16, 0);                // kind = View
+        dv.setUint8(17, 0);                // subkind = 0
+        dv.setUint16(18, 0, true);         // nodeFlags = 0
+        const execCount = batch.exec(new Uint8Array(mbat), new Uint8Array(0));
+        assert.equal(execCount, 1, `Expected MBAT exec count 1, got ${execCount}`);
+        assert.ok(batch.getWidget(1) !== null, 'mason_linux_batch_widget(1) must return live GtkWidget*');
+        assert.equal(batch.hasEventCallback, true, 'libmasonkit.so must expose mason_linux_batch_set_event_callback');
+        assert.equal(batch.hasPointerCapture, true, 'libmasonkit.so must expose mason_linux_batch_set_pointer_capture');
+        assert.equal(batch.hasScrollOffset, true, 'libmasonkit.so must expose mason_linux_batch_get_scroll_offset');
+        masonBatchOk = true;
+      } finally {
+        batch.destroy();
+        assert.equal(batch.isDestroyed, true);
+      }
+    }
+
     console.log(
       JSON.stringify({
         ok: true,
         driverOk,
+        masonBatchOk,
         displayBackend: stats0.displayBackend,
         nodeCount: stats0.nodeCount,
         flattenedCount,
         gtkWidgetClasses: [...detectedClasses].sort(),
         totalCommandsFlushed: app.getStats().totalCommandsFlushed,
+        cssRebuildCount: app.getStats().cssRebuildCount,
+        cssRebuildMs: Number(app.getStats().cssRebuildMs.toFixed(3)),
         lastLayoutMs: Number(stats0.lastLayoutMs.toFixed(3)),
         taps: events.taps,
         inputText: events.lastText,

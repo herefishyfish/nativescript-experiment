@@ -23,11 +23,27 @@ namespace NativeScript.Experiment.Mason
         private readonly MasonWinBatchEventFn _nativeEventCallback;
         private readonly HashSet<uint> _pendingInputPlaceholderSync = new HashSet<uint>();
 
+        private const int TimingRingCapacity = 64;
+        private static readonly double StopwatchTickToMs = 1000.0 / Stopwatch.Frequency;
+
+        private readonly double[] _execTimingRingMs = new double[TimingRingCapacity];
+        private readonly double[] _execTimingScratchMs = new double[TimingRingCapacity];
+        private int _execTimingHead;
+        private int _execTimingCount;
+
         private IntPtr _ctx;
         private uint _nextNodeId = 1;
         private uint _rootNodeId;
         private long _batchExecCalls;
         private long _batchCommandsExecuted;
+        private long _rewriteCount;
+        private double _totalExecMs;
+        private double _lastExecMs;
+        private double _maxExecMs;
+        private double _viewportWidth;
+        private double _viewportHeight;
+        private double _baseFontSize = 16.0;
+        private double _deviceScale = 1.0;
 
         public NsMasonNodeController(
             NsMasonBatchWinUIBackend backend,
@@ -48,6 +64,68 @@ namespace NativeScript.Experiment.Mason
         public uint RootNodeId => _rootNodeId;
         public long BatchExecCalls => _batchExecCalls;
         public long BatchCommandsExecuted => _batchCommandsExecuted;
+        public long RewriteCount => _rewriteCount;
+        public double TotalExecMs => _totalExecMs;
+        public double LastExecMs => _lastExecMs;
+        public double MaxExecMs => _maxExecMs;
+        public double ViewportWidth => _viewportWidth;
+        public double ViewportHeight => _viewportHeight;
+        public double BaseFontSize => _baseFontSize;
+        public double DeviceScale => _deviceScale;
+
+        private void RecordExecTiming(long startTimestamp)
+        {
+            long delta = Stopwatch.GetTimestamp() - startTimestamp;
+            double elapsedMs = delta > 0 ? delta * StopwatchTickToMs : 0.0;
+            _lastExecMs = elapsedMs;
+            _totalExecMs += elapsedMs;
+            if (elapsedMs > _maxExecMs)
+            {
+                _maxExecMs = elapsedMs;
+            }
+            _execTimingRingMs[_execTimingHead] = elapsedMs;
+            _execTimingHead = (_execTimingHead + 1) % TimingRingCapacity;
+            if (_execTimingCount < TimingRingCapacity)
+            {
+                _execTimingCount++;
+            }
+        }
+
+        public double ComputeP95ExecMs()
+        {
+            int count = _execTimingCount;
+            if (count <= 0) return 0.0;
+            Array.Copy(_execTimingRingMs, 0, _execTimingScratchMs, 0, count);
+            Array.Sort(_execTimingScratchMs, 0, count);
+            int idx = (int)Math.Ceiling(count * 0.95) - 1;
+            if (idx < 0) idx = 0;
+            if (idx >= count) idx = count - 1;
+            return _execTimingScratchMs[idx];
+        }
+
+        public void SetViewportBasis(double width, double height, double baseFontSize, double deviceScale)
+        {
+            double nextW = double.IsFinite(width) && width > 0.0 ? width : _viewportWidth;
+            double nextH = double.IsFinite(height) && height > 0.0 ? height : _viewportHeight;
+            double nextRem = double.IsFinite(baseFontSize) && baseFontSize > 0.0 ? baseFontSize : _baseFontSize;
+            double nextScale = double.IsFinite(deviceScale) && deviceScale > 0.0 ? deviceScale : _deviceScale;
+
+            bool layoutChanged =
+                Math.Abs(nextW - _viewportWidth) >= 0.5 ||
+                Math.Abs(nextH - _viewportHeight) >= 0.5 ||
+                Math.Abs(nextScale - _deviceScale) >= 0.001;
+
+            _viewportWidth = nextW;
+            _viewportHeight = nextH;
+            _baseFontSize = nextRem;
+            _deviceScale = nextScale;
+
+            if (layoutChanged && _rootNodeId != 0 && _ctx != IntPtr.Zero && nextW > 0.0 && nextH > 0.0)
+            {
+                _writer.LayoutRoot(_rootNodeId, (float)nextW, (float)nextH, (float)nextScale);
+                _backend.ScheduleOrFlush();
+            }
+        }
 
         public void EnsureContext()
         {
@@ -91,6 +169,15 @@ namespace NativeScript.Experiment.Mason
             _pendingInputPlaceholderSync.Clear();
             _nextNodeId = 1;
             _rootNodeId = 0;
+            _batchExecCalls = 0;
+            _batchCommandsExecuted = 0;
+            _rewriteCount = 0;
+            _totalExecMs = 0.0;
+            _lastExecMs = 0.0;
+            _maxExecMs = 0.0;
+            _execTimingHead = 0;
+            _execTimingCount = 0;
+            Array.Clear(_execTimingRingMs, 0, TimingRingCapacity);
             _backend.ResetFlushScheduled();
             if (_ctx != IntPtr.Zero)
             {
@@ -158,6 +245,7 @@ namespace NativeScript.Experiment.Mason
             void EnsureRewriteBuf(int currentPos)
             {
                 if (rewriteBuf != null) return;
+                _rewriteCount++;
                 rewriteBuf = new BatchBufferWriter(Math.Max(safeCmdLen, 256), Math.Max(safeStrLen + 128, 256));
                 rewriteBuf.SeedStrings(strBytes, safeStrLen);
                 if (currentPos > 8)
@@ -169,11 +257,13 @@ namespace NativeScript.Experiment.Mason
             int FlushRewriteBuf(bool reseedStrings)
             {
                 if (rewriteBuf == null || rewriteBuf.CommandCount == 0) return 0;
+                long startTs = Stopwatch.GetTimestamp();
                 int chunkRes = execNative(
                     rewriteBuf.CommandBytes,
                     (uint)rewriteBuf.CommandLength,
                     rewriteBuf.StringLength > 0 ? rewriteBuf.StringBytes : null,
                     (uint)rewriteBuf.StringLength);
+                RecordExecTiming(startTs);
                 _batchExecCalls++;
                 if (chunkRes > 0)
                 {
@@ -330,11 +420,13 @@ namespace NativeScript.Experiment.Mason
 
             if (rewriteBuf == null)
             {
+                long startTs = Stopwatch.GetTimestamp();
                 int directRes = execNative(
                     cmdBytes,
                     (uint)safeCmdLen,
                     safeStrLen > 0 ? strBytes : null,
                     (uint)safeStrLen);
+                RecordExecTiming(startTs);
                 _batchExecCalls++;
                 if (directRes > 0) _batchCommandsExecuted += directRes;
                 return directRes;
@@ -354,12 +446,14 @@ namespace NativeScript.Experiment.Mason
                 _writer.Reset();
                 return -1;
             }
+            long startTs = Stopwatch.GetTimestamp();
             int res = NsMasonBatchNative.mason_win_batch_exec(
                 _ctx,
                 _writer.CommandBytes,
                 (uint)_writer.CommandLength,
                 _writer.StringLength > 0 ? _writer.StringBytes : null,
                 (uint)_writer.StringLength);
+            RecordExecTiming(startTs);
             _batchExecCalls++;
             if (res > 0) _batchCommandsExecuted += res;
             _writer.Reset();
