@@ -38,3 +38,33 @@ export {
   SegmentedBar as SegmentedBarBase,
   SegmentedBarItem as SegmentedBarItemBase,
 } from '@ns-experiment/compat/widgets';
+export {
+  colorProperty,
+  fontFamilyProperty,
+  fontInternalProperty,
+  fontSizeProperty,
+  fontStyleProperty,
+  fontWeightProperty,
+  letterSpacingProperty,
+  lineHeightProperty,
+  textAlignmentProperty,
+  textDecorationProperty,
+  textOverflowProperty,
+  textShadowProperty,
+  textTransformProperty,
+  whiteSpaceProperty,
+} from '@ns-experiment/compat/view';
+
+export function getTransformedText(text: string, textTransform?: string): string {
+  if (!text) return '';
+  switch (textTransform) {
+    case 'uppercase':
+      return text.toUpperCase();
+    case 'lowercase':
+      return text.toLowerCase();
+    case 'capitalize':
+      return text.replace(/(?:^|\s)\S/g, (ch) => ch.toUpperCase());
+    default:
+      return text;
+  }
+}
