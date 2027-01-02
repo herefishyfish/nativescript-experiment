@@ -9,181 +9,327 @@ import {
   type SetCryptoBackendOptions,
 } from '@ns-experiment/web-crypto';
 
-export interface AndroidNdkCryptoBindings {
-  randomBytes(length: number): Uint8Array;
-  digest(algorithm: NativeHashAlgorithm, data: Uint8Array): Uint8Array;
-  hmac(algorithm: NativeHashAlgorithm, key: Uint8Array, data: Uint8Array): Uint8Array;
+export type AndroidByteArrayLike = Uint8Array | ArrayBuffer | ArrayBufferView | ArrayLike<number>;
+
+export type AndroidHashAlgorithm = 'SHA-1' | NativeHashAlgorithm;
+
+/**
+ * TypeScript mirror of `org.nativescript.experiment.webcrypto.NsAndroidCryptoBridge`
+ * backed by Android platform cryptography (`java.security.*` + `javax.crypto.*`
+ * over BoringSSL/Conscrypt and `java.security.SecureRandom`).
+ */
+export interface AndroidCryptoBridge {
+  getRandomValues(length: number): AndroidByteArrayLike;
+  digest(algorithm: AndroidHashAlgorithm, data: Uint8Array): AndroidByteArrayLike;
+  hmacSign(hashAlg: AndroidHashAlgorithm, key: Uint8Array, data: Uint8Array): AndroidByteArrayLike;
   hmacVerify(
-    algorithm: NativeHashAlgorithm,
+    hashAlg: AndroidHashAlgorithm,
     key: Uint8Array,
-    signature: Uint8Array,
+    sig: Uint8Array,
     data: Uint8Array,
   ): boolean;
   aesGcmEncrypt(
     key: Uint8Array,
     iv: Uint8Array,
-    aad: Uint8Array,
-    tagLengthBytes: number,
+    aad: Uint8Array | null,
+    tagLengthBits: number,
     plaintext: Uint8Array,
-  ): Uint8Array;
+  ): AndroidByteArrayLike;
   aesGcmDecrypt(
     key: Uint8Array,
     iv: Uint8Array,
-    aad: Uint8Array,
-    tagLengthBytes: number,
+    aad: Uint8Array | null,
+    tagLengthBits: number,
     ciphertextWithTag: Uint8Array,
-  ): Uint8Array;
-  pbkdf2(
-    algorithm: NativeHashAlgorithm,
+  ): AndroidByteArrayLike;
+  aesCbcEncrypt?(key: Uint8Array, iv: Uint8Array, plaintext: Uint8Array): AndroidByteArrayLike;
+  aesCbcDecrypt?(key: Uint8Array, iv: Uint8Array, ciphertext: Uint8Array): AndroidByteArrayLike;
+  aesCtrEncrypt?(
+    key: Uint8Array,
+    counter: Uint8Array,
+    plaintext: Uint8Array,
+  ): AndroidByteArrayLike;
+  aesCtrDecrypt?(
+    key: Uint8Array,
+    counter: Uint8Array,
+    ciphertext: Uint8Array,
+  ): AndroidByteArrayLike;
+  pbkdf2DeriveBits(
+    hashAlg: AndroidHashAlgorithm,
     password: Uint8Array,
     salt: Uint8Array,
     iterations: number,
-    lengthBytes: number,
-  ): Uint8Array;
-  hkdf(
-    algorithm: NativeHashAlgorithm,
+    bitLength: number,
+  ): AndroidByteArrayLike;
+  hkdfDeriveBits(
+    hashAlg: AndroidHashAlgorithm,
     ikm: Uint8Array,
     salt: Uint8Array,
     info: Uint8Array,
-    lengthBytes: number,
-  ): Uint8Array;
+    bitLength: number,
+  ): AndroidByteArrayLike;
 }
 
 export interface AndroidCryptoGlobalScope {
   readonly __nsWebCryptoAndroid?: unknown;
+  readonly org?: {
+    readonly nativescript?: {
+      readonly experiment?: {
+        readonly webcrypto?: {
+          readonly NsAndroidCryptoBridge?: unknown;
+        };
+      };
+    };
+  };
 }
 
-export const ANDROID_NDK_CRYPTO_LIBRARY = 'libns_web_crypto_ndk.so' as const;
+export const ANDROID_CRYPTO_BRIDGE_CLASS =
+  'org.nativescript.experiment.webcrypto.NsAndroidCryptoBridge' as const;
 
-export const ANDROID_NDK_CRYPTO_SYMBOLS = [
-  'ns_crypto_random_bytes',
-  'ns_crypto_digest',
-  'ns_crypto_hmac',
-  'ns_crypto_hmac_verify',
-  'ns_crypto_pbkdf2',
-  'ns_crypto_hkdf',
-  'ns_crypto_aes_gcm_encrypt',
-  'ns_crypto_aes_gcm_decrypt',
+export const ANDROID_CRYPTO_PROVIDERS = [
+  'java.security.SecureRandom',
+  'java.security.MessageDigest',
+  'javax.crypto.Mac',
+  'javax.crypto.Cipher',
+  'javax.crypto.SecretKeyFactory',
 ] as const;
 
-const EMPTY_BYTES = new Uint8Array(0);
+const WEB_CRYPTO_ERROR_NAMES = new Set<string>([
+  'DataError',
+  'InvalidAccessError',
+  'NotSupportedError',
+  'OperationError',
+  'QuotaExceededError',
+  'TypeError',
+  'TypeMismatchError',
+]);
 
-function isAndroidNdkCryptoBindings(value: unknown): value is AndroidNdkCryptoBindings {
-  if (typeof value !== 'object' || value === null) {
+function isObjectOrFunction(value: unknown): value is object {
+  return (typeof value === 'object' && value !== null) || typeof value === 'function';
+}
+
+function readProperty(target: unknown, key: string): unknown {
+  if (!isObjectOrFunction(target)) {
+    return undefined;
+  }
+  try {
+    return Reflect.get(target, key);
+  } catch {
+    return undefined;
+  }
+}
+
+export function isAndroidCryptoBridge(value: unknown): value is AndroidCryptoBridge {
+  if (!isObjectOrFunction(value)) {
     return false;
   }
-  const rec = value as Record<string, unknown>;
   return (
-    typeof rec['randomBytes'] === 'function' &&
-    typeof rec['digest'] === 'function' &&
-    typeof rec['hmac'] === 'function' &&
-    typeof rec['hmacVerify'] === 'function' &&
-    typeof rec['aesGcmEncrypt'] === 'function' &&
-    typeof rec['aesGcmDecrypt'] === 'function' &&
-    typeof rec['pbkdf2'] === 'function' &&
-    typeof rec['hkdf'] === 'function'
+    typeof readProperty(value, 'getRandomValues') === 'function' &&
+    typeof readProperty(value, 'digest') === 'function' &&
+    typeof readProperty(value, 'hmacSign') === 'function' &&
+    typeof readProperty(value, 'hmacVerify') === 'function' &&
+    typeof readProperty(value, 'aesGcmEncrypt') === 'function' &&
+    typeof readProperty(value, 'aesGcmDecrypt') === 'function' &&
+    typeof readProperty(value, 'pbkdf2DeriveBits') === 'function' &&
+    typeof readProperty(value, 'hkdfDeriveBits') === 'function'
   );
 }
 
-export function resolveAndroidNdkCryptoBindings(
+/**
+ * Resolves `NsAndroidCryptoBridge` from either an explicit test/host override
+ * (`globalThis.__nsWebCryptoAndroid`) or the live NativeScript Android V8 class
+ * (`globalThis.org.nativescript.experiment.webcrypto.NsAndroidCryptoBridge`).
+ */
+export function resolveAndroidCryptoBridge(
   scope: AndroidCryptoGlobalScope | typeof globalThis = globalThis,
-): AndroidNdkCryptoBindings | undefined {
-  const candidate: unknown = Object.getOwnPropertyDescriptor(
-    scope,
-    '__nsWebCryptoAndroid',
-  )?.value;
-  return isAndroidNdkCryptoBindings(candidate) ? candidate : undefined;
+): AndroidCryptoBridge | undefined {
+  const overrideCandidate = readProperty(scope, '__nsWebCryptoAndroid');
+  if (isAndroidCryptoBridge(overrideCandidate)) {
+    return overrideCandidate;
+  }
+
+  const orgNs = readProperty(scope, 'org');
+  const nativescriptNs = readProperty(orgNs, 'nativescript');
+  const experimentNs = readProperty(nativescriptNs, 'experiment');
+  const webcryptoNs = readProperty(experimentNs, 'webcrypto');
+  const liveBridge = readProperty(webcryptoNs, 'NsAndroidCryptoBridge');
+  return isAndroidCryptoBridge(liveBridge) ? liveBridge : undefined;
 }
 
-export function createAndroidCryptoAdapter(
-  bindings?: AndroidNdkCryptoBindings,
-): NativeCryptoAdapter {
-  const native = bindings ?? resolveAndroidNdkCryptoBindings();
+function toBridgeBytes(data: Uint8Array): Uint8Array {
+  if (data.byteOffset === 0 && data.byteLength === data.buffer.byteLength) {
+    return data;
+  }
+  return data.slice();
+}
+
+function fromBridgeBytes(raw: AndroidByteArrayLike): Uint8Array {
+  if (raw instanceof Uint8Array) {
+    return raw;
+  }
+  if (raw instanceof ArrayBuffer) {
+    return new Uint8Array(raw);
+  }
+  if (ArrayBuffer.isView(raw)) {
+    return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  }
+  const len = raw.length;
+  const out = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    out[i] = (raw[i] ?? 0) & 0xff;
+  }
+  return out;
+}
+
+function wrapBridgeError(operation: string, err: unknown): Error {
+  if (err instanceof Error && WEB_CRYPTO_ERROR_NAMES.has(err.name)) {
+    return err;
+  }
+  const detail = err instanceof Error ? err.message : String(err);
+  return createNamedError('OperationError', `Android crypto ${operation} failed: ${detail}`);
+}
+
+export function createAndroidCryptoAdapter(bridge?: AndroidCryptoBridge): NativeCryptoAdapter {
+  const native = bridge ?? resolveAndroidCryptoBridge();
   if (!native) {
     throw createNamedError(
       'NotSupportedError',
-      `Android NDK crypto bindings (${ANDROID_NDK_CRYPTO_LIBRARY}) are not loaded on globalThis.__nsWebCryptoAndroid.`,
+      `Android platform crypto bridge (${ANDROID_CRYPTO_BRIDGE_CLASS}) is not available.`,
     );
   }
+
   return {
-    platform: 'android-ndk',
+    platform: 'android-jca',
     randomBytes(length: number): Uint8Array {
-      return native.randomBytes(length);
+      try {
+        return fromBridgeBytes(native.getRandomValues(length));
+      } catch (err) {
+        throw wrapBridgeError('getRandomValues', err);
+      }
     },
     digest(algorithm, data) {
-      return native.digest(algorithm, data);
+      try {
+        return fromBridgeBytes(native.digest(algorithm, toBridgeBytes(data)));
+      } catch (err) {
+        throw wrapBridgeError('digest', err);
+      }
     },
     hmac(algorithm, key, data) {
-      return native.hmac(algorithm, key, data);
+      try {
+        return fromBridgeBytes(
+          native.hmacSign(algorithm, toBridgeBytes(key), toBridgeBytes(data)),
+        );
+      } catch (err) {
+        throw wrapBridgeError('hmacSign', err);
+      }
     },
     hmacVerify(algorithm, key, signature, data) {
-      return native.hmacVerify(algorithm, key, signature, data);
+      try {
+        return Boolean(
+          native.hmacVerify(
+            algorithm,
+            toBridgeBytes(key),
+            toBridgeBytes(signature),
+            toBridgeBytes(data),
+          ),
+        );
+      } catch (err) {
+        throw wrapBridgeError('hmacVerify', err);
+      }
     },
     aesGcmEncrypt(params, plaintext) {
-      return native.aesGcmEncrypt(
-        params.key,
-        params.iv,
-        params.aad ?? EMPTY_BYTES,
-        params.tagLengthBytes,
-        plaintext,
-      );
+      try {
+        return fromBridgeBytes(
+          native.aesGcmEncrypt(
+            toBridgeBytes(params.key),
+            toBridgeBytes(params.iv),
+            params.aad !== undefined ? toBridgeBytes(params.aad) : null,
+            params.tagLengthBytes * 8,
+            toBridgeBytes(plaintext),
+          ),
+        );
+      } catch (err) {
+        throw wrapBridgeError('aesGcmEncrypt', err);
+      }
     },
     aesGcmDecrypt(params, ciphertextWithTag) {
-      return native.aesGcmDecrypt(
-        params.key,
-        params.iv,
-        params.aad ?? EMPTY_BYTES,
-        params.tagLengthBytes,
-        ciphertextWithTag,
-      );
+      try {
+        return fromBridgeBytes(
+          native.aesGcmDecrypt(
+            toBridgeBytes(params.key),
+            toBridgeBytes(params.iv),
+            params.aad !== undefined ? toBridgeBytes(params.aad) : null,
+            params.tagLengthBytes * 8,
+            toBridgeBytes(ciphertextWithTag),
+          ),
+        );
+      } catch (err) {
+        throw wrapBridgeError('aesGcmDecrypt', err);
+      }
     },
     pbkdf2(params) {
-      return native.pbkdf2(
-        params.hash,
-        params.password,
-        params.salt,
-        params.iterations,
-        params.lengthBytes,
-      );
+      try {
+        return fromBridgeBytes(
+          native.pbkdf2DeriveBits(
+            params.hash,
+            toBridgeBytes(params.password),
+            toBridgeBytes(params.salt),
+            params.iterations,
+            params.lengthBytes * 8,
+          ),
+        );
+      } catch (err) {
+        throw wrapBridgeError('pbkdf2DeriveBits', err);
+      }
     },
     hkdf(params) {
-      return native.hkdf(
-        params.hash,
-        params.ikm,
-        params.salt,
-        params.info,
-        params.lengthBytes,
-      );
+      try {
+        return fromBridgeBytes(
+          native.hkdfDeriveBits(
+            params.hash,
+            toBridgeBytes(params.ikm),
+            toBridgeBytes(params.salt),
+            toBridgeBytes(params.info),
+            params.lengthBytes * 8,
+          ),
+        );
+      } catch (err) {
+        throw wrapBridgeError('hkdfDeriveBits', err);
+      }
     },
   };
 }
 
-export function createAndroidCryptoBackend(bindings?: AndroidNdkCryptoBindings): CryptoBackend {
-  return createNativeCryptoBackend(createAndroidCryptoAdapter(bindings));
+export function createAndroidCryptoBackend(bridge?: AndroidCryptoBridge): CryptoBackend {
+  return createNativeCryptoBackend(createAndroidCryptoAdapter(bridge));
 }
 
 /**
- * Registers the Android NDK C11 crypto backend as the platform-first backend.
- * Preferred over host `globalThis.crypto` whenever native bindings are present;
- * falls back cleanly to host `globalThis.crypto` when bindings are absent.
+ * Registers the Android platform JCA/Conscrypt crypto backend as the
+ * platform-first backend. Preferred over host `globalThis.crypto` whenever
+ * `NsAndroidCryptoBridge` is available; falls back cleanly to host
+ * `globalThis.crypto` when absent.
+ *
+ * `crypto.randomUUID()` retains the core 256-byte batched CSPRNG pool in JS
+ * (1 `NsAndroidCryptoBridge.getRandomValues(256)` crossing per 16 UUIDs).
  */
-export function registerAndroidCryptoBackend(bindings?: AndroidNdkCryptoBindings): void {
+export function registerAndroidCryptoBackend(bridge?: AndroidCryptoBridge): void {
   registerPlatformCryptoBackend(() => {
-    const resolved = bindings ?? resolveAndroidNdkCryptoBindings();
+    const resolved = bridge ?? resolveAndroidCryptoBridge();
     return resolved ? createAndroidCryptoBackend(resolved) : undefined;
   });
 }
 
 /** Backwards-compatible alias for {@link registerAndroidCryptoBackend}. */
-export function registerAndroidCryptoFallback(bindings?: AndroidNdkCryptoBindings): void {
-  registerAndroidCryptoBackend(bindings);
+export function registerAndroidCryptoFallback(bridge?: AndroidCryptoBridge): void {
+  registerAndroidCryptoBackend(bridge);
 }
 
 export function installAndroidCryptoBackend(
-  bindings?: AndroidNdkCryptoBindings,
+  bridge?: AndroidCryptoBridge,
   options?: SetCryptoBackendOptions,
 ): CryptoBackend {
-  const backend = createAndroidCryptoBackend(bindings);
+  const backend = createAndroidCryptoBackend(bridge);
   setCryptoBackend(backend, options);
   return backend;
 }

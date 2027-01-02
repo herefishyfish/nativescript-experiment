@@ -1,8 +1,5 @@
-android {
-  externalNativeBuild {
-    cmake {
-      path file("src/main/cpp/CMakeLists.txt")
-      version "3.22.1"
-    }
-  }
+// Native OkHttp 4.12.0 HTTP/2 + Conscrypt TLS + WebSocket backend for @ns-experiment/web-fetch-android.
+// Auto-discovered ONLY when an app installs @ns-experiment/web-fetch-android (0 bytes when unused).
+dependencies {
+    implementation "com.squareup.okhttp3:okhttp:4.12.0"
 }

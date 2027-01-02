@@ -4,23 +4,23 @@ import { fileURLToPath } from 'node:url';
 export interface ImageCacheAndroidMetadata {
   readonly packageName: '@ns-experiment/image-cache-android';
   readonly platform: 'android';
+  readonly engine: 'glide';
+  readonly glideVersion: '4.16.0';
   readonly widgetName: 'ns/ImageCacheIt';
   readonly imageLoaderClass: 'org.nativescript.experiment.imagecache.NsGlideImageLoader';
   readonly widgetPluginClass: 'org.nativescript.experiment.imagecache.NsImageCacheWidgetPlugin';
-  readonly ndkLibrary: 'ns_image_cache_ndk';
-  readonly maxImageDimension: 8192;
-  readonly maxImagePixels: 64000000;
+  readonly bridgeClass: 'org.nativescript.experiment.imagecache.NsImageCacheBridge';
 }
 
 export const IMAGE_CACHE_ANDROID_METADATA: ImageCacheAndroidMetadata = Object.freeze({
   packageName: '@ns-experiment/image-cache-android',
   platform: 'android',
+  engine: 'glide',
+  glideVersion: '4.16.0',
   widgetName: 'ns/ImageCacheIt',
   imageLoaderClass: 'org.nativescript.experiment.imagecache.NsGlideImageLoader',
   widgetPluginClass: 'org.nativescript.experiment.imagecache.NsImageCacheWidgetPlugin',
-  ndkLibrary: 'ns_image_cache_ndk',
-  maxImageDimension: 8192,
-  maxImagePixels: 64000000,
+  bridgeClass: 'org.nativescript.experiment.imagecache.NsImageCacheBridge',
 });
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -34,12 +34,8 @@ export function getImageCacheAndroidPlatformDir(): string {
   return path.join(PACKAGE_ROOT, 'platforms', 'android');
 }
 
-export function getImageCacheAndroidCppDir(): string {
-  return path.join(PACKAGE_ROOT, 'platforms', 'android', 'src', 'main', 'cpp');
-}
-
 export interface AndroidImageCacheStats {
-  readonly engine: 'glide' | 'ndk';
+  readonly engine: 'glide';
   readonly diskBytes: number;
   readonly diskFiles: number;
   readonly memoryHits: number;
@@ -93,9 +89,10 @@ function resolveAndroidBridge(): {
 
 /**
  * Creates a `PlatformImageCacheBackend`-compatible Android backend delegating
- * to `NsImageCacheBridge` (Glide + NDK C++17 validator/cache core).
+ * to `NsImageCacheBridge` (Glide 4.16.0 via `NsGlideImageLoader` and
+ * `NsImageCacheWidgetPlugin`).
  */
-export function createAndroidImageCacheBackend(engine: 'glide' | 'ndk' = 'glide') {
+export function createAndroidImageCacheBackend() {
   const pending = new Set<unknown>();
 
   const invokeAsync = <T>(
@@ -134,7 +131,7 @@ export function createAndroidImageCacheBackend(engine: 'glide' | 'ndk' = 'glide'
 
   return {
     platform: 'android' as const,
-    engine,
+    engine: 'glide' as const,
     isAvailable(): boolean {
       return resolveAndroidBridge() !== null;
     },
@@ -142,7 +139,7 @@ export function createAndroidImageCacheBackend(engine: 'glide' | 'ndk' = 'glide'
       resolveAndroidBridge()?.bridge.configure?.(JSON.stringify(config));
     },
     enableAutoMM(): void {
-      // Handled by Android ComponentCallbacks2 + NDK memory LRU budget.
+      // Handled automatically by Glide + Android ComponentCallbacks2 memory trim.
     },
     prefetch(
       urls: readonly string[],
@@ -191,7 +188,7 @@ export function createAndroidImageCacheBackend(engine: 'glide' | 'ndk' = 'glide'
     },
     getStats(): Promise<AndroidImageCacheStats> {
       const empty: AndroidImageCacheStats = {
-        engine,
+        engine: 'glide',
         diskBytes: 0,
         diskFiles: 0,
         memoryHits: 0,
@@ -205,7 +202,7 @@ export function createAndroidImageCacheBackend(engine: 'glide' | 'ndk' = 'glide'
         (payload) => {
           const p = JSON.parse(payload) as Partial<AndroidImageCacheStats>;
           return {
-            engine: p.engine === 'ndk' ? 'ndk' : 'glide',
+            engine: 'glide' as const,
             diskBytes: Number(p.diskBytes ?? 0),
             diskFiles: Number(p.diskFiles ?? 0),
             memoryHits: Number(p.memoryHits ?? 0),

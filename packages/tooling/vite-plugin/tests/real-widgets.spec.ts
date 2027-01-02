@@ -56,7 +56,7 @@ describe('zero-manifest inspection of real workspace widget packages', () => {
     ).toThrow(PlatformMismatchError);
   });
 
-  it('honestly reports per-OS native support for split Wave A packages (collection-view, media, navigation, image-cache, canvas)', () => {
+  it('honestly reports per-OS native support for split Wave A packages (collection-view, media, navigation, image-cache)', () => {
     const collectionAndroidPkg = inspectPackage(
       resolve(packagesRoot, 'widgets', 'collection-view', 'android'),
     );
@@ -73,8 +73,6 @@ describe('zero-manifest inspection of real workspace widget packages', () => {
     const navLinuxPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'navigation', 'linux'));
     const imgWinPkg = inspectPackage(resolve(packagesRoot, 'runtime', 'image-cache', 'windows'));
     const imgLinuxPkg = inspectPackage(resolve(packagesRoot, 'runtime', 'image-cache', 'linux'));
-    const canvasWinPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'canvas', 'windows'));
-    const canvasLinuxPkg = inspectPackage(resolve(packagesRoot, 'widgets', 'canvas', 'linux'));
 
     for (const pkg of [collectionAndroidPkg, mediaAndroidPkg, navAndroidPkg]) {
       expect(pkg.isUniversal).toBe(false);
@@ -90,14 +88,14 @@ describe('zero-manifest inspection of real workspace widget packages', () => {
       expect(() => validatePlatformSupport([pkg], 'ios')).not.toThrow();
       expect(() => validatePlatformSupport([pkg], 'linux')).toThrow(PlatformMismatchError);
     }
-    for (const pkg of [mediaWinPkg, navWinPkg, imgWinPkg, canvasWinPkg]) {
+    for (const pkg of [mediaWinPkg, navWinPkg, imgWinPkg]) {
       expect(pkg.isUniversal).toBe(false);
       expect(pkg.signals.platformDirs).toEqual(['windows']);
       expect(pkg.platforms).toEqual(['windows']);
       expect(() => validatePlatformSupport([pkg], 'windows')).not.toThrow();
       expect(() => validatePlatformSupport([pkg], 'linux')).toThrow(PlatformMismatchError);
     }
-    for (const pkg of [mediaLinuxPkg, navLinuxPkg, imgLinuxPkg, canvasLinuxPkg]) {
+    for (const pkg of [mediaLinuxPkg, navLinuxPkg, imgLinuxPkg]) {
       expect(pkg.isUniversal).toBe(false);
       expect(pkg.signals.platformDirs).toEqual(['linux']);
       expect(pkg.platforms).toEqual(['linux']);
@@ -115,8 +113,6 @@ describe('zero-manifest inspection of real workspace widget packages', () => {
     expect(navWinPkg.signals.nativePluginIds).toContain('ns/FragmentHost');
     expect(navLinuxPkg.signals.nativePluginIds).toContain('ns/ActionBar');
     expect(navLinuxPkg.signals.nativePluginIds).toContain('ns/FragmentHost');
-    expect(canvasWinPkg.signals.nativePluginIds).toContain('ns/Canvas');
-    expect(canvasLinuxPkg.signals.nativePluginIds).toContain('ns/Canvas');
   });
 
   it('validates real workspace @ns-experiment/core and @ns-experiment/compat cleanly on android, ios, windows, and linux', () => {

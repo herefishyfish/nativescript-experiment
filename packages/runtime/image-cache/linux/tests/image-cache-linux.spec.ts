@@ -24,7 +24,11 @@ describe('@ns-experiment/image-cache-linux', () => {
     expect(existsSync(cmakePath)).toBe(true);
 
     const cpp = readFileSync(cppPath, 'utf8');
+    expect(cpp).toContain('#include <gdk-pixbuf/gdk-pixbuf.h>');
     expect(cpp).toContain('#include <gtk/gtk.h>');
+    expect(cpp).toContain('GdkPixbufLoader');
+    expect(cpp).toContain('size-prepared');
+    expect(cpp).not.toContain('isJpegSofMarker');
     expect(cpp).toContain('dlopen("libcurl.so.4"');
     expect(cpp).toContain('XDG_CACHE_HOME');
     expect(cpp).toContain('GdkTexture');

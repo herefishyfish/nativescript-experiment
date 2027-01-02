@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   IMAGE_CACHE_ANDROID_METADATA,
   createAndroidImageCacheBackend,
-  getImageCacheAndroidCppDir,
   getImageCacheAndroidPlatformDir,
 } from '../src/index.js';
 
@@ -19,13 +18,16 @@ afterEach(() => {
 });
 
 describe('@ns-experiment/image-cache-android', () => {
-  it('ships Glide Kotlin plugin, ServiceLoader SPIs, and zero-JNI C++17 NDK cache core', () => {
+  it('ships Glide Kotlin loader, NsImageCacheWidgetPlugin, and ServiceLoader SPIs without custom NDK C++ cache', () => {
     const platDir = getImageCacheAndroidPlatformDir();
-    expect(existsSync(path.join(platDir, 'include.gradle'))).toBe(true);
+    const gradlePath = path.join(platDir, 'include.gradle');
+    expect(existsSync(gradlePath)).toBe(true);
+    expect(readFileSync(gradlePath, 'utf8')).toContain('com.github.bumptech.glide:glide');
 
     const javaBase = path.join(platDir, 'src/main/java/org/nativescript/experiment/imagecache');
     expect(existsSync(path.join(javaBase, 'NsGlideImageLoader.kt'))).toBe(true);
     expect(existsSync(path.join(javaBase, 'NsImageCacheWidgetPlugin.kt'))).toBe(true);
+    expect(existsSync(path.join(platDir, 'src/main/cpp'))).toBe(false);
 
     const loaderSpi = readFileSync(
       path.join(platDir, 'src/main/resources/META-INF/services/org.nativescript.experiment.NsImageLoader'),
@@ -38,35 +40,22 @@ describe('@ns-experiment/image-cache-android', () => {
       'utf8',
     ).trim();
     expect(widgetSpi).toBe(IMAGE_CACHE_ANDROID_METADATA.widgetPluginClass);
-
-    const cppDir = getImageCacheAndroidCppDir();
-    for (const rel of [
-      'ns_image_cache_ndk.h',
-      'ns_image_cache_ndk.cpp',
-      'CMakeLists.txt',
-      'tests/ns_image_cache_ndk_test.cpp',
-    ]) {
-      expect(existsSync(path.join(cppDir, rel)), `Missing ${rel}`).toBe(true);
-    }
-
-    const header = readFileSync(path.join(cppDir, 'ns_image_cache_ndk.h'), 'utf8');
-    expect(header).not.toContain('<jni.h>');
-    expect(header).toContain('fnv1a64');
-    expect(header).toContain('validateImageHeader');
-    expect(header).toContain('MemoryLruCache');
-    expect(header).toContain('DiskLruCache');
+    expect(IMAGE_CACHE_ANDROID_METADATA.engine).toBe('glide');
   });
 
-  it('creates an Android PlatformImageCacheBackend bridging NsImageCacheBridge', async () => {
-    const backend = createAndroidImageCacheBackend('ndk');
+  it('creates an Android PlatformImageCacheBackend bridging Glide NsImageCacheBridge', async () => {
+    const backend = createAndroidImageCacheBackend();
+    expect(backend.engine).toBe('glide');
     expect(backend.isAvailable()).toBe(false);
 
+    const configs: string[] = [];
     g['org'] = {
       nativescript: {
         experiment: {
           imagecache: {
             NsImageCacheCallback: MockAndroidCallback,
             NsImageCacheBridge: {
+              configure: (json: string) => configs.push(json),
               prefetch: () => undefined,
               hasItem: (url: string, cb: MockAndroidCallback) =>
                 cb.impl.onResult(JSON.stringify({ exists: url.endsWith('.png') })),
@@ -79,7 +68,7 @@ describe('@ns-experiment/image-cache-android', () => {
               getStats: (cb: MockAndroidCallback) =>
                 cb.impl.onResult(
                   JSON.stringify({
-                    engine: 'ndk',
+                    engine: 'glide',
                     diskBytes: 16384,
                     diskFiles: 4,
                     memoryHits: 9,
@@ -96,11 +85,13 @@ describe('@ns-experiment/image-cache-android', () => {
     };
 
     expect(backend.isAvailable()).toBe(true);
+    backend.configure({ transition: 'fade', fadeDurationMs: 200 });
+    expect(configs).toEqual([JSON.stringify({ transition: 'fade', fadeDurationMs: 200 })]);
     expect(backend.prefetch(['https://cdn.example/a.png'])).toBe(1);
     expect(await backend.hasItem('https://cdn.example/a.png')).toBe(true);
     expect(await backend.getItem('https://cdn.example/a.png')).toContain('/cache/');
     const stats = await backend.getStats();
-    expect(stats.engine).toBe('ndk');
+    expect(stats.engine).toBe('glide');
     expect(stats.diskBytes).toBe(16384);
     await backend.deleteItem('https://cdn.example/a.png');
     backend.clearMemory();

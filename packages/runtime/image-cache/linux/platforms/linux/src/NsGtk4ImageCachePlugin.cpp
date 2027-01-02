@@ -1,3 +1,4 @@
+#include <gdk-pixbuf/gdk-pixbuf.h>
 #include <gtk/gtk.h>
 
 #include "NsDesktopEngine.h"
@@ -125,97 +126,79 @@ std::filesystem::path resolveXdgCacheDir() {
 }
 
 // ============================================================================
-// Binary Header Parser & Decompression-Bomb Guard (PNG/JPEG/WebP/GIF)
+// Platform GdkPixbufLoader Header Inspection & Decompression-Bomb Guard
 // ============================================================================
-
-inline uint16_t readBe16(const uint8_t* p) noexcept {
-  return static_cast<uint16_t>((static_cast<uint16_t>(p[0]) << 8) | p[1]);
-}
-inline uint32_t readBe32(const uint8_t* p) noexcept {
-  return (static_cast<uint32_t>(p[0]) << 24) | (static_cast<uint32_t>(p[1]) << 16) |
-         (static_cast<uint32_t>(p[2]) << 8) | static_cast<uint32_t>(p[3]);
-}
-inline uint16_t readLe16(const uint8_t* p) noexcept {
-  return static_cast<uint16_t>(p[0] | (static_cast<uint16_t>(p[1]) << 8));
-}
-inline uint32_t readLe24(const uint8_t* p) noexcept {
-  return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) |
-         (static_cast<uint32_t>(p[2]) << 16);
-}
-inline uint32_t readLe32(const uint8_t* p) noexcept {
-  return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) |
-         (static_cast<uint32_t>(p[2]) << 16) | (static_cast<uint32_t>(p[3]) << 24);
-}
 
 struct HeaderCheckResult {
   bool valid = false;
   uint32_t width = 0;
   uint32_t height = 0;
-  const char* error = "";
+  std::string error;
 };
 
-HeaderCheckResult finalizeDims(uint32_t w, uint32_t h) noexcept {
+HeaderCheckResult finalizeDims(uint32_t w, uint32_t h) {
   if (w == 0u || h == 0u) return {false, w, h, "Zero image dimensions"};
   if (w > kMaxImageDimension || h > kMaxImageDimension) return {false, w, h, "Dimension exceeds 8192px"};
   if (static_cast<uint64_t>(w) * h > kMaxImagePixels) return {false, w, h, "Exceeds 64MP bomb guard"};
   return {true, w, h, ""};
 }
 
-bool isJpegSofMarker(uint8_t m) noexcept {
-  switch (m) {
-    case 0xc0: case 0xc1: case 0xc2: case 0xc3: case 0xc5: case 0xc6: case 0xc7:
-    case 0xc9: case 0xca: case 0xcb: case 0xcd: case 0xce: case 0xcf:
-      return true;
-    default:
-      return false;
-  }
+struct PixbufSizeProbe {
+  bool gotSize = false;
+  int width = 0;
+  int height = 0;
+};
+
+void onPixbufSizePrepared(GdkPixbufLoader* loader, gint width, gint height, gpointer userData) {
+  auto* probe = static_cast<PixbufSizeProbe*>(userData);
+  if (!probe || probe->gotSize) return;
+  probe->gotSize = true;
+  probe->width = width;
+  probe->height = height;
+  // Clamp output to 1x1 so header inspection never allocates a full pixel buffer.
+  gdk_pixbuf_loader_set_size(loader, 1, 1);
 }
 
-HeaderCheckResult validateImageHeader(const uint8_t* d, size_t len) noexcept {
+HeaderCheckResult validateImageHeader(const uint8_t* d, size_t len) {
   if (!d || len == 0u) return {false, 0, 0, "Empty image payload"};
-  if (len >= 24u && d[0] == 0x89u && d[1] == 0x50u && d[2] == 0x4eu && d[3] == 0x47u &&
-      d[4] == 0x0du && d[5] == 0x0au && d[6] == 0x1au && d[7] == 0x0au) {
-    if (readBe32(d + 8) < 13u || std::memcmp(d + 12, "IHDR", 4) != 0) return {false, 0, 0, "Corrupt PNG"};
-    return finalizeDims(readBe32(d + 16), readBe32(d + 20));
-  }
-  if (len >= 10u && (std::memcmp(d, "GIF87a", 6) == 0 || std::memcmp(d, "GIF89a", 6) == 0)) {
-    return finalizeDims(readLe16(d + 6), readLe16(d + 8));
-  }
-  if (len >= 16u && std::memcmp(d, "RIFF", 4) == 0 && std::memcmp(d + 8, "WEBP", 4) == 0) {
-    const uint8_t* c = d + 12;
-    if (std::memcmp(c, "VP8 ", 4) == 0 && len >= 30u && d[23] == 0x9du && d[24] == 0x01u && d[25] == 0x2au) {
-      return finalizeDims(readLe16(d + 26) & 0x3fffu, readLe16(d + 28) & 0x3fffu);
+  GdkPixbufLoader* loader = gdk_pixbuf_loader_new();
+  if (!loader) return {false, 0, 0, "gdk_pixbuf_loader_new failed"};
+
+  PixbufSizeProbe probe;
+  g_signal_connect(loader, "size-prepared", G_CALLBACK(onPixbufSizePrepared), &probe);
+
+  GError* gerr = nullptr;
+  size_t offset = 0u;
+  bool writeOk = true;
+  while (offset < len && !probe.gotSize) {
+    const size_t step = (offset < 256u) ? 64u : 4096u;
+    const size_t chunk = std::min(step, len - offset);
+    if (!gdk_pixbuf_loader_write(loader, reinterpret_cast<const guchar*>(d + offset), chunk, &gerr)) {
+      writeOk = false;
+      break;
     }
-    if (std::memcmp(c, "VP8L", 4) == 0 && len >= 25u && d[20] == 0x2fu) {
-      const uint32_t bits = readLe32(d + 21);
-      return finalizeDims((bits & 0x3fffu) + 1u, ((bits >> 14) & 0x3fffu) + 1u);
-    }
-    if (std::memcmp(c, "VP8X", 4) == 0 && len >= 30u) {
-      return finalizeDims(readLe24(d + 24) + 1u, readLe24(d + 27) + 1u);
-    }
-    return {false, 0, 0, "Corrupt WebP header"};
+    offset += chunk;
   }
-  if (len >= 4u && d[0] == 0xffu && d[1] == 0xd8u) {
-    size_t pos = 2u;
-    while (pos < len) {
-      if (d[pos] != 0xffu) return {false, 0, 0, "Corrupt JPEG stream"};
-      while (pos < len && d[pos] == 0xffu) ++pos;
-      if (pos >= len) return {false, 0, 0, "Truncated JPEG header"};
-      const uint8_t marker = d[pos++];
-      if (marker == 0x00u || marker == 0x01u || (marker >= 0xd0u && marker <= 0xd8u)) continue;
-      if (marker == 0xd9u || marker == 0xdau) return {false, 0, 0, "JPEG missing SOF"};
-      if (pos + 2u > len) return {false, 0, 0, "Truncated JPEG segment"};
-      const uint16_t segLen = readBe16(d + pos);
-      if (segLen < 2u || pos + segLen > len) return {false, 0, 0, "Invalid JPEG segment"};
-      if (isJpegSofMarker(marker)) {
-        if (segLen < 7u || pos + 7u > len) return {false, 0, 0, "Truncated JPEG SOF"};
-        return finalizeDims(readBe16(d + pos + 5), readBe16(d + pos + 3));
-      }
-      pos += segLen;
-    }
-    return {false, 0, 0, "Truncated JPEG header"};
+
+  if (writeOk && !probe.gotSize) {
+    (void)gdk_pixbuf_loader_close(loader, &gerr);
+  } else {
+    (void)gdk_pixbuf_loader_close(loader, nullptr);
   }
-  return {false, 0, 0, "Unsupported image format"};
+  g_object_unref(loader);
+
+  std::string errMsg;
+  if (gerr) {
+    if (gerr->message) errMsg = gerr->message;
+    g_error_free(gerr);
+  }
+  if (!probe.gotSize) {
+    return {false, 0, 0, errMsg.empty() ? "Unsupported or corrupt image header" : errMsg};
+  }
+  if (probe.width <= 0 || probe.height <= 0) {
+    return {false, 0, 0, "Zero image dimensions"};
+  }
+  return finalizeDims(static_cast<uint32_t>(probe.width), static_cast<uint32_t>(probe.height));
 }
 
 // ============================================================================

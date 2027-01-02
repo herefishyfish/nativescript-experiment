@@ -6,10 +6,20 @@
 #if defined(__linux__)
 #  include <dlfcn.h>
 #  include <errno.h>
+#  include <fcntl.h>
 #  include <sys/random.h>
+#  include <unistd.h>
 #endif
 
 namespace {
+
+void secure_zero(void *ptr, size_t len) {
+  if (ptr == nullptr || len == 0u) return;
+  volatile uint8_t *p = static_cast<volatile uint8_t *>(ptr);
+  while (len-- > 0u) {
+    *p++ = 0u;
+  }
+}
 
 /* OpenSSL opaque forward declarations (no compile-time OpenSSL header dependency) */
 struct evp_md_st;
@@ -31,6 +41,7 @@ struct OpenSslApi {
   bool loaded = false;
   void *handle = nullptr;
 
+  const EVP_MD *(*evp_sha1)() = nullptr;
   const EVP_MD *(*evp_sha256)() = nullptr;
   const EVP_MD *(*evp_sha384)() = nullptr;
   const EVP_MD *(*evp_sha512)() = nullptr;
@@ -81,6 +92,7 @@ const OpenSslApi &openssl_api() {
       return;
     }
     bool ok =
+        load_sym(h, "EVP_sha1", api.evp_sha1) &&
         load_sym(h, "EVP_sha256", api.evp_sha256) &&
         load_sym(h, "EVP_sha384", api.evp_sha384) &&
         load_sym(h, "EVP_sha512", api.evp_sha512) &&
@@ -113,6 +125,8 @@ const OpenSslApi &openssl_api() {
 
 const EVP_MD *select_md(const OpenSslApi &api, ns_crypto_hash_alg_t alg) {
   switch (alg) {
+    case NS_CRYPTO_HASH_SHA1:
+      return api.evp_sha1();
     case NS_CRYPTO_HASH_SHA256:
       return api.evp_sha256();
     case NS_CRYPTO_HASH_SHA384:
@@ -153,8 +167,36 @@ int ns_linux_crypto_using_openssl(void) {
 }
 
 ns_crypto_status_t ns_linux_crypto_random_bytes(uint8_t *out, size_t len) {
-  /* Delegates directly to getrandom(2) with /dev/urandom fallback in shared C11 core */
-  return ns_crypto_random_bytes(out, len);
+  if (len == 0u) return NS_CRYPTO_OK;
+  if (out == nullptr) return NS_CRYPTO_ERR_INVALID_ARG;
+#if defined(__linux__)
+  size_t filled = 0u;
+  while (filled < len) {
+    ssize_t n = getrandom(out + filled, len - filled, 0);
+    if (n > 0) {
+      filled += static_cast<size_t>(n);
+      continue;
+    }
+    if (n < 0 && errno == EINTR) continue;
+    int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return NS_CRYPTO_ERR_ENTROPY;
+    while (filled < len) {
+      ssize_t r = read(fd, out + filled, len - filled);
+      if (r > 0) {
+        filled += static_cast<size_t>(r);
+      } else if (r < 0 && errno == EINTR) {
+        continue;
+      } else {
+        close(fd);
+        return NS_CRYPTO_ERR_ENTROPY;
+      }
+    }
+    close(fd);
+  }
+  return NS_CRYPTO_OK;
+#else
+  return NS_CRYPTO_ERR_ENTROPY;
+#endif
 }
 
 ns_crypto_status_t ns_linux_crypto_digest(
@@ -178,7 +220,7 @@ ns_crypto_status_t ns_linux_crypto_digest(
       return NS_CRYPTO_OK;
     }
   }
-  return ns_crypto_digest(alg, data, data_len, out, out_cap, out_len);
+  return NS_CRYPTO_ERR_UNSUPPORTED_ALG;
 }
 
 ns_crypto_status_t ns_linux_crypto_hmac(
@@ -207,7 +249,7 @@ ns_crypto_status_t ns_linux_crypto_hmac(
       return NS_CRYPTO_OK;
     }
   }
-  return ns_crypto_hmac(alg, key, key_len, data, data_len, out, out_cap, out_len);
+  return NS_CRYPTO_ERR_UNSUPPORTED_ALG;
 }
 
 ns_crypto_status_t ns_linux_crypto_hmac_verify(
@@ -231,14 +273,12 @@ ns_crypto_status_t ns_linux_crypto_hmac_verify(
   ns_crypto_status_t st = ns_linux_crypto_hmac(
       alg, key, key_len, data, data_len, expected, sizeof(expected), &expected_len);
   if (st != NS_CRYPTO_OK) {
-    ns_crypto_secure_zero(expected, sizeof(expected));
+    secure_zero(expected, sizeof(expected));
     return st;
   }
   const OpenSslApi &api = openssl_api();
-  *out_valid = api.loaded
-      ? (api.crypto_memcmp(expected, signature, dsize) == 0 ? 1 : 0)
-      : ns_crypto_constant_time_eq(expected, signature, dsize);
-  ns_crypto_secure_zero(expected, sizeof(expected));
+  *out_valid = (api.loaded && api.crypto_memcmp(expected, signature, dsize) == 0) ? 1 : 0;
+  secure_zero(expected, sizeof(expected));
   return NS_CRYPTO_OK;
 }
 
@@ -272,7 +312,7 @@ ns_crypto_status_t ns_linux_crypto_pbkdf2(
       return NS_CRYPTO_OK;
     }
   }
-  return ns_crypto_pbkdf2(alg, password, password_len, salt, salt_len, iterations, out, out_len);
+  return NS_CRYPTO_ERR_UNSUPPORTED_ALG;
 }
 
 ns_crypto_status_t ns_linux_crypto_hkdf(
@@ -285,7 +325,62 @@ ns_crypto_status_t ns_linux_crypto_hkdf(
     size_t info_len,
     uint8_t *out,
     size_t out_len) {
-  return ns_crypto_hkdf(alg, ikm, ikm_len, salt, salt_len, info, info_len, out, out_len);
+  size_t dsize = ns_crypto_hash_digest_size(alg);
+  if (dsize == 0u) return NS_CRYPTO_ERR_UNSUPPORTED_ALG;
+  if (out_len == 0u) return NS_CRYPTO_OK;
+  if (out == nullptr || out_len > 255u * dsize) return NS_CRYPTO_ERR_INVALID_ARG;
+  if ((ikm_len > 0u && ikm == nullptr) || (salt_len > 0u && salt == nullptr) ||
+      (info_len > 0u && info == nullptr)) {
+    return NS_CRYPTO_ERR_INVALID_ARG;
+  }
+
+  uint8_t zero_salt[NS_CRYPTO_MAX_DIGEST_SIZE] = {0};
+  const uint8_t *eff_salt = (salt != nullptr && salt_len > 0u) ? salt : zero_salt;
+  const size_t eff_salt_len = (salt != nullptr && salt_len > 0u) ? salt_len : dsize;
+
+  uint8_t prk[NS_CRYPTO_MAX_DIGEST_SIZE];
+  size_t prk_len = 0u;
+  ns_crypto_status_t st = ns_linux_crypto_hmac(
+      alg, eff_salt, eff_salt_len, ikm, ikm_len, prk, sizeof(prk), &prk_len);
+  if (st != NS_CRYPTO_OK) {
+    secure_zero(prk, sizeof(prk));
+    return st;
+  }
+
+  uint8_t t_prev[NS_CRYPTO_MAX_DIGEST_SIZE];
+  size_t t_prev_len = 0u;
+  size_t offset = 0u;
+  uint8_t counter = 1u;
+  while (offset < out_len) {
+    const size_t msg_len = t_prev_len + info_len + 1u;
+    uint8_t stack_buf[256];
+    uint8_t *msg = (msg_len <= sizeof(stack_buf)) ? stack_buf : new uint8_t[msg_len];
+    if (t_prev_len > 0u) std::memcpy(msg, t_prev, t_prev_len);
+    if (info_len > 0u) std::memcpy(msg + t_prev_len, info, info_len);
+    msg[t_prev_len + info_len] = counter++;
+
+    size_t block_len = 0u;
+    st = ns_linux_crypto_hmac(alg, prk, prk_len, msg, msg_len, t_prev, sizeof(t_prev), &block_len);
+    if (msg != stack_buf) {
+      secure_zero(msg, msg_len);
+      delete[] msg;
+    } else {
+      secure_zero(stack_buf, msg_len);
+    }
+    if (st != NS_CRYPTO_OK) {
+      secure_zero(prk, sizeof(prk));
+      secure_zero(t_prev, sizeof(t_prev));
+      return st;
+    }
+    t_prev_len = block_len;
+    const size_t to_copy = (out_len - offset < block_len) ? (out_len - offset) : block_len;
+    std::memcpy(out + offset, t_prev, to_copy);
+    offset += to_copy;
+  }
+
+  secure_zero(prk, sizeof(prk));
+  secure_zero(t_prev, sizeof(t_prev));
+  return NS_CRYPTO_OK;
 }
 
 ns_crypto_status_t ns_linux_crypto_aes_gcm_encrypt(
@@ -327,8 +422,7 @@ ns_crypto_status_t ns_linux_crypto_aes_gcm_encrypt(
       }
     }
   }
-  return ns_crypto_aes_gcm_encrypt(
-      key, key_len, iv, iv_len, aad, aad_len, plaintext, plaintext_len, ciphertext, tag, tag_len);
+  return NS_CRYPTO_ERR_UNSUPPORTED_ALG;
 }
 
 ns_crypto_status_t ns_linux_crypto_aes_gcm_decrypt(
@@ -369,13 +463,12 @@ ns_crypto_status_t ns_linux_crypto_aes_gcm_decrypt(
         return NS_CRYPTO_OK;
       }
       if (plaintext != nullptr && ciphertext_len > 0u) {
-        ns_crypto_secure_zero(plaintext, ciphertext_len);
+        secure_zero(plaintext, ciphertext_len);
       }
       return NS_CRYPTO_ERR_AUTH_FAILED;
     }
   }
-  return ns_crypto_aes_gcm_decrypt(
-      key, key_len, iv, iv_len, aad, aad_len, ciphertext, ciphertext_len, tag, tag_len, plaintext);
+  return NS_CRYPTO_ERR_UNSUPPORTED_ALG;
 }
 
 }  // extern "C"

@@ -66,7 +66,7 @@ function resolveLinuxBridge(): LinuxNativeImageCacheBridge | null {
 
 /**
  * Creates a `PlatformImageCacheBackend`-compatible Linux backend backed by
- * `NsGtk4ImageCachePlugin` (`dlopen("libcurl.so.4")` + header bomb guard + `GdkTexture` LRU + XDG cache dir).
+ * `NsGtk4ImageCachePlugin` (`dlopen("libcurl.so.4")` + `GdkPixbufLoader` bomb guard + `GdkTexture` LRU + XDG cache dir).
  */
 export function createLinuxImageCacheBackend() {
   return {

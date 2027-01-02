@@ -634,6 +634,7 @@ function stagePackageFiles(pkgDir, { version, builtAar, withMason }) {
   const includeGradle = `dependencies {
     implementation 'com.google.code.gson:gson:2.10'
     implementation 'com.github.bumptech.glide:glide:4.16.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'org.nativescript:fontmanager:1.0.20'
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
     implementation 'androidx.fragment:fragment-ktx:1.8.5'
@@ -741,7 +742,6 @@ ${masonBatchAndroidGradleSnippet}`;
     path.join(repoRoot, 'packages', 'widgets', 'collection-view', 'ios', 'platforms', 'ios', 'src'),
     path.join(repoRoot, 'packages', 'widgets', 'media', 'ios', 'platforms', 'ios', 'src'),
     path.join(repoRoot, 'packages', 'widgets', 'navigation', 'ios', 'platforms', 'ios', 'src'),
-    path.join(repoRoot, 'packages', 'widgets', 'canvas', 'ios', 'platforms', 'ios', 'src'),
   ];
   for (const dir of iosSourceDirs) {
     if (!existsSync(dir)) continue;
